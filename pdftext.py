@@ -1,0 +1,422 @@
+"""What text is on a page, where it sits, and which parts of it match a query.
+
+Nothing here imports sublime, and nothing here runs a subprocess: the backends
+produce mutool's structured-text output and this module turns it into
+positions. That split is deliberate -- matching and coordinate arithmetic is
+the part that can be quietly wrong, and it is only testable because it is
+pure.
+
+Two forms of the same model, because they cost very differently:
+
+  stext.json   ~1.5 KB/page, lines and their boxes, and **no page size**
+  stext (XML)  ~7.5 KB/page, adds a quad per character, and the page size
+
+So the whole document is indexed from JSON -- that is what answers "which
+pages match, and how many hits are there" -- and the XML is fetched only for
+the handful of pages actually on screen, where a hit has to become a rectangle
+around the right word rather than the whole line.
+
+Coordinates are in stext units, which are PDF points with /Rotate applied,
+y increasing downward from the top of the page. Measured on mutool 1.23.10
+across all 338 pages of the pstricks fixture, including its one landscape
+page: the stext page box equals `geometry()`'s rendered box and equals the
+aspect of what `mutool draw` rasterises. So a rect becomes image pixels by a
+single scale factor -- there is no CropBox offset to apply and no rotation to
+undo. If that ever stops holding, `scale_rects` is the one place to fix.
+"""
+
+import json
+import re
+import xml.etree.ElementTree as ET
+
+# Characters that a reader expects to match their ASCII spelling. Ligatures
+# expand to several characters, which is why folding has to carry an index
+# map rather than being a plain str.translate.
+_LIGATURES = {
+    "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl",
+    "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st",
+    "Ĳ": "ij", "ĳ": "ij", "Æ": "ae", "æ": "ae",
+    "Œ": "oe", "œ": "oe", "ß": "ss",
+}
+
+# One-for-one substitutions: typographic characters a LaTeX document is full
+# of, which nobody types into a search box.
+_SIMPLE = {
+    "‘": "'", "’": "'", "‚": "'", "‛": "'",
+    "“": '"', "”": '"', "„": '"', "‟": '"',
+    "‐": "-", "‑": "-", "‒": "-", "–": "-",
+    "—": "-", "―": "-", "−": "-",
+    " ": " ", " ": " ", " ": " ", " ": " ",
+    "​": "", "­": "",
+}
+
+
+def fold(text):
+    """(folded, index_map) for case- and typography-insensitive matching.
+
+    index_map[i] is the index in `text` that produced folded[i]. A ligature
+    contributes several folded characters that all map back to the one source
+    character, which is what lets a match on "fi" highlight the glyph that
+    carries it.
+    """
+    out = []
+    index_map = []
+    for i, ch in enumerate(text):
+        rep = _LIGATURES.get(ch)
+        if rep is None:
+            rep = _SIMPLE.get(ch, ch)
+        rep = rep.lower()
+        for c in rep:
+            out.append(c)
+            index_map.append(i)
+    return "".join(out), index_map
+
+
+class Line:
+    """One run of text with a box, and optionally a box per character."""
+
+    __slots__ = ("text", "box", "chars")
+
+    def __init__(self, text, box, chars=None):
+        self.text = text
+        self.box = box                  # (x0, y0, x1, y1) in stext units
+        self.chars = chars              # per-character boxes, or None
+
+    def __repr__(self):
+        return "Line(%r, %r)" % (self.text, self.box)
+
+
+class Page:
+    """The lines of one page, and the page box they are positioned in."""
+
+    __slots__ = ("lines", "width", "height", "probes")
+
+    def __init__(self, lines, width=None, height=None, probes=None):
+        self.lines = lines
+        self.width = width              # None from the JSON form
+        self.height = height
+        self.probes = probes            # squashed haystacks; see parse_json
+
+    def text(self):
+        return "\n".join(line.text for line in self.lines)
+
+
+class Hit:
+    """A match: which line, and the character span within it."""
+
+    __slots__ = ("page", "line", "start", "end")
+
+    def __init__(self, page, line, start, end):
+        self.page = page                # 0-based page index
+        self.line = line                # 0-based index into Page.lines
+        self.start = start              # source character offsets, [start, end)
+        self.end = end
+
+    def __eq__(self, other):
+        return (isinstance(other, Hit) and
+                (self.page, self.line, self.start, self.end) ==
+                (other.page, other.line, other.start, other.end))
+
+    def __repr__(self):
+        return "Hit(p%d, l%d, %d:%d)" % (self.page, self.line,
+                                         self.start, self.end)
+
+
+# ------------------------------------------------------------------ parsing
+
+_WHITESPACE = re.compile(r"\s+")
+
+
+def squash(text):
+    """Folded, with all whitespace removed. For the index only.
+
+    mutool's JSON drops the space at a span boundary that its XML keeps, so
+    "3) is a point" arrives as "3)" and "is a point" and rejoins as
+    "3)is a point". Comparing without whitespace at all costs the index
+    nothing -- it is a filter, and ignoring spaces can only widen it -- and
+    removed 3 of 10 measured misses.
+    """
+    return _WHITESPACE.sub("", fold(text)[0])
+
+
+def _in_reading_order(spans):
+    """Span texts joined top-to-bottom, left-to-right."""
+    ordered = sorted(spans, key=lambda s: ((s.box[1] + s.box[3]) / 2.0, s.box[0]))
+    return "".join(s.text for s in ordered)
+
+
+def _box_from_json(bbox):
+    x = float(bbox.get("x", 0.0))
+    y = float(bbox.get("y", 0.0))
+    return (x, y, x + float(bbox.get("w", 0.0)), y + float(bbox.get("h", 0.0)))
+
+
+def _same_row(row, span_range):
+    """Does a span belong to the row whose spans span `row` vertically?
+
+    Half the shorter extent must overlap. "Any overlap at all" looks safer
+    for an over-inclusive index and is not: it swallowed the following line
+    too, and sorting the combined spans by x interleaved the two, so
+    "inclusion of MetaPost" came out as "inclusion of" + the next line +
+    "MetaPost". Over-merging along a row only ever adds text; over-merging
+    across rows destroys the adjacency the search depends on.
+    """
+    lo, hi = row
+    y0, y1 = span_range
+    overlap = min(hi, y1) - max(lo, y0)
+    shorter = min(hi - lo, y1 - y0)
+    return overlap > 0 and overlap >= 0.5 * shorter
+
+
+def _merge_spans(spans):
+    """JSON's `lines` are style runs; join the ones sharing a row.
+
+    **This does not reproduce XML's lines, and must not be relied on to.**
+    JSON splits at every font change, so "X1" arrives as "X" and "1" and a
+    query spanning the change would be missed; but XML also splits a row
+    where the horizontal gap is wide, keeping "Parallelization Experiment"
+    apart from the page number "1" on the same baseline. Reconstructing that
+    rule from JSON alone reached 52 of 56 fixture pages and no further, so
+    it is not reconstructed at all.
+
+    Instead this joins every span sharing a row, gap or no gap, which can
+    only ever produce *more* text than XML would put on one line. That makes
+    the index over-inclusive: it may propose a page whose exact search finds
+    nothing, and it cannot miss a page that XML would match. False positives
+    cost one page of XML; false negatives would lose a result silently.
+    """
+    # Sweep in reading order, and hold each row to the *intersection* of the
+    # vertical extents already in it. Two weaker rules were tried and both
+    # broke on this page of the DVI manual: testing against whichever row
+    # opened first made the result depend on mutool's emit order, and
+    # testing against the previous span let one tall glyph bridge two lines
+    # -- a bullet 18 units high overlaps both the line it introduces and the
+    # one below, so the sweep chained them and sorting by x interleaved the
+    # two lines' words. An intersection cannot chain: absorbing the bullet
+    # narrows the row rather than widening it.
+    spans = sorted(spans, key=lambda s: ((s.box[1] + s.box[3]) / 2.0, s.box[0]))
+    rows = []
+    for span in spans:
+        extent = (span.box[1], span.box[3])
+        if rows and _same_row(rows[-1][1], extent):
+            rows[-1][0].append(span)
+            rows[-1][1] = (max(rows[-1][1][0], extent[0]),
+                           min(rows[-1][1][1], extent[1]))
+        else:
+            rows.append([[span], extent])
+    out = []
+    for row, _extent in rows:
+        row.sort(key=lambda s: s.box[0])
+        boxes = [s.box for s in row]
+        out.append(Line("".join(s.text for s in row),
+                        (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                         max(b[2] for b in boxes), max(b[3] for b in boxes))))
+    return out
+
+
+def parse_json(data):
+    """mutool `-F stext.json` -> [Page]. Cheap, line-level, no page size.
+
+    ~10x smaller than the XML form and ~14x faster to parse (6.7 MB / 2.3 s
+    against 68 MB / 6.3 s for a 338-page manual), which is why the
+    whole-document index is built from this and the XML is fetched only for
+    pages being drawn.
+
+    The page objects carry no page number, so the caller maps array index to
+    page itself -- that is why the whole requested range has to be parsed in
+    order rather than looked up.
+    """
+    if isinstance(data, bytes):
+        data = data.decode("utf-8", "replace")
+    doc = json.loads(data)
+    pages = doc.get("pages", []) if isinstance(doc, dict) else doc
+    out = []
+    for page in pages:
+        # Rows are built per block, not per page. Merging every block's spans
+        # into shared rows was tried, to catch a query spanning two axis
+        # labels of one plot: over 55,048 probes on 228 fixture pages it
+        # fixed that case and broke twenty-two others, 10 misses becoming 32.
+        lines = []
+        probes = []
+        page_spans = []
+        for block in page.get("blocks", []):
+            if block.get("type") != "text":
+                continue                # an image block has no text to match
+            spans = []
+            for line in block.get("lines", []):
+                text = line.get("text", "")
+                if text:
+                    spans.append(Line(text, _box_from_json(line.get("bbox", {}))))
+            if not spans:
+                continue
+            page_spans.extend(spans)
+            rows = _merge_spans(spans)
+            lines.extend(rows)
+            probes.extend(squash(row.text) for row in rows)
+            # Two supersets, because row grouping cannot be made to agree
+            # with mutool's own line building (see _merge_spans): the block's
+            # whole text in reading order, and below, the page's. A query
+            # that spans a boundary the rows got wrong is still found in one
+            # of these. They only ever add candidates.
+            probes.append(squash(_in_reading_order(spans)))
+        if page_spans:
+            probes.append(squash(_in_reading_order(page_spans)))
+        out.append(Page(lines, probes=[p for p in probes if p]))
+    return out
+
+
+_PAGE_ID = re.compile(r"page(\d+)")
+
+
+def _box_from_quad(quad):
+    """A char quad is four corners; rotated text makes them non-axis-aligned,
+    so take the bounding box rather than assuming corner order."""
+    nums = [float(v) for v in quad.split()]
+    xs = nums[0::2]
+    ys = nums[1::2]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def parse_xml(data):
+    """mutool `-F stext` -> [Page] with a box per character and a page size.
+
+    Returned in document order, same as parse_json. The `id` attribute holds
+    the real page number ("page112"), which the caller may need when only a
+    subset was requested.
+    """
+    if isinstance(data, bytes):
+        data = data.decode("utf-8", "replace")
+    root = ET.fromstring(data)
+    pages = []
+    for page_el in root.iter("page"):
+        lines = []
+        for line_el in page_el.iter("line"):
+            chars = []
+            text = []
+            for char_el in line_el.iter("char"):
+                quad = char_el.get("quad")
+                if quad is None:
+                    continue
+                text.append(char_el.get("c", ""))
+                chars.append(_box_from_quad(quad))
+            if not chars:
+                continue
+            box = (min(c[0] for c in chars), min(c[1] for c in chars),
+                   max(c[2] for c in chars), max(c[3] for c in chars))
+            lines.append(Line("".join(text), box, chars))
+        pages.append(Page(lines,
+                          float(page_el.get("width", 0.0) or 0.0),
+                          float(page_el.get("height", 0.0) or 0.0)))
+    return pages
+
+
+def page_numbers(data):
+    """The 1-based page numbers an XML stext blob covers, in order."""
+    if isinstance(data, bytes):
+        data = data.decode("utf-8", "replace")
+    return [int(m.group(1))
+            for m in _PAGE_ID.finditer(re.sub(r"(?s)<char.*?/>", "", data))]
+
+
+# ---------------------------------------------------------------- searching
+
+def search_page(page, query, page_index=0):
+    """Every occurrence of `query` in `page`, as Hits with source offsets.
+
+    Matching is per line. A phrase broken across a line ending is not found,
+    which is what every PDF reader does: mutool's lines are visual runs, so
+    "the end" and "of it" on two lines are not adjacent in any useful sense.
+    """
+    folded_query, _ = fold(query)
+    if not folded_query:
+        return []
+    hits = []
+    for i, line in enumerate(page.lines):
+        folded, index_map = fold(line.text)
+        start = folded.find(folded_query)
+        while start != -1:
+            end = start + len(folded_query)
+            # Map back to source offsets. end - 1 is the last folded character
+            # that is part of the match, and its source character is the last
+            # one to highlight.
+            hits.append(Hit(page_index, i, index_map[start],
+                            index_map[end - 1] + 1))
+            start = folded.find(folded_query, start + 1)
+    return hits
+
+
+def candidate_pages(pages, query, first_page=0):
+    """Pages that might contain `query`, from the cheap JSON index.
+
+    Deliberately not a hit count. The index joins spans more freely than
+    mutool's own line building does (see _merge_spans), so it can propose a
+    page whose exact search finds nothing -- but it cannot miss one. The
+    caller walks these in reading order and asks XML for the truth, which is
+    also why there is no global "N of M" up front: producing one would mean
+    fetching XML for every candidate page, and for a query like "e" that is
+    the whole document.
+    """
+    needle = squash(query)
+    if not needle:
+        return []
+    out = []
+    for offset, page in enumerate(pages):
+        haystacks = (page.probes if page.probes is not None
+                     else [squash(line.text) for line in page.lines])
+        for haystack in haystacks:
+            if needle in haystack:
+                out.append(first_page + offset)
+                break
+    return out
+
+
+def hit_rects(page, hit):
+    """Boxes covering a hit, in stext units.
+
+    One rect per run of characters on the same baseline: a hit inside one line
+    is normally a single rect, but mutool's `line` can wrap around a column
+    edge, and a rect spanning that gap would paint over the space between
+    columns. Characters are merged while they stay on the same row and do not
+    jump backwards.
+    """
+    line = page.lines[hit.line]
+    if not line.chars:
+        return [line.box]
+    chars = line.chars[hit.start:hit.end]
+    if not chars:
+        return []
+    rects = []
+    cur = list(chars[0])
+    for box in chars[1:]:
+        same_row = abs(box[1] - cur[1]) <= (cur[3] - cur[1]) * 0.5
+        forward = box[0] >= cur[0] - 0.5
+        if same_row and forward:
+            cur[0] = min(cur[0], box[0])
+            cur[1] = min(cur[1], box[1])
+            cur[2] = max(cur[2], box[2])
+            cur[3] = max(cur[3], box[3])
+        else:
+            rects.append(tuple(cur))
+            cur = list(box)
+    rects.append(tuple(cur))
+    return rects
+
+
+def scale_rects(rects, page_width, target_width_px, pad=0.0):
+    """stext units -> image pixels, as integer (x, y, w, h) tuples.
+
+    `page_width` is the stext/geometry page width -- the two were measured
+    equal on every fixture page, rotated ones included -- so one factor does
+    the whole job. `pad` grows each rect in stext units, which is how a
+    highlight gets a little air around the glyphs instead of clipping them.
+    """
+    if not page_width or page_width <= 0:
+        return []
+    scale = float(target_width_px) / float(page_width)
+    out = []
+    for x0, y0, x1, y1 in rects:
+        x0, y0 = (x0 - pad) * scale, (y0 - pad) * scale
+        x1, y1 = (x1 + pad) * scale, (y1 + pad) * scale
+        x, y = int(round(x0)), int(round(y0))
+        out.append((x, y, max(1, int(round(x1)) - x), max(1, int(round(y1)) - y)))
+    return out

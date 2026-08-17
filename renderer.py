@@ -606,6 +606,17 @@ class Backend:
     def text(self, pdf, pages, page_count=None):
         raise NotImplementedError
 
+    def stext(self, pdf, pages, form="json", page_count=None):
+        """Structured text with positions, or None where unsupported.
+
+        None rather than an exception: search highlighting is a feature that
+        degrades, not a failure. poppler-utils has no equivalent output --
+        `pdftotext -bbox-layout` gives word boxes in an HTML dialect with a
+        different model -- so the Poppler backend reads pages fine and simply
+        cannot place a highlight on them.
+        """
+        return None
+
     def outline(self, pdf):
         return []
 
@@ -819,6 +830,23 @@ class MuPdfBackend(Backend):
         _raise_for_stderr(err, os.path.basename(pdf))
         chunks = _split_text_pages(out, len(wanted))
         return dict(zip(wanted, chunks))
+
+    def stext(self, pdf, pages, form="json", page_count=None):
+        """Structured text for `pages`, raw. See pdftext for the parsers.
+
+        `form` is "json" for the cheap line-level index (~1.5 KB/page, no
+        page size) or "xml" for a quad per character plus the page box
+        (~7.5 KB/page). One call for a whole range: a subprocess per page is
+        ~130 ms of spawn, which is two minutes for a 1000-page document.
+        """
+        wanted = clamp_pages(pages, page_count)
+        if not wanted:
+            return ""
+        fmt = "stext.json" if form == "json" else "stext"
+        rc, out, err = run(self.argv("mutool", "draw", "-o", "-", "-F", fmt,
+                                     self.path(pdf), page_spec(wanted)))
+        _raise_for_stderr(err, os.path.basename(pdf))
+        return out
 
     def outline(self, pdf):
         rc, out, err = self._run_js(_OUTLINE_JS, pdf)

@@ -144,19 +144,21 @@ a document, and every figure and photograph comes back as a negative.
 The target: paper renders as the scheme's background, ink as its foreground,
 and coloured content keeps its hue rather than being complemented.
 
-Nothing here is decided; these are the candidates and what each one needs.
+**Decided: per-pixel remap.** The tint overlay is rejected — it tints ink
+and paper alike, and losing contrast is not an acceptable price for a
+cheaper implementation. The remap is what gives a native-looking page, so
+the work goes into finding it a fast path rather than into a shortcut that
+looks wrong.
 
 - **Detect the theme from the colour scheme's background luminance**, never
   `ui_info()['theme']['style']` — that reported `'light'` on a Mariana setup
   whose background is `#303841`. `view.style()` gives `background` and
   `foreground` directly, which are also the two colours to map onto.
-- **Tint overlay (cheap, and now known to be free).** Render inverted, then
-  lay a translucent rectangle of the scheme background over the whole page
-  through the M3 overlay construct — one band per page, measured at no
-  layout cost. This shifts pure black toward `#303841` for nothing, but it
-  tints ink and paper alike and so costs contrast. Worth trying first
-  because it is an hour's work and reversible.
-- **Per-pixel remap (correct, but needs a fast path).** Map luminance onto
+- ~~**Tint overlay.**~~ Rejected: a translucent scheme-coloured rectangle
+  over an inverted page is nearly free and shifts black toward `#303841`,
+  but it tints ink and paper alike and the contrast loss is the whole
+  problem it was meant to solve.
+- **Per-pixel remap — the chosen approach.** Map luminance onto
   the background→foreground ramp so paper *becomes* `#303841` and ink
   becomes `#d8dee9`, leaving saturated content alone. Doing this in the
   plugin host is the problem: a fit-width page is ~1384×1791, about 2.5 M

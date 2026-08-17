@@ -1,0 +1,358 @@
+"""Tests for pdftext.py: the text model, matching, and rect arithmetic.
+
+Half of these are pure and half spawn mutool against the fixtures, for the
+same reason test_renderer.py does: the failures worth catching are the ones
+where the parse is fine and the *coordinates* are wrong, and no synthetic
+blob can tell you that a highlight lands on the right glyph of a /Rotate 90
+page.
+
+The cross-check that matters most is test_json_and_xml_agree. The design
+takes hit counts from the cheap JSON index and rectangles from the XML, on
+the assumption that both enumerate the same lines in the same order. If
+mutool ever stops guaranteeing that, every highlight silently moves to the
+wrong line while the count stays right.
+"""
+
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import pdftext
+from pdftext import (Hit, Line, Page, candidate_pages, fold, hit_rects,
+                     page_numbers, parse_json, parse_xml, scale_rects,
+                     search_page)
+from test_renderer import (INHERITED, ROTATED, ROTATED_PAGE, SLIDES,
+                           UPRIGHT_PAGE, MUPDF, needs_mupdf)
+
+
+class TestFold(unittest.TestCase):
+
+    def test_case_and_index_map_are_one_to_one(self):
+        folded, index_map = fold("AbC")
+        self.assertEqual(folded, "abc")
+        self.assertEqual(index_map, [0, 1, 2])
+
+    def test_ligature_expands_and_maps_back_to_one_glyph(self):
+        """A search for "fi" must highlight the single glyph carrying it."""
+        folded, index_map = fold("ﬁne")
+        self.assertEqual(folded, "fine")
+        self.assertEqual(index_map, [0, 0, 1, 2])
+
+    def test_typographic_characters_match_what_people_type(self):
+        self.assertEqual(fold("don’t")[0], "don't")
+        self.assertEqual(fold("a—b")[0], "a-b")
+        self.assertEqual(fold("“q”")[0], '"q"')
+
+    def test_soft_hyphen_disappears_without_shifting_the_map(self):
+        folded, index_map = fold("co­op")
+        self.assertEqual(folded, "coop")
+        self.assertEqual([index_map[i] for i in range(4)], [0, 1, 3, 4])
+
+    def test_empty(self):
+        self.assertEqual(fold(""), ("", []))
+
+
+class TestSearch(unittest.TestCase):
+
+    def page(self, *texts):
+        return Page([Line(t, (0.0, 10.0 * i, 100.0, 10.0 * i + 8.0))
+                     for i, t in enumerate(texts)])
+
+    def test_finds_every_occurrence_including_overlapping_starts(self):
+        hits = search_page(self.page("aaa"), "aa")
+        self.assertEqual([(h.start, h.end) for h in hits], [(0, 2), (1, 3)])
+
+    def test_matches_are_case_insensitive(self):
+        hits = search_page(self.page("The Cat"), "cat")
+        self.assertEqual([(h.start, h.end) for h in hits], [(4, 7)])
+
+    def test_hit_carries_line_and_page_index(self):
+        hits = search_page(self.page("no", "yes here"), "here", page_index=7)
+        self.assertEqual(hits, [Hit(7, 1, 4, 8)])
+
+    def test_ligature_hit_spans_the_source_glyph(self):
+        hits = search_page(self.page("ﬁnd"), "find")
+        self.assertEqual([(h.start, h.end) for h in hits], [(0, 3)])
+
+    def test_a_phrase_across_a_line_ending_is_not_found(self):
+        """Documented behaviour, not an oversight: mutool's lines are visual
+        runs, so text on two lines is not adjacent in any useful sense."""
+        self.assertEqual(search_page(self.page("the end", "of it"),
+                                     "end of"), [])
+
+    def test_empty_query_finds_nothing(self):
+        self.assertEqual(search_page(self.page("anything"), ""), [])
+
+    def test_candidate_pages_lists_each_page_once(self):
+        pages = [self.page("a b a"), self.page("nothing"), self.page("a")]
+        self.assertEqual(candidate_pages(pages, "a"), [0, 2])
+
+    def test_candidate_pages_offsets_by_the_first_page(self):
+        self.assertEqual(candidate_pages([self.page("x")], "x", first_page=41),
+                         [41])
+
+
+class TestHitRects(unittest.TestCase):
+
+    def line_with_chars(self, text, boxes):
+        return Page([Line(text, boxes[0], boxes)])
+
+    def test_a_run_on_one_baseline_merges_to_one_rect(self):
+        boxes = [(0.0, 0.0, 10.0, 12.0), (10.0, 0.0, 20.0, 12.0),
+                 (20.0, 0.0, 30.0, 12.0)]
+        page = self.line_with_chars("abc", boxes)
+        rects = hit_rects(page, Hit(0, 0, 0, 3))
+        self.assertEqual(rects, [(0.0, 0.0, 30.0, 12.0)])
+
+    def test_a_backwards_jump_starts_a_new_rect(self):
+        """A wrapped run must not paint across the gap between columns."""
+        boxes = [(200.0, 0.0, 210.0, 12.0), (210.0, 0.0, 220.0, 12.0),
+                 (10.0, 40.0, 20.0, 52.0)]
+        page = self.line_with_chars("abc", boxes)
+        rects = hit_rects(page, Hit(0, 0, 0, 3))
+        self.assertEqual(rects, [(200.0, 0.0, 220.0, 12.0),
+                                 (10.0, 40.0, 20.0, 52.0)])
+
+    def test_falls_back_to_the_line_box_without_char_data(self):
+        page = Page([Line("abc", (1.0, 2.0, 3.0, 4.0))])
+        self.assertEqual(hit_rects(page, Hit(0, 0, 0, 3)), [(1.0, 2.0, 3.0, 4.0)])
+
+    def test_covers_only_the_matched_span(self):
+        boxes = [(0.0, 0.0, 10.0, 12.0), (10.0, 0.0, 20.0, 12.0),
+                 (20.0, 0.0, 30.0, 12.0)]
+        page = self.line_with_chars("abc", boxes)
+        self.assertEqual(hit_rects(page, Hit(0, 0, 1, 2)),
+                         [(10.0, 0.0, 20.0, 12.0)])
+
+
+class TestScaleRects(unittest.TestCase):
+
+    def test_scales_by_the_page_width(self):
+        # 600 pt page shown 1200 px wide: everything doubles.
+        self.assertEqual(scale_rects([(10.0, 20.0, 30.0, 40.0)], 600.0, 1200),
+                         [(20, 40, 40, 40)])
+
+    def test_padding_grows_the_rect_in_stext_units(self):
+        got = scale_rects([(10.0, 20.0, 30.0, 40.0)], 600.0, 1200, pad=1.0)
+        self.assertEqual(got, [(18, 38, 44, 44)])
+
+    def test_a_degenerate_rect_still_has_a_visible_size(self):
+        got = scale_rects([(10.0, 20.0, 10.0, 20.0)], 600.0, 600)
+        self.assertEqual(got, [(10, 20, 1, 1)])
+
+    def test_no_page_width_yields_nothing_rather_than_dividing_by_zero(self):
+        self.assertEqual(scale_rects([(0.0, 0.0, 1.0, 1.0)], 0.0, 800), [])
+
+
+class TestParseJson(unittest.TestCase):
+
+    def test_image_blocks_are_skipped(self):
+        data = ('{"pages":[{"blocks":['
+                '{"type":"image","bbox":{"x":0,"y":0,"w":9,"h":9}},'
+                '{"type":"text","bbox":{"x":1,"y":2,"w":3,"h":4},'
+                '"lines":[{"bbox":{"x":1,"y":2,"w":3,"h":4},"text":"hi"}]}'
+                ']}]}')
+        pages = parse_json(data)
+        self.assertEqual(len(pages), 1)
+        self.assertEqual([l.text for l in pages[0].lines], ["hi"])
+        self.assertEqual(pages[0].lines[0].box, (1.0, 2.0, 4.0, 6.0))
+
+    def test_a_page_with_no_text_is_still_a_page(self):
+        """Page indices are positional, so dropping an empty page would shift
+        every later page's number by one."""
+        pages = parse_json('{"pages":[{"blocks":[]},{"blocks":[]}]}')
+        self.assertEqual(len(pages), 2)
+        self.assertEqual(pages[0].lines, [])
+
+
+class TestParseXml(unittest.TestCase):
+
+    XML = ('<document><page id="page3" width="200" height="100"><block>'
+           '<line><char quad="0 0 10 0 0 12 10 12" c="h"/>'
+           '<char quad="10 0 20 0 10 12 20 12" c="i"/></line>'
+           '</block></page></document>')
+
+    def test_chars_become_boxes_and_text(self):
+        pages = parse_xml(self.XML)
+        self.assertEqual(len(pages), 1)
+        line = pages[0].lines[0]
+        self.assertEqual(line.text, "hi")
+        self.assertEqual(line.chars, [(0.0, 0.0, 10.0, 12.0),
+                                      (10.0, 0.0, 20.0, 12.0)])
+        self.assertEqual(line.box, (0.0, 0.0, 20.0, 12.0))
+
+    def test_page_size_is_read(self):
+        page = parse_xml(self.XML)[0]
+        self.assertEqual((page.width, page.height), (200.0, 100.0))
+
+    def test_a_rotated_quad_becomes_its_bounding_box(self):
+        """Corner order is not guaranteed once text is rotated, so the box
+        comes from min/max rather than from quad[0] and quad[6]."""
+        xml = ('<document><page id="page1" width="10" height="10"><block>'
+               '<line><char quad="30 5 30 15 20 5 20 15" c="r"/></line>'
+               '</block></page></document>')
+        self.assertEqual(parse_xml(xml)[0].lines[0].chars,
+                         [(20.0, 5.0, 30.0, 15.0)])
+
+    def test_page_numbers_are_the_real_ones(self):
+        self.assertEqual(page_numbers(self.XML), [3])
+
+
+@needs_mupdf
+class TestAgainstFixtures(unittest.TestCase):
+    """The parts that only a real document can be wrong about."""
+
+    def index(self, pdf, pages):
+        return parse_json(MUPDF.stext(pdf, pages, "json"))
+
+    def boxes(self, pdf, pages):
+        return parse_xml(MUPDF.stext(pdf, pages, "xml"))
+
+    def test_the_index_never_misses_a_page_xml_would_match(self):
+        """The one property the whole search design rests on.
+
+        The JSON index only decides which pages are worth fetching XML for,
+        so it is allowed to over-propose and forbidden to miss. Every string
+        that exists on an XML line must make its page a candidate -- if this
+        fails, a search silently skips a page that visibly contains the
+        text. Reconstructing XML's exact lines from JSON was tried first and
+        reached 52 of 56 fixture pages, which is why the design asks for
+        this weaker property instead of that stronger one.
+        """
+        for pdf, pages in ((SLIDES, [1, 2, 3, 4]),
+                           (INHERITED, [1, 2, 3, 4, 5]),
+                           (ROTATED, [110, 111, 112, 113])):
+            js = self.index(pdf, pages)
+            xml = self.boxes(pdf, pages)
+            self.assertEqual(len(js), len(xml))
+            for offset, (index_page, xml_page) in enumerate(zip(js, xml)):
+                for line in xml_page.lines:
+                    text = line.text.strip()
+                    if len(text) < 4:
+                        continue        # too short to be a meaningful probe
+                    # A slice from the middle, so the probe crosses whatever
+                    # span boundaries the line happens to contain.
+                    start = max(0, len(text) // 2 - 3)
+                    probe = text[start:start + 6]
+                    self.assertEqual(
+                        candidate_pages([index_page], probe), [0],
+                        "%s page %d: index misses %r from line %r"
+                        % (os.path.basename(pdf), pages[offset], probe,
+                           line.text))
+
+    # Two pages of the pstricks manual defeat the index: their headings are
+    # set along a curve, so the glyphs' boxes have no reading order that
+    # reproduces the line mutool builds from them. Named rather than
+    # tolerated as a rate, so that a regression anywhere else still fails.
+    KNOWN_UNINDEXABLE = {149, 162}
+
+    def test_the_index_misses_nothing_across_a_wide_sweep(self):
+        """The systematic version of the test above.
+
+        Every 5th 6-character window of every XML line on 60 pages, which is
+        how the three-tier filter was arrived at: rows alone missed 10 of
+        55,048 probes, adding the block concatenation left 3, and whitespace
+        insensitivity accounts for the rest.
+        """
+        checked = 0
+        misses = []
+        for pdf, pages in ((SLIDES, [1, 2, 3, 4]),
+                           (INHERITED, list(range(1, 22))),
+                           (ROTATED, list(range(140, 175)))):
+            js = self.index(pdf, pages)
+            xml = self.boxes(pdf, pages)
+            for offset, (index_page, xml_page) in enumerate(zip(js, xml)):
+                if pages[offset] in self.KNOWN_UNINDEXABLE:
+                    continue
+                for line in xml_page.lines:
+                    text = line.text.strip()
+                    if len(text) < 4:
+                        continue
+                    for start in range(0, max(1, len(text) - 6), 5):
+                        probe = text[start:start + 6]
+                        if not pdftext.squash(probe):
+                            continue
+                        checked += 1
+                        if candidate_pages([index_page], probe) != [0]:
+                            misses.append((os.path.basename(pdf),
+                                           pages[offset], probe, line.text))
+        self.assertGreater(checked, 5000, "sweep did not actually run")
+        self.assertEqual(misses, [], "%d of %d probes missed" % (len(misses),
+                                                                 checked))
+
+    def test_the_known_unindexable_pages_are_still_the_only_ones(self):
+        """If mutool starts handling curved headings differently, the
+        exclusion above becomes a lie that hides real misses."""
+        page = self.boxes(ROTATED, [162])[0]
+        index = self.index(ROTATED, [162])[0]
+        probes = [l.text.strip()[:6] for l in page.lines
+                  if len(l.text.strip()) >= 6]
+        self.assertTrue(any(candidate_pages([index], p) != [0] for p in probes),
+                        "page 162 now indexes cleanly; drop it from "
+                        "KNOWN_UNINDEXABLE rather than leaving it excluded")
+
+    def test_page_box_matches_geometry_even_when_rotated(self):
+        """The whole coordinate story rests on this: one scale factor, no
+        CropBox offset, no rotation to undo."""
+        geom = MUPDF.geometry(ROTATED)
+        for page in (UPRIGHT_PAGE, ROTATED_PAGE):
+            got = self.boxes(ROTATED, [page])[0]
+            box = geom[page - 1]
+            self.assertAlmostEqual(got.width, box.w_pt, places=1)
+            self.assertAlmostEqual(got.height, box.h_pt, places=1)
+
+    def test_rotated_page_is_landscape(self):
+        """Guards the fixture itself: if page 112 ever stops being the
+        rotated one, the test above proves nothing."""
+        self.assertGreater(self.boxes(ROTATED, [ROTATED_PAGE])[0].width,
+                           self.boxes(ROTATED, [UPRIGHT_PAGE])[0].width)
+
+    def test_highlights_land_inside_the_page(self):
+        for page_no in (UPRIGHT_PAGE, ROTATED_PAGE):
+            with self.subTest(page=page_no):
+                page = self.boxes(ROTATED, [page_no])[0]
+                # Query drawn from the page itself: a fixed word would make
+                # this test silently vacuous the day the fixture changes.
+                words = [w for line in page.lines for w in line.text.split()
+                         if len(w) >= 3]
+                self.assertTrue(words, "fixture page has no text to place")
+                hits = search_page(page, words[len(words) // 2])
+                self.assertTrue(hits)
+                width_px = 800
+                height_px = int(round(width_px * page.height / page.width))
+                for hit in hits:
+                    for x, y, w, h in scale_rects(hit_rects(page, hit),
+                                                  page.width, width_px):
+                        self.assertGreaterEqual(x, 0)
+                        self.assertGreaterEqual(y, 0)
+                        self.assertLessEqual(x + w, width_px + 1)
+                        self.assertLessEqual(y + h, height_px + 1)
+
+    def test_a_hit_is_narrower_than_its_line(self):
+        """The point of using char quads at all: a one-word match must not
+        paint the whole line."""
+        page = self.boxes(SLIDES, [1])[0]
+        target = None
+        for i, line in enumerate(page.lines):
+            if len(line.text.split()) > 1:
+                target = (i, line.text.split()[0])
+                break
+        self.assertIsNotNone(target, "no multi-word line in the fixture")
+        i, word = target
+        hits = [h for h in search_page(page, word) if h.line == i]
+        self.assertTrue(hits)
+        rects = hit_rects(page, hits[0])
+        span = max(r[2] for r in rects) - min(r[0] for r in rects)
+        line_span = page.lines[i].box[2] - page.lines[i].box[0]
+        self.assertLess(span, line_span)
+
+    def test_stext_is_not_offered_by_a_backend_that_cannot_do_it(self):
+        from renderer import Backend
+        self.assertIsNone(Backend.stext(None, "x.pdf", [1]))
+
+
+if __name__ == "__main__":
+    unittest.main()
