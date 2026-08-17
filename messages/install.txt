@@ -64,6 +64,10 @@ PdfPane shows the page as an image, so there is no selecting text by dragging
 across it -- Sublime's minihtml gives a phantom no drag event. Use "PdfPane:
 Extract text" for a selectable copy.
 
+Dark mode remaps the page onto your colour scheme rather than inverting it,
+and decides per page, so a dark slide deck is not turned white. Set
+"invert_style": "simple" for a plain inversion instead.
+
 Searching (ctrl+f, then f3 / shift+f3) does highlight the matches on the page,
 and links in the PDF are clickable. Search needs the MuPDF backend: Poppler
 ships no structured-text output, so on Poppler pages render normally and

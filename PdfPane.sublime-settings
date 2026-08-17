@@ -63,6 +63,18 @@
     // in minihtml, so the page placeholder colour follows it too.
     "invert": "auto",
 
+    // How a darkened page is produced.
+    //   "scheme" -- remap the page onto this colour scheme: paper becomes the
+    //               editor background and ink becomes its foreground, with
+    //               colours in between shifted rather than complemented. The
+    //               polarity is decided per page, so a slide deck that is
+    //               already dark keeps its dark background instead of being
+    //               turned white. Costs about 8% more render time and needs
+    //               the MuPDF backend.
+    //   "simple" -- an exact per-channel inversion, which is what a PDF
+    //               reader usually does. No extra cost.
+    "invert_style": "scheme",
+
     // Centre a page narrower than the window. minihtml's text-align:center
     // does nothing to a block phantom -- it shrink-wraps to the image -- so
     // this is a computed left padding, and it is dropped to zero as soon as

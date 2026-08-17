@@ -282,6 +282,7 @@ class Viewer:
         self.last_refit = 0.0
         self.ps = sublime.PhantomSet(view, "pdfpane")
         self.placeholder = solid_png((48, 56, 65))
+        self.tint = None            # (ink, paper) for scheme-matched dark mode
         self.cond = threading.Condition()
         self._wake = False
         self._stopped = False
@@ -487,13 +488,36 @@ class Viewer:
         flash a light rectangle into a black document every time a page is
         evicted. Hence: rebuilt on every toggle, not set once at load.
         """
-        if self.invert:
+        style = self.view.style() if hasattr(self.view, "style") else {}
+        background = parse_color(style.get("background"))
+        self.tint = self._tint_colours(style)
+        if self.tint is not None:
+            # Scheme-matched dark mode: paper becomes the editor background,
+            # so that is what a page not yet resident must show. A black
+            # placeholder here would flash a hole in the document.
+            rgb = background
+        elif self.invert:
             rgb = (0, 0, 0)
         else:
-            style = self.view.style() if hasattr(self.view, "style") else {}
-            rgb = parse_color(style.get("background"))
+            rgb = background
         self.placeholder = solid_png(rgb)
         self._html.clear()          # placeholders are baked into the html
+
+    def _tint_colours(self, style):
+        """(ink, paper) for the scheme-matched dark mode, or None.
+
+        None means the plain per-channel inversion -- which is what
+        "invert_style": "simple" selects, and it costs nothing extra because
+        the tinted path is simply never taken.
+        """
+        if not self.invert or not self.backend.supports_tint:
+            return None
+        if settings().get("invert_style", "scheme") != "scheme":
+            return None
+        ink = parse_color(style.get("foreground"), (216, 222, 233))
+        paper = parse_color(style.get("background"), (48, 56, 65))
+        return ((ink[0] << 16) | (ink[1] << 8) | ink[2],
+                (paper[0] << 16) | (paper[1] << 8) | paper[2])
 
     def html(self, i):
         """Per-page minihtml, memoised.
@@ -641,14 +665,20 @@ class Viewer:
                 self._wake = False
                 batch = self._next_batch()
                 gen, width, invert = self.generation, self.width, self.invert
+                tint = self.tint
             if not batch:
                 continue
 
             data, error = {}, None
             try:
-                rendered = self.backend.render(
-                    self.path, [p + 1 for p in batch], width,
-                    invert=invert, page_count=self.n_pages())
+                if tint is not None:
+                    rendered = self.backend.render_tinted(
+                        self.path, [p + 1 for p in batch], width,
+                        tint[0], tint[1], page_count=self.n_pages())
+                else:
+                    rendered = self.backend.render(
+                        self.path, [p + 1 for p in batch], width,
+                        invert=invert, page_count=self.n_pages())
                 for page, png in rendered.items():
                     data[page - 1] = encode_png(png)
             except Exception as e:
@@ -660,22 +690,25 @@ class Viewer:
             # is precisely the staleness check in deliver(), and it would pass
             # a render made at the old width or the old inversion as current.
             sublime.set_timeout(
-                lambda g=gen, w=width, iv=invert, b=batch, d=data, e=error:
-                    self.deliver(g, w, iv, b, d, e), 0)
+                lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data,
+                e=error: self.deliver(g, w, iv, t, b, d, e), 0)
             # Re-check immediately: the batch is out of the picture as far as
             # _next_batch is concerned (it is in `inflight`), so the worker can
             # start the next one without waiting for the delivery to land.
             with self.cond:
                 self._wake = True
 
-    def deliver(self, gen, width, invert, batch, data, error):
+    def deliver(self, gen, width, invert, tint, batch, data, error):
         # Under the lock so that the worker, which reads these three
         # collections while deciding what to render next, never sees a batch
         # half-retired.
         with self.cond:
             self.inflight.difference_update(batch)
+            # tint is part of the identity of a raster, exactly as width and
+            # invert are: a page rendered for the previous colour scheme is
+            # as wrong as one rendered at the previous width.
             stale = (gen != self.generation or width != self.width
-                     or invert != self.invert)
+                     or invert != self.invert or tint != self.tint)
             if not stale:
                 self.cache.update(data)
                 for page in data:
@@ -1558,6 +1591,23 @@ VIEW_SETTINGS = {
     "caret_style": "solid",
     "translate_tabs_to_spaces": False,
 }
+
+
+def restyle_all():
+    """Re-evaluate scheme-dependent render state for every open viewer.
+
+    Called when the settings file changes, because invert_style decides
+    whether a page is rendered through the tinted path at all -- and a
+    raster made the other way is as stale as one made at the wrong width.
+    Only viewers whose colours actually moved are re-rendered.
+    """
+    for viewer in list(VIEWERS.values()):
+        if not viewer.view.is_valid() or viewer.layout is None:
+            continue
+        before = viewer.tint
+        viewer.refresh_placeholder()
+        if viewer.tint != before:
+            viewer.invalidate()
 
 
 def prepare_view(view, path):

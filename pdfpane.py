@@ -666,6 +666,7 @@ def plugin_loaded():
 
 def _settings_changed():
     V.discover_backend(force=True)
+    V.restyle_all()
 
 
 def plugin_unloaded():

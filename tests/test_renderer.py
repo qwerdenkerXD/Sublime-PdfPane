@@ -847,3 +847,150 @@ class TestLinks(unittest.TestCase):
         """poppler-utils ships no link dumper, so the feature degrades
         rather than failing."""
         self.assertEqual(POPPLER.links(INHERITED), [])
+
+
+def decode_rgb_png(raw):
+    """Minimal 8-bit RGB PNG decoder: (width, height, rows of (r,g,b)).
+
+    Written out rather than skipped because the whole point of the tinted
+    render is *which colours come out*, and asserting on file size or a
+    header would test everything except that.
+    """
+    width = height = None
+    idat = b""
+    i = 8
+    while i < len(raw):
+        length = struct.unpack(">I", raw[i:i + 4])[0]
+        tag = raw[i + 4:i + 8]
+        data = raw[i + 8:i + 8 + length]
+        if tag == b"IHDR":
+            width, height, depth, ctype = struct.unpack(">IIBB", data[:10])
+            assert depth == 8 and ctype == 2, (depth, ctype)
+        elif tag == b"IDAT":
+            idat += data
+        i += 12 + length
+    flat = zlib.decompress(idat)
+    stride = width * 3
+    rows, previous = [], bytearray(stride)
+    pos = 0
+    for _y in range(height):
+        filt = flat[pos]
+        line = bytearray(flat[pos + 1:pos + 1 + stride])
+        pos += 1 + stride
+        for x in range(stride):
+            a = line[x - 3] if x >= 3 else 0
+            b = previous[x]
+            c = previous[x - 3] if x >= 3 else 0
+            if filt == 1:
+                line[x] = (line[x] + a) & 0xFF
+            elif filt == 2:
+                line[x] = (line[x] + b) & 0xFF
+            elif filt == 3:
+                line[x] = (line[x] + (a + b) // 2) & 0xFF
+            elif filt == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[x] = (line[x] + pr) & 0xFF
+        rows.append([tuple(line[x:x + 3]) for x in range(0, stride, 3)])
+        previous = line
+    return width, height, rows
+
+
+@needs_mupdf
+class TestRenderTinted(unittest.TestCase):
+    """Scheme-matched dark mode: what colours actually come out.
+
+    The property that matters is polarity independence. A page on white paper
+    and a slide already on a dark background must BOTH end up with the
+    editor's background behind them -- a fixed mapping turns the second one
+    light, which is exactly the bug this feature was redesigned around.
+    """
+
+    INK = 0xd8dee9          # Mariana foreground
+    PAPER = 0x303841        # Mariana background
+
+    def dominant(self, pdf, page):
+        """The page's most common colour -- its background.
+
+        Not a corner pixel: mutool antialiases the page edge, so pixel (2,2)
+        of a white page comes back around (68,76,85) rather than the
+        background it is a hair away from. The modal colour is what "the
+        paper" means.
+        """
+        got = MUPDF.render_tinted(pdf, [page], 120, self.INK, self.PAPER,
+                                  page_count=PAGE_COUNTS[pdf])
+        self.assertIn(page, got)
+        _w, _h, rows = decode_rgb_png(got[page])
+        counts = {}
+        for row in rows:
+            for pixel in row:
+                counts[pixel] = counts.get(pixel, 0) + 1
+        return max(counts, key=counts.get)
+
+    def near_background(self, colour):
+        """Is this colour the editor's background rather than its ink?
+
+        Not an equality: tint is a linear map from the source's black and
+        white points, so only a page whose paper is *pure* white lands on the
+        background exactly. slides.pdf's background is (30,30,30), which maps
+        to (68,76,85) -- close to the editor background, nowhere near its
+        foreground. That is the property worth asserting.
+        """
+        background = (0x30, 0x38, 0x41)
+        foreground = (0xd8, 0xde, 0xe9)
+        to_bg = sum(abs(colour[i] - background[i]) for i in range(3))
+        to_fg = sum(abs(colour[i] - foreground[i]) for i in range(3))
+        return to_bg < to_fg, to_bg, to_fg
+
+    def test_a_white_page_lands_exactly_on_the_scheme_background(self):
+        """Pure white paper is the case where the map is exact."""
+        self.assertEqual(self.dominant(INHERITED, 1), (0x30, 0x38, 0x41))
+
+    def test_an_already_dark_page_stays_dark(self):
+        """The bug this feature was redesigned around: a fixed mapping turns
+        a dark slide deck into a light one."""
+        colour = self.dominant(SLIDES, 1)
+        near, to_bg, to_fg = self.near_background(colour)
+        self.assertTrue(near, "slide background %s is nearer the editor "
+                              "foreground (%d) than its background (%d)"
+                              % (colour, to_fg, to_bg))
+
+    def test_both_polarities_end_up_on_the_dark_side(self):
+        for pdf, page in ((INHERITED, 1), (SLIDES, 1)):
+            colour = self.dominant(pdf, page)
+            self.assertTrue(self.near_background(colour)[0],
+                            "%s page %d gave %s"
+                            % (os.path.basename(pdf), page, colour))
+
+    def test_a_rotated_page_is_tinted_like_any_other(self):
+        got = MUPDF.render_tinted(ROTATED, [ROTATED_PAGE], 120, self.INK,
+                                  self.PAPER, page_count=PAGE_COUNTS[ROTATED])
+        w, h, rows = decode_rgb_png(got[ROTATED_PAGE])
+        self.assertGreater(w, h, "page 112 is the landscape one")
+        counts = {}
+        for row in rows:
+            for pixel in row:
+                counts[pixel] = counts.get(pixel, 0) + 1
+        self.assertTrue(self.near_background(max(counts, key=counts.get))[0])
+
+    def test_a_batch_comes_back_whole(self):
+        got = MUPDF.render_tinted(SLIDES, [1, 2, 3, 4], 120, self.INK,
+                                  self.PAPER, page_count=4)
+        self.assertEqual(sorted(got), [1, 2, 3, 4])
+
+    def test_pages_outside_the_document_are_dropped(self):
+        got = MUPDF.render_tinted(SLIDES, [1, 99], 120, self.INK, self.PAPER,
+                                  page_count=4)
+        self.assertEqual(sorted(got), [1])
+
+    def test_no_temp_directory_survives_the_call(self):
+        import glob, tempfile as tf
+        before = set(glob.glob(os.path.join(tf.gettempdir(), "pdfpane-tint-*")))
+        MUPDF.render_tinted(SLIDES, [1], 120, self.INK, self.PAPER, page_count=4)
+        after = set(glob.glob(os.path.join(tf.gettempdir(), "pdfpane-tint-*")))
+        self.assertEqual(after - before, set())
+
+    def test_poppler_declines_rather_than_pretending(self):
+        self.assertFalse(PopplerBackend.supports_tint)
+        self.assertIsNone(Backend.render_tinted(None, "x.pdf", [1], 100, 0, 0))

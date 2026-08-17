@@ -18,8 +18,9 @@ position.
   count
 - Re-renders in place when the file changes on disk, holding scroll position
 - Zoom, go to page, PDF outline, keyboard scrolling
-- Inverted colours for dark themes, done in the renderer as an exact
-  per-channel inversion rather than a CSS filter
+- A dark mode that matches your colour scheme: paper becomes the editor
+  background and ink its foreground, decided per page so a slide deck that is
+  already dark stays dark instead of being flipped
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
 - Search the text and highlight the matches on the page itself, with
@@ -97,6 +98,9 @@ there. The ones worth knowing:
   a page count, because a page of vector text costs about 250 KB at a 1400px
   render width and a scanned page costs several megabytes.
 - `invert` — `"off"`, `"on"` or `"auto"` (follow the colour scheme)
+- `invert_style` — `"scheme"` remaps the page onto your colour scheme (needs
+  MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
+  and costs nothing
 - `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
 - `centre_pages` — centre a page narrower than the window. minihtml's

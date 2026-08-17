@@ -177,6 +177,37 @@ a document, and every figure and photograph comes back as a negative.
 The target: paper renders as the scheme's background, ink as its foreground,
 and coloured content keeps its hue rather than being complemented.
 
+**Built, 2026-08-17** — `renderer.render_tinted()`, `"invert_style"` setting,
+default `"scheme"`. What the measurements changed:
+
+- MuPDF has the remap in C: `Pixmap.tint(ink, paper)` via `mutool run`.
+  `mutool draw` has `-I` and `-G` but no tint, so the JS binding is the only
+  route, and its Buffer can only `save()` to a path — `saveAsPNG` unlinks its
+  target first, so `/dev/stdout` is refused. Dark mode is therefore the one
+  render path that uses a temp directory, created and removed per call.
+- **Polarity has to be decided per page.** A fixed mapping turns an
+  already-dark slide deck *light*. Measured: a text page sits at modal
+  luminance band 15/15, a dark slide at 1/15 — not close, so a sparse grid
+  settles it. An already-dark page gets the same two colours swapped, which
+  lands its background on the editor's.
+- Sampling every pixel of a separate 64 px thumbnail cost 15 ms/page — five
+  seconds for a 338-page document. Sampling a coarse grid of the page already
+  being rendered brings the whole batch to **8% over a plain render**.
+- The map is linear from the source's black and white points, so only *pure*
+  white paper lands on the editor background exactly. slides.pdf's background
+  is (30,30,30) and maps to (68,76,85) — close, and approved by eye. Making
+  the page's own background land exactly on the editor background is possible
+  (solve for the endpoint from the measured modal luminance) and is **not**
+  done, because what was reviewed and approved was this.
+- A grayscale-plus-palette rewrite was the other candidate: 0.44 ms per page,
+  half the PNG size, no temp files, and it keeps the batched stdout pipeline.
+  Rejected on looks — everything becomes duotone, and colour figures lose
+  their hue. Worth remembering if the temp files ever become a problem.
+
+**Still open:** a full-page photograph has no dominant light or dark band, so
+the modal rule may tint it as though it were paper. Wanted: a cheap
+measurement that distinguishes pictorial pages from text on paper.
+
 **Decided: per-pixel remap.** The tint overlay is rejected — it tints ink
 and paper alike, and losing contrast is not an acceptable price for a
 cheaper implementation. The remap is what gives a native-looking page, so

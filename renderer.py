@@ -141,6 +141,19 @@ class PageBox:
 
 # ------------------------------------------------------------- subprocesses
 
+def _rmtree(path):
+    """Remove a temp directory without ever raising into a render."""
+    try:
+        for name in os.listdir(path):
+            try:
+                os.unlink(os.path.join(path, name))
+            except OSError:
+                pass
+        os.rmdir(path)
+    except OSError:
+        pass
+
+
 def _hidden():
     """startupinfo/creationflags that keep a console window from flashing.
 
@@ -628,6 +641,9 @@ class Backend:
     # backend cannot place a highlight is to spend a subprocess and get None
     # back, which is too late to tell the user search is unavailable.
     supports_stext = False
+    # Whether render_tinted() works. Poppler cannot: the remap is a MuPDF
+    # pixmap operation with no command-line equivalent.
+    supports_tint = False
     speed_factor = 1.0
 
     def __init__(self, tools):
@@ -659,6 +675,15 @@ class Backend:
 
     def text(self, pdf, pages, page_count=None):
         raise NotImplementedError
+
+    def render_tinted(self, pdf, pages, width, ink, paper, page_count=None):
+        """Render remapped to two colours, or None where unsupported.
+
+        None rather than an exception, like stext(): a backend that cannot do
+        this still renders pages perfectly well, it just cannot offer the
+        scheme-matched dark mode.
+        """
+        return None
 
     def stext(self, pdf, pages, form="json", page_count=None):
         """Structured text with positions, or None where unsupported.
@@ -766,6 +791,62 @@ if (doc.needsPassword()) {
 }
 """
 
+
+# Scheme-matched dark mode. mutool draw has -I (invert) and -G (gamma) but no
+# tint, so this is the only route: MuPDF's fz_tint_pixmap, reached through the
+# JS binding, maps black to one colour and white to another and leaves the
+# hues in between shifted rather than destroyed.
+#
+# Polarity is decided per page, from the page already rendered rather than a
+# second pass. A slide deck that is already dark would otherwise be turned
+# *light* by a fixed mapping -- measured on the fixtures, a text page sits at
+# modal luminance band 15/15 and a dark slide at 1/15, so the two are not
+# close and a sparse grid settles it. An already-dark page gets the same two
+# colours the other way round, which lands its background on the editor's
+# instead of on paper white.
+#
+# The sampling step is coarse on purpose: a few hundred points is plenty for a
+# landslide, and every getSample() is a muJS call. Sampling every pixel of a
+# 64px thumbnail measured 15 ms per page, five seconds for a 338-page
+# document; this way the whole tinted batch costs ~8% more than a plain one.
+_TINT_JS = r"""
+var doc = Document.openDocument(scriptArgs[0]);
+var width = parseInt(scriptArgs[1]);
+var outdir = scriptArgs[2];
+var ink = parseInt(scriptArgs[3]);
+var paper = parseInt(scriptArgs[4]);
+var STEP = 24;
+if (doc.needsPassword()) {
+	print("PASSWORD");
+} else {
+	var count = doc.countPages();
+	for (var i = 5; i < scriptArgs.length; i++) {
+		var n = parseInt(scriptArgs[i]);
+		if (n < 1 || n > count) continue;
+		try {
+			var page = doc.loadPage(n - 1);
+			var b = page.getBounds();
+			var w = b[2] - b[0];
+			if (w <= 0) continue;
+			var pix = page.toPixmap(Matrix.scale(width / w, width / w),
+			                        ColorSpace.DeviceRGB, false);
+			var hist = [];
+			for (var k = 0; k < 16; k++) hist[k] = 0;
+			for (var y = 0; y < pix.getHeight(); y += STEP)
+				for (var x = 0; x < pix.getWidth(); x += STEP)
+					hist[Math.floor(pix.getSample(x, y, 1) / 16)]++;
+			var modal = 0;
+			for (var k = 1; k < 16; k++) if (hist[k] > hist[modal]) modal = k;
+			if (modal >= 8) pix.tint(ink, paper); else pix.tint(paper, ink);
+			pix.saveAsPNG(outdir + "/p" + n + ".png");
+			print("T " + n + " " + modal);
+		} catch (e) {
+			print("E " + n + " " + e);
+		}
+	}
+}
+"""
+
 _OUTLINE_JS = r"""
 var doc = Document.openDocument(scriptArgs[0]);
 function walk(items, depth) {
@@ -789,6 +870,7 @@ class MuPdfBackend(Backend):
     supports_outline = True
     supports_invert = True
     supports_stext = True
+    supports_tint = True
     speed_factor = 1.0
 
     def usable(self):
@@ -809,7 +891,7 @@ class MuPdfBackend(Backend):
               % (detail[0] if detail else "no output"))
         return False
 
-    def _run_js(self, script, pdf, timeout=120):
+    def _run_js(self, script, pdf, args=(), timeout=120):
         """`mutool run <script> [pdf]`, with the script materialised on disk.
 
         The script is written out rather than read from the package because
@@ -823,6 +905,7 @@ class MuPdfBackend(Backend):
             argv = ["run", self.path(js_path)]
             if pdf is not None:
                 argv.append(self.path(pdf))
+            argv += [str(a) for a in args]
             return run(self.argv("mutool", *argv), timeout=timeout)
         finally:
             try:
@@ -913,6 +996,42 @@ class MuPdfBackend(Backend):
             if len(pngs) == 1:
                 found[n] = pngs[0]
         return found
+
+    def render_tinted(self, pdf, pages, width, ink, paper, page_count=None):
+        """Pages remapped onto two colours. See _TINT_JS.
+
+        This is the one call in the file that cannot use stdout: the JS
+        binding's Buffer can only save() to a path, and saveAsPNG unlinks its
+        target first, so /dev/stdout is refused. The temp directory is
+        created per call and removed in the finally, which keeps the stale-
+        output hazard that shaped the rest of this module contained to one
+        place -- names are ours, and nothing outlives the call.
+        """
+        wanted = clamp_pages(pages, page_count)
+        if not wanted:
+            return {}
+        outdir = tempfile.mkdtemp(prefix="pdfpane-tint-")
+        try:
+            args = [int(width), self.path(outdir), int(ink), int(paper)]
+            args += [str(n) for n in wanted]
+            rc, out, err = self._run_js(_TINT_JS, pdf, args)
+            _raise_for_stderr(err, os.path.basename(pdf))
+            if "PASSWORD" in out:
+                raise PasswordRequired("%s is password protected"
+                                       % os.path.basename(pdf))
+            found = {}
+            for n in wanted:
+                path = os.path.join(outdir, "p%d.png" % n)
+                try:
+                    with open(path, "rb") as f:
+                        data = f.read()
+                except OSError:
+                    continue            # the page failed; the caller marks it
+                if data.startswith(_PNG_SIG):
+                    found[n] = data
+            return found
+        finally:
+            _rmtree(outdir)
 
     def text(self, pdf, pages, page_count=None):
         wanted = clamp_pages(pages, page_count)
