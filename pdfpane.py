@@ -140,6 +140,24 @@ class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
 
 class PdfPaneListener(sublime_plugin.EventListener):
 
+    def on_query_context(self, view, key, operator, operand, match_all):
+        """`pdfpane_searching`, so escape is only ours while highlights are up.
+
+        A key binding is chosen by its context alone -- Sublime does not
+        consult the command's is_enabled -- so without this, binding escape
+        under setting.pdf_pane would swallow it in a PDF tab that has no
+        search running.
+        """
+        if key != "pdfpane_searching":
+            return None
+        viewer = V.for_view(view)
+        value = viewer is not None and viewer.search is not None
+        if operator == sublime.OP_EQUAL:
+            return value == bool(operand)
+        if operator == sublime.OP_NOT_EQUAL:
+            return value != bool(operand)
+        return None
+
     def on_load_async(self, view):
         name = view.file_name() or ""
         if not name.lower().endswith(".pdf"):
@@ -272,6 +290,67 @@ class PdfPaneScrollCommand(PdfPaneBase):
             viewer.goto(viewer.current_page() + 1 + int(amount))
         else:
             viewer.scroll_by(float(amount) * self.view.viewport_extent()[1])
+
+
+class PdfPaneFindCommand(PdfPaneBase):
+    """Search the document's text and highlight the matches on the page.
+
+    There is deliberately no "match 3 of 47" here. A total means reading the
+    structured text of every page that might match, and for a common word
+    that is the whole document -- 68 MB and six seconds on a 338-page manual,
+    against 6.7 MB and two for the index that finds the candidates. So this
+    is find-next and find-previous, like most readers, and the status line
+    says which page and which match on it.
+    """
+
+    def run(self, edit, query=None):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        if query is not None:
+            self._start(viewer, query)
+            return
+        current = viewer.search.query if viewer.search else ""
+        self.view.window().show_input_panel(
+            "Find in PDF:", current,
+            lambda text: self._start(viewer, text), None, None)
+
+    def _start(self, viewer, text):
+        message = viewer.start_search(text)
+        if message:
+            sublime.status_message(message)
+
+
+class PdfPaneFindNextCommand(PdfPaneBase):
+
+    def run(self, edit, forward=True):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        if viewer.search is None:
+            self.view.run_command("pdf_pane_find")
+            return
+        message = viewer.step_search(1 if forward else -1)
+        if message:
+            sublime.status_message(message)
+
+    def is_enabled(self):
+        viewer = self.viewer()
+        return viewer is not None and viewer.search is not None
+
+
+class PdfPaneFindClearCommand(PdfPaneBase):
+    """Take the highlights off. Bound to escape, since that is what a reader
+    presses when they are done looking."""
+
+    def run(self, edit):
+        viewer = self.viewer()
+        if viewer:
+            viewer.clear_search()
+
+    def is_enabled(self):
+        viewer = self.viewer()
+        return viewer is not None and viewer.search is not None
 
 
 class PdfPaneReloadCommand(PdfPaneBase):

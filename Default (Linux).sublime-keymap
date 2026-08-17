@@ -85,5 +85,31 @@
         "keys": ["end"], "command": "pdf_pane_scroll",
         "args": {"to": "end"},
         "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+
+    // -- search -------------------------------------------------------------
+    {
+        "keys": ["ctrl+f"], "command": "pdf_pane_find",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["f3"], "command": "pdf_pane_find_next",
+        "args": {"forward": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["shift+f3"], "command": "pdf_pane_find_next",
+        "args": {"forward": false},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        // Gated on a search actually running: a binding is chosen by its
+        // context alone, so an unconditional escape here would swallow the
+        // key in every PdfPane tab.
+        "keys": ["escape"], "command": "pdf_pane_find_clear",
+        "context": [
+            {"key": "setting.pdf_pane", "operand": true},
+            {"key": "pdfpane_searching", "operand": true}
+        ]
     }
 ]

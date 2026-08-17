@@ -44,11 +44,29 @@ import time
 import sublime
 
 from . import overlay
+from . import pdftext
 from .layout import Layout
 from .renderer import (DamagedDocument, RendererError, detect_backend,
-                       encode_png, parse_color, solid_png)
+                       encode_png, parse_color, solid_png, translucent_png)
 
 SETTINGS_FILE = "PdfPane.sublime-settings"
+
+# Pages per index chunk. Small enough that the first pages become searchable
+# while the rest are still being read, large enough that the ~130 ms of
+# subprocess spawn is amortised.
+INDEX_CHUNK = 64
+
+# Pages per XML request. The measurement that sets this: one page costs
+# 0.117 s and three cost 0.119 s, so spawn dominates and asking for a run of
+# candidates together is nearly free. A query measured on the pstricks manual
+# proposed 204 pages of which 183 had no real hits, 45 of them consecutive --
+# one request each would be five seconds of silence on a single keypress.
+XML_BATCH = 8
+
+# Every hit, and the one under the cursor. Alpha is what makes these usable:
+# an opaque band would hide the word it marks.
+BAND_ALL = translucent_png((255, 224, 0, 90))
+BAND_CURRENT = translucent_png((255, 140, 0, 140))
 
 VIEWERS = {}                    # view id -> Viewer
 _ticking = False
@@ -265,6 +283,30 @@ class Viewer:
         self._stopped = False
         self.worker = None
 
+        # -- search ---------------------------------------------------------
+        # Everything here is owned by the UI thread except the three queues
+        # below, which are guarded by text_cond. poll() runs on Sublime's
+        # async thread and must never read the session: the one thing it
+        # needs, the status line, is published as a plain string that the UI
+        # thread rebinds. Lock order, where both are held: text_cond first,
+        # self.cond second, never the reverse.
+        self.search = None          # pdftext.SearchSession, or None
+        self.search_gen = 0         # stamps text requests; bumped per query
+        self.doc_gen = 0            # bumped by reload/close
+        self.index_state = "absent"  # absent | building | complete
+        self.index_next = 0         # next page to feed to the index
+        self.text_rects = {}        # page -> (page_width_pt, [[rect, ...]])
+        self._search_status = ""    # published for poll()'s update_status
+        self._pending_step = None   # (direction, page) awaited by find-next
+        self.text_cond = threading.Condition()
+        self.text_worker = None
+        self._text_stopped = False
+        self._text_wake = False
+        self._index_want = None     # (lo, hi) chunk the worker should read
+        self._xml_urgent = []       # interactive requests, drained first
+        self._xml_want = []         # background requests for visible pages
+        self._xml_inflight = set()
+
     # -- loading -----------------------------------------------------------
 
     def start(self, on_ready=None, on_error=None):
@@ -359,9 +401,18 @@ class Viewer:
     def close(self):
         VIEWERS.pop(self.view.id(), None)
         self.generation += 1
+        self.doc_gen += 1
+        # Two sequential blocks, never nested. The text delivery runs on the
+        # UI thread and goes text_cond -> self.cond (it repaints, which
+        # evicts); nesting the other way round here would be the other half
+        # of an ABBA deadlock, and close() is reachable from both the UI
+        # thread and the async one.
         with self.cond:
             self._stopped = True
             self.cond.notify_all()
+        with self.text_cond:
+            self._text_stopped = True
+            self.text_cond.notify_all()
         try:
             self.ps.update([])
         except Exception:
@@ -440,7 +491,8 @@ class Viewer:
         # section 11 of the self-check measured <div><img></div> at the same
         # width and height as the bare <img> this used to emit, so the shape
         # never changes underneath layout.py's offsets.
-        built = overlay.page_body(src, w, h)
+        bands = overlay.clamp_bands(self.bands_for(i, w), w, h)
+        built = overlay.page_body(src, w, h, bands=bands)
         self._html[i] = built
         return built
 
@@ -587,6 +639,8 @@ class Viewer:
         self.apply_phantoms()
         self.update_status()
         self.sync_wanted()              # the viewport may have moved meanwhile
+        # On the UI thread, which is the only place the session may be read.
+        self.sync_text()
 
     def evict(self):
         # `or 64` would be wrong here: 0 is a legitimate value meaning "keep
@@ -623,6 +677,411 @@ class Viewer:
             self._html.clear()
             self.failed.clear()
             del self.wanted[:]
+
+    # -- search ------------------------------------------------------------
+
+    def _ensure_text_worker(self):
+        # is_alive() as well as None: a thread that died takes its queue with
+        # it, and `is None` would never notice, leaving every later search
+        # waiting forever with no status line.
+        if self.text_worker is None or not self.text_worker.is_alive():
+            self._text_stopped = False
+            self.text_worker = threading.Thread(target=self._run_text,
+                                                daemon=True)
+            self.text_worker.start()
+
+    def _next_text_job(self):
+        """Called with text_cond held. Interactive first, then the index.
+
+        The order is the point. An interactive find-next must not queue
+        behind a background chunk, and the index must not queue behind the
+        prefetch of pages the reader can already see.
+        """
+        if self._xml_urgent:
+            pages = self._xml_urgent[:XML_BATCH]
+            del self._xml_urgent[:len(pages)]
+            self._xml_inflight.update(pages)
+            return ("xml", pages)
+        if self._index_want is not None:
+            lo, hi = self._index_want
+            self._index_want = None
+            return ("index", lo, hi)
+        if self._xml_want:
+            pages = self._xml_want[:XML_BATCH]
+            del self._xml_want[:len(pages)]
+            self._xml_inflight.update(pages)
+            return ("xml", pages)
+        return None
+
+    def _run_text(self):
+        """The text thread. Never touches self.cond, never touches the view.
+
+        Everything inside the loop is wrapped, because none of the failure
+        modes announce themselves: stext() returns "" rather than raising on
+        a timeout or an emptied page range, and parse_json("") raises
+        JSONDecodeError. An unguarded exception here kills the thread, and a
+        dead thread means search stops working for the life of the tab.
+        """
+        while True:
+            with self.text_cond:
+                while not self._text_wake and not self._text_stopped:
+                    self.text_cond.wait()
+                if self._text_stopped:
+                    return
+                self._text_wake = False
+                job = self._next_text_job()
+                doc_gen, search_gen = self.doc_gen, self.search_gen
+                query = self.search.query if self.search else ""
+            if not job:
+                continue
+
+            payload, error = None, None
+            try:
+                if job[0] == "index":
+                    payload = self._read_index(job[1], job[2])
+                else:
+                    payload = self._read_hits(job[1], query)
+            except Exception as e:
+                error = str(e) or e.__class__.__name__
+
+            sublime.set_timeout(
+                lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error:
+                    self.deliver_text(g, s, j, p, e), 0)
+            with self.text_cond:
+                self._text_wake = True
+
+    def _read_index(self, lo, hi):
+        """One chunk of the cheap index. Parsed here, off the UI thread."""
+        raw = self.backend.stext(self.path, list(range(lo + 1, hi + 2)),
+                                 "json", page_count=self.n_pages())
+        if not raw:
+            raise RendererError("no structured text for pages %d-%d"
+                                % (lo + 1, hi + 1))
+        return pdftext.parse_json(raw)
+
+    def _read_hits(self, pages, query):
+        """Exact hits and rects for `pages`, in stext units.
+
+        Matching and rect building happen here rather than on delivery: a
+        page of dense text is thousands of character quads, and the UI thread
+        already loses 7 ms per tick to rebuilding phantoms.
+        """
+        raw = self.backend.stext(self.path, [p + 1 for p in pages], "xml",
+                                 page_count=self.n_pages())
+        if not raw:
+            raise RendererError("no structured text for pages %s"
+                                % [p + 1 for p in pages])
+        parsed = pdftext.parse_xml(raw)
+        numbers = pdftext.page_numbers(raw)
+        out = {}
+        for number, page in zip(numbers, parsed):
+            index = number - 1
+            hits = pdftext.search_page(page, query, index)
+            out[index] = (page.width, hits,
+                          [pdftext.hit_rects(page, hit) for hit in hits])
+        return out
+
+    def deliver_text(self, doc_gen, search_gen, job, payload, error):
+        """UI thread. Everything that touches the session happens here."""
+        if doc_gen != self.doc_gen or not self.view.is_valid():
+            return
+        # A query the user has moved on from must not record its hits into
+        # the session that replaced it: doc_gen does not change when a new
+        # search starts, so it cannot catch this on its own.
+        if search_gen != self.search_gen:
+            if job[0] == "xml":
+                with self.text_cond:
+                    self._xml_inflight.difference_update(job[1])
+            return
+
+        if job[0] == "index":
+            self._deliver_index(job[1], job[2], payload, error)
+        else:
+            self._deliver_hits(job[1], payload, error)
+
+    def _deliver_index(self, lo, hi, pages, error):
+        if error or pages is None:
+            # Stop the index rather than spin: absent means the next search
+            # rebuilds from scratch instead of answering from nothing.
+            self.index_state = "absent"
+            self._set_search_status("PdfPane: could not index the text (%s)"
+                                    % (error or "no data"))
+            return
+        # parse_json has no page numbers in it, so a short chunk would shift
+        # every later page's probes by one and quietly point the search at
+        # the wrong pages. mutool is already known to abort a batch mid-way:
+        # the raster path falls back to per-page rendering for exactly this.
+        if len(pages) != hi - lo + 1:
+            self.index_state = "absent"
+            self._set_search_status(
+                "PdfPane: text index came back short for pages %d-%d"
+                % (lo + 1, hi + 1))
+            return
+        if self.search is not None:
+            self.search.add_index_chunk(pages, lo)
+        self.index_next = hi + 1
+        if self.index_next >= self.n_pages():
+            self.index_state = "complete"
+        else:
+            self._queue_index_chunk()
+        self._resume_step()
+
+    def _deliver_hits(self, pages, payload, error):
+        with self.text_cond:
+            self._xml_inflight.difference_update(pages)
+        session = self.search
+        if session is None:
+            return
+        if error or payload is None:
+            # Requested-but-absent is the same as failed: a page that cannot
+            # be read once reads the same way every time, and without this
+            # the search waits on it forever.
+            for page in pages:
+                session.mark_failed(page)
+            self._set_search_status("PdfPane: could not read text on page %d"
+                                    % (pages[0] + 1))
+            self._resume_step()
+            return
+        touched = []
+        for page in pages:
+            got = payload.get(page)
+            if got is None:
+                session.mark_failed(page)
+                self.text_rects.pop(page, None)
+                continue
+            width_pt, hits, rects = got
+            session.record_page(page, hits)
+            if hits:
+                self.text_rects[page] = (width_pt, rects)
+            else:
+                self.text_rects.pop(page, None)
+            touched.append(page)
+        if touched:
+            self.repaint_pages(touched)
+        self._resume_step()
+
+    def _queue_index_chunk(self):
+        lo = self.index_next
+        hi = min(self.n_pages() - 1, lo + INDEX_CHUNK - 1)
+        if lo > hi:
+            self.index_state = "complete"
+            return
+        with self.text_cond:
+            self._index_want = (lo, hi)
+            self._text_wake = True
+            self.text_cond.notify()
+
+    def start_search(self, query):
+        """Begin a new search. Returns a message for the status line."""
+        if not self.layout:
+            return "PdfPane: nothing loaded"
+        if not self.backend.supports_stext:
+            return ("PdfPane: the %s backend cannot locate text, so search "
+                    "is unavailable" % self.backend.name)
+        query = query or ""
+        if not pdftext.squash(query):
+            self.clear_search()
+            return ""
+        previous = set(self.text_rects)
+        self.search_gen += 1
+        self.search = pdftext.SearchSession(query, self.n_pages(),
+                                            self.current_page())
+        self.text_rects = {}
+        self._pending_step = None
+        with self.text_cond:
+            del self._xml_urgent[:]
+            del self._xml_want[:]
+            self._xml_inflight.clear()
+        if previous:
+            self.repaint_pages(previous)
+        if self.index_state != "complete":
+            self.index_state = "building"
+            self.index_next = 0
+            self._ensure_text_worker()
+            self._queue_index_chunk()
+        else:
+            # A complete index is already in the previous session; rebuild
+            # the candidate list for the new query from it.
+            self._ensure_text_worker()
+        return self.step_search(1)
+
+    def step_search(self, direction):
+        self._ensure_text_worker()
+        return self._drive_search(direction)
+
+    def _resume_step(self):
+        """Re-enter the walk only if one is actually outstanding.
+
+        Without the guard every background delivery would advance the cursor
+        and yank the viewport, so scrolling a document with a live search
+        would fight the reader.
+        """
+        if self._pending_step is not None:
+            direction = self._pending_step
+            self._pending_step = None
+            self._drive_search(direction)
+
+    def _drive_search(self, direction):
+        session = self.search
+        if session is None:
+            return ""
+        if self.index_state == "absent":
+            # Rebuilt rather than answered from nothing: a failed reload
+            # leaves the index empty, and "no matches" would be a lie.
+            self.index_state = "building"
+            self.index_next = 0
+            self._queue_index_chunk()
+        outcome = session.advance(direction)
+        kind = outcome[0]
+        if kind == pdftext.HIT:
+            page = outcome[1]
+            self._pending_step = None
+            self.reveal_hit(page, session.current())
+            return self._describe_hit(session, page)
+        if kind == pdftext.NEED:
+            self._pending_step = direction
+            wanted = session.unresolved_candidates(direction, outcome[1],
+                                                   XML_BATCH)
+            with self.text_cond:
+                for page in wanted:
+                    if (page not in self._xml_urgent
+                            and page not in self._xml_inflight):
+                        self._xml_urgent.append(page)
+                self._text_wake = True
+                self.text_cond.notify()
+            return self._set_search_status("PdfPane: searching page %d..."
+                                           % (outcome[1] + 1))
+        if kind == pdftext.PENDING:
+            self._pending_step = direction
+            return self._set_search_status(
+                "PdfPane: searching, %d/%d pages indexed"
+                % (outcome[1], outcome[2]))
+        self._pending_step = None
+        if self.index_state == "complete" and not self._any_text():
+            return self._set_search_status(
+                "PdfPane: this PDF has no text layer, so it cannot be "
+                "searched")
+        return self._set_search_status("PdfPane: no match for %r"
+                                       % self.search.query)
+
+    def _any_text(self):
+        """Did the index find any text at all in this document?
+
+        A scanned PDF indexes to completion with nothing in it, and
+        answering "no match" for every query a user will ever type is a
+        worse lie than admitting search cannot work here.
+        """
+        session = self.search
+        return bool(session and session.candidates) or bool(self.text_rects)
+
+    def _describe_hit(self, session, page):
+        hit = session.current()
+        total = len(session.resolved.get(page) or [])
+        index = (session.cursor[1] + 1) if session.cursor else 0
+        return self._set_search_status(
+            "PdfPane: %r -- page %d, match %d of %d on this page"
+            % (session.query, page + 1, index, total))
+
+    def _set_search_status(self, text):
+        # A plain string, rebound on the UI thread and only read by poll()'s
+        # update_status on the async one. Nothing else about the search is
+        # visible from that thread.
+        self._search_status = text
+        if self.view.is_valid():
+            if text:
+                self.view.set_status("pdfpane_find", text)
+            else:
+                self.view.erase_status("pdfpane_find")
+        return text
+
+    def reveal_hit(self, page, hit):
+        """Scroll so the hit is on screen, and repaint the pages involved."""
+        was = getattr(self, "_cursor_page", None)
+        self._cursor_page = page
+        pages = set(p for p in (was, page) if p is not None)
+        if pages:
+            # The current hit is drawn in a different colour from the rest,
+            # so both the page being left and the page being entered change.
+            # html() is memoised, and without this the highlight would never
+            # move off the first match.
+            self.repaint_pages(pages)
+        if not self.layout:
+            return
+        y = self.layout.offsets()[page]
+        rects = self.text_rects.get(page)
+        if rects and hit is not None:
+            width_pt, per_hit = rects
+            index = self.search.cursor[1] if self.search.cursor else 0
+            if 0 <= index < len(per_hit):
+                w, _h = self.layout.page_size(page)
+                scaled = pdftext.scale_rects(per_hit[index], width_pt, w)
+                if scaled:
+                    y += self.layout.chrome + scaled[0][1]
+        height = self.view.viewport_extent()[1]
+        x = self.view.viewport_position()[0]
+        self.view.set_viewport_position((x, max(0.0, y - height / 3.0)), False)
+
+    def clear_search(self):
+        pages = set(self.text_rects)
+        self.search = None
+        self.search_gen += 1
+        self.text_rects = {}
+        self._pending_step = None
+        self._cursor_page = None
+        with self.text_cond:
+            del self._xml_urgent[:]
+            del self._xml_want[:]
+            self._xml_inflight.clear()
+        if pages:
+            self.repaint_pages(pages)
+        self._set_search_status("")
+
+    def repaint_pages(self, pages):
+        """Drop the memoised html for `pages` and redraw."""
+        for page in pages:
+            self._html.pop(page, None)
+        if self.view.is_valid():
+            self.apply_phantoms()
+
+    def sync_text(self):
+        """Ask for the text of visible candidate pages. UI thread only.
+
+        Deliberately not called from sync_wanted: that runs on the async
+        thread, where reading the session would race every UI-thread
+        mutation of it.
+        """
+        session = self.search
+        if session is None or not self.layout:
+            return
+        first, last = self.visible
+        pages = [p for p in range(first, last + 1)
+                 if p in session.candidates and p not in session.resolved
+                 and p not in session.failed]
+        if not pages:
+            return
+        with self.text_cond:
+            for page in pages:
+                if (page not in self._xml_want
+                        and page not in self._xml_inflight):
+                    self._xml_want.append(page)
+            self._text_wake = True
+            self.text_cond.notify()
+
+    def bands_for(self, page, width_px):
+        """Highlight bands for a page, in image pixels."""
+        entry = self.text_rects.get(page)
+        if not entry or self.search is None:
+            return ()
+        width_pt, per_hit = entry
+        cursor = self.search.cursor
+        current = cursor[1] if (cursor and cursor[0] == page) else -1
+        bands = []
+        for i, rects in enumerate(per_hit):
+            src = BAND_CURRENT if i == current else BAND_ALL
+            for x, y, w, h in pdftext.scale_rects(rects, width_pt, width_px,
+                                                  pad=0.5):
+                bands.append((x, y, w, h, src))
+        return bands
 
     # -- state changes -----------------------------------------------------
 
@@ -706,6 +1165,7 @@ class Viewer:
             return
         self.anchor = self.layout.anchor_from(self.view.viewport_position()[1])
         self._drop_rasters()
+        self._drop_text()
         gen = self.generation
         chrome = self.layout.chrome
 
@@ -731,6 +1191,12 @@ class Viewer:
         if error:
             self.view.set_status("pdfpane_err", "PdfPane: %s" % error)
             print("PdfPane: reload of %s failed: %s" % (self.path, error))
+            # The index stays *absent*, not merely empty. poll() has already
+            # claimed the new mtime so nothing retries, and an empty index
+            # would answer "no match" for every search for the rest of the
+            # session -- which the reader would take for an answer about
+            # their document rather than about a failed reload.
+            self.index_state = "absent"
             return
         self.view.erase_status("pdfpane_err")
         self.warning = warning
@@ -747,6 +1213,37 @@ class Viewer:
         self.restore_anchor()
         self.update_status()
         self.sync_wanted()
+        if self.search is not None:
+            # The document changed underneath the search, so the old hits
+            # describe text that may not be there any more. Rebuild rather
+            # than paint stale rectangles.
+            self.index_state = "building"
+            self.index_next = 0
+            self._ensure_text_worker()
+            self._queue_index_chunk()
+
+    def _drop_text(self):
+        """Forget everything derived from the document's text.
+
+        doc_gen is what makes the requests already in flight land on the
+        floor: without it a chunk read from the previous revision would be
+        absorbed as if it described the file now on disk.
+        """
+        self.doc_gen += 1
+        self.index_state = "absent"
+        self.index_next = 0
+        pages = set(self.text_rects)
+        self.text_rects = {}
+        self._pending_step = None
+        if self.search is not None:
+            self.search.forget()
+        with self.text_cond:
+            self._index_want = None
+            del self._xml_urgent[:]
+            del self._xml_want[:]
+            self._xml_inflight.clear()
+        for page in pages:
+            self._html.pop(page, None)
 
     def update_status(self):
         if not self.layout:

@@ -11,6 +11,14 @@
     {"caption": "PdfPane: Outline", "command": "pdf_pane_outline"},
     {"caption": "PdfPane: Reload", "command": "pdf_pane_reload"},
 
+    {"caption": "PdfPane: Find in document", "command": "pdf_pane_find"},
+    {"caption": "PdfPane: Find next", "command": "pdf_pane_find_next",
+     "args": {"forward": true}},
+    {"caption": "PdfPane: Find previous", "command": "pdf_pane_find_next",
+     "args": {"forward": false}},
+    {"caption": "PdfPane: Clear search highlights",
+     "command": "pdf_pane_find_clear"},
+
     {"caption": "PdfPane: Fit to width", "command": "pdf_pane_zoom",
      "args": {"fit": true}},
     {"caption": "PdfPane: Zoom in", "command": "pdf_pane_zoom",
