@@ -39,6 +39,7 @@ from .renderer import encode_png, png_size, solid_png
 SETTLE_MS = 100         # time given to Sublime to lay a phantom out
 LINES = 1000            # buffer lines in the scratch view; section 9 needs one per phantom
 SCALE_SIZES = (100, 500, 1000)
+HOTSPOT_SIZES = (0, 50, 200, 800)   # bands on one page: none, hits, lines, words
 PROBE_H = 300           # tall enough that "loaded" cannot be confused with chrome
 
 PASS = "PASS"
@@ -343,7 +344,8 @@ class _Check:
                 ("horizontal axis", self.step_horizontal),
                 ("centering", self.step_center),
                 ("overlay", self.step_overlay),
-                ("phantom scaling", self.step_scaling)],
+                ("phantom scaling", self.step_scaling),
+                ("overlay density", self.step_hotspots)],
                self._step_failed, self.finish, self.view.is_valid).start()
 
     def _step_failed(self, label, error):
@@ -1047,6 +1049,161 @@ class _Check:
 
         cold(0)
 
+    # -- 10 ---------------------------------------------------------------
+
+    def step_hotspots(self, nxt):
+        """What a page tiled with overlays costs, and whether a click lands.
+
+        Section 9 measured whole phantoms. Hotspots are elements *inside*
+        one, which is a different shape of cost: the html string grows and
+        minihtml's parse and layout grow with it, while the phantom count
+        stays at one per page. The counts bracket the real uses -- a handful
+        for search hits, one per text line for precise inverse search, one
+        per word for click-to-select.
+
+        Clickability cannot be measured at all. sublime.Phantom takes an
+        on_navigate callback, but nothing here can synthesise the click, so
+        the verdict stays UNKNOWN and an interactive probe is left under the
+        report for a human to press.
+        """
+        self.r.h("10. Overlay density and clickability")
+        view = self.view
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_hot")
+        page_w, page_h, band_h = 240, 600, 12
+        page = ('<div><img src="%s" width="%d" height="%d"></div>'
+                % (_SWATCH, page_w, page_h))
+
+        def rows(n, tight):
+            """n bands spread down the page, each free of layout height.
+
+            An inline <img> sits on the text baseline, so its row keeps a few
+            units of descender space that the negative margin does not cancel.
+            One row's worth is invisible; a thousand rows' worth is a page
+            that grows as it gains hotspots. `tight` collapses the line box,
+            and the free column says whether it was needed.
+            """
+            style = "position:relative;"
+            if tight:
+                style += " line-height:0; font-size:0;"
+            out = []
+            for i in range(n):
+                y = int((i + 1) * page_h / float(n + 1))
+                out.append('<div style="%s top:-%dpx; margin-bottom:-%dpx;">'
+                           '<img src="%s" width="%d" height="%d"></div>'
+                           % (style, page_h - y, band_h, _HIGHLIGHT, page_w,
+                              band_h))
+            return "".join(out)
+
+        def build(n, tight):
+            t0 = time.perf_counter()
+            html = ('<body id="pdfpane" style="margin:0; padding:0;">%s%s'
+                    '</body>' % (page, rows(n, tight)))
+            t1 = time.perf_counter()
+            point = view.text_point(0, 0)
+            phantom = sublime.Phantom(sublime.Region(point, point), html,
+                                      sublime.LAYOUT_BLOCK)
+            t2 = time.perf_counter()
+            ps.update([phantom])
+            t3 = time.perf_counter()
+            return (len(html), (t1 - t0) * 1000.0, (t2 - t1) * 1000.0,
+                    (t3 - t2) * 1000.0)
+
+        self.r("One page phantom carrying N translucent bands, each a <div>")
+        self.r("row pulled back over the page. N brackets the real uses: a")
+        self.r("few for search hits, ~%d for one per text line, ~%d for one"
+               % (HOTSPOT_SIZES[2], HOTSPOT_SIZES[-1]))
+        self.r("per word. 'free' means the bands still cost no layout height.")
+        self.r("")
+        self.r("%-7s %9s %9s %11s %10s %10s %6s"
+               % ("N", "html KB", "html ms", "Phantom ms", "update ms",
+                  "settle ms", "free"))
+        rows_out = []
+        plan = ([(n, False) for n in HOTSPOT_SIZES] +
+                [(HOTSPOT_SIZES[-1], True)])
+
+        def one(i):
+            if i >= len(plan):
+                ps.update([])
+                return report()
+            n, tight = plan[i]
+            size, t_html, t_ph, t_up = build(n, tight)
+
+            def settled(ms, late):
+                tall = view.layout_extent()[1]
+                # rows_out[0] is the N=0 page, the height every other row is
+                # free or not free relative to.
+                free = (not rows_out) or abs(tall - rows_out[0][3]) < 2.0
+                label = "%d%s" % (n, " tight" if tight else "")
+                self.r("%-7s %9.1f %9.1f %11.1f %10.1f %9.1f%s %6s"
+                       % (label, size / 1024.0, t_html, t_ph, t_up, ms,
+                          "*" if late else " ", "yes" if free else "NO"))
+                rows_out.append((n, t_html + t_ph + t_up, free, tall, tight))
+                ps.update([])
+                _watch_settle(view, lambda ms2, late2: one(i + 1))
+
+            _watch_settle(view, settled)
+
+        def report():
+            self.r("")
+            if not rows_out:
+                self.r.verdict("overlay density", UNKNOWN, "nothing timed")
+                return click_probe()
+            # One page is rebuilt per scroll tick at most; the budget is one
+            # 60 Hz frame for the whole resident window, so divide by it.
+            resident = 8
+            budget = 16.0 / resident
+            # n > 0 matters: the empty page always fits, and "0 hotspots fit
+            # the budget" must not be reported as a pass.
+            fits = [n for n, cost, free, _tall, tight in rows_out
+                    if n and cost <= budget and free and not tight]
+            plain = [row for row in rows_out if not row[4]]
+            tights = [row for row in rows_out if row[4]]
+            worst = plain[-1]
+            self.r("At %d resident pages and a 16 ms frame, each page has "
+                   "%.1f ms." % (resident, budget))
+            self.r("%d bands on one page cost %.1f ms and the page is %s."
+                   % (worst[0], worst[1],
+                      "still free of layout height" if worst[2]
+                      else "NO LONGER free of layout height"))
+            if tights and not worst[2]:
+                self.r("With line-height:0 the same %d bands are %s -- so the "
+                       "descender space under an inline <img> is what grows "
+                       "the page, and collapsing the line box is the fix."
+                       % (tights[-1][0],
+                          "free again" if tights[-1][2] else "still not free"))
+            if not any(free for _n, _c, free, _t, _g in rows_out):
+                self.r.verdict("overlay density", FAIL,
+                               "bands stop being free once there are several; "
+                               "highlighting cannot be layered on the page")
+            elif fits and max(fits) >= HOTSPOT_SIZES[2]:
+                self.r.verdict("overlay density", PASS,
+                               "%d bands per page fit the frame budget -- "
+                               "enough for one hotspot per text line"
+                               % max(fits))
+            elif fits:
+                self.r.verdict("overlay density", PASS,
+                               "only %d bands per page fit the budget: search "
+                               "highlighting yes, one hotspot per word no"
+                               % max(fits))
+            else:
+                self.r.verdict("overlay density", FAIL,
+                               "even %d bands exceed %.1f ms per page; build "
+                               "overlays off the tick, not on it"
+                               % (HOTSPOT_SIZES[1], budget))
+            click_probe()
+
+        def click_probe():
+            self.r("")
+            self.r("Clickability cannot be measured -- nothing here can press "
+                   "a link. A probe is left under the visual check below; "
+                   "press it and add the result to the report.")
+            self.r.verdict("overlay click is delivered", UNKNOWN,
+                           "needs a human; press the marked box below the "
+                           "report")
+            nxt()
+
+        one(0)
+
     # -- helpers -----------------------------------------------------------
 
     def _to_px(self, layout_units):
@@ -1089,6 +1246,7 @@ class _Check:
         view.settings().set("gutter", False)
         view.run_command("append", {"characters": text})
         self.show_visuals(view)
+        self.show_click_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1101,7 +1259,9 @@ class _Check:
                  "horizontal scrolling": "hscroll",
                  "text-align:center works": "center",
                  "overlay is free of layout height": "overlay",
-                 "phantom cost at scale": "phantoms"}
+                 "phantom cost at scale": "phantoms",
+                 "overlay density": "density",
+                 "overlay click is delivered": "click"}
         parts = ["%s=%s" % (short.get(name, name), status)
                  for name, status, _ in self.r.verdicts]
         return ("PdfPane ST%s %s/%s py%d.%d | %s | %s | slope %.3f drift %s "
@@ -1176,4 +1336,46 @@ class _Check:
             '<body id="pdfpane" style="margin:0; padding:0;">%s%s%s</body>'
             % (page, band, stripes),
             sublime.LAYOUT_BLOCK)])
+        _keep.append(ps)
+
+    def show_click_probe(self, view):
+        """The one question that needs a finger rather than a number.
+
+        sublime.Phantom takes an on_navigate callback and minihtml gives <a>
+        a hit region for text. Whether an <a> wrapped around a translucent
+        overlay is also clickable decides whether hotspots are reachable at
+        all -- link rectangles, per-line targets for precise inverse search,
+        word-level click-to-select. Nothing in this file can synthesise the
+        press, so it is left here for a human.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_click")
+        page = '<div><img src="%s" width="240" height="80"></div>' % _SWATCH
+        hot = ('<div style="position:relative; top:-80px; '
+               'margin-bottom:-80px;">'
+               '<a href="pdfpane:hit?page=7&amp;line=42">'
+               '<img src="%s" width="240" height="80"></a></div>' % _HIGHLIGHT)
+
+        def clicked(href):
+            intact = "page=7" in href and "line=42" in href
+            msg = ("CLICK DELIVERED, href intact: %s" % href if intact else
+                   "CLICK DELIVERED but the href arrived as %r" % href)
+            print("PdfPane self-check: " + msg)
+            sublime.status_message("PdfPane self-check: " + msg)
+            ps.update([sublime.Phantom(
+                sublime.Region(point, point),
+                '<body id="pdfpane" style="margin:0; padding:0;">'
+                '<div style="padding:6px;">%s<br>Overlay hotspots work here. '
+                'Please add this line to the report.</div></body>' % msg,
+                sublime.LAYOUT_BLOCK)])
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Click probe (section 10): press the '
+            'green area below -- it is a translucent band wrapped in an '
+            '&lt;a&gt;, lying over a blue rectangle. If pressing it does '
+            'nothing, an overlay cannot be a hotspot on this platform, and '
+            'that is worth reporting too.</div>%s%s</body>' % (page, hot),
+            sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
