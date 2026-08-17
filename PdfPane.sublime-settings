@@ -61,5 +61,12 @@
     //   "auto" -- follow the colour scheme's background
     // Inversion happens in the renderer (an exact per-channel inversion), not
     // in minihtml, so the page placeholder colour follows it too.
-    "invert": "auto"
+    "invert": "auto",
+
+    // Centre a page narrower than the window. minihtml's text-align:center
+    // does nothing to a block phantom -- it shrink-wraps to the image -- so
+    // this is a computed left padding, and it is dropped to zero as soon as
+    // the page is wider than the window so it never fights horizontal
+    // scrolling at high zoom.
+    "centre_pages": true
 }

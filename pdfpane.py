@@ -458,8 +458,8 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
 
 
 class PdfPaneOpenExternalCommand(PdfPaneBase):
-    """The escape hatch. PdfPane cannot print, fill a form or follow a link;
-    the system viewer can."""
+    """The escape hatch. PdfPane cannot fill a form or annotate; the system
+    viewer can."""
 
     def run(self, edit):
         viewer = self.viewer()
@@ -474,6 +474,42 @@ class PdfPaneOpenExternalCommand(PdfPaneBase):
                 subprocess.Popen(["xdg-open", viewer.path])
         except Exception as e:
             sublime.status_message("PdfPane: could not open externally: %s" % e)
+
+
+class PdfPanePrintCommand(PdfPaneBase):
+    """Print via the system, because a package must not bundle a spooler.
+
+    Nothing here can print by itself, and each platform fails differently:
+    Windows has a registered `print` verb that some PDF handlers do not
+    implement, macOS and Linux have `lpr` which is silent on success and on
+    a missing printer alike. So each path says what it did, and the fallback
+    is the external viewer rather than a dead end -- printing from there is
+    one keystroke, and it always works.
+    """
+
+    def run(self, edit, to_viewer=False):
+        viewer = self.viewer()
+        if not viewer:
+            return
+        if to_viewer:
+            self.view.run_command("pdf_pane_open_external")
+            return
+        try:
+            if sys.platform == "win32":
+                # The print verb is optional: a handler that lacks it raises
+                # OSError, which is the branch below.
+                os.startfile(viewer.path, "print")
+                sublime.status_message(
+                    "PdfPane: sent to the system print handler")
+            else:
+                subprocess.Popen(["lpr", viewer.path])
+                sublime.status_message(
+                    "PdfPane: sent to the default printer with lpr")
+        except Exception as e:
+            sublime.status_message(
+                "PdfPane: could not print (%s) -- opening the external "
+                "viewer instead" % e)
+            self.view.run_command("pdf_pane_open_external")
 
 
 class PdfPaneExportPngCommand(PdfPaneBase):

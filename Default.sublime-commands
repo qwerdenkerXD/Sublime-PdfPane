@@ -18,6 +18,7 @@
      "args": {"forward": false}},
     {"caption": "PdfPane: Clear search highlights",
      "command": "pdf_pane_find_clear"},
+    {"caption": "PdfPane: Print", "command": "pdf_pane_print"},
 
     {"caption": "PdfPane: Fit to width", "command": "pdf_pane_zoom",
      "args": {"fit": true}},

@@ -790,3 +790,60 @@ class TestStextCapability(unittest.TestCase):
         must be readable off the class."""
         self.assertTrue(MuPdfBackend.supports_stext)
         self.assertFalse(PopplerBackend.supports_stext)
+
+
+class TestLinks(unittest.TestCase):
+    """Link rectangles, and the named-destination trap.
+
+    Every cross-reference in a LaTeX PDF is a named destination
+    (#nameddest=...), and mutool's resolveLink returns -1 for all of them if
+    it is handed the Link object instead of the URI string. Getting that
+    wrong yields links that all look external and none of which go anywhere
+    -- which is exactly the bug the outline probe had before it was fixed,
+    so these tests assert the resolution, not just the count.
+    """
+
+    @needs_mupdf
+    def test_named_destinations_resolve_to_pages(self):
+        links = MUPDF.links(INHERITED)
+        self.assertTrue(links, "the DVI manual is full of cross-references")
+        named = [l for l in links if l.uri.startswith("#nameddest=")]
+        self.assertTrue(named)
+        self.assertTrue(all(l.target is not None for l in named),
+                        "a named destination resolved to no page: the URI "
+                        "string form of resolveLink is what resolves these")
+
+    @needs_mupdf
+    def test_targets_are_zero_based_pages_inside_the_document(self):
+        for link in MUPDF.links(INHERITED):
+            if link.target is not None:
+                self.assertGreaterEqual(link.target, 0)
+                self.assertLess(link.target, PAGE_COUNTS[INHERITED])
+
+    @needs_mupdf
+    def test_boxes_are_inside_the_rendered_page(self):
+        """Same coordinate space as the structured text, which is what lets
+        one scale factor place both a highlight and a hotspot."""
+        boxes = MUPDF.geometry(INHERITED)
+        for link in MUPDF.links(INHERITED):
+            box = boxes[link.page]
+            x0, y0, x1, y1 = link.box
+            self.assertGreaterEqual(x0, -1.0)
+            self.assertGreaterEqual(y0, -1.0)
+            self.assertLessEqual(x1, box.w_pt + 1.0)
+            self.assertLessEqual(y1, box.h_pt + 1.0)
+            self.assertLess(x0, x1)
+            self.assertLess(y0, y1)
+
+    @needs_mupdf
+    def test_a_document_without_links_is_empty_not_an_error(self):
+        self.assertEqual(MUPDF.links(OUTLINE), [])
+
+    def test_the_base_backend_has_no_links(self):
+        self.assertEqual(Backend.links(None, "x.pdf"), [])
+
+    @needs_poppler
+    def test_poppler_has_no_links(self):
+        """poppler-utils ships no link dumper, so the feature degrades
+        rather than failing."""
+        self.assertEqual(POPPLER.links(INHERITED), [])

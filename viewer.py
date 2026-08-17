@@ -68,6 +68,10 @@ XML_BATCH = 8
 BAND_ALL = translucent_png((255, 224, 0, 90))
 BAND_CURRENT = translucent_png((255, 140, 0, 140))
 
+# A link hotspot is a click target, not decoration: fully transparent, so a
+# document does not gain a rectangle over every cross-reference.
+BAND_LINK = translucent_png((0, 0, 0, 0))
+
 VIEWERS = {}                    # view id -> Viewer
 _ticking = False
 
@@ -284,12 +288,13 @@ class Viewer:
         self.worker = None
 
         # -- search ---------------------------------------------------------
-        # Everything here is owned by the UI thread except the three queues
-        # below, which are guarded by text_cond. poll() runs on Sublime's
-        # async thread and must never read the session: the one thing it
-        # needs, the status line, is published as a plain string that the UI
-        # thread rebinds. Lock order, where both are held: text_cond first,
-        # self.cond second, never the reverse.
+        # Everything here is owned by the UI thread except the queues below,
+        # which are guarded by text_cond. poll() runs on Sublime's async
+        # thread and never reads any of it: the search's status line is
+        # written straight to the view from the UI thread under its own key,
+        # so there is nothing for the async side to want. Lock order, where
+        # both are held: text_cond first, self.cond second, never the
+        # reverse.
         self.search = None          # pdftext.SearchSession, or None
         self.search_gen = 0         # stamps text requests; bumped per query
         self.doc_gen = 0            # bumped by reload/close
@@ -308,6 +313,7 @@ class Viewer:
         self._text_stopped = False
         self._text_wake = False
         self._index_want = None     # (lo, hi) chunk the worker should read
+        self._links_want = False    # one whole-document link pass
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         self._xml_inflight = set()
@@ -317,6 +323,12 @@ class Viewer:
         # pair a new stamp with an old query -- or raise, if clear_search
         # lands between the truth test and the attribute access.
         self._text_query = ""
+        # Link rectangles: one pass for the whole document, kept for the
+        # life of the tab. Started at load rather than on first search --
+        # every other text job is search-driven, and a reader who clicks a
+        # cross-reference without searching first must not get nothing.
+        self.links_by_page = {}
+        self.links_state = "absent"
 
     # -- loading -----------------------------------------------------------
 
@@ -377,6 +389,9 @@ class Viewer:
         self.apply_phantoms()
         self._ensure_worker()
         self.sync_wanted()
+        # Links are read now, not on the first search: a reader who clicks a
+        # cross-reference without searching first must not get nothing.
+        self.start_links()
         self.update_status()
         ensure_ticking()
         if on_ready:
@@ -502,18 +517,40 @@ class Viewer:
         # section 11 of the self-check measured <div><img></div> at the same
         # width and height as the bare <img> this used to emit, so the shape
         # never changes underneath layout.py's offsets.
-        bands = overlay.clamp_bands(self.bands_for(i, w), w, h)
-        built = overlay.page_body(src, w, h, bands=bands)
+        bands, hrefs = self.page_bands(i, w, h)
+        built = overlay.page_body(
+            src, w, h, bands=bands, pad_left=self.centre_pad(w),
+            href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None)
         self._html[i] = built
         return built
+
+    def centre_pad(self, page_width_px):
+        """Left padding that centres a narrow page, or 0.
+
+        text-align:center is a measured no-op here -- LAYOUT_BLOCK
+        shrink-wraps to the image -- so the page is moved with the same
+        padding-left that positions a highlight band.
+        """
+        if not settings().get("centre_pages", True):
+            return 0
+        if not self.view.is_valid():
+            return 0
+        # A little room for the scrollbar, or centring can be what raises it.
+        return overlay.centre_pad(page_width_px,
+                                  self.view.viewport_extent()[0], margin=24)
 
     def apply_phantoms(self):
         view = self.view
         phantoms = []
         for i in range(self.n_pages()):
             pt = view.text_point(i, 0)
+            # on_navigate is passed on every rebuild. A bound method compares
+            # and hashes equal to itself, so PhantomSet's diff still sees an
+            # unchanged phantom and does not redraw a page that has not
+            # changed.
             phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
-                                            self.html(i), sublime.LAYOUT_BLOCK))
+                                            self.html(i), sublime.LAYOUT_BLOCK,
+                                            self._navigate))
         self.ps.update(phantoms)
 
     # -- the scheduler -----------------------------------------------------
@@ -713,6 +750,9 @@ class Viewer:
             del self._xml_urgent[:len(pages)]
             self._xml_inflight.update(pages)
             return ("xml", pages)
+        if self._links_want:
+            self._links_want = False
+            return ("links",)
         if self._index_want is not None:
             lo, hi = self._index_want
             self._index_want = None
@@ -750,6 +790,8 @@ class Viewer:
             try:
                 if job[0] == "index":
                     payload = self._read_index(job[1], job[2])
+                elif job[0] == "links":
+                    payload = self.backend.links(self.path)
                 else:
                     payload = self._read_hits(job[1], query)
             except Exception as e:
@@ -807,6 +849,8 @@ class Viewer:
 
         if job[0] == "index":
             self._deliver_index(job[1], job[2], payload, error)
+        elif job[0] == "links":
+            self._deliver_links(payload, error)
         else:
             self._deliver_hits(job[1], payload, error)
 
@@ -883,6 +927,56 @@ class Viewer:
         if touched:
             self.repaint_pages(touched)
         self._resume_step()
+
+    def start_links(self):
+        """Read the document's link rectangles once. Cheap and idempotent."""
+        if self.links_state != "absent" or not self.layout:
+            return
+        self.links_state = "reading"
+        self._ensure_text_worker()
+        with self.text_cond:
+            self._links_want = True
+            self._text_wake = True
+            self.text_cond.notify()
+
+    def _deliver_links(self, links, error):
+        if error or links is None:
+            self.links_state = "failed"
+            print("PdfPane: could not read links: %s" % (error or "no data"))
+            return
+        by_page = {}
+        for link in links:
+            by_page.setdefault(link.page, []).append(link)
+        self.links_by_page = by_page
+        self.links_state = "ready"
+        if by_page:
+            self.repaint_pages(set(by_page))
+
+    def _navigate(self, href):
+        """A hotspot was clicked. Targets are path segments, never a query
+        string: '?' is rewritten to '/' in transit."""
+        parts = href.split("/")
+        if len(parts) != 3 or parts[0] != "pdfpane:link":
+            return
+        try:
+            page, index = int(parts[1]), int(parts[2])
+        except ValueError:
+            return
+        links = self.links_by_page.get(page) or []
+        if not (0 <= index < len(links)):
+            return
+        link = links[index]
+        if link.target is not None:
+            self.goto(link.target + 1)
+            return
+        # External: hand it to the OS rather than pretending to browse.
+        import webbrowser
+        try:
+            webbrowser.open(link.uri)
+        except Exception as e:
+            self.view.set_status("pdfpane_err",
+                                 "PdfPane: could not open %s (%s)"
+                                 % (link.uri, e))
 
     def _queue_index_chunk(self):
         lo = self.index_next
@@ -1118,21 +1212,41 @@ class Viewer:
             self._text_wake = True
             self.text_cond.notify()
 
-    def bands_for(self, page, width_px):
-        """Highlight bands for a page, in image pixels."""
+    def page_bands(self, page, width_px, height_px):
+        """(bands, hrefs) for a page, in image pixels, already clamped.
+
+        Clamping happens band by band rather than over the whole list so the
+        two stay aligned: overlay.clamp_bands drops what does not fit, and a
+        dropped band would otherwise shift every later href onto the wrong
+        rectangle.
+        """
+        bands, hrefs = [], []
+
+        def add(rect_list, width_pt, src, href):
+            for rect in pdftext.scale_rects(rect_list, width_pt, width_px,
+                                            pad=0.5):
+                kept = overlay.clamp_bands([rect + (src,)], width_px,
+                                           height_px)
+                if kept:
+                    bands.append(kept[0])
+                    hrefs.append(href)
+
         entry = self.text_rects.get(page)
-        if not entry or self.search is None:
-            return ()
-        width_pt, per_hit = entry
-        cursor = self.search.cursor
-        current = cursor[1] if (cursor and cursor[0] == page) else -1
-        bands = []
-        for i, rects in enumerate(per_hit):
-            src = BAND_CURRENT if i == current else BAND_ALL
-            for x, y, w, h in pdftext.scale_rects(rects, width_pt, width_px,
-                                                  pad=0.5):
-                bands.append((x, y, w, h, src))
-        return bands
+        if entry and self.search is not None:
+            width_pt, per_hit = entry
+            cursor = self.search.cursor
+            current = cursor[1] if (cursor and cursor[0] == page) else -1
+            for i, rects in enumerate(per_hit):
+                add(rects, width_pt, BAND_CURRENT if i == current
+                    else BAND_ALL, None)
+
+        links = self.links_by_page.get(page)
+        if links and self.layout:
+            width_pt = self.layout.boxes[page].w_pt
+            for i, link in enumerate(links):
+                add([link.box], width_pt, BAND_LINK,
+                    "pdfpane:link/%d/%d" % (page, i))
+        return bands, hrefs
 
     # -- state changes -----------------------------------------------------
 
@@ -1264,6 +1378,7 @@ class Viewer:
         self.restore_anchor()
         self.update_status()
         self.sync_wanted()
+        self.start_links()
         if self.search is not None:
             # The document changed underneath the search, so the old hits
             # describe text that may not be there any more. Rebuild rather
@@ -1285,6 +1400,8 @@ class Viewer:
         self.index_next = 0
         self.index_probes = {}
         self.has_text = False
+        self.links_by_page = {}
+        self.links_state = "absent"
         pages = set(self.text_rects)
         self.text_rects = {}
         self._pending_step = None

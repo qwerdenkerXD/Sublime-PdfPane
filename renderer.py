@@ -78,6 +78,36 @@ class ToolSpec:
             self.name, self.argv, self.mode, self.version)
 
 
+class PageLink:
+    """One clickable rectangle on a page.
+
+    The box is in the same coordinate space as the structured text -- PDF
+    points with /Rotate applied, y down from the top -- which was checked
+    against the fixtures rather than assumed: on page 1 of the DVI manual
+    every link box lands exactly on the words it marks ("PostScript",
+    "MetaPost", "annotations"). So the one scale factor that places a search
+    highlight places a hotspot too.
+
+    `page` is the 0-based page the link is *on*. `target` is the 0-based page
+    it goes to, or None for an external URI.
+    """
+
+    __slots__ = ("page", "box", "target", "uri")
+
+    def __init__(self, page, box, target, uri):
+        self.page = page
+        self.box = box              # (x0, y0, x1, y1)
+        self.target = target        # 0-based page, or None
+        self.uri = uri
+
+    def is_external(self):
+        return self.target is None
+
+    def __repr__(self):
+        return "PageLink(p%d, %r, target=%r, uri=%r)" % (
+            self.page, self.box, self.target, self.uri)
+
+
 class PageBox:
     """The geometry of one page.
 
@@ -644,6 +674,10 @@ class Backend:
     def outline(self, pdf):
         return []
 
+    def links(self, pdf):
+        """Clickable rectangles, as PageLink, or [] where unsupported."""
+        return []
+
 
 # The geometry probe. It has to be a string written to a temp file at call
 # time: once the package is installed as a zipped .sublime-package there is
@@ -698,6 +732,40 @@ if (doc.needsPassword()) {
 # only '#page=N', so the outline of a LaTeX document came back empty; and it
 # took depth from line.count("|"), which mutool writes exactly once per line,
 # so every outline was flat. loadOutline() gives the real tree.
+
+# Link rectangles. Two traps, both measured on the fixtures:
+#
+#   doc.resolveLink() must be given the URI *string*. Passing the Link object
+#   returns -1 for every named destination -- which is what hyperref emits,
+#   so it is every cross-reference in every LaTeX PDF. The outline probe
+#   already learned this; the same mistake here would have produced links
+#   that are all "external" and none of which go anywhere.
+#
+#   getLinks() bounds are in the rendered box's space, the same one the
+#   structured text uses, so no separate transform is needed.
+_LINKS_JS = r"""
+var doc = Document.openDocument(scriptArgs[0]);
+if (doc.needsPassword()) {
+	print("PASSWORD");
+} else {
+	var n = doc.countPages();
+	for (var i = 0; i < n; i++) {
+		var page = doc.loadPage(i);
+		var links = page.getLinks();
+		for (var j = 0; j < links.length; j++) {
+			var l = links[j];
+			var b = l.getBounds();
+			var uri = String(l.getURI());
+			var p = -1;
+			try { p = doc.resolveLink(uri); } catch (e) { p = -1; }
+			print("K\t" + i + "\t" + b[0] + "\t" + b[1] + "\t" + b[2] +
+			      "\t" + b[3] + "\t" + p + "\t" +
+			      uri.replace(/[\r\n\t]+/g, " "));
+		}
+	}
+}
+"""
+
 _OUTLINE_JS = r"""
 var doc = Document.openDocument(scriptArgs[0]);
 function walk(items, depth) {
@@ -888,6 +956,30 @@ class MuPdfBackend(Backend):
                 continue
             entries.append((int(f[1]), f[3].strip(), page + 1))
         return entries
+
+    def links(self, pdf):
+        rc, out, err = self._run_js(_LINKS_JS, pdf)
+        _raise_for_stderr(err, os.path.basename(pdf))
+        links = []
+        for line in out.splitlines():
+            if not line.startswith("K\t"):
+                continue
+            fields = line.split("\t")
+            if len(fields) < 8:
+                continue
+            try:
+                page = int(fields[1])
+                box = tuple(float(v) for v in fields[2:6])
+                target = int(fields[6])
+            except ValueError:
+                continue
+            uri = fields[7]
+            # -1 is "no page for this URI", which is what an external link
+            # resolves to -- and also what a named destination that has been
+            # left dangling resolves to. Both are correctly not-a-page.
+            links.append(PageLink(page, box,
+                                  target if target >= 0 else None, uri))
+        return links
 
 
 class PopplerBackend(Backend):
