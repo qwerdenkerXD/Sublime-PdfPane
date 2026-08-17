@@ -138,7 +138,50 @@ class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
         return bool(V.settings().get("auto_open_pdfs", True))
 
 
+# Sublime's font-size commands, and what they should mean inside a PdfPane
+# tab. Intercepting the commands rather than binding the keys is what makes
+# zoom work on every keyboard layout: ctrl+= does not exist unshifted on a
+# German layout, ctrl++ is already taken by increase_font_size, and the key
+# names differ per layout anyway. It also picks up ctrl+scroll, which Sublime
+# routes through the same commands, so the mouse gesture every PDF reader has
+# starts working without a mousemap.
+#
+# It is not only a convenience. In a PdfPane tab the buffer holds invisible
+# page numbers, so changing the font does nothing a reader can see -- except
+# move line_height, which is exactly what layout.py calibrates its per-page
+# chrome against. Letting it through would quietly skew every page offset.
+_FONT_COMMANDS = {
+    "increase_font_size": {"factor": 1.25},
+    "decrease_font_size": {"factor": 0.8},
+    "reset_font_size": {"fit": True},
+}
+
+
 class PdfPaneListener(sublime_plugin.EventListener):
+
+    def on_text_command(self, view, command_name, args):
+        return self._zoom_instead(view, command_name, "pdf_pane_zoom")
+
+    def on_window_command(self, window, command_name, args):
+        # A window command may only be replaced by another window command, so
+        # this hands back the wrapper rather than the TextCommand itself.
+        return self._zoom_instead(window.active_view() if window else None,
+                                  command_name, "pdf_pane_zoom_window")
+
+    def _zoom_instead(self, view, command_name, replacement):
+        """Replace a font-size command with a page zoom, inside our tabs only.
+
+        Returning None leaves the command alone, which is what happens
+        everywhere else -- font sizing in ordinary buffers is untouched.
+        Both hooks are implemented because Sublime dispatches these through
+        whichever suits the caller, and a keypress and a ctrl+scroll do not
+        necessarily arrive the same way.
+        """
+        if view is None or command_name not in _FONT_COMMANDS:
+            return None
+        if V.for_view(view) is None:
+            return None
+        return (replacement, _FONT_COMMANDS[command_name])
 
     def on_query_context(self, view, key, operator, operand, match_all):
         """`pdfpane_searching`, so escape is only ours while highlights are up.
@@ -223,6 +266,25 @@ class PdfPaneBase(sublime_plugin.TextCommand):
             sublime.status_message("PdfPane: still loading...")
             return None
         return viewer
+
+
+class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
+    """Window-command face of pdf_pane_zoom.
+
+    Only here so on_window_command has something legal to return: Sublime
+    will not accept a TextCommand as the replacement for a window command.
+    """
+
+    def run(self, factor=None, absolute=None, fit=False):
+        view = self.window.active_view()
+        if view is not None:
+            view.run_command("pdf_pane_zoom", {"factor": factor,
+                                               "absolute": absolute,
+                                               "fit": fit})
+
+    def is_enabled(self):
+        view = self.window.active_view()
+        return view is not None and V.for_view(view) is not None
 
 
 class PdfPaneZoomCommand(PdfPaneBase):
