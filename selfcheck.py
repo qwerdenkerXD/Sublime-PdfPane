@@ -255,6 +255,12 @@ class _Report:
         self.lines.append("  => %-8s %s%s" % (status, name,
                                               ("  -- " + note) if note else ""))
 
+    def status_of(self, name):
+        for got, status, _ in self.verdicts:
+            if got == name:
+                return status
+        return UNKNOWN
+
 
 def _yn(value):
     return "yes" if value else "no"
@@ -749,47 +755,72 @@ class _Check:
         element's space in flow, so the question is whether the phantom grows
         by the page height or by the sum. A negative margin-bottom is the
         second candidate for cancelling the reserved space.
+
+        **Height alone cannot answer this.** Images are inline by default, so
+        two adjacent <img> tags lay out side by side and the phantom is as
+        tall as the taller one -- identical to the number a working overlay
+        produces. The first version of this check compared heights only, saw
+        300 == 300 and declared success; the visual check showed the two
+        rectangles sitting next to each other. Width is what separates
+        stacking from adjacency, so every case asserts both, and the band is
+        display:block to put it beneath the page in the first place.
         """
         self.r.h("8. Translucent overlay (gates on-page search highlighting)")
         page_h, band_h = 300, 60
-        page = '<img src="%s" width="240" height="%d">' % (_SWATCH, page_h)
-        band = ('<img src="%s" width="240" height="%d" '
-                'style="position:relative; top:-%dpx;">'
-                % (_HIGHLIGHT, band_h, band_h))
-        band_pulled = ('<img src="%s" width="240" height="%d" '
-                       'style="position:relative; top:-%dpx; '
-                       'margin-bottom:-%dpx;">'
-                       % (_HIGHLIGHT, band_h, band_h, band_h))
+        page = ('<img src="%s" width="240" height="%d" style="display:block;">'
+                % (_SWATCH, page_h))
 
-        def got_page(dw, d_page):
-            def got_relative(dw2, d_rel):
-                def got_margin(dw3, d_margin):
-                    self.r("page alone                +%.2f%s"
-                           % (d_page, self._px(d_page)))
-                    self.r("page + relative band      +%.2f%s"
-                           % (d_rel, self._px(d_rel)))
-                    self.r("page + band, -margin      +%.2f%s"
-                           % (d_margin, self._px(d_margin)))
-                    free_rel = abs(d_rel - d_page) < 2.0
-                    free_margin = abs(d_margin - d_page) < 2.0
-                    if free_rel:
-                        self.r.verdict("overlay is free of layout height", PASS,
-                                       "position:relative alone; on-page search "
-                                       "highlighting is achievable")
-                    elif free_margin:
-                        self.r.verdict("overlay is free of layout height", PASS,
-                                       "needs position:relative plus a negative "
-                                       "margin-bottom")
-                    else:
-                        self.r.verdict("overlay is free of layout height", FAIL,
-                                       "the band keeps its own space in flow; "
-                                       "the README's 'impossible' claim stands "
-                                       "for this technique")
-                    nxt()
+        def band(block, margin):
+            style = "position:relative; top:-%dpx;" % band_h
+            if block:
+                style = "display:block; " + style
+            if margin:
+                style += " margin-bottom:-%dpx;" % band_h
+            return ('<img src="%s" width="240" height="%d" style="%s">'
+                    % (_HIGHLIGHT, band_h, style))
 
-                self.bench.measure(page + band_pulled, got_margin)
+        # Ordered worst-to-best so the report reads as an argument. The first
+        # is the trap: it is what the old check measured.
+        cases = [("inline band, top only  ", band(False, False), False),
+                 ("block band, top only   ", band(True, False), True),
+                 ("block band, top+-margin", band(True, True), True)]
 
-            self.bench.measure(page + band, got_relative)
+        def got_page(page_w, page_h_units):
+            found = []
+
+            def run(i):
+                if i == len(cases):
+                    return finish()
+
+                def got(dw, dh):
+                    label, _, stacks = cases[i]
+                    same_w = abs(dw - page_w) < 2.0
+                    same_h = abs(dh - page_h_units) < 2.0
+                    self.r("%s  %+.2f wide  %+.2f tall%s"
+                           % (label, dw, dh,
+                              "" if same_w else "   <- beside, not on top"))
+                    if same_w and same_h and stacks:
+                        found.append(label.strip())
+                    run(i + 1)
+
+                self.bench.measure(page + cases[i][1], got)
+
+            def finish():
+                if found:
+                    self.r.verdict("overlay is free of layout height", PASS,
+                                   "%s keeps the page width and height; on-page "
+                                   "search highlighting is achievable"
+                                   % found[0])
+                else:
+                    self.r.verdict("overlay is free of layout height", FAIL,
+                                   "no configuration stacks without cost; the "
+                                   "README's 'impossible' claim stands and "
+                                   "highlighting stays out of scope")
+                nxt()
+
+            self.r("page alone               %+.2f wide  %+.2f tall%s"
+                   % (page_w, page_h_units, self._px(page_h_units)))
+            run(0)
 
         self.bench.measure(page, got_page)
 
@@ -957,7 +988,7 @@ class _Check:
         view.settings().set("word_wrap", True)
         view.settings().set("gutter", False)
         view.run_command("append", {"characters": text})
-        self.show_visuals(view, len(lines))
+        self.show_visuals(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -986,29 +1017,55 @@ class _Check:
                    else "?"))
 
     def visual_note(self):
+        blank = ("A blank space below means the visual check itself failed. It "
+                 "does NOT mean this platform cannot load data: URLs -- "
+                 "sections 2 to 8 above already answered that, and their "
+                 "verdicts are the ones to trust. Please report the blank "
+                 "anyway.")
+        if self.r.status_of("data: URLs load") != PASS:
+            blank = ("A blank space below is consistent with section 2: no "
+                     "<img> scheme loads here and PdfPane cannot work on this "
+                     "platform. Please say so in the report.")
         return ["",
                 "Visual check",
                 "------------",
-                "Below this line there should be a blue rectangle with a "
-                "translucent yellow band across its lower part, and beside it "
-                "a striped card that is crisp black-and-white lines rather "
-                "than grey mush.",
-                "A blank space means this platform does not load data: URLs in "
-                "phantoms and PdfPane cannot work here -- please say so in the "
-                "report.",
+                "Below this line there should be a blue rectangle, a yellow "
+                "band, and a striped card. Two things to look at, because no "
+                "measurement can see them:",
+                "  1. the yellow band -- is it lying ACROSS the lower part of "
+                "the blue rectangle, or sitting BESIDE it? Side by side means "
+                "the band never went on top, whatever section 8 says.",
+                "  2. the striped card -- crisp black-and-white lines, or grey "
+                "mush? Mush means the platform resamples phantom images and "
+                "pages will render soft.",
+                blank,
                 "",
                 ""]
 
-    def show_visuals(self, view, line_count):
-        page = '<img src="%s" width="240" height="120">' % _SWATCH
+    def show_visuals(self, view):
+        """The two questions layout_extent() cannot answer, drawn to be seen.
+
+        Anchored at view.size() rather than a computed row: text_point()
+        clamps to 0 when the buffer is not populated yet, which silently
+        moves the whole check to the top of the report where nobody looks
+        for it.
+
+        The band is display:block for the same reason section 8 makes it so
+        -- inline images sit side by side, which is exactly the failure this
+        picture exists to expose.
+        """
+        page = ('<img src="%s" width="240" height="120" style="display:block;">'
+                % _SWATCH)
         band = ('<img src="%s" width="240" height="40" '
-                'style="position:relative; top:-40px;">' % _HIGHLIGHT)
-        stripes = '<img src="%s">' % encode_png(_stripes(120, 60))
-        point = view.text_point(max(0, line_count - 1), 0)
+                'style="display:block; position:relative; top:-40px; '
+                'margin-bottom:-40px;">' % _HIGHLIGHT)
+        stripes = '<img src="%s" style="display:block;">' % encode_png(
+            _stripes(120, 60))
+        point = view.size()
         ps = sublime.PhantomSet(view, "pdfpane_selfcheck_visual")
         ps.update([sublime.Phantom(
             sublime.Region(point, point),
-            '<body id="pdfpane" style="margin:0; padding:0;">%s%s %s</body>'
+            '<body id="pdfpane" style="margin:0; padding:0;">%s%s%s</body>'
             % (page, band, stripes),
             sublime.LAYOUT_BLOCK)])
         _keep.append(ps)
