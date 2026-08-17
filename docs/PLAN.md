@@ -372,3 +372,58 @@ fails if they ever start indexing cleanly.
 Poppler user reads pages normally and simply has no highlighting. That is a
 feature degrading, not a failure, and the UI has to say so rather than
 appearing to find nothing.
+
+## Appendix: constraints on the search wiring
+
+A design for the M3 wiring was reviewed adversarially through three lenses
+(correctness against the code, threading, degradation). All three returned
+*needs-revision*: 7 blockers and 16 major findings, several found
+independently by more than one reviewer. The design is not recorded here —
+these constraints are, because any design has to satisfy them.
+
+**Measure first.** Every overlay proven in this repo is full-width, starting
+at x=0. A highlight around one word and a centred narrow page both need a
+horizontal offset nobody has painted here. Also unmeasured: whether
+`<div><img></div>` occupies the same height as the bare `<img>` a page uses
+today. If it does not, a page grows the moment it gains its first band and
+`layout.py`'s cumulative offsets are wrong for exactly the pages being read.
+Both are now section 11 of the self-check.
+
+**Blockers, in the order they will bite:**
+
+1. **There must be a "not known yet" state.** The index is asynchronous and
+   takes ~2.8 s for 338 pages. A search issued before it finishes finds no
+   candidates and would report *no matches* on a document full of them —
+   and nothing re-drives the search when index chunks land, so the wrong
+   answer is also final. `advance()` needs a fourth outcome; `none` may only
+   be spoken once the index is complete.
+2. **`sync_wanted()` runs on the async thread, not the UI thread**
+   (`poll()` → `viewer.py:835`). Any search state it reads is therefore
+   concurrent with UI-thread mutation, and a dict resized during iteration
+   raises inside `poll()`, where the bare `except` swallows it. The async
+   side may only read immutable snapshots rebound by the UI thread.
+3. **The text path needs its own `failed` set.** An over-inclusive candidate
+   whose XML yields zero hits, or a page mutool omits, is otherwise
+   re-requested every 120 ms forever — one subprocess each. The raster path
+   already learned this at `viewer.py:567-570`.
+4. **The text worker must contain its own errors.** `stext()` returns `""`
+   rather than raising on timeout or an empty range, and `parse_json("")`
+   raises. An unguarded worker dies, and an `is None` liveness check never
+   restarts it, so search hangs silently for the life of the tab.
+5. **A delivery must carry the query it was fetched for.** `doc_gen` does not
+   change when a new search starts, so an in-flight fetch from the previous
+   query records its hits into the new session — bands over the wrong words,
+   with the new query in the status line.
+
+**Majors worth carrying forward:** the html memo must be popped when the
+cursor moves, or the current-hit highlight never moves; `_xml_want` cannot be
+a set if requests have priority; a short stext chunk must be rejected, not
+absorbed, because `parse_json` carries no page numbers and mutool can abort a
+batch mid-way (`renderer.py:805-808` already handles this for rasters); the
+walk over false candidates must be batched, since one measured query gave 204
+candidate pages of which 183 were false, with a longest false run of 45 — at
+0.117 s per fetch that is 5.3 s of silence on one keypress; a failed reload
+must not leave the index permanently empty, which would answer *no matches*
+for the rest of the session; and **a scanned PDF with no text layer must say
+so** rather than reporting no matches for every query a user will ever run.
+No fixture has a text-free page, so that path is untested — add one.
