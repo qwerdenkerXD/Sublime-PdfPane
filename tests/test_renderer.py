@@ -26,10 +26,11 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from renderer import (DamagedDocument, PageBox, RendererError, clamp_pages,
+from renderer import (Backend, DamagedDocument, MuPdfBackend, PageBox,
+                      PopplerBackend, RendererError, clamp_pages,
                       contiguous_runs, detect_backend, encode_png, find_tool,
                       page_spec, parse_color, png_size, run, solid_png,
-                      split_pngs, win_to_wsl, wsl_to_win)
+                      split_pngs, translucent_png, win_to_wsl, wsl_to_win)
 
 FIXTURES = os.path.join(HERE, "fixtures")
 
@@ -738,3 +739,54 @@ class TestFixturesArePresent(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestTranslucentPng(unittest.TestCase):
+    """A band that loads but paints nothing is the failure this guards.
+
+    It is the same silent class as display:block on an <img>: the box is
+    reserved, the layout looks right, and no pixels arrive. So the bytes are
+    asserted rather than the fact that a decoder accepted them.
+    """
+
+    def raw(self, url):
+        return decode_data_url(url)
+
+    def test_header_declares_rgba(self):
+        raw = self.raw(translucent_png((255, 224, 0, 96)))
+        self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+        width, height, depth, ctype = struct.unpack(">IIBB", raw[16:26])
+        self.assertEqual((width, height, depth, ctype), (1, 1, 8, 6))
+
+    def test_solid_png_is_still_rgb(self):
+        """If solid_png ever grew an alpha channel the placeholder would stop
+        holding the document height opaquely."""
+        self.assertEqual(struct.unpack(">B", self.raw(solid_png((1, 2, 3)))[25:26])[0], 2)
+
+    def test_pixel_carries_the_alpha_it_was_given(self):
+        raw = self.raw(translucent_png((255, 224, 0, 96)))
+        i = raw.find(b"IDAT")
+        length = struct.unpack(">I", raw[i - 4:i])[0]
+        self.assertEqual(zlib.decompress(raw[i + 4:i + 4 + length]),
+                         b"\x00\xff\xe0\x00\x60")
+
+    def test_transparent_and_opaque_differ(self):
+        self.assertNotEqual(translucent_png((255, 224, 0, 0)),
+                            translucent_png((255, 224, 0, 255)))
+
+    def test_png_size_round_trips(self):
+        self.assertEqual(png_size(self.raw(translucent_png((1, 2, 3, 4)))),
+                         (1, 1))
+
+
+class TestStextCapability(unittest.TestCase):
+
+    def test_the_base_backend_declares_no_stext(self):
+        self.assertFalse(Backend.supports_stext)
+        self.assertIsNone(Backend.stext(None, "x.pdf", [1]))
+
+    def test_mupdf_declares_stext_and_poppler_does_not(self):
+        """Search has to refuse before spending a subprocess, so the answer
+        must be readable off the class."""
+        self.assertTrue(MuPdfBackend.supports_stext)
+        self.assertFalse(PopplerBackend.supports_stext)

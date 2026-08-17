@@ -435,6 +435,26 @@ def solid_png(rgb):
     return encode_png(png)
 
 
+def translucent_png(rgba):
+    """A 1x1 RGBA PNG as a data: URL -- the search-highlight band.
+
+    solid_png writes colour type 2, which has no alpha channel, so a
+    highlight built from it would hide the words it is meant to mark. Colour
+    type 6 is the same file with a fourth byte per pixel.
+    """
+    raw = bytes([0]) + bytes(rgba)
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data +
+                struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+    png = (_PNG_SIG +
+           chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)) +
+           chunk(b"IDAT", zlib.compress(raw, 9)) +
+           chunk(b"IEND", b""))
+    return encode_png(png)
+
+
 def parse_color(value, fallback=(48, 56, 65)):
     """'#303841' or [r, g, b] -> (r, g, b).
 
@@ -574,6 +594,10 @@ class Backend:
     mode = "native"
     supports_outline = False
     supports_invert = False
+    # Whether stext() returns anything. Without this the only way to learn a
+    # backend cannot place a highlight is to spend a subprocess and get None
+    # back, which is too late to tell the user search is unavailable.
+    supports_stext = False
     speed_factor = 1.0
 
     def __init__(self, tools):
@@ -696,6 +720,7 @@ class MuPdfBackend(Backend):
     name = "mupdf"
     supports_outline = True
     supports_invert = True
+    supports_stext = True
     speed_factor = 1.0
 
     def usable(self):

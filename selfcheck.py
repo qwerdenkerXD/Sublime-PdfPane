@@ -74,6 +74,24 @@ def _stripes(w, h):
     return _png(w, h, 2, bytes(raw))
 
 
+def _blocks(w, h, block, a, b):
+    """A w x h ruler of alternating vertical blocks `block` px wide.
+
+    Section 11 can only prove a band costs nothing; it cannot see where the
+    band was painted. This turns "is it further right?" into "which blocks
+    does it cover?", which someone reading the report can answer without
+    knowing what they are looking at.
+    """
+    row = bytearray()
+    for x in range(w):
+        row += bytes(a if (x // block) & 1 else b)
+    raw = bytearray()
+    for _y in range(h):
+        raw += b"\x00"                          # filter type 0 (None)
+        raw += row
+    return _png(w, h, 2, bytes(raw))
+
+
 def _translucent(rgba):
     """A 1x1 RGBA PNG as a data: URL -- the search-highlight stand-in."""
     return encode_png(_png(1, 1, 6, bytes([0]) + bytes(rgba)))
@@ -345,7 +363,8 @@ class _Check:
                 ("centering", self.step_center),
                 ("overlay", self.step_overlay),
                 ("phantom scaling", self.step_scaling),
-                ("overlay density", self.step_hotspots)],
+                ("overlay density", self.step_hotspots),
+                ("band placement", self.step_bandx)],
                self._step_failed, self.finish, self.view.is_valid).start()
 
     def _step_failed(self, label, error):
@@ -1219,6 +1238,122 @@ class _Check:
 
         one(0)
 
+    # -- 11 ---------------------------------------------------------------
+
+    def step_bandx(self, nxt):
+        """Can a band be placed at an x offset, and does wrapping cost height?
+
+        Everything proven so far is a full-width band at x=0, which is enough
+        for nothing real: a search highlight sits around one word, and
+        centering a narrow page needs the page itself moved right. Neither
+        has been painted here.
+
+        The second question is the wrapper. Today a page is a bare inline
+        <img> in the body; the proven overlay construct wraps it in a <div>.
+        If those two differ in height by even one unit, a page gains height
+        the moment it gains its first highlight, every later page's offset in
+        layout.py is wrong for exactly the pages being read, and calibrate()
+        smears the error across the document.
+        """
+        self.r.h("11. Horizontal placement and the <div> wrapper")
+        page_w, page_h, band_h = 240, 200, 20
+        band_w, offset = 60, 90
+        page_img = '<img src="%s" width="%d" height="%d">' % (_SWATCH, page_w,
+                                                              page_h)
+        band_img = '<img src="%s" width="%d" height="%d">' % (_HIGHLIGHT,
+                                                              band_w, band_h)
+        clear_img = '<img src="%s" width="%d" height="%d">' % (
+            _translucent((0, 0, 0, 0)), offset, band_h)
+        row = ("line-height:0; font-size:0; position:relative; "
+               "top:-%dpx; margin-bottom:-%dpx;" % (page_h, band_h))
+
+        def measure_all(cases, done):
+            out = []
+
+            def run(i):
+                if i == len(cases):
+                    return done(out)
+
+                def got(dw, dh):
+                    out.append((cases[i][0], dw, dh))
+                    run(i + 1)
+
+                self.bench.measure(cases[i][1], got)
+
+            run(0)
+
+        # The wrapper question first: these two must be the same height, or
+        # the overlay construct cannot be introduced per-page.
+        wrapper = [("bare <img>          ", page_img),
+                   ("<div> wrapped       ", "<div>%s</div>" % page_img)]
+
+        def after_wrapper(results):
+            (_l1, bare_w, bare_h), (_l2, div_w, div_h) = results
+            self.r("%s  %+.2f wide  %+.2f tall" % (wrapper[0][0], bare_w,
+                                                   bare_h))
+            self.r("%s  %+.2f wide  %+.2f tall" % (wrapper[1][0], div_w,
+                                                   div_h))
+            same = abs(div_h - bare_h) < 0.5 and abs(div_w - bare_w) < 0.5
+            self.r("wrapping the page in a <div> %s"
+                   % ("costs nothing -- bands can be added to a page without "
+                      "changing its height" if same else
+                      "CHANGES THE BOX: emit the <div> form always, never "
+                      "only when a page has bands"))
+            self.r("")
+
+            cases = [
+                ("padding-left on row ",
+                 "<div>%s</div><div style=\"%s padding-left:%dpx;\">%s</div>"
+                 % (page_img, row, offset, band_img)),
+                ("left: on row        ",
+                 "<div>%s</div><div style=\"%s left:%dpx;\">%s</div>"
+                 % (page_img, row, offset, band_img)),
+                ("transparent spacer  ",
+                 "<div>%s</div><div style=\"%s\">%s%s</div>"
+                 % (page_img, row, clear_img, band_img)),
+            ]
+
+            def after_cases(results):
+                free = []
+                for label, dw, dh in results:
+                    ok_w = abs(dw - div_w) < 2.0
+                    ok_h = abs(dh - div_h) < 2.0
+                    note = ""
+                    if not ok_w:
+                        note = "   <- widens the page"
+                    elif not ok_h:
+                        note = "   <- costs height"
+                    self.r("%s  %+.2f wide  %+.2f tall%s"
+                           % (label, dw, dh, note))
+                    if ok_w and ok_h:
+                        free.append(label.strip())
+                self.r("")
+                self.r("Free of cost is necessary and not sufficient: a band")
+                self.r("drawn at x=0 measures exactly like one drawn at x=%d."
+                       % offset)
+                self.r("The picture below is what decides which technique")
+                self.r("actually moves it.")
+                if not free:
+                    self.r.verdict("horizontal band placement", FAIL,
+                                   "every technique costs width or height; a "
+                                   "highlight cannot be positioned across the "
+                                   "page")
+                elif same:
+                    self.r.verdict("horizontal band placement", PASS,
+                                   "%s cost nothing -- check the ruler below "
+                                   "for which one moved" % ", ".join(free))
+                else:
+                    self.r.verdict("horizontal band placement", PASS,
+                                   "%s cost nothing, but the <div> wrapper "
+                                   "changes the page box -- see above"
+                                   % ", ".join(free))
+                self.bandx_free = free
+                nxt()
+
+            measure_all(cases, after_cases)
+
+        measure_all(wrapper, after_wrapper)
+
     # -- helpers -----------------------------------------------------------
 
     def _to_px(self, layout_units):
@@ -1261,6 +1396,7 @@ class _Check:
         view.settings().set("gutter", False)
         view.run_command("append", {"characters": text})
         self.show_visuals(view)
+        self.show_band_probe(view)
         self.show_click_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
@@ -1276,7 +1412,8 @@ class _Check:
                  "overlay is free of layout height": "overlay",
                  "phantom cost at scale": "phantoms",
                  "overlay density": "density",
-                 "overlay click is delivered": "click"}
+                 "overlay click is delivered": "click",
+                 "horizontal band placement": "bandx"}
         parts = ["%s=%s" % (short.get(name, name), status)
                  for name, status, _ in self.r.verdicts]
         return ("PdfPane ST%s %s/%s py%d.%d | %s | %s | slope %.3f drift %s "
@@ -1350,6 +1487,51 @@ class _Check:
             sublime.Region(point, point),
             '<body id="pdfpane" style="margin:0; padding:0;">%s%s%s</body>'
             % (page, band, stripes),
+            sublime.LAYOUT_BLOCK)])
+        _keep.append(ps)
+
+    def show_band_probe(self, view):
+        """Which horizontal technique actually moves a band -- by eye.
+
+        Section 11 can prove a technique costs no width and no height, and
+        that is all it can prove: a band painted at x=0 measures exactly like
+        one painted at x=90. Only the picture separates them, so each
+        technique gets a row and the answer is which stripes are covered.
+        """
+        page_w, band_h, band_w, offset = 240, 18, 60, 90
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_bandx")
+        # A ruler of alternating 30 px blocks, so the eye can read an offset
+        # off the picture instead of judging "about a third of the way".
+        ruler = encode_png(_blocks(page_w, 26, 30, (63, 155, 216),
+                                   (40, 100, 140)))
+        band = '<img src="%s" width="%d" height="%d">' % (_HIGHLIGHT, band_w,
+                                                          band_h)
+        clear = '<img src="%s" width="%d" height="%d">' % (
+            _translucent((0, 0, 0, 0)), offset, band_h)
+        row = ("line-height:0; font-size:0; position:relative; "
+               "top:-26px; margin-bottom:-%dpx;" % band_h)
+        techniques = [
+            ("padding-left", '<div style="%s padding-left:%dpx;">%s</div>'
+                             % (row, offset, band)),
+            ("left:", '<div style="%s left:%dpx;">%s</div>' % (row, offset,
+                                                               band)),
+            ("spacer img", '<div style="%s">%s%s</div>' % (row, clear, band)),
+        ]
+        parts = []
+        for name, markup in techniques:
+            parts.append('<div style="padding:2px 0 0 0;">%s</div>'
+                         '<div><img src="%s" width="%d" height="26"></div>%s'
+                         % (name, ruler, page_w, markup))
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Band placement (section 11): each '
+            'ruler below is %d px wide in blocks of 30. A yellow band %d px '
+            'wide should sit over blocks 4 and 5, starting %d px from the '
+            'left. A technique that leaves it at the far left does not move '
+            'a band, whatever the numbers said.</div>%s</body>'
+            % (page_w, band_w, offset, "".join(parts)),
             sublime.LAYOUT_BLOCK)])
         _keep.append(ps)
 
