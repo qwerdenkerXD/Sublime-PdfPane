@@ -766,63 +766,137 @@ class _Check:
         display:block to put it beneath the page in the first place.
         """
         self.r.h("8. Translucent overlay (gates on-page search highlighting)")
+        if not self.make_url:
+            self.r.verdict("overlay is free of layout height", UNKNOWN,
+                           "no <img> scheme loads here")
+            nxt()
+            return
+
         page_h, band_h = 300, 60
-        page = ('<img src="%s" width="240" height="%d" style="display:block;">'
-                % (_SWATCH, page_h))
+        natural = self.make_url(_stripes(240, page_h))
+        page = '<img src="%s" width="240" height="%d">' % (_SWATCH, page_h)
 
-        def band(block, margin):
-            style = "position:relative; top:-%dpx;" % band_h
-            if block:
-                style = "display:block; " + style
-            if margin:
-                style += " margin-bottom:-%dpx;" % band_h
-            return ('<img src="%s" width="240" height="%d" style="%s">'
-                    % (_HIGHLIGHT, band_h, style))
-
-        # Ordered worst-to-best so the report reads as an argument. The first
-        # is the trap: it is what the old check measured.
-        cases = [("inline band, top only  ", band(False, False), False),
-                 ("block band, top only   ", band(True, False), True),
-                 ("block band, top+-margin", band(True, True), True)]
-
-        def got_page(page_w, page_h_units):
-            found = []
+        def measure_all(cases, done):
+            """(label, html) pairs in order -> done([(label, dw, dh)])."""
+            out = []
 
             def run(i):
                 if i == len(cases):
-                    return finish()
+                    return done(out)
 
                 def got(dw, dh):
-                    label, _, stacks = cases[i]
-                    same_w = abs(dw - page_w) < 2.0
-                    same_h = abs(dh - page_h_units) < 2.0
-                    self.r("%s  %+.2f wide  %+.2f tall%s"
-                           % (label, dw, dh,
-                              "" if same_w else "   <- beside, not on top"))
-                    if same_w and same_h and stacks:
-                        found.append(label.strip())
+                    out.append((cases[i][0], dw, dh))
                     run(i + 1)
 
-                self.bench.measure(page + cases[i][1], got)
+                self.bench.measure(cases[i][1], got)
 
-            def finish():
-                if found:
-                    self.r.verdict("overlay is free of layout height", PASS,
-                                   "%s keeps the page width and height; on-page "
-                                   "search highlighting is achievable"
-                                   % found[0])
-                else:
-                    self.r.verdict("overlay is free of layout height", FAIL,
-                                   "no configuration stacks without cost; the "
-                                   "README's 'impossible' claim stands and "
-                                   "highlighting stays out of scope")
-                nxt()
-
-            self.r("page alone               %+.2f wide  %+.2f tall%s"
-                   % (page_w, page_h_units, self._px(page_h_units)))
             run(0)
 
-        self.bench.measure(page, got_page)
+        # -- does the construct still paint? -------------------------------
+        # A declared width/height reserves the box whether or not the image
+        # decodes (section 4), so a construct that suppresses drawing is
+        # invisible to any measurement that declares one. Drop the
+        # attributes and the two cases separate cleanly: a picture that is
+        # drawn contributes its own height, one that is dropped contributes
+        # a broken-image line box.
+        paint = [("bare <img>               ", '<img src="%s">' % natural),
+                 ("<img style=display:block>",
+                  '<img src="%s" style="display:block;">' % natural),
+                 ("<img> inside a <div>     ",
+                  '<div><img src="%s"></div>' % natural)]
+
+        def after_paint(results):
+            self.r("Does the construct still paint? Measured with no declared")
+            self.r("width/height, so a drawn image contributes its own %d px"
+                   % page_h)
+            self.r("and a dropped one contributes only a line box.")
+            self.r("")
+            painted = {}
+            for label, _dw, dh in results:
+                ok = dh > page_h * 0.5
+                painted[label.strip()] = ok
+                self.r("%s  %+.2f tall   %s"
+                       % (label, dh, "painted" if ok else "NOT PAINTED"))
+            self.r("")
+
+            block_ok = painted.get("<img style=display:block>", False)
+            div_ok = painted.get("<img> inside a <div>", False)
+            if not block_ok:
+                self.r("display:block on an <img> reserves its box but draws")
+                self.r("nothing here, so it cannot carry a highlight band.")
+                self.r("")
+
+            # Images are inline, so two adjacent ones sit side by side rather
+            # than stacking. Block <div> rows put the band beneath the page
+            # without styling the <img> itself; position:relative lifts it
+            # back over the page and a negative margin gives back the space.
+            rel = "position:relative; top:-%dpx;" % band_h
+            rel_m = rel + " margin-bottom:-%dpx;" % band_h
+            band = '<img src="%s" width="240" height="%d">' % (_HIGHLIGHT,
+                                                               band_h)
+            cases = [("inline, top only       ", "inline",
+                      page + '<img src="%s" width="240" height="%d" '
+                             'style="%s">' % (_HIGHLIGHT, band_h, rel), False)]
+            if div_ok:
+                cases += [
+                    ("<div> rows, top only   ", "div",
+                     '<div>%s</div><div style="%s">%s</div>'
+                     % (page, rel, band), True),
+                    ("<div> rows, top+-margin", "div",
+                     '<div>%s</div><div style="%s">%s</div>'
+                     % (page, rel_m, band), True)]
+            if block_ok:
+                cases += [
+                    ("display:block, top+-margin", "inline",
+                     page + '<img src="%s" width="240" height="%d" '
+                            'style="display:block; %s">'
+                            % (_HIGHLIGHT, band_h, rel_m), True)]
+
+            bases = [("inline", page), ("div", '<div>%s</div>' % page)]
+
+            def after_bases(base_results):
+                base = {label: (dw, dh) for label, dw, dh in base_results}
+
+                def after_cases(case_results):
+                    found = []
+                    for (label, family, _html, stacks), (_l, dw, dh) in zip(
+                            cases, case_results):
+                        base_w, base_h = base[family]
+                        same_w = abs(dw - base_w) < 2.0
+                        same_h = abs(dh - base_h) < 2.0
+                        note = ""
+                        if not same_w:
+                            note = "   <- beside, not on top"
+                        elif not same_h:
+                            note = "   <- keeps its own space in flow"
+                        self.r("%s  %+.2f wide  %+.2f tall%s"
+                               % (label, dw, dh, note))
+                        if same_w and same_h and stacks:
+                            found.append(label.strip())
+                    if found:
+                        self.r.verdict(
+                            "overlay is free of layout height", PASS,
+                            "%s costs no width and no height -- but only the "
+                            "visual check below can show whether the band is "
+                            "drawn OVER the page; no measurement sees z-order"
+                            % found[0])
+                    else:
+                        self.r.verdict(
+                            "overlay is free of layout height", FAIL,
+                            "nothing stacks without cost; the README's "
+                            "'impossible' claim stands and highlighting stays "
+                            "out of scope")
+                    nxt()
+
+                self.r("")
+                for label, (dw, dh) in sorted(base.items()):
+                    self.r("page alone (%-6s)      %+.2f wide  %+.2f tall"
+                           % (label, dw, dh))
+                measure_all([(c[0], c[2]) for c in cases], after_cases)
+
+            measure_all(bases, after_bases)
+
+        measure_all(paint, after_paint)
 
     # -- 9 ----------------------------------------------------------------
 
@@ -1050,17 +1124,15 @@ class _Check:
         moves the whole check to the top of the report where nobody looks
         for it.
 
-        The band is display:block for the same reason section 8 makes it so
-        -- inline images sit side by side, which is exactly the failure this
-        picture exists to expose.
+        Rows are <div>s and the <img> tags carry no display of their own:
+        display:block on an <img> reserves the box but paints nothing here,
+        which is how this picture came back blank once already.
         """
-        page = ('<img src="%s" width="240" height="120" style="display:block;">'
-                % _SWATCH)
-        band = ('<img src="%s" width="240" height="40" '
-                'style="display:block; position:relative; top:-40px; '
-                'margin-bottom:-40px;">' % _HIGHLIGHT)
-        stripes = '<img src="%s" style="display:block;">' % encode_png(
-            _stripes(120, 60))
+        page = '<div><img src="%s" width="240" height="120"></div>' % _SWATCH
+        band = ('<div style="position:relative; top:-40px; '
+                'margin-bottom:-40px;">'
+                '<img src="%s" width="240" height="40"></div>' % _HIGHLIGHT)
+        stripes = '<div><img src="%s"></div>' % encode_png(_stripes(120, 60))
         point = view.size()
         ps = sublime.PhantomSet(view, "pdfpane_selfcheck_visual")
         ps.update([sublime.Phantom(
