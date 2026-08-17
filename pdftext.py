@@ -345,6 +345,13 @@ def search_page(page, query, page_index=0):
     return hits
 
 
+def probes_of(page):
+    """The haystacks for one parsed page, for a caller that retains them."""
+    if page.probes is not None:
+        return tuple(page.probes)
+    return tuple(squash(line.text) for line in page.lines)
+
+
 def candidate_pages(pages, query, first_page=0):
     """Pages that might contain `query`, from the cheap JSON index.
 
@@ -473,6 +480,21 @@ class SearchSession:
             self.indexed.add(first_page + offset)
         for page in candidate_pages(pages, self.query, first_page):
             self.candidates.add(page)
+
+    def absorb(self, probes_by_page):
+        """Feed a retained index: {page: (probe, ...)}.
+
+        The index belongs to the document, not to a query, so the caller
+        keeps it and hands it to each new session. Deriving candidates for a
+        second query is a substring scan over strings already in memory --
+        no subprocess, no parse -- which is the difference between a second
+        search being instant and being impossible.
+        """
+        needle = squash(self.query)
+        for page, probes in probes_by_page.items():
+            self.indexed.add(page)
+            if needle and any(needle in probe for probe in probes):
+                self.candidates.add(page)
 
     def record_page(self, page, hits):
         """Exact hits for a page, from the authoritative XML.

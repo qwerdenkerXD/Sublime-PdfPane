@@ -293,11 +293,16 @@ class Viewer:
         self.search = None          # pdftext.SearchSession, or None
         self.search_gen = 0         # stamps text requests; bumped per query
         self.doc_gen = 0            # bumped by reload/close
-        self.index_state = "absent"  # absent | building | complete
+        self.index_state = "absent"  # absent | building | complete | failed
         self.index_next = 0         # next page to feed to the index
+        # The index belongs to the document, not to a query. Keeping it only
+        # inside the SearchSession meant a second search started from
+        # nothing and parked forever waiting for an index that was already
+        # complete and had just been thrown away.
+        self.index_probes = {}      # page -> (haystack, ...)
+        self.has_text = False       # did the index find any text at all?
         self.text_rects = {}        # page -> (page_width_pt, [[rect, ...]])
-        self._search_status = ""    # published for poll()'s update_status
-        self._pending_step = None   # (direction, page) awaited by find-next
+        self._pending_step = None   # direction awaited by find-next
         self.text_cond = threading.Condition()
         self.text_worker = None
         self._text_stopped = False
@@ -306,6 +311,12 @@ class Viewer:
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         self._xml_inflight = set()
+        # The query the worker should use, published with search_gen under
+        # text_cond as one unit. Reading it off self.search would be two
+        # separate loads of an attribute the UI thread rebinds, which can
+        # pair a new stamp with an old query -- or raise, if clear_search
+        # lands between the truth test and the attribute access.
+        self._text_query = ""
 
     # -- loading -----------------------------------------------------------
 
@@ -731,7 +742,7 @@ class Viewer:
                 self._text_wake = False
                 job = self._next_text_job()
                 doc_gen, search_gen = self.doc_gen, self.search_gen
-                query = self.search.query if self.search else ""
+                query = self._text_query
             if not job:
                 continue
 
@@ -801,24 +812,37 @@ class Viewer:
 
     def _deliver_index(self, lo, hi, pages, error):
         if error or pages is None:
-            # Stop the index rather than spin: absent means the next search
-            # rebuilds from scratch instead of answering from nothing.
-            self.index_state = "absent"
+            # "failed", not "absent". Absent means "rebuild on the next
+            # search", and a chunk that fails will fail the same way, so
+            # that pair would queue a chunk, fail, re-queue and spin.
+            self.index_state = "failed"
             self._set_search_status("PdfPane: could not index the text (%s)"
                                     % (error or "no data"))
+            self._abandon_step()
             return
         # parse_json has no page numbers in it, so a short chunk would shift
         # every later page's probes by one and quietly point the search at
         # the wrong pages. mutool is already known to abort a batch mid-way:
         # the raster path falls back to per-page rendering for exactly this.
         if len(pages) != hi - lo + 1:
-            self.index_state = "absent"
+            self.index_state = "failed"
             self._set_search_status(
                 "PdfPane: text index came back short for pages %d-%d"
                 % (lo + 1, hi + 1))
+            self._abandon_step()
             return
+        # Retained on the viewer, so a later query -- or a search started
+        # after this one was cleared -- can derive its candidates without
+        # reading the document again.
+        chunk = {}
+        for offset, page in enumerate(pages):
+            probes = pdftext.probes_of(page)
+            chunk[lo + offset] = probes
+            if probes:
+                self.has_text = True
+        self.index_probes.update(chunk)
         if self.search is not None:
-            self.search.add_index_chunk(pages, lo)
+            self.search.absorb(chunk)
         self.index_next = hi + 1
         if self.index_next >= self.n_pages():
             self.index_state = "complete"
@@ -883,26 +907,37 @@ class Viewer:
             self.clear_search()
             return ""
         previous = set(self.text_rects)
-        self.search_gen += 1
-        self.search = pdftext.SearchSession(query, self.n_pages(),
-                                            self.current_page())
+        session = pdftext.SearchSession(query, self.n_pages(),
+                                        self.current_page())
+        # Whatever has been indexed so far belongs to the document, so the
+        # new query starts from it rather than from nothing. This is a
+        # substring scan over strings already in memory.
+        session.absorb(self.index_probes)
         self.text_rects = {}
         self._pending_step = None
+        # The stamp, the session and the worker's copy of the query change
+        # together: the worker reads search_gen and _text_query in one
+        # acquisition, so publishing them separately could pair a new stamp
+        # with the previous query and record its hits as if they were this
+        # query's.
         with self.text_cond:
+            self.search_gen += 1
+            self.search = session
+            self._text_query = query
             del self._xml_urgent[:]
             del self._xml_want[:]
             self._xml_inflight.clear()
         if previous:
             self.repaint_pages(previous)
-        if self.index_state != "complete":
+        self._ensure_text_worker()
+        if self.index_state in ("absent", "failed"):
             self.index_state = "building"
             self.index_next = 0
-            self._ensure_text_worker()
             self._queue_index_chunk()
-        else:
-            # A complete index is already in the previous session; rebuild
-            # the candidate list for the new query from it.
-            self._ensure_text_worker()
+        elif self.index_state == "building":
+            # A chunk may already be in flight; the queue was cleared above
+            # only of XML, so the index carries on from where it was.
+            self._queue_index_chunk()
         return self.step_search(1)
 
     def step_search(self, direction):
@@ -921,10 +956,24 @@ class Viewer:
             self._pending_step = None
             self._drive_search(direction)
 
+    def _abandon_step(self):
+        """Give up on an outstanding walk, without pretending to answer.
+
+        Used where the index has failed: re-driving would only queue the
+        chunk that just failed, and leaving _pending_step set would park the
+        search forever with nothing able to wake it.
+        """
+        self._pending_step = None
+
     def _drive_search(self, direction):
         session = self.search
         if session is None:
             return ""
+        if self.index_state == "failed":
+            self._pending_step = None
+            return self._set_search_status(
+                "PdfPane: the text of this document could not be read, so "
+                "search is unavailable -- reload to try again")
         if self.index_state == "absent":
             # Rebuilt rather than answered from nothing: a failed reload
             # leaves the index empty, and "no matches" would be a lie.
@@ -957,22 +1006,16 @@ class Viewer:
                 "PdfPane: searching, %d/%d pages indexed"
                 % (outcome[1], outcome[2]))
         self._pending_step = None
-        if self.index_state == "complete" and not self._any_text():
+        # has_text is a property of the document, accumulated as the index
+        # arrives. Deriving it from the session's candidates instead would
+        # make every unmatched query -- a typo, a word that simply is not
+        # there -- claim the PDF has no text layer.
+        if self.index_state == "complete" and not self.has_text:
             return self._set_search_status(
-                "PdfPane: this PDF has no text layer, so it cannot be "
-                "searched")
+                "PdfPane: this PDF has no text layer (probably scanned), so "
+                "it cannot be searched")
         return self._set_search_status("PdfPane: no match for %r"
-                                       % self.search.query)
-
-    def _any_text(self):
-        """Did the index find any text at all in this document?
-
-        A scanned PDF indexes to completion with nothing in it, and
-        answering "no match" for every query a user will ever type is a
-        worse lie than admitting search cannot work here.
-        """
-        session = self.search
-        return bool(session and session.candidates) or bool(self.text_rects)
+                                       % session.query)
 
     def _describe_hit(self, session, page):
         hit = session.current()
@@ -983,10 +1026,11 @@ class Viewer:
             % (session.query, page + 1, index, total))
 
     def _set_search_status(self, text):
-        # A plain string, rebound on the UI thread and only read by poll()'s
-        # update_status on the async one. Nothing else about the search is
-        # visible from that thread.
-        self._search_status = text
+        # Set straight onto the view from the UI thread, under its own status
+        # key so it composes with update_status()'s page/zoom line rather
+        # than fighting it. Nothing on the async thread reads it, which is
+        # the point: it is the only thing poll() might have wanted from the
+        # search, and it never has to ask.
         if self.view.is_valid():
             if text:
                 self.view.set_status("pdfpane_find", text)
@@ -1023,12 +1067,19 @@ class Viewer:
 
     def clear_search(self):
         pages = set(self.text_rects)
-        self.search = None
-        self.search_gen += 1
         self.text_rects = {}
         self._pending_step = None
         self._cursor_page = None
+        # Same atomic publish as start_search: the worker reads the stamp and
+        # the query together, and self.search must not be rebound outside
+        # this lock or a concurrent read of it can see None between the test
+        # and the use. index_probes deliberately survives -- the index is a
+        # property of the document, and throwing it away here would make the
+        # next search re-read the whole file.
         with self.text_cond:
+            self.search = None
+            self.search_gen += 1
+            self._text_query = ""
             del self._xml_urgent[:]
             del self._xml_want[:]
             self._xml_inflight.clear()
@@ -1232,6 +1283,8 @@ class Viewer:
         self.doc_gen += 1
         self.index_state = "absent"
         self.index_next = 0
+        self.index_probes = {}
+        self.has_text = False
         pages = set(self.text_rects)
         self.text_rects = {}
         self._pending_step = None

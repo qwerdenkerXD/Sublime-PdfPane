@@ -544,3 +544,56 @@ class TestSearchSession(unittest.TestCase):
         s.add_index_chunk(pages, 6)
         self.assertEqual(s.candidates, {7})
         self.assertEqual(s.indexed, {6, 7})
+
+
+class TestAbsorbRetainedIndex(unittest.TestCase):
+    """The index belongs to the document, not to a query.
+
+    Keeping it only inside a SearchSession meant the second search in a tab
+    started from nothing: it created a fresh session, found no indexed
+    pages, returned PENDING and parked forever with no job outstanding to
+    wake it -- while the index it needed had just been discarded with the
+    previous session. Reproduced by driving the real viewer with Sublime
+    stubbed; absorb() is what makes a new query derive its candidates from
+    strings already in memory.
+    """
+
+    def probes(self):
+        return {0: ("alphabeta",), 1: ("betagamma",), 2: ("betagamma",)}
+
+    def test_absorb_marks_pages_indexed(self):
+        s = pdftext.SearchSession("alpha", 3)
+        s.absorb(self.probes())
+        self.assertEqual(s.indexed, {0, 1, 2})
+        self.assertTrue(s.index_complete())
+
+    def test_a_second_query_finds_its_own_candidates(self):
+        first = pdftext.SearchSession("alpha", 3)
+        first.absorb(self.probes())
+        self.assertEqual(first.candidates, {0})
+        second = pdftext.SearchSession("gamma", 3)
+        second.absorb(self.probes())
+        self.assertEqual(second.candidates, {1, 2})
+
+    def test_an_absorbed_session_answers_instead_of_waiting(self):
+        """The exact failure: PENDING with nothing outstanding to resume."""
+        s = pdftext.SearchSession("nowhere", 3)
+        s.absorb(self.probes())
+        self.assertEqual(s.advance(), (pdftext.NONE,))
+
+    def test_absorb_is_whitespace_insensitive_like_the_index(self):
+        s = pdftext.SearchSession("alpha beta", 1)
+        s.absorb({0: ("alphabeta",)})
+        self.assertEqual(s.candidates, {0})
+
+    def test_probes_of_prefers_the_precomputed_haystacks(self):
+        page = Page([Line("ignored", (0, 0, 1, 1))], probes=["kept"])
+        self.assertEqual(pdftext.probes_of(page), ("kept",))
+
+    def test_probes_of_falls_back_to_the_lines(self):
+        page = Page([Line("Some Text", (0, 0, 1, 1))])
+        self.assertEqual(pdftext.probes_of(page), ("sometext",))
+
+    def test_a_page_with_no_text_contributes_no_haystack(self):
+        """How a scanned PDF is recognised: every page indexes to nothing."""
+        self.assertEqual(pdftext.probes_of(Page([])), ())
