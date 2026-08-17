@@ -137,6 +137,34 @@ Remaining:
   and `apply_phantoms` — it needs a row model, so it is its own milestone.
   *Fit-height* needs `self.width` generalised to per-page widths first.
 
+## M3 status (2026-08-17)
+
+**Done and committed**: search with on-page highlighting (`ctrl+f`, `f3`,
+`shift+f3`, `escape`), link hotspots, centring, printing. 216 headless tests.
+Two adversarial review rounds over the real diffs produced one blocker and
+nine majors/minors; every one that survived refutation is fixed, and the four
+from the second round were each reproduced first.
+
+**What the reviews caught that reading did not**, worth remembering because
+both were invisible to the test suite and to me:
+
+1. *Search worked exactly once per tab.* The index lived only inside the
+   SearchSession, and a second query built a fresh one, found nothing
+   indexed, and parked on PENDING with no job outstanding. A comment of mine
+   asserted the rebuild that no code performed.
+2. *A search started or cleared during the link pass destroyed every hotspot
+   for the life of the tab.* The links job was stamped with `search_gen`,
+   which means nothing to a payload with no query in it.
+
+Both were found by agents that **reproduced** them with a stubbed-Sublime
+harness rather than by reading. `viewer.py` can be driven headlessly:
+symlink the repo as `PdfPane/`, stub `sublime.py` with a drainable
+`set_timeout` queue, import it. That harness is worth keeping.
+
+**Still open in M3**: nothing blocking. Worth doing before release —
+per-line hotspots for precise inverse search (M4 depends on them), and a
+text-free fixture so the scanned-PDF path has a headless test.
+
 ## M3a — Dark mode that belongs in the window
 
 Standing requirement, not a polish item: **if PdfPane offers a dark
