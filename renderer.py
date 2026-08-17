@@ -793,15 +793,15 @@ if (doc.needsPassword()) {
 
 
 # Scheme-matched dark mode. mutool draw has -I (invert) and -G (gamma) but no
-# tint, so this is the only route: MuPDF's fz_tint_pixmap, reached through
-# the JS binding, maps black to one colour and white to another.
+# tint, so this is the only route: MuPDF's fz_tint_pixmap and
+# fz_invert_pixmap_luminance, reached through the JS binding.
 #
-# It complements hues on the way, exactly as an inversion does -- measured on
-# a yellow diagram, 177 degrees of hue shift, i.e. it comes out blue. Pixmap
-# also offers invertLuminance(), which flips light and dark while leaving hue
-# alone (14 degrees on the same pixel); pairing that with a swapped tint keeps
-# a red curve red and still lands the page background on the editor's. That is
-# the better pipeline for documents with figures and is not what this does.
+# Two operations, because one is not enough. tint alone maps black and white
+# onto two chosen colours but complements everything in between, exactly as a
+# plain inversion does -- measured on a yellow diagram, 177 degrees of hue
+# shift, so it comes out blue. invertLuminance flips light and dark and leaves
+# hue alone (14 degrees on the same pixel), which is what keeps a red curve
+# red; it is what a reader notices on any document with figures.
 #
 # Polarity is decided per page, from the page already rendered rather than a
 # second pass. A slide deck that is already dark would otherwise be turned
@@ -843,7 +843,13 @@ if (doc.needsPassword()) {
 					hist[Math.floor(pix.getSample(x, y, 1) / 16)]++;
 			var modal = 0;
 			for (var k = 1; k < 16; k++) if (hist[k] > hist[modal]) modal = k;
-			if (modal >= 8) pix.tint(ink, paper); else pix.tint(paper, ink);
+			// A light page is flipped first, and with invertLuminance rather
+			// than invert so that hues survive: measured on a yellow diagram,
+			// 14 degrees of hue shift against 177 for a plain tint. A page
+			// that is already dark is already the right way round and must
+			// not be flipped at all. Both then land on the same two colours.
+			if (modal >= 8) pix.invertLuminance();
+			pix.tint(paper, ink);
 			pix.saveAsPNG(outdir + "/p" + n + ".png");
 			print("T " + n + " " + modal);
 		} catch (e) {

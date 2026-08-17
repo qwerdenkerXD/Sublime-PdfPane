@@ -71,9 +71,10 @@
     //               polarity is decided per page, so a slide deck that is
     //               already dark keeps its dark background instead of being
     //               turned white. Costs about 8% more render time and needs
-    //               the MuPDF backend. Note that this complements colours as
-    //               an inversion does -- measured, a yellow diagram comes out
-    //               blue (a 177 degree hue shift).
+    //               the MuPDF backend. Hues survive: a light page is flipped
+    //               with an luminance inversion rather than a colour one, so
+    //               a yellow diagram stays yellow (14 degrees of hue shift,
+    //               against 177 for a plain inversion).
     //   "simple" -- an exact per-channel inversion, which is what a PDF
     //               reader usually does. No extra cost.
     "invert_style": "scheme",

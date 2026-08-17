@@ -193,6 +193,12 @@ default `"scheme"`. What the measurements changed:
 - Sampling every pixel of a separate 64 px thumbnail cost 15 ms/page — five
   seconds for a 338-page document. Sampling a coarse grid of the page already
   being rendered brings the whole batch to **8% over a plain render**.
+- **tint alone complements hues**, exactly as `-I` does: measured on a
+  pstricks diagram, yellow (255,255,0) becomes (48,56,233), a 177 degree
+  shift. `invertLuminance()` flips light and dark and leaves hue alone (14
+  degrees on the same pixel). The shipped pipeline is therefore: detect
+  polarity, `invertLuminance()` a light page only, then `tint(background,
+  foreground)` for both. A page already dark must not be flipped at all.
 - The map is linear from the source's black and white points, so only *pure*
   white paper lands on the editor background exactly. slides.pdf's background
   is (30,30,30) and maps to (68,76,85) — close, and approved by eye. Making

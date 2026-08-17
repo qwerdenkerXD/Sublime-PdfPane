@@ -943,9 +943,50 @@ class TestRenderTinted(unittest.TestCase):
         to_fg = sum(abs(colour[i] - foreground[i]) for i in range(3))
         return to_bg < to_fg, to_bg, to_fg
 
-    def test_a_white_page_lands_exactly_on_the_scheme_background(self):
-        """Pure white paper is the case where the map is exact."""
-        self.assertEqual(self.dominant(INHERITED, 1), (0x30, 0x38, 0x41))
+    def test_a_white_page_lands_on_the_scheme_background(self):
+        colour = self.dominant(INHERITED, 1)
+        near, to_bg, to_fg = self.near_background(colour)
+        self.assertTrue(near, "white paper gave %s" % (colour,))
+        self.assertLess(to_bg, 30, "white paper gave %s, wanted about "
+                                   "(48,56,65)" % (colour,))
+
+    def test_a_coloured_diagram_keeps_its_hue(self):
+        """The property this pipeline exists for.
+
+        A plain tint maps black and white onto two colours and complements
+        everything between them, so a yellow curve comes out blue -- measured
+        at 177 degrees of hue shift. invertLuminance flips light and dark
+        without touching hue, which is what a reader notices on any document
+        with figures.
+        """
+        import colorsys
+
+        def hue(pixel):
+            return colorsys.rgb_to_hsv(*[v / 255.0 for v in pixel])[0] * 360
+
+        page = 11                       # the most colourful of the first 80
+        plain = MUPDF.render(ROTATED, [page], 400,
+                             page_count=PAGE_COUNTS[ROTATED])[page]
+        w, h, before = decode_rgb_png(plain)
+        spread, at = 0, None
+        for y in range(0, h, 2):
+            for x in range(0, w, 2):
+                r, g, b = before[y][x]
+                if max(r, g, b) - min(r, g, b) > spread:
+                    spread, at = max(r, g, b) - min(r, g, b), (x, y)
+        self.assertIsNotNone(at, "no colour on the fixture page")
+        self.assertGreater(spread, 60, "fixture page is not colourful enough")
+
+        got = MUPDF.render_tinted(ROTATED, [page], 400, self.INK, self.PAPER,
+                                  page_count=PAGE_COUNTS[ROTATED])[page]
+        _w, _h, after = decode_rgb_png(got)
+        x, y = at
+        shift = abs(hue(after[y][x]) - hue(before[y][x]))
+        shift = min(shift, 360 - shift)
+        self.assertLess(shift, 45,
+                        "%s became %s: %.0f degrees of hue shift, which is "
+                        "the complement a plain inversion gives"
+                        % (before[y][x], after[y][x], shift))
 
     def test_an_already_dark_page_stays_dark(self):
         """The bug this feature was redesigned around: a fixed mapping turns
