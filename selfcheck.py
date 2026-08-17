@@ -46,7 +46,8 @@ FAIL = "FAIL"
 UNKNOWN = "UNKNOWN"
 
 # Stretched by width/height attributes, exactly as a page placeholder is.
-_SWATCH = solid_png((63, 155, 216))
+_PAGE_RGB = (63, 155, 216)              # the stand-in page
+_SWATCH = solid_png(_PAGE_RGB)
 _SWATCH_ALT = solid_png((216, 155, 63))
 _GARBAGE = "data:image/png;base64,QUJDREVGRw=="      # valid base64, not a PNG
 
@@ -88,7 +89,32 @@ def _png(w, h, color_type, raw):
             chunk(b"IEND", b""))
 
 
-_HIGHLIGHT = _translucent((255, 224, 0, 96))
+_BAND_RGBA = (255, 224, 0, 96)          # the stand-in search highlight
+_HIGHLIGHT = _translucent(_BAND_RGBA)
+
+
+def _over(rgba, rgb):
+    """Source-over composite of rgba onto rgb, as #rrggbb.
+
+    This is what makes the visual check conclusive rather than a matter of
+    opinion. A translucent yellow band drawn ON a blue page is green; the
+    same band drawn beside or below it, on the editor background, is a dark
+    olive. Position is arguable at a glance -- "is that across or next to?"
+    -- and colour is not.
+    """
+    a = rgba[3] / 255.0
+    return "#%02x%02x%02x" % tuple(
+        int(round(a * rgba[i] + (1.0 - a) * rgb[i])) for i in range(3))
+
+
+def _hex_to_rgb(text, fallback=(48, 56, 65)):
+    text = (text or "").lstrip("#")
+    if len(text) != 6:
+        return fallback
+    try:
+        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return fallback
 
 
 # ------------------------------------------------------------- URL varieties
@@ -1100,15 +1126,25 @@ class _Check:
             blank = ("A blank space below is consistent with section 2: no "
                      "<img> scheme loads here and PdfPane cannot work on this "
                      "platform. Please say so in the report.")
+        on_page = _over(_BAND_RGBA, _PAGE_RGB)
+        on_bg = _over(_BAND_RGBA, _hex_to_rgb(self.view.style().get(
+            "background")))
         return ["",
                 "Visual check",
                 "------------",
-                "Below this line there should be a blue rectangle, a yellow "
-                "band, and a striped card. Two things to look at, because no "
-                "measurement can see them:",
-                "  1. the yellow band -- is it lying ACROSS the lower part of "
-                "the blue rectangle, or sitting BESIDE it? Side by side means "
-                "the band never went on top, whatever section 8 says.",
+                "Below this line there should be a blue rectangle and, below "
+                "it at a distance, a striped card. Two things to look at, "
+                "because no measurement can see either one:",
+                "  1. the lower part of the blue rectangle -- what COLOUR is "
+                "it? A translucent yellow band is drawn over it, so:",
+                "       GREEN, about %s   the band is ON the page. Overlays "
+                "work here and on-page search highlighting is possible."
+                % on_page,
+                "       OLIVE, about %s   the band landed on the editor "
+                "background instead, beside or below the page. It is not an "
+                "overlay, whatever section 8 says." % on_bg,
+                "     Colour is the test, not position: only compositing over "
+                "blue can turn yellow green.",
                 "  2. the striped card -- crisp black-and-white lines, or grey "
                 "mush? Mush means the platform resamples phantom images and "
                 "pages will render soft.",

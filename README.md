@@ -99,8 +99,12 @@ they are not going to be fixed:
 
 - **No text selection on the page.** It is an image. Use
   *PdfPane: Extract text* for a selectable copy.
-- **No clickable links or hotspots.** Link rectangles cannot be overlaid on
-  the page. The outline panel is the navigation instead.
+- **No clickable links or hotspots yet.** Not a minihtml limit after all:
+  a `<div>` row with `position:relative` and a matching negative
+  `margin-bottom` puts a translucent image over the page at no cost in
+  layout width or height, which is how search highlighting is done. Whether
+  such an overlay can also be made *clickable* is untested. The outline
+  panel is the navigation for now.
 - **No annotations, no forms.** PdfPane is a reader.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
 
