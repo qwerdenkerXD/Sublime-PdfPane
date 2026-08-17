@@ -18,11 +18,18 @@ questions the first version of this plan could only list.*
   holds the scheduler, byte-budgeted eviction, damage detection and a
   `failed` set.
 
-**113 headless tests** (75 renderer, 38 layout), both backends live
-(mutool 1.23.10, poppler 24.02.0, no skips). `python3 tests/run.py`.
+- **M3** search with on-page highlighting, clickable link hotspots, centring,
+  printing. See the M3 status section below.
+- **M3a** a dark mode that matches the colour scheme, hue-preserving, off by
+  default. Confirmed in the editor.
 
-**Remaining: M3, M4, M5** — and all three change, because the measurement
-that was supposed to close off a feature opened one instead.
+**225 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+no skips). `python3 tests/run.py`; see `docs/TESTING.md` for the other two
+layers.
+
+**Remaining: M4 and M5.** Both are smaller than they were: per-line hotspots
+make M4's inverse search exact rather than approximate, and the self-check
+M5 wanted is already shipped at eleven sections.
 
 ## What minihtml actually does here
 
@@ -165,7 +172,14 @@ symlink the repo as `PdfPane/`, stub `sublime.py` with a drainable
 per-line hotspots for precise inverse search (M4 depends on them), and a
 text-free fixture so the scanned-PDF path has a headless test.
 
-## M3a — Dark mode that belongs in the window
+## M3a — Dark mode that belongs in the window  *(done, 2026-08-17)*
+
+**Shipped and confirmed in the editor**, including on a dark slide deck and a
+document with figures. `"invert"` defaults to `"off"` — a remapped page is a
+change to someone else's document and is asked for, not assumed.
+`"invert_style"` is `"scheme"` (this) or `"simple"` (the old exact inversion,
+no overhead). The reader's verdict on the residual 14 degrees: it "fits the
+dark mode quite well".
 
 Standing requirement, not a polish item: **if PdfPane offers a dark
 appearance, the page has to look like it belongs to the colour scheme.** The
