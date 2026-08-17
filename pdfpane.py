@@ -494,22 +494,47 @@ class PdfPanePrintCommand(PdfPaneBase):
         if to_viewer:
             self.view.run_command("pdf_pane_open_external")
             return
-        try:
-            if sys.platform == "win32":
+        if sys.platform == "win32":
+            try:
                 # The print verb is optional: a handler that lacks it raises
-                # OSError, which is the branch below.
+                # OSError, which is the fallback below.
                 os.startfile(viewer.path, "print")
                 sublime.status_message(
                     "PdfPane: sent to the system print handler")
-            else:
-                subprocess.Popen(["lpr", viewer.path])
-                sublime.status_message(
-                    "PdfPane: sent to the default printer with lpr")
-        except Exception as e:
+            except Exception as e:
+                self._fell_back(e)
+            return
+
+        # lpr's usual failure -- no default printer, no cupsd -- is a non-zero
+        # exit with a message on stderr, not an exception. Popen never waits,
+        # so it reported every one of those as a successful print and the
+        # fallback was unreachable. Waiting has to happen off the UI thread.
+        path = viewer.path
+
+        def work():
+            try:
+                done = subprocess.run(["lpr", path], stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, timeout=30)
+                rc = done.returncode
+                message = (done.stderr or b"").decode("utf-8", "replace").strip()
+            except Exception as e:
+                rc, message = -1, str(e)
+            sublime.set_timeout(lambda: self._lpr_done(rc, message), 0)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _lpr_done(self, rc, message):
+        if rc == 0:
             sublime.status_message(
-                "PdfPane: could not print (%s) -- opening the external "
-                "viewer instead" % e)
-            self.view.run_command("pdf_pane_open_external")
+                "PdfPane: sent to the default printer with lpr")
+            return
+        self._fell_back(message or ("lpr exited %d" % rc))
+
+    def _fell_back(self, reason):
+        sublime.status_message(
+            "PdfPane: could not print (%s) -- opening the external viewer "
+            "instead" % reason)
+        self.view.run_command("pdf_pane_open_external")
 
 
 class PdfPaneExportPngCommand(PdfPaneBase):

@@ -22,8 +22,12 @@ position.
   per-channel inversion rather than a CSS filter
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
-- Export the current page as a PNG, or hand the file to your system's PDF
-  viewer
+- Search the text and highlight the matches on the page itself, with
+  find-next and find-previous
+- Clickable cross-references: a link in the PDF jumps to its page, an
+  external one opens in your browser
+- Print, export the current page as a PNG, or hand the file to your system's
+  PDF viewer
 
 ## Requirements
 
@@ -67,11 +71,15 @@ Inside a PdfPane tab:
 | `up` / `down` | Scroll |
 | `pageup` / `pagedown`, `space` / `shift+space` | Scroll a screen |
 | `home` / `end` | Start / end of document |
+| `ctrl+f` | Find in the document |
+| `f3` / `shift+f3` | Find next / previous |
+| `escape` | Clear the highlights (only while a search is up) |
 
 macOS uses `super+` in place of `ctrl+`.
 
 Everything else lives in the command palette under `PdfPane:` — outline,
-reload, invert, extract text, export PNG, open externally, self-check. Nothing
+reload, invert, extract text, export PNG, print, open externally,
+self-check. Nothing
 is bound outside a PdfPane tab, and no bare letters are taken. If you want
 `n`/`p`/`o`/`r`, they are in `Example.sublime-keymap`, commented out, ready to
 paste into your own key bindings.
@@ -91,21 +99,27 @@ there. The ones worth knowing:
 - `invert` — `"off"`, `"on"` or `"auto"` (follow the colour scheme)
 - `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
+- `centre_pages` — centre a page narrower than the window. minihtml's
+  `text-align:center` does nothing to a block phantom, so this is a computed
+  left padding; it drops to zero once the page is wider than the window
 
 ## What it cannot do
 
 These are limits of Sublime's minihtml engine, not of the implementation, and
 they are not going to be fixed:
 
-- **No text selection on the page.** It is an image. Use
-  *PdfPane: Extract text* for a selectable copy.
-- **No clickable links or hotspots yet.** Not a minihtml limit after all:
-  a `<div>` row with `position:relative` and a matching negative
-  `margin-bottom` puts a translucent image over the page at no cost in
-  layout width or height, which is how search highlighting is done. Whether
-  such an overlay can also be made *clickable* is untested. The outline
-  panel is the navigation for now.
+- **No text selection by dragging.** The page is an image, and minihtml
+  gives a phantom no mouse position and no drag event -- only a click on a
+  link. Use *PdfPane: Extract text* for a selectable copy.
 - **No annotations, no forms.** PdfPane is a reader.
+- **Search matches within a line.** mutool's lines are visual runs, so a
+  phrase broken across a line ending is not found — as in most PDF readers.
+  There is also no "match 3 of 47": a total would mean reading the text of
+  every page that might match, which for a common word is the whole
+  document.
+- **Search needs MuPDF.** poppler-utils ships no structured-text output, so
+  on the Poppler backend pages render normally and search says it is
+  unavailable rather than finding nothing.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
 
 ## How it works, and why

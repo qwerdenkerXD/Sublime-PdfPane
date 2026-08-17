@@ -307,6 +307,7 @@ class Viewer:
         self.index_probes = {}      # page -> (haystack, ...)
         self.has_text = False       # did the index find any text at all?
         self.text_rects = {}        # page -> (page_width_pt, [[rect, ...]])
+        self._pad = 0               # centring pad, one value per layout
         self._pending_step = None   # direction awaited by find-next
         self.text_cond = threading.Condition()
         self.text_worker = None
@@ -519,7 +520,7 @@ class Viewer:
         # never changes underneath layout.py's offsets.
         bands, hrefs = self.page_bands(i, w, h)
         built = overlay.page_body(
-            src, w, h, bands=bands, pad_left=self.centre_pad(w),
+            src, w, h, bands=bands, pad_left=self._pad,
             href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None)
         self._html[i] = built
         return built
@@ -541,6 +542,16 @@ class Viewer:
 
     def apply_phantoms(self):
         view = self.view
+        # The pad is a property of the layout and the window, not of a page,
+        # but html() is memoised per page -- so computing it per page let one
+        # document hold pages built with two different pads, visibly ragged
+        # after a resize that did not change the raster width. Settled once
+        # here, and a change drops every memo.
+        pad = self.centre_pad(self.layout.page_size(0)[0]) if self.n_pages() \
+            else 0
+        if pad != self._pad:
+            self._pad = pad
+            self._html.clear()
         phantoms = []
         for i in range(self.n_pages()):
             pt = view.text_point(i, 0)
@@ -837,7 +848,22 @@ class Viewer:
     def deliver_text(self, doc_gen, search_gen, job, payload, error):
         """UI thread. Everything that touches the session happens here."""
         if doc_gen != self.doc_gen or not self.view.is_valid():
+            # Whatever was in flight describes a document that is gone. The
+            # link pass has to be re-armed or start_links() would decline
+            # forever, having already moved off "absent".
+            if job[0] == "links":
+                self.links_state = "absent"
             return
+
+        # Links carry no query, so the search stamp must not gate them.
+        # Gating them meant that starting *or clearing* a search during the
+        # pass -- measured at 425 ms for a 338-page document on /mnt/c --
+        # threw the links away, left links_state at "reading" so nothing
+        # retried, and silently cost the tab every hotspot until a reload.
+        if job[0] == "links":
+            self._deliver_links(payload, error)
+            return
+
         # A query the user has moved on from must not record its hits into
         # the session that replaced it: doc_gen does not change when a new
         # search starts, so it cannot catch this on its own.
@@ -849,8 +875,6 @@ class Viewer:
 
         if job[0] == "index":
             self._deliver_index(job[1], job[2], payload, error)
-        elif job[0] == "links":
-            self._deliver_links(payload, error)
         else:
             self._deliver_hits(job[1], payload, error)
 
@@ -969,14 +993,26 @@ class Viewer:
         if link.target is not None:
             self.goto(link.target + 1)
             return
-        # External: hand it to the OS rather than pretending to browse.
+        # target is None for two very different things: a genuine external
+        # URI, and a named destination that resolveLink could not place --
+        # a dangling \ref, which every draft has. Handing the second to a
+        # browser opens a search for "#nameddest=fig:missing", so only
+        # schemes that mean something outside the document get shelled out.
+        uri = link.uri or ""
+        scheme = uri.split(":", 1)[0].lower() if ":" in uri else ""
+        if scheme not in ("http", "https", "mailto", "ftp", "ftps"):
+            self.view.set_status(
+                "pdfpane_err",
+                "PdfPane: that cross-reference does not resolve (%s)"
+                % (uri[:60] or "no target"))
+            return
         import webbrowser
         try:
-            webbrowser.open(link.uri)
+            webbrowser.open(uri)
         except Exception as e:
             self.view.set_status("pdfpane_err",
                                  "PdfPane: could not open %s (%s)"
-                                 % (link.uri, e))
+                                 % (uri, e))
 
     def _queue_index_chunk(self):
         lo = self.index_next
