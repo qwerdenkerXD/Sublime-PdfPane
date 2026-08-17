@@ -16,24 +16,48 @@
     // time, and there is no continuous keyboard scrolling at all.
 
     // -- zoom ---------------------------------------------------------------
+    // These mirror the key names Sublime's own Default keymap uses for
+    // increase_font_size / decrease_font_size on this platform -- verified
+    // by reading Default.sublime-package, not guessed. The first attempt
+    // bound "ctrl+plus", which is the macOS spelling; Windows and Linux
+    // write the same key as "ctrl++", so the binding never matched and the
+    // font-size command won every time.
+    //
+    // PdfPaneListener also replaces the font-size commands themselves in a
+    // PdfPane tab, which is what makes ctrl+scroll zoom too. These bindings
+    // are the belt to that braces.
     {
-        "keys": ["ctrl+equals"], "command": "pdf_pane_zoom",
+        "keys": ["ctrl+="], "command": "pdf_pane_zoom",
         "args": {"factor": 1.25},
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
     {
-        // Separate binding: on many layouts the zoom-in key arrives shifted.
-        "keys": ["ctrl+plus"], "command": "pdf_pane_zoom",
+        "keys": ["ctrl++"], "command": "pdf_pane_zoom",
         "args": {"factor": 1.25},
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
     {
-        "keys": ["ctrl+minus"], "command": "pdf_pane_zoom",
+        "keys": ["ctrl+keypad_plus"], "command": "pdf_pane_zoom",
+        "args": {"factor": 1.25},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+-"], "command": "pdf_pane_zoom",
+        "args": {"factor": 0.8},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+keypad_minus"], "command": "pdf_pane_zoom",
         "args": {"factor": 0.8},
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
     {
         "keys": ["ctrl+0"], "command": "pdf_pane_zoom",
+        "args": {"fit": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+keypad0"], "command": "pdf_pane_zoom",
         "args": {"fit": true},
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
