@@ -1,0 +1,89 @@
+[
+    // Every binding here is gated on "setting.pdf_pane", the view setting the
+    // package puts on its own tabs, and is inert everywhere else. Nothing is
+    // bound globally: the Package Control review checklist rules out taking
+    // bare keys from the user, and the palette covers the rest.
+    //
+    // Single-letter conveniences (n, p, o, r) are shipped commented out in
+    // Example.sublime-keymap for anyone who wants them.
+    //
+    // pdf_pane_scroll args:
+    //   {"by": "viewport", "amount": f}  -- move by f viewport heights, signed
+    //   {"by": "page", "amount": n}      -- move by n whole pages, signed
+    //   {"to": "start"} / {"to": "end"}  -- jump to the document ends
+    // Scrolling has to be a command of ours because the buffer holds one line
+    // per page: Sublime's own "move" by lines would jump a whole page at a
+    // time, and there is no continuous keyboard scrolling at all.
+
+    // -- zoom ---------------------------------------------------------------
+    {
+        "keys": ["ctrl+equals"], "command": "pdf_pane_zoom",
+        "args": {"factor": 1.25},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        // Separate binding: on many layouts the zoom-in key arrives shifted.
+        "keys": ["ctrl+plus"], "command": "pdf_pane_zoom",
+        "args": {"factor": 1.25},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+minus"], "command": "pdf_pane_zoom",
+        "args": {"factor": 0.8},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+0"], "command": "pdf_pane_zoom",
+        "args": {"fit": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+
+    // -- navigation ---------------------------------------------------------
+    {
+        "keys": ["ctrl+g"], "command": "pdf_pane_goto_page",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+
+    // -- scrolling ----------------------------------------------------------
+    {
+        "keys": ["down"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": 0.15},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["up"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": -0.15},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        // Just under a full screen, so a line of context carries over.
+        "keys": ["pagedown"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": 0.92},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["pageup"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": -0.92},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["space"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": 0.92},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["shift+space"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": -0.92},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["home"], "command": "pdf_pane_scroll",
+        "args": {"to": "start"},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["end"], "command": "pdf_pane_scroll",
+        "args": {"to": "end"},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    }
+]

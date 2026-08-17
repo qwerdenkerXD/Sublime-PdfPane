@@ -1,0 +1,61 @@
+[
+    // Optional single-letter bindings, shipped inert.
+    //
+    // This file is never loaded: Sublime only reads "Default.sublime-keymap"
+    // and "Default (<platform>).sublime-keymap". PdfPane does not bind bare
+    // letters itself, because a package that takes plain keys from the user --
+    // even under a context -- is a package that surprises people, and the
+    // Package Control review checklist says so too.
+    //
+    // If you want them, copy the entries below into your own
+    // Preferences > Key Bindings and uncomment them. They stay confined to
+    // PdfPane tabs through the "setting.pdf_pane" context, so they cost you
+    // nothing in ordinary buffers.
+
+    // {
+    //     "keys": ["n"], "command": "pdf_pane_scroll",
+    //     "args": {"by": "page", "amount": 1},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["p"], "command": "pdf_pane_scroll",
+    //     "args": {"by": "page", "amount": -1},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["j"], "command": "pdf_pane_scroll",
+    //     "args": {"by": "viewport", "amount": 0.15},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["k"], "command": "pdf_pane_scroll",
+    //     "args": {"by": "viewport", "amount": -0.15},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["g"], "command": "pdf_pane_goto_page",
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["o"], "command": "pdf_pane_outline",
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["r"], "command": "pdf_pane_reload",
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["i"], "command": "pdf_pane_toggle_invert",
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["+"], "command": "pdf_pane_zoom",
+    //     "args": {"factor": 1.25},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["-"], "command": "pdf_pane_zoom",
+    //     "args": {"factor": 0.8},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // }
+]

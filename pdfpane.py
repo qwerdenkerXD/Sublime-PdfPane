@@ -1,0 +1,471 @@
+"""Commands and event wiring for PdfPane.
+
+Nothing here does any work of its own: it resolves what the user meant, hands
+it to viewer.py, and keeps the failures non-destructive. The one rule that
+shapes this file is that PdfPane must never take a tab away from someone
+before it can put a page in its place.
+"""
+
+import os
+import subprocess
+import sys
+import threading
+
+import sublime
+import sublime_plugin
+
+from . import viewer as V
+
+# The build floor. minihtml's inline-block and text-align need 4085, the
+# measured facts are ST4-only, and Package Control will happily load this into
+# ST3's 3.3 host -- where subprocess.run does not exist -- if the channel
+# entry is ever published without its sublime_text key.
+MIN_BUILD = 4107
+
+# Offering to turn auto-open off is help the first time and nagging the
+# second, so it happens once per session.
+_offered_disable = False
+
+
+def pdf_files(names):
+    return [n for n in names if n and n.lower().endswith(".pdf")]
+
+
+def disable_auto_open():
+    V.settings().set("auto_open_pdfs", False)
+    sublime.save_settings(V.SETTINGS_FILE)
+    sublime.status_message(
+        "PdfPane: auto-open is off; use 'PdfPane: Open PDF' when you want it")
+
+
+def offer_disable_auto_open(window):
+    """The one-click way out when there is no renderer.
+
+    A modal is what the prototype did, and it fired on every PDF opened; this
+    is a quick panel, dismissible with escape, shown once.
+    """
+    global _offered_disable
+    if _offered_disable or window is None:
+        return
+    _offered_disable = True
+    items = [
+        ["Keep opening PDFs in PdfPane",
+         "install a renderer and it will work -- see the console"],
+        ["Turn off auto-open for PDFs",
+         "PDFs stay ordinary tabs; open them from the palette instead"],
+    ]
+
+    def chosen(index):
+        if index == 1:
+            disable_auto_open()
+
+    window.show_quick_panel(items, chosen)
+
+
+# --------------------------------------------------------------- internal
+
+class PdfPaneReplaceCommand(sublime_plugin.TextCommand):
+    """Internal: fill a buffer. Not meant for the palette -- a TextCommand is
+    the only way a plugin may write to a view."""
+
+    def run(self, edit, text):
+        self.view.replace(edit, sublime.Region(0, self.view.size()), text)
+
+
+# ------------------------------------------------------------------ opening
+
+class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
+    """Open a PDF.
+
+    Reached from the palette (no arguments), the side bar (`files`), the tab
+    context menu (`group`/`index`, supplied by Sublime) and other plugins
+    (`path`). With nothing to go on it offers the active file, then asks.
+    """
+
+    def run(self, path=None, files=None, paths=None, group=-1, index=-1):
+        targets = self._targets(path, files, paths, group, index)
+        if targets:
+            for name in targets:
+                V.open_pdf(self.window, name)
+            return
+
+        view = self.window.active_view()
+        current = view.file_name() if view else None
+        if current and current.lower().endswith(".pdf"):
+            V.open_pdf(self.window, current)
+            return
+        start = os.path.dirname(current) if current else ""
+        self.window.show_input_panel(
+            "PDF path:", start + os.sep if start else "",
+            lambda p: V.open_pdf(self.window, p.strip().strip('"')),
+            None, None)
+
+    def is_visible(self, path=None, files=None, paths=None, group=-1, index=-1):
+        # In a menu the entry should only appear over a PDF; in the palette
+        # (no arguments at all) it is always available.
+        if path or files or paths or (group is not None and group >= 0):
+            return bool(self._targets(path, files, paths, group, index))
+        return True
+
+    def _targets(self, path, files, paths, group, index):
+        names = []
+        if path:
+            names.append(path)
+        for supplied in (files, paths):
+            if supplied:
+                names.extend(supplied)
+        if not names and group is not None and group >= 0:
+            tab = self._tab(group, index)
+            if tab is not None and tab.file_name():
+                names.append(tab.file_name())
+        return pdf_files(names)
+
+    def _tab(self, group, index):
+        try:
+            return self.window.views_in_group(group)[index]
+        except (IndexError, TypeError, ValueError):
+            return None
+
+
+class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
+    """Referenced from the no-renderer message, so it has to exist as a
+    command and not only as a quick-panel entry."""
+
+    def run(self):
+        disable_auto_open()
+
+    def is_enabled(self):
+        return bool(V.settings().get("auto_open_pdfs", True))
+
+
+class PdfPaneListener(sublime_plugin.EventListener):
+
+    def on_load_async(self, view):
+        name = view.file_name() or ""
+        if not name.lower().endswith(".pdf"):
+            return
+        if view.settings().get("pdf_pane"):
+            return
+        if not V.settings().get("auto_open_pdfs", True):
+            return
+        window = view.window() or sublime.active_window()
+
+        def go():
+            # Order is the whole point. The prototype closed the tab and then
+            # discovered it had no renderer, so a Windows user without WSL
+            # lost the tab and got a modal on every PDF they opened. Here the
+            # binary tab survives unless a PdfPane tab actually laid out.
+            if V.backend() is None:
+                V.report_no_backend()
+                offer_disable_auto_open(window)
+                return
+            V.open_pdf(window, name,
+                       on_ready=lambda: self._close_binary(view))
+
+        V.with_backend(go)
+
+    def _close_binary(self, view):
+        if view.is_valid() and not view.is_dirty():
+            view.close()
+
+    def on_activated_async(self, view):
+        if V.for_view(view):
+            V.ensure_ticking()
+
+    def on_pre_close(self, view):
+        viewer = V.for_view(view)
+        if viewer:
+            viewer.close()
+
+
+# --------------------------------------------------------- viewer commands
+
+class PdfPaneBase(sublime_plugin.TextCommand):
+    """Base for commands that only make sense inside a PdfPane tab.
+
+    Deliberately not named *Command: Sublime registers every class whose name
+    ends in Command, and this one has no run() to offer.
+    """
+
+    def viewer(self):
+        return V.for_view(self.view)
+
+    def is_enabled(self):
+        return self.viewer() is not None
+
+    def is_visible(self):
+        return self.is_enabled()
+
+    def loaded(self):
+        """The viewer, once it has geometry. Commands that need pages call
+        this instead of viewer(), because a tab exists for a moment before
+        its geometry lands."""
+        viewer = self.viewer()
+        if viewer is None or viewer.layout is None:
+            sublime.status_message("PdfPane: still loading...")
+            return None
+        return viewer
+
+
+class PdfPaneZoomCommand(PdfPaneBase):
+
+    def run(self, edit, factor=None, absolute=None, fit=False):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        if fit or absolute == "fit":
+            viewer.set_zoom(1.0)
+        elif absolute is not None:
+            viewer.set_zoom(float(absolute))
+        elif factor:
+            viewer.set_zoom(viewer.zoom * float(factor))
+
+
+class PdfPaneGotoPageCommand(PdfPaneBase):
+
+    def run(self, edit, page=None):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        if page is not None:
+            viewer.goto(int(page))
+            return
+        self.view.window().show_input_panel(
+            "Go to page (1-%d):" % viewer.n_pages(),
+            str(viewer.current_page() + 1),
+            lambda text: self._go(viewer, text), None, None)
+
+    def _go(self, viewer, text):
+        try:
+            viewer.goto(int(text.strip()))
+        except ValueError:
+            sublime.status_message("PdfPane: not a page number")
+
+
+class PdfPaneStepPageCommand(PdfPaneBase):
+
+    def run(self, edit, by=1):
+        viewer = self.loaded()
+        if viewer:
+            viewer.goto(viewer.current_page() + 1 + int(by))
+
+
+class PdfPaneScrollCommand(PdfPaneBase):
+    """Continuous scrolling, which the buffer shape otherwise rules out.
+
+    One line per page means Sublime's own `move` by lines jumps a whole page
+    and there is no keyboard scrolling at all in between. Moving the viewport
+    directly also keeps the caret out of it, so nothing selects.
+
+      {"by": "viewport", "amount": f}  f viewport heights, signed
+      {"by": "page", "amount": n}      n whole pages, signed
+      {"to": "start"} / {"to": "end"}
+    """
+
+    def run(self, edit, by="viewport", amount=1.0, to=None):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        if to in ("start", "end"):
+            viewer.scroll_to_end(start=(to == "start"))
+        elif by == "page":
+            viewer.goto(viewer.current_page() + 1 + int(amount))
+        else:
+            viewer.scroll_by(float(amount) * self.view.viewport_extent()[1])
+
+
+class PdfPaneReloadCommand(PdfPaneBase):
+
+    def run(self, edit):
+        viewer = self.loaded()
+        if viewer:
+            viewer.reload()
+            sublime.status_message("PdfPane: reloading")
+
+
+class PdfPaneToggleInvertCommand(PdfPaneBase):
+
+    def run(self, edit):
+        viewer = self.loaded()
+        if viewer:
+            viewer.set_invert(not viewer.invert)
+
+
+class PdfPaneOutlineCommand(PdfPaneBase):
+
+    def run(self, edit):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        if not viewer.backend.supports_outline:
+            sublime.status_message(
+                "PdfPane: the %s backend cannot read outlines; "
+                "install mutool for that" % viewer.backend.name)
+            return
+        window = self.view.window()
+        sublime.status_message("PdfPane: reading the outline...")
+
+        def work():
+            try:
+                entries = viewer.backend.outline(viewer.path)
+                error = None
+            except Exception as e:
+                entries, error = [], str(e)
+            sublime.set_timeout(
+                lambda: self._show(window, viewer, entries, error), 0)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show(self, window, viewer, entries, error):
+        if error:
+            sublime.status_message("PdfPane: outline failed: %s" % error)
+            return
+        if not entries:
+            sublime.status_message("PdfPane: this PDF has no outline")
+            return
+        items = [["%s%s" % ("    " * depth, title), "page %d" % page]
+                 for depth, title, page in entries]
+        start = min(range(len(entries)),
+                    key=lambda i: abs(entries[i][2] - 1 - viewer.current_page()))
+
+        def chosen(index):
+            if index >= 0:
+                viewer.goto(entries[index][2])
+
+        window.show_quick_panel(items, chosen, 0, start)
+
+
+class PdfPaneExtractTextCommand(PdfPaneBase):
+    """Open the text layer of the current page, or of the whole document.
+
+    The page image cannot be selected -- it is an image -- so this is how you
+    copy out of a PDF here.
+    """
+
+    def run(self, edit, whole=False):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        pages = (list(range(1, viewer.n_pages() + 1)) if whole
+                 else [viewer.current_page() + 1])
+        window = self.view.window()
+        sublime.status_message("PdfPane: extracting text...")
+
+        def work():
+            try:
+                # One batched call: a subprocess per page would be two minutes
+                # for a 1000-page document.
+                text = viewer.backend.text(viewer.path, pages,
+                                           page_count=viewer.n_pages())
+                error = None
+            except Exception as e:
+                text, error = {}, str(e)
+            if error:
+                sublime.set_timeout(
+                    lambda: sublime.status_message("PdfPane: %s" % error), 0)
+                return
+            body = "\n".join("=== page %d ===\n%s" % (n, text.get(n, ""))
+                             for n in pages)
+            sublime.set_timeout(lambda: self._show(window, viewer, body), 0)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show(self, window, viewer, body):
+        out = window.new_file()
+        out.set_name("%s (text)" % os.path.basename(viewer.path))
+        out.set_scratch(True)
+        out.run_command("pdf_pane_replace", {"text": body})
+        out.set_read_only(True)
+
+
+class PdfPaneOpenExternalCommand(PdfPaneBase):
+    """The escape hatch. PdfPane cannot print, fill a form or follow a link;
+    the system viewer can."""
+
+    def run(self, edit):
+        viewer = self.viewer()
+        if not viewer:
+            return
+        try:
+            if sys.platform == "win32":
+                os.startfile(viewer.path)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", viewer.path])
+            else:
+                subprocess.Popen(["xdg-open", viewer.path])
+        except Exception as e:
+            sublime.status_message("PdfPane: could not open externally: %s" % e)
+
+
+class PdfPaneExportPngCommand(PdfPaneBase):
+    """Write the current page out as a PNG at the current zoom."""
+
+    def run(self, edit, path=None):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        page = viewer.current_page() + 1
+        if path:
+            self._export(viewer, page, path)
+            return
+        stem = os.path.splitext(viewer.path)[0]
+        self.view.window().show_input_panel(
+            "Export page %d to:" % page, "%s-p%d.png" % (stem, page),
+            lambda p: self._export(viewer, page, p.strip().strip('"')),
+            None, None)
+
+    def _export(self, viewer, page, path):
+        if not path:
+            return
+        sublime.status_message("PdfPane: exporting page %d..." % page)
+
+        def work():
+            try:
+                rendered = viewer.backend.render(
+                    viewer.path, [page], viewer.width,
+                    invert=viewer.invert, page_count=viewer.n_pages())
+                png = rendered.get(page)
+                if not png:
+                    raise IOError("the backend produced no image")
+                with open(path, "wb") as f:
+                    f.write(png)
+                message = "PdfPane: wrote %s" % path
+            except Exception as e:
+                message = "PdfPane: export failed: %s" % e
+            sublime.set_timeout(lambda: sublime.status_message(message), 0)
+
+        threading.Thread(target=work, daemon=True).start()
+
+
+# The self-check lives in selfcheck.py, which defines pdf_pane_selfcheck.
+# Sublime registers commands by class name across every module in the package,
+# so a second PdfPaneSelfcheckCommand here would shadow one of the two
+# arbitrarily depending on module load order.
+
+
+# ----------------------------------------------------------------- lifecycle
+
+def plugin_loaded():
+    if int(sublime.version()) < MIN_BUILD:
+        print("PdfPane needs Sublime Text %d or newer; this is %s."
+              % (MIN_BUILD, sublime.version()))
+        return
+
+    # Discovery is several subprocesses and, on macOS, a login shell. It runs
+    # off the UI thread (with_backend starts it) and the sweep waits for it,
+    # because a tab cannot be rebuilt before we know whether there is anything
+    # to rebuild it with.
+    V.with_backend(V.rebuild_views)
+
+    # A changed backend preference or tool path should not need a restart.
+    # Existing tabs keep the backend they opened with; reload one to move it.
+    V.settings().add_on_change("pdfpane", _settings_changed)
+
+
+def _settings_changed():
+    V.discover_backend(force=True)
+
+
+def plugin_unloaded():
+    V.settings().clear_on_change("pdfpane")
+    V.shutdown()

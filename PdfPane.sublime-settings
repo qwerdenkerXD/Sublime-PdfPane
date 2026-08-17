@@ -1,0 +1,65 @@
+{
+    // Open .pdf files in the viewer instead of as a binary buffer.
+    // Off means PDFs stay ordinary tabs and you open them explicitly with
+    // "PdfPane: Open PDF" or the side-bar entry.
+    "auto_open_pdfs": true,
+
+    // Which renderer to use.
+    //   "auto"    -- prefer MuPDF (mutool), fall back to Poppler
+    //   "mupdf"   -- require mutool
+    //   "poppler" -- require pdftoppm/pdfinfo/pdftotext
+    // MuPDF is the fast path: measured ~42 ms per batched page against
+    // Poppler's 5-6x that, so "auto" only reaches Poppler when mutool is
+    // missing.
+    "backend": "auto",
+
+    // Explicit paths to the tools, for when they are not on PATH or when
+    // discovery picks the wrong one. Empty means "search".
+    // A Windows path is accepted and translated for WSL, and vice versa;
+    // you may also give a WSL path such as "/usr/bin/mutool".
+    // Naming pdftoppm is enough for the Poppler backend: pdfinfo and
+    // pdftotext are picked up from the same directory.
+    "mutool_path": "",
+    "pdftoppm_path": "",
+
+    // Pages kept rasterised on each side of the visible range, so scrolling
+    // does not wait on a render. Poppler is several times slower per page,
+    // so a large value costs more there than it does on MuPDF.
+    "prefetch_pages": 2,
+
+    // Memory budget for rasterised pages, in megabytes. Pages are evicted
+    // furthest-from-the-viewport first once the resident set exceeds it.
+    // This is a byte budget rather than a page count because page weight
+    // varies by more than an order of magnitude: measured ~250 KB of inlined
+    // base64 for vector text at a 1400px render width, and several megabytes
+    // for a scanned page at the same width. A page count that is comfortable
+    // for the first is a memory problem for the second.
+    "cache_budget_mb": 64,
+
+    // How often the viewer checks for scrolling, resizing and file changes.
+    // Sublime exposes no scroll event, so this is a poll. Lower feels more
+    // responsive and costs more idle CPU.
+    "poll_ms": 120,
+
+    // Re-render in place when the PDF changes on disk. This is the point of
+    // the package if you are recompiling LaTeX: the scroll position is held
+    // across the refresh.
+    "reload_on_change": true,
+
+    // Space left beside the page, in pixels. Also keeps the raster narrow
+    // enough that an appearing vertical scrollbar does not force a refit.
+    "horizontal_margin": 28,
+
+    // Upper bound on raster width, in pixels. Zoom multiplies the fit-width
+    // raster, and an unbounded multiplier produces PNGs large enough to stall
+    // the render thread and blow the cache budget on a single page.
+    "max_raster_width": 4000,
+
+    // Invert page colours for dark themes.
+    //   "off"  -- never
+    //   "on"   -- always
+    //   "auto" -- follow the colour scheme's background
+    // Inversion happens in the renderer (an exact per-channel inversion), not
+    // in minihtml, so the page placeholder colour follows it too.
+    "invert": "auto"
+}

@@ -1,0 +1,396 @@
+"""Unit tests for layout.py. Pure stdlib: python3 tests/test_layout.py
+
+layout.py never imports sublime, so all of this runs headless. The page boxes
+below mirror the verified fixtures in tests/fixtures, including the rotated
+page in rotated-and-large.pdf, whose rendered box is the swapped one.
+"""
+
+import os
+import random
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from layout import Layout, MAX_CHROME
+
+
+class PageBox(object):
+    """Stand-in for renderer.PageBox -- layout.py only reads w_pt/h_pt, and
+    depending on renderer.py here would drag subprocess probing into a pure
+    unit test."""
+
+    def __init__(self, w_pt, h_pt, ox_pt=0.0, oy_pt=0.0):
+        self.w_pt = w_pt
+        self.h_pt = h_pt
+        self.ox_pt = ox_pt
+        self.oy_pt = oy_pt
+
+
+def boxes(*sizes):
+    return [PageBox(w, h) for (w, h) in sizes]
+
+
+# Ground truth measured from the fixtures.
+SLIDES = boxes(*[(960.0, 540.0)] * 4)
+INHERITED = boxes(*[(595.0, 842.0)] * 21)
+ROTATED = boxes(*[(612.0, 792.0)] * 338)
+ROTATED[111] = PageBox(792.0, 612.0)        # page 112 carries /Rotate 90
+SINGLE = boxes((612.0, 792.0))
+MIXED = boxes((612.0, 792.0), (960.0, 540.0), (595.0, 842.0),
+              (792.0, 612.0), (200.0, 2000.0))
+
+DOCS = {"slides": SLIDES, "inherited": INHERITED, "rotated": ROTATED,
+        "single": SINGLE, "mixed": MIXED}
+
+
+class TestSizing(unittest.TestCase):
+
+    def test_aspect_and_1to1_mapping(self):
+        lay = Layout(SLIDES)
+        lay.set_width(800)
+        self.assertEqual(lay.page_size(0), (800, 450))       # 800 * 540/960
+
+    def test_rotated_page_uses_rendered_box(self):
+        lay = Layout(ROTATED)
+        lay.set_width(612)
+        self.assertEqual(lay.page_size(0), (612, 792))
+        self.assertEqual(lay.page_size(111), (612, 473))     # 612 * 612/792
+
+    def test_width_is_clamped_and_heights_stay_positive(self):
+        lay = Layout(MIXED)
+        lay.set_width(0)
+        self.assertEqual(lay.page_size(0)[0], 1)
+        for i in range(lay.n_pages()):
+            self.assertGreaterEqual(lay.page_size(i)[1], 1)
+
+    def test_degenerate_box_does_not_divide_by_zero(self):
+        lay = Layout([PageBox(0.0, 0.0)])
+        lay.set_width(500)
+        self.assertEqual(lay.page_size(0), (500, 500))
+
+    def test_set_width_invalidates_offsets(self):
+        lay = Layout(SLIDES)
+        lay.set_width(800)
+        before = lay.total_height()
+        lay.set_width(1600)
+        self.assertAlmostEqual(lay.total_height(),
+                               2 * (before - 4 * lay.chrome) + 4 * lay.chrome)
+
+
+class TestOffsets(unittest.TestCase):
+
+    def test_cumulative_and_total(self):
+        lay = Layout(SLIDES, chrome=24.0)
+        lay.set_width(960)
+        self.assertEqual(lay.offsets(), [0.0, 564.0, 1128.0, 1692.0])
+        self.assertEqual(lay.total_height(), 2256.0)
+
+    def test_single_page(self):
+        lay = Layout(SINGLE, chrome=24.0)
+        lay.set_width(612)
+        self.assertEqual(lay.offsets(), [0.0])
+        self.assertEqual(lay.total_height(), 816.0)
+
+    def test_mixed_sizes_accumulate_per_page(self):
+        lay = Layout(MIXED, chrome=24.0)
+        lay.set_width(600)
+        heights = [lay.page_size(i)[1] for i in range(lay.n_pages())]
+        expect, y = [], 0.0
+        for h in heights:
+            expect.append(y)
+            y += 24.0 + h
+        self.assertEqual(lay.offsets(), expect)
+        self.assertEqual(lay.total_height(), y)
+
+    def test_offsets_are_cached(self):
+        lay = Layout(ROTATED)
+        lay.set_width(800)
+        self.assertIs(lay.offsets(), lay.offsets())
+
+    def test_empty_document(self):
+        lay = Layout([])
+        self.assertEqual(lay.offsets(), [])
+        self.assertEqual(lay.total_height(), 0.0)
+        self.assertEqual(lay.visible_range(0, 900), (0, -1))
+        self.assertEqual(lay.window(0, -1, 3), [])
+        self.assertEqual(lay.anchor_from(120.0), (0, 0.0))
+        self.assertEqual(lay.position_from_anchor(0, 0.5), 0.0)
+
+
+class TestCalibrate(unittest.TestCase):
+
+    def test_recovers_real_chrome(self):
+        lay = Layout(INHERITED, chrome=24.0)
+        lay.set_width(700)
+        h = lay.page_size(0)[1]
+        measured = 21 * (26.5 + h)              # what the view would report
+        self.assertAlmostEqual(lay.calibrate(measured), 26.5)
+        self.assertAlmostEqual(lay.total_height(), measured)
+
+    def test_calibration_does_not_disturb_page_heights(self):
+        lay = Layout(MIXED, chrome=24.0)
+        lay.set_width(640)
+        before = [lay.page_size(i) for i in range(lay.n_pages())]
+        lay.calibrate(lay.total_height() + 5 * 3.0)
+        self.assertEqual([lay.page_size(i) for i in range(lay.n_pages())],
+                         before)
+        self.assertAlmostEqual(lay.chrome, 27.0)
+
+    def test_unsettled_readings_are_ignored(self):
+        lay = Layout(SLIDES, chrome=24.0)
+        lay.set_width(800)
+        pages = sum(lay.page_size(i)[1] for i in range(4))
+        for bogus in (0, -100, None, 1.0, pages - 1.0,
+                      pages + 4 * (MAX_CHROME + 1)):
+            self.assertEqual(lay.calibrate(bogus), 24.0)
+        self.assertEqual(lay.chrome, 24.0)
+
+    def test_empty_document_calibration_is_a_noop(self):
+        lay = Layout([], chrome=24.0)
+        self.assertEqual(lay.calibrate(500.0), 24.0)
+
+
+class TestVisibleRange(unittest.TestCase):
+
+    def reference(self, lay, top, height):
+        """Every page whose box overlaps [top, top + height)."""
+        offsets = lay.offsets()
+        bottom = top + height
+        return [i for i in range(lay.n_pages())
+                if offsets[i] < bottom and offsets[i] + lay.page_span(i) > top]
+
+    def check(self, lay, top, height):
+        first, last = lay.visible_range(top, height)
+        self.assertLessEqual(first, last, "first > last at y=%r" % (top,))
+        self.assertTrue(0 <= first < lay.n_pages())
+        self.assertTrue(0 <= last < lay.n_pages())
+        expect = self.reference(lay, top, height)
+        if expect:
+            self.assertEqual((first, last), (expect[0], expect[-1]),
+                             "y=%r h=%r" % (top, height))
+            self.assertEqual(list(range(first, last + 1)), expect)
+        return first, last
+
+    def test_matches_reference_over_many_positions(self):
+        rng = random.Random(20260817)
+        for name, doc in DOCS.items():
+            for width in (120, 613, 800, 1440, 4000):
+                lay = Layout(doc, chrome=24.0)
+                lay.set_width(width)
+                total = lay.total_height()
+                offsets = lay.offsets()
+                probes = [0.0, total - 1.0, total / 2.0]
+                probes += list(offsets[:4])
+                probes += [o - 0.5 for o in offsets[:4]]
+                probes += [o + 0.5 for o in offsets[:4]]
+                probes += [rng.uniform(0.0, max(1.0, total)) for _ in range(60)]
+                for top in probes:
+                    for vh in (0.0, 1.0, 200.0, 900.0, 5000.0):
+                        if top < 0:
+                            continue
+                        self.check(lay, top, vh)
+
+    def test_page_taller_than_viewport(self):
+        lay = Layout(INHERITED, chrome=24.0)
+        lay.set_width(1200)                     # 1200x1698 pages, tall
+        first, last = lay.visible_range(lay.offsets()[3] + 100.0, 900.0)
+        self.assertEqual((first, last), (3, 3))
+
+    def test_boundaries(self):
+        lay = Layout(SLIDES, chrome=24.0)
+        lay.set_width(960)                      # spans 564 each
+        self.assertEqual(lay.visible_range(0.0, 564.0), (0, 0))
+        self.assertEqual(lay.visible_range(0.0, 565.0), (0, 1))
+        self.assertEqual(lay.visible_range(564.0, 1.0), (1, 1))
+        self.assertEqual(lay.visible_range(563.0, 2.0), (0, 1))
+        self.assertEqual(lay.visible_range(0.0, 100000.0), (0, 3))
+
+    def test_zero_height_viewport_still_names_a_page(self):
+        lay = Layout(SLIDES, chrome=24.0)
+        lay.set_width(960)
+        self.assertEqual(lay.visible_range(600.0, 0.0), (1, 1))
+
+    def test_overscroll_clamps_both_ends(self):
+        lay = Layout(SLIDES, chrome=24.0)
+        lay.set_width(960)
+        self.assertEqual(lay.visible_range(-500.0, 300.0), (0, 0))
+        self.assertEqual(lay.visible_range(-500.0, 900.0), (0, 0))
+        self.assertEqual(lay.visible_range(1e9, 900.0), (3, 3))
+        self.assertEqual(lay.visible_range(lay.total_height(), 900.0), (3, 3))
+
+    def test_single_page_document_is_always_page_zero(self):
+        lay = Layout(SINGLE, chrome=24.0)
+        lay.set_width(800)
+        for top in (-10.0, 0.0, 5.0, 500.0, 1e6):
+            self.assertEqual(lay.visible_range(top, 700.0), (0, 0))
+
+
+class TestWindow(unittest.TestCase):
+
+    def test_prefetch_and_clamping(self):
+        lay = Layout(ROTATED, chrome=24.0)
+        lay.set_width(800)
+        self.assertEqual(lay.window(10, 12, 2), [8, 9, 10, 11, 12, 13, 14])
+        self.assertEqual(lay.window(0, 1, 3), [0, 1, 2, 3, 4])
+        self.assertEqual(lay.window(336, 337, 3), [333, 334, 335, 336, 337])
+        self.assertEqual(lay.window(5, 5, 0), [5])
+        self.assertEqual(lay.window(5, 5, -4), [5])
+
+    def test_window_of_an_empty_range(self):
+        lay = Layout(SLIDES)
+        lay.set_width(800)
+        self.assertEqual(lay.window(0, -1, 2), [])
+
+    def test_window_never_leaves_the_document(self):
+        lay = Layout(SINGLE)
+        lay.set_width(800)
+        self.assertEqual(lay.window(0, 0, 50), [0])
+
+
+class TestAnchor(unittest.TestCase):
+
+    def round_trip_error(self, lay, y):
+        page, frac = lay.anchor_from(y)
+        self.assertTrue(0 <= page < lay.n_pages())
+        return abs(lay.position_from_anchor(page, frac) - y)
+
+    def test_round_trip_over_widths_and_documents(self):
+        rng = random.Random(4107)
+        worst = 0.0
+        for name, doc in DOCS.items():
+            for width in (120, 613, 800, 1440, 4000):
+                lay = Layout(doc, chrome=24.0)
+                lay.set_width(width)
+                total = lay.total_height()
+                probes = [0.0, total, total / 3.0]
+                probes += list(lay.offsets()[:5])
+                probes += [o + 0.25 for o in lay.offsets()[:5]]
+                probes += [rng.uniform(0.0, total) for _ in range(200)]
+                for y in probes:
+                    worst = max(worst, self.round_trip_error(lay, y))
+        # Floating point, not algebra: assert the error is far below one
+        # layout unit rather than pretending fl(o + (y-o)/s*s) == y exactly.
+        self.assertLess(worst, 1e-9, "worst round-trip error %r" % worst)
+
+    def test_round_trip_after_calibration(self):
+        lay = Layout(MIXED, chrome=24.0)
+        lay.set_width(900)
+        lay.calibrate(lay.total_height() + 5 * 2.75)
+        for y in (0.0, 13.0, 501.5, lay.total_height() - 3.0):
+            self.assertLess(self.round_trip_error(lay, y), 1e-9)
+
+    def test_overscroll_round_trips_too(self):
+        lay = Layout(SLIDES, chrome=24.0)
+        lay.set_width(960)
+        for y in (-250.0, -0.5, lay.total_height() + 400.0):
+            page, frac = lay.anchor_from(y)
+            self.assertAlmostEqual(lay.position_from_anchor(page, frac), y,
+                                   places=9)
+
+    def test_fraction_is_within_its_page(self):
+        lay = Layout(MIXED, chrome=24.0)
+        lay.set_width(700)
+        offsets = lay.offsets()
+        for i in range(lay.n_pages()):
+            page, frac = lay.anchor_from(offsets[i] + 1.0)
+            self.assertEqual(page, i)
+            self.assertTrue(0.0 <= frac < 1.0)
+
+    def test_anchor_survives_a_width_change(self):
+        """Zoom keeps you on the same spot of the same page."""
+        lay = Layout(MIXED, chrome=24.0)
+        lay.set_width(700)
+        y = lay.offsets()[3] + 0.5 * lay.page_span(3)
+        page, frac = lay.anchor_from(y)
+        self.assertEqual(page, 3)
+        lay.set_width(1400)
+        y2 = lay.position_from_anchor(page, frac)
+        page2, frac2 = lay.anchor_from(y2)
+        self.assertEqual(page2, 3)
+        self.assertAlmostEqual(frac2, frac, places=9)
+
+    def test_page_index_is_clamped_when_the_document_shrank(self):
+        lay = Layout(SLIDES, chrome=24.0)
+        lay.set_width(960)
+        y = lay.position_from_anchor(99, 0.5)   # a recompile dropped pages
+        self.assertAlmostEqual(y, lay.offsets()[3] + 0.5 * lay.page_span(3))
+        self.assertAlmostEqual(lay.position_from_anchor(-4, 0.0), 0.0)
+
+
+class TestEvict(unittest.TestCase):
+
+    def test_no_op_under_budget(self):
+        lay = Layout(ROTATED)
+        resident = dict((p, 100 * 1024) for p in range(10))
+        self.assertEqual(lay.evict(resident, 4, 5, 2 * 1024 * 1024), [])
+
+    def test_drops_farthest_first_until_it_fits(self):
+        lay = Layout(ROTATED)
+        resident = dict((p, 1000) for p in range(20))       # 20 KB resident
+        dropped = lay.evict(resident, 10, 11, 15000)
+        # Distances from [10, 11]: 0 is 10 back, 19 is 8 ahead, so the tail
+        # only starts losing pages once the head is down to the same distance.
+        self.assertEqual(dropped, [0, 1, 2, 19, 3])
+        remaining = sum(v for p, v in resident.items() if p not in dropped)
+        self.assertLessEqual(remaining, 15000)
+
+    def test_never_drops_a_visible_page(self):
+        lay = Layout(ROTATED)
+        resident = dict((p, 900 * 1024) for p in range(30, 40))
+        dropped = lay.evict(resident, 33, 36, 1024)         # absurdly tight
+        self.assertEqual(sorted(dropped), [30, 31, 32, 37, 38, 39])
+        for page in range(33, 37):
+            self.assertNotIn(page, dropped)
+
+    def test_visible_alone_over_budget_drops_nothing(self):
+        lay = Layout(ROTATED)
+        resident = {5: 4 * 1024 * 1024, 6: 4 * 1024 * 1024}
+        self.assertEqual(lay.evict(resident, 5, 6, 1024), [])
+
+    def test_a_scanned_page_evicts_more_than_a_vector_one(self):
+        """Byte-budgeted, not count-based: one heavy page can free the budget
+        where several light ones could not."""
+        lay = Layout(ROTATED)
+        heavy = {0: 8 * 1024 * 1024, 4: 20 * 1024, 5: 20 * 1024,
+                 6: 20 * 1024, 7: 20 * 1024}
+        self.assertEqual(lay.evict(heavy, 5, 6, 1024 * 1024), [0])
+
+    def test_ties_prefer_dropping_pages_behind_the_viewport(self):
+        lay = Layout(ROTATED)
+        resident = {8: 1000, 12: 1000, 10: 1000}
+        self.assertEqual(lay.evict(resident, 10, 10, 1500), [8, 12])
+
+    def test_budget_of_zero_clears_everything_off_screen(self):
+        lay = Layout(ROTATED)
+        resident = dict((p, 500) for p in range(6))
+        self.assertEqual(sorted(lay.evict(resident, 2, 3, 0)), [0, 1, 4, 5])
+
+
+class TestLargeDocument(unittest.TestCase):
+    """The 10,000-page target: offsets must be one O(N) sweep, and lookups
+    must not walk the list."""
+
+    def setUp(self):
+        self.lay = Layout(boxes(*[(612.0, 792.0)] * 10000), chrome=24.0)
+        self.lay.set_width(1000)
+
+    def test_offsets_are_consistent_end_to_end(self):
+        offsets = self.lay.offsets()
+        span = self.lay.page_span(0)
+        self.assertEqual(len(offsets), 10000)
+        self.assertAlmostEqual(offsets[-1], 9999 * span)
+        self.assertAlmostEqual(self.lay.total_height(), 10000 * span)
+
+    def test_lookup_deep_in_the_document(self):
+        span = self.lay.page_span(0)
+        y = 7321 * span + 10.0
+        self.assertEqual(self.lay.visible_range(y, 900.0)[0], 7321)
+        page, frac = self.lay.anchor_from(y)
+        self.assertEqual(page, 7321)
+        self.assertAlmostEqual(self.lay.position_from_anchor(page, frac), y,
+                               places=6)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

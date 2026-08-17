@@ -1,0 +1,11 @@
+[
+    // For a PDF that was opened as a binary buffer, because "auto_open_pdfs"
+    // is off or because the tab was restored from a previous session.
+    // Sublime supplies "group" and "index" for tab context commands, so
+    // pdf_pane_open must accept them and resolve the tab they identify rather
+    // than the active view.
+    {
+        "caption": "Open in PdfPane",
+        "command": "pdf_pane_open"
+    }
+]

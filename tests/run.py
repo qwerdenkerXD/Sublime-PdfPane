@@ -1,0 +1,172 @@
+"""Headless test runner for PdfPane.
+
+    python3 tests/run.py                 everything
+    python3 tests/run.py renderer        only test_renderer.py
+    python3 tests/run.py -q              quiet
+
+    PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
+    PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
+
+The last two force one backend at a time, which is the plan's verification
+step and the only way to exercise the skip path on a machine that has both.
+
+No Sublime, no third-party packages: layout.py and renderer.py are both
+importable on their own, and this file refuses to run if that ever stops
+being true. The renderer tests spawn mutool and pdftoppm against the
+fixtures, so this is an integration suite as much as a unit one -- the
+failures it exists to catch (an inherited page box, a rotated page, a
+truncated file) only appear once a real tool has read a real PDF.
+
+Skipped tests are never silent: whatever was skipped, and why, is printed
+before the exit code.
+"""
+
+import ast
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+# The two modules that must stay importable outside the plugin host. A
+# `import sublime` in either one turns the whole suite into an ImportError
+# traceback, which is a much worse message than the one below.
+PURE_MODULES = ["renderer.py", "layout.py"]
+
+RULE = "=" * 72
+
+
+def sublime_imports(path):
+    """Every 'sublime' import in `path`, by line number."""
+    with open(path, "r", encoding="utf-8") as f:
+        tree = ast.parse(f.read(), path)
+    hits = []
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names = [node.module]
+        for name in names:
+            if name == "sublime" or name.startswith("sublime."):
+                hits.append((node.lineno, name))
+    return hits
+
+
+def check_purity():
+    """Refuse to run if a pure module grew a Sublime dependency."""
+    broken = []
+    for name in PURE_MODULES:
+        path = os.path.join(ROOT, name)
+        if not os.path.isfile(path):
+            broken.append((name, [(0, "file is missing")]))
+            continue
+        hits = sublime_imports(path)
+        if hits:
+            broken.append((name, hits))
+    if not broken:
+        return True
+
+    print(RULE)
+    print("BROKEN: a module that must stay headless now imports sublime.")
+    for name, hits in broken:
+        for lineno, what in hits:
+            print("  %s:%d  %s" % (name, lineno, what))
+    print("")
+    print("renderer.py and layout.py hold the logic that can actually be")
+    print("wrong, and they are testable only because they are pure. Move")
+    print("the sublime-dependent code into pdfpane.py or viewer.py.")
+    print(RULE)
+    return False
+
+
+def report_environment():
+    """Print which backends the renderer tests will really exercise."""
+    import test_renderer as tr
+
+    print(RULE)
+    print("PdfPane headless tests")
+    print("  python    %s" % sys.version.split()[0])
+    print("  platform  %s" % sys.platform)
+    for label, backend, why in (("mupdf  ", tr.MUPDF, tr.MUPDF_WHY),
+                                ("poppler", tr.POPPLER, tr.POPPLER_WHY)):
+        if backend is None:
+            print("  %s   NOT AVAILABLE -- %s" % (label, why))
+        else:
+            versions = ", ".join(sorted(t.version
+                                        for t in backend.tools.values()))
+            print("  %s   %s (%s)" % (label, versions, backend.mode))
+    print(RULE)
+    print("")
+    return tr.BACKENDS
+
+
+def report_skips(result):
+    if not result.skipped:
+        return
+    by_reason = {}
+    for test, reason in result.skipped:
+        by_reason.setdefault(reason, []).append(str(test))
+    print("")
+    print(RULE)
+    print("SKIPPED %d test(s):" % len(result.skipped))
+    for reason in sorted(by_reason):
+        print("  %s" % reason)
+        for name in sorted(by_reason[reason]):
+            print("      %s" % name)
+    print(RULE)
+
+
+def main(argv):
+    if not check_purity():
+        return 2
+
+    verbosity = 1 if "-q" in argv else 2
+    wanted = [a for a in argv if not a.startswith("-")]
+
+    backends = report_environment()
+
+    loader = unittest.TestLoader()
+    suite = loader.discover(HERE, pattern="test_*.py", top_level_dir=HERE)
+    if wanted:
+        keep = unittest.TestSuite()
+        for test in iter_tests(suite):
+            if any(w in test.id() for w in wanted):
+                keep.addTest(test)
+        suite = keep
+
+    # Everything on one stream, or the banner and the per-test lines
+    # interleave unpredictably as soon as the output is piped.
+    runner = unittest.TextTestRunner(verbosity=verbosity, stream=sys.stdout)
+    result = runner.run(suite)
+    report_skips(result)
+
+    if not backends:
+        # Everything that touches a PDF was skipped, so a green run here
+        # would mean nothing at all.
+        print("")
+        print(RULE)
+        print("FAIL: no PDF backend was found, so nothing was verified")
+        print("      against a real document. Install mupdf-tools or")
+        print("      poppler-utils and run this again.")
+        print(RULE)
+        return 3
+
+    return 0 if result.wasSuccessful() else 1
+
+
+def iter_tests(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            for test in iter_tests(item):
+                yield test
+        else:
+            yield item
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

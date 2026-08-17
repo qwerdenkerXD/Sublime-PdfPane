@@ -1,0 +1,61 @@
+[
+    {
+        // Sublime ships *.pdf in the default "binary_file_patterns", so Goto
+        // Anything cannot reach a PDF at all. Menus and the side bar are the
+        // only discoverable ways in.
+        "caption": "File",
+        "id": "file",
+        "children": [
+            {"caption": "-", "id": "pdf-pane-separator"},
+            {"caption": "Open PDF…", "command": "pdf_pane_open"}
+        ]
+    },
+    {
+        "caption": "Preferences",
+        "id": "preferences",
+        "children": [
+            {
+                "caption": "Package Settings",
+                "id": "package-settings",
+                "children": [
+                    {
+                        "caption": "PdfPane",
+                        "children": [
+                            {
+                                "caption": "Settings",
+                                "command": "edit_settings",
+                                "args": {
+                                    "base_file": "${packages}/PdfPane/PdfPane.sublime-settings",
+                                    "default": "{\n\t$0\n}\n"
+                                }
+                            },
+                            {
+                                "caption": "Key Bindings",
+                                "command": "edit_settings",
+                                "args": {
+                                    "base_file": "${packages}/PdfPane/Default ($platform).sublime-keymap",
+                                    "default": "[\n\t$0\n]\n"
+                                }
+                            },
+                            {"caption": "-"},
+                            {
+                                // The optional single-letter bindings, inert
+                                // until copied into your own key bindings.
+                                "caption": "Example Key Bindings",
+                                "command": "open_file",
+                                "args": {"file": "${packages}/PdfPane/Example.sublime-keymap"}
+                            },
+                            {
+                                "caption": "README",
+                                "command": "open_file",
+                                "args": {"file": "${packages}/PdfPane/README.md"}
+                            },
+                            {"caption": "-"},
+                            {"caption": "Self-check", "command": "pdf_pane_selfcheck"}
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+]

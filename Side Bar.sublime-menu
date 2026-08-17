@@ -1,0 +1,11 @@
+[
+    // Sublime fills "files" with the selected paths. The empty list is the
+    // declaration that this command wants them; without it the command is
+    // called with no arguments and cannot know what was clicked.
+    // pdf_pane_open hides this entry unless the selection contains a PDF.
+    {
+        "caption": "Open in PdfPane",
+        "command": "pdf_pane_open",
+        "args": {"files": []}
+    }
+]

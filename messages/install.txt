@@ -1,0 +1,68 @@
+PdfPane
+=======
+
+Read PDFs inside Sublime Text, in a normal tab, with native scrolling.
+
+PdfPane does not ship a PDF engine. It drives one that is already on your
+machine, so there is one thing to install before it can show you a page.
+
+
+Install a renderer
+------------------
+
+MuPDF is the fast path and what PdfPane prefers: roughly 40 ms per page
+against Poppler's several hundred. Install Poppler only if MuPDF is awkward
+on your system.
+
+  Linux
+      sudo apt install mupdf-tools          # Debian, Ubuntu
+      sudo dnf install mupdf                # Fedora
+      sudo pacman -S mupdf-tools            # Arch
+    or, for the Poppler backend:
+      sudo apt install poppler-utils
+
+  macOS
+      brew install mupdf-tools
+    or:
+      brew install poppler
+
+  Windows
+    There is no native Windows package for either tool, so the usual route is
+    WSL. Inside your WSL distribution:
+      sudo apt install mupdf-tools
+    PdfPane finds `wsl.exe mutool` on its own and translates paths across the
+    boundary in both directions, including \\wsl$ and \\wsl.localhost paths.
+
+    If you would rather not use WSL, put a native `mutool.exe` (from the MuPDF
+    release archive) or the Poppler `pdftoppm.exe`, `pdfinfo.exe` and
+    `pdftotext.exe` (from the poppler-windows builds) somewhere on PATH.
+    Either works; PdfPane only needs to be able to run them.
+
+
+Then
+----
+
+Open any .pdf, or run "PdfPane: Open PDF" from the command palette. Right
+click a PDF in the side bar for "Open in PdfPane".
+
+Run "PdfPane: Self-check" to see which renderer was found, where, and whether
+this build of Sublime behaves the way the package needs it to. Its output is
+the useful thing to paste into a bug report.
+
+If a tool is installed but not found, set "mutool_path" or "pdftoppm_path" in
+Preferences > Package Settings > PdfPane > Settings. On macOS in particular,
+Sublime does not inherit your login shell's PATH, so a Homebrew install in a
+non-standard prefix may need to be named explicitly.
+
+
+Notes
+-----
+
+Requires Sublime Text 4107 or newer.
+
+PdfPane shows the page as an image. There is no text selection on the page and
+no clickable links -- those are limits of Sublime's minihtml, not of the
+package. Use "PdfPane: Extract text" for a selectable copy, and the outline
+panel for navigation.
+
+Documentation and issues: https://github.com/qwerdenkerXD/sublime-pdfpane

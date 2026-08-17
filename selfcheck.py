@@ -1,0 +1,997 @@
+"""PdfPane self-check -- measure, on this machine, what the design assumes.
+
+Every load-bearing fact in this package was measured on exactly one build of
+one platform (ST 4200, Windows 10, x64). minihtml's image handling is
+undocumented where it matters and documented wrongly where it is documented
+at all, so "images don't show up" cannot be debugged by reading. This command
+turns that report into numbers we can act on.
+
+The technique comes from the PdfSpike harness: the layout height a piece of
+minihtml occupies is `view.layout_extent()[1]` before and after the phantom
+exists, and the *slope* of that delta against two known image heights removes
+the constant phantom chrome. Nothing here trusts a screenshot.
+
+Sections 1-5 re-measure the four facts the viewer already depends on.
+Sections 6-9 measure what has never been measured: the horizontal axis (gates
+zoom past fit-width), whether `text-align:center` survives a shrink-wrapping
+LAYOUT_BLOCK, whether a `position:relative` overlay can be free of layout
+height (gates on-page search highlighting), and what a thousand phantoms
+actually cost -- the existing 0.2 ms/page figure is an empty->8 measurement
+extrapolated 1000x.
+
+Phantom layout is not synchronous. Every measurement is therefore a step in
+an async chain with a settle delay, never a straight-line function.
+"""
+
+import os
+import struct
+import sys
+import tempfile
+import time
+import zlib
+
+import sublime
+import sublime_plugin
+
+from . import viewer as V
+from .renderer import encode_png, png_size, solid_png
+
+SETTLE_MS = 100         # time given to Sublime to lay a phantom out
+LINES = 1000            # buffer lines in the scratch view; section 9 needs one per phantom
+SCALE_SIZES = (100, 500, 1000)
+PROBE_H = 300           # tall enough that "loaded" cannot be confused with chrome
+
+PASS = "PASS"
+FAIL = "FAIL"
+UNKNOWN = "UNKNOWN"
+
+# Stretched by width/height attributes, exactly as a page placeholder is.
+_SWATCH = solid_png((63, 155, 216))
+_SWATCH_ALT = solid_png((216, 155, 63))
+_GARBAGE = "data:image/png;base64,QUJDREVGRw=="      # valid base64, not a PNG
+
+_keep = []              # a PhantomSet erases its phantoms when collected
+
+
+# ------------------------------------------------------------ PNG generation
+
+def _stripes(w, h):
+    """A w x h PNG of alternating 1px black/white rows.
+
+    Natural size is the measurement: these are placed with no width/height
+    attributes so the layout delta reports the image's own pixels. The stripes
+    double as a sharpness target if anyone looks at the visual block -- shown
+    1:1 they are crisp, scaled at all they turn to grey mush.
+    """
+    black = b"\x00" * (3 * w)
+    white = b"\xff" * (3 * w)
+    raw = bytearray()
+    for y in range(h):
+        raw += b"\x00"                          # filter type 0 (None)
+        raw += black if (y & 1) else white
+    return _png(w, h, 2, bytes(raw))
+
+
+def _translucent(rgba):
+    """A 1x1 RGBA PNG as a data: URL -- the search-highlight stand-in."""
+    return encode_png(_png(1, 1, 6, bytes([0]) + bytes(rgba)))
+
+
+def _png(w, h, color_type, raw):
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data +
+                struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+    return (b"\x89PNG\r\n\x1a\n" +
+            chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(raw, 6)) +
+            chunk(b"IEND", b""))
+
+
+_HIGHLIGHT = _translucent((255, 224, 0, 96))
+
+
+# ------------------------------------------------------------- URL varieties
+
+def _probe_dir():
+    path = os.path.join(tempfile.gettempdir(), "pdfpane_selfcheck")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _write_probe(png_bytes):
+    """Put a PNG on disk so the file:// schemes have something to point at."""
+    path = os.path.join(_probe_dir(), "probe_%d.png" % len(png_bytes))
+    with open(path, "wb") as f:
+        f.write(png_bytes)
+    return path
+
+
+def _file_url(path):
+    """file:///C:/... -- the correct absolute form; a drive letter after two
+    slashes parses as a hostname instead."""
+    return "file:///" + path.replace("\\", "/").replace(" ", "%20").lstrip("/")
+
+
+def _pathname2url(path):
+    from urllib.request import pathname2url
+    return "file:" + pathname2url(path)
+
+
+def _resource_png():
+    """Some packaged PNG we can address as res://, with its real height.
+
+    Any image will do; we only need to know how tall it is to tell "loaded"
+    from "contributed nothing but chrome".
+    """
+    for path in sublime.find_resources("*.png"):
+        try:
+            data = sublime.load_binary_resource(path)
+            width, height = png_size(data)
+        except Exception:
+            continue
+        if height >= 32 and width >= 8:
+            return path, height
+    return None, 0
+
+
+# -------------------------------------------------------------- async plumbing
+
+class _Steps:
+    """Minimal sequencer: each step is fn(next_callback).
+
+    A step that raises is reported and skipped rather than stranding the
+    chain -- a half report from an unfamiliar platform is the whole point of
+    shipping this, and that is exactly where a step is most likely to blow up.
+    """
+
+    def __init__(self, steps, on_error, done, alive):
+        self.steps = steps
+        self.on_error = on_error
+        self.done = done
+        self.alive = alive
+        self.i = 0
+
+    def start(self):
+        self._next()
+
+    def _next(self):
+        if not self.alive():            # the user closed the scratch view
+            return
+        if self.i >= len(self.steps):
+            self.done()
+            return
+        label, step = self.steps[self.i]
+        self.i += 1
+        sublime.status_message("PdfPane self-check: %s (%d/%d)"
+                               % (label, self.i, len(self.steps)))
+        advance = lambda: sublime.set_timeout(self._next, 0)
+        try:
+            step(advance)
+        except Exception as e:
+            self.on_error(label, e)
+            advance()
+
+
+class _Bench:
+    """The layout height (and width) one piece of minihtml occupies.
+
+    Measure empty, add the phantom, measure again, remove it. Three settles
+    per measurement, because none of those transitions is synchronous.
+    """
+
+    def __init__(self, view):
+        self.view = view
+        self.ps = sublime.PhantomSet(view, "pdfpane_selfcheck_bench")
+
+    def measure(self, html, callback):
+        """callback(delta_width, delta_height) for one LAYOUT_BLOCK phantom."""
+        self.ps.update([])
+        self.view.set_viewport_position((0, 0), False)
+
+        def after_clear():
+            base_w, base_h = self.view.layout_extent()
+            body = '<body id="pdfpane" style="margin:0; padding:0;">%s</body>' % html
+            region = sublime.Region(0, 0)
+            self.ps.update([sublime.Phantom(region, body, sublime.LAYOUT_BLOCK)])
+
+            def after_add():
+                w, h = self.view.layout_extent()
+                self.ps.update([])
+                sublime.set_timeout(
+                    lambda: callback(w - base_w, h - base_h), SETTLE_MS)
+
+            sublime.set_timeout(after_add, SETTLE_MS)
+
+        sublime.set_timeout(after_clear, SETTLE_MS)
+
+    def clear(self):
+        self.ps.update([])
+
+
+def _watch_settle(view, callback, timeout_ms=6000):
+    """Poll layout_extent() until it stops moving; callback(ms, timed_out).
+
+    ps.update() returns before Sublime has laid the phantoms out, so the call
+    time alone understates what a thousand phantoms cost. Resolution is one
+    poll interval, and the first stable pair wins. A timeout is reported
+    rather than swallowed: a number that means "gave up" must not read as a
+    measurement.
+    """
+    start = time.perf_counter()
+    state = {"prev": None}
+
+    def poll():
+        height = view.layout_extent()[1]
+        elapsed = (time.perf_counter() - start) * 1000.0
+        if height == state["prev"]:
+            callback(elapsed, False)
+            return
+        if elapsed > timeout_ms:
+            callback(elapsed, True)
+            return
+        state["prev"] = height
+        sublime.set_timeout(poll, 16)
+
+    sublime.set_timeout(poll, 16)
+
+
+# ------------------------------------------------------------------- report
+
+class _Report:
+
+    def __init__(self):
+        self.lines = []
+        self.verdicts = []              # (name, status, note)
+
+    def h(self, text):
+        self.lines += ["", text, "-" * len(text)]
+
+    def __call__(self, text=""):
+        self.lines.append(text)
+
+    def verdict(self, name, status, note=""):
+        self.verdicts.append((name, status, note))
+        self.lines.append("  => %-8s %s%s" % (status, name,
+                                              ("  -- " + note) if note else ""))
+
+
+def _yn(value):
+    return "yes" if value else "no"
+
+
+# ----------------------------------------------------------------- the check
+
+class PdfPaneSelfcheckCommand(sublime_plugin.WindowCommand):
+    """Report what PdfPane found and what minihtml actually does here.
+
+    Instrumentation, not mitigation: it cannot fix a platform where phantoms
+    refuse to show images, it can only make that fact reportable.
+    """
+
+    def run(self):
+        _Check(self.window).start()
+
+
+class _Check:
+
+    def __init__(self, window):
+        self.window = window
+        self.r = _Report()
+        self.view = window.new_file()
+        self.view.set_name("PdfPane self-check (measuring)")
+        self.view.set_scratch(True)
+        s = self.view.settings()
+        s.set("word_wrap", False)               # or the horizontal axis cannot grow
+        s.set("gutter", False)
+        s.set("scroll_past_end", False)
+        s.set("draw_white_space", "none")
+        self.view.run_command("append", {"characters": "\n".join(
+            ["%04d" % i for i in range(LINES)])})
+        self.bench = _Bench(self.view)
+
+        self.vw, self.vh = self.view.viewport_extent()
+        self.base_w = self.view.layout_extent()[0]
+        self.slope = 0.0                        # layout units per image pixel
+        self.chrome = 0.0                       # constant per-phantom overhead
+        self.make_url = None                    # png bytes -> a src that loads
+        self.h_grew = None                      # section 6 gates section 7
+
+    def start(self):
+        # Backend discovery is several subprocesses; wait for the cached
+        # result rather than starting a second one on the UI thread.
+        V.with_backend(self._go)
+
+    def _go(self):
+        _Steps([("environment", self.step_env),
+                ("url schemes", self.step_schemes),
+                ("pixel mapping", self.step_scale),
+                ("box reservation", self.step_reserve),
+                ("scroll drift", self.step_drift),
+                ("horizontal axis", self.step_horizontal),
+                ("centering", self.step_center),
+                ("overlay", self.step_overlay),
+                ("phantom scaling", self.step_scaling)],
+               self._step_failed, self.finish, self.view.is_valid).start()
+
+    def _step_failed(self, label, error):
+        self.r("")
+        self.r("  step raised %s: %s" % (type(error).__name__, error))
+        self.r.verdict(label, UNKNOWN, "the measurement itself failed")
+
+    # -- 1 ----------------------------------------------------------------
+
+    def step_env(self, nxt):
+        r = self.r
+        view = self.view
+        r.h("1. Environment")
+        r("Sublime Text      %s (%s %s)" % (sublime.version(), sublime.platform(),
+                                            sublime.arch()))
+        r("plugin host       Python %s" % sys.version.split()[0])
+        # ui_info() carries the display scale, which is the first thing to
+        # suspect if image pixels stop mapping 1:1 (4.0 only).
+        info = getattr(sublime, "ui_info", None)
+        r("ui_info           %s" % (info() if info else "<not available>"))
+        self.vw, self.vh = view.viewport_extent()
+        r("viewport_extent   %.1f x %.1f layout units" % (self.vw, self.vh))
+        r("em_width          %.3f" % view.em_width())
+        r("line_height       %.3f" % view.line_height())
+        self.base_w, base_h = view.layout_extent()
+        r("layout_extent     %.1f x %.1f (buffer only, no phantoms)"
+          % (self.base_w, base_h))
+        # Zipped or unpacked decides whether there is a file on disk to point
+        # a file:// URL at, which is half of section 2.
+        r("package           %s" % os.path.dirname(__file__))
+
+        back = V.backend()
+        if back is not None:
+            # ToolSpec.version already carries the tool's name ("mutool
+            # 1.23.10"), so do not print it twice.
+            versions = ", ".join(spec.version
+                                 for _, spec in sorted(back.tools.items()))
+            r("backend           %s (%s)" % (back.name, back.mode))
+            r("tools             %s" % versions)
+            r("argv prefix       %s" % " ".join(list(back.tools.values())[0].argv))
+            r("outline / invert  %s / %s" % (_yn(back.supports_outline),
+                                             _yn(back.supports_invert)))
+            r("cost per page     %.1fx MuPDF" % back.speed_factor)
+            self.backend_label = "%s/%s %s" % (
+                back.name, back.mode,
+                ",".join(sorted(t.version for t in back.tools.values())))
+            r.verdict("renderer", PASS, "")
+        else:
+            self.backend_label = "none"
+            r("backend           NONE FOUND")
+            for line in (V.backend_error() or "").splitlines():
+                r("  " + line)
+            r.verdict("renderer", FAIL, "no PDF renderer on this machine")
+        nxt()
+
+    # -- 2 ----------------------------------------------------------------
+
+    def step_schemes(self, nxt):
+        """Which <img src> schemes minihtml loads.
+
+        data: is the one the package needs. file:// and res:// were measured
+        dead on Windows/4200; if they live somewhere else we can stop
+        inlining megabytes of base64 there, so they are worth the probes.
+        """
+        self.r.h("2. Which <img src> schemes load")
+        # Kept narrower than any plausible viewport: an image wider than the
+        # view would confound "did not load" with "was scaled down to fit".
+        png = _stripes(240, PROBE_H)
+        candidates = [("data: base64", "data", encode_png(png), PROBE_H)]
+        try:
+            path = _write_probe(png)
+            candidates.append(("file:/// absolute", "file", _file_url(path), PROBE_H))
+            candidates.append(("urllib pathname2url", "pathname2url",
+                               _pathname2url(path), PROBE_H))
+        except Exception as e:
+            self.r("could not write a probe file: %s" % e)
+        res_path, res_h = _resource_png()
+        if res_path:
+            candidates.append(("res:// package resource", "res",
+                               "res://" + res_path, res_h))
+
+        loaded = {}
+
+        def got_chrome(dw, dh):
+            self.empty_chrome = dh
+            self.r("empty phantom baseline   +%.2f layout units" % dh)
+            self.r("")
+            self._probe(candidates, 0, loaded, done)
+
+        def done():
+            self.r("")
+            if res_path:
+                self.r("res:// probe used %s (%d px tall)" % (res_path, res_h))
+            for kind, maker in (("data", lambda b: encode_png(b)),
+                                ("file", lambda b: _file_url(_write_probe(b))),
+                                ("pathname2url",
+                                 lambda b: _pathname2url(_write_probe(b)))):
+                if loaded.get(kind):
+                    self.make_url = maker
+                    self.scheme_used = kind
+                    break
+            # The other schemes are not a pass/fail: base64 working is the
+            # requirement, they would only be an optimisation. But "did not
+            # load" and "was never probed" are different answers, so say which.
+            probed = set(kind for _, kind, _, _ in candidates)
+            others = [n for n in ("file", "pathname2url", "res") if loaded.get(n)]
+            missing = [n for n in ("file", "res") if n not in probed]
+            self.other_schemes = ",".join(others) if others else "none"
+            if others:
+                self.r("Note: %s also load(s) here, so PdfPane could skip "
+                       "base64 on this platform." % ", ".join(others))
+            else:
+                self.r("Note: no scheme other than data: loads%s -- inlining "
+                       "base64 is mandatory here, as it is on Windows/4200."
+                       % ("" if not missing else
+                          " (not probed: %s)" % ", ".join(missing)))
+
+            if loaded.get("data"):
+                self.r.verdict("data: URLs load", PASS,
+                               "the whole design rests on this")
+            elif self.make_url:
+                self.r.verdict("data: URLs load", FAIL,
+                               "but %s does -- PdfPane could be ported to it here"
+                               % self.scheme_used)
+            else:
+                self.r.verdict("data: URLs load", FAIL,
+                               "no scheme loads; PdfPane cannot show a page on "
+                               "this build")
+            nxt()
+
+        self.bench.measure("<span>x</span>", got_chrome)
+
+    def _probe(self, candidates, i, loaded, done):
+        if i >= len(candidates):
+            done()
+            return
+        name, kind, src, height = candidates[i]
+
+        def got(dw, dh):
+            ok = dh > self.empty_chrome + height * 0.5
+            loaded[kind] = ok
+            shown = src if len(src) <= 58 else src[:52] + "...(%d chars)" % len(src)
+            self.r("%-24s +%7.2f  %-10s %s"
+                   % (name, dh, "LOADED" if ok else "not loaded", shown))
+            self._probe(candidates, i + 1, loaded, done)
+
+        self.bench.measure('<img src="%s">' % src, got)
+
+    # -- 3 ----------------------------------------------------------------
+
+    def step_scale(self, nxt):
+        """Image pixels -> layout units, by slope so chrome cancels out."""
+        self.r.h("3. Image pixels to layout units")
+        if not self.make_url:
+            self.r("no <img src> scheme loads here, so there is nothing to scale.")
+            self.r.verdict("1:1 pixel mapping", UNKNOWN, "no image ever loaded")
+            nxt()
+            return
+        h1, h2 = 200, 600
+        src1 = self.make_url(_stripes(240, h1))
+        src2 = self.make_url(_stripes(240, h2))
+
+        def got_small(dw, d1):
+            def got_large(dw2, d2):
+                self.slope = (d2 - d1) / float(h2 - h1)
+                self.chrome = d1 - h1 * self.slope
+                self.r("%dpx image  +%.2f layout units" % (h1, d1))
+                self.r("%dpx image  +%.2f layout units" % (h2, d2))
+                self.r("slope              %.4f layout units per image px"
+                       % self.slope)
+                self.r("phantom chrome     %.2f layout units (line_height %.1f + "
+                       "phantom padding)" % (self.chrome, self.view.line_height()))
+                if self.slope <= 0:
+                    self.r.verdict("1:1 pixel mapping", UNKNOWN,
+                                   "the phantom gained no height with the image")
+                elif abs(self.slope - 1.0) < 0.01:
+                    self.r.verdict("1:1 pixel mapping", PASS,
+                                   "rasterise to viewport_extent()[0] exactly")
+                else:
+                    self.r.verdict("1:1 pixel mapping", FAIL,
+                                   "rasterise to viewport_extent()[0] * %.3f here, "
+                                   "or the page is blurry" % (1.0 / self.slope))
+                nxt()
+
+            self.bench.measure('<img src="%s">' % src2, got_large)
+
+        self.bench.measure('<img src="%s">' % src1, got_small)
+
+    # -- 4 ----------------------------------------------------------------
+
+    def step_reserve(self, nxt):
+        """Does width+height reserve a box for an image that cannot decode?
+
+        Non-resident pages are 1x1 placeholders stretched to the page box. If
+        the box is not reserved, the document height changes as pages stream
+        in and the scrollbar jumps on every scroll.
+
+        Measured as a difference between the same dead image with and without
+        a height, so the chrome cancels and no pixel scale is needed. That
+        matters: on a platform where no image loads at all, section 3 cannot
+        produce a scale, and this is exactly the platform where we most want
+        to know whether placeholders still hold their height.
+        """
+        self.r.h("4. Box reservation for an undecodable image")
+        want = 400
+
+        def got_both(dw, dh):
+            def got_width_only(dw2, dh2):
+                units = dh - dh2
+                self.r('width=240 height=400  +%.2f layout units' % dh)
+                self.r('width=240 (no height) +%.2f layout units' % dh2)
+                self.r('difference            %.2f units for a declared %d px'
+                       % (units, want))
+                px = self._to_px(dh)
+                if px is not None:
+                    self.r('via the measured scale: %.0f px reserved' % px)
+                expected = want * (self.slope if self.slope > 0 else 1.0)
+                if abs(units - expected) <= 2.0:
+                    self.r.verdict("declared box is reserved", PASS,
+                                   "placeholders hold the document height "
+                                   "constant%s" % ("" if self.slope > 0 else
+                                                   " (assuming 1 unit = 1 px; "
+                                                   "the scale is unmeasurable "
+                                                   "with no image loading)"))
+                elif abs(units) < 1.0:
+                    self.r.verdict("declared box is reserved", FAIL,
+                                   "height is ignored for a dead image, so the "
+                                   "scrollbar will jump as pages load")
+                else:
+                    self.r.verdict("declared box is reserved", FAIL,
+                                   "got %.1f units for a declared %d px -- "
+                                   "placeholders will not hold the page box"
+                                   % (units, want))
+                nxt()
+
+            self.bench.measure('<img src="%s" width="240">' % _GARBAGE,
+                               got_width_only)
+
+        self.bench.measure('<img src="%s" width="240" height="%d">'
+                           % (_GARBAGE, want), got_both)
+
+    # -- 5 ----------------------------------------------------------------
+
+    def step_drift(self, nxt):
+        """Re-rendering a visible page must not move the viewport."""
+        self.r.h("5. PhantomSet.update() scroll drift")
+        self.bench.clear()
+        if not self.make_url:
+            self.r("no image loads, so a phantom has no height to scroll past.")
+            self.r.verdict("update() preserves scroll", UNKNOWN, "no image loaded")
+            nxt()
+            return
+
+        view = self.view
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_pages")
+        srcs = [self.make_url(_stripes(240, 220)),
+                self.make_url(_stripes(244, 220))]     # same height, new bytes
+        n = 24
+
+        def build(changed):
+            out = []
+            for i in range(n):
+                point = view.text_point(i, 0)
+                src = srcs[1] if i in changed else srcs[0]
+                out.append(sublime.Phantom(
+                    sublime.Region(point, point),
+                    '<body id="pdfpane" style="margin:0; padding:0;">'
+                    '<img src="%s"></body>' % src,
+                    sublime.LAYOUT_BLOCK))
+            return out
+
+        ps.update(build(()))
+
+        def scrolled():
+            view.show_at_center(view.text_point(12, 0))
+            sublime.set_timeout(before, SETTLE_MS)
+
+        def before():
+            self.drift_from = view.viewport_position()[1]
+            ps.update(build({12}))          # same size, freshly "rendered"
+            sublime.set_timeout(after, SETTLE_MS)
+
+        def after():
+            drift = view.viewport_position()[1] - self.drift_from
+            self.r("viewport y before update  %.1f" % self.drift_from)
+            self.r("viewport y after update   %.1f"
+                   % view.viewport_position()[1])
+            self.r("drift                     %.1f layout units" % drift)
+            ps.update([])
+            self.drift = drift
+            if self.drift_from < 1.0:
+                self.r.verdict("update() preserves scroll", UNKNOWN,
+                               "the view never scrolled, so nothing was tested")
+            elif abs(drift) < 1.0:
+                self.r.verdict("update() preserves scroll", PASS,
+                               "pages can stream in under the reader")
+            else:
+                self.r.verdict("update() preserves scroll", FAIL,
+                               "the viewer must save and restore "
+                               "viewport_position() around every update")
+            nxt()
+
+        sublime.set_timeout(scrolled, SETTLE_MS)
+
+    # -- 6 ----------------------------------------------------------------
+
+    def step_horizontal(self, nxt):
+        """Never measured before: does an over-wide phantom widen the layout?
+
+        Every earlier measurement read layout_extent()[1]. If [0] does not
+        grow, an image wider than the viewport is clipped and there is no
+        horizontal scrollbar to pan with -- which caps zoom at fit-width.
+        """
+        self.r.h("6. Horizontal axis (gates zoom beyond fit-width)")
+        view = self.view
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_wide")
+        wide = max(400, int(self.vw * 2))
+        point = view.text_point(0, 0)
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<img src="%s" width="%d" height="60"></body>' % (_SWATCH, wide),
+            sublime.LAYOUT_BLOCK)])
+
+        def measured():
+            self.wide_w = view.layout_extent()[0]
+            self.h_grew = self.wide_w > self.base_w + 1.0
+            # A wider layout is only useful if the viewport can actually be
+            # moved along it; set_viewport_position hard-codes x to 0
+            # everywhere in the viewer today, so this is the check that
+            # matters for panning.
+            target = max(0.0, self.wide_w - self.vw) / 2.0
+            view.set_viewport_position((target, 0.0), False)
+            self.pan_target = target
+            sublime.set_timeout(panned, SETTLE_MS)
+
+        def panned():
+            got = view.viewport_position()[0]
+            self.r("declared image width      %d px" % wide)
+            self.r("layout_extent()[0]        %.1f -> %.1f (viewport %.1f)"
+                   % (self.base_w, self.wide_w, self.vw))
+            self.r("requested viewport x      %.1f" % self.pan_target)
+            self.r("actual viewport x         %.1f" % got)
+            view.set_viewport_position((0.0, 0.0), False)
+            ps.update([])
+            if self.h_grew and got > 1.0:
+                self.r.verdict("horizontal scrolling", PASS,
+                               "zoom past fit-width is usable; the viewer must "
+                               "stop hard-coding viewport x to 0")
+            elif self.h_grew:
+                self.r.verdict("horizontal scrolling", FAIL,
+                               "the layout widens but the viewport will not pan")
+            else:
+                self.r.verdict("horizontal scrolling", FAIL,
+                               "an over-wide page is clipped; keep zoom at or "
+                               "below fit-width")
+            nxt()
+
+        sublime.set_timeout(measured, SETTLE_MS)
+
+    # -- 7 ----------------------------------------------------------------
+
+    def step_center(self, nxt):
+        """Does text-align:center do anything to a LAYOUT_BLOCK phantom?
+
+        It only can if the phantom body's containing block is wider than the
+        image. If LAYOUT_BLOCK shrink-wraps to its content the property is a
+        no-op and centering has to be done with padding computed in Python.
+        The proxy is layout_extent()[0]: a body that stretches to the viewport
+        widens the layout, a body that shrink-wraps does not.
+        """
+        self.r.h("7. Centering a narrow page")
+        narrow = 200
+
+        def got_plain(dw_plain, dh):
+            def got_centered(dw_centered, dh2):
+                plain_w = self.base_w + dw_plain
+                centered_w = self.base_w + dw_centered
+                self.r("buffer only               %.1f" % self.base_w)
+                self.r("%dpx image, plain         %.1f" % (narrow, plain_w))
+                self.r("%dpx image, centered      %.1f" % (narrow, centered_w))
+                self.r("viewport width            %.1f" % self.vw)
+                if self.h_grew is False:
+                    self.r.verdict("text-align:center works", UNKNOWN,
+                                   "phantom width does not reach "
+                                   "layout_extent()[0] here (section 6), so "
+                                   "this proxy cannot see it")
+                elif centered_w > plain_w + 4.0 and centered_w >= self.vw * 0.95:
+                    self.r.verdict("text-align:center works", PASS,
+                                   "the phantom body spans the viewport, so the "
+                                   "image can be centred in it")
+                elif abs(centered_w - plain_w) <= 1.0:
+                    self.r.verdict("text-align:center works", FAIL,
+                                   "LAYOUT_BLOCK shrink-wraps to the image; "
+                                   "centre with a computed padding-left instead")
+                else:
+                    self.r.verdict("text-align:center works", UNKNOWN,
+                                   "the widths moved but not to the viewport "
+                                   "edge; read the numbers above")
+                nxt()
+
+            self.bench.measure(
+                '<div style="text-align:center;">'
+                '<img src="%s" width="%d" height="60"></div>' % (_SWATCH, narrow),
+                got_centered)
+
+        self.bench.measure('<img src="%s" width="%d" height="60">'
+                           % (_SWATCH, narrow), got_plain)
+
+    # -- 8 ----------------------------------------------------------------
+
+    def step_overlay(self, nxt):
+        """Can a second image sit on top of the page without adding height?
+
+        The README calls on-page search highlighting impossible because
+        minihtml has no absolute positioning. It does have position:relative
+        with negative offsets -- but relative positioning normally *keeps* the
+        element's space in flow, so the question is whether the phantom grows
+        by the page height or by the sum. A negative margin-bottom is the
+        second candidate for cancelling the reserved space.
+        """
+        self.r.h("8. Translucent overlay (gates on-page search highlighting)")
+        page_h, band_h = 300, 60
+        page = '<img src="%s" width="240" height="%d">' % (_SWATCH, page_h)
+        band = ('<img src="%s" width="240" height="%d" '
+                'style="position:relative; top:-%dpx;">'
+                % (_HIGHLIGHT, band_h, band_h))
+        band_pulled = ('<img src="%s" width="240" height="%d" '
+                       'style="position:relative; top:-%dpx; '
+                       'margin-bottom:-%dpx;">'
+                       % (_HIGHLIGHT, band_h, band_h, band_h))
+
+        def got_page(dw, d_page):
+            def got_relative(dw2, d_rel):
+                def got_margin(dw3, d_margin):
+                    self.r("page alone                +%.2f%s"
+                           % (d_page, self._px(d_page)))
+                    self.r("page + relative band      +%.2f%s"
+                           % (d_rel, self._px(d_rel)))
+                    self.r("page + band, -margin      +%.2f%s"
+                           % (d_margin, self._px(d_margin)))
+                    free_rel = abs(d_rel - d_page) < 2.0
+                    free_margin = abs(d_margin - d_page) < 2.0
+                    if free_rel:
+                        self.r.verdict("overlay is free of layout height", PASS,
+                                       "position:relative alone; on-page search "
+                                       "highlighting is achievable")
+                    elif free_margin:
+                        self.r.verdict("overlay is free of layout height", PASS,
+                                       "needs position:relative plus a negative "
+                                       "margin-bottom")
+                    else:
+                        self.r.verdict("overlay is free of layout height", FAIL,
+                                       "the band keeps its own space in flow; "
+                                       "the README's 'impossible' claim stands "
+                                       "for this technique")
+                    nxt()
+
+                self.bench.measure(page + band_pulled, got_margin)
+
+            self.bench.measure(page + band, got_relative)
+
+        self.bench.measure(page, got_page)
+
+    # -- 9 ----------------------------------------------------------------
+
+    def step_scaling(self, nxt):
+        """What a large phantom set actually costs.
+
+        The 0.2 ms/page in the notes is an empty->8 measurement multiplied by
+        1000, which assumes update() is linear and free of per-set overhead.
+        Time the three phases separately -- html construction, Phantom
+        construction, ps.update() -- because only the first is ours to
+        optimise, and add the settle, since update() returns before Sublime
+        has laid anything out.
+
+        The steady-state case is the one the viewer lives in: N phantoms
+        already resident, 8 of them replaced by freshly rendered pages.
+        """
+        self.r.h("9. Phantom cost at scale")
+        view = self.view
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_scale")
+        width = max(200, int(self.vw) - 28)
+        height = int(width * 792.0 / 612.0)     # a letter page at fit-width
+        self.r("placeholders %dx%d px, one per buffer line" % (width, height))
+        self.r("(Placeholders, not rendered pages: a resident page carries a")
+        self.r("few hundred KB of base64 but only the window of them does, so")
+        self.r("this is the cost the viewer pays for the whole document.)")
+        self.r("settle ms is time to a stable layout_extent(); * means it hit")
+        self.r("the watchdog rather than settling.")
+        self.r("")
+        self.r("%-7s %10s %10s %10s %10s" %
+               ("N", "html ms", "Phantom ms", "update ms", "settle ms"))
+        self.scale_rows = []
+
+        def page_html(src):
+            return ('<body id="pdfpane" style="margin:0; padding:0;">'
+                    '<img src="%s" width="%d" height="%d"></body>'
+                    % (src, width, height))
+
+        def build(n, changed=()):
+            t0 = time.perf_counter()
+            htmls = [page_html(_SWATCH_ALT if i in changed else _SWATCH)
+                     for i in range(n)]
+            t1 = time.perf_counter()
+            phantoms = []
+            for i in range(n):
+                point = view.text_point(i, 0)
+                phantoms.append(sublime.Phantom(sublime.Region(point, point),
+                                                htmls[i], sublime.LAYOUT_BLOCK))
+            t2 = time.perf_counter()
+            ps.update(phantoms)
+            t3 = time.perf_counter()
+            return ((t1 - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0)
+
+        def cold(i):
+            if i >= len(SCALE_SIZES):
+                ps.update([])
+                _watch_settle(view, lambda ms, late: steady())
+                return
+            n = SCALE_SIZES[i]
+            t_html, t_ph, t_up = build(n)
+
+            def settled(ms, late):
+                self.r("%-7d %10.1f %10.1f %10.1f %9.1f%s"
+                       % (n, t_html, t_ph, t_up, ms, "*" if late else " "))
+                self.scale_rows.append((n, t_html, t_ph, t_up, ms))
+                # Each N is an empty->N measurement, so the clear has to have
+                # settled before the next one starts.
+                ps.update([])
+                _watch_settle(view, lambda ms2, late2: cold(i + 1))
+
+            _watch_settle(view, settled)
+
+        def steady():
+            n = SCALE_SIZES[-1]
+            build(n)                            # get N resident first
+            _watch_settle(view, lambda ms, late: then())
+
+            def then():
+                changed = set(range(400, 408))
+                t_html, t_ph, t_up = build(n, changed)
+
+                def settled(ms, late):
+                    self.r("")
+                    self.r("%d -> %d with 8 pages replaced (the steady state):"
+                           % (n, n))
+                    self.r("%-7s %10.1f %10.1f %10.1f %9.1f%s"
+                           % ("8/%d" % n, t_html, t_ph, t_up, ms,
+                              "*" if late else " "))
+                    self.steady_ms = t_html + t_ph + t_up
+                    ps.update([])
+                    report()
+
+                _watch_settle(view, settled)
+
+        def report():
+            self.r("")
+            if not self.scale_rows:
+                self.r.verdict("phantom cost at scale", UNKNOWN, "nothing timed")
+                nxt()
+                return
+            n, t_html, t_ph, t_up, ms = self.scale_rows[-1]
+            total = t_html + t_ph + t_up
+            self.r("%d phantoms cost %.1f ms of blocked UI thread (%.3f ms/page) "
+                   "plus %.0f ms of layout." % (n, total, total / n, ms))
+            if hasattr(self, "steady_ms"):
+                self.r("The steady-state rebuild -- the one that happens on "
+                       "every scroll tick -- costs %.1f ms." % self.steady_ms)
+            self.big_total = total
+            # The number that matters is the steady-state one, because the
+            # viewer pays it on every poll tick, on the UI thread, while the
+            # user is scrolling. Three frames of block is a felt hitch.
+            cost = getattr(self, "steady_ms", total)
+            if cost < 50.0:
+                self.r.verdict("phantom cost at scale", PASS,
+                               "%.1f ms to rebuild %d phantoms -- cheap enough "
+                               "to do on every tick" % (cost, n))
+            else:
+                self.r.verdict("phantom cost at scale", FAIL,
+                               "%.0f ms to rebuild %d phantoms blocks the UI "
+                               "thread; rebuild only when the resident set "
+                               "changes, or keep phantoms per-page" % (cost, n))
+            nxt()
+
+        cold(0)
+
+    # -- helpers -----------------------------------------------------------
+
+    def _to_px(self, layout_units):
+        """Layout units back to image pixels, chrome removed."""
+        if self.slope <= 0:
+            return None
+        return (layout_units - self.chrome) / self.slope
+
+    def _px(self, layout_units):
+        px = self._to_px(layout_units)
+        return "" if px is None else "  (~%.0f image px)" % px
+
+    # -- output ------------------------------------------------------------
+
+    def finish(self):
+        self.bench.clear()
+        r = self.r
+        summary = ["PdfPane self-check", "=================="]
+        summary.append("")
+        summary.append(self.one_liner())
+        summary.append("")
+        summary.append("Paste the line above into a GitHub issue; the whole "
+                       "report if you can.")
+        summary.append("")
+        summary.append("Summary")
+        summary.append("-------")
+        for name, status, note in r.verdicts:
+            summary.append("  %-8s %s" % (status, name))
+        lines = summary + r.lines + self.visual_note()
+
+        text = "\n".join(lines)
+        print(text)
+        if self.view.is_valid():
+            self.view.close()
+
+        view = self.window.new_file()
+        view.set_name("PdfPane self-check")
+        view.set_scratch(True)
+        view.settings().set("word_wrap", True)
+        view.settings().set("gutter", False)
+        view.run_command("append", {"characters": text})
+        self.show_visuals(view, len(lines))
+        sublime.status_message("PdfPane self-check: done")
+
+    def one_liner(self):
+        """One pasteable line: everything a triage reply would ask for."""
+        short = {"renderer": "renderer",
+                 "data: URLs load": "data",
+                 "1:1 pixel mapping": "px1:1",
+                 "declared box is reserved": "box",
+                 "update() preserves scroll": "scroll",
+                 "horizontal scrolling": "hscroll",
+                 "text-align:center works": "center",
+                 "overlay is free of layout height": "overlay",
+                 "phantom cost at scale": "phantoms"}
+        parts = ["%s=%s" % (short.get(name, name), status)
+                 for name, status, _ in self.r.verdicts]
+        return ("PdfPane ST%s %s/%s py%d.%d | %s | %s | slope %.3f drift %s "
+                "other-schemes %s | %d phantoms %s ms"
+                % (sublime.version(), sublime.platform(),
+                   sublime.arch(), sys.version_info[0], sys.version_info[1],
+                   getattr(self, "backend_label", "?"), " ".join(parts),
+                   self.slope,
+                   ("%.1f" % self.drift) if hasattr(self, "drift") else "?",
+                   getattr(self, "other_schemes", "?"),
+                   SCALE_SIZES[-1],
+                   ("%.0f" % self.big_total) if hasattr(self, "big_total")
+                   else "?"))
+
+    def visual_note(self):
+        return ["",
+                "Visual check",
+                "------------",
+                "Below this line there should be a blue rectangle with a "
+                "translucent yellow band across its lower part, and beside it "
+                "a striped card that is crisp black-and-white lines rather "
+                "than grey mush.",
+                "A blank space means this platform does not load data: URLs in "
+                "phantoms and PdfPane cannot work here -- please say so in the "
+                "report.",
+                "",
+                ""]
+
+    def show_visuals(self, view, line_count):
+        page = '<img src="%s" width="240" height="120">' % _SWATCH
+        band = ('<img src="%s" width="240" height="40" '
+                'style="position:relative; top:-40px;">' % _HIGHLIGHT)
+        stripes = '<img src="%s">' % encode_png(_stripes(120, 60))
+        point = view.text_point(max(0, line_count - 1), 0)
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_visual")
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">%s%s %s</body>'
+            % (page, band, stripes),
+            sublime.LAYOUT_BLOCK)])
+        _keep.append(ps)

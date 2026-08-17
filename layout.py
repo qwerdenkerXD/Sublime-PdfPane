@@ -1,0 +1,220 @@
+"""Pure layout arithmetic for PdfPane: where each page sits in layout space,
+which pages the viewport touches, and which rasters are worth keeping.
+
+Nothing here imports sublime. This is the part of the viewer that can
+actually be wrong -- in the prototype it was tangled into viewer.py and could
+only be exercised by scrolling a real window.
+
+The model follows the buffer shape: one line per page, each line carrying a
+LAYOUT_BLOCK phantom holding the page image. Two measured facts on ST 4200
+drive it: image pixels map 1:1 to layout units, and a page's line plus the
+phantom's own padding costs ~24 layout units of chrome (line_height 19 plus
+about 5). So a page occupies chrome + image_height and offsets accumulate:
+
+    offset[i + 1] = offset[i] + chrome + height[i]
+
+The prototype instead called view.text_to_layout() once per page on every
+layout change -- O(N) API calls, which does not survive the 10,000-page
+target. The 24 is an estimate, so calibrate() corrects it once from a real
+layout_extent() reading.
+
+Page indices are 0-BASED everywhere in this module; renderer.py speaks
+1-based page numbers. Convert at the boundary, never in here.
+"""
+
+import bisect
+
+# A per-page chrome outside this range means the caller measured a layout that
+# had not settled (or a buffer that is not one line per page), so calibrate()
+# refuses it rather than poisoning every offset in the document.
+MAX_CHROME = 200.0
+
+
+class Layout:
+
+    def __init__(self, boxes, chrome=24.0):
+        """boxes: renderer PageBox objects, in page order (only .w_pt/.h_pt
+        are read here; the rendered box already has rotation applied)."""
+        self.boxes = list(boxes)
+        self.chrome = float(chrome)
+        self.width = 800.0          # placeholder; the viewer calls set_width
+        self._offsets = None        # cumulative y per page, computed on demand
+        self._heights = None        # page image heights in px, same indexing
+        self._total = 0.0           # filled in with _offsets
+
+    def n_pages(self):
+        return len(self.boxes)
+
+    # -- sizing ------------------------------------------------------------
+
+    def set_width(self, width_px):
+        """Set the fit-width raster width. Everything vertical follows."""
+        width = max(1.0, float(width_px))
+        if width != self.width:
+            self.width = width
+            self._invalidate()
+
+    def _invalidate(self):
+        self._offsets = None
+        self._heights = None
+
+    def page_size(self, i):
+        """(w_px, h_px) of page i's image. Integers: these become the <img>
+        width/height attributes, and px map 1:1 to layout units."""
+        return int(self.width), self._page_heights()[i]
+
+    def _page_heights(self):
+        if self._heights is None:
+            w = self.width
+            heights = []
+            for box in self.boxes:
+                w_pt, h_pt = float(box.w_pt), float(box.h_pt)
+                # A degenerate box would otherwise divide by zero. Falling back
+                # to square keeps the document navigable instead of crashing.
+                aspect = (h_pt / w_pt) if (w_pt > 0 and h_pt > 0) else 1.0
+                heights.append(max(1, int(round(w * aspect))))
+            self._heights = heights
+        return self._heights
+
+    def page_span(self, i):
+        """Total layout units page i occupies, chrome included."""
+        return self.chrome + self._page_heights()[i]
+
+    # -- offsets -----------------------------------------------------------
+
+    def offsets(self):
+        """Layout y of each page's line, cumulative. O(N) once, then cached."""
+        if self._offsets is None:
+            offsets = []
+            y = 0.0
+            for h in self._page_heights():
+                offsets.append(y)
+                y += self.chrome + h
+            self._offsets = offsets
+            self._total = y
+        return self._offsets
+
+    def total_height(self):
+        self.offsets()
+        return self._total
+
+    def calibrate(self, measured_total_height):
+        """Correct `chrome` from one real layout_extent()[1] reading.
+
+        Returns the chrome now in use. A reading taken before the layout has
+        settled implies a nonsensical per-page chrome, so it is ignored.
+        """
+        n = self.n_pages()
+        if n == 0 or not measured_total_height or measured_total_height <= 0:
+            return self.chrome
+        pages = float(sum(self._page_heights()))
+        chrome = (float(measured_total_height) - pages) / n
+        if chrome < 0.0 or chrome > MAX_CHROME:
+            return self.chrome
+        if chrome != self.chrome:
+            self.chrome = chrome
+            self._offsets = None            # heights are unaffected by chrome
+        return self.chrome
+
+    # -- viewport ----------------------------------------------------------
+
+    def visible_range(self, viewport_y, viewport_h):
+        """Inclusive 0-based (first, last) of the pages the viewport touches.
+
+        A page taller than the viewport is the normal case when zoomed, and
+        then first == last. Returns (0, -1) for an empty document, so
+        range(first, last + 1) is empty rather than wrong.
+        """
+        n = self.n_pages()
+        if n == 0:
+            return 0, -1
+        offsets = self.offsets()
+        top = float(viewport_y)
+        bottom = top + max(0.0, float(viewport_h))
+
+        # offsets[first] <= top < offsets[first + 1]
+        first = bisect.bisect_right(offsets, top) - 1
+        first = min(max(first, 0), n - 1)
+        # last page that starts before the viewport ends; a page starting
+        # exactly at `bottom` has zero overlap and does not count.
+        last = bisect.bisect_left(offsets, bottom) - 1
+        last = min(max(last, first), n - 1)
+        return first, last
+
+    def window(self, first, last, prefetch):
+        """Pages that should be resident for a visible range, ascending.
+
+        Priority is the caller's business: this is the set, not the order.
+        """
+        n = self.n_pages()
+        if n == 0 or last < first:
+            return []
+        prefetch = max(0, int(prefetch))
+        lo = max(0, first - prefetch)
+        hi = min(n - 1, last + prefetch)
+        return list(range(lo, hi + 1))
+
+    # -- anchoring ---------------------------------------------------------
+
+    def anchor_from(self, viewport_y):
+        """(page, fraction) for a viewport y, so zoom and reflow feel stable.
+
+        The fraction spans chrome + image, not just the image, so every y maps
+        into exactly one page and the round trip through
+        position_from_anchor() is exact. The prototype divided by the image
+        height alone, which made the gap between pages ambiguous.
+        """
+        n = self.n_pages()
+        if n == 0:
+            return 0, 0.0
+        offsets = self.offsets()
+        y = float(viewport_y)
+        page = bisect.bisect_right(offsets, y) - 1
+        page = min(max(page, 0), n - 1)
+        # Deliberately unclamped: overscroll above the first page or past the
+        # last one stays representable, and so round-trips.
+        return page, (y - offsets[page]) / self.page_span(page)
+
+    def position_from_anchor(self, page, fraction):
+        """Inverse of anchor_from(). Clamps only the page index, which can be
+        out of range after a recompile drops pages."""
+        n = self.n_pages()
+        if n == 0:
+            return 0.0
+        offsets = self.offsets()
+        page = min(max(int(page), 0), n - 1)
+        return offsets[page] + float(fraction) * self.page_span(page)
+
+    # -- eviction ----------------------------------------------------------
+
+    def evict(self, resident_bytes, first, last, budget_bytes):
+        """Pages to drop so the resident rasters fit `budget_bytes`.
+
+        Byte-budgeted rather than count-based: the prototype kept 16 pages on
+        an assumed ~100 KB each, which is ~2.5x low for vector text and far
+        lower still for a scanned page.
+
+        Pages in [first, last] are never dropped -- they are on screen, would
+        blank out, and would be re-requested immediately. So the result can
+        still exceed the budget; that is the honest outcome.
+        """
+        total = sum(resident_bytes.values())
+        if total <= budget_bytes:
+            return []
+
+        def rank(page):
+            # Farthest from the viewport goes first. On a tie, drop the page
+            # behind the viewport: scrolling forward is the common case.
+            distance = (first - page) if page < first else (page - last)
+            return (-distance, 0 if page < first else 1, page)
+
+        candidates = [p for p in resident_bytes if p < first or p > last]
+        candidates.sort(key=rank)
+
+        dropped = []
+        for page in candidates:
+            if total <= budget_bytes:
+                break
+            total -= resident_bytes[page]
+            dropped.append(page)
+        return dropped

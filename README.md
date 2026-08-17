@@ -1,0 +1,157 @@
+# PdfPane
+
+Read PDFs inside Sublime Text 4, in an ordinary tab, with native scrolling.
+
+Pages are rasterised by MuPDF or Poppler and shown as block phantoms, one per
+line of a read-only buffer. Sublime does the scrolling; the package only
+decides which pages need to be resident. Opening a 338-page document is as
+fast as opening a 4-page one.
+
+The reason it exists: if you write LaTeX in Sublime, recompiling should update
+the PDF you are already looking at, in place, without losing your scroll
+position.
+
+## What it does
+
+- Continuous scroll through the whole document, fit to the window width
+- Renders on demand around the viewport, so open time does not depend on page
+  count
+- Re-renders in place when the file changes on disk, holding scroll position
+- Zoom, go to page, PDF outline, keyboard scrolling
+- Inverted colours for dark themes, done in the renderer as an exact
+  per-channel inversion rather than a CSS filter
+- Text extraction for the current page or the whole document, into a normal
+  tab you can select and copy from
+- Export the current page as a PNG, or hand the file to your system's PDF
+  viewer
+
+## Requirements
+
+Sublime Text **4107 or newer**, and one PDF renderer on your machine. PdfPane
+bundles no binaries.
+
+MuPDF is the fast path — roughly 40 ms per batched page against Poppler's
+several hundred — and is what `"backend": "auto"` prefers.
+
+| Platform | MuPDF | Poppler |
+| --- | --- | --- |
+| Linux | `sudo apt install mupdf-tools` | `sudo apt install poppler-utils` |
+| macOS | `brew install mupdf-tools` | `brew install poppler` |
+| Windows | `sudo apt install mupdf-tools` inside WSL | `sudo apt install poppler-utils` inside WSL |
+
+On Windows there is no native package for either tool, so WSL is the usual
+route: PdfPane finds `wsl.exe mutool` by itself and translates paths across
+the boundary in both directions, including `\\wsl$` and `\\wsl.localhost`
+paths. A native `mutool.exe` or the Poppler `.exe`s on `PATH` work too.
+Subprocesses run with `CREATE_NO_WINDOW`, so nothing flashes on screen.
+
+If a tool is installed somewhere PdfPane does not look, name it with
+`"mutool_path"` or `"pdftoppm_path"`. On macOS this is worth knowing about in
+advance: Sublime does not inherit your login shell's `PATH`.
+
+Run **PdfPane: Self-check** to see what was found and where.
+
+## Usage
+
+Open any `.pdf`, or run **PdfPane: Open PDF**. Sublime ships `*.pdf` in its
+default `binary_file_patterns`, so Goto Anything will not find one — use the
+side bar's **Open in PdfPane**, the File menu, or the palette.
+
+Inside a PdfPane tab:
+
+| Key | Action |
+| --- | --- |
+| `ctrl+=` / `ctrl+-` | Zoom in / out |
+| `ctrl+0` | Fit to width |
+| `ctrl+g` | Go to page |
+| `up` / `down` | Scroll |
+| `pageup` / `pagedown`, `space` / `shift+space` | Scroll a screen |
+| `home` / `end` | Start / end of document |
+
+macOS uses `super+` in place of `ctrl+`.
+
+Everything else lives in the command palette under `PdfPane:` — outline,
+reload, invert, extract text, export PNG, open externally, self-check. Nothing
+is bound outside a PdfPane tab, and no bare letters are taken. If you want
+`n`/`p`/`o`/`r`, they are in `Example.sublime-keymap`, commented out, ready to
+paste into your own key bindings.
+
+Scrolling needs its own command because the buffer holds one line per page:
+Sublime's own line motions would jump an entire page at a time.
+
+## Settings
+
+Preferences > Package Settings > PdfPane > Settings. Every key is commented
+there. The ones worth knowing:
+
+- `backend` — `"auto"`, `"mupdf"` or `"poppler"`
+- `cache_budget_mb` — memory ceiling for rasterised pages. A byte budget, not
+  a page count, because a page of vector text costs about 250 KB at a 1400px
+  render width and a scanned page costs several megabytes.
+- `invert` — `"off"`, `"on"` or `"auto"` (follow the colour scheme)
+- `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
+- `poll_ms` — Sublime exposes no scroll event, so the viewer polls
+
+## What it cannot do
+
+These are limits of Sublime's minihtml engine, not of the implementation, and
+they are not going to be fixed:
+
+- **No text selection on the page.** It is an image. Use
+  *PdfPane: Extract text* for a selectable copy.
+- **No clickable links or hotspots.** Link rectangles cannot be overlaid on
+  the page. The outline panel is the navigation instead.
+- **No annotations, no forms.** PdfPane is a reader.
+- **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
+
+## How it works, and why
+
+The design is not a matter of taste. Four measurements on Sublime Text 4200
+decided it, and each one rules out the obvious alternative:
+
+1. **Phantom `<img>` loads from `data:` URLs only.** `file://` and `res://`
+   are silently ignored — no error, just no image. So every page that is on
+   screen is inlined as base64, and only a window of pages can be resident at
+   a time. It costs less than it sounds: about 0.4 ms to base64-encode a page.
+
+2. **A declared `width` and `height` reserves the layout box even for an image
+   that never decodes.** (`width` alone is ignored; both together scale.) That
+   is what makes the rest work: a page that is not resident holds its exact
+   height with a 1×1 placeholder, total document height is therefore constant,
+   and the scrollbar never jumps as pages come and go under you.
+
+3. **`PhantomSet.update()` preserves the viewport exactly** — measured drift
+   0.0 layout units. Pages can stream in underneath your scroll, and a
+   recompiled PDF can refresh in place. An html sheet would have to be rebuilt
+   wholesale and would lose the position every time.
+
+4. **Image pixels map 1:1 to layout units.** Pages are rasterised to exactly
+   `viewport_extent()[0]`, so what you see is pixel-accurate rather than
+   resampled.
+
+Two more measurements shaped the plumbing. Rendering costs ~134 ms for the
+first page and ~42 ms for each additional page in the same call, so contiguous
+runs are batched and rendered off the UI thread. And page geometry comes from
+one `mutool run` call using `getBounds()` — 338 pages in 25 ms — rather than
+from `mutool pages`, which omits the page box entirely when a page inherits it
+from `/Pages`. That is not a performance detail: a viewer that parses `mutool
+pages` silently lays out every such document as US Letter.
+
+Phantom chrome adds about 5 layout units on top of the buffer line's height,
+so each page occupies its image height plus ~24. The layout module calibrates
+that figure against a real `layout_extent()` reading rather than trusting it.
+
+Sublime exposes no scroll event, so the viewer polls every 120 ms (`poll_ms`)
+for scrolling, resizing and file changes.
+
+## Installing
+
+Through Package Control: **Package Control: Install Package**, then
+*PdfPane*.
+
+Manually: clone into your Packages directory
+(*Preferences > Browse Packages…*) as `PdfPane`.
+
+## License
+
+MIT. See `LICENSE`.
