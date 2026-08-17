@@ -420,3 +420,163 @@ def scale_rects(rects, page_width, target_width_px, pad=0.0):
         x, y = int(round(x0)), int(round(y0))
         out.append((x, y, max(1, int(round(x1)) - x), max(1, int(round(y1)) - y)))
     return out
+
+
+# ---------------------------------------------------------------- navigation
+
+# advance() outcomes.
+HIT = "hit"             # (HIT, page, hit_index)
+NEED = "need"           # (NEED, page) -- fetch this page's XML and come back
+PENDING = "pending"     # (PENDING, indexed, total) -- index incomplete
+NONE = "none"           # (NONE,) -- searched everything, nothing there
+
+
+class SearchSession:
+    """Where the search cursor is, and which page to look at next.
+
+    Pure and synchronous: it never fetches anything. `advance` returns NEED
+    when it wants a page's exact hits, the caller fetches them off-thread and
+    calls `record_page`, then calls `advance` again. That makes the whole
+    navigation policy -- ordering, wrapping, exhaustion, incompleteness --
+    testable without a viewer, a thread or a subprocess.
+
+    PENDING is the outcome that matters most. The index is built in the
+    background and takes seconds on a large document, so a search issued
+    before it completes has no candidates yet. Answering NONE there would
+    report "no matches" on a document full of them, and it is a lie the user
+    cannot distinguish from the truth. NONE may only be returned once every
+    page is indexed and every candidate is resolved.
+
+    Pages are 0-based throughout.
+    """
+
+    def __init__(self, query, n_pages, start_page=0):
+        self.query = query
+        self.n_pages = max(0, int(n_pages))
+        self.start_page = min(max(0, int(start_page)), max(0, self.n_pages - 1))
+        self.indexed = set()        # pages whose index chunk has arrived
+        self.candidates = set()     # pages the filter proposes
+        self.resolved = {}          # page -> [Hit], empty meaning "looked, none"
+        self.failed = set()         # pages whose text could not be read
+        self.cursor = None          # (page, index into resolved[page])
+
+    # -- feeding it ------------------------------------------------------
+
+    def add_index_chunk(self, pages, first_page):
+        """Absorb one chunk of the JSON index.
+
+        Only the chunk is scanned, never the whole accumulated index: the
+        alternative rescans a growing haystack once per chunk, which is
+        quadratic in the number of chunks and lands on the UI thread.
+        """
+        for offset in range(len(pages)):
+            self.indexed.add(first_page + offset)
+        for page in candidate_pages(pages, self.query, first_page):
+            self.candidates.add(page)
+
+    def record_page(self, page, hits):
+        """Exact hits for a page, from the authoritative XML.
+
+        An empty list is a real answer, not a failure: the index is
+        deliberately over-inclusive, so a proposed page with no hits is
+        normal and must be remembered, or it is asked for again forever.
+        """
+        self.resolved[page] = list(hits)
+        self.failed.discard(page)
+
+    def mark_failed(self, page):
+        """A page whose text could not be read. Never asked for again.
+
+        The backend contract is that a page which fails once fails the same
+        way every time, and the raster path already learned that lesson.
+        """
+        self.failed.add(page)
+        self.resolved.pop(page, None)
+
+    def forget(self):
+        """Drop everything derived from the document, keeping the query."""
+        self.indexed.clear()
+        self.candidates.clear()
+        self.resolved.clear()
+        self.failed.clear()
+        self.cursor = None
+
+    # -- asking it -------------------------------------------------------
+
+    def index_complete(self):
+        return len(self.indexed) >= self.n_pages
+
+    def current(self):
+        """The hit under the cursor, or None."""
+        if self.cursor is None:
+            return None
+        page, i = self.cursor
+        hits = self.resolved.get(page) or []
+        if 0 <= i < len(hits):
+            return hits[i]
+        return None
+
+    def _page_order(self, direction, first):
+        """Every page once, from `first`, wrapping."""
+        if self.n_pages <= 0:
+            return []
+        return [(first + direction * step) % self.n_pages
+                for step in range(self.n_pages)]
+
+    def advance(self, direction=1):
+        """Move the cursor to the next hit, or say what is needed first."""
+        if self.n_pages <= 0 or not squash(self.query):
+            return (NONE,)
+
+        # Another hit on the page already under the cursor?
+        if self.cursor is not None:
+            page, i = self.cursor
+            hits = self.resolved.get(page) or []
+            nxt = i + direction
+            if 0 <= nxt < len(hits):
+                self.cursor = (page, nxt)
+                return (HIT, page, nxt)
+            start = (page + direction) % self.n_pages
+            order = self._page_order(direction, start)
+        else:
+            order = self._page_order(direction, self.start_page)
+
+        waiting = False
+        for page in order:
+            if page in self.failed:
+                continue
+            if page not in self.candidates:
+                # Not proposed *yet*. An unindexed page may still become a
+                # candidate, so it cannot be dismissed -- only deferred.
+                if page not in self.indexed:
+                    waiting = True
+                continue
+            hits = self.resolved.get(page)
+            if hits is None:
+                return (NEED, page)
+            if not hits:
+                continue                # over-inclusive candidate, looked, none
+            i = 0 if direction > 0 else len(hits) - 1
+            self.cursor = (page, i)
+            return (HIT, page, i)
+
+        if waiting or not self.index_complete():
+            return (PENDING, len(self.indexed), self.n_pages)
+        return (NONE,)
+
+    def unresolved_candidates(self, direction, first, limit):
+        """The next few candidate pages with no answer yet, in walk order.
+
+        Fetching these in one call is what keeps a long run of
+        over-inclusive candidates from costing one subprocess each: a
+        measured query proposed 204 pages of which 183 had no real hits,
+        with 45 false ones in a row.
+        """
+        out = []
+        for page in self._page_order(direction, first):
+            if len(out) >= limit:
+                break
+            if (page in self.candidates and page not in self.failed
+                    and page not in self.resolved):
+                out.append(page)
+        return out

@@ -356,3 +356,191 @@ class TestAgainstFixtures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSearchSession(unittest.TestCase):
+    """The navigation policy, including the answers it must refuse to give.
+
+    Three independent reviewers of an earlier design flagged the same
+    blocker: a search issued before the background index finishes has no
+    candidates, and answering "no matches" there is a lie the user cannot
+    tell from the truth. PENDING exists for that, and most of these tests
+    are about when it -- and not NONE -- has to come back.
+    """
+
+    def session(self, n_pages=5, query="x", start=0):
+        return pdftext.SearchSession(query, n_pages, start)
+
+    def index_all(self, s, candidates=()):
+        s.indexed = set(range(s.n_pages))
+        s.candidates = set(candidates)
+
+    def hit(self, page, n=1):
+        return [Hit(page, 0, i, i + 1) for i in range(n)]
+
+    # -- the pending contract --------------------------------------------
+
+    def test_pending_before_anything_is_indexed(self):
+        s = self.session()
+        self.assertEqual(s.advance(), (pdftext.PENDING, 0, 5))
+
+    def test_pending_while_the_index_is_partial_and_nothing_found_yet(self):
+        s = self.session()
+        s.add_index_chunk([Page([Line("nothing", (0, 0, 1, 1))])], 0)
+        self.assertEqual(s.advance(), (pdftext.PENDING, 1, 5))
+
+    def test_none_only_once_every_page_is_indexed(self):
+        s = self.session()
+        self.index_all(s)
+        self.assertEqual(s.advance(), (pdftext.NONE,))
+
+    def test_a_hit_beats_an_incomplete_index(self):
+        """Finding something is always better than reporting progress."""
+        s = self.session()
+        s.indexed = {0, 1}
+        s.candidates = {1}
+        s.record_page(1, self.hit(1))
+        self.assertEqual(s.advance(), (pdftext.HIT, 1, 0))
+
+    def test_pending_when_all_known_candidates_are_exhausted(self):
+        """An unindexed page may still turn out to match, so an exhausted
+        candidate list is not the end of the search."""
+        s = self.session()
+        s.indexed = {0, 1}
+        s.candidates = {1}
+        s.record_page(1, [])
+        self.assertEqual(s.advance(), (pdftext.PENDING, 2, 5))
+
+    # -- walking ----------------------------------------------------------
+
+    def test_need_asks_for_the_first_unresolved_candidate(self):
+        s = self.session()
+        self.index_all(s, [3])
+        self.assertEqual(s.advance(), (pdftext.NEED, 3))
+
+    def test_walk_starts_at_the_page_being_read(self):
+        s = self.session(start=2)
+        self.index_all(s, [0, 4])
+        self.assertEqual(s.advance(), (pdftext.NEED, 4))
+
+    def test_walk_wraps_to_the_start(self):
+        s = self.session(start=3)
+        self.index_all(s, [1])
+        self.assertEqual(s.advance(), (pdftext.NEED, 1))
+
+    def test_backwards_walks_the_other_way(self):
+        s = self.session(start=3)
+        self.index_all(s, [1, 4])
+        self.assertEqual(s.advance(-1), (pdftext.NEED, 1))
+
+    def test_several_hits_on_one_page_are_stepped_through(self):
+        s = self.session()
+        self.index_all(s, [2])
+        s.record_page(2, self.hit(2, 3))
+        self.assertEqual(s.advance(), (pdftext.HIT, 2, 0))
+        self.assertEqual(s.advance(), (pdftext.HIT, 2, 1))
+        self.assertEqual(s.advance(), (pdftext.HIT, 2, 2))
+
+    def test_stepping_past_the_last_hit_moves_to_the_next_page(self):
+        s = self.session()
+        self.index_all(s, [1, 3])
+        s.record_page(1, self.hit(1))
+        s.record_page(3, self.hit(3))
+        self.assertEqual(s.advance(), (pdftext.HIT, 1, 0))
+        self.assertEqual(s.advance(), (pdftext.HIT, 3, 0))
+
+    def test_backwards_enters_a_page_at_its_last_hit(self):
+        s = self.session(start=4)
+        self.index_all(s, [2])
+        s.record_page(2, self.hit(2, 3))
+        self.assertEqual(s.advance(-1), (pdftext.HIT, 2, 2))
+        self.assertEqual(s.advance(-1), (pdftext.HIT, 2, 1))
+
+    def test_a_single_hit_wraps_back_to_itself(self):
+        s = self.session()
+        self.index_all(s, [2])
+        s.record_page(2, self.hit(2))
+        self.assertEqual(s.advance(), (pdftext.HIT, 2, 0))
+        self.assertEqual(s.advance(), (pdftext.HIT, 2, 0))
+
+    # -- the things that must not be asked for twice ---------------------
+
+    def test_a_candidate_with_no_real_hits_is_never_asked_for_again(self):
+        """The index is deliberately over-inclusive, so this is the normal
+        case, not an error. Re-asking costs a subprocess every poll tick."""
+        s = self.session()
+        self.index_all(s, [1])
+        self.assertEqual(s.advance(), (pdftext.NEED, 1))
+        s.record_page(1, [])
+        self.assertEqual(s.advance(), (pdftext.NONE,))
+
+    def test_a_failed_page_is_skipped_not_retried(self):
+        s = self.session()
+        self.index_all(s, [1, 3])
+        s.mark_failed(1)
+        s.record_page(3, self.hit(3))
+        self.assertEqual(s.advance(), (pdftext.HIT, 3, 0))
+
+    def test_every_candidate_failing_still_terminates(self):
+        s = self.session()
+        self.index_all(s, [1, 2])
+        s.mark_failed(1)
+        s.mark_failed(2)
+        self.assertEqual(s.advance(), (pdftext.NONE,))
+
+    # -- batching ---------------------------------------------------------
+
+    def test_unresolved_candidates_come_back_in_walk_order(self):
+        """One measured query proposed 204 pages of which 183 had no hits,
+        45 of them consecutive -- one subprocess each is seconds of
+        silence."""
+        s = self.session(n_pages=10)
+        self.index_all(s, [1, 4, 7, 9])
+        self.assertEqual(s.unresolved_candidates(1, 4, 3), [4, 7, 9])
+
+    def test_unresolved_candidates_skip_what_is_already_known(self):
+        s = self.session(n_pages=10)
+        self.index_all(s, [1, 4, 7])
+        s.record_page(4, [])
+        s.mark_failed(7)
+        self.assertEqual(s.unresolved_candidates(1, 0, 5), [1])
+
+    # -- edges ------------------------------------------------------------
+
+    def test_an_empty_query_finds_nothing_and_does_not_wait(self):
+        s = self.session(query="   ")
+        self.assertEqual(s.advance(), (pdftext.NONE,))
+
+    def test_an_empty_document_finds_nothing(self):
+        self.assertEqual(self.session(n_pages=0).advance(), (pdftext.NONE,))
+
+    def test_start_page_is_clamped_into_the_document(self):
+        self.assertEqual(pdftext.SearchSession("x", 3, 99).start_page, 2)
+
+    def test_forget_drops_the_document_but_keeps_the_query(self):
+        s = self.session()
+        self.index_all(s, [1])
+        s.record_page(1, self.hit(1))
+        s.advance()
+        s.forget()
+        self.assertEqual(s.query, "x")
+        self.assertIsNone(s.cursor)
+        self.assertEqual(s.advance(), (pdftext.PENDING, 0, 5))
+
+    def test_current_survives_a_page_being_re_recorded_shorter(self):
+        """A reload can shrink a page's hits under the cursor."""
+        s = self.session()
+        self.index_all(s, [1])
+        s.record_page(1, self.hit(1, 3))
+        s.advance()
+        s.advance()
+        s.record_page(1, self.hit(1, 1))
+        self.assertIsNone(s.current())
+
+    def test_add_index_chunk_maps_offsets_from_first_page(self):
+        s = self.session(n_pages=10, query="find")
+        pages = [Page([Line("nothing", (0, 0, 1, 1))], probes=["nothing"]),
+                 Page([Line("findme", (0, 0, 1, 1))], probes=["findme"])]
+        s.add_index_chunk(pages, 6)
+        self.assertEqual(s.candidates, {7})
+        self.assertEqual(s.indexed, {6, 7})
