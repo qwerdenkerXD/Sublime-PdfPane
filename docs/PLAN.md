@@ -101,28 +101,33 @@ impossible or coarse:
 
 ## M3 — Making it a reader people can publish
 
-Ordered: the first two are gaps, the rest is what the overlay finding
-enables.
+**Already built, contrary to the first draft of this plan.** Checked against
+the code rather than the milestone list:
 
-- **Keyboard scrolling.** One line per page means `down` jumps an entire
-  page. Add a scroll command moving `viewport_position` by a fraction of the
-  viewport, bound to up/down/pageup/pagedown/space/home/end in the PdfPane
-  context so `move` never drives the caret.
-- **Escape hatches**: open in external viewer (`os.startfile` / `open` /
-  `xdg-open`), print, and export the current page as PNG. A reader that
-  cannot print is not finished.
-- **Text search, with real highlighting.** Index the document in one
-  background call with `-F stext.json -o -` (measured 8× smaller than
-  `-F stext` and directly parseable; JSON page objects carry no page number,
-  so map array index to page yourself). Draw a band per hit through the
-  overlay construct above. Budget: 2.0 ms per page across 8 resident pages;
+- *Keyboard scrolling* — `pdf_pane_scroll` with `by: viewport | page` and
+  `to: start | end`, bound to up/down/pageup/pagedown/space/home/end under
+  `setting.pdf_pane`, so `move` never drives the caret.
+- *Escape hatches* — `PdfPane: Open in external viewer` and
+  `PdfPane: Export page as PNG` both ship. **Printing does not**, and that
+  is the one real gap left in this group.
+- *Viewport x* — every `set_viewport_position` already reads x from
+  `viewport_position()` and preserves it. The "hard-codes x to 0" note
+  described the prototype, not this code. Nothing to fix.
+
+Remaining:
+
+- **Text search, with real highlighting.** *The model is built and tested:
+  `pdftext.py`, plus `Backend.stext()`. See the appendix for what the
+  measurements changed.* What is left is the wiring: run the index in the
+  background, fetch XML per drawn page, and emit a band per hit through the
+  overlay construct. Budget: 2.0 ms per page across 8 resident pages, and
   800 bands cost 1.4 ms, so hits are never the constraint.
+- **Print.** `os.startfile(path, "print")` on Windows, `lpr` elsewhere, or
+  hand off to the external viewer. A reader that cannot print is not
+  finished.
 - **Link hotspots.** `mutool run` can enumerate link rectangles; wrap each in
   an `<a href="pdfpane:goto/<page>">` or an external-URL target. Targets are
   path segments — `?` does not survive.
-- **Zoom past fit-width** is now viable, and the viewer's `set_viewport_position`
-  calls hard-code x to 0. That is a bug to fix, not a placeholder: panning a
-  zoomed page is currently undone on the next tick.
 - **Centering** via computed `padding-left` — `(viewport_width - page_width) / 2`,
   recomputed on resize. `text-align:center` does nothing.
 - **Dark mode — see the dedicated section below.** `mutool draw -I` is what
@@ -322,3 +327,48 @@ code that resulted.
   `\\wsl.localhost`, other UNC, `\\?\` and mapped drives — which a user who
   writes LaTeX inside WSL hits on day one. `wsl_to_win` exists for M4's
   synctex output.
+
+## Appendix: what the search measurements changed
+
+Written after building `pdftext.py`, because the plan above assumed a design
+that does not survive contact with mutool's output.
+
+**The coordinate story is simpler than feared.** Across all 338 pages of the
+pstricks fixture — its one `/Rotate 90` page included — and the inherited-box
+A4 fixture, the stext page box equals `geometry()`'s rendered box and equals
+the aspect `mutool draw` rasterises. A rect becomes image pixels by one scale
+factor. There is no CropBox origin to add and no rotation to undo, which
+removes the risk this plan listed under "overlay alignment is unproven".
+
+**The two-stage design does not work as written.** It took hit counts from
+the cheap JSON index and rectangles from the XML, assuming both enumerate the
+same lines. They do not:
+
+- JSON splits at every font change, so `X1` arrives as `X` and `1`.
+- XML splits a row across a wide gap, keeping a caption apart from the page
+  number on the same baseline.
+- JSON drops the space at a span boundary that XML keeps, so `3) is a point`
+  rejoins as `3)is a point`.
+
+Reconstructing XML's line rule from JSON reached 52 of 56 fixture pages and
+went no further. So the index no longer claims to be exact: it is a filter
+that may over-propose and must never miss, and XML is the sole authority for
+hits and rectangles on pages actually drawn.
+
+**Consequence for the UI: there is no global "match 3 of 47".** Producing one
+means fetching XML for every candidate page, and for a query like "e" that is
+the whole document — 68 MB and six seconds, against 6.7 MB and two for the
+JSON index. Search is therefore find-next/find-previous from the current
+page, which is what most readers do anyway.
+
+**The filter is three tiers**, all whitespace-insensitive: merged rows per
+block, the block's text in reading order, and the page's. Measured at 3
+misses in 89,125 probes over 365 pages. Those three are two pages whose
+headings are set along a curve, where no reading order reproduces mutool's
+line; they are named in the tests rather than tolerated as a rate, and a test
+fails if they ever start indexing cleanly.
+
+**Poppler cannot do this.** `Backend.stext()` returns None there, so a
+Poppler user reads pages normally and simply has no highlighting. That is a
+feature degrading, not a failure, and the UI has to say so rather than
+appearing to find nothing.
