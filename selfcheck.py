@@ -1152,12 +1152,20 @@ class _Check:
             # 60 Hz frame for the whole resident window, so divide by it.
             resident = 8
             budget = 16.0 / resident
-            # n > 0 matters: the empty page always fits, and "0 hotspots fit
-            # the budget" must not be reported as a pass.
-            fits = [n for n, cost, free, _tall, tight in rows_out
-                    if n and cost <= budget and free and not tight]
+            # Cost and freeness are independent failures with different
+            # fixes, and collapsing them into one list produced a FAIL that
+            # blamed the frame budget while the table above it read 1.5 ms.
+            # n > 0 matters too: "0 hotspots fit the budget" is not a pass.
+            def usable(rows):
+                return [n for n, cost, free, _tall, _g in rows
+                        if n and free and cost <= budget]
+
             plain = [row for row in rows_out if not row[4]]
             tights = [row for row in rows_out if row[4]]
+            plain_ok = usable(plain)
+            tight_ok = usable(tights)
+            over = [(n, cost) for n, cost, free, _t, _g in rows_out
+                    if n and free and cost > budget]
             worst = plain[-1]
             self.r("At %d resident pages and a 16 ms frame, each page has "
                    "%.1f ms." % (resident, budget))
@@ -1171,25 +1179,32 @@ class _Check:
                        "the page, and collapsing the line box is the fix."
                        % (tights[-1][0],
                           "free again" if tights[-1][2] else "still not free"))
-            if not any(free for _n, _c, free, _t, _g in rows_out):
-                self.r.verdict("overlay density", FAIL,
-                               "bands stop being free once there are several; "
-                               "highlighting cannot be layered on the page")
-            elif fits and max(fits) >= HOTSPOT_SIZES[2]:
+
+            best = max(plain_ok) if plain_ok else 0
+            how = ""
+            if not plain_ok and tight_ok:
+                best = max(tight_ok)
+                how = ", with line-height:0 on the row (plain rows keep the "
+                how += "descender space and grow the page)"
+            if best >= HOTSPOT_SIZES[2]:
                 self.r.verdict("overlay density", PASS,
-                               "%d bands per page fit the frame budget -- "
-                               "enough for one hotspot per text line"
-                               % max(fits))
-            elif fits:
+                               "%d bands per page inside the frame budget%s -- "
+                               "enough for one hotspot per word" % (best, how))
+            elif best:
                 self.r.verdict("overlay density", PASS,
-                               "only %d bands per page fit the budget: search "
+                               "only %d bands per page fit%s: search "
                                "highlighting yes, one hotspot per word no"
-                               % max(fits))
+                               % (best, how))
+            elif over:
+                self.r.verdict("overlay density", FAIL,
+                               "%d bands cost %.1f ms against a %.1f ms "
+                               "budget; build overlays off the tick"
+                               % (over[0][0], over[0][1], budget))
             else:
                 self.r.verdict("overlay density", FAIL,
-                               "even %d bands exceed %.1f ms per page; build "
-                               "overlays off the tick, not on it"
-                               % (HOTSPOT_SIZES[1], budget))
+                               "bands never stop costing layout height, in "
+                               "any configuration; they cannot be layered "
+                               "over a page")
             click_probe()
 
         def click_probe():
@@ -1356,10 +1371,18 @@ class _Check:
                '<a href="pdfpane:hit?page=7&amp;line=42">'
                '<img src="%s" width="240" height="80"></a></div>' % _HIGHLIGHT)
 
+        want = "pdfpane:hit?page=7&line=42"
+
         def clicked(href):
-            intact = "page=7" in href and "line=42" in href
-            msg = ("CLICK DELIVERED, href intact: %s" % href if intact else
-                   "CLICK DELIVERED but the href arrived as %r" % href)
+            # Substring matching called a rewritten href "intact" once: the
+            # payload survived but '?' arrived as '/'. Compare the whole
+            # string, because what a hotspot may encode is exactly what a
+            # link-target scheme has to be built out of.
+            if href == want:
+                msg = "CLICK DELIVERED, href exact: %s" % href
+            else:
+                msg = ("CLICK DELIVERED, href REWRITTEN: sent %s, received %s"
+                       % (want, href))
             print("PdfPane self-check: " + msg)
             sublime.status_message("PdfPane self-check: " + msg)
             ps.update([sublime.Phantom(
