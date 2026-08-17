@@ -1,0 +1,322 @@
+# PdfPane — a PDF reader for Sublime Text: project plan
+
+*Revised 2026-08-17, after M0–M2 shipped and the self-check answered the
+questions the first version of this plan could only list.*
+
+## Status
+
+**Built and committed** (`348916e` … `21ad8e5`, no remote yet):
+
+- **M0** rename, entry points, keymap policy, `messages.json`, MIT licence.
+- **M1** `renderer.py` — dual MuPDF/Poppler backends over stdout, strict
+  `find_tool`, geometry via `mutool run` `getBounds()`, both path
+  translations.
+- **M1b** lifecycle — `plugin_loaded()` rebuilds PdfPane tabs after a restart
+  or a Package Control upgrade; `on_load_async` checks for a renderer
+  *before* touching the user's tab.
+- **M2** `layout.py` — the pure page model, no `sublime` import; `viewer.py`
+  holds the scheduler, byte-budgeted eviction, damage detection and a
+  `failed` set.
+
+**113 headless tests** (75 renderer, 38 layout), both backends live
+(mutool 1.23.10, poppler 24.02.0, no skips). `python3 tests/run.py`.
+
+**Remaining: M3, M4, M5** — and all three change, because the measurement
+that was supposed to close off a feature opened one instead.
+
+## What minihtml actually does here
+
+Measured on ST 4200 (Windows x64, py3.8) by `PdfPane: Self-check`, sections
+1–10. Not read from the documentation, which is wrong about the first row.
+
+| Measured | Consequence |
+| --- | --- |
+| Phantom `<img>` loads from `data:` URLs only; `file://` and `res://` are silently ignored | Pages inline as base64; only a window of pages can be resident |
+| A declared `width`+`height` reserves the box exactly, decoded or not — 400 px for a declared 400 | Non-resident pages hold their height via a 1×1 placeholder; the document height is constant and the scrollbar never jumps |
+| Image px map 1:1 to layout units (slope 1.0000), chrome 5.00 units | Rasterise to exactly `viewport_extent()[0]` |
+| `PhantomSet.update()` drift: **0.0** layout units | Pages stream in under the scroll; a recompiled PDF refreshes in place |
+| `layout_extent()[0]` grows with an over-wide phantom (44 → 2825), and `set_viewport_position` honours x | **Zoom past fit-width is usable** |
+| `text-align:center` is a no-op: `LAYOUT_BLOCK` shrink-wraps to the image | Centre with a computed `padding-left` |
+| **`display:block` on an `<img>` reserves its box and paints nothing** | Never style the image; use a `<div>` row around it |
+| A `<div>` row with `position:relative; top:-Npx; margin-bottom:-Npx` draws over the page at **zero** width and height cost | **On-page overlays work** |
+| An inline `<img>` keeps descender space its negative margin does not cancel | Overlay rows need `line-height:0`, or the page grows as it gains overlays |
+| **An `<a>` around an overlay is clickable**; `on_navigate` fires | **Hotspots work** |
+| The href is rewritten in transit: `?` arrives as `/` (`&amp;` decodes correctly) | Encode hotspot targets as path segments, never a query string |
+| 1000 phantoms: 16 ms to build, 200 ms to lay out. Steady state (8 replaced) **7.1 ms** | Rebuilding on every scroll tick is affordable |
+| 800 overlay bands on one page: 175 KB html, **1.4 ms** | One hotspot per word is affordable |
+| `wsl mutool`: ~134 ms first page, ~42 ms/batched page, ~0.4 ms/page to base64 | Batch contiguous runs, render off the UI thread |
+
+## How this plan was wrong, and the rule that follows
+
+The first version listed four unsettled measurements and treated the answers
+as a formality. Getting them took three self-check runs, and the check
+returned **four wrong verdicts** along the way — a false FAIL on box
+reservation, and three false PASSes on overlays and density. Each one was
+internally consistent and each was caught by looking at something outside
+the verdict: a number printed four lines above it, or a picture.
+
+The specific traps, because M3 and M5 will write more checks like these:
+
+1. **A declared `width`/`height` blinds a measurement to whether anything
+   was drawn.** The box is reserved either way. To ask "does this construct
+   still paint?", drop the attributes and use a natural-size image: drawn
+   contributes its own height, dropped contributes a line box.
+2. **Height cannot distinguish "stacked" from "side by side."** `<img>` is
+   inline, and `max(tall, short) == tall` is exactly what a working overlay
+   produces. Assert width too.
+3. **Nothing measurable sees z-order.** Ask the picture — and ask it about
+   *colour*, not position. Translucent yellow over the blue page composites
+   to `#87b587`; over the editor background it is `#7e7729`. "Is it green or
+   olive?" is answerable by a stranger filing a bug report. "Is it across or
+   beside?" is not.
+4. **Judge independent failure modes separately.** One predicate ANDing
+   cheap-enough with free-of-height emitted `FAIL — even 50 bands exceed
+   2.0 ms` directly beneath its own table reading 1.5 ms for 800.
+
+## The headline: overlays and hotspots
+
+The construct, in full, since three variants of it do not work:
+
+```html
+<div><img src="PAGE"  width="W" height="H"></div>
+<div style="line-height:0; position:relative; top:-Ypx; margin-bottom:-Bpx;">
+  <a href="pdfpane:hit/PAGE/LINE"><img src="BAND" width="W" height="B"></a>
+</div>
+```
+
+The `<img>` tags carry no styling of their own; the row is what positions
+them. `top` is measured from the bottom of the page, so a band at page-y
+`y` needs `top:-(H - y)px`. `margin-bottom:-B` gives back the space, which
+leaves every subsequent row's flow origin unchanged — so N bands compose
+without arithmetic between them. `line-height:0` removes the descender gap.
+
+This is load-bearing for three features that the previous plan listed as
+impossible or coarse:
+
+- **On-page search highlighting** — all hits, plus a distinct current hit.
+- **Clickable link rectangles** — hyperref destinations, `\ref`, `\cite`,
+  external URLs.
+- **Precise inverse search** — one hotspot per text line, so a click maps to
+  a `.tex` line directly instead of being inferred from the viewport top.
+
+## M3 — Making it a reader people can publish
+
+Ordered: the first two are gaps, the rest is what the overlay finding
+enables.
+
+- **Keyboard scrolling.** One line per page means `down` jumps an entire
+  page. Add a scroll command moving `viewport_position` by a fraction of the
+  viewport, bound to up/down/pageup/pagedown/space/home/end in the PdfPane
+  context so `move` never drives the caret.
+- **Escape hatches**: open in external viewer (`os.startfile` / `open` /
+  `xdg-open`), print, and export the current page as PNG. A reader that
+  cannot print is not finished.
+- **Text search, with real highlighting.** Index the document in one
+  background call with `-F stext.json -o -` (measured 8× smaller than
+  `-F stext` and directly parseable; JSON page objects carry no page number,
+  so map array index to page yourself). Draw a band per hit through the
+  overlay construct above. Budget: 2.0 ms per page across 8 resident pages;
+  800 bands cost 1.4 ms, so hits are never the constraint.
+- **Link hotspots.** `mutool run` can enumerate link rectangles; wrap each in
+  an `<a href="pdfpane:goto/<page>">` or an external-URL target. Targets are
+  path segments — `?` does not survive.
+- **Zoom past fit-width** is now viable, and the viewer's `set_viewport_position`
+  calls hard-code x to 0. That is a bug to fix, not a placeholder: panning a
+  zoomed page is currently undone on the next tick.
+- **Centering** via computed `padding-left` — `(viewport_width - page_width) / 2`,
+  recomputed on resize. `text-align:center` does nothing.
+- **Dark mode — see the dedicated section below.** `mutool draw -I` is what
+  exists today and it is not good enough to ship as the default.
+- **Deferred, with reasons**: *two-page spread* breaks the one-line-per-page
+  invariant across `write_buffer`, `measure_offsets`, `visible_pages`, `goto`
+  and `apply_phantoms` — it needs a row model, so it is its own milestone.
+  *Fit-height* needs `self.width` generalised to per-page widths first.
+
+## M3a — Dark mode that belongs in the window
+
+Standing requirement, not a polish item: **if PdfPane offers a dark
+appearance, the page has to look like it belongs to the colour scheme.** The
+current `mutool draw -I` output is ugly and does not sit well next to a
+Mariana editor — a per-channel inversion turns paper into pure black
+(`#000`) against a `#303841` window, so the page reads as a hole rather than
+a document, and every figure and photograph comes back as a negative.
+
+The target: paper renders as the scheme's background, ink as its foreground,
+and coloured content keeps its hue rather than being complemented.
+
+Nothing here is decided; these are the candidates and what each one needs.
+
+- **Detect the theme from the colour scheme's background luminance**, never
+  `ui_info()['theme']['style']` — that reported `'light'` on a Mariana setup
+  whose background is `#303841`. `view.style()` gives `background` and
+  `foreground` directly, which are also the two colours to map onto.
+- **Tint overlay (cheap, and now known to be free).** Render inverted, then
+  lay a translucent rectangle of the scheme background over the whole page
+  through the M3 overlay construct — one band per page, measured at no
+  layout cost. This shifts pure black toward `#303841` for nothing, but it
+  tints ink and paper alike and so costs contrast. Worth trying first
+  because it is an hour's work and reversible.
+- **Per-pixel remap (correct, but needs a fast path).** Map luminance onto
+  the background→foreground ramp so paper *becomes* `#303841` and ink
+  becomes `#d8dee9`, leaving saturated content alone. Doing this in the
+  plugin host is the problem: a fit-width page is ~1384×1791, about 2.5 M
+  pixels, and there is no numpy in ST's Python 3.8 host. Check whether it
+  can be pushed into the renderer instead — a MuPDF `-c` colourspace or a
+  tint option on `mutool draw`, or a `mutool run` script that walks the
+  display list. **Verify what `mutool draw` actually exposes before
+  designing around it**; mupdf-gl has a tint feature, which does not mean
+  the CLI does.
+- **Whichever wins, the placeholder colour has to follow.** It is set once
+  in `load()` today and must be rebuilt on toggle, or non-resident pages
+  flash the wrong colour as they stream in.
+- **Do not invert photographs.** Whatever the mechanism, a scanned page and
+  a figure need different treatment from a text page, or the reader looks
+  broken on exactly the documents people scroll fastest through.
+
+## M4 — LaTeX integration
+
+- **Resolve the PDF for a `.tex`** in an explicit order: an open PdfPane
+  view; `%!TEX root` / `%!TEX output_directory`; a settings key; then sibling
+  basename. Sibling-only breaks multi-file projects and `-outdir` builds.
+- **Forward search parsing**: take records between `SyncTeX result
+  begin`/`end` (zero records is a normal outcome), use box top `v - H` —
+  **`y` is the baseline**, so using it lands below the target — and convert
+  with `scale = page_width_px / page_width_bp`, offset by the CropBox origin
+  from M1's geometry. Then **flash an overlay band** at the target rather
+  than only scrolling to the page.
+- **Inverse search is now precise.** Tile each page with one hotspot per
+  text line (from the same `stext.json` index M3 builds) and map the click
+  straight to a `.tex` line. This replaces the old plan's viewport-top
+  approximation, and it also **settles the line-number ambiguity by
+  construction**: `synctex help view` and `synctex help edit` contradict each
+  other, but a click on a known line round-trips the base in one test.
+- **Never pass `-d`** — it deletes synctex files it did not choose.
+- **Diagnose the two silent failures**: no `.synctex.gz` without
+  `-synctex=1` (off by default here), and a stale synctex file against a
+  newer PDF. Check for the file beside the resolved PDF before running.
+- **Reuse `find_tool`** for synctex discovery; it was generalised in M1 for
+  exactly this.
+- **Integration convention**: LaTeXYZ ships a hook (`LatexyzJumpToPdfCommand`
+  plus a ctrl+shift+click mousemap). Ship a standalone command *and* a
+  `try`-guarded subclass of LaTeXTools' `BaseViewer`, which is the convention
+  that matters.
+
+## M5 — Tests and release
+
+- **Headless tests over `layout.py` and the pure renderer helpers**, with
+  fixtures for the cases that silently corrupt: inherited page box, CropBox ≠
+  MediaBox, `/Rotate 90`, mixed page sizes, truncated file, encrypted,
+  multi-level outline. Assert backend equivalence. *(Built: 113 tests. Extend
+  with overlay-geometry cases — page-y to `top:` offset conversion is pure
+  arithmetic and belongs in `layout.py`.)*
+- **`PdfPane: Self-check`, shipped** — sections 1–10, including the visual
+  check and the interactive click probe. Two verdicts need a human
+  (`overlay`'s z-order and `click`), and they say so rather than guessing.
+- **The self-check is instrumentation, not mitigation.** Seek reports via a
+  pre-release tag and an ST forum thread; if a platform fails `data:`, box
+  reservation, or overlays, ship with `platforms` restricted to those that
+  pass rather than shipping broken. **Every one of the four minihtml
+  behaviours the design rests on is measured on Windows/4200 only.**
+- **Release entry**: fork `sublimehq/package_control_channel`, insert
+  alphabetically, `{"name": "PdfPane", "labels": ["pdf", "viewer", "latex"],
+  "releases": [{"sublime_text": ">=4107", "tags": true}]}`. A missing
+  `sublime_text` key defaults to `*`, which would load the package into ST3's
+  3.3 host where `subprocess.run` does not exist. The `plugin_loaded()`
+  version guard is already in place as belt and braces.
+
+## Verification
+
+1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn
+   via `PDFPANE_TEST_BACKENDS`.
+2. **In-editor** — `PdfPane: Self-check`, all sections OK, plus the two
+   human answers: the band is green, and the click probe fires.
+3. **Manual matrix** — (a) the 4-page deck, (b) 500+ pages, (c) CropBox ≠
+   MediaBox, (d) rotated pages, (e) encrypted, (f) a scanned/photographic PDF
+   (the class that breaks the memory budget), (g) the same at max zoom,
+   (h) a truncated/corrupt PDF, (i) inherited page box. For each: scroll end
+   to end watching for layout shift, zoom, go-to-page, outline.
+4. **Overlay matrix** — a page with hundreds of search hits; hits on a
+   rotated page and on a CropBox ≠ MediaBox page (the offset is where this
+   will break); highlights surviving a re-render and a zoom change.
+5. **LaTeX loop** — recompile with the PDF open; confirm in-place refresh
+   with scroll held; forward-search from a cursor and land on the right line
+   with a visible flash; click a line and land back on it in the `.tex`.
+6. **Cross-platform** — the one thing unverifiable from here.
+
+## Known risks
+
+- **minihtml behaviour may vary by platform.** Everything rests on `data:`
+  URLs, box reservation, overlay positioning and `<a>` hit regions, all
+  measured on Windows/4200 only. The self-check plus the M5 gate is the
+  response.
+- **Windows users without WSL have no renderer.** Bundling binaries conflicts
+  with Package Control norms; the Poppler backend, an actionable install
+  message and non-destructive failure are the mitigation.
+- **Overlay alignment is unproven at the pixel level.** Zero layout cost is
+  measured; whether a band lands on the right *word* depends on the
+  stext-to-page-pixel conversion, and rotation and CropBox offsets are where
+  that will be wrong.
+- **Permanent limitations** for the README: no text selection by dragging —
+  there is no mouse-position or drag event, so selection can only ever be
+  click-a-word / shift-click-a-word; no annotations or forms; discrete zoom.
+  On-page highlighting and clickable links are **no longer** on this list.
+
+---
+
+## Appendix: what M0–M2 settled
+
+Implemented, and recorded here because the reasons are not obvious from the
+code that resulted.
+
+- **Naming.** `PdfViewer` is not in the Package Control channel (GitHub-only,
+  ST3-era), so the namespace was open. `pdfly` is an active PDF CLI and was
+  ruled out. Criteria: contains "pdf" for quick-panel matching, reads as
+  *reader* not *converter*, no collision.
+- **Build floor `>=4107`** (first stable ST4). M3 needs 4085 for
+  `inline-block`/`text-align`, and every measured fact covers ST4 only.
+- **Entry points.** Sublime ships `*.pdf` in its default
+  `binary_file_patterns`, so Goto Anything cannot reach a PDF at all. Side
+  bar, File menu and tab context are the only ways in.
+- **Keymaps.** Bare `n`/`p`/`o`/`r` bindings violate the Package Control PR
+  checklist; only context-gated bindings ship, the rest are commented in
+  `Example.sublime-keymap`. `ctrl+*` does not fire on macOS, hence
+  per-platform files.
+- **Geometry via `mutool run` `getBounds()`**, not `mutool pages`: the latter
+  emits an empty `<page>` element when a page inherits its box from `/Pages`,
+  and a naive parser then defaults to 612×792 — a real A4 fixture silently
+  became US Letter. `getBounds()` resolves inheritance, applies rotation, and
+  does 338 pages in 25 ms. `mutool draw` renders the CropBox while the old
+  code parsed only the MediaBox.
+- **Poppler invocation is pinned**: `pdftoppm -png -cropbox
+  -scale-dimension-before-rotation -scale-to-x W -scale-to-y -1`. Without
+  `-cropbox` the backends disagree on which box they render; without
+  `-scale-dimension-before-rotation` a `/Rotate 90` page comes back 1036×800
+  instead of 800×619. It has no page-list syntax and writes `out-001.png`,
+  not `p1.png` — which is why both backends stream PNG over **stdout**,
+  deleting the temp directory, the output path translation, the stale-PNG
+  hazard and the unbounded disk growth in one move.
+- **`find_tool` validates strictly** — `rc == 0` *and* a version regex. The
+  old `"mutool" in output` test matched wsl.exe's own *not-found* error, so
+  the actionable-failure path was unreachable in the commonest Windows case.
+  Both tools print their banner on stderr with rc 0. Discovery runs async at
+  `plugin_loaded()`; on macOS Sublime does not inherit the login shell's
+  PATH, so it uses `/usr/bin/env bash -l -c`, a 5 s timeout,
+  `start_new_session=True`, and kills the process *group*.
+- **Damaged PDFs fail silently, not loudly**: mutool repairs a truncated file
+  and reports a plausible-but-wrong page count, emitting
+  `<page pagenum="0">`. Both are rejected, and a page count disagreeing with
+  the pagenum sequence is treated as failure. Partial writes are caught by a
+  tail-check for `%%EOF` in the last 2 KB, not by timing.
+- **Encrypted PDFs** are detected on stderr `cannot authenticate password`,
+  not on rc: mutool writes the filename to stdout, so the old `rc != 0 and
+  not out` guard never fired.
+- **Scheduler**: one long-lived worker thread on a `Condition`, recomputing
+  the wanted set from the live viewport at dequeue time. `queue.Queue` is
+  FIFO and `PriorityQueue` fixes priority at insert, so neither reprioritises
+  on a jump to page 500. Eviction is byte-budgeted, not count-based — the old
+  settings comment (~100 KB/page) was ~2.5× low, and a scanned PDF is heavier
+  still.
+- **Path translation both ways.** `win_to_wsl` had mangled `\\wsl$`,
+  `\\wsl.localhost`, other UNC, `\\?\` and mapped drives — which a user who
+  writes LaTeX inside WSL hits on day one. `wsl_to_win` exists for M4's
+  synctex output.
