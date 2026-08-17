@@ -1,0 +1,76 @@
+# Driving the viewer without Sublime
+
+`viewer.py` and `pdfpane.py` import `sublime`, so the headless suite in
+`tests/` deliberately never touches them — `tests/run.py` asserts that
+`sublime` is *not* in `sys.modules`, which is what keeps `renderer.py`,
+`layout.py`, `pdftext.py` and `overlay.py` honest.
+
+That leaves the scheduler, the search state machine's interaction with the
+viewer, the html memo and the threading unexercised. Two real bugs shipped
+into that gap and neither was visible to 216 passing tests or to careful
+reading:
+
+- search worked exactly once per tab, because the index lived only inside a
+  `SearchSession` that each new query threw away;
+- starting *or clearing* a search during the link pass discarded every
+  hotspot for the life of the tab, because the links job was stamped with
+  `search_gen`.
+
+Both were found by *running* the code with `sublime` stubbed. This directory
+is that stub, so the next one is cheaper to find.
+
+## Use
+
+```sh
+D=$(mktemp -d)
+ln -s "$PWD" "$D/PdfPane"                 # the package must be importable by name
+cp tools/harness/*.py "$D/"
+cd "$D" && python3 your_probe.py
+```
+
+`PdfPane` is a symlink because the package uses relative imports (`from .
+import overlay`), so it has to be imported as a package — and the directory
+name has to be a valid identifier, which `sublime-pdfpane` is not.
+
+## What the stub gives you
+
+`sublime.set_timeout` and `set_timeout_async` **queue** their callbacks
+instead of running them; `sublime.drain()` runs the queue. That is the whole
+point: deliveries are marshalled to the UI thread with `set_timeout`, so
+draining by hand is what lets a probe control the interleaving and see a race
+deterministically rather than hoping for one.
+
+A probe looks like this:
+
+```python
+import sublime
+import PdfPane.viewer as V
+from PdfPane.layout import Layout
+
+v = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+v.layout = Layout([Box() for _ in range(20)], chrome=24.0)
+v.layout.set_width(600)
+
+v.start_search("beta")
+for _ in range(40):                       # let the worker run, then deliver
+    with v.text_cond:
+        v._text_wake = True
+        v.text_cond.notify()
+    time.sleep(0.01)
+    sublime.drain()
+
+print(v.search.cursor, v.view._status.get("pdfpane_find"))
+```
+
+You supply `FakeView`, `FakeBackend` and `Box`; only those three and
+`sublime` are fakes, and every `Viewer` method under test is the shipped one.
+Make the fake backend block on an `threading.Event` when you want to hold a
+job in flight — that is how the links race above was reproduced.
+
+## Why this is not in `tests/`
+
+`tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would
+shadow the real module for every test and quietly defeat the purity check
+that makes the pure modules worth having. Keep harnesses here, run them by
+hand, and put anything they prove into a pure test in `tests/` where it can
+run on every commit.

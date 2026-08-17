@@ -162,6 +162,18 @@ that figure against a real `layout_extent()` reading rather than trusting it.
 Sublime exposes no scroll event, so the viewer polls every 120 ms (`poll_ms`)
 for scrolling, resizing and file changes.
 
+## Developing
+
+`docs/PLAN.md` is the working plan: what is built, what each measurement
+settled, and what is left. `docs/TESTING.md` covers the three test layers —
+the headless suite, the in-editor self-check, and the stubbed-Sublime harness
+in `tools/harness/` that is the only way to exercise `viewer.py` outside the
+plugin host.
+
+```sh
+python3 tests/run.py
+```
+
 ## Installing
 
 Through Package Control: **Package Control: Install Package**, then

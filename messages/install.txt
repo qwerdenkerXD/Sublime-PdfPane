@@ -60,9 +60,13 @@ Notes
 
 Requires Sublime Text 4107 or newer.
 
-PdfPane shows the page as an image. There is no text selection on the page and
-no clickable links -- those are limits of Sublime's minihtml, not of the
-package. Use "PdfPane: Extract text" for a selectable copy, and the outline
-panel for navigation.
+PdfPane shows the page as an image, so there is no selecting text by dragging
+across it -- Sublime's minihtml gives a phantom no drag event. Use "PdfPane:
+Extract text" for a selectable copy.
+
+Searching (ctrl+f, then f3 / shift+f3) does highlight the matches on the page,
+and links in the PDF are clickable. Search needs the MuPDF backend: Poppler
+ships no structured-text output, so on Poppler pages render normally and
+search says so rather than quietly finding nothing.
 
 Documentation and issues: https://github.com/qwerdenkerXD/sublime-pdfpane
