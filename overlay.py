@@ -1,0 +1,120 @@
+"""The minihtml a page phantom is made of, and nothing else.
+
+Nothing here imports sublime and nothing here runs a subprocess, so the
+markup that the whole reader depends on is testable headlessly, character by
+character.
+
+This module exists because the construct below was got wrong three times
+before it was got right, each time in a way that measured fine:
+
+  - `<img>` is inline, so two adjacent ones sit SIDE BY SIDE. A band beside
+    the page is the same phantom height as a band on top of it.
+  - `display:block` on an `<img>` reserves the declared box and paints
+    nothing at all on ST 4200. The images here therefore carry no style; the
+    row `<div>` does all the work.
+  - `position:relative` keeps the element's space in flow, so a band without
+    the matching negative `margin-bottom` pushes the page taller.
+  - An inline `<img>` sits on the text baseline and keeps descender space its
+    negative margin does not cancel. Invisible for one band, and a page that
+    visibly grows at eight hundred, so every row collapses its line box.
+
+Geometry. Rows come after the page, so a row's flow origin is the bottom of
+the page box. A band whose top belongs at page-y `y` is therefore lifted by
+`height - y`. Its own `margin-bottom` gives back exactly the space it took,
+which leaves the next row's origin at the bottom of the page as well -- so N
+bands compose without any arithmetic between them.
+
+All coordinates are image pixels, which map 1:1 to layout units here.
+"""
+
+# Measured in ST 4200: padding-left, `left:` and a transparent spacer image
+# all offset a band by the same amount and all cost nothing. padding-left
+# wins on bytes -- `left:` is the same string length but a spacer needs a
+# second <img> and its own data: URL on every band, which at 800 bands is
+# tens of kilobytes of html per page.
+_ROW = ("line-height:0; font-size:0; position:relative; "
+        "top:-%dpx; margin-bottom:-%dpx; padding-left:%dpx;")
+
+BODY_OPEN = '<body id="pdfpane" style="margin:0; padding:0;">'
+
+
+def clamp_bands(bands, width, height):
+    """Drop or crop bands that do not fit the page box.
+
+    A rect computed at a stale width, or from a quad mutool produced for a
+    page that has since been re-laid out, would otherwise widen the row and
+    push the page. Cropping is silent on purpose: the alternative is a
+    highlight that moves the document.
+    """
+    out = []
+    for x, y, w, h, src in bands:
+        x, y = int(x), int(y)
+        w, h = int(w), int(h)
+        if w <= 0 or h <= 0:
+            continue
+        if x >= width or y >= height:
+            continue
+        if x < 0:
+            w += x
+            x = 0
+        if y < 0:
+            h += y
+            y = 0
+        w = min(w, width - x)
+        h = min(h, height - y)
+        if w <= 0 or h <= 0:
+            continue
+        out.append((x, y, w, h, src))
+    return out
+
+
+def band_row(x, y, w, h, src, page_height, href=None, pad_left=0):
+    """One band, as a row that costs no layout width and no layout height."""
+    img = '<img src="%s" width="%d" height="%d">' % (src, w, h)
+    if href:
+        # '?' is rewritten to '/' in transit, so a caller must already have
+        # built a path-shaped target. Nothing is escaped here beyond what
+        # minihtml needs, because the caller owns the scheme.
+        img = '<a href="%s">%s</a>' % (href, img)
+    return ('<div style="%s">%s</div>'
+            % (_ROW % (page_height - y, h, pad_left + x), img))
+
+
+def page_body(src, width, height, bands=(), pad_left=0, href_of=None):
+    """The complete phantom body for one page.
+
+    `bands` are (x, y, w, h, src) in image pixels, already scaled and
+    already clamped. `pad_left` shifts the page and every band together,
+    which is how a narrow page is centred -- `text-align:center` is a
+    measured no-op here, because LAYOUT_BLOCK shrink-wraps to the image.
+
+    `href_of(index, band)` returns a link target for a band, or None. It is
+    a callback rather than a sixth tuple field so that the common case --
+    search highlights, which are not clickable -- costs nothing.
+    """
+    pad_left = max(0, int(pad_left))
+    parts = [BODY_OPEN]
+    page_style = ' style="padding-left:%dpx;"' % pad_left if pad_left else ""
+    parts.append('<div%s><img src="%s" width="%d" height="%d"></div>'
+                 % (page_style, src, int(width), int(height)))
+    for i, band in enumerate(bands):
+        x, y, w, h, band_src = band
+        href = href_of(i, band) if href_of is not None else None
+        parts.append(band_row(x, y, w, h, band_src, int(height), href,
+                              pad_left))
+    parts.append("</body>")
+    return "".join(parts)
+
+
+def centre_pad(page_width, viewport_width, margin=0):
+    """Left padding that centres a page, or 0 when it does not fit.
+
+    Never enough to push the page past the viewport: a horizontal scrollbar
+    appearing because of centring would be a bug, not a feature. Zoomed past
+    fit-width the page is wider than the viewport and the answer is 0, which
+    leaves the existing horizontal scrolling alone.
+    """
+    room = float(viewport_width) - float(margin) - float(page_width)
+    if room <= 0:
+        return 0
+    return int(room / 2.0)

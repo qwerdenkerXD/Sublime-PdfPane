@@ -43,6 +43,7 @@ import time
 
 import sublime
 
+from . import overlay
 from .layout import Layout
 from .renderer import (DamagedDocument, RendererError, detect_backend,
                        encode_png, parse_color, solid_png)
@@ -433,9 +434,13 @@ class Viewer:
             return cached
         w, h = self.layout.page_size(i)
         src = self.cache.get(i, self.placeholder)
-        built = ('<body id="pdfpane" style="margin:0; padding:0;">'
-                 '<img src="%s" width="%d" height="%d">'
-                 '</body>' % (src, w, h))
+        # overlay.py owns the markup, so the construct that took three
+        # measured-but-wrong attempts to get right lives in one tested place.
+        # The page is wrapped in a <div> whether or not it carries bands:
+        # section 11 of the self-check measured <div><img></div> at the same
+        # width and height as the bare <img> this used to emit, so the shape
+        # never changes underneath layout.py's offsets.
+        built = overlay.page_body(src, w, h)
         self._html[i] = built
         return built
 
