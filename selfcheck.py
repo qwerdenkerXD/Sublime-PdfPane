@@ -509,49 +509,66 @@ class _Check:
         the box is not reserved, the document height changes as pages stream
         in and the scrollbar jumps on every scroll.
 
-        Measured as a difference between the same dead image with and without
-        a height, so the chrome cancels and no pixel scale is needed. That
-        matters: on a platform where no image loads at all, section 3 cannot
-        produce a scale, and this is exactly the platform where we most want
-        to know whether placeholders still hold their height.
+        Measured as a two-point slope over two declared heights of the *same*
+        dead image, exactly as section 3 does over two real ones: the phantom
+        chrome and the broken-image line box are identical in both, so they
+        cancel and no pixel scale is needed. That matters on a platform where
+        no image loads at all -- section 3 cannot produce a scale there, and
+        that is precisely where we most want to know whether placeholders
+        still hold their height.
+
+        Do not difference against the same image with the height dropped.
+        That phantom is not zero-height: a dead image still occupies a broken
+        -image line box (~one line_height), so the difference reads a whole
+        line short -- 382 units for a declared 400 on ST 4200 -- and reports
+        a working platform as broken.
         """
         self.r.h("4. Box reservation for an undecodable image")
-        want = 400
+        h1, h2 = 400, 800
 
-        def got_both(dw, dh):
-            def got_width_only(dw2, dh2):
-                units = dh - dh2
-                self.r('width=240 height=400  +%.2f layout units' % dh)
-                self.r('width=240 (no height) +%.2f layout units' % dh2)
-                self.r('difference            %.2f units for a declared %d px'
-                       % (units, want))
-                px = self._to_px(dh)
-                if px is not None:
-                    self.r('via the measured scale: %.0f px reserved' % px)
-                expected = want * (self.slope if self.slope > 0 else 1.0)
-                if abs(units - expected) <= 2.0:
-                    self.r.verdict("declared box is reserved", PASS,
-                                   "placeholders hold the document height "
-                                   "constant%s" % ("" if self.slope > 0 else
-                                                   " (assuming 1 unit = 1 px; "
-                                                   "the scale is unmeasurable "
-                                                   "with no image loading)"))
-                elif abs(units) < 1.0:
-                    self.r.verdict("declared box is reserved", FAIL,
-                                   "height is ignored for a dead image, so the "
-                                   "scrollbar will jump as pages load")
-                else:
-                    self.r.verdict("declared box is reserved", FAIL,
-                                   "got %.1f units for a declared %d px -- "
-                                   "placeholders will not hold the page box"
-                                   % (units, want))
-                nxt()
+        def got_small(dw, d1):
+            def got_large(dw2, d2):
+                def got_width_only(dw3, d3):
+                    slope = (d2 - d1) / float(h2 - h1)
+                    self.r('width=240 height=%d  +%.2f layout units' % (h1, d1))
+                    self.r('width=240 height=%d  +%.2f layout units' % (h2, d2))
+                    self.r('slope                 %.4f layout units per '
+                           'declared px' % slope)
+                    self.r('width=240 (no height) +%.2f layout units -- a dead '
+                           'image still holds a line box, so this is NOT the '
+                           'baseline to subtract' % d3)
+                    px = self._to_px(d1)
+                    if px is not None:
+                        self.r('via the measured scale: %.0f px reserved for a '
+                               'declared %d' % (px, h1))
+                    expected = self.slope if self.slope > 0 else 1.0
+                    if abs(slope - expected) <= 0.02:
+                        self.r.verdict("declared box is reserved", PASS,
+                                       "placeholders hold the document height "
+                                       "constant%s" % ("" if self.slope > 0 else
+                                                       " (assuming 1 unit = 1 "
+                                                       "px; the scale is "
+                                                       "unmeasurable with no "
+                                                       "image loading)"))
+                    elif abs(slope) < 0.02:
+                        self.r.verdict("declared box is reserved", FAIL,
+                                       "height is ignored for a dead image, so "
+                                       "the scrollbar will jump as pages load")
+                    else:
+                        self.r.verdict("declared box is reserved", FAIL,
+                                       "declared px are reserved at %.4f units "
+                                       "each, not %.4f -- placeholders will not "
+                                       "hold the page box" % (slope, expected))
+                    nxt()
 
-            self.bench.measure('<img src="%s" width="240">' % _GARBAGE,
-                               got_width_only)
+                self.bench.measure('<img src="%s" width="240">' % _GARBAGE,
+                                   got_width_only)
+
+            self.bench.measure('<img src="%s" width="240" height="%d">'
+                               % (_GARBAGE, h2), got_large)
 
         self.bench.measure('<img src="%s" width="240" height="%d">'
-                           % (_GARBAGE, want), got_both)
+                           % (_GARBAGE, h1), got_small)
 
     # -- 5 ----------------------------------------------------------------
 
