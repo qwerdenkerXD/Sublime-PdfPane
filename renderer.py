@@ -793,9 +793,15 @@ if (doc.needsPassword()) {
 
 
 # Scheme-matched dark mode. mutool draw has -I (invert) and -G (gamma) but no
-# tint, so this is the only route: MuPDF's fz_tint_pixmap, reached through the
-# JS binding, maps black to one colour and white to another and leaves the
-# hues in between shifted rather than destroyed.
+# tint, so this is the only route: MuPDF's fz_tint_pixmap, reached through
+# the JS binding, maps black to one colour and white to another.
+#
+# It complements hues on the way, exactly as an inversion does -- measured on
+# a yellow diagram, 177 degrees of hue shift, i.e. it comes out blue. Pixmap
+# also offers invertLuminance(), which flips light and dark while leaving hue
+# alone (14 degrees on the same pixel); pairing that with a swapped tint keeps
+# a red curve red and still lands the page background on the editor's. That is
+# the better pipeline for documents with figures and is not what this does.
 #
 # Polarity is decided per page, from the page already rendered rather than a
 # second pass. A slide deck that is already dark would otherwise be turned

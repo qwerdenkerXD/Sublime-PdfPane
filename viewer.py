@@ -403,15 +403,17 @@ class Viewer:
         """Inversion is per-tab, but seeded from the setting.
 
         A tab restored after a restart keeps whatever the user last chose;
-        otherwise "auto" follows the colour scheme, on the reasoning that
-        someone on a dark scheme does not want a white rectangle in it.
+        otherwise the setting decides, and it ships as "off". Remapping a
+        page changes how someone else's document looks, which is a thing to
+        offer rather than to assume -- "auto" is there for anyone who wants
+        it to follow the colour scheme.
         """
         stored = self.view.settings().get("pdf_pane_invert")
         if stored is not None:
             return bool(stored) and self.backend.supports_invert
         if not self.backend.supports_invert:
             return False
-        mode = settings().get("invert", "auto")
+        mode = settings().get("invert", "off")
         if mode == "on":
             return True
         if mode != "auto":

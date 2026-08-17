@@ -55,22 +55,25 @@
     // the render thread and blow the cache budget on a single page.
     "max_raster_width": 4000,
 
-    // Invert page colours for dark themes.
-    //   "off"  -- never
+    // Darken pages for a dark colour scheme.
+    //   "off"  -- never; the page looks as its author made it (the default)
     //   "on"   -- always
     //   "auto" -- follow the colour scheme's background
-    // Inversion happens in the renderer (an exact per-channel inversion), not
-    // in minihtml, so the page placeholder colour follows it too.
-    "invert": "auto",
+    // Off by default deliberately: a remapped page is a change to someone
+    // else's document, and it should be asked for rather than assumed.
+    // Darkening happens in the renderer, not in minihtml, so the placeholder
+    // colour behind a page not yet loaded follows it too.
+    "invert": "off",
 
     // How a darkened page is produced.
     //   "scheme" -- remap the page onto this colour scheme: paper becomes the
-    //               editor background and ink becomes its foreground, with
-    //               colours in between shifted rather than complemented. The
+    //               editor background and ink becomes its foreground. The
     //               polarity is decided per page, so a slide deck that is
     //               already dark keeps its dark background instead of being
     //               turned white. Costs about 8% more render time and needs
-    //               the MuPDF backend.
+    //               the MuPDF backend. Note that this complements colours as
+    //               an inversion does -- measured, a yellow diagram comes out
+    //               blue (a 177 degree hue shift).
     //   "simple" -- an exact per-channel inversion, which is what a PDF
     //               reader usually does. No extra cost.
     "invert_style": "scheme",

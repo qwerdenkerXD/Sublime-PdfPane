@@ -18,9 +18,10 @@ position.
   count
 - Re-renders in place when the file changes on disk, holding scroll position
 - Zoom, go to page, PDF outline, keyboard scrolling
-- A dark mode that matches your colour scheme: paper becomes the editor
-  background and ink its foreground, decided per page so a slide deck that is
-  already dark stays dark instead of being flipped
+- An optional dark mode that matches your colour scheme: paper becomes the
+  editor background and ink its foreground, decided per page so a slide deck
+  that is already dark stays dark instead of being flipped. Off by default —
+  a PDF looks as its author made it unless you ask otherwise
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
 - Search the text and highlight the matches on the page itself, with
