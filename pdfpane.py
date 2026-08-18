@@ -633,10 +633,10 @@ class PdfPaneClickTestCommand(PdfPaneBase):
     hotspot probe so far has run in the self-check's scratch view.
     """
 
-    def run(self, edit, on_a_line=False):
+    def run(self, edit, on_a_line=False, crowd=False):
         viewer = self.loaded()
         if viewer:
-            viewer.click_test(on_a_line=on_a_line)
+            viewer.click_test(on_a_line=on_a_line, crowd=crowd)
 
 
 class PdfPaneSyncCancelCommand(PdfPaneBase):

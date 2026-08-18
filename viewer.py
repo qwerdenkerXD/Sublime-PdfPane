@@ -1246,8 +1246,10 @@ class Viewer:
         if parts[0] == "pdfpane:probe":
             bands = self.probe[1] if self.probe else []
             label = bands[index][1] if index < len(bands) else "?"
-            message = "PdfPane: CLICK TEST -- pressed the %s band (%s)" % (
-                PROBE_COLOURS[index % len(PROBE_COLOURS)], label)
+            message = "PdfPane: CLICK TEST -- pressed %s (%s)" % (
+                ("the %s band" % PROBE_COLOURS[index % len(PROBE_COLOURS)])
+                if len(bands) <= 4 else "band %d of %d" % (index, len(bands)),
+                label)
             print(message)
             return self._set_sync_status(message)
         if parts[0] == "pdfpane:link":
@@ -1622,7 +1624,7 @@ class Viewer:
 
     # -- inverse search ----------------------------------------------------
 
-    def click_test(self, on_a_line=False):
+    def click_test(self, on_a_line=False, crowd=False):
         """Put one large clickable band on the current page and wait.
 
         Written because "I can see the targets but cannot click them" has
@@ -1647,7 +1649,22 @@ class Viewer:
         rect = (box.w_pt * 0.25, box.h_pt * 0.35,
                 box.w_pt * 0.75, box.h_pt * 0.55)
         bands = [(rect, "half the page, the shape that worked")]
-        if on_a_line:
+        if crowd:
+            # Every span a target, exactly as arming does -- but with the
+            # probe's href, so a press reports itself instead of running a
+            # search. This is the only way to ask "is it the number of
+            # them?" in the tab where it matters, and the answer decides
+            # whether inverse search has to ship fewer targets per page.
+            boxes = self.line_boxes.get(page)
+            if not boxes:
+                return self._set_sync_status(
+                    "PdfPane: no text spans known for page %d yet"
+                    % (page + 1))
+            bands = [(tuple(boxes[k * 4:k * 4 + 4]), "span %d" % k)
+                     for k in range(len(boxes) // 4)]
+            note = ("%d bands, one per span -- the same crowd arming puts "
+                    "there" % len(bands))
+        elif on_a_line:
             boxes = self.line_boxes.get(page)
             if not boxes:
                 return self._set_sync_status(
@@ -1678,10 +1695,13 @@ class Viewer:
                    % (page + 1, note if on_a_line else
                       "one green band " + note))
         print(message)
-        for i, (rect, label) in enumerate(bands):
+        for i, (rect, label) in enumerate(bands[:8]):
             print("  %-8s %s  rect=%s"
-                  % (PROBE_COLOURS[i % len(PROBE_COLOURS)], label,
+                  % (PROBE_COLOURS[i % len(PROBE_COLOURS)]
+                     if len(bands) <= 4 else "band %d" % i, label,
                      tuple(round(v, 1) for v in rect)))
+        if len(bands) > 8:
+            print("  ... and %d more" % (len(bands) - 8))
         self._set_sync_status(message)
 
     @staticmethod
@@ -2084,8 +2104,13 @@ class Viewer:
 
         if self.probe is not None and self.probe[0] == page and self.layout:
             width_pt = self.layout.boxes[page].w_pt
-            for i, (rect, _label) in enumerate(self.probe[1]):
-                add([rect], width_pt, PROBE_BANDS[i % len(PROBE_BANDS)],
+            probes = self.probe[1]
+            for i, (rect, _label) in enumerate(probes):
+                # A handful of bands get a colour each; a crowd gets one
+                # colour, because 137 rainbow stripes name nothing.
+                src = (PROBE_BANDS[i % len(PROBE_BANDS)] if len(probes) <= 4
+                       else PROBE_BANDS[0] if i % 10 == 0 else BAND_TEX_ARMED)
+                add([rect], width_pt, src,
                     "pdfpane:probe/%d/%d" % (page, i))
 
         entry = self.text_rects.get(page)
