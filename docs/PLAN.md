@@ -340,7 +340,11 @@ from the line boxes the index was already parsing and discarding, packed as
   reads as "it worked once and I cannot reproduce it", and a LaTeX rebuild
   is exactly when someone reaches for it.
 - **The click is armed, not permanent** *(changed 2026-08-18, from the
-  editor)*. `ctrl+shift+j`, then one click. Permanent hotspots shipped
+  editor)*. `ctrl+shift+j`, then one click, and **the armed targets are
+  drawn** — a light blue wash over every clickable line. Invisible targets
+  made "click a line" unanswerable: a reader who clicks and gets nothing
+  cannot tell an inert page from a missed line, which is how two rounds of
+  "it does not work" started. Permanent hotspots shipped
   first and were wrong twice over: a click meant to focus the pane jumped
   the editor somewhere, and every line of text was a second clickable thing
   over the document's own links — which is the overlap question above,

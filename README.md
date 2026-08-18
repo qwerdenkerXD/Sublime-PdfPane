@@ -101,7 +101,8 @@ the `.tex`.
 
 **Inverse search** is `ctrl+shift+j` in the PDF, then a click on a line: the
 `.tex` that produced it opens at that line, in the right file of a
-multi-file project. The page is inert the rest of the time, so an ordinary
+multi-file project. While it is armed, every line you can click is
+highlighted, so "click a line" names something you can see. The page is inert the rest of the time, so an ordinary
 click — one meant to focus the pane — cannot jump your editor somewhere.
 Hyperlinks keep working either way: where a link and a line target share
 pixels, the link is drawn last and takes the press.

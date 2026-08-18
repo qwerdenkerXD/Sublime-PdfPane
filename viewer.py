@@ -77,6 +77,12 @@ BAND_CURRENT = translucent_png((255, 140, 0, 140))
 BAND_LINK = translucent_png((0, 0, 0, 0))
 BAND_TEX = BAND_LINK
 
+# While a click is armed, the targets are shown. "Click a line" is not a
+# usable instruction if the lines are invisible -- and a reader who clicks
+# and gets nothing cannot tell an inert page from a missed line. Light
+# enough to read the text through, solid enough to see where a line ends.
+BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
+
 # Where a forward search landed. Bright, and gone again shortly: it answers
 # "which line did I just jump to", and a mark that stayed would be confused
 # with a search highlight for the rest of the session.
@@ -1615,8 +1621,8 @@ class Viewer:
         gen = self.sync_arm_gen
         self.repaint_all()
         self._set_sync_status(
-            "PdfPane: click a line of text to open its source  "
-            "(escape to cancel)")
+            "PdfPane: click one of the highlighted lines to open its source "
+            " (escape to cancel)")
         sublime.set_timeout(lambda: self.disarm_click(gen), ARM_MS)
 
     def disarm_click(self, gen=None, message=None):
@@ -2011,7 +2017,8 @@ class Viewer:
                 rect = (boxes[i], boxes[i + 1], boxes[i + 2], boxes[i + 3])
                 # No padding: a hotspot grown by half a point would reach
                 # into the line below it and take its clicks.
-                add([rect], width_pt, BAND_TEX,
+                add([rect], width_pt,
+                    BAND_TEX_ARMED if self.sync_armed else BAND_TEX,
                     "pdfpane:tex/%d/%d" % (page, i // 4), pad=0.0)
 
         links = self.links_by_page.get(page)

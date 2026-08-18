@@ -137,8 +137,11 @@ check("they reach the phantom html", "pdfpane:tex/1/" in v.html(1),
 check("including a page drawn before the index arrived",
       "pdfpane:tex/0/" not in drawn_early and "pdfpane:tex/0/" in v.html(0))
 check("and the status bar says what to do",
-      "click a line" in (view._status.get("pdfpane_sync") or ""),
+      "click one of the highlighted lines"
+      in (view._status.get("pdfpane_sync") or ""),
       view._status.get("pdfpane_sync"))
+check("armed targets are visible, not transparent",
+      V.BAND_TEX_ARMED in v.html(1) and V.BAND_TEX not in v.html(1))
 # A page whose raster is not resident shows a placeholder: no glyphs under
 # the cursor, so no click targets. Building them for the whole document is
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.

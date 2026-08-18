@@ -702,6 +702,19 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 % (viewer.sync_mode(),
                    "  (armed right now)" if viewer.sync_armed else ""))
             say("  usable here    %s" % viewer.sync_usable())
+            # What is actually in the phantoms on screen, rather than what
+            # the code thinks it would build. The two came apart once
+            # already: a page memoised before the index arrived kept a
+            # target-free phantom, and every click on it did nothing.
+            first, last = viewer.visible
+            for page in range(first, last + 1):
+                html = viewer._html.get(page)
+                if html is None:
+                    continue
+                say("  page %-4d      %d click target(s) in the phantom on "
+                    "screen%s"
+                    % (page + 1, html.count('<a href="pdfpane:tex/'),
+                       "" if page in viewer.cache else "  (no raster yet)"))
             if not viewer.sync_usable():
                 say("    because: %s" % self._why_not(viewer, settings))
             elif viewer.index_state == "complete" and viewer.line_boxes:
