@@ -1612,7 +1612,7 @@ class Viewer:
 
     # -- inverse search ----------------------------------------------------
 
-    def click_test(self):
+    def click_test(self, on_a_line=False):
         """Put one large clickable band on the current page and wait.
 
         Written because "I can see the targets but cannot click them" has
@@ -1621,18 +1621,39 @@ class Viewer:
         so far has been made in a scratch view rather than in a PdfPane tab
         on a real document. This is the same construct the line targets use,
         one band, impossible to miss.
+
+        `on_a_line` puts it on the exact rectangle of a real text span
+        instead, which is the sharper question: a band in the middle of the
+        page and a band on a line differ only in where they are, so if the
+        first fires and the second does not, something is covering those
+        pixels -- and the only thing PdfPane draws after the line targets is
+        the document's own links.
         """
         if not self.layout:
             return
         page = self.current_page()
         box = self.layout.boxes[page]
-        # The middle half of the page, in rendered points.
+        note = "in the middle of the page"
         rect = (box.w_pt * 0.25, box.h_pt * 0.35,
                 box.w_pt * 0.75, box.h_pt * 0.55)
+        if on_a_line:
+            boxes = self.line_boxes.get(page)
+            if not boxes:
+                return self._set_sync_status(
+                    "PdfPane: no text spans known for page %d yet"
+                    % (page + 1))
+            # The span nearest the middle of the page, by its own midpoint.
+            middle = box.h_pt / 2.0
+            best = min(range(len(boxes) // 4),
+                       key=lambda k: abs((boxes[k * 4 + 1] +
+                                          boxes[k * 4 + 3]) / 2.0 - middle))
+            rect = tuple(boxes[best * 4:best * 4 + 4])
+            note = ("on text span %d of %d, exactly where its click target "
+                    "would be" % (best, len(boxes) // 4))
         self.probe = (page, rect)
         self.repaint_pages([page])
-        message = ("PdfPane: click the green band on page %d -- the console "
-                   "says whether the click arrived" % (page + 1))
+        message = ("PdfPane: click the green band on page %d -- it is %s"
+                   % (page + 1, note))
         print(message)
         self._set_sync_status(message)
 

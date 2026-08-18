@@ -33,6 +33,8 @@
     // deliver its click at all? The console answers.
     {"caption": "PdfPane: Click test",
      "command": "pdf_pane_click_test"},
+    {"caption": "PdfPane: Click test on a text line",
+     "command": "pdf_pane_click_test", "args": {"on_a_line": true}},
 
     // Run this when forward or inverse search does nothing: it reports the
     // binary, the .synctex.gz, which PDF a .tex resolves to, and the raw

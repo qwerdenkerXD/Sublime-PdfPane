@@ -633,10 +633,10 @@ class PdfPaneClickTestCommand(PdfPaneBase):
     hotspot probe so far has run in the self-check's scratch view.
     """
 
-    def run(self, edit):
+    def run(self, edit, on_a_line=False):
         viewer = self.loaded()
         if viewer:
-            viewer.click_test()
+            viewer.click_test(on_a_line=on_a_line)
 
 
 class PdfPaneSyncCancelCommand(PdfPaneBase):
@@ -738,9 +738,18 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 # what arming would put there. Reporting only the first says
                 # "0 targets" about a perfectly healthy inert page.
                 spans = len(viewer.line_boxes.get(page, ())) // 4
+                # Link bands are the only thing drawn after the line
+                # targets, so they are the only thing that can be over them.
+                # Their area says whether that is a real worry on this page.
+                links = viewer.links_by_page.get(page) or []
+                box = viewer.layout.boxes[page]
+                area = sum(abs((b[2] - b[0]) * (b[3] - b[1]))
+                           for b in (l.box for l in links))
+                page_area = box.w_pt * box.h_pt or 1.0
                 say("  page %-4d      %d target(s) on screen, %d span(s) "
-                    "known%s"
+                    "known, %d link(s) covering %.1f%% of the page%s"
                     % (page + 1, html.count('<a href="pdfpane:tex/'), spans,
+                       len(links), 100.0 * area / page_area,
                        "" if page in viewer.cache else "  (no raster yet)"))
             if not viewer.sync_usable():
                 say("    because: %s" % self._why_not(viewer, settings))
