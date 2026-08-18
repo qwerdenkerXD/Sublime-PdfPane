@@ -48,6 +48,7 @@ Measured on ST 4200 (Windows x64, py3.8) by `PdfPane: Self-check`, sections
 | `text-align:center` is a no-op: `LAYOUT_BLOCK` shrink-wraps to the image | Centre with a computed `padding-left` |
 | **`display:block` on an `<img>` reserves its box and paints nothing** | Never style the image; use a `<div>` row around it |
 | A `<div>` row with `position:relative; top:-Npx; margin-bottom:-Npx` draws over the page at **zero** width and height cost | **On-page overlays work** |
+| Eight such rows each keep their own hit area, and of two on the same pixels the **later** one takes the press | A page can be tiled with one target per line; overlap is resolved by emission order |
 | An inline `<img>` keeps descender space its negative margin does not cancel | Overlay rows need `line-height:0`, or the page grows as it gains overlays |
 | **An `<a>` around an overlay is clickable**; `on_navigate` fires | **Hotspots work** |
 | The href is rewritten in transit: `?` arrives as `/` (`&amp;` decodes correctly) | Encode hotspot targets as path segments, never a query string |
@@ -319,11 +320,18 @@ from the line boxes the index was already parsing and discarding, packed as
   and every point it gains costs the horizontal resolution that separates two
   source lines set on one typeset line. 89 spans on a median page against 38
   rows, 513 at the worst — inside the 800-band budget M3 measured.
-- **A span that touches a link gets no hotspot.** All 385 link rectangles in
-  the fixture corpus sit under a text line, and which of two overlapping
-  `<a>` rows wins a click is measured nowhere. Self-check section 12 asks a
-  human; if the later row wins, this rule can go and inverse search gains
-  the lines that carry citations.
+- **Of two `<a>` rows on the same pixels, the one emitted later takes the
+  press** — measured in the editor, self-check section 12, 2026-08-18. So
+  the overlap policy is emission order: line targets first, the document's
+  own links last, and a `\ref` keeps its click while the line carrying it
+  is still a target everywhere else. Before that was measured, a span
+  touching a link was given no target at all, which cost those lines
+  entirely — and all 385 link rectangles in the fixture corpus sit under a
+  text line.
+- **Every row of a tiled page gets its own hit area** — section 13, eight
+  bands 24 px apart, presses on the third and seventh answered 2 and 6. A
+  page tiled with one target per line works; minihtml hit-tests a row where
+  `position:relative` painted it, not where the flow left it.
 - **The click is armed, not permanent** *(changed 2026-08-18, from the
   editor)*. `ctrl+shift+j`, then one click. Permanent hotspots shipped
   first and were wrong twice over: a click meant to focus the pane jumped

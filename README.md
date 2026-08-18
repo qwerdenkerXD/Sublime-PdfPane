@@ -101,11 +101,10 @@ the `.tex`.
 
 **Inverse search** is `ctrl+shift+j` in the PDF, then a click on a line: the
 `.tex` that produced it opens at that line, in the right file of a
-multi-file project. The page is inert the rest of the time — which is the
-point. Always-live click targets mean an ordinary click jumps the editor
-somewhere, and they lie over the document's own hyperlinks, so a press on a
-cross-reference has two things to land on. Armed, one click is the whole
-gesture and links keep every press that reaches them.
+multi-file project. The page is inert the rest of the time, so an ordinary
+click — one meant to focus the pane — cannot jump your editor somewhere.
+Hyperlinks keep working either way: where a link and a line target share
+pixels, the link is drawn last and takes the press.
 
 Set `"synctex_click": "always"` if you would rather have every line live,
 or `"off"` for forward search only.
@@ -186,12 +185,6 @@ they are not going to be fixed:
   on the Poppler backend pages render normally and search says it is
   unavailable rather than finding nothing.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
-- **A line under a link is not a SyncTeX hotspot.** Which of two overlapping
-  clickable bands receives a press is not something anyone has measured on
-  minihtml, and in the test corpus every single link rectangle sits under a
-  line of text. Rather than guess, PdfPane leaves the click to the link — so
-  a line carrying a citation jumps to the citation, not to the source.
-  *PdfPane: Self-check* section 12 exists to settle this.
 - **SyncTeX will answer for a line that produced no output.** `synctex view`
   snaps a comment or preamble line to the nearest thing it knows and reports
   success, so a forward search from one lands somewhere plausible and wrong.

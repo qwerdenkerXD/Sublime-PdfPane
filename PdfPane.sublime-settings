@@ -107,13 +107,15 @@
     //   "armed"  -- ctrl+shift+j, then click a line (the default)
     //   "always" -- every line of every rendered page is clickable
     //   "off"    -- forward search only
-    // "armed" is the default for two reasons, both of which "always" pays
-    // for: an ordinary click meant to focus the pane jumps the editor
-    // somewhere, and a click target over every line of text lies on top of
-    // the document's own hyperlinks -- and which of two overlapping targets
-    // receives a press is not something anyone has measured on minihtml.
-    // Armed, the page is inert until you ask, so links keep every press
-    // that lands on them, and one click is the whole gesture.
+    // "armed" is the default because an ordinary click -- one meant to
+    // focus the pane, or just to put the mouse somewhere -- should not jump
+    // your editor to another file. Armed, the page is inert until you ask,
+    // and one click is the whole gesture.
+    //
+    // Hyperlinks are safe either way: measured in the editor, of two click
+    // targets on the same pixels the one drawn later takes the press, so
+    // the document's own links are drawn last and always win where they
+    // meet a line target.
     "synctex_click": "armed",
 
     // Path to the synctex binary, when it is not on PATH. Same translation

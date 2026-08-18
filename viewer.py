@@ -149,11 +149,6 @@ def _tool_overrides():
     return overrides
 
 
-def _overlaps(a, b):
-    """Do two (x0, y0, x1, y1) rectangles share any area?"""
-    return (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
-
-
 def _duration(seconds):
     """A rough age, for a warning that a synctex file is behind its PDF."""
     seconds = max(0.0, float(seconds))
@@ -1982,13 +1977,15 @@ class Viewer:
                 add(rects, width_pt, BAND_CURRENT if i == current
                     else BAND_ALL, None)
 
-        links = self.links_by_page.get(page)
-        if links and self.layout:
-            width_pt = self.layout.boxes[page].w_pt
-            for i, link in enumerate(links):
-                add([link.box], width_pt, BAND_LINK,
-                    "pdfpane:link/%d/%d" % (page, i))
-
+        # SyncTeX line targets go on BEFORE the links, and that order is the
+        # whole of the overlap policy. Measured in the editor (self-check
+        # section 12): of two <a> rows on the same pixels, the one emitted
+        # LATER receives the press. So the document's own links are emitted
+        # last and always win where the two meet, and every line of text --
+        # including the ones carrying a \ref or a \cite, which is all 385
+        # link rectangles in the fixture corpus -- can still be a target
+        # everywhere else. Before this was measured, a span touching a link
+        # was given no target at all, which cost those lines entirely.
         boxes = self.line_boxes.get(page)
         # `page in self.cache` is the gate that keeps this affordable: the
         # index covers the whole document, and building a click target for
@@ -2001,31 +1998,28 @@ class Viewer:
         if boxes and page in self.cache and self.layout \
                 and self.hotspots_wanted():
             width_pt = self.layout.boxes[page].w_pt
-            # Measured on the fixtures: every one of the 385 link rectangles
-            # in the corpus sits under a line of text, so a naive tiling
-            # would cover every cross-reference in the document with a second
-            # clickable band. Which of two overlapping <a> rows wins a click
-            # is not measured anywhere -- so rather than depend on it, a span
-            # that touches a link is simply not given a hotspot. The link
-            # keeps the click; inverse search loses that one line.
-            avoid = [link.box for link in (links or [])]
-            # Biggest first, because spans do overlap each other -- a tall
-            # math glyph, an accent, a superscript -- and on the fixtures
-            # ~350 of 33,000 sit entirely inside another. Emitting the large
-            # box first means the small one cannot be buried by it whichever
-            # way minihtml resolves the stack.
+            # Biggest first, for the same measured reason: spans do overlap
+            # each other -- a tall math glyph, an accent, a superscript --
+            # and on the fixtures ~350 of 33,000 sit entirely inside
+            # another. Emitting the large box first means the small, more
+            # specific one is emitted later and takes the press.
             order = sorted(
                 range(len(boxes) // 4),
                 key=lambda k: -abs((boxes[k * 4 + 2] - boxes[k * 4]) *
                                    (boxes[k * 4 + 3] - boxes[k * 4 + 1])))
             for i in (k * 4 for k in order):
                 rect = (boxes[i], boxes[i + 1], boxes[i + 2], boxes[i + 3])
-                if any(_overlaps(rect, other) for other in avoid):
-                    continue
                 # No padding: a hotspot grown by half a point would reach
                 # into the line below it and take its clicks.
                 add([rect], width_pt, BAND_TEX,
                     "pdfpane:tex/%d/%d" % (page, i // 4), pad=0.0)
+
+        links = self.links_by_page.get(page)
+        if links and self.layout:
+            width_pt = self.layout.boxes[page].w_pt
+            for i, link in enumerate(links):
+                add([link.box], width_pt, BAND_LINK,
+                    "pdfpane:link/%d/%d" % (page, i))
         return bands, hrefs
 
     # -- state changes -----------------------------------------------------

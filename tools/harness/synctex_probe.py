@@ -145,6 +145,29 @@ check("and the status bar says what to do",
 check("a page with no raster gets none even while armed",
       not tex_hrefs_of(2), "%d spans" % len(tex_hrefs_of(2)))
 
+# Emission order IS the overlap policy, now that the editor has answered
+# which of two <a> rows on the same pixels takes a press: the later one.
+# So a link -- the document's own -- must be emitted after every line
+# target, or a cross-reference stops working the moment inverse search is
+# armed over it.
+from PdfPane.renderer import PageLink
+
+span = tuple(v.line_boxes[1][8:12])
+v.links_by_page[1] = [PageLink(1, span, 2, None)]
+v._html.pop(1, None)
+_bands, hrefs = v.page_bands(1, *v.layout.page_size(1))
+tex_last = max(i for i, h in enumerate(hrefs) if h
+               and h.startswith("pdfpane:tex"))
+link_first = min(i for i, h in enumerate(hrefs) if h
+                 and h.startswith("pdfpane:link"))
+check("a link over a line is emitted after it, so it wins the press",
+      link_first > tex_last, "tex ends at %d, links start at %d"
+      % (tex_last, link_first))
+check("and the line under it still has its own target",
+      any(h and h.startswith("pdfpane:tex") for h in hrefs))
+v.links_by_page.pop(1, None)
+v._html.pop(1, None)
+
 v.disarm_click()
 check("cancelling takes them away again", not tex_hrefs_of(1))
 check("and the html goes back to a plain page",

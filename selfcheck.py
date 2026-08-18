@@ -1604,10 +1604,12 @@ class _Check:
         minihtml follows the CSS rule that a later positioned sibling paints
         and hits above an earlier one has never been tested.
 
-        So the viewer does not depend on it: a text span that touches a link
-        is given no hotspot at all. If this probe says the later row wins,
-        that rule can be dropped and inverse search gains the lines that
-        carry citations.
+        **Answered on ST 4200, 2026-08-18: the later row wins.** So the
+        viewer resolves the overlap by emission order -- SyncTeX line
+        targets first, the document's own links last, which keeps a
+        cross-reference clickable without costing the line it sits on. This
+        probe stays because the answer is a platform behaviour, not a fact
+        about PdfPane, and the next platform may differ.
 
         Two bands, emitted FIRST then SECOND, overlapping in the middle
         third. Press the middle.
