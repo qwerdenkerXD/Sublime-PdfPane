@@ -15,6 +15,23 @@
     // per page: Sublime's own "move" by lines would jump a whole page at a
     // time, and there is no continuous keyboard scrolling at all.
 
+    // -- saving, which must never reach the document -----------------------
+    // The tab reports the PDF as its file name (report_file_name), so
+    // Sublime believes this buffer -- one line per page -- belongs to that
+    // path. Replacing the command in PdfPaneListener was not enough: a
+    // built-in save is not dispatched through on_text_command or
+    // on_window_command in a way the listener can veto, and it wrote the
+    // file. A key binding in this context is, and it is the same mechanism
+    // every other key here uses.
+    {
+        "keys": ["ctrl+s"], "command": "pdf_pane_refuse_save",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+shift+s"], "command": "pdf_pane_refuse_save",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+
     // -- zoom ---------------------------------------------------------------
     // These mirror the key names Sublime's own Default keymap uses for
     // increase_font_size / decrease_font_size on this platform -- verified

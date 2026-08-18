@@ -457,6 +457,8 @@ class Viewer:
         # load and tile every page with click targets whose only possible
         # answer is "synctex was not found".
         self.sync_absent = False
+        # Reasons already reported in a dialog, so a second attempt is quiet.
+        self._sync_told = set()
         # What the pages on screen were last built with, so a settings change
         # that flips it can redraw them and nothing else has to.
         self.hotspots_drawn = False
@@ -1311,7 +1313,8 @@ class Viewer:
 
     # -- forward search ----------------------------------------------------
 
-    def forward_search(self, tex_path, line, column=1, retry=True):
+    def forward_search(self, tex_path, line, column=1, retry=True,
+                       loud=False):
         """Show where a .tex line was typeset. Called on the UI thread.
 
         The subprocess is not run here: synctex is fast (2-3 ms on the
@@ -1324,9 +1327,10 @@ class Viewer:
         tex_path = os.path.normpath(os.path.abspath(tex_path))
         threading.Thread(target=self._run_forward, daemon=True,
                          args=(self.doc_gen, tex_path, max(1, int(line)),
-                               int(column), bool(retry))).start()
+                               int(column), bool(retry),
+                               bool(loud))).start()
 
-    def _run_forward(self, gen, tex_path, line, column, retry):
+    def _run_forward(self, gen, tex_path, line, column, retry, loud=False):
         # Everything in here can raise: wsl_to_win refuses a path it cannot
         # map, the subprocess can die, the parse can meet anything. An
         # unguarded exception on a worker thread is a console traceback and a
@@ -1334,10 +1338,11 @@ class Viewer:
         try:
             spec = synctex_tool()
             if spec is None:
-                return self._post(gen, self._sync_missing_tool)
+                return self._post(gen,
+                                  lambda: self._sync_missing_tool(loud))
             sidecar = synctex.newest_sidecar(self.path)
             if sidecar is None:
-                return self._post(gen, lambda: self._sync_no_data(tex_path))
+                return self._post(gen, lambda: self._sync_no_data(loud))
             stale, behind = synctex.staleness(self.path, sidecar)
             out, error = run_synctex(
                 spec, ["view",
@@ -1378,15 +1383,40 @@ class Viewer:
                 on_stale()
         sublime.set_timeout(guarded, 0)
 
-    def _sync_missing_tool(self):
-        self._set_sync_status(
-            "PdfPane: synctex was not found -- install it (TeX Live ships "
-            "it) or set \"synctex_path\"")
+    # Reported once per tab per reason. A command the user pressed that
+    # cannot work deserves more than a status line -- the whole of the first
+    # round of "it does nothing" was this message going unread -- but the
+    # same message on every keypress would be worse than useless.
+    def _sync_cannot(self, key, short, long, loud):
+        self._set_sync_status(short)
+        print("PdfPane: %s" % long.replace("\n", " "))
+        if loud and key not in self._sync_told:
+            self._sync_told.add(key)
+            sublime.error_message(long)
 
-    def _sync_no_data(self, tex_path=None):
-        self._set_sync_status(
+    def _sync_missing_tool(self, loud=False):
+        self._sync_cannot(
+            "tool",
+            "PdfPane: synctex was not found -- install it or set "
+            "\"synctex_path\"",
+            "PdfPane cannot do LaTeX synchronisation: the `synctex` program "
+            "was not found.\n\nIt ships with TeX Live and MiKTeX. If it is "
+            "installed somewhere unusual, set \"synctex_path\" in the "
+            "PdfPane settings.\n\nRun \"PdfPane: SyncTeX status\" for the "
+            "details.", loud)
+
+    def _sync_no_data(self, loud=False):
+        base = os.path.splitext(os.path.basename(self.path))[0]
+        self._sync_cannot(
+            "data",
             "PdfPane: no SyncTeX data beside %s -- rebuild with -synctex=1"
-            % os.path.basename(self.path))
+            % os.path.basename(self.path),
+            "There is no SyncTeX data for %s.\n\nNeither %s.synctex.gz nor "
+            "%s.synctex exists beside it, which means the document was built "
+            "without -synctex=1. Add that flag to your build (pdflatex "
+            "-synctex=1, or latexmk -synctex=1), rebuild, and try "
+            "again.\n\nRun \"PdfPane: SyncTeX status\" for the details."
+            % (os.path.basename(self.path), base, base), loud)
 
     def _forward_done(self, tex_path, line, records, untagged, error, stale,
                       behind):
@@ -1436,7 +1466,23 @@ class Viewer:
                               % (name, line, page + 1, note))
 
     def reveal_rect(self, page, rect):
-        """Scroll so a rectangle on a page is in the upper third of the view."""
+        """Scroll so a rectangle on a page is in the upper third of the view.
+
+        Two things beyond the obvious, both because a forward search is
+        usually the first thing that happens to a tab:
+
+        The anchor is set as well as the position. A tab that has just opened
+        is still laying out, and anything that reflows it -- the first
+        rasters arriving, a refit, a calibrate -- would otherwise put it back
+        where it was.
+
+        And the position is re-applied on a short timer while the viewport
+        is still pinned at the top, because set_viewport_position clamps to
+        the document height Sublime knows about, which for a document whose
+        phantoms have not been measured yet is nearly zero. Retrying stops
+        the moment it takes, and never fights a reader who has scrolled
+        somewhere themselves.
+        """
         if not self.layout:
             return
         y = self.layout.offsets()[page]
@@ -1445,10 +1491,30 @@ class Viewer:
             scale = float(w) / self.layout.boxes[page].w_pt
             y += self.layout.chrome + rect[1] * scale
         height = self.view.viewport_extent()[1]
+        target = max(0.0, y - height / 3.0)
+        self.anchor = self.layout.anchor_from(target)
         x = self.view.viewport_position()[0]
-        self.view.set_viewport_position((x, max(0.0, y - height / 3.0)), False)
+        self.view.set_viewport_position((x, target), False)
+        if target > 1.0:
+            sublime.set_timeout(lambda: self._hold_reveal(target, 0), 60)
         self.sync_wanted()
         self.update_status()
+
+    # Six tries at 60 ms: enough for a tab that is still opening, over
+    # before a reader could have scrolled anywhere on purpose.
+    REVEAL_TRIES = 6
+
+    def _hold_reveal(self, target, attempt):
+        if not self.view.is_valid() or attempt >= self.REVEAL_TRIES:
+            return
+        x, y = self.view.viewport_position()
+        if abs(y - target) < 2.0:
+            return                          # it took
+        if y > 1.0:
+            return                          # somewhere else on purpose
+        self.view.set_viewport_position((x, target), False)
+        sublime.set_timeout(
+            lambda: self._hold_reveal(target, attempt + 1), 60)
 
     def flash_at(self, page, rect):
         """Mark a forward-search target, briefly.

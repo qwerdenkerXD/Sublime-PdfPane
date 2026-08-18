@@ -103,6 +103,10 @@ the `.tex`.
 has SyncTeX data and the `.tex` that produced it opens at that line. Set
 `"synctex_click": false` if you would rather the page stayed inert.
 
+If nothing happens, run **PdfPane: SyncTeX status**. It reports the binary,
+the `.synctex.gz`, which PDF a `.tex` resolves to, and the raw answer
+`synctex` gave — one of those is always the reason.
+
 If the `.synctex.gz` is older than the PDF, PdfPane says so and jumps
 anyway. `synctex` itself compares nothing: paired with a stale file it
 answers with the wrong page, exit 0, no warning.

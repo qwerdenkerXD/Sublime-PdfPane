@@ -30,6 +30,10 @@ def platform(): return "linux"
 def arch(): return "x64"
 class Region:
     def __init__(self, a, b=None): self.a, self.b = a, b if b is not None else a
+    def begin(self): return min(self.a, self.b)
+    def end(self): return max(self.a, self.b)
+    def empty(self): return self.a == self.b
+    def size(self): return abs(self.b - self.a)
 class Phantom:
     def __init__(self, region, content, layout, on_navigate=None):
         self.content = content
@@ -44,3 +48,5 @@ def load_settings(name): return _Settings()
 ENCODED_POSITION = 1
 TRANSIENT = 4
 def active_window(): return None
+def error_message(msg): _errors.append(msg)
+_errors = []

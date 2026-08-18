@@ -567,7 +567,10 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             if viewer is None:
                 return sublime.status_message(
                     "PdfPane: could not open %s" % os.path.basename(target))
-            viewer.forward_search(path, line, column)
+            # loud: this is a command the user pressed, so "it cannot work
+            # and here is why" belongs in front of them, not in the status
+            # bar where the first round of it went unread.
+            viewer.forward_search(path, line, column, loud=True)
             if keep_focus and window is not None and source.is_valid():
                 window.focus_view(source)
 
@@ -599,6 +602,177 @@ class JumpToPdfCommand(PdfPaneForwardSearchCommand):
     def run(self, edit, from_keybinding=False, keep_focus=True, pdf=None,
             line=None):
         super().run(edit, pdf=pdf, line=line, keep_focus=keep_focus)
+
+
+class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
+    """Why SyncTeX is or is not working here, with the raw output.
+
+    Written because "forward search does nothing" has half a dozen causes
+    that all look identical from the outside: no binary, no .synctex.gz
+    because the build does not pass -synctex=1, a PDF that is not the one
+    this .tex builds, a stale sidecar, a path that cannot cross the WSL
+    boundary. The status bar can only say one of them, quietly, after the
+    fact. This says all of them, in a tab, with the command it ran.
+    """
+
+    def run(self):
+        view = self.window.active_view()
+        if view is None:
+            return
+        threading.Thread(target=self._collect, args=(view,),
+                         daemon=True).start()
+
+    def _collect(self, view):
+        out = []
+
+        def say(line=""):
+            out.append(line)
+
+        say("PdfPane: SyncTeX status")
+        say("=" * 60)
+        say("")
+        settings = V.settings()
+        say("Settings")
+        for key in ("synctex", "synctex_click", "synctex_path",
+                    "report_file_name"):
+            say("  %-18s %r" % (key, settings.get(key)))
+        say("")
+
+        spec = V.synctex_tool()
+        say("The binary")
+        if spec is None:
+            say("  NOT FOUND. Install TeX Live or MiKTeX, or set "
+                "\"synctex_path\".")
+            say("  Searched: PATH, the platform's usual directories, and "
+                "(on Windows) wsl.exe.")
+        else:
+            say("  %s" % (spec,))
+            say("  runs %s" % ("inside WSL -- paths are translated in both "
+                               "directions" if spec.mode == "wsl"
+                               else "natively"))
+        say("")
+
+        path = view.file_name() or ""
+        viewer = V.for_view(view)
+        pdf = None
+        if viewer is not None:
+            pdf = viewer.path
+            say("This tab is a PdfPane view of")
+            say("  %s" % pdf)
+            say("  pages          %s" % viewer.n_pages())
+            say("  index          %s" % viewer.index_state)
+            say("  line boxes     %d page(s), %d span(s)"
+                % (len(viewer.line_boxes),
+                   sum(len(b) // 4 for b in viewer.line_boxes.values())))
+            say("  hotspots armed %s" % viewer.hotspots_wanted())
+            if not viewer.hotspots_wanted():
+                say("    because: %s" % self._why_not(viewer, settings))
+        elif path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
+                                    ".dtx")):
+            say("This tab is a LaTeX source file")
+            say("  %s" % path)
+            head = view.substr(sublime.Region(0, min(view.size(), 4096)))
+            root, out_dir = V.synctex.resolve_magic(path, head)
+            say("  %%!TEX root              %s" % (root or "(none declared)"))
+            say("  %%!TEX output_directory  %s" % (out_dir or "(none)"))
+            override = view.settings().get("pdf_pane_pdf")
+            say("  pdf_pane_pdf            %s" % (override or "(unset)"))
+            say("")
+            say("  PDFs it could build to, best first:")
+            for candidate in V.synctex.pdf_candidates(path, root, out_dir,
+                                                      override):
+                say("    %s   %s" % ("EXISTS " if os.path.isfile(candidate)
+                                     else "missing", candidate))
+            pdf = V.resolve_pdf(None, path, head, override)
+            say("")
+            say("  chosen: %s" % (pdf or "NONE -- build the document first"))
+        else:
+            say("This tab is neither a PDF nor a .tex, so there is nothing")
+            say("to check. Open one and run this again.")
+
+        if pdf:
+            say("")
+            say("The SyncTeX data")
+            sidecars = V.synctex.sidecars(pdf)
+            if not sidecars:
+                base = os.path.splitext(os.path.basename(pdf))[0]
+                say("  NONE. Neither %s.synctex.gz nor %s.synctex exists "
+                    "beside the PDF." % (base, base))
+                say("")
+                say("  This is the commonest cause of \"nothing happens\":")
+                say("  the PDF was built without -synctex=1, so there is no")
+                say("  correspondence to look anything up in. Add the flag to")
+                say("  your build -- pdflatex -synctex=1, or latexmk with")
+                say("  -synctex=1 -- rebuild, and try again.")
+            else:
+                for name in sidecars:
+                    say("  %s   %d bytes" % (name, os.path.getsize(name)))
+                stale, behind = V.synctex.staleness(pdf)
+                say("  %s" % ("STALE: the PDF is %s newer than the SyncTeX "
+                              "data -- rebuild with -synctex=1"
+                              % V._duration(behind) if stale
+                              else "fresh: not older than the PDF"))
+
+        if pdf and spec is not None and path.lower().endswith(
+                (".tex", ".ltx", ".latex", ".rnw", ".dtx")):
+            say("")
+            say("A real forward-search query, and what it answered")
+            line = view.rowcol(view.sel()[0].end())[0] + 1 if len(view.sel()) \
+                else 1
+            try:
+                argument = V.synctex.view_argument(
+                    line, 1, V.to_tool(spec, os.path.normpath(
+                        os.path.abspath(path))))
+                target = V.to_tool(spec, pdf)
+                say("  $ synctex view -i %s -o %s" % (argument, target))
+                raw, error = V.run_synctex(spec, ["view", "-i", argument,
+                                                  "-o", target])
+                say("")
+                for record_line in (raw or "(no output)").splitlines():
+                    say("  | %s" % record_line)
+                if error:
+                    say("  stderr: %s" % error)
+                records = V.synctex.parse_view(raw or "")
+                say("")
+                say("  parsed: %d record(s)%s"
+                    % (len(records),
+                       "" if records else " -- so nothing to scroll to"))
+                for record in records:
+                    say("    %r" % (record,))
+                untagged = V.synctex.no_tag(raw or "")
+                if untagged:
+                    say("  synctex does not know this file: %s" % untagged)
+                    say("  (it is not part of the document this PDF was "
+                        "built from)")
+            except Exception as e:
+                say("  the query itself failed: %s: %s"
+                    % (type(e).__name__, e))
+
+        say("")
+        text = "\n".join(out)
+        print(text)
+        sublime.set_timeout(lambda: self._show(text), 0)
+
+    def _why_not(self, viewer, settings):
+        if not settings.get("synctex", True):
+            return "\"synctex\" is false"
+        if not settings.get("synctex_click", True):
+            return "\"synctex_click\" is false"
+        if not viewer.backend.supports_stext:
+            return ("the %s backend has no structured text -- inverse search "
+                    "needs MuPDF" % viewer.backend.name)
+        if viewer.sync_absent:
+            return "the synctex binary was not found"
+        if viewer.sync_sidecar is None:
+            return "there is no .synctex.gz beside the PDF"
+        return "unknown -- please report this line"
+
+    def _show(self, text):
+        view = self.window.new_file()
+        view.set_name("PdfPane SyncTeX status")
+        view.set_scratch(True)
+        view.settings().set("word_wrap", False)
+        view.run_command("append", {"characters": text})
 
 
 class PdfPaneReloadCommand(PdfPaneBase):
