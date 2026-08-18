@@ -12,11 +12,10 @@ starting point for your own.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 example_probe.py
 """
-import sys, os, types
+import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.viewer as V
-import PdfPane.pdftext as pdftext
 from PdfPane.layout import Layout
 
 N_PAGES = 20
@@ -65,7 +64,7 @@ class FakeBackend:
         return "<document>%s</document>" % "".join(chunks)
 
 def make():
-    v = Viewer = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+    v = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
     v.layout = Layout([Box() for _ in range(N_PAGES)], chrome=24.0)
     v.width = 600
     return v

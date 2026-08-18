@@ -1399,9 +1399,6 @@ class _Check:
         self.show_band_probe(view)
         self.show_click_probe(view)
         self.show_stack_probe(view)
-        self.show_rows_probe(view)
-        self.show_dense_probe(view)
-        self.show_crowd_probe(view)
         self.show_order_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
@@ -1663,188 +1660,39 @@ class _Check:
         _keep.append(ps)
 
 
-    def show_rows_probe(self, view):
-        """Does every row of a tiled page get its own hit area?
-
-        SyncTeX inverse search puts one hotspot on every line of text --
-        dozens per page, each a separate <div> row lifted to its own
-        position. Everything measured so far used ONE band. If minihtml
-        hit-tests a row at its position in the flow rather than where
-        position:relative painted it, every row's clickable area would
-        collapse into the same place and only one of them would ever answer
-        -- which looks exactly like "inverse search works on the first line
-        and nowhere else".
-
-        Eight numbered bands, 24 px apart. Press two of them.
-        """
-        point = view.size()
-        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_rows")
-        page_w, page_h, band_h, rows = 260, 200, 22, 8
-        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
-            _SWATCH, page_w, page_h)
-        bands = []
-        for i in range(rows):
-            y = 8 + i * (band_h + 2)
-            src = _HIGHLIGHT if i % 2 else _translucent((90, 190, 255, 120))
-            bands.append(
-                '<div style="line-height:0; font-size:0; position:relative; '
-                'top:-%dpx; margin-bottom:-%dpx; padding-left:12px;">'
-                '<a href="pdfpane:row/%d"><img src="%s" width="%d" '
-                'height="%d"></a></div>'
-                % (page_h - y, band_h, i, src, page_w - 24, band_h))
-
-        def clicked(href):
-            which = href.rsplit("/", 1)[-1]
-            msg = ("ROWS: the press landed on row %s (bands are numbered 0 "
-                   "at the top, 7 at the bottom)" % which)
-            print("PdfPane self-check: " + msg)
-            sublime.status_message("PdfPane self-check: " + msg)
-
-        ps.update([sublime.Phantom(
-            sublime.Region(point, point),
-            '<body id="pdfpane" style="margin:0; padding:0;">'
-            '<div style="padding:6px;">Row probe (section 13): eight '
-            'clickable bands lie over the rectangle below, evenly spaced, '
-            'numbered 0 at the top to 7 at the bottom. <b>Press the third '
-            'band down (2), then the seventh (6)</b> and report what the '
-            'console says each time. If both answer with their own number, '
-            'a page tiled with one hotspot per line works. If every press '
-            'answers with the same number, only one row on a page is ever '
-            'reachable and inverse search has to be built some other '
-            'way.</div>%s%s</body>' % (page, "".join(bands)),
-            sublime.LAYOUT_BLOCK, clicked)])
-        _keep.append(ps)
-
-
-    def show_dense_probe(self, view):
-        """The row probe again, at the size and density of a real page.
-
-        Section 13 answered with eight bands 24 px apart on a 200 px page.
-        A page of a real document is 1400 x 2000 and carries forty to ninety
-        rows, each lifted by up to two thousand pixels -- and the bands there
-        are visible and, reportedly, not clickable. Everything that could
-        differ between the two is in this one: the height of the phantom, the
-        size of the lift, the number of rows, thin bands, and rows that carry
-        a horizontal offset the way a real line does.
-
-        Twelve bands, every fifth one numbered in the report below.
-        """
-        point = view.size()
-        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_dense")
-        page_w, page_h, band_h = 520, 1400, 15
-        rows = 12
-        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
-            _SWATCH, page_w, page_h)
-        bands = []
-        for i in range(rows):
-            y = 40 + i * 112
-            # A real line band is inset from the page edge and does not span
-            # the full width, so neither does this one.
-            bands.append(
-                '<div style="line-height:0; font-size:0; position:relative; '
-                'top:-%dpx; margin-bottom:-%dpx; padding-left:%dpx;">'
-                '<a href="pdfpane:dense/%d"><img src="%s" width="%d" '
-                'height="%d"></a></div>'
-                % (page_h - y, band_h, 60 + (i % 3) * 8, i, _HIGHLIGHT,
-                   page_w - 120, band_h))
-
-        def clicked(href):
-            which = href.rsplit("/", 1)[-1]
-            msg = ("DENSE: press landed on band %s of 12 (0 is the topmost, "
-                   "at 40 px; they are 112 px apart)" % which)
-            print("PdfPane self-check: " + msg)
-            sublime.status_message("PdfPane self-check: " + msg)
-
-        ps.update([sublime.Phantom(
-            sublime.Region(point, point),
-            '<body id="pdfpane" style="margin:0; padding:0;">'
-            '<div style="padding:6px;">Dense row probe (section 14): a '
-            '%d px tall page carrying %d thin bands, the same shape and lift '
-            'a real document page uses. <b>Press the band nearest the bottom, '
-            'then one near the middle.</b> If they answer with their own '
-            'numbers, tall pages and long lifts are fine and the problem is '
-            'in PdfPane. If they answer with the wrong number, or with '
-            'nothing at all, the construct stops working at this size and '
-            'inverse search needs a different one.</div>%s%s</body>'
-            % (page_h, rows, page, "".join(bands)),
-            sublime.LAYOUT_BLOCK, clicked)])
-        _keep.append(ps)
-
-
-    def show_crowd_probe(self, view):
-        """The same again at the density of a real page: 140 rows.
-
-        A page of a real methods paper carries about 137 text spans -- that
-        is measured, on his document -- and inverse search puts a click
-        target on every one. Section 14 answered correctly with twelve. The
-        untested axis between "works" and "does not" is therefore the sheer
-        number of rows, and this is the only probe that varies it.
-        """
-        point = view.size()
-        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_crowd")
-        page_w, page_h, band_h, rows = 520, 1500, 10, 140
-        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
-            _SWATCH, page_w, page_h)
-        bands = []
-        for i in range(rows):
-            y = 12 + i * 10
-            wide = i % 10 == 0            # every tenth one is easy to hit
-            bands.append(
-                '<div style="line-height:0; font-size:0; position:relative; '
-                'top:-%dpx; margin-bottom:-%dpx; padding-left:%dpx;">'
-                '<a href="pdfpane:crowd/%d"><img src="%s" width="%d" '
-                'height="%d"></a></div>'
-                % (page_h - y, band_h, 40, i,
-                   _translucent((0, 220, 120, 130)) if wide else _HIGHLIGHT,
-                   page_w - 80, band_h - 2))
-
-        def clicked(href):
-            which = href.rsplit("/", 1)[-1]
-            msg = ("CROWD: press landed on band %s of %d" % (which, rows))
-            print("PdfPane self-check: " + msg)
-            sublime.status_message("PdfPane self-check: " + msg)
-
-        ps.update([sublime.Phantom(
-            sublime.Region(point, point),
-            '<body id="pdfpane" style="margin:0; padding:0;">'
-            '<div style="padding:6px;">Crowd probe (section 15): %d bands on '
-            'one page, 10 px apart, which is the density of a real page of '
-            'text -- section 14 used twelve. Every tenth band is GREEN. '
-            '<b>Press a green band near the top, then one near the '
-            'bottom.</b> If they answer with their own numbers, density is '
-            'not the problem. If nothing answers, a page can only carry so '
-            'many click targets, and inverse search has to put fewer of them '
-            'on it.</div>%s%s</body>' % (rows, page, "".join(bands)),
-            sublime.LAYOUT_BLOCK, clicked)])
-        _keep.append(ps)
-
-
     def show_order_probe(self, view):
-        """Does the DOM order of overlay rows decide whether they answer?
+        """Many rows on one page: do they answer, and does their order matter?
 
-        Every crowd of rows that answered its presses was emitted top to
-        bottom. The one crowd that answered only its first row was emitted
-        in order of decreasing area, which puts the vertical positions in no
-        order at all. That is a correlation across four experiments and an
-        inference, not a measurement -- so here are the two orders side by
-        side, identical in every other way.
+        This is the probe that five rounds in the editor came down to. A page
+        of a real document carries dozens of overlay rows -- one per line of
+        text, for SyncTeX inverse search -- and everything measured before it
+        used one band, or eight. Two things had to be true and only one of
+        them was:
 
-        LEFT column: emitted top to bottom. RIGHT column: the same twelve
-        positions, emitted in a shuffled order.
+          Each row keeps its own hit area, at the size and lift a real page
+          uses. It does.
+
+          The rows have to be written top to bottom. They did not have to be,
+          as far as anyone knew, and they were not: they were emitted largest
+          first, and every row but one stopped answering. The rows still
+          PAINT correctly in any order, which is what made it invisible.
+
+        LEFT column, green: forty rows written top to bottom.
+        RIGHT column, orange: the same forty positions, written shuffled.
         """
         point = view.size()
         ps = sublime.PhantomSet(view, "pdfpane_selfcheck_order")
-        page_w, page_h, band_h, rows = 520, 700, 16, 12
+        page_w, page_h, band_h, rows = 560, 1300, 14, 40
         page = '<div><img src="%s" width="%d" height="%d"></div>' % (
             _SWATCH, page_w, page_h)
-        ys = [30 + i * 54 for i in range(rows)]
+        ys = [20 + i * 32 for i in range(rows)]
         # A fixed shuffle, not a random one: the report has to mean the same
         # thing every time it is run.
-        shuffled = [7, 2, 11, 0, 5, 9, 3, 1, 8, 4, 10, 6]
+        shuffled = sorted(range(rows), key=lambda i: (i * 37) % rows)
 
         def band(i, y, left):
-            src = _translucent((0, 220, 120, 130) if left else
-                               (255, 140, 0, 130))
+            src = _translucent((0, 220, 120, 120) if left else
+                               (255, 140, 0, 120))
             return ('<div style="line-height:0; font-size:0; '
                     'position:relative; top:-%dpx; margin-bottom:-%dpx; '
                     'padding-left:%dpx;">'
@@ -1859,22 +1707,24 @@ class _Check:
 
         def clicked(href):
             _, which, number = href.rsplit("/", 2)
-            msg = ("ORDER: press landed on the %s column, band %s (0 is the "
-                   "topmost of twelve)" % (which.upper(), number))
+            msg = ("ORDER: press landed on the %s column, band %s of %d "
+                   "(0 is the topmost)" % (which.upper(), number, rows))
             print("PdfPane self-check: " + msg)
             sublime.status_message("PdfPane self-check: " + msg)
 
         ps.update([sublime.Phantom(
             sublime.Region(point, point),
             '<body id="pdfpane" style="margin:0; padding:0;">'
-            '<div style="padding:6px;">Order probe (section 16): twelve GREEN '
-            'bands on the left, emitted top to bottom, and twelve ORANGE '
-            'bands on the right at the same heights, emitted in a shuffled '
-            'order. <b>Press three greens and three oranges, spread down the '
-            'page.</b> If the greens answer with their own numbers and the '
-            'oranges do not, then the order rows are written in decides '
-            'whether they can be pressed -- which is what inverse search on '
-            'a page of text depends on.</div>%s%s</body>'
-            % (page, "".join(parts)),
+            '<div style="padding:6px;">Row probe (section 13): %d GREEN bands '
+            'on the left, written top to bottom, and %d ORANGE bands on the '
+            'right at the same heights, written in a shuffled order. This is '
+            'the density and the size a real page of text carries. '
+            '<b>Press three greens and three oranges, spread down the '
+            'page.</b> Greens that answer with their own numbers mean a page '
+            'can be tiled with click targets; oranges that do not mean the '
+            'order they are written in decides whether they can be pressed '
+            'at all, which is a fact about minihtml worth '
+            'reporting.</div>%s%s</body>'
+            % (rows, rows, page, "".join(parts)),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)

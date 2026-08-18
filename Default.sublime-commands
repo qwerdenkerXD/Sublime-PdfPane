@@ -29,14 +29,12 @@
     {"caption": "PdfPane: Jump to source (then click a line)",
      "command": "pdf_pane_sync_source"},
 
-    // Draws one clickable band on the page: does a hotspot in a PdfPane tab
-    // deliver its click at all? The console answers.
+    // Puts a few numbered bands on real lines of the current page: does a
+    // click target in this tab deliver its press at all? Triage, for when
+    // inverse search does nothing. The {"crowd": true} argument tiles every
+    // line instead, which is how a density problem would show itself.
     {"caption": "PdfPane: Click test",
-     "command": "pdf_pane_click_test"},
-    {"caption": "PdfPane: Click test on a text line",
      "command": "pdf_pane_click_test", "args": {"on_a_line": true}},
-    {"caption": "PdfPane: Click test on every line (density)",
-     "command": "pdf_pane_click_test", "args": {"crowd": true}},
 
     // Run this when forward or inverse search does nothing: it reports the
     // binary, the .synctex.gz, which PDF a .tex resolves to, and the raw

@@ -118,6 +118,11 @@
     // meet a line target.
     "synctex_click": "armed",
 
+    // Narrate what the package is doing in the console: which hotspot a
+    // press reached, what SyncTeX was asked, what a page was built with.
+    // Off unless you are chasing something.
+    "debug": false,
+
     // A ceiling on the click targets one page carries, or 0 for none.
     // Off by default: a page holds a target for every line of text you can
     // see. It exists because a page of 199 targets once answered nothing --

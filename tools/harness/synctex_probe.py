@@ -354,7 +354,6 @@ check("a /mnt/c path comes back as a drive letter",
 # recorded INSIDE the synctex file, not where the PDF sits now.
 import shutil
 import subprocess
-import tempfile
 
 wsl_project = os.path.join(os.path.expanduser("~"), ".pdfpane-probe")
 have_latex = shutil.which("pdflatex") is not None

@@ -59,17 +59,21 @@ Missing, and worth adding: a text-free (image-only) page, so the
 
 ## 2. `PdfPane: Self-check`, in the editor
 
-Thirteen sections measuring what minihtml actually does on the running
-build, plus four questions no measurement can answer — whether the overlay band is
+Twelve sections measuring what minihtml actually does on the running
+build, plus three questions no measurement can answer — whether the overlay band is
 painted *over* the page, whether a hotspot is clickable, which of two
-overlapping hotspots receives the click, and whether eight stacked rows
-each get their own hit area — which are asked as pictures and probes under
+overlapping hotspots receives the click, and whether forty rows on one page
+each answer their own press — which are asked as pictures and probes under
 the report.
 
-The last one is what inverse search rests on: it puts a hotspot on every
-line of text, and everything measured before it used a single band. If
-minihtml hit-tested a row where the flow put it rather than where
-`position:relative` painted it, only one row per page would ever answer.
+The last one is what inverse search rests on, and it took five rounds in
+the editor to get right. A page carries one target per line of text;
+everything measured before it used one band or eight. Two things had to
+hold, and only one did: each row keeps its own hit area at real size and
+density, **and the rows have to be written top to bottom**. Emitted
+largest-first, every row but one stopped answering — while still painting
+perfectly, which is what made it invisible. The probe puts forty ordered
+rows beside forty shuffled ones.
 
 The third is not idle curiosity: every link rectangle in the fixture corpus
 sits under a line of text, so the answer decides whether a SyncTeX line

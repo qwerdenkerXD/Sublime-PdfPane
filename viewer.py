@@ -86,8 +86,6 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # The click test: one unmissable band, in the real tab, on the real
 # document. Everything else about hotspots has been measured in a scratch
 # view, which is not where they have to work.
-BAND_PROBE = translucent_png((0, 220, 120, 150))
-
 # One colour per probe band, so a press can be reported by what was pressed
 # rather than by where the reader thinks they pressed.
 PROBE_BANDS = [
@@ -294,6 +292,18 @@ def _discover():
     except Exception as e:                  # a broken PATH, a dead wsl.exe
         error = "%s: %s" % (type(e).__name__, e)
     sublime.set_timeout(lambda: _discovered(found, error), 0)
+
+
+def debug(message):
+    """Print only when "debug" is on.
+
+    Everything under this switch was written during one long hunt for a
+    hotspot that would not fire, and every line of it earned its place --
+    but a package that narrates every click in the console is a package
+    nobody can debug anything else in.
+    """
+    if settings().get("debug", False):
+        print("PdfPane: " + message)
 
 
 def _int_setting(key, default):
@@ -1252,14 +1262,14 @@ class Viewer:
         # hotspot that does nothing is a hotspot that does nothing quietly:
         # from the outside, "the click never arrived" and "the click arrived
         # and was dropped" look identical, and they have opposite fixes.
-        print("PdfPane: click -> %s" % href)
+        debug("click -> %s" % href)
         parts = href.split("/")
         if len(parts) != 3:
-            return print("PdfPane: ignored, not a 3-part target")
+            return debug("ignored, not a 3-part target")
         try:
             page, index = int(parts[1]), int(parts[2])
         except ValueError:
-            return print("PdfPane: ignored, not a numeric target")
+            return debug("ignored, not a numeric target")
         if parts[0] == "pdfpane:probe":
             bands = self.probe[1] if self.probe else []
             label = bands[index][1] if index < len(bands) else "?"
@@ -1276,12 +1286,12 @@ class Viewer:
             # setting was turned off keeps its rows until something repaints
             # it, and a click on one of those must do nothing.
             if not self.hotspots_wanted():
-                return print("PdfPane: ignored, inverse search is not armed "
+                return debug("ignored, inverse search is not armed "
                              "(mode=%s armed=%s)"
                              % (self.sync_mode(), self.sync_armed))
             self.inverse_search(page, index)
         else:
-            print("PdfPane: ignored, unknown target scheme %r" % parts[0])
+            debug("ignored, unknown target scheme %r" % parts[0])
 
     def _follow_link(self, page, index):
         links = self.links_by_page.get(page) or []
@@ -1707,8 +1717,8 @@ class Viewer:
             note = "%d bands on real text, of %d spans" % (len(bands), count)
         self.probe = (page, bands)
         self.repaint_pages([page])
-        message = ("PdfPane: page %d now carries %s -- press each one; the "
-                   "console names it by colour"
+        message = ("PdfPane: page %d now carries %s -- press each one; it "
+                   "names itself"
                    % (page + 1, note if on_a_line else
                       "one green band " + note))
         print(message)
@@ -1802,7 +1812,7 @@ class Viewer:
         self.sync_armed = False
         self.arm_slice = {}
         self.repaint_all()
-        print("PdfPane: disarmed (%s)" % (message or "cancelled or timed out"))
+        debug("disarmed (%s)" % (message or "cancelled or timed out"))
         self._set_sync_status(message or "")
 
     def _report_targets(self, what):
@@ -1813,23 +1823,21 @@ class Viewer:
         prints it at the one moment it matters, from the html the phantom
         was built with -- not from what the code believes it would build.
         """
+        if not settings().get("debug", False):
+            return
         first, last = self.visible
-        print("PdfPane: %s -- pages %d-%d, mode %s"
+        debug("%s -- pages %d-%d, mode %s"
               % (what, first + 1, last + 1, self.sync_mode()))
         for page in range(first, last + 1):
             html = self._html.get(page)
             if html is None:
-                print("  page %d: no phantom built" % (page + 1))
+                debug("  page %d: no phantom built" % (page + 1))
                 continue
             count = html.count('<a href="pdfpane:tex/')
-            print("  page %d: %d target(s) in the phantom, %d span(s) known, "
+            debug("  page %d: %d target(s) in the phantom, %d span(s) known, "
                   "raster %s"
                   % (page + 1, count, len(self.line_boxes.get(page, ())) // 4,
                      "yes" if page in self.cache else "NO"))
-            if count:
-                at = html.find('<a href="pdfpane:tex/')
-                print("    first one: %s" % html[max(0, at - 170):at + 30]
-                      .replace("\n", " "))
 
     def repaint_all(self):
         """Drop every memoised phantom and redraw.
@@ -1849,13 +1857,12 @@ class Viewer:
         boxes = self.line_boxes.get(page)
         if (not boxes or not self.layout or index < 0
                 or (index + 1) * 4 > len(boxes)):
-            return print("PdfPane: no box for target %d/%d (%d spans known "
-                         "on that page)"
-                         % (page, index, len(boxes or ()) // 4))
+            return debug("no box for target %d/%d (%d spans known on that "
+                         "page)" % (page, index, len(boxes or ()) // 4))
         box = self.layout.boxes[page]
         rect = boxes[index * 4:index * 4 + 4]
         x_pt, y_pt = synctex.probe_point(box, *rect)
-        print("PdfPane: asking synctex about page %d at (%.1f, %.1f) pt"
+        debug("asking synctex about page %d at (%.1f, %.1f) pt"
               % (page + 1, x_pt, y_pt))
         # One click is the whole gesture: take the targets away again before
         # the answer comes back, so a second click cannot land on a page
@@ -2244,7 +2251,7 @@ class Viewer:
                                                 - middle))[:cap]
             # TOP TO BOTTOM, and this is not cosmetic. Every crowd of rows
             # that answered its presses was emitted in vertical order -- the
-            # click-test crowd, self-check sections 13, 14 and 15 -- and the
+            # click-test crowd, and self-check section 13 -- and the
             # one crowd that answered only its first row was emitted in
             # order of decreasing area, which puts the lifts in no order at
             # all. minihtml appears to resolve a row's hit region against
