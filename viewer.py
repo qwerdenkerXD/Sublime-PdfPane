@@ -88,6 +88,16 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # view, which is not where they have to work.
 BAND_PROBE = translucent_png((0, 220, 120, 150))
 
+# One colour per probe band, so a press can be reported by what was pressed
+# rather than by where the reader thinks they pressed.
+PROBE_BANDS = [
+    translucent_png((0, 220, 120, 150)),        # green
+    translucent_png((255, 120, 0, 150)),        # orange
+    translucent_png((220, 0, 200, 150)),        # magenta
+    translucent_png((0, 140, 255, 150)),        # blue
+]
+PROBE_COLOURS = ["GREEN", "ORANGE", "MAGENTA", "BLUE"]
+
 # Where a forward search landed. Bright, and gone again shortly: it answers
 # "which line did I just jump to", and a mark that stayed would be confused
 # with a search highlight for the rest of the session.
@@ -463,7 +473,7 @@ class Viewer:
         # survives a zoom, like every other band.
         self.flash = None
         self.flash_gen = 0
-        # (page, rect) for the click test, or None.
+        # [(rect, label), ...] on `probe_page` for the click test, or None.
         self.probe = None
         # Set once the tool has been looked for and not found. Without it a
         # machine with no TeX installation would index a whole document at
@@ -1234,10 +1244,10 @@ class Viewer:
         except ValueError:
             return print("PdfPane: ignored, not a numeric target")
         if parts[0] == "pdfpane:probe":
-            self.probe = None
-            self.repaint_pages([page])
-            message = ("PdfPane: CLICK TEST PASSED -- a hotspot in this tab "
-                       "delivers its click")
+            bands = self.probe[1] if self.probe else []
+            label = bands[index][1] if index < len(bands) else "?"
+            message = "PdfPane: CLICK TEST -- pressed the %s band (%s)" % (
+                PROBE_COLOURS[index % len(PROBE_COLOURS)], label)
             print(message)
             return self._set_sync_status(message)
         if parts[0] == "pdfpane:link":
@@ -1636,26 +1646,50 @@ class Viewer:
         note = "in the middle of the page"
         rect = (box.w_pt * 0.25, box.h_pt * 0.35,
                 box.w_pt * 0.75, box.h_pt * 0.55)
+        bands = [(rect, "half the page, the shape that worked")]
         if on_a_line:
             boxes = self.line_boxes.get(page)
             if not boxes:
                 return self._set_sync_status(
                     "PdfPane: no text spans known for page %d yet"
                     % (page + 1))
-            # The span nearest the middle of the page, by its own midpoint.
-            middle = box.h_pt / 2.0
-            best = min(range(len(boxes) // 4),
-                       key=lambda k: abs((boxes[k * 4 + 1] +
-                                          boxes[k * 4 + 3]) / 2.0 - middle))
-            rect = tuple(boxes[best * 4:best * 4 + 4])
-            note = ("on text span %d of %d, exactly where its click target "
-                    "would be" % (best, len(boxes) // 4))
-        self.probe = (page, rect)
+            # Four spans spread down the page, so the bands do not overlap
+            # and a press can only mean one of them.
+            count = len(boxes) // 4
+            picks = [self._span_near(boxes, box.h_pt * f)
+                     for f in (0.30, 0.45, 0.60)]
+            a, b, c = (tuple(boxes[k * 4:k * 4 + 4]) for k in picks)
+            bands = [
+                (a, "span %d, exactly as its target would be" % picks[0]),
+                ((b[0], (b[1] + b[3]) / 2.0 - (b[3] - b[1]) * 1.5,
+                  b[2], (b[1] + b[3]) / 2.0 + (b[3] - b[1]) * 1.5),
+                 "span %d, three times taller" % picks[1]),
+                ((box.w_pt * 0.08, c[1], box.w_pt * 0.92, c[3]),
+                 "span %d, same height, full width" % picks[2]),
+                ((box.w_pt * 0.25, box.h_pt * 0.75,
+                  box.w_pt * 0.75, box.h_pt * 0.88),
+                 "a big band, the control"),
+            ]
+            note = "%d bands on real text, of %d spans" % (len(bands), count)
+        self.probe = (page, bands)
         self.repaint_pages([page])
-        message = ("PdfPane: click the green band on page %d -- it is %s"
-                   % (page + 1, note))
+        message = ("PdfPane: page %d now carries %s -- press each one; the "
+                   "console names it by colour"
+                   % (page + 1, note if on_a_line else
+                      "one green band " + note))
         print(message)
+        for i, (rect, label) in enumerate(bands):
+            print("  %-8s %s  rect=%s"
+                  % (PROBE_COLOURS[i % len(PROBE_COLOURS)], label,
+                     tuple(round(v, 1) for v in rect)))
         self._set_sync_status(message)
+
+    @staticmethod
+    def _span_near(boxes, y_pt):
+        """Index of the span whose middle is nearest `y_pt`."""
+        return min(range(len(boxes) // 4),
+                   key=lambda k: abs((boxes[k * 4 + 1] +
+                                      boxes[k * 4 + 3]) / 2.0 - y_pt))
 
     def arm_click(self):
         """Put the click targets on the page and wait for one click.
@@ -2049,8 +2083,10 @@ class Viewer:
                 None)
 
         if self.probe is not None and self.probe[0] == page and self.layout:
-            add([self.probe[1]], self.layout.boxes[page].w_pt, BAND_PROBE,
-                "pdfpane:probe/%d/0" % page)
+            width_pt = self.layout.boxes[page].w_pt
+            for i, (rect, _label) in enumerate(self.probe[1]):
+                add([rect], width_pt, PROBE_BANDS[i % len(PROBE_BANDS)],
+                    "pdfpane:probe/%d/%d" % (page, i))
 
         entry = self.text_rects.get(page)
         if entry and self.search is not None:
