@@ -140,6 +140,11 @@ paste into your own key bindings.
 Scrolling needs its own command because the buffer holds one line per page:
 Sublime's own line motions would jump an entire page at a time.
 
+Clicking a page focuses the tab, which matters in a split window: Sublime
+moves focus when a click lands on buffer space, but a page is a phantom and
+a click on one otherwise leaves the editor focused while you are looking at
+the PDF — so the next key you press goes to the wrong pane.
+
 A PdfPane tab reports the PDF as its file name, so `${file}` and
 `${file_path}` work in your own key bindings and build systems — open the
 document in your system viewer, reveal its folder, copy its path. Saving is

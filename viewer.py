@@ -86,9 +86,19 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # The click test: one unmissable band, in the real tab, on the real
 # document. Everything else about hotspots has been measured in a scratch
 # view, which is not where they have to work.
+# The whole page, transparent and clickable, so that pressing the picture
+# focuses the tab. Sublime moves focus when a click lands on buffer space --
+# the gaps between pages, the margin beside them -- but not when it lands on
+# a phantom, and a PdfPane tab is almost entirely phantom. In a split
+# window that leaves the editor focused while the reader is looking at the
+# PDF, so the next key goes to the wrong pane: ctrl+shift+j in a .tex is
+# join_lines, which silently edits their source.
+BAND_FOCUS = translucent_png((0, 0, 0, 0))
+
 # What a band is, which decides only what happens when two share a top edge:
 # a link over a line takes the press, a highlight never wants one. Vertical
 # position comes first for every kind -- see page_bands.
+BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
 BAND_RANK_PROBE = 2
@@ -1279,6 +1289,10 @@ class Viewer:
             page, index = int(parts[1]), int(parts[2])
         except ValueError:
             return debug("ignored, not a numeric target")
+        # Any press on the page means the reader is looking at this tab.
+        self.take_focus()
+        if parts[0] == "pdfpane:focus":
+            return                          # focusing was the whole point
         if parts[0] == "pdfpane:probe":
             bands = self.probe[1] if self.probe else []
             label = bands[index][1] if index < len(bands) else "?"
@@ -1301,6 +1315,12 @@ class Viewer:
             self.inverse_search(page, index)
         else:
             debug("ignored, unknown target scheme %r" % parts[0])
+
+    def take_focus(self):
+        """Give this tab the focus, the way clicking a buffer would."""
+        window = self.view.window() or sublime.active_window()
+        if window is not None and self.view.is_valid():
+            window.focus_view(self.view)
 
     def _follow_link(self, page, index):
         links = self.links_by_page.get(page) or []
@@ -2186,6 +2206,15 @@ class Viewer:
                 area = abs((rect[2] - rect[0]) * (rect[3] - rect[1]))
                 pending.append((rect[1], rank, -area, rect, width_pt, src,
                                 href, pad))
+
+        if self.layout and page in self.cache:
+            # Covers the page and is beaten by everything else: it sorts
+            # first (its top is zero) and loses every tie on rank, so a line
+            # target or a link on the same pixels still takes the press.
+            box = self.layout.boxes[page]
+            add([(0.0, 0.0, box.w_pt, box.h_pt)], box.w_pt, BAND_FOCUS,
+                "pdfpane:focus/%d/0" % page, pad=0.0,
+                rank=BAND_RANK_FOCUS)
 
         if self.flash is not None and self.flash[0] == page and self.layout:
             add([self.flash[1]], self.layout.boxes[page].w_pt, BAND_FLASH,

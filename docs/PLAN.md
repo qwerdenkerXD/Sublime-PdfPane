@@ -332,6 +332,15 @@ from the line boxes the index was already parsing and discarding, packed as
   size and density a real page uses. minihtml hit-tests a row where
   `position:relative` painted it, not where the flow left it, so a page can
   be tiled with one target per line.
+- **A click on the page focuses the tab** *(from the editor, 2026-08-18)*.
+  Sublime focuses a view when a press lands on buffer space — the gaps
+  between pages, the margin beside them — but not when it lands on a
+  phantom, and a PdfPane tab is almost entirely phantom. In a split window
+  that left the editor focused while the reader was looking at the PDF, so
+  `ctrl+shift+j` went to the `.tex`, where it is `join_lines` and silently
+  edits their source. The whole page is now a transparent target that sorts
+  first and loses every tie, so anything else on the same pixels still takes
+  the press.
 - **Every band on a page is emitted in one vertical order, whatever kind it
   is** — flash, search highlight, line target, link. A page carrying one
   ordered column and one shuffled column answered three presses out of
