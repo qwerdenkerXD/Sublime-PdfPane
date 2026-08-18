@@ -1743,7 +1743,11 @@ class Viewer:
         self.sync_armed = True
         self.sync_arm_gen += 1
         gen = self.sync_arm_gen
+        # A leftover click test would sit under the line targets and confuse
+        # a report of which band answered.
+        self.probe = None
         self.repaint_all()
+        self._report_targets("armed")
         self._set_sync_status(
             "PdfPane: click one of the highlighted lines to open its source "
             " (escape to cancel)")
@@ -1757,7 +1761,34 @@ class Viewer:
             return
         self.sync_armed = False
         self.repaint_all()
+        print("PdfPane: disarmed (%s)" % (message or "cancelled or timed out"))
         self._set_sync_status(message or "")
+
+    def _report_targets(self, what):
+        """Say, in the console, what is actually on the visible pages.
+
+        Every round of "I click and nothing happens" has come down to not
+        knowing whether the targets were on the page at that moment. This
+        prints it at the one moment it matters, from the html the phantom
+        was built with -- not from what the code believes it would build.
+        """
+        first, last = self.visible
+        print("PdfPane: %s -- pages %d-%d, mode %s"
+              % (what, first + 1, last + 1, self.sync_mode()))
+        for page in range(first, last + 1):
+            html = self._html.get(page)
+            if html is None:
+                print("  page %d: no phantom built" % (page + 1))
+                continue
+            count = html.count('<a href="pdfpane:tex/')
+            print("  page %d: %d target(s) in the phantom, %d span(s) known, "
+                  "raster %s"
+                  % (page + 1, count, len(self.line_boxes.get(page, ())) // 4,
+                     "yes" if page in self.cache else "NO"))
+            if count:
+                at = html.find('<a href="pdfpane:tex/')
+                print("    first one: %s" % html[max(0, at - 170):at + 30]
+                      .replace("\n", " "))
 
     def repaint_all(self):
         """Drop every memoised phantom and redraw.
