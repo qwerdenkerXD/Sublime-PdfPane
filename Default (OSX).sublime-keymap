@@ -58,6 +58,19 @@
         ]
     },
 
+    // -- back and forward, after a jump -------------------------------------
+    // A link, an outline entry, a forward search and "go to page" all move
+    // you somewhere you did not scroll to. Scrolling itself does not stack.
+    {
+        "keys": ["ctrl+super+left"], "command": "pdf_pane_go_back",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+super+right"], "command": "pdf_pane_go_back",
+        "args": {"forward": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+
     // -- zoom ---------------------------------------------------------------
     // These mirror the key names Sublime's own Default keymap uses for
     // increase_font_size / decrease_font_size on this platform -- verified

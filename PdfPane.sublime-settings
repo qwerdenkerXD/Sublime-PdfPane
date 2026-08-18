@@ -29,6 +29,10 @@
 
     // Memory budget for rasterised pages, in megabytes. Pages are evicted
     // furthest-from-the-viewport first once the resident set exceeds it.
+    // It counts what is RETAINED for a page: the base64 data: URL and the
+    // phantom html that quotes it, which is what actually grows. Sublime's
+    // own decoded pixels are not visible from here and are not counted, so
+    // a document of huge scanned pages will use more than this number says.
     // This is a byte budget rather than a page count because page weight
     // varies by more than an order of magnitude: measured ~250 KB of inlined
     // base64 for vector text at a 1400px render width, and several megabytes

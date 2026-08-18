@@ -18,6 +18,7 @@ position.
   count
 - Re-renders in place when the file changes on disk, holding scroll position
 - Zoom, go to page, PDF outline, keyboard scrolling
+- Back and forward after a jump, and it reopens where you left off
 - An optional dark mode that matches your colour scheme: paper becomes the
   editor background and ink its foreground, while figures keep their colours —
   a yellow curve stays yellow rather than turning blue. Decided per page, so a
@@ -85,6 +86,8 @@ Inside a PdfPane tab:
 | `ctrl+f` | Find in the document |
 | `f3` / `shift+f3` | Find next / previous |
 | `escape` | Clear the highlights (only while a search is up) |
+| `alt+left` / `alt+right` | Back / forward, after a jump |
+| `ctrl+shift+j` | Arm inverse search, then click a line |
 
 macOS uses `super+` in place of `ctrl+`.
 
@@ -161,9 +164,11 @@ Preferences > Package Settings > PdfPane > Settings. Every key is commented
 there. The ones worth knowing:
 
 - `backend` — `"auto"`, `"mupdf"` or `"poppler"`
-- `cache_budget_mb` — memory ceiling for rasterised pages. A byte budget, not
-  a page count, because a page of vector text costs about 250 KB at a 1400px
-  render width and a scanned page costs several megabytes.
+- `cache_budget_mb` — how much a tab keeps of what it has rendered. A byte
+  budget, not a page count, because a page of vector text costs about 250 KB
+  at a 1400px render width and a scanned page costs several megabytes. It
+  counts what PdfPane retains — the inlined page and the phantom quoting it —
+  not the pixels Sublime decodes from them, which no plugin can see.
 - `invert` — `"off"`, `"on"` or `"auto"` (follow the colour scheme)
 - `invert_style` — `"scheme"` remaps the page onto your colour scheme (needs
   MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
@@ -190,9 +195,11 @@ they are not going to be fixed:
   There is also no "match 3 of 47": a total would mean reading the text of
   every page that might match, which for a common word is the whole
   document.
-- **Search needs MuPDF.** poppler-utils ships no structured-text output, so
-  on the Poppler backend pages render normally and search says it is
-  unavailable rather than finding nothing.
+- **Search, links, dark mode and SyncTeX need MuPDF.** poppler-utils ships
+  no structured-text output and no way to enumerate link annotations, so on
+  the Poppler backend pages render normally and everything built on the
+  text — search, clickable cross-references, the scheme-matched dark mode
+  and inverse search — is unavailable rather than quietly broken.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
 - **SyncTeX will answer for a line that produced no output.** `synctex view`
   snaps a comment or preamble line to the nearest thing it knows and reports

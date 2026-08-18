@@ -42,6 +42,9 @@ class PhantomSet:
     def update(self, ph): self.phantoms = ph
 class _Settings(dict):
     def get(self, k, d=None): return dict.get(self, k, d)
+    def set(self, k, v): self[k] = v
+    def erase(self, k): self.pop(k, None)
+    def has(self, k): return k in self
     def add_on_change(self, *a): pass
     def clear_on_change(self, *a): pass
 # One object per name, as the real API does -- a probe that sets a value has

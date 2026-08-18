@@ -671,6 +671,11 @@ class Backend:
     # Whether render_tinted() works. Poppler cannot: the remap is a MuPDF
     # pixmap operation with no command-line equivalent.
     supports_tint = False
+    # Whether links() can report anything. Poppler's command-line tools have
+    # no way to enumerate link annotations, so cross-references are not
+    # clickable there -- and that is a gap to announce rather than a failure
+    # to log.
+    supports_links = False
     speed_factor = 1.0
 
     def __init__(self, tools):
@@ -908,6 +913,7 @@ class MuPdfBackend(Backend):
     name = "mupdf"
     supports_outline = True
     supports_invert = True
+    supports_links = True
     supports_stext = True
     supports_tint = True
     speed_factor = 1.0

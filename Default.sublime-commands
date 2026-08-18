@@ -3,12 +3,35 @@
     // bind what is worth a key, and only inside a PdfPane tab.
     {"caption": "PdfPane: Open PDF", "command": "pdf_pane_open"},
 
+    // The settings and the key bindings were reachable only through
+    // Preferences > Package Settings, which is four clicks and not where a
+    // Sublime user looks first.
+    {
+        "caption": "Preferences: PdfPane Settings",
+        "command": "edit_settings",
+        "args": {
+            "base_file": "${packages}/PdfPane/PdfPane.sublime-settings",
+            "default": "{\n\t$0\n}\n"
+        }
+    },
+    {
+        "caption": "Preferences: PdfPane Key Bindings",
+        "command": "edit_settings",
+        "args": {
+            "base_file": "${packages}/PdfPane/Default ($platform).sublime-keymap",
+            "default": "[\n\t$0\n]\n"
+        }
+    },
+
     {"caption": "PdfPane: Go to page", "command": "pdf_pane_goto_page"},
     {"caption": "PdfPane: Next page", "command": "pdf_pane_step_page",
      "args": {"by": 1}},
     {"caption": "PdfPane: Previous page", "command": "pdf_pane_step_page",
      "args": {"by": -1}},
     {"caption": "PdfPane: Outline", "command": "pdf_pane_outline"},
+    {"caption": "PdfPane: Back", "command": "pdf_pane_go_back"},
+    {"caption": "PdfPane: Forward", "command": "pdf_pane_go_back",
+     "args": {"forward": true}},
     {"caption": "PdfPane: Reload", "command": "pdf_pane_reload"},
 
     {"caption": "PdfPane: Find in document", "command": "pdf_pane_find"},

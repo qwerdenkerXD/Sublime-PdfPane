@@ -127,7 +127,15 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
     def is_visible(self, path=None, files=None, paths=None, group=-1, index=-1):
         # In a menu the entry should only appear over a PDF; in the palette
         # (no arguments at all) it is always available.
-        if path or files or paths or (group is not None and group >= 0):
+        #
+        # "supplied" is not "truthy": the side bar hands over files=[] when a
+        # FOLDER is selected, and an empty list is falsy, so the old test
+        # read that as "no arguments, this is the palette" and offered
+        # "Open in PdfPane" on every directory in the tree.
+        supplied = (path is not None or files is not None
+                    or paths is not None
+                    or (group is not None and group >= 0))
+        if supplied:
             return bool(self._targets(path, files, paths, group, index))
         return True
 
@@ -475,12 +483,37 @@ class PdfPaneGotoPageCommand(PdfPaneBase):
             sublime.status_message("PdfPane: not a page number")
 
 
+class PdfPaneGoBackCommand(PdfPaneBase):
+    """Back to where a jump came from.
+
+    A link, an outline entry, a forward search and "go to page" all move the
+    reader somewhere they did not scroll to, and every other document reader
+    lets them get back. Scrolling is not a jump and does not stack up.
+    """
+
+    def run(self, edit, forward=False):
+        viewer = self.loaded()
+        if not viewer:
+            return
+        moved = viewer.go_forward() if forward else viewer.go_back()
+        if not moved:
+            sublime.status_message(
+                "PdfPane: nothing to go %s to" % ("forward" if forward
+                                                  else "back"))
+
+    def is_enabled(self, forward=False):
+        viewer = self.viewer()
+        if viewer is None:
+            return False
+        return bool(viewer.forward if forward else viewer.back)
+
+
 class PdfPaneStepPageCommand(PdfPaneBase):
 
     def run(self, edit, by=1):
         viewer = self.loaded()
         if viewer:
-            viewer.goto(viewer.current_page() + 1 + int(by))
+            viewer.goto(viewer.current_page() + 1 + int(by), remember=False)
 
 
 class PdfPaneScrollCommand(PdfPaneBase):
@@ -502,7 +535,8 @@ class PdfPaneScrollCommand(PdfPaneBase):
         if to in ("start", "end"):
             viewer.scroll_to_end(start=(to == "start"))
         elif by == "page":
-            viewer.goto(viewer.current_page() + 1 + int(amount))
+            viewer.goto(viewer.current_page() + 1 + int(amount),
+                        remember=False)
         else:
             viewer.scroll_by(float(amount) * self.view.viewport_extent()[1])
 
