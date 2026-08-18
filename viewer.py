@@ -2235,10 +2235,23 @@ class Viewer:
                               key=lambda k: abs((boxes[k * 4 + 1] +
                                                  boxes[k * 4 + 3]) / 2.0
                                                 - middle))[:MAX_TARGETS]
+            # TOP TO BOTTOM, and this is not cosmetic. Every crowd of rows
+            # that answered its presses was emitted in vertical order -- the
+            # click-test crowd, self-check sections 13, 14 and 15 -- and the
+            # one crowd that answered only its first row was emitted in
+            # order of decreasing area, which puts the lifts in no order at
+            # all. minihtml appears to resolve a row's hit region against
+            # its neighbours in document order, so rows whose painted
+            # positions run backwards get regions that describe nothing.
+            #
+            # Ties break by decreasing area, so where two spans share a top
+            # the smaller and more specific one is emitted later and takes
+            # the press.
             order = sorted(
                 keep,
-                key=lambda k: -abs((boxes[k * 4 + 2] - boxes[k * 4]) *
-                                   (boxes[k * 4 + 3] - boxes[k * 4 + 1])))
+                key=lambda k: (boxes[k * 4 + 1],
+                               -abs((boxes[k * 4 + 2] - boxes[k * 4]) *
+                                    (boxes[k * 4 + 3] - boxes[k * 4 + 1]))))
             for i in (k * 4 for k in order):
                 rect = (boxes[i], boxes[i + 1], boxes[i + 2], boxes[i + 3])
                 # No padding: a hotspot grown by half a point would reach

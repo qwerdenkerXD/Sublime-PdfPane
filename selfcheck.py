@@ -1402,6 +1402,7 @@ class _Check:
         self.show_rows_probe(view)
         self.show_dense_probe(view)
         self.show_crowd_probe(view)
+        self.show_order_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1814,5 +1815,66 @@ class _Check:
             'not the problem. If nothing answers, a page can only carry so '
             'many click targets, and inverse search has to put fewer of them '
             'on it.</div>%s%s</body>' % (rows, page, "".join(bands)),
+            sublime.LAYOUT_BLOCK, clicked)])
+        _keep.append(ps)
+
+
+    def show_order_probe(self, view):
+        """Does the DOM order of overlay rows decide whether they answer?
+
+        Every crowd of rows that answered its presses was emitted top to
+        bottom. The one crowd that answered only its first row was emitted
+        in order of decreasing area, which puts the vertical positions in no
+        order at all. That is a correlation across four experiments and an
+        inference, not a measurement -- so here are the two orders side by
+        side, identical in every other way.
+
+        LEFT column: emitted top to bottom. RIGHT column: the same twelve
+        positions, emitted in a shuffled order.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_order")
+        page_w, page_h, band_h, rows = 520, 700, 16, 12
+        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
+            _SWATCH, page_w, page_h)
+        ys = [30 + i * 54 for i in range(rows)]
+        # A fixed shuffle, not a random one: the report has to mean the same
+        # thing every time it is run.
+        shuffled = [7, 2, 11, 0, 5, 9, 3, 1, 8, 4, 10, 6]
+
+        def band(i, y, left):
+            src = _translucent((0, 220, 120, 130) if left else
+                               (255, 140, 0, 130))
+            return ('<div style="line-height:0; font-size:0; '
+                    'position:relative; top:-%dpx; margin-bottom:-%dpx; '
+                    'padding-left:%dpx;">'
+                    '<a href="pdfpane:order/%s/%d"><img src="%s" width="%d" '
+                    'height="%d"></a></div>'
+                    % (page_h - y, band_h, 20 if left else page_w // 2 + 10,
+                       "sorted" if left else "shuffled", i, src,
+                       page_w // 2 - 30, band_h))
+
+        parts = [band(i, ys[i], True) for i in range(rows)]
+        parts += [band(i, ys[i], False) for i in shuffled]
+
+        def clicked(href):
+            _, which, number = href.rsplit("/", 2)
+            msg = ("ORDER: press landed on the %s column, band %s (0 is the "
+                   "topmost of twelve)" % (which.upper(), number))
+            print("PdfPane self-check: " + msg)
+            sublime.status_message("PdfPane self-check: " + msg)
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Order probe (section 16): twelve GREEN '
+            'bands on the left, emitted top to bottom, and twelve ORANGE '
+            'bands on the right at the same heights, emitted in a shuffled '
+            'order. <b>Press three greens and three oranges, spread down the '
+            'page.</b> If the greens answer with their own numbers and the '
+            'oranges do not, then the order rows are written in decides '
+            'whether they can be pressed -- which is what inverse search on '
+            'a page of text depends on.</div>%s%s</body>'
+            % (page, "".join(parts)),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)

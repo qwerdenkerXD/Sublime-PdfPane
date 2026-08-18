@@ -164,6 +164,12 @@ v._html.pop(1, None)
 count = len(tex_hrefs_of(1))
 check("a page of 400 spans is capped", 0 < count <= V.MAX_TARGETS,
       "%d targets" % count)
+# Emission order is load-bearing: a crowd of rows whose painted positions
+# run backwards answers only its first press.
+tops = [int(chunk.split("top:-")[1].split("px")[0])
+        for chunk in v.html(1).split("<div style=\"line-height")[1:]]
+check("targets are emitted top to bottom",
+      tops == sorted(tops, reverse=True), "%s..." % tops[:6])
 v.line_boxes[1] = page2_spans
 v._html.pop(1, None)
 
