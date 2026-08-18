@@ -626,6 +626,19 @@ class PdfPaneSyncSourceCommand(PdfPaneBase):
             viewer.arm_click()
 
 
+class PdfPaneClickTestCommand(PdfPaneBase):
+    """Draw one clickable band on the page and report whether it fires.
+
+    The one measurement that has never been made inside a PdfPane tab: every
+    hotspot probe so far has run in the self-check's scratch view.
+    """
+
+    def run(self, edit):
+        viewer = self.loaded()
+        if viewer:
+            viewer.click_test()
+
+
 class PdfPaneSyncCancelCommand(PdfPaneBase):
 
     def run(self, edit):

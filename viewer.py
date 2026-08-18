@@ -83,6 +83,11 @@ BAND_TEX = BAND_LINK
 # enough to read the text through, solid enough to see where a line ends.
 BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 
+# The click test: one unmissable band, in the real tab, on the real
+# document. Everything else about hotspots has been measured in a scratch
+# view, which is not where they have to work.
+BAND_PROBE = translucent_png((0, 220, 120, 150))
+
 # Where a forward search landed. Bright, and gone again shortly: it answers
 # "which line did I just jump to", and a mark that stayed would be confused
 # with a search highlight for the rest of the session.
@@ -458,6 +463,8 @@ class Viewer:
         # survives a zoom, like every other band.
         self.flash = None
         self.flash_gen = 0
+        # (page, rect) for the click test, or None.
+        self.probe = None
         # Set once the tool has been looked for and not found. Without it a
         # machine with no TeX installation would index a whole document at
         # load and tile every page with click targets whose only possible
@@ -1226,6 +1233,13 @@ class Viewer:
             page, index = int(parts[1]), int(parts[2])
         except ValueError:
             return print("PdfPane: ignored, not a numeric target")
+        if parts[0] == "pdfpane:probe":
+            self.probe = None
+            self.repaint_pages([page])
+            message = ("PdfPane: CLICK TEST PASSED -- a hotspot in this tab "
+                       "delivers its click")
+            print(message)
+            return self._set_sync_status(message)
         if parts[0] == "pdfpane:link":
             self._follow_link(page, index)
         elif parts[0] == "pdfpane:tex":
@@ -1597,6 +1611,30 @@ class Viewer:
             self.repaint_pages([page])
 
     # -- inverse search ----------------------------------------------------
+
+    def click_test(self):
+        """Put one large clickable band on the current page and wait.
+
+        Written because "I can see the targets but cannot click them" has
+        two very different causes -- the press never reaching minihtml, or
+        reaching it and being dropped -- and every measurement of the second
+        so far has been made in a scratch view rather than in a PdfPane tab
+        on a real document. This is the same construct the line targets use,
+        one band, impossible to miss.
+        """
+        if not self.layout:
+            return
+        page = self.current_page()
+        box = self.layout.boxes[page]
+        # The middle half of the page, in rendered points.
+        rect = (box.w_pt * 0.25, box.h_pt * 0.35,
+                box.w_pt * 0.75, box.h_pt * 0.55)
+        self.probe = (page, rect)
+        self.repaint_pages([page])
+        message = ("PdfPane: click the green band on page %d -- the console "
+                   "says whether the click arrived" % (page + 1))
+        print(message)
+        self._set_sync_status(message)
 
     def arm_click(self):
         """Put the click targets on the page and wait for one click.
@@ -1988,6 +2026,10 @@ class Viewer:
         if self.flash is not None and self.flash[0] == page and self.layout:
             add([self.flash[1]], self.layout.boxes[page].w_pt, BAND_FLASH,
                 None)
+
+        if self.probe is not None and self.probe[0] == page and self.layout:
+            add([self.probe[1]], self.layout.boxes[page].w_pt, BAND_PROBE,
+                "pdfpane:probe/%d/0" % page)
 
         entry = self.text_rects.get(page)
         if entry and self.search is not None:

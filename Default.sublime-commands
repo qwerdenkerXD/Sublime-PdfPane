@@ -29,6 +29,11 @@
     {"caption": "PdfPane: Jump to source (then click a line)",
      "command": "pdf_pane_sync_source"},
 
+    // Draws one clickable band on the page: does a hotspot in a PdfPane tab
+    // deliver its click at all? The console answers.
+    {"caption": "PdfPane: Click test",
+     "command": "pdf_pane_click_test"},
+
     // Run this when forward or inverse search does nothing: it reports the
     // binary, the .synctex.gz, which PDF a .tex resolves to, and the raw
     // answer synctex gave.
