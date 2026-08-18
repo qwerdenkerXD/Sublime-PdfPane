@@ -165,6 +165,16 @@ check("it is plain markup -- cursor is ignored in this construct",
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.
 check("a page with no raster gets none even while armed",
       not tex_hrefs_of(2), "%d spans" % len(tex_hrefs_of(2)))
+# A resident page the reader has scrolled past is not a page they can aim
+# at: tiling those cost 180 ms of UI thread and tens of thousands of rows
+# no press could reach.
+v.cache[0] = v.placeholder
+v.visible = (1, 1)
+v._html.pop(0, None)
+check("an off-screen page gets none either", not tex_hrefs_of(0),
+      "%d spans" % len(tex_hrefs_of(0)))
+v.visible = (0, 2)
+v._html.pop(0, None)
 
 # A dense page must not carry more targets than a page will answer: 70 of
 # them fire in the editor and 199 do not, so the cap is what stands between

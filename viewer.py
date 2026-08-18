@@ -673,8 +673,13 @@ class Viewer:
 
     def target_width(self):
         vw = self.view.viewport_extent()[0]
-        margin = settings().get("horizontal_margin", 28)
-        limit = settings().get("max_raster_width", 4000)
+        # Through _int_setting like the rest: a settings file is hand-edited
+        # text, and "28" in quotes or a stray null used to raise inside the
+        # width calculation -- which runs for every page of every document,
+        # so the package simply stopped opening PDFs until the file was
+        # fixed, with a TypeError in a console nobody was reading.
+        margin = _int_setting("horizontal_margin", 28)
+        limit = _int_setting("max_raster_width", 4000)
         return int(max(120, min((vw - margin) * self.zoom, limit)))
 
     def apply_width(self):
@@ -833,7 +838,7 @@ class Viewer:
         costs ~80 ms on MuPDF costs nearly half a second on Poppler, and a
         user scrolling fast would spend all of it on pages already passed.
         """
-        wanted = int(settings().get("prefetch_pages", 2) or 0)
+        wanted = _int_setting("prefetch_pages", 2)
         if wanted <= 0:
             return 0
         return max(1, int(round(wanted / self.backend.speed_factor)))
@@ -906,6 +911,14 @@ class Viewer:
                 continue
 
             data, error = {}, None
+            # The file as it was when this batch started. deliver() rejects
+            # the result if it has moved since -- a LaTeX build rewrites the
+            # PDF in place, and a batch that begins mid-write renders pages
+            # from a document that never existed.
+            try:
+                started = os.path.getmtime(self.path)
+            except OSError:
+                started = None
             try:
                 if tint is not None:
                     rendered = self.backend.render_tinted(
@@ -927,14 +940,15 @@ class Viewer:
             # a render made at the old width or the old inversion as current.
             sublime.set_timeout(
                 lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data,
-                e=error: self.deliver(g, w, iv, t, b, d, e), 0)
+                e=error, m=started: self.deliver(g, w, iv, t, b, d, e, m), 0)
             # Re-check immediately: the batch is out of the picture as far as
             # _next_batch is concerned (it is in `inflight`), so the worker can
             # start the next one without waiting for the delivery to land.
             with self.cond:
                 self._wake = True
 
-    def deliver(self, gen, width, invert, tint, batch, data, error):
+    def deliver(self, gen, width, invert, tint, batch, data, error,
+                mtime=None):
         # Under the lock so that the worker, which reads these three
         # collections while deciding what to render next, never sees a batch
         # half-retired.
@@ -945,6 +959,18 @@ class Viewer:
             # as wrong as one rendered at the previous width.
             stale = (gen != self.generation or width != self.width
                      or invert != self.invert or tint != self.tint)
+            # And a raster read from a file that has changed since is stale
+            # too, whatever its width says. A LaTeX build rewrites the PDF in
+            # place; a batch that started while pdflatex was half way through
+            # renders whatever was on disk at that moment and cached it as
+            # current, so the tab could hold pages from a document that never
+            # existed. poll() sees the mtime move and reloads, but only after
+            # these pages have been shown.
+            if not stale and mtime is not None:
+                try:
+                    stale = os.path.getmtime(self.path) != mtime
+                except OSError:
+                    stale = True
             if not stale:
                 self.cache.update(data)
                 for page in data:
@@ -1157,6 +1183,17 @@ class Viewer:
             self._deliver_links(payload, error)
             return
 
+        # Neither does an index chunk: it describes the DOCUMENT, which is
+        # what index_probes says in its own comment. Gating it meant that
+        # pressing escape while the index was building dropped the chunk in
+        # flight, left index_state at "building" so nothing queued the next
+        # one, and stalled the index for the life of the tab -- taking
+        # inverse search with it, which then answered "reading the text --
+        # try again in a moment" forever.
+        if job[0] == "index":
+            self._deliver_index(job[1], job[2], payload, error)
+            return
+
         # A query the user has moved on from must not record its hits into
         # the session that replaced it: doc_gen does not change when a new
         # search starts, so it cannot catch this on its own.
@@ -1166,10 +1203,7 @@ class Viewer:
                     self._xml_inflight.difference_update(job[1])
             return
 
-        if job[0] == "index":
-            self._deliver_index(job[1], job[2], payload, error)
-        else:
-            self._deliver_hits(job[1], payload, error)
+        self._deliver_hits(job[1], payload, error)
 
     def _deliver_index(self, lo, hi, pages, error):
         if error or pages is None:
@@ -2290,8 +2324,10 @@ class Viewer:
         # targets; the gate is self-invalidating, because deliver() and
         # evict() already drop the memo exactly when a raster arrives or
         # goes.
+        first_visible, last_visible = self.visible
+        on_screen = first_visible <= page <= last_visible
         if boxes and page in self.cache and self.layout \
-                and self.hotspots_wanted():
+                and self.hotspots_wanted() and on_screen:
             width_pt = self.layout.boxes[page].w_pt
             # Biggest first, for the same measured reason: spans do overlap
             # each other -- a tall math glyph, an accent, a superscript --
@@ -2306,10 +2342,16 @@ class Viewer:
                 y0, y1 = window
                 inside = [k for k in keep
                           if boxes[k * 4 + 3] >= y0 and boxes[k * 4 + 1] <= y1]
-                # An empty window means the arithmetic is wrong, not that the
-                # page has no text -- and no targets at all is the failure
-                # mode that reads as "the feature does not work". Falling
-                # back to the whole page is merely too many.
+                # An empty window on a page that IS on screen means the
+                # arithmetic is wrong, and no targets at all is the failure
+                # this feature has already been blamed for once -- so fall
+                # back to the whole page, which is merely too many.
+                #
+                # The gate above is what makes that safe: a page off screen
+                # never reaches here, so the fallback cannot fire for the
+                # 300 resident pages nobody is looking at. It did, and
+                # arming a long document cost 180 ms of blocked UI thread
+                # and 32,715 <a> rows that no press could ever reach.
                 if inside:
                     keep, middle = inside, (y0 + y1) / 2.0
             cap = _int_setting("synctex_max_targets", DEFAULT_MAX_TARGETS)
@@ -2510,6 +2552,15 @@ class Viewer:
         # Keep the calibrated chrome: it is a property of the editor's
         # rendering, not of the document, and re-measuring it costs a frame.
         self.layout = Layout(boxes, chrome=chrome)
+        if self.search is not None:
+            # A session built against the old document walks pages that no
+            # longer exist, or never reaches the ones that appeared: after a
+            # recompile that shortened the document it parks forever, and
+            # after one that lengthened it, it reports "no match" for text
+            # that is there.
+            self.search.n_pages = self.n_pages()
+            self.search.start_page = min(self.search.start_page,
+                                         max(0, self.n_pages() - 1))
         self.apply_width()
         if self.n_pages() != old_pages:
             self.write_buffer()

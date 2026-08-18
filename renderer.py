@@ -192,6 +192,11 @@ def _decode(blob):
     return blob.decode("utf-8", "replace")
 
 
+def timed_out(err):
+    """Did this stderr come from run_bytes giving up on the clock?"""
+    return bool(err) and err.startswith("TIMED OUT")
+
+
 def run_bytes(argv, timeout=120):
     """Run a command silently. Returns (rc, stdout bytes, stderr str).
 
@@ -207,7 +212,12 @@ def run_bytes(argv, timeout=120):
                            creationflags=flags, timeout=timeout)
         return p.returncode, p.stdout, _decode(p.stderr)
     except subprocess.TimeoutExpired:
-        return -1, b"", "timed out after %gs: %s" % (timeout, argv[0])
+        # TIMED OUT is a prefix callers test for. A batch that timed out will
+        # not render faster one page at a time, and retrying each page cost
+        # (N+1) x the timeout of the single render thread -- thirteen minutes
+        # of a dead tab for a batch of six, with the reader watching blank
+        # pages the whole time.
+        return -1, b"", "TIMED OUT after %gs: %s" % (timeout, argv[0])
     except OSError as e:
         return -1, b"", "%s: %s" % (type(e).__name__, e)
 
@@ -296,6 +306,15 @@ def find_tool(name, override_path=None, probe_login_shell=True):
         version = _version_of(name, [override_path])
         if version:
             return ToolSpec(name, [override_path], "native", version)
+        # An explicit path is respected to the letter -- naming one and
+        # getting a different binary would be its own surprise -- but it is
+        # no longer respected in silence. A typo in "mutool_path" used to
+        # demote the whole package to Poppler (slower, no search, no dark
+        # mode, no links) with nothing said anywhere, and this is the one
+        # discovery failure a user can actually correct.
+        print("PdfPane: %s_path is set to %r, which does not run as %s. "
+              "Fix or clear that setting; PdfPane will not fall back to a "
+              "different %s." % (name, override_path, name, name))
         return None
 
     version = _version_of(name, [name])
@@ -1004,7 +1023,13 @@ class MuPdfBackend(Backend):
             return dict(zip(wanted, pngs))
         # A page that fails mid-batch aborts the rest, so the PNGs no longer
         # line up with the request and guessing would put the wrong image on
-        # the wrong page. Fall back to one call per page and keep what works.
+        # the wrong page. Fall back to one call per page and keep what works
+        # -- unless the batch ran out of clock, in which case one call per
+        # page runs out of clock N more times and renders nothing but a dead
+        # tab. Measured: a batch of six cost seven timeouts, thirteen minutes
+        # of the only render thread, with blank pages throughout.
+        if timed_out(err):
+            raise RendererError(err)
         return self._render_singly(pdf, wanted, width, invert)
 
     def _render_singly(self, pdf, pages, width, invert):
@@ -1209,6 +1234,8 @@ class PopplerBackend(Backend):
             run_pages = list(range(a, b + 1))
             if len(pngs) == len(run_pages):
                 found.update(zip(run_pages, pngs))
+            elif timed_out(err):
+                raise RendererError(err)        # see MuPdfBackend.render
             else:
                 found.update(self._render_singly(pdf, run_pages, width))
         return found

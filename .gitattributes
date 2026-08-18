@@ -1,0 +1,13 @@
+# What Package Control installs is what `git archive` of the tag produces, so
+# this is the difference between a 908 KB package and a 5.3 MB one: the test
+# fixtures are 99.4% of the repository's bytes and none of them are of any
+# use to somebody reading a PDF.
+#
+# Never a blanket `/.* export-ignore`. .python-version has to survive -- it
+# is what tells Package Control to load this into the 3.8 plugin host rather
+# than the 3.3 one, where subprocess.run does not exist.
+/tests/         export-ignore
+/docs/          export-ignore
+/tools/         export-ignore
+/.gitignore     export-ignore
+/.gitattributes export-ignore

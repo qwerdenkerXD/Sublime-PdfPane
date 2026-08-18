@@ -29,8 +29,9 @@ sys.path.insert(0, os.path.dirname(HERE))
 from renderer import (Backend, DamagedDocument, MuPdfBackend, PageBox,
                       PopplerBackend, RendererError, clamp_pages,
                       contiguous_runs, detect_backend, encode_png, find_tool,
-                      page_spec, parse_color, png_size, run, solid_png,
-                      split_pngs, translucent_png, win_to_wsl, wsl_to_win)
+                      page_spec, parse_color, png_size, run, run_bytes,
+                      solid_png, split_pngs, timed_out, translucent_png,
+                      win_to_wsl, wsl_to_win)
 
 FIXTURES = os.path.join(HERE, "fixtures")
 
@@ -343,6 +344,18 @@ class TestFindTool(unittest.TestCase):
         self.assertIn(spec.mode, ("native", "wsl"))
         self.assertTrue(spec.version.startswith("mutool "))
         self.assertTrue(spec.argv)
+
+    def test_a_timeout_is_marked_as_one(self):
+        """A batch that ran out of clock must not be retried page by page.
+
+        The retry costs one timeout per page of the only render thread --
+        thirteen minutes for a batch of six -- and cannot succeed, because
+        whatever hung will hang again.
+        """
+        rc, out, err = run_bytes(["sleep", "5"], timeout=0.2)
+        self.assertTrue(timed_out(err), err)
+        self.assertFalse(timed_out(""))
+        self.assertFalse(timed_out("mutool: cannot open document"))
 
     def test_a_nonexistent_tool_is_not_found(self):
         self.assertIsNone(find_tool("pdfpane-no-such-tool",
