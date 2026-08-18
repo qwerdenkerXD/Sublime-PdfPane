@@ -104,6 +104,14 @@ PROBE_COLOURS = ["GREEN", "ORANGE", "MAGENTA", "BLUE"]
 BAND_FLASH = translucent_png((90, 190, 255, 110))
 FLASH_MS = 1400
 
+# The most click targets one page will carry. A page of a dense document
+# holds 199 text spans; a crowd of 70 answers presses and a crowd of 199 is
+# silent, so somewhere between the two a page stops accepting them -- and a
+# reader aiming at one line does not need targets on the parts of the page
+# they cannot see. Targets go to the spans nearest the middle of what is on
+# screen, which is where the aim is.
+MAX_TARGETS = 60
+
 # How long "click a line" waits before giving the page back. Fifteen seconds
 # was too short in practice -- long enough to aim, not long enough to find
 # the line you meant in a document you are still reading.
@@ -485,6 +493,9 @@ class Viewer:
         # what puts the click targets on the page at all.
         self.sync_armed = False
         self.sync_arm_gen = 0
+        # {page: (y0_pt, y1_pt)} frozen when the click was armed, so the
+        # targets stay where the reader saw them even if the view moves.
+        self.arm_slice = {}
         # Reasons already reported in a dialog, so a second attempt is quiet.
         self._sync_told = set()
         # What the pages on screen were last built with, so a settings change
@@ -1704,6 +1715,23 @@ class Viewer:
             print("  ... and %d more" % (len(bands) - 8))
         self._set_sync_status(message)
 
+    def visible_slice(self, page):
+        """(y0, y1) of the part of `page` on screen, in rendered points.
+
+        Everything outside it is a target the reader cannot aim at.
+        """
+        if not self.layout:
+            return None
+        offsets = self.layout.offsets()
+        w_px, h_px = self.layout.page_size(page)
+        if h_px <= 0 or not self.view.is_valid():
+            return None
+        top = self.view.viewport_position()[1] - offsets[page] \
+            - self.layout.chrome
+        bottom = top + self.view.viewport_extent()[1]
+        scale = self.layout.boxes[page].w_pt / float(w_px)
+        return max(0.0, top * scale), max(0.0, bottom * scale)
+
     @staticmethod
     def _span_near(boxes, y_pt):
         """Index of the span whose middle is nearest `y_pt`."""
@@ -1746,6 +1774,12 @@ class Viewer:
         # A leftover click test would sit under the line targets and confuse
         # a report of which band answered.
         self.probe = None
+        first, last = self.visible
+        self.arm_slice = {}
+        for page in range(first, last + 1):
+            window = self.visible_slice(page)
+            if window is not None:
+                self.arm_slice[page] = window
         self.repaint_all()
         self._report_targets("armed")
         self._set_sync_status(
@@ -1760,6 +1794,7 @@ class Viewer:
         if not self.sync_armed:
             return
         self.sync_armed = False
+        self.arm_slice = {}
         self.repaint_all()
         print("PdfPane: disarmed (%s)" % (message or "cancelled or timed out"))
         self._set_sync_status(message or "")
@@ -2179,8 +2214,29 @@ class Viewer:
             # and on the fixtures ~350 of 33,000 sit entirely inside
             # another. Emitting the large box first means the small, more
             # specific one is emitted later and takes the press.
+            keep = list(range(len(boxes) // 4))
+            window = (self.arm_slice or {}).get(page) or \
+                self.visible_slice(page)
+            middle = self.layout.boxes[page].h_pt / 2.0
+            if window is not None:
+                y0, y1 = window
+                inside = [k for k in keep
+                          if boxes[k * 4 + 3] >= y0 and boxes[k * 4 + 1] <= y1]
+                # An empty window means the arithmetic is wrong, not that the
+                # page has no text -- and no targets at all is the failure
+                # mode that reads as "the feature does not work". Falling
+                # back to the whole page is merely too many.
+                if inside:
+                    keep, middle = inside, (y0 + y1) / 2.0
+            if len(keep) > MAX_TARGETS:
+                # Nearest the middle of what is on screen: the aim is there,
+                # and a page carrying too many answers none of them.
+                keep = sorted(keep,
+                              key=lambda k: abs((boxes[k * 4 + 1] +
+                                                 boxes[k * 4 + 3]) / 2.0
+                                                - middle))[:MAX_TARGETS]
             order = sorted(
-                range(len(boxes) // 4),
+                keep,
                 key=lambda k: -abs((boxes[k * 4 + 2] - boxes[k * 4]) *
                                    (boxes[k * 4 + 3] - boxes[k * 4 + 1])))
             for i in (k * 4 for k in order):

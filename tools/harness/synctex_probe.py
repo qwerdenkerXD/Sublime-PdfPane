@@ -126,6 +126,10 @@ def tex_hrefs_of(page):
 
 
 v.cache[1] = v.placeholder
+page2_spans = v.line_boxes[1]
+# Put page 2 on screen, so the viewport-slice arithmetic has something
+# consistent to work with -- targets are only built for what can be aimed at.
+view.scroll = v.layout.offsets()[1]
 v.arm_click()
 check("arming puts targets on the page", len(tex_hrefs_of(1)) >= 3,
       "%d spans" % len(tex_hrefs_of(1)))
@@ -147,6 +151,21 @@ check("armed targets are visible, not transparent",
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.
 check("a page with no raster gets none even while armed",
       not tex_hrefs_of(2), "%d spans" % len(tex_hrefs_of(2)))
+
+# A dense page must not carry more targets than a page will answer: 70 of
+# them fire in the editor and 199 do not, so the cap is what stands between
+# "click a line" and a page that responds to nothing.
+import array as _array
+v.line_boxes[1] = _array.array("f")
+for k in range(400):
+    top = 40.0 + k * 2.0
+    v.line_boxes[1].extend((70.0, top, 300.0, top + 1.5))
+v._html.pop(1, None)
+count = len(tex_hrefs_of(1))
+check("a page of 400 spans is capped", 0 < count <= V.MAX_TARGETS,
+      "%d targets" % count)
+v.line_boxes[1] = page2_spans
+v._html.pop(1, None)
 
 # Emission order IS the overlap policy, now that the editor has answered
 # which of two <a> rows on the same pixels takes a press: the later one.
