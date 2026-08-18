@@ -667,6 +667,15 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             say("  hotspots armed %s" % viewer.hotspots_wanted())
             if not viewer.hotspots_wanted():
                 say("    because: %s" % self._why_not(viewer, settings))
+            elif viewer.index_state == "complete" and viewer.line_boxes:
+                say("")
+                say("  Inverse search is live. Click directly ON a line of")
+                say("  text -- the targets are the text itself, so blank")
+                say("  paper, margins and figures do nothing. There is no")
+                say("  key and no modifier: a plain left click.")
+            elif viewer.index_state in ("building", "absent"):
+                say("    the text index is %s -- click targets appear as it "
+                    "finishes" % viewer.index_state)
         elif path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
                                     ".dtx")):
             say("This tab is a LaTeX source file")

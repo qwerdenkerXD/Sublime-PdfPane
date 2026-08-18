@@ -1,0 +1,25 @@
+// PdfPane: the forward-search gesture, ready to paste.
+//
+// Copy this into your own mouse map -- Preferences > Browse Packages, then
+// User/Default (Windows).sublime-mousemap, or (OSX)/(Linux) -- and
+// ctrl+shift+click in a .tex jumps the PDF to the line you clicked.
+// macOS: replace "ctrl" with "super".
+//
+// It is NOT shipped active, because Sublime binds ctrl+shift+button1 to
+// "add to selection and extend" and PdfPane does not take a gesture from
+// you inside someone else's file type. Inside a PdfPane tab nothing needs a
+// mouse map: a plain click on a line of text already jumps to its source.
+//
+// If you use LaTeXYZ, its "LaTeXYZ: Install Jump to Pdf Mousebinding"
+// command writes the same gesture, and it ends up calling PdfPane anyway.
+[
+	{
+		"button": "button1", "count": 1, "modifiers": ["ctrl", "shift"],
+		"press_command": "pdf_pane_forward_search",
+		"press_args": {"keep_focus": true},
+		"context": [
+			{"key": "selector", "operator": "equal",
+			 "operand": "text.tex.latex"}
+		]
+	}
+]

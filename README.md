@@ -111,9 +111,12 @@ If the `.synctex.gz` is older than the PDF, PdfPane says so and jumps
 anyway. `synctex` itself compares nothing: paired with a stale file it
 answers with the wrong page, exit 0, no warning.
 
-Nothing is bound outside a PdfPane tab, so forward search has no default key.
-If you use LaTeXYZ, its **Install Jump to Pdf Mousebinding** command gives
-you `ctrl+shift+click` and PdfPane answers it. Otherwise bind it yourself:
+Nothing is bound outside a PdfPane tab, so forward search has no default key
+and no default mouse gesture — Sublime already uses `ctrl+shift+click` for
+"add to selection and extend", and PdfPane does not take that from you
+inside someone else's file type. `Example.sublime-mousemap` has the gesture
+ready to paste, and LaTeXYZ's **Install Jump to Pdf Mousebinding** command
+writes the same thing (it calls PdfPane in the end). Or bind a key:
 
 ```json
 { "keys": ["ctrl+alt+j"], "command": "pdf_pane_forward_search",

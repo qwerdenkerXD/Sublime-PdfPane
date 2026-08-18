@@ -1120,6 +1120,13 @@ class Viewer:
         self.index_next = hi + 1
         if self.index_next >= self.n_pages():
             self.index_state = "complete"
+            if hotspots and self.has_text:
+                # Inverse search has no command and no key, so nothing about
+                # the window says it is now available. One line, once, when
+                # it actually becomes true.
+                self._set_sync_status(
+                    "PdfPane: SyncTeX ready -- click a line of text to open "
+                    "its source")
         else:
             self._queue_index_chunk()
         self._resume_step()
