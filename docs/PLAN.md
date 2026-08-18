@@ -347,31 +347,39 @@ from the line boxes the index was already parsing and discarding, packed as
 **Left for the editor**: whether a transparent hotspot over a page of real
 text feels right, and section 12's answer.
 
-## M4b — a tab that *is* the file  *(asked for 2026-08-18, not built)*
+## M4b — a tab that *is* the file  *(built 2026-08-18, needs the editor)*
 
-A PdfPane tab is a `new_file()` scratch buffer carrying the path in a view
-setting, so `view.file_name()` is `None` and every key binding built on
+A PdfPane tab was a `new_file()` scratch buffer carrying the path in a view
+setting, so `view.file_name()` was `None` and every key binding built on
 `${file}` / `${file_path}` — open with the default application, reveal the
-parent directory in Explorer — silently does nothing. The tab should look
-like the file *and* answer like it.
+parent directory — silently did nothing. `prepare_view` now calls
+`View.retarget(path)`, behind `"report_file_name"` (on).
 
-`View.retarget(path)` gives the buffer a file name without loading it, and
-that is the whole feature; the work is the two hazards it opens, neither of
-which can be settled outside the editor:
+That is one line. The rest is the two hazards it opens, and **neither is
+verified outside the editor**:
 
 - **Saving.** A retargeted buffer saves to that path, and this buffer holds
-  one newline per page. `ctrl+s` would truncate the reader's PDF to a few
-  bytes of whitespace. `save`, `save_all` and `prompt_save_as` have to be
-  intercepted for a PdfPane view the way the font-size commands already are
-  — and the interception has to be verified, not assumed.
-- **Reloading.** Sublime watches a file it believes is open. When a LaTeX
-  build rewrites the PDF — the case this package exists for — Sublime may
-  reload it and drop the raw bytes into the buffer, destroying the one-line-
-  per-page shape the layout depends on. `on_reload` / `on_revert` would have
-  to rewrite the buffer and re-apply the phantoms.
+  one newline per page: `ctrl+s` would truncate the reader's PDF. `save` and
+  `prompt_save_as` are intercepted in both `on_text_command` and
+  `on_window_command`, the way the font-size commands already are, and
+  replaced with a command that says there is nothing to save. `save_all` is
+  deliberately not intercepted — it saves dirty views, a scratch view is
+  never dirty, and blocking it would refuse to save someone's real work
+  because a PDF tab had focus.
+  Behind that, a net: `on_pre_save` keeps the file's bytes and `on_post_save`
+  puts them back if what is on disk stopped being a PDF. It should never run.
+  It exists because the interception is an assumption about dispatch, and the
+  cost of that assumption being wrong is somebody's document.
+- **Reloading.** Sublime watches a file it believes is open, and a LaTeX
+  build rewriting the PDF is the case this package exists for. If Sublime
+  reloads it into the buffer, one-line-per-page — which every offset in
+  `layout.py` is derived from — becomes the document's own bytes.
+  `on_reload` / `on_revert` call `rebuild_buffer()`, which writes the buffer
+  again and re-applies the phantoms.
 
-Both are "probably", and probably is what this project has been wrong about
-before. Build it behind the guards, then check it in the editor.
+**To check in the editor**: `ctrl+s` in a PdfPane tab says "nothing to save"
+and leaves the file byte-identical; `${file}` bindings work; a recompile
+still refreshes in place without the buffer filling with `%PDF-1.5`.
 
 ## M5 — Tests and release
 

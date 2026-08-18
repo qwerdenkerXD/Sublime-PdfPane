@@ -615,6 +615,22 @@ class Viewer:
         self.view.run_command("pdf_pane_replace", {"text": "\n".join(lines)})
         self.view.set_read_only(True)
 
+    def rebuild_buffer(self):
+        """Put the buffer back after Sublime reloaded the file into it.
+
+        A tab that reports a filename is a tab Sublime watches, and when the
+        PDF is rewritten -- which is the case this package exists for -- it
+        may reload the file and replace one-line-per-page with the document's
+        own bytes. Every offset in layout.py is derived from that shape, so
+        the buffer is written again and the phantoms with it.
+        """
+        if not self.layout or not self.view.is_valid():
+            return
+        self.write_buffer()
+        self._html.clear()
+        self.apply_phantoms()
+        self.restore_anchor()
+
     # -- phantoms ----------------------------------------------------------
 
     def refresh_placeholder(self):
@@ -2157,6 +2173,13 @@ def prepare_view(view, path):
 
     `pdf_pane` is what the keymap contexts test, and `pdf_pane_path` is what
     survives a restart -- the sweep in plugin_loaded() finds tabs by it.
+
+    retarget() is what makes the tab answer `view.file_name()` with the PDF
+    it is showing, so a key binding built on ${file} or ${file_path} -- open
+    with the system application, reveal the folder -- works on a PdfPane tab
+    the way it works on any other. The buffer holds one line per page, so a
+    save would truncate the document: pdfpane.py refuses `save` and
+    `prompt_save_as` in our tabs, and that refusal is the price of this line.
     """
     s = view.settings()
     s.set("pdf_pane", True)
@@ -2165,6 +2188,11 @@ def prepare_view(view, path):
         s.set(key, value)
     view.set_scratch(True)
     view.assign_syntax("Packages/Text/Plain text.tmLanguage")
+    if settings().get("report_file_name", True):
+        try:
+            view.retarget(path)
+        except Exception as e:              # an API that grew a guard
+            print("PdfPane: could not retarget the tab to %s (%s)" % (path, e))
 
 
 def find_view(window, path):

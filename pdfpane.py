@@ -64,6 +64,30 @@ def offer_disable_auto_open(window):
 
 # --------------------------------------------------------------- internal
 
+class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
+    """What `save` becomes inside a PdfPane tab.
+
+    A tab that reports a filename is a tab Sublime will happily write to, and
+    what it would write is the page-number buffer behind the phantoms. There
+    is nothing to save here -- the document on disk is the document -- so the
+    command is replaced rather than allowed to fail.
+    """
+
+    def run(self, edit):
+        sublime.status_message(
+            "PdfPane: this tab is a view of the PDF, not its text -- there "
+            "is nothing to save")
+
+
+class PdfPaneRefuseSaveWindowCommand(sublime_plugin.WindowCommand):
+    """The same refusal, for the window-command route."""
+
+    def run(self):
+        sublime.status_message(
+            "PdfPane: this tab is a view of the PDF, not its text -- there "
+            "is nothing to save")
+
+
 class PdfPaneReplaceCommand(sublime_plugin.TextCommand):
     """Internal: fill a buffer. Not meant for the palette -- a TextCommand is
     the only way a plugin may write to a view."""
@@ -157,16 +181,44 @@ _FONT_COMMANDS = {
 }
 
 
+# A PdfPane tab reports the PDF as its file name, so ${file} bindings work --
+# and so Sublime believes the buffer belongs to that path. The buffer is one
+# line per page, so saving it would replace the reader's PDF with a few bytes
+# of whitespace. These two never reach it.
+#
+# save_all is deliberately NOT in this list: it saves every dirty view, a
+# scratch view never reports as dirty, and intercepting it would refuse to
+# save someone's actual work because a PDF tab happened to be focused.
+_SAVE_COMMANDS = ("save", "prompt_save_as")
+
+
 class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_text_command(self, view, command_name, args):
+        refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
+        if refuse is not None:
+            return refuse
         return self._zoom_instead(view, command_name, "pdf_pane_zoom")
 
     def on_window_command(self, window, command_name, args):
         # A window command may only be replaced by another window command, so
         # this hands back the wrapper rather than the TextCommand itself.
         view = window.active_view() if window else None
+        refuse = self._refuse_save(view, command_name,
+                                   "pdf_pane_refuse_save_window")
+        if refuse is not None:
+            return refuse
         return self._zoom_instead(view, command_name, "pdf_pane_zoom_window")
+
+    def _refuse_save(self, view, command_name, replacement):
+        """Never let a save reach a PdfPane tab. Both hooks, because
+        Sublime dispatches a built-in through whichever suits the caller and
+        this one has to hold on every route."""
+        if view is None or command_name not in _SAVE_COMMANDS:
+            return None
+        if V.for_view(view) is None:
+            return None
+        return (replacement, {})
 
     def _zoom_instead(self, view, command_name, replacement):
         """Replace a font-size command with a page zoom, inside our tabs only.
@@ -232,6 +284,61 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_activated_async(self, view):
         if V.for_view(view):
             V.ensure_ticking()
+
+    # The command interception above is the guard; this is what happens if it
+    # ever fails. Sublime is being told the buffer belongs to the PDF, and the
+    # buffer is one line per page -- so a save that gets through replaces a
+    # document with a few bytes of whitespace, and the reader loses work that
+    # PdfPane never had a right to touch. on_pre_save keeps the bytes,
+    # on_post_save puts them back if what is on disk is no longer a PDF.
+    #
+    # In normal operation this never runs: no save reaches a PdfPane tab.
+    _rescue = {}
+    RESCUE_LIMIT = 256 * 1024 * 1024
+
+    def on_pre_save(self, view):
+        if V.for_view(view) is None:
+            return
+        path = view.file_name()
+        try:
+            if not path or os.path.getsize(path) > self.RESCUE_LIMIT:
+                return
+            with open(path, "rb") as f:
+                self._rescue[view.id()] = f.read()
+        except OSError as e:
+            print("PdfPane: could not snapshot %s before a save (%s)"
+                  % (path, e))
+
+    def on_post_save(self, view):
+        blob = self._rescue.pop(view.id(), None)
+        if blob is None or V.for_view(view) is None:
+            return
+        path = view.file_name()
+        try:
+            with open(path, "rb") as f:
+                head = f.read(5)
+            if head.startswith(b"%PDF"):
+                return                      # the save did not reach the file
+            with open(path, "wb") as f:
+                f.write(blob)
+        except OSError as e:
+            return print("PdfPane: %s was overwritten by a save and could "
+                         "not be restored (%s)" % (path, e))
+        message = ("PdfPane: a save reached the PDF tab and was undone -- "
+                   "%s is back as it was. Please report this."
+                   % os.path.basename(path))
+        print(message)
+        sublime.status_message(message)
+
+    def on_reload(self, view):
+        # Sublime reloaded the PDF into a buffer that is meant to hold one
+        # line per page. Put it back before anything reads a page offset.
+        viewer = V.for_view(view)
+        if viewer:
+            viewer.rebuild_buffer()
+
+    def on_revert(self, view):
+        self.on_reload(view)
 
     def on_pre_close(self, view):
         viewer = V.for_view(view)

@@ -126,6 +126,13 @@ paste into your own key bindings.
 Scrolling needs its own command because the buffer holds one line per page:
 Sublime's own line motions would jump an entire page at a time.
 
+A PdfPane tab reports the PDF as its file name, so `${file}` and
+`${file_path}` work in your own key bindings and build systems — open the
+document in your system viewer, reveal its folder, copy its path. Saving is
+refused inside the tab: the buffer behind the phantoms is page numbers, not
+the document. Turn `report_file_name` off if you would rather the tab stayed
+anonymous.
+
 ## Settings
 
 Preferences > Package Settings > PdfPane > Settings. Every key is commented

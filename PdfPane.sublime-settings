@@ -79,6 +79,17 @@
     //               reader usually does. No extra cost.
     "invert_style": "scheme",
 
+    // Report the PDF's path as the tab's file name, so a key binding or a
+    // build system that uses ${file} or ${file_path} -- open with the system
+    // application, reveal the containing folder, copy the path -- sees the
+    // document rather than an unsaved buffer.
+    //
+    // The buffer behind the phantoms holds one line per page, so PdfPane
+    // refuses "save" and "save as" in its own tabs while this is on: saving
+    // would replace the PDF with a few bytes of whitespace. Turn it off if
+    // you would rather the tab stayed anonymous.
+    "report_file_name": true,
+
     // SyncTeX, the LaTeX <-> PDF correspondence.
     //
     // Forward search ("PdfPane: Forward search") opens the PDF your .tex
