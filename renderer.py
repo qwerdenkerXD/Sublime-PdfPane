@@ -48,6 +48,18 @@ class PasswordRequired(RendererError):
     """The document is encrypted and we have no password."""
 
 
+class WrongPassword(PasswordRequired):
+    """A password was supplied and the document refused it.
+
+    A subclass so that anything already catching PasswordRequired keeps
+    working, because neither tool can tell the two apart for us: `mutool
+    draw` prints `cannot authenticate password` and pdfinfo `Incorrect
+    password` whether or not -p/-upw was given (measured against an aes-128
+    fixture built with `mutool clean -E aes-128 -U secret -O owner`). The
+    only side that knows is ours -- we passed one and it still refused.
+    """
+
+
 class DamagedDocument(RendererError):
     """The document's structure cannot be trusted.
 
@@ -604,6 +616,70 @@ def _split_text_pages(text, count):
     return chunks[:count]
 
 
+# ------------------------------------------------------ raster area bound
+
+# max_raster_width bounds the width and nothing else, which on a tall page is
+# not a bound at all. Measured on a 612 x 20000 pt page built for this
+# (mutool 1.23.10 / poppler 24.02.0, WSL2), rendering its one page:
+#
+#       width     raster        mutool         peak RSS
+#         800    20.9 Mpx       0.41 s          129 MB
+#        2000   130.7 Mpx       2.48 s          758 MB
+#        4000   522.9 Mpx      10.11 s         3004 MB
+#
+# Ten seconds and three gigabytes for one page, on the single render thread,
+# at the default max_raster_width of 4000. pdftoppm is worse on the same
+# file: 21.6 s and 2.0 GB. Cost is linear in pixels for both -- 5.8 MB of
+# resident set and ~19 ms per megapixel.
+#
+# 40 Mpx is where the bound goes. It is clear of every ordinary page even at
+# the width cap: A4 at 4000 px wide is 22.6 Mpx, US Letter 20.7, a 16:9 slide
+# 9.0, so no document a reader is likely to open changes at all. The worst
+# case it still allows was measured at 4000x10000 -- 0.94 s and 238 MB.
+MAX_RASTER_PIXELS = 40000000
+
+
+def raster_height_cap(width, max_pixels=MAX_RASTER_PIXELS):
+    """The pixel height that keeps `width` x height inside the bound.
+
+    This is what `mutool draw -h` wants. Given both -w and -h and no -f,
+    mutool fits the page inside that box and keeps its aspect ratio --
+    measured, the 20000 pt page above came back 306x10000 for -w 4000
+    -h 10000, and an A4 page is untouched because 5659 < 10000. So the whole
+    bound costs one flag and no knowledge of the page size.
+    """
+    return max(1, int(max_pixels // max(1, int(width))))
+
+
+def bounded_width(width, w_pt, h_pt, max_pixels=MAX_RASTER_PIXELS):
+    """The largest width <= `width` whose raster stays inside the bound.
+
+    For anyone holding the page box -- the viewer does, from geometry() --
+    this is the exact answer rather than raster_height_cap's conservative
+    one, and it is what the Poppler backend has to use: pdftoppm has no
+    fit-within flag pair. Passing -scale-to-x and -scale-to-y together
+    distorts instead of fitting (measured: the 612 x 20000 pt page came back
+    4000x10000, its aspect flattened from 32.7 to 2.5), and -scale-to fits
+    within a square, which would resize every ordinary page too.
+
+    The height a rasteriser derives from a width is rounded *up*, so the
+    condition solved here is `a*w^2 + w <= max_pixels`, not `a*w^2`. Dropping
+    that `+ w` overshot the bound by 5080 pixels on the first tall page it
+    was tried on -- a quarter of a percent, which is nothing, but a bound
+    that is only nearly a bound has to be argued about every time.
+    """
+    width = int(width)
+    if width <= 0:
+        return 1
+    if w_pt <= 0 or h_pt <= 0:
+        return width
+    aspect = h_pt / float(w_pt)
+    if width * (width * aspect + 1) <= max_pixels:
+        return width
+    return max(1, int((-1.0 + (1.0 + 4.0 * aspect * max_pixels) ** 0.5) /
+                      (2.0 * aspect)))
+
+
 # ------------------------------------------------------- failure signatures
 
 # rc is not a usable signal for encryption: `mutool pages` on an encrypted
@@ -621,9 +697,33 @@ _POPPLER_BROKEN_RE = re.compile(
     r"may not be a pdf file|invalid pdf|document stream is empty", re.I)
 
 
-def _raise_for_stderr(err, what):
+def _raise_for_stderr(err, what, password=None):
+    """Turn a tool's stderr into the one failure the caller can act on."""
     if _PASSWORD_RE.search(err):
+        if password:
+            raise WrongPassword("the password for %s is not correct" % what)
         raise PasswordRequired("%s is encrypted and needs a password" % what)
+
+
+def _ends_with_eof(pdf, window=2048):
+    """Does the file end with a %%EOF marker?
+
+    The signal that separates the two documents mutool repairs identically.
+    Measured on the fixtures: every healthy one ends `%%EOF` within eight
+    bytes, and so does a copy whose startxref offset has been overwritten
+    with nines -- mutool repairs that and produces geometry byte-identical to
+    the healthy file. truncated.pdf, a 39 KB head of slides.pdf, has no %%EOF
+    anywhere near its end, and mutool repairs *it* into four plausible pages
+    of a document that has one and a bit.
+    """
+    try:
+        with open(pdf, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - window))
+            return b"%%EOF" in f.read()
+    except OSError:
+        return False
 
 
 # ------------------------------------------------------------ page geometry
@@ -635,18 +735,59 @@ def _norm(box):
     return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
 
 
-def _page_box(media, crop, bounds=None, rot=0):
+def normalise_rotate(value, snap):
+    """/Rotate as the rasteriser will actually apply it.
+
+    PDF 1.7 7.7.3.3 says /Rotate is a multiple of 90. Files in the wild are
+    not, and the two rasterisers then disagree with each other. Measured on a
+    612x792 pt page rendered 300 px wide, one file per value:
+
+        /Rotate      45    100     30    360    450    -90
+        mutool      300    300    300    300    300    300
+          x         x232   x232   x389   x389   x232   x232   -> 90 90 0 0 90 270
+        pdftoppm    300    300    300    300    300    300
+          x         x389   x389   x389   x389   x232   x232   -> 0 0 0 0 90 270
+
+    MuPDF snaps to the nearest multiple of 90 (fz's 90*((rot+45)/90) after
+    folding the value into 0..359); Poppler throws away anything that is not
+    one already. They agree for every legal value, which is every real
+    document. `snap` picks the rule.
+
+    Normalising at the point of reading is what makes PageBox.rot mean the
+    same thing to synctex as it did to the rasteriser: a raw 45 left the
+    transform rotating a page mutool had turned by 90.
+    """
+    value = int(value)
+    if value < 0:
+        value = 360 - (-value) % 360
+    value %= 360
+    if not snap:
+        return value if value % 90 == 0 else 0
+    return (90 * ((value + 45) // 90)) % 360
+
+
+def _page_box(media, crop, bounds=None, rot=0, clip_crop=True):
     """Assemble a PageBox from the raw rectangles a probe reported.
 
     `bounds` is the already-rotated rendered box when the backend can give
-    us one (MuPDF's getBounds); otherwise the clipped CropBox stands in and
-    the caller applies /Rotate itself.
+    us one (MuPDF's getBounds); otherwise the CropBox stands in and the
+    caller applies /Rotate itself.
+
+    `clip_crop` is not taste. PDF 1.7 14.11.2 says the CropBox is intersected
+    with the MediaBox and Poppler obeys: on a page with MediaBox
+    [0 0 612 792] and CropBox [-100 -100 800 1000], pdftoppm rendered
+    300x389, the MediaBox aspect, and pdfinfo -box reported the CropBox
+    already clipped to 612x792. MuPDF does not obey: mutool rendered the same
+    page 300x367, which is the full 900x1100 CropBox. Clipping on the MuPDF
+    side therefore put the rendered box's origin 100 pt right and 208 pt down
+    from where mutool starts drawing -- a synctex transform pointing
+    confidently at the wrong place, on a page that looks fine.
     """
     mx0, my0, mx1, my1 = _norm(media)
     cx0, cy0, cx1, cy1 = _norm(crop)
-    # PDF 1.7 14.11.2: the CropBox is clipped to the MediaBox.
-    cx0, cy0 = max(cx0, mx0), max(cy0, my0)
-    cx1, cy1 = min(cx1, mx1), min(cy1, my1)
+    if clip_crop:
+        cx0, cy0 = max(cx0, mx0), max(cy0, my0)
+        cx1, cy1 = min(cx1, mx1), min(cy1, my1)
     bx0, by0, bx1, by1 = _norm(bounds) if bounds else (cx0, cy0, cx1, cy1)
     return PageBox(bx1 - bx0, by1 - by0, cx0 - mx0, my1 - cy1, rot)
 
@@ -665,6 +806,18 @@ class Backend:
     will fail again, so the caller should mark it rather than re-request it.
     Both take an optional `page_count`; pass it (see clamp_pages) whenever
     the count is known, which after geometry() it always is.
+
+    Every call also takes `password`, which is threaded down to the tool's
+    own flag. It is optional and defaults to None, so a caller that never
+    opens an encrypted document need not know it exists; a caller that does
+    gets PasswordRequired when the document is locked and none was given,
+    and WrongPassword when one was given and refused. The password reaches
+    both tools on the command line, because that is the only interface
+    either of them offers -- it is visible in the process table for the
+    lifetime of the call, and nothing here can change that.
+
+    The render paths also take `max_pixels`, the bound on width x height for
+    one page; see MAX_RASTER_PIXELS. Pass 0 to disable it.
     """
 
     name = ""
@@ -706,16 +859,18 @@ class Backend:
         capability the version banner still advertises."""
         return True
 
-    def geometry(self, pdf):
+    def geometry(self, pdf, password=None):
         raise NotImplementedError
 
-    def render(self, pdf, pages, width, invert=False, page_count=None):
+    def render(self, pdf, pages, width, invert=False, page_count=None,
+               password=None, max_pixels=MAX_RASTER_PIXELS):
         raise NotImplementedError
 
-    def text(self, pdf, pages, page_count=None):
+    def text(self, pdf, pages, page_count=None, password=None):
         raise NotImplementedError
 
-    def render_tinted(self, pdf, pages, width, ink, paper, page_count=None):
+    def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
+                      password=None, max_pixels=MAX_RASTER_PIXELS):
         """Render remapped to two colours, or None where unsupported.
 
         None rather than an exception, like stext(): a backend that cannot do
@@ -724,7 +879,7 @@ class Backend:
         """
         return None
 
-    def stext(self, pdf, pages, form="json", page_count=None):
+    def stext(self, pdf, pages, form="json", page_count=None, password=None):
         """Structured text with positions, or None where unsupported.
 
         None rather than an exception: search highlighting is a feature that
@@ -735,13 +890,30 @@ class Backend:
         """
         return None
 
-    def outline(self, pdf):
+    def outline(self, pdf, password=None):
         return []
 
-    def links(self, pdf):
+    def links(self, pdf, password=None):
         """Clickable rectangles, as PageLink, or [] where unsupported."""
         return []
 
+
+# The prelude every script below is built on. It puts the password at
+# scriptArgs[1] whenever there is a document at all, so a script's own
+# arguments keep fixed indices whether or not one was supplied -- mutool does
+# pass an empty argument through, measured, so the caller always sends one.
+#
+# countPages() answers even on a document nothing has authenticated
+# (measured: 1 for the encrypted fixture), so needsPassword() is the only
+# honest gate. authenticatePassword() accepts either the user or the owner
+# password -- both returned true for the same fixture -- which is why the
+# interface out of this module is one password and not two.
+_OPEN_JS = r"""
+var doc = Document.openDocument(scriptArgs[0]);
+var pw = scriptArgs.length > 1 ? scriptArgs[1] : "";
+var locked = doc.needsPassword() && !doc.authenticatePassword(pw);
+function reportLock() { print(pw ? "BADPASSWORD" : "PASSWORD"); }
+"""
 
 # The geometry probe. It has to be a string written to a temp file at call
 # time: once the package is installed as a zipped .sublime-package there is
@@ -753,10 +925,9 @@ class Backend:
 # produced by dvipdfm and friends. getBounds() resolves inheritance, applies
 # /Rotate, and intersects with the CropBox, which is the box `mutool draw`
 # actually rasterises.
-_GEOMETRY_JS = r"""
-var doc = Document.openDocument(scriptArgs[0]);
-if (doc.needsPassword()) {
-	print("PASSWORD");
+_GEOMETRY_JS = _OPEN_JS + r"""
+if (locked) {
+	reportLock();
 } else {
 	var n = doc.countPages();
 	print("PAGES " + n);
@@ -807,10 +978,9 @@ if (doc.needsPassword()) {
 #
 #   getLinks() bounds are in the rendered box's space, the same one the
 #   structured text uses, so no separate transform is needed.
-_LINKS_JS = r"""
-var doc = Document.openDocument(scriptArgs[0]);
-if (doc.needsPassword()) {
-	print("PASSWORD");
+_LINKS_JS = _OPEN_JS + r"""
+if (locked) {
+	reportLock();
 } else {
 	var n = doc.countPages();
 	for (var i = 0; i < n; i++) {
@@ -854,40 +1024,73 @@ if (doc.needsPassword()) {
 # landslide, and every getSample() is a muJS call. Sampling every pixel of a
 # 64px thumbnail measured 15 ms per page, five seconds for a 338-page
 # document; this way the whole tinted batch costs ~8% more than a plain one.
-_TINT_JS = r"""
-var doc = Document.openDocument(scriptArgs[0]);
-var width = parseInt(scriptArgs[1]);
-var outdir = scriptArgs[2];
-var ink = parseInt(scriptArgs[3]);
-var paper = parseInt(scriptArgs[4]);
+_TINT_JS = _OPEN_JS + r"""
+var width = parseInt(scriptArgs[2]);
+var outdir = scriptArgs[3];
+var ink = parseInt(scriptArgs[4]);
+var paper = parseInt(scriptArgs[5]);
+var maxpx = parseInt(scriptArgs[6]);
 var STEP = 24;
-if (doc.needsPassword()) {
-	print("PASSWORD");
+if (locked) {
+	reportLock();
 } else {
 	var count = doc.countPages();
-	for (var i = 5; i < scriptArgs.length; i++) {
+	for (var i = 7; i < scriptArgs.length; i++) {
 		var n = parseInt(scriptArgs[i]);
 		if (n < 1 || n > count) continue;
 		try {
 			var page = doc.loadPage(n - 1);
 			var b = page.getBounds();
-			var w = b[2] - b[0];
+			var w = b[2] - b[0], h = b[3] - b[1];
 			if (w <= 0) continue;
-			var pix = page.toPixmap(Matrix.scale(width / w, width / w),
+			// The one place the pixel bound can be applied exactly: the page
+			// box is right here, so there is no need for mutool draw's
+			// conservative fit-within box (see raster_height_cap). Solved as
+			// bounded_width does it, on the pixel width rather than the
+			// scale, because toPixmap rounds both dimensions up.
+			var scale = width / w;
+			var a = h / w;
+			if (maxpx > 0 && width * (width * a + 1) > maxpx) {
+				var px = Math.floor((-1 + Math.sqrt(1 + 4 * a * maxpx)) /
+				                    (2 * a));
+				scale = Math.max(1, px) / w;
+			}
+			var pix = page.toPixmap(Matrix.scale(scale, scale),
 			                        ColorSpace.DeviceRGB, false);
 			var hist = [];
 			for (var k = 0; k < 16; k++) hist[k] = 0;
 			for (var y = 0; y < pix.getHeight(); y += STEP)
 				for (var x = 0; x < pix.getWidth(); x += STEP)
 					hist[Math.floor(pix.getSample(x, y, 1) / 16)]++;
-			var modal = 0;
-			for (var k = 1; k < 16; k++) if (hist[k] > hist[modal]) modal = k;
+			var modal = 0, samples = 0;
+			for (var k = 0; k < 16; k++) {
+				samples += hist[k];
+				if (hist[k] > hist[modal]) modal = k;
+			}
+			// A page is only flipped when its brightest-or-darkest band is a
+			// LANDSLIDE, not merely the largest. Measured across the
+			// fixtures, the share of samples in the modal band:
+			//
+			//   a page of text            91 - 100%   (band 15, paper)
+			//   a scanned page            81 -  92%   (band 15)
+			//   a page of figures                91%  (band 15)
+			//   an already-dark slide             92%  (band 1)
+			//   a photograph               18 -  34%  (bands 5 and 10)
+			//
+			// A document has a background; a photograph does not. Deciding
+			// on a plurality turned a sunlit photograph into a negative --
+			// its sun went from (253,250,236) to (57,63,65), the whole frame
+			// inverted, with no way to turn it off. The corpus separates
+			// anywhere between 35% and 80%, so the threshold sits in the
+			// middle of that gap and a page with no dominant background is
+			// left as its author made it.
+			var dominant = samples > 0 && hist[modal] * 100 >= samples * 55;
 			// A light page is flipped first, and with invertLuminance rather
 			// than invert so that hues survive: measured on a yellow diagram,
 			// 14 degrees of hue shift against 177 for a plain tint. A page
 			// that is already dark is already the right way round and must
 			// not be flipped at all. Both then land on the same two colours.
-			if (modal >= 8) pix.invertLuminance();
+			if (dominant && modal >= 8) pix.invertLuminance();
 			pix.tint(paper, ink);
 			pix.saveAsPNG(outdir + "/p" + n + ".png");
 			print("T " + n + " " + modal);
@@ -898,8 +1101,7 @@ if (doc.needsPassword()) {
 }
 """
 
-_OUTLINE_JS = r"""
-var doc = Document.openDocument(scriptArgs[0]);
+_OUTLINE_JS = _OPEN_JS + r"""
 function walk(items, depth) {
 	if (!items) return;
 	for (var i = 0; i < items.length; i++) {
@@ -911,7 +1113,11 @@ function walk(items, depth) {
 		walk(it.down, depth + 1);
 	}
 }
-walk(doc.loadOutline(), 0);
+if (locked) {
+	reportLock();
+} else {
+	walk(doc.loadOutline(), 0);
+}
 """
 
 
@@ -943,12 +1149,16 @@ class MuPdfBackend(Backend):
               % (detail[0] if detail else "no output"))
         return False
 
-    def _run_js(self, script, pdf, args=(), timeout=120):
-        """`mutool run <script> [pdf]`, with the script materialised on disk.
+    def _run_js(self, script, pdf, args=(), timeout=120, password=None):
+        """`mutool run <script> [pdf] [password] [args...]`.
 
         The script is written out rather than read from the package because
         the package may be installed zipped as a .sublime-package, where there
         is no real file for mutool to open.
+
+        The password always occupies scriptArgs[1] when there is a document
+        at all -- see _OPEN_JS -- so that a script's own arguments keep fixed
+        indices whether or not the document is encrypted.
         """
         fd, js_path = tempfile.mkstemp(suffix=".js", prefix="pdfpane-")
         try:
@@ -957,6 +1167,7 @@ class MuPdfBackend(Backend):
             argv = ["run", self.path(js_path)]
             if pdf is not None:
                 argv.append(self.path(pdf))
+                argv.append(password or "")
             argv += [str(a) for a in args]
             return run(self.argv("mutool", *argv), timeout=timeout)
         finally:
@@ -965,12 +1176,19 @@ class MuPdfBackend(Backend):
             except OSError:
                 pass
 
-    def geometry(self, pdf):
-        rc, out, err = self._run_js(_GEOMETRY_JS, pdf)
-        _raise_for_stderr(err, os.path.basename(pdf))
-        if out.startswith("PASSWORD"):
-            raise PasswordRequired(
-                "%s is encrypted and needs a password" % os.path.basename(pdf))
+    def _raise_for_lock(self, out, pdf, password):
+        """The JS scripts report a locked document on stdout, not stderr."""
+        name = os.path.basename(pdf)
+        if out.startswith("BADPASSWORD") or "\nBADPASSWORD" in out:
+            raise WrongPassword("the password for %s is not correct" % name)
+        if out.startswith("PASSWORD") or "\nPASSWORD" in out:
+            raise PasswordRequired("%s is encrypted and needs a password"
+                                   % name)
+
+    def geometry(self, pdf, password=None):
+        rc, out, err = self._run_js(_GEOMETRY_JS, pdf, password=password)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
         if rc != 0 and not out:
             raise DamagedDocument(err.strip() or "mutool run failed on %s"
                                   % os.path.basename(pdf))
@@ -987,9 +1205,15 @@ class MuPdfBackend(Backend):
                 n = [float(x) for x in f[2:15]]
                 # n[12] is /Rotate. The probe has always printed it; until
                 # M4 nothing read it, because the bounds it also prints are
-                # already rotated. SyncTeX is the one thing that is not.
+                # already rotated. SyncTeX is the one thing that is not, so
+                # it is normalised to what mutool did with it.
+                #
+                # clip_crop=False for the other half of the same agreement:
+                # mutool rasterises the CropBox whole, so the offsets have to
+                # be measured from the same rectangle. See _page_box.
+                rot = normalise_rotate(n[12] if len(n) > 12 else 0, snap=True)
                 boxes.append(_page_box(n[4:8], n[8:12], bounds=n[0:4],
-                                       rot=int(n[12]) if len(n) > 12 else 0))
+                                       rot=rot, clip_crop=False))
 
         name = os.path.basename(pdf)
         if not boxes or count is None:
@@ -1000,13 +1224,26 @@ class MuPdfBackend(Backend):
                 boxes=boxes)
 
         if _REPAIR_RE.search(err):
+            # A rebuilt xref is not damage by itself. Any file whose
+            # startxref offset is stale makes mutool repair -- measured on
+            # the fixtures, overwriting the offset in slides.pdf,
+            # inherited-box.pdf and outline.pdf with nines makes mutool
+            # repair all three and then produce geometry byte-identical to
+            # the healthy file. Branding those "damaged" put a warning in the
+            # status bar for the life of the tab, over nothing. Two pieces of
+            # evidence say it is real: a page tree that disagrees with
+            # itself, or a file with no %%EOF, i.e. one that is cut short.
+            # truncated.pdf fails the second and still raises.
+            agree = self._pages_agree(pdf, count, password)
+            if agree and _ends_with_eof(pdf):
+                return boxes
             raise DamagedDocument(
                 "%s is damaged (mutool had to repair its xref); page count "
                 "and layout may be wrong" % name,
-                boxes=boxes, recoverable=self._pages_agree(pdf, count))
+                boxes=boxes, recoverable=agree)
         return boxes
 
-    def _pages_agree(self, pdf, count):
+    def _pages_agree(self, pdf, count, password=None):
         """Second opinion, only ever asked for on a file mutool repaired.
 
         `mutool pages` emits <page pagenum="0"> when the page tree is
@@ -1014,23 +1251,38 @@ class MuPdfBackend(Backend):
         Skipping this on healthy documents keeps the common path to one
         subprocess.
         """
-        rc, out, err = run(self.argv("mutool", "pages", self.path(pdf)))
+        argv = ["pages"]
+        if password:
+            argv += ["-p", password]
+        rc, out, err = run(self.argv("mutool", *(argv + [self.path(pdf)])))
         nums = [int(m) for m in re.findall(r'<page\s+pagenum="(\d+)"', out)]
         if not nums or 0 in nums:
             return False
         return nums == list(range(1, count + 1))
 
-    def render(self, pdf, pages, width, invert=False, page_count=None):
+    def _draw_argv(self, pdf, spec, width, invert, password, max_pixels):
+        argv = self.argv("mutool", "draw", "-o", "-", "-F", "png",
+                         "-w", int(width))
+        if max_pixels:
+            # -w and -h together, without -f, is a fit-within box: it bounds
+            # the pixel count without anyone here knowing the page size, and
+            # leaves every page that already fits alone.
+            argv += ["-h", str(raster_height_cap(width, max_pixels))]
+        if invert:
+            argv.append("-I")               # exact per-channel inversion
+        if password:
+            argv += ["-p", password]
+        argv += [self.path(pdf), spec]
+        return argv
+
+    def render(self, pdf, pages, width, invert=False, page_count=None,
+               password=None, max_pixels=MAX_RASTER_PIXELS):
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
-        argv = self.argv("mutool", "draw", "-o", "-", "-F", "png",
-                         "-w", int(width))
-        if invert:
-            argv.append("-I")               # exact per-channel inversion
-        argv += [self.path(pdf), page_spec(wanted)]
-        rc, out, err = run_bytes(argv)
-        _raise_for_stderr(err, os.path.basename(pdf))
+        rc, out, err = run_bytes(self._draw_argv(
+            pdf, page_spec(wanted), width, invert, password, max_pixels))
+        _raise_for_stderr(err, os.path.basename(pdf), password)
         pngs = split_pngs(out)
         if len(pngs) == len(wanted):
             return dict(zip(wanted, pngs))
@@ -1043,23 +1295,21 @@ class MuPdfBackend(Backend):
         # of the only render thread, with blank pages throughout.
         if timed_out(err):
             raise RendererError(err)
-        return self._render_singly(pdf, wanted, width, invert)
+        return self._render_singly(pdf, wanted, width, invert, password,
+                                   max_pixels)
 
-    def _render_singly(self, pdf, pages, width, invert):
+    def _render_singly(self, pdf, pages, width, invert, password, max_pixels):
         found = {}
         for n in pages:
-            argv = self.argv("mutool", "draw", "-o", "-", "-F", "png",
-                             "-w", int(width))
-            if invert:
-                argv.append("-I")
-            argv += [self.path(pdf), str(n)]
-            rc, out, err = run_bytes(argv)
+            rc, out, err = run_bytes(self._draw_argv(
+                pdf, str(n), width, invert, password, max_pixels))
             pngs = split_pngs(out)
             if len(pngs) == 1:
                 found[n] = pngs[0]
         return found
 
-    def render_tinted(self, pdf, pages, width, ink, paper, page_count=None):
+    def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
+                      password=None, max_pixels=MAX_RASTER_PIXELS):
         """Pages remapped onto two colours. See _TINT_JS.
 
         This is the one call in the file that cannot use stdout: the JS
@@ -1074,13 +1324,12 @@ class MuPdfBackend(Backend):
             return {}
         outdir = tempfile.mkdtemp(prefix="pdfpane-tint-")
         try:
-            args = [int(width), self.path(outdir), int(ink), int(paper)]
+            args = [int(width), self.path(outdir), int(ink), int(paper),
+                    int(max_pixels)]
             args += [str(n) for n in wanted]
-            rc, out, err = self._run_js(_TINT_JS, pdf, args)
-            _raise_for_stderr(err, os.path.basename(pdf))
-            if "PASSWORD" in out:
-                raise PasswordRequired("%s is password protected"
-                                       % os.path.basename(pdf))
+            rc, out, err = self._run_js(_TINT_JS, pdf, args, password=password)
+            _raise_for_stderr(err, os.path.basename(pdf), password)
+            self._raise_for_lock(out, pdf, password)
             found = {}
             for n in wanted:
                 path = os.path.join(outdir, "p%d.png" % n)
@@ -1095,17 +1344,19 @@ class MuPdfBackend(Backend):
         finally:
             _rmtree(outdir)
 
-    def text(self, pdf, pages, page_count=None):
+    def text(self, pdf, pages, page_count=None, password=None):
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
-        rc, out, err = run(self.argv("mutool", "draw", "-o", "-", "-F", "txt",
-                                     self.path(pdf), page_spec(wanted)))
-        _raise_for_stderr(err, os.path.basename(pdf))
+        rc, out, err = run(self.argv("mutool", *(
+            ["draw", "-o", "-", "-F", "txt"] +
+            (["-p", password] if password else []) +
+            [self.path(pdf), page_spec(wanted)])))
+        _raise_for_stderr(err, os.path.basename(pdf), password)
         chunks = _split_text_pages(out, len(wanted))
         return dict(zip(wanted, chunks))
 
-    def stext(self, pdf, pages, form="json", page_count=None):
+    def stext(self, pdf, pages, form="json", page_count=None, password=None):
         """Structured text for `pages`, raw. See pdftext for the parsers.
 
         `form` is "json" for the cheap line-level index (~1.5 KB/page, no
@@ -1117,14 +1368,17 @@ class MuPdfBackend(Backend):
         if not wanted:
             return ""
         fmt = "stext.json" if form == "json" else "stext"
-        rc, out, err = run(self.argv("mutool", "draw", "-o", "-", "-F", fmt,
-                                     self.path(pdf), page_spec(wanted)))
-        _raise_for_stderr(err, os.path.basename(pdf))
+        rc, out, err = run(self.argv("mutool", *(
+            ["draw", "-o", "-", "-F", fmt] +
+            (["-p", password] if password else []) +
+            [self.path(pdf), page_spec(wanted)])))
+        _raise_for_stderr(err, os.path.basename(pdf), password)
         return out
 
-    def outline(self, pdf):
-        rc, out, err = self._run_js(_OUTLINE_JS, pdf)
-        _raise_for_stderr(err, os.path.basename(pdf))
+    def outline(self, pdf, password=None):
+        rc, out, err = self._run_js(_OUTLINE_JS, pdf, password=password)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
         entries = []
         for line in out.splitlines():
             if not line.startswith("O "):
@@ -1138,9 +1392,10 @@ class MuPdfBackend(Backend):
             entries.append((int(f[1]), f[3].strip(), page + 1))
         return entries
 
-    def links(self, pdf):
-        rc, out, err = self._run_js(_LINKS_JS, pdf)
-        _raise_for_stderr(err, os.path.basename(pdf))
+    def links(self, pdf, password=None):
+        rc, out, err = self._run_js(_LINKS_JS, pdf, password=password)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
         links = []
         for line in out.splitlines():
             if not line.startswith("K\t"):
@@ -1172,11 +1427,89 @@ class PopplerBackend(Backend):
     supports_invert = False
     speed_factor = 5.4
 
-    def geometry(self, pdf):
-        rc, out, err = run(self.argv("pdfinfo", "-box", "-f", 1,
-                                     "-l", 1000000, self.path(pdf)))
+    def __init__(self, tools):
+        Backend.__init__(self, tools)
+        # h/w per page, per document, so render() can apply the pixel bound.
+        # It needs the aspect because pdftoppm has no fit-within flag pair
+        # (see bounded_width) and mutool's -h trick is not available here.
+        # geometry() computes it anyway and the viewer always calls geometry()
+        # before rendering, so the real flow pays nothing; the fallback probe
+        # is one pdfinfo, measured at 11 ms against the 2507 ms a 21-page
+        # batch costs on this backend. Keyed by size and mtime because the
+        # document this package exists for is one that gets rewritten.
+        self._aspects = {}
+
+    def _pw(self, password):
+        """The password flags for one password, whichever kind it is.
+
+        Poppler keeps the user and the owner password apart where mutool does
+        not: measured on an aes-128 fixture, `pdfinfo -upw owner` is refused
+        and `-opw owner` works, while mutool's single -p takes either.
+        Passing the one password we have as both flags accepts either kind
+        and was measured not to break the other -- `-upw secret -opw secret`
+        and `-upw owner -opw owner` both open the fixture.
+        """
+        return ["-upw", password, "-opw", password] if password else []
+
+    def _aspect_key(self, pdf):
+        try:
+            st = os.stat(pdf)
+        except OSError:
+            return None
+        return (os.path.abspath(pdf), st.st_size, st.st_mtime)
+
+    def _remember_aspects(self, key, boxes):
+        if key is None:
+            return
+        if len(self._aspects) >= 8:         # more tabs than anyone renders at
+            self._aspects.clear()           # once; a plain flush is enough
+        self._aspects[key] = dict(
+            (i + 1, (b.h_pt / b.w_pt) if b.w_pt > 0 else 0.0)
+            for i, b in enumerate(boxes))
+
+    def _aspects_for(self, pdf, password=None):
+        key = self._aspect_key(pdf)
+        if key is None:
+            return {}
+        if key not in self._aspects:
+            try:
+                self.geometry(pdf, password)        # fills the cache itself
+            except PasswordRequired:
+                # Not cached: the render is about to raise this too, and the
+                # answer changes the moment the viewer has the password.
+                return {}
+            except DamagedDocument as e:
+                self._remember_aspects(key, e.boxes or [])
+            except RendererError:
+                self._remember_aspects(key, [])
+        return self._aspects.get(key, {})
+
+    def _by_width(self, pdf, wanted, width, max_pixels, password):
+        """[(width, pages)] -- the width the bound allows each page.
+
+        Almost always one group at the requested width: the bound binds only
+        on a page whose aspect exceeds max_pixels / width^2, which at the
+        default 4000 px width cap means taller than 2.5:1. Grouping rather
+        than shrinking the whole batch keeps one tall page from blurring the
+        ordinary pages beside it.
+        """
+        width = int(width)
+        if not max_pixels:
+            return [(width, wanted)]
+        aspects = self._aspects_for(pdf, password)
+        groups = {}
+        for n in wanted:
+            a = aspects.get(n) or 0.0
+            w = bounded_width(width, 1.0, a, max_pixels) if a > 0 else width
+            groups.setdefault(w, []).append(n)
+        return sorted(groups.items(), reverse=True)
+
+    def geometry(self, pdf, password=None):
+        rc, out, err = run(self.argv("pdfinfo", *(
+            ["-box", "-f", 1, "-l", 1000000] + self._pw(password) +
+            [self.path(pdf)])))
         name = os.path.basename(pdf)
-        _raise_for_stderr(err, name)
+        _raise_for_stderr(err, name, password)
         if rc != 0 or _POPPLER_BROKEN_RE.search(err):
             raise DamagedDocument(err.strip().splitlines()[0] if err.strip()
                                   else "pdfinfo failed on %s" % name)
@@ -1192,7 +1525,12 @@ class PopplerBackend(Backend):
                 continue
             m = re.match(r"^Page\s+(\d+)\s+rot:\s+(-?\d+)", line)
             if m:
-                rots[int(m.group(1))] = int(m.group(2)) % 360
+                # snap=False: poppler renders a /Rotate that is not a
+                # multiple of 90 upright. Measured, /Rotate 45 on a 612x792
+                # page came back 300x389 from pdftoppm -- the unrotated
+                # aspect -- while mutool gave 300x232.
+                rots[int(m.group(1))] = normalise_rotate(int(m.group(2)),
+                                                         snap=False)
                 continue
             m = re.match(r"^Page\s+(\d+)\s+(MediaBox|CropBox):\s+"
                          r"(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)", line)
@@ -1221,6 +1559,7 @@ class PopplerBackend(Backend):
             if rot in (90, 270):
                 box.w_pt, box.h_pt = box.h_pt, box.w_pt
             boxes.append(box)
+        self._remember_aspects(self._aspect_key(pdf), boxes)
         return boxes
 
     # -cropbox so both backends rasterise the same box; -scale-to-y -1 to keep
@@ -1230,50 +1569,56 @@ class PopplerBackend(Backend):
     _DRAW_FLAGS = ["-png", "-cropbox", "-scale-dimension-before-rotation",
                    "-scale-to-y", "-1"]
 
-    def render(self, pdf, pages, width, invert=False, page_count=None):
+    def _draw_argv(self, pdf, first, last, width, password):
+        return (self.argv("pdftoppm") + self._DRAW_FLAGS + self._pw(password) +
+                ["-scale-to-x", str(int(width)), "-f", str(first),
+                 "-l", str(last), self.path(pdf)])
+
+    def render(self, pdf, pages, width, invert=False, page_count=None,
+               password=None, max_pixels=MAX_RASTER_PIXELS):
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
         if invert:
             raise RendererError("poppler cannot invert; use the MuPDF backend")
         found = {}
-        for a, b in contiguous_runs(wanted):
-            argv = (self.argv("pdftoppm") + self._DRAW_FLAGS +
-                    ["-scale-to-x", str(int(width)), "-f", str(a), "-l", str(b),
-                     self.path(pdf)])
-            rc, out, err = run_bytes(argv)
-            _raise_for_stderr(err, os.path.basename(pdf))
-            pngs = split_pngs(out)
-            run_pages = list(range(a, b + 1))
-            if len(pngs) == len(run_pages):
-                found.update(zip(run_pages, pngs))
-            elif timed_out(err):
-                raise RendererError(err)        # see MuPdfBackend.render
-            else:
-                found.update(self._render_singly(pdf, run_pages, width))
+        for w, group in self._by_width(pdf, wanted, width, max_pixels,
+                                       password):
+            for a, b in contiguous_runs(group):
+                rc, out, err = run_bytes(self._draw_argv(pdf, a, b, w,
+                                                         password))
+                _raise_for_stderr(err, os.path.basename(pdf), password)
+                pngs = split_pngs(out)
+                run_pages = list(range(a, b + 1))
+                if len(pngs) == len(run_pages):
+                    found.update(zip(run_pages, pngs))
+                elif timed_out(err):
+                    raise RendererError(err)    # see MuPdfBackend.render
+                else:
+                    found.update(self._render_singly(pdf, run_pages, w,
+                                                     password))
         return found
 
-    def _render_singly(self, pdf, pages, width):
+    def _render_singly(self, pdf, pages, width, password):
         found = {}
         for n in pages:
-            argv = (self.argv("pdftoppm") + self._DRAW_FLAGS +
-                    ["-scale-to-x", str(int(width)), "-f", str(n), "-l", str(n),
-                     self.path(pdf)])
-            rc, out, err = run_bytes(argv)
+            rc, out, err = run_bytes(self._draw_argv(pdf, n, n, width,
+                                                     password))
             pngs = split_pngs(out)
             if len(pngs) == 1:
                 found[n] = pngs[0]
         return found
 
-    def text(self, pdf, pages, page_count=None):
+    def text(self, pdf, pages, page_count=None, password=None):
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
         found = {}
         for a, b in contiguous_runs(wanted):
-            rc, out, err = run(self.argv("pdftotext", "-f", a, "-l", b,
-                                         self.path(pdf), "-"))
-            _raise_for_stderr(err, os.path.basename(pdf))
+            rc, out, err = run(self.argv("pdftotext", *(
+                ["-f", a, "-l", b] + self._pw(password) +
+                [self.path(pdf), "-"])))
+            _raise_for_stderr(err, os.path.basename(pdf), password)
             run_pages = list(range(a, b + 1))
             found.update(zip(run_pages, _split_text_pages(out, len(run_pages))))
         return found

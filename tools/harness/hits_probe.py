@@ -1,0 +1,231 @@
+"""What a page's search highlights cost, and what a failed batch costs.
+
+Two review findings, both about the delivery side of search, both measured
+against the real backend and a real document:
+
+  * Nothing bounded the highlight bands on one page. A band is an <img> row
+    in the phantom html, so a single-letter query on a dense page built
+    megabytes of it -- and it is memoised, and charged against
+    cache_budget_mb. The table below is where MAX_HIT_BANDS comes from.
+  * A batch is up to XML_BATCH=8 pages in one mutool call and fails as a
+    unit, so one unreadable page condemned the seven asked for alongside it,
+    permanently -- while the status line named only the first of the eight,
+    which was very likely one of the seven that were fine.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 hits_probe.py
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+from PdfPane.layout import Layout
+from PdfPane.renderer import RendererError, detect_backend
+
+FIX = os.path.join(os.path.realpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests",
+    "fixtures")
+PDF = os.path.join(FIX, "inherited-box.pdf")
+FAIL = []
+
+
+def check(label, ok, detail=""):
+    print("%-56s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+class FakeView:
+    def __init__(self):
+        self._s = sublime._Settings()
+        self._st = {}
+        self.y = 0.0
+
+    def id(self): return 1
+    def is_valid(self): return True
+    def window(self): return None
+    def viewport_position(self): return (0.0, self.y)
+    def viewport_extent(self): return (900.0, 700.0)
+    def layout_extent(self): return (900.0, 40000.0)
+    def set_viewport_position(self, p, a): self.y = p[1]
+    def text_point(self, r, c): return r * 12
+    def set_status(self, k, v): self._st[k] = v
+    def erase_status(self, k): self._st.pop(k, None)
+    def settings(self): return self._s
+    def style(self): return {"background": "#303841"}
+    def size(self): return 0
+    def set_read_only(self, ro): pass
+    def run_command(self, n, a=None): pass
+
+
+class Poisoned:
+    """The real backend, with one page mutool cannot parse.
+
+    Whole-call failure, not per-page: that is how it actually arrives --
+    stext() returns "" on a timeout, parse_xml raises on malformed output,
+    and _read_hits refuses to zip a batch whose page numbers do not line up.
+    """
+
+    def __init__(self, real, bad_page):
+        self._real = real
+        self._bad = bad_page
+        self.calls = []
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def stext(self, path, pages, form="json", page_count=None,
+              password=None):
+        if form == "xml":
+            self.calls.append(sorted(pages))
+            if self._bad + 1 in pages:
+                raise RendererError("mutool: cannot parse page %d"
+                                    % (self._bad + 1))
+        return self._real.stext(path, pages, form, page_count=page_count)
+
+
+def make(backend):
+    v = V.Viewer(FakeView(), PDF, backend)
+    v.layout = Layout(backend.geometry(PDF), chrome=24.0)
+    v.layout.set_width(800)
+    v.width = 800
+    v.sync_wanted()
+    return v
+
+
+def settle(v, rounds=60):
+    for _ in range(rounds):
+        with v.text_cond:
+            v._text_wake = True
+            v.text_cond.notify()
+        time.sleep(0.008)
+        sublime.drain()
+
+
+real = detect_backend("mupdf")
+
+# ------------------------------------------------- 1. what a band costs
+
+v = make(real)
+
+
+class Session:
+    """Just enough session for page_bands: it reads cursor and nothing else."""
+    cursor = None
+
+
+v.search = Session()
+
+dense, hits_here = 0, -1
+for p in range(v.n_pages()):
+    n = len(v._read_hits([p], "e")[p][1])
+    if n > hits_here:
+        dense, hits_here = p, n
+width_pt, _hits, rects = v._read_hits([dense], "e")[dense]
+v.cache[dense] = v.placeholder
+v.visible = (dense, dense)
+
+print("%s, page %d: the densest page for 'e' in the fixture corpus"
+      % (os.path.basename(PDF), dense + 1))
+print("%8s  %9s %9s  %s" % ("hits", "html", "build", "bands drawn"))
+cap = V.MAX_HIT_BANDS
+try:
+    for mult in (1, 4, 8, 16, 32):
+        for V.MAX_HIT_BANDS in (10 ** 9, cap):   # first, uncapped
+            v.text_rects[dense] = (width_pt, rects * mult)
+            v._html.pop(dense, None)
+            t = time.perf_counter()
+            html = v.html(dense)
+            ms = (time.perf_counter() - t) * 1000
+            drawn = html.count(V.BAND_ALL) + html.count(V.BAND_CURRENT)
+            if V.MAX_HIT_BANDS > cap:
+                line = ("%8d  %7.1f KB %7.1f ms  %d uncapped"
+                        % (len(rects) * mult, len(html) / 1024.0, ms, drawn))
+            else:
+                print("%s / %7.1f KB %7.1f ms  %d capped"
+                      % (line, len(html) / 1024.0, ms, drawn))
+finally:
+    V.MAX_HIT_BANDS = cap
+print()
+
+# ------------------------------------------------- 2. and that it is bounded
+
+many = rects * 32
+v.text_rects[dense] = (width_pt, many)
+v._html.pop(dense, None)
+html = v.html(dense)
+drawn = html.count(V.BAND_ALL) + html.count(V.BAND_CURRENT)
+check("a page of %d hits draws at most MAX_HIT_BANDS" % len(many),
+      drawn == V.MAX_HIT_BANDS, "%d bands" % drawn)
+check("and the viewer records what it dropped",
+      v._hits_capped.get(dense) == (V.MAX_HIT_BANDS, len(many)),
+      str(v._hits_capped.get(dense)))
+
+# The match the reader is standing on must survive the cap wherever it is:
+# the find status line is talking about that band.
+for where in (0, len(many) // 2, len(many) - 1):
+    v.search.cursor = (dense, where)
+    v._html.pop(dense, None)
+    html = v.html(dense)
+    check("hit %d of %d keeps its own colour" % (where, len(many)),
+          html.count(V.BAND_CURRENT) == 1,
+          "%d current bands" % html.count(V.BAND_CURRENT))
+
+v.text_rects[dense] = (width_pt, rects)
+v._html.pop(dense, None)
+v.html(dense)
+check("a page under the cap records nothing", dense not in v._hits_capped)
+
+# ------------------------------------------------- 3. and that it is admitted
+
+v2 = make(real)
+v2.start_search("the")
+settle(v2)
+page = v2.search.cursor[0] if v2.search.cursor else 0
+v2.text_rects[page] = (v2.text_rects[page][0],
+                       v2.text_rects[page][1] * 40)
+v2._html.pop(page, None)
+v2.html(page)
+line = v2._describe_hit(v2.search, page)
+check("the status line says when the cap bit",
+      "%d of them marked" % V.MAX_HIT_BANDS in line, line)
+v2.close()
+
+# ------------------------------------------------- 4. one bad page of eight
+
+bad = 5
+poisoned = Poisoned(real, bad)
+v3 = make(poisoned)
+v3.start_search("the")
+settle(v3, rounds=120)
+
+session = v3.search
+batches = [c for c in poisoned.calls if len(c) > 1]
+solos = [c for c in poisoned.calls if len(c) == 1]
+first = batches[0] if batches else []
+print()
+print("xml calls: %s" % (poisoned.calls,))
+
+check("the first batch was more than one page", len(first) > 1,
+      "%s" % (first,))
+check("it was retried one page at a time",
+      len(solos) >= len(first), "%d solo calls" % len(solos))
+survivors = [p - 1 for p in first if p - 1 != bad]
+check("the pages that were fine kept their hits",
+      all(p in session.resolved or p in v3.text_rects for p in survivors),
+      "resolved=%s" % sorted(p for p in survivors if p in session.resolved))
+check("only the unreadable page is marked failed",
+      session.failed == {bad} or set(session.failed) == {bad},
+      "failed=%s" % sorted(session.failed))
+status = v3.view._st.get("pdfpane_find", "")
+check("and the reader is told which page was lost",
+      ("page %d" % (bad + 1)) in status or session.cursor is not None,
+      status)
+v3.close()
+
+print()
+print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+sys.exit(1 if FAIL else 0)

@@ -70,6 +70,28 @@ XML_BATCH = 8
 BAND_ALL = translucent_png((255, 224, 0, 90))
 BAND_CURRENT = translucent_png((255, 140, 0, 140))
 
+# The most highlight bands one page will carry. Nothing bounded them, and a
+# band is an <img> row in the phantom html, so the html grows with the
+# density of the match. Measured by hits_probe.py on
+# tests/fixtures/inherited-box.pdf, whose densest page holds 266 matches of
+# "e", and then with that page's hit list replicated to stand in for a dense
+# two-column page:
+#
+#      266 hits    70.9 KB   1.0 ms      2128 hits    563.8 KB    7.8 ms
+#     1064 hits   282.2 KB   4.2 ms      8512 hits   2253.8 KB   33.8 ms
+#
+# Linear, at 0.27 KB and ~4 us per band -- so a single-letter query on a
+# dense page is 30+ ms of blocked UI thread and 2 MB of html, per page,
+# retained in the memo and charged against cache_budget_mb.
+#
+# 500 is where that stops being worth paying: 132.9 KB and 2.2 ms, and a
+# page carrying more than 500 marks of one query is a page where the marks
+# have stopped telling the reader anything. The cap keeps the ones nearest
+# where the reader is looking, the current match always among them, and
+# _describe_hit says when it bit -- a highlight silently missing is exactly
+# the kind of failure this package has been bitten by before.
+MAX_HIT_BANDS = 500
+
 # A link hotspot is a click target, not decoration: fully transparent, so a
 # document does not gain a rectangle over every cross-reference. A SyncTeX
 # line hotspot is the same thing for the same reason -- it is one per line of
@@ -433,10 +455,18 @@ def _tick():
 
 class Viewer:
 
-    def __init__(self, view, path, back):
+    def __init__(self, view, path, back, password=None):
         self.view = view
         self.path = path
         self.backend = back
+        # The password an encrypted document was opened with, if any. Held
+        # for the life of the tab and passed to every backend call: the
+        # prompt happens once, before the tab exists, and each of the calls
+        # below would otherwise meet the same lock again. Never written to a
+        # setting, so it does not survive the session -- and it does travel
+        # on the tool's command line, because that is the only interface
+        # either mutool or pdftoppm offers.
+        self.password = password
         self.layout = None
         self.zoom = 1.0
         self.invert = False
@@ -463,6 +493,22 @@ class Viewer:
         self._wake = False
         self._stopped = False
         self.worker = None
+        # close() is final. _stopped and _text_stopped are not enough on
+        # their own: _ensure_text_worker() cannot tell "the thread died"
+        # from "close() stopped it", so it cleared _text_stopped and started
+        # a fresh daemon thread. PdfPaneFindCommand is the way in -- it
+        # captures the Viewer in the closure it hands to show_input_panel(),
+        # so closing the tab with the find panel open and then pressing
+        # enter indexed the whole document, with real subprocesses, for a
+        # tab that no longer exists. close_probe.py reproduces it.
+        self._closed = False
+        # The phantom list last handed to PhantomSet, and the text points it
+        # was built from. See apply_phantoms.
+        self._pushed = None
+        self._points = []
+        self._points_size = -1
+        # What update_status last wrote, so poll() can stay quiet.
+        self._status_line = None
 
         # -- search ---------------------------------------------------------
         # Everything here is owned by the UI thread except the queues below,
@@ -484,6 +530,11 @@ class Viewer:
         self.index_probes = {}      # page -> (haystack, ...)
         self.has_text = False       # did the index find any text at all?
         self.text_rects = {}        # page -> (page_width_pt, [[rect, ...]])
+        # page -> (bands shown, hits found) where MAX_HIT_BANDS bit. Written
+        # by page_bands as the html is built and read by the find status
+        # line, so the reader is told when a page is showing fewer marks
+        # than it has matches.
+        self._hits_capped = {}
         self._pad = 0               # centring pad, one value per layout
         self._pending_step = None   # direction awaited by find-next
         self.text_cond = threading.Condition()
@@ -494,6 +545,11 @@ class Viewer:
         self._links_want = False    # one whole-document link pass
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
+        # Pages split out of a batch that came back unreadable as a batch,
+        # drained one page per job. See _deliver_hits: XML_BATCH is 8, and
+        # one page mutool cannot parse used to condemn the seven it was
+        # asked for alongside.
+        self._xml_solo = []
         self._xml_inflight = set()
         # The query the worker should use, published with search_gen under
         # text_cond as one unit. Reading it off self.search would be two
@@ -563,7 +619,8 @@ class Viewer:
         def work():
             boxes, warning, error = None, "", None
             try:
-                boxes = self.backend.geometry(self.path)
+                boxes = self.backend.geometry(self.path,
+                                              password=self.password)
             except DamagedDocument as e:
                 # A repaired document is still readable; refusing to show it
                 # helps nobody. Say so in the status bar and carry on.
@@ -662,6 +719,7 @@ class Viewer:
 
     def close(self):
         VIEWERS.pop(self.view.id(), None)
+        self._closed = True
         self.generation += 1
         self.doc_gen += 1
         # Two sequential blocks, never nested. The text delivery runs on the
@@ -679,6 +737,10 @@ class Viewer:
             self.ps.update([])
         except Exception:
             pass                    # the view is already gone; nothing to clear
+        # The phantoms are gone, so the record of what was pushed must go
+        # with them, or apply_phantoms would compare against a list that is
+        # no longer up and skip a push it now owes.
+        self._pushed = None
 
     # -- geometry ----------------------------------------------------------
 
@@ -716,6 +778,12 @@ class Viewer:
         self.view.set_read_only(False)
         self.view.run_command("pdf_pane_replace", {"text": "\n".join(lines)})
         self.view.set_read_only(True)
+        # Every text point apply_phantoms cached describes the buffer that
+        # was just replaced, and the phantoms already up have to be
+        # re-established against the new one whatever their content says.
+        self._points = []
+        self._points_size = -1
+        self._pushed = None
 
     def rebuild_buffer(self):
         """Put the buffer back after Sublime reloaded the file into it.
@@ -831,17 +899,57 @@ class Viewer:
         if pad != self._pad:
             self._pad = pad
             self._html.clear()
+        n = self.n_pages()
+        # PhantomSet.update() diffs on (region, content, layout, on_navigate)
+        # and only calls add_phantom for a tuple it has not seen, so a
+        # delivery that changes one page really does redraw one page.
+        # Measured against Sublime's own algorithm (Lib/python33/sublime.py,
+        # ST 4200, copied into phantom_probe.py) over a 338-page document:
+        # one page whose html actually changed costs exactly 1 add_phantom
+        # and 1 erase_phantom_by_id, and a page whose memo was merely dropped
+        # and rebuilt identical costs neither. The diff is not the problem
+        # and is left alone.
+        #
+        # What is left is the O(pages) that is paid whatever the diff then
+        # decides: one text_point() per page to build the list, and one
+        # query_phantoms() carrying every id, three to five times a second
+        # while scrolling. On the Python side alone that is 0.47 ms per call
+        # at 338 pages and 1.64 ms at 1000; the API crossings are on top and
+        # cannot be measured from the harness, which is the reason to cut
+        # them rather than to argue about them.
+        #
+        # Two cuts, both of which change nothing about what is drawn:
+        #
+        #  * the text points are cached. They move only when the buffer is
+        #    rewritten, and view.size() is the one cheap question that
+        #    notices -- including the external reload rebuild_buffer() exists
+        #    for, which no flag of ours would have seen.
+        #  * a push whose content list is the same objects as the one already
+        #    up is skipped. html() is memoised, so unchanged pages come back
+        #    identical; PhantomSet would reach the same verdict after paying
+        #    for it. Identity, not equality: comparing 338 phantoms of 200 KB
+        #    each costs more than the push it would save.
+        size = view.size()
+        if len(self._points) != n or size != self._points_size:
+            self._points = [view.text_point(i, 0) for i in range(n)]
+            self._points_size = size
+            self._pushed = None     # the regions moved; nothing is reusable
+        htmls = [self.html(i) for i in range(n)]
+        if self._pushed is not None and len(self._pushed) == n \
+                and all(a is b for a, b in zip(self._pushed, htmls)):
+            return
         phantoms = []
-        for i in range(self.n_pages()):
-            pt = view.text_point(i, 0)
+        for i in range(n):
+            pt = self._points[i]
             # on_navigate is passed on every rebuild. A bound method compares
             # and hashes equal to itself, so PhantomSet's diff still sees an
             # unchanged phantom and does not redraw a page that has not
             # changed.
             phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
-                                            self.html(i), sublime.LAYOUT_BLOCK,
+                                            htmls[i], sublime.LAYOUT_BLOCK,
                                             self._navigate))
         self.ps.update(phantoms)
+        self._pushed = htmls
 
     # -- the scheduler -----------------------------------------------------
 
@@ -912,6 +1020,8 @@ class Viewer:
             self.cond.notify()
 
     def _ensure_worker(self):
+        if self._closed:
+            return
         if self.worker is None:
             self.worker = threading.Thread(target=self._run, daemon=True)
             self.worker.start()
@@ -966,11 +1076,13 @@ class Viewer:
                 if tint is not None:
                     rendered = self.backend.render_tinted(
                         self.path, [p + 1 for p in batch], width,
-                        tint[0], tint[1], page_count=self.n_pages())
+                        tint[0], tint[1], page_count=self.n_pages(),
+                        password=self.password)
                 else:
                     rendered = self.backend.render(
                         self.path, [p + 1 for p in batch], width,
-                        invert=invert, page_count=self.n_pages())
+                        invert=invert, page_count=self.n_pages(),
+                        password=self.password)
                 for page, png in rendered.items():
                     data[page - 1] = encode_png(png)
             except Exception as e:
@@ -1106,6 +1218,11 @@ class Viewer:
     # -- search ------------------------------------------------------------
 
     def _ensure_text_worker(self):
+        # A closed viewer never gets a worker back. Without this the
+        # is_alive() test below cannot tell "the thread died" from "close()
+        # stopped it", so it cleared _text_stopped and started another one.
+        if self._closed:
+            return
         # is_alive() as well as None: a thread that died takes its queue with
         # it, and `is None` would never notice, leaving every later search
         # waiting forever with no status line.
@@ -1122,6 +1239,14 @@ class Viewer:
         behind a background chunk, and the index must not queue behind the
         prefetch of pages the reader can already see.
         """
+        if self._xml_solo:
+            # One page, and ahead of everything: a walk is parked on the
+            # batch these were split out of, and re-batching them here would
+            # rebuild the request that just failed.
+            pages = self._xml_solo[:1]
+            del self._xml_solo[:1]
+            self._xml_inflight.update(pages)
+            return ("xml", pages)
         if self._xml_urgent:
             pages = self._xml_urgent[:XML_BATCH]
             del self._xml_urgent[:len(pages)]
@@ -1168,7 +1293,8 @@ class Viewer:
                 if job[0] == "index":
                     payload = self._read_index(job[1], job[2])
                 elif job[0] == "links":
-                    payload = self.backend.links(self.path)
+                    payload = self.backend.links(self.path,
+                                                 password=self.password)
                 else:
                     payload = self._read_hits(job[1], query)
             except Exception as e:
@@ -1183,7 +1309,8 @@ class Viewer:
     def _read_index(self, lo, hi):
         """One chunk of the cheap index. Parsed here, off the UI thread."""
         raw = self.backend.stext(self.path, list(range(lo + 1, hi + 2)),
-                                 "json", page_count=self.n_pages())
+                                 "json", page_count=self.n_pages(),
+                                 password=self.password)
         if not raw:
             raise RendererError("no structured text for pages %d-%d"
                                 % (lo + 1, hi + 1))
@@ -1197,7 +1324,8 @@ class Viewer:
         already loses 7 ms per tick to rebuilding phantoms.
         """
         raw = self.backend.stext(self.path, [p + 1 for p in pages], "xml",
-                                 page_count=self.n_pages())
+                                 page_count=self.n_pages(),
+                                 password=self.password)
         if not raw:
             raise RendererError("no structured text for pages %s"
                                 % [p + 1 for p in pages])
@@ -1336,13 +1464,39 @@ class Viewer:
         if session is None:
             return
         if error or payload is None:
+            if len(pages) > 1:
+                # A batch is up to XML_BATCH=8 pages in one mutool call, and
+                # the whole call fails as a unit: an empty answer, a parse
+                # error, or the page-number mismatch _read_hits refuses to
+                # zip. Any one of those can be the doing of a single page,
+                # and condemning the other seven cost them their hits for
+                # the life of the tab -- while the status line named only
+                # the first of the eight, so the reader was told about a
+                # page that was very likely fine. Ask again, one page at a
+                # time, and let each answer for itself. A single page that
+                # fails on the retry falls through below, where it is marked
+                # failed exactly once.
+                with self.text_cond:
+                    for page in pages:
+                        if page not in self._xml_solo:
+                            self._xml_solo.append(page)
+                    self._text_wake = True
+                    self.text_cond.notify()
+                # No _resume_step: the walk stays parked on the retries,
+                # which are now the next jobs the worker will take.
+                self._set_search_status(
+                    "PdfPane: pages %d-%d could not be read together -- "
+                    "trying them one at a time" % (pages[0] + 1,
+                                                   pages[-1] + 1))
+                return
             # Requested-but-absent is the same as failed: a page that cannot
             # be read once reads the same way every time, and without this
             # the search waits on it forever.
             for page in pages:
                 session.mark_failed(page)
-            self._set_search_status("PdfPane: could not read text on page %d"
-                                    % (pages[0] + 1))
+            self._set_search_status(
+                "PdfPane: the text of page %d could not be read -- searching "
+                "the rest" % (pages[0] + 1))
             self._resume_step()
             return
         touched = []
@@ -1351,6 +1505,7 @@ class Viewer:
             if got is None:
                 session.mark_failed(page)
                 self.text_rects.pop(page, None)
+                self._hits_capped.pop(page, None)
                 continue
             width_pt, hits, rects = got
             session.record_page(page, hits)
@@ -1358,6 +1513,7 @@ class Viewer:
                 self.text_rects[page] = (width_pt, rects)
             else:
                 self.text_rects.pop(page, None)
+                self._hits_capped.pop(page, None)
             touched.append(page)
         if touched:
             self.repaint_pages(touched)
@@ -2119,6 +2275,7 @@ class Viewer:
         # substring scan over strings already in memory.
         session.absorb(self.index_probes)
         self.text_rects = {}
+        self._hits_capped = {}
         self._pending_step = None
         # The stamp, the session and the worker's copy of the query change
         # together: the worker reads search_gen and _text_query in one
@@ -2131,6 +2288,7 @@ class Viewer:
             self._text_query = query
             del self._xml_urgent[:]
             del self._xml_want[:]
+            del self._xml_solo[:]
             self._xml_inflight.clear()
         if previous:
             self.repaint_pages(previous)
@@ -2225,9 +2383,17 @@ class Viewer:
     def _describe_hit(self, session, page):
         total = len(session.resolved.get(page) or [])
         index = (session.cursor[1] + 1) if session.cursor else 0
-        return self._set_search_status(
-            "PdfPane: %r -- page %d, match %d of %d on this page"
-            % (session.query, page + 1, index, total))
+        text = ("PdfPane: %r -- page %d, match %d of %d on this page"
+                % (session.query, page + 1, index, total))
+        capped = self._hits_capped.get(page)
+        if capped:
+            # Every match is still walked; only the marks are bounded. Saying
+            # so is the whole difference between a cap and a page that
+            # quietly stopped highlighting -- find-next keeps working, and a
+            # reader who counts the yellow bands would otherwise conclude it
+            # had not.
+            text += "  (%d of them marked)" % capped[0]
+        return self._set_search_status(text)
 
     def _set_search_status(self, text):
         # Set straight onto the view from the UI thread, under its own status
@@ -2272,6 +2438,7 @@ class Viewer:
     def clear_search(self):
         pages = set(self.text_rects)
         self.text_rects = {}
+        self._hits_capped = {}
         self._pending_step = None
         self._cursor_page = None
         # Same atomic publish as start_search: the worker reads the stamp and
@@ -2286,6 +2453,7 @@ class Viewer:
             self._text_query = ""
             del self._xml_urgent[:]
             del self._xml_want[:]
+            del self._xml_solo[:]
             self._xml_inflight.clear()
         if pages:
             self.repaint_pages(pages)
@@ -2321,6 +2489,46 @@ class Viewer:
                     self._xml_want.append(page)
             self._text_wake = True
             self.text_cond.notify()
+
+    def _capped_hits(self, page, per_hit, width_pt, current):
+        """Which hits on `page` get a band, in document order.
+
+        All of them, unless there are more than MAX_HIT_BANDS -- see the
+        constant for what an uncapped dense page costs. What is kept is the
+        run nearest where the reader is looking, plus the current match
+        wherever it is, because the band under the cursor is the one the
+        find-next status line is talking about.
+        """
+        if len(per_hit) <= MAX_HIT_BANDS:
+            self._hits_capped.pop(page, None)
+            return range(len(per_hit))
+
+        def middle_of(k):
+            rects = per_hit[k]
+            return (rects[0][1] + rects[0][3]) / 2.0 if rects else 0.0
+
+        if current >= 0:
+            middle = middle_of(current)
+        else:
+            # visible_slice works in the layout's rendered points and these
+            # rects are in stext units; the two differ whenever the stext
+            # page width does, which is every cropped page. Same uniform
+            # ratio scale_rects applies, in the other direction.
+            window = self.visible_slice(page)
+            box_w = self.layout.boxes[page].w_pt if self.layout else 0.0
+            scale = (width_pt / box_w) if box_w else 1.0
+            middle = ((window[0] + window[1]) / 2.0 * scale if window
+                      else sum(middle_of(k) for k in range(len(per_hit)))
+                      / float(len(per_hit)))
+        keep = sorted(range(len(per_hit)),
+                      key=lambda k: (k != current,
+                                     abs(middle_of(k) - middle)))
+        keep = keep[:MAX_HIT_BANDS]
+        self._hits_capped[page] = (len(keep), len(per_hit))
+        # Back into document order: page_bands sorts everything vertically
+        # before it emits, but the hrefs it builds are positional, so a
+        # scrambled list here would only make that harder to reason about.
+        return sorted(keep)
 
     def page_bands(self, page, width_px, height_px):
         """(bands, hrefs) for a page, in image pixels, already clamped.
@@ -2372,8 +2580,9 @@ class Viewer:
             width_pt, per_hit = entry
             cursor = self.search.cursor
             current = cursor[1] if (cursor and cursor[0] == page) else -1
-            for i, rects in enumerate(per_hit):
-                add(rects, width_pt, BAND_CURRENT if i == current
+            shown = self._capped_hits(page, per_hit, width_pt, current)
+            for i in shown:
+                add(per_hit[i], width_pt, BAND_CURRENT if i == current
                     else BAND_ALL, None, rank=BAND_RANK_HIT)
 
         # SyncTeX line targets go on BEFORE the links, and that order is the
@@ -2584,8 +2793,16 @@ class Viewer:
         which is what makes it survive a restart: Sublime persists them with
         the session and rebuild_views() gets them back.
         """
-        if self.layout and self.view.is_valid():
-            self.view.settings().set("pdf_pane_page", self.current_page() + 1)
+        if not self.layout or not self.view.is_valid():
+            return
+        page = self.current_page() + 1
+        # Read before writing, on the same eight-times-a-second path as the
+        # status line and for the same reason: this is a settings write that
+        # Sublime persists with the session, and the value is unchanged on
+        # all but the tick that turns the page. status_probe.py counts it --
+        # 240 writes over 240 polls, 12 of which changed anything.
+        if self.view.settings().get("pdf_pane_page") != page:
+            self.view.settings().set("pdf_pane_page", page)
 
     def scroll_by(self, dy):
         """Move the viewport by `dy` layout units, clamped to the document."""
@@ -2634,7 +2851,8 @@ class Viewer:
         def work():
             boxes, warning, error = None, "", None
             try:
-                boxes = self.backend.geometry(self.path)
+                boxes = self.backend.geometry(self.path,
+                                              password=self.password)
             except DamagedDocument as e:
                 if e.boxes and e.recoverable:
                     boxes, warning = e.boxes, str(e)
@@ -2730,6 +2948,7 @@ class Viewer:
         self._set_sync_status("")
         pages = set(self.text_rects)
         self.text_rects = {}
+        self._hits_capped = {}
         self._pending_step = None
         if self.search is not None:
             self.search.forget()
@@ -2737,6 +2956,7 @@ class Viewer:
             self._index_want = None
             del self._xml_urgent[:]
             del self._xml_want[:]
+            del self._xml_solo[:]
             self._xml_inflight.clear()
         for page in pages:
             self._html.pop(page, None)
@@ -2751,7 +2971,16 @@ class Viewer:
             parts.append("inverted")
         if self.warning:
             parts.append(self.warning)
-        self.view.set_status("pdfpane", "  ".join(parts))
+        line = "  ".join(parts)
+        # poll() runs eight times a second per tab and this string is the
+        # same one nearly every tick -- it only moves when the topmost page,
+        # the zoom or the inversion does. status_probe.py measures it: 240
+        # polls of a document being read (one page turn every 20 ticks)
+        # wrote the bar 240 times and the session settings 240 times, of
+        # which 12 said anything new.
+        if line != self._status_line:
+            self._status_line = line
+            self.view.set_status("pdfpane", line)
 
     # -- polling -----------------------------------------------------------
 
@@ -2908,17 +3137,44 @@ def prepare_view(view, path):
 
 
 def find_view(window, path):
-    """The tab in `window` already showing `path`, if there is one.
+    """The tab already showing `path`: this window's for preference, then
+    any other window's.
 
-    Scoped to one window deliberately: the prototype searched every viewer in
-    the process and then called *this* window's focus_view() on a view owned
-    by another one, which does nothing visible and loses the click.
+    This window first, because that is where a command issued in it should
+    be answered. Any other window's second, because a second PdfPane tab on
+    one document is a second Viewer: its own render worker rasterising the
+    same pages, its own whole-document text index, its own poll loop over
+    the same file, and both of them writing pdf_pane_page. A forward search
+    from a second window is exactly how that used to happen -- window A
+    holding the PDF, window B holding the .tex, and nothing here looking
+    past window B. twin_probe.py is that arrangement.
+
+    The prototype's mistake is still a mistake, and is why this returns the
+    view and makes no promise about focus: calling *this* window's
+    focus_view() on a view owned by another one does nothing visible.
+    _open_pdf() focuses it through the window that owns it.
     """
     target = os.path.normcase(os.path.abspath(path))
-    for view in window.views():
-        shown = view.settings().get("pdf_pane_path")
-        if shown and os.path.normcase(shown) == target:
-            return view
+
+    def showing(where):
+        for view in where.views():
+            shown = view.settings().get("pdf_pane_path")
+            if shown and os.path.normcase(shown) == target:
+                return view
+        return None
+
+    here = None
+    if window is not None:
+        here = window.id()
+        found = showing(window)
+        if found is not None:
+            return found
+    for other in sublime.windows():
+        if other.id() == here:
+            continue
+        found = showing(other)
+        if found is not None:
+            return found
     return None
 
 
@@ -2950,20 +3206,38 @@ def resolve_pdf(window, tex_path, text, override=None):
     return found[0]
 
 
-def open_pdf(window, path, transient=False, on_ready=None):
+def open_pdf(window, path, transient=False, on_ready=None, password=None):
     """Open `path` in a PdfPane tab, or focus the tab already showing it.
 
     Callable from any thread -- on_load_async is the usual caller -- and every
     view operation is marshalled onto the UI thread.
     """
-    sublime.set_timeout(lambda: _open_pdf(window, path, transient, on_ready), 0)
+    sublime.set_timeout(
+        lambda: _open_pdf(window, path, transient, on_ready, password), 0)
 
 
-def _open_pdf(window, path, transient, on_ready):
+def _open_pdf(window, path, transient, on_ready, password=None):
     path = os.path.abspath(path)
     existing = find_view(window, path)
-    if existing is not None:
-        window.focus_view(existing)
+    # Through the window that owns the view, which is not always this one.
+    home = existing.window() if existing is not None else None
+    if home is not None:
+        home.focus_view(existing)
+        if window is None or home.id() != window.id():
+            # Already open elsewhere, so that tab answers rather than a
+            # second copy of everything behind it. Deliberately not
+            # bring_to_front(): the arrangement this happens in is .tex in
+            # one window and the PDF in another, side by side, and a forward
+            # search there has to move the other window's page WITHOUT
+            # taking the keyboard away from the one being typed in --
+            # PdfPaneForwardSearchCommand's keep_focus defaults to true and
+            # restores the view, not the window, so a raise here would leave
+            # the next keystroke in the wrong place. The status line is the
+            # report, as it is for the "no such file" case just below.
+            sublime.status_message(
+                "PdfPane: %s is already open in another window -- using that "
+                "tab rather than opening it twice"
+                % os.path.basename(path))
         if on_ready:
             on_ready()
         return
@@ -2982,7 +3256,7 @@ def _open_pdf(window, path, transient, on_ready):
     view = window.new_file(flags=sublime.TRANSIENT if transient else 0)
     view.set_name(os.path.basename(path))
     prepare_view(view, path)
-    viewer = Viewer(view, path, _backend)
+    viewer = Viewer(view, path, _backend, password=password)
     VIEWERS[view.id()] = viewer
     viewer.start(on_ready=on_ready,
                  on_error=lambda message: _open_failed(view, path, message))

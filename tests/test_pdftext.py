@@ -25,7 +25,13 @@ from pdftext import (Hit, Line, Page, candidate_pages, fold, hit_rects,
                      page_numbers, parse_json, parse_xml, scale_rects,
                      search_page)
 from test_renderer import (INHERITED, ROTATED, ROTATED_PAGE, SLIDES,
-                           UPRIGHT_PAGE, MUPDF, needs_mupdf)
+                           UPRIGHT_PAGE, MUPDF, decode_rgb_png, needs_mupdf)
+
+# The two fixtures with no font in them, kept here rather than in
+# test_renderer.py because the text model is the only thing that reads them:
+# both are built by tests/fixtures/build-image-fixtures.py.
+SCANNED = os.path.join(HERE, "fixtures", "scanned.pdf")
+PHOTOGRAPH = os.path.join(HERE, "fixtures", "photograph.pdf")
 
 
 class TestFold(unittest.TestCase):
@@ -701,3 +707,106 @@ class TestRowMerging(unittest.TestCase):
         page = parse_xml(self.row(("first", 100, 100),
                                   ("second", 100, 113)))[0]
         self.assertEqual([l.text for l in page.lines], ["first", "second"])
+
+
+@needs_mupdf
+class TestTextFreeDocument(unittest.TestCase):
+    """The "no text layer (probably scanned)" path, end to end.
+
+    viewer.py distinguishes two answers a reader cannot otherwise tell
+    apart: "no match for 'foo'" and "this PDF cannot be searched at all".
+    It decides with one line -- `if probes: self.has_text = True` over every
+    indexed page -- so the whole path is `mutool -F stext.json`, parse_json,
+    probes_of, and nothing else. Every step of it is checked below, with a
+    document that really has no font.
+
+    Every assertion here is a negative, which is the failure mode that
+    passes by accident: a stext call that returned an error page, a parse
+    that dropped everything, or a query that was empty would all produce the
+    same green. So each test that requires nothing of the scan requires the
+    opposite of a fixture that does have text, through the same call.
+    """
+
+    def index(self, pdf, pages):
+        return parse_json(MUPDF.stext(pdf, pages, "json"))
+
+    def has_text(self, pages):
+        """viewer.py's rule, copied: any page with any probe on it."""
+        return any(pdftext.probes_of(page) for page in pages)
+
+    def test_the_fixtures_really_carry_no_font(self):
+        """The fixture's whole claim. mutool would extract text from an
+        invisible OCR layer as happily as from a visible one, so 'no text
+        came out' is only evidence if there was no font to begin with."""
+        for pdf in (SCANNED, PHOTOGRAPH):
+            with open(pdf, "rb") as f:
+                raw = f.read()
+            self.assertNotIn(b"/Font", raw, os.path.basename(pdf))
+            self.assertNotIn(b"/Type/Font", raw, os.path.basename(pdf))
+
+    def test_the_scan_is_a_page_of_text_and_not_a_blank_sheet(self):
+        """A fixture that was white paper would satisfy every other test
+        here while testing nothing. Measured at the fixture's own 496 px:
+        5.9% of page 1 and 7.6% of page 2 are ink."""
+        for page, expect in ((1, 0.059), (2, 0.076)):
+            png = MUPDF.render(SCANNED, [page], 496, page_count=2)[page]
+            w, h, rows = decode_rgb_png(png)
+            ink = sum(1 for row in rows for px in row if px[1] < 200)
+            self.assertAlmostEqual(ink / float(w * h), expect, places=2,
+                                   msg="page %d" % page)
+
+    def test_no_probes_on_any_page(self):
+        pages = self.index(SCANNED, [1, 2])
+        self.assertEqual(len(pages), 2)
+        for page in pages:
+            self.assertEqual(pdftext.probes_of(page), ())
+            self.assertEqual(page.lines, [])
+
+    def test_a_page_that_does_have_text_produces_probes(self):
+        """The control. Without it the test above is satisfied by a broken
+        stext call as well as by a scan."""
+        pages = self.index(INHERITED, [1, 2])
+        self.assertTrue(all(pdftext.probes_of(page) for page in pages))
+
+    def test_no_query_makes_any_page_a_candidate(self):
+        pages = self.index(SCANNED, [1, 2])
+        for query in ("the", "a", "1", "Introduction", "e"):
+            self.assertEqual(candidate_pages(pages, query), [],
+                             "%r found a candidate on a scan" % query)
+
+    def test_searching_a_scanned_page_directly_finds_nothing(self):
+        for page in self.index(SCANNED, [1, 2]):
+            self.assertEqual(search_page(page, "the"), [])
+
+    def test_has_text_is_false_for_the_whole_document(self):
+        """The value the status line is derived from."""
+        self.assertFalse(self.has_text(self.index(SCANNED, [1, 2])))
+        self.assertFalse(self.has_text(self.index(PHOTOGRAPH, [1, 2])))
+        self.assertTrue(self.has_text(self.index(INHERITED, [1, 2])))
+
+    def test_the_search_session_says_none_rather_than_pending(self):
+        """The distinction the whole SearchSession exists for. Once every
+        page is in, a text-free document has to reach NONE -- the viewer
+        only reaches its "no text layer" message after `advance` stops
+        saying PENDING."""
+        session = pdftext.SearchSession("anything", 2)
+        session.add_index_chunk(self.index(SCANNED, [1, 2]), 0)
+        self.assertEqual(session.advance(), (pdftext.NONE,))
+
+    def test_the_xml_form_still_yields_a_page_with_a_box(self):
+        """The visible-page path, which is a different parser. A scanned
+        page still has to lay out and still has to accept a click, so
+        parse_xml must return a Page with the page size on it rather than
+        nothing at all."""
+        pages = parse_xml(MUPDF.stext(SCANNED, [1], "xml"))
+        self.assertEqual(len(pages), 1)
+        self.assertEqual((pages[0].width, pages[0].height), (595.0, 842.0))
+        self.assertEqual(pages[0].lines, [])
+        self.assertEqual(pdftext.span_boxes(pages[0]).tolist(), [])
+
+    def test_page_numbers_still_agree_with_the_parse(self):
+        """A count that disagrees shifts every page's text onto its
+        neighbour, so the empty case has to hold it too."""
+        data = MUPDF.stext(SCANNED, [1, 2], "xml")
+        self.assertEqual(page_numbers(data), [1, 2])
+        self.assertEqual(len(parse_xml(data)), 2)

@@ -55,6 +55,11 @@ _settings = {}
 def load_settings(name): return _settings.setdefault(name, _Settings())
 ENCODED_POSITION = 1
 TRANSIENT = 4
-def active_window(): return None
+def active_window(): return _windows[0] if _windows else None
+# Whatever windows a probe has registered. find_view() looks past the window
+# it was given, and the two-viewers-for-one-document case is only reachable
+# through this call.
+_windows = []
+def windows(): return list(_windows)
 def error_message(msg): _errors.append(msg)
 _errors = []

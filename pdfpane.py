@@ -15,6 +15,7 @@ import sublime
 import sublime_plugin
 
 from . import viewer as V
+from .renderer import PasswordRequired
 
 # The build floor. minihtml's inline-block and text-align need 4085, the
 # measured facts are ST4-only, and Package Control will happily load this into
@@ -62,6 +63,146 @@ def offer_disable_auto_open(window):
     window.show_quick_panel(items, chosen)
 
 
+# How much of a file's tail is searched for /Encrypt. The key sits in the
+# trailer dictionary -- or in the cross-reference stream's own dictionary in
+# PDF 1.5+ -- and both live at the end of the file; an incremental update
+# appends a further trailer after them. Measured on mutool 1.23.10's own
+# output: the last /Encrypt is 185 bytes from the end of an RC4-128 file and
+# 504 bytes from the end of an AES-256 one, so 64 KB is generous.
+ENCRYPT_TAIL = 64 * 1024
+
+
+def looks_encrypted(path):
+    """Is this document worth asking the backend about before opening a tab?
+
+    A gate, not an answer. The real test is a geometry() call, and paying for
+    one before every open is not free: measured on a 152 KB fixture, 5.3 ms
+    on ext4 and 37.8 ms for the same file across /mnt/c, against 0.05 ms and
+    2.7 ms for this read. Encrypted PDFs are rare and everyone would pay.
+
+    A false positive costs one probe that succeeds, which is also what an
+    owner-password-only document does: mutool opens one without a password
+    although /Encrypt is there (measured), so the gate must lead to a probe
+    and never straight to a prompt. A false negative leaves exactly the
+    behaviour that was there before -- the renderer's own refusal.
+    """
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            f.seek(max(0, size - ENCRYPT_TAIL))
+            return b"/Encrypt" in f.read()
+    except OSError:
+        return False
+
+
+def unlock(window, path, proceed):
+    """Ask for the password an encrypted document needs, then `proceed`.
+
+    Before this, an encrypted PDF had no way in at all: the tab opened,
+    geometry() raised PasswordRequired, and the tab closed again behind a
+    status message that was gone before it could be read.
+
+    `proceed(password)` is called with the password that worked, or None for
+    a document that needed none. The backends are deliberately stateless
+    about it -- a password belongs to a tab, not to a process -- so the
+    Viewer holds it and passes it to every later call it makes for this
+    document: render, text, stext, outline, links. Handing it to the backend
+    once and forgetting it would unlock the geometry probe and nothing else,
+    which is a document that opens and then renders no pages.
+    """
+    back = V.backend()
+    # No backend is a different failure with its own message; opening says it.
+    if back is None or not looks_encrypted(path):
+        return proceed(None)
+    _check_password(window, path, back, None, proceed)
+
+
+def _check_password(window, path, back, password, proceed):
+    """One geometry() probe, off the UI thread, and what its answer means."""
+
+    def work():
+        try:
+            if password is None:
+                back.geometry(path)
+            else:
+                back.geometry(path, password=password)
+            wrong = False
+        except PasswordRequired:
+            wrong = True
+        except Exception:
+            # Not this function's failure to report: opening the tab raises
+            # the same thing again, and the Viewer says it in one place.
+            wrong = False
+        # `again` is what tells the reader their password was refused rather
+        # than that the document simply wants one: the first probe carries no
+        # password, so only a later one can be wrong.
+        sublime.set_timeout(
+            lambda: _ask_password(window, path, back, proceed,
+                                  again=password is not None)
+            if wrong else proceed(password), 0)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _ask_password(window, path, back, proceed, again=False):
+    name = os.path.basename(path)
+    if window is None:                          # nothing to ask in
+        return sublime.status_message(
+            "PdfPane: %s needs a password and there is no window to ask in"
+            % name)
+    # show_input_panel is the only text prompt a package has, and it does not
+    # mask: the password is on screen as it is typed. There is no masked
+    # input in the API to use instead, so the README says so rather than
+    # pretending otherwise.
+    window.show_input_panel(
+        "%sPassword for %s:" % ("Wrong password. " if again else "", name), "",
+        lambda text: _check_password(window, path, back, text, proceed),
+        None,
+        lambda: sublime.status_message(
+            "PdfPane: %s stays closed -- it needs a password" % name))
+
+
+def turn_to(window, path, page):
+    """Put a tab that has just opened on the page a caller asked for."""
+    view = V.find_view(window, path) if window is not None else None
+    viewer = V.for_view(view) if view is not None else None
+    if viewer is None or viewer.layout is None:
+        return sublime.status_message(
+            "PdfPane: opened %s, but could not turn to page %s"
+            % (os.path.basename(path), page))
+    try:
+        number = int(page)
+    except (TypeError, ValueError):
+        return sublime.status_message(
+            "PdfPane: %r is not a page number" % (page,))
+    if not 1 <= number <= viewer.n_pages():
+        # goto() clamps, which is the right thing to do to the viewport and
+        # the wrong thing to do silently to a caller that asked for page 400
+        # of a 20-page document.
+        sublime.status_message("PdfPane: %s has %d page(s)"
+                               % (os.path.basename(path), viewer.n_pages()))
+    viewer.goto(number)
+
+
+def open_at(window, path, page=None, on_ready=None):
+    """The one route into a tab: unlock, open, then turn to `page`.
+
+    `page` is 1-based and works whether the tab is already open or not --
+    V.open_pdf calls on_ready either way -- and the jump goes on the back
+    stack, so alt+left returns to where the reader was.
+    """
+
+    def ready():
+        if page is not None:
+            turn_to(window, path, page)
+        if on_ready:
+            on_ready()
+
+    unlock(window, path,
+           lambda password: V.open_pdf(window, path, on_ready=ready,
+                                       password=password))
+
+
 # --------------------------------------------------------------- internal
 
 class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
@@ -103,29 +244,41 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
 
     Reached from the palette (no arguments), the side bar (`files`), the tab
     context menu (`group`/`index`, supplied by Sublime) and other plugins
-    (`path`). With nothing to go on it offers the active file, then asks.
+    (`path`, and `page` with it). With nothing to go on it offers the active
+    file, then asks.
+
+    `page` is a 1-based page number, and it is an argument because Sublime's
+    own convention cannot carry one: open_file's ENCODED_POSITION encodes
+    "file:row:col" and a PDF page is neither a row nor a column. It applies
+    to every file in the call, which only matters if a caller passes several.
     """
 
-    def run(self, path=None, files=None, paths=None, group=-1, index=-1):
+    def run(self, path=None, files=None, paths=None, group=-1, index=-1,
+            page=None):
         targets = self._targets(path, files, paths, group, index)
         if targets:
             for name in targets:
-                V.open_pdf(self.window, name)
+                open_at(self.window, name, page)
             return
 
         view = self.window.active_view()
         current = view.file_name() if view else None
         if current and current.lower().endswith(".pdf"):
-            V.open_pdf(self.window, current)
+            open_at(self.window, current, page)
             return
         start = os.path.dirname(current) if current else ""
         self.window.show_input_panel(
             "PDF path:", start + os.sep if start else "",
-            lambda p: V.open_pdf(self.window, os.path.expanduser(
-                os.path.expandvars(p.strip().strip('"')))),
+            lambda p: open_at(self.window, os.path.expanduser(
+                os.path.expandvars(p.strip().strip('"'))), page),
             None, None)
 
-    def is_visible(self, path=None, files=None, paths=None, group=-1, index=-1):
+    def is_visible(self, path=None, files=None, paths=None, group=-1, index=-1,
+                   page=None):
+        # `page` is accepted and ignored here: Sublime hands is_visible the
+        # same argument dict as run(), and an unexpected key is a TypeError
+        # that hides the entry rather than showing it.
+        #
         # In a menu the entry should only appear over a PDF; in the palette
         # (no arguments at all) it is always available.
         #
@@ -289,8 +442,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 V.report_no_backend()
                 offer_disable_auto_open(window)
                 return
-            V.open_pdf(window, name,
-                       on_ready=lambda: self._close_binary(view))
+            open_at(window, name,
+                    on_ready=lambda: self._close_binary(view))
 
         V.with_backend(go)
 
@@ -452,17 +605,55 @@ class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
 
 
 class PdfPaneZoomCommand(PdfPaneBase):
+    """Zoom by a factor, to an absolute scale, or to a fit.
+
+    `fit` takes "width", "page" or "height"; `true` still means width, which
+    is what it has always meant and what the shipped key bindings send.
+    """
+
+    FITS = ("width", "page", "height")
 
     def run(self, edit, factor=None, absolute=None, fit=False):
         viewer = self.loaded()
         if not viewer:
             return
-        if fit or absolute == "fit":
-            viewer.set_zoom(1.0)
+        mode = fit if isinstance(fit, str) else ("width" if fit else None)
+        if absolute == "fit":
+            mode = "width"
+        if mode is not None:
+            if mode not in self.FITS:
+                return sublime.status_message(
+                    "PdfPane: no such fit: %r -- \"width\", \"page\" or "
+                    "\"height\"" % (mode,))
+            viewer.set_zoom(self._fit(viewer, mode))
         elif absolute is not None:
             viewer.set_zoom(float(absolute))
         elif factor:
             viewer.set_zoom(viewer.zoom * float(factor))
+
+    def _fit(self, viewer, mode):
+        """The zoom that fits the current page the way `mode` asks.
+
+        Fit-width is 1.0 by construction: target_width() rasterises a page to
+        the viewport width less "horizontal_margin". A height fit is
+        therefore a ratio against the page on screen -- its image is
+        page_size()[1] layout units tall at this zoom, and the viewport can
+        show its own height less the per-page chrome. That chrome is
+        layout.chrome, which calibrate() has corrected from a real
+        layout_extent() reading, so this uses the measured figure rather than
+        the 24-unit estimate it starts from.
+
+        Fit-page is the smaller of the two, so a landscape page lands inside
+        the window in both directions instead of hanging off its right edge.
+        """
+        if mode == "width":
+            return 1.0
+        image_height = viewer.layout.page_size(viewer.current_page())[1]
+        room = viewer.view.viewport_extent()[1] - viewer.layout.chrome
+        if image_height <= 0 or room <= 0:      # pragma: no cover
+            return 1.0
+        zoom = viewer.zoom * room / image_height
+        return min(zoom, 1.0) if mode == "page" else zoom
 
 
 class PdfPaneGotoPageCommand(PdfPaneBase):
@@ -665,7 +856,9 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             if keep_focus and window is not None and source.is_valid():
                 window.focus_view(source)
 
-        V.open_pdf(self.view.window(), target, on_ready=ready)
+        # open_at rather than V.open_pdf, so a forward search into an
+        # encrypted document asks for its password like every other open.
+        open_at(self.view.window(), target, on_ready=ready)
 
     def is_enabled(self):
         if not V.settings().get("synctex", True):
@@ -676,6 +869,272 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
 
     def is_visible(self):
         return self.is_enabled()
+
+
+class PdfPaneSyncSourceCommand(PdfPaneBase):
+    """Arm one click: press, click a line, the source opens.
+
+    The alternative -- every line of every page permanently clickable -- was
+    what M4 shipped first, and it is wrong twice over: a click meant to
+    focus the pane teleports the editor, and the targets lie over the
+    document's own hyperlinks with no measured answer for which one a press
+    reaches. Armed, the page is inert until asked.
+    """
+
+    def run(self, edit):
+        viewer = self.loaded()
+        if viewer:
+            viewer.arm_click()
+
+
+class PdfPaneClickTestCommand(PdfPaneBase):
+    """Draw one clickable band on the page and report whether it fires.
+
+    The one measurement that has never been made inside a PdfPane tab: every
+    hotspot probe so far has run in the self-check's scratch view.
+    """
+
+    def run(self, edit, on_a_line=False, crowd=False):
+        viewer = self.loaded()
+        if viewer:
+            viewer.click_test(on_a_line=on_a_line, crowd=crowd)
+
+
+class PdfPaneSyncCancelCommand(PdfPaneBase):
+
+    def run(self, edit):
+        viewer = self.viewer()
+        if viewer:
+            viewer.disarm_click()
+
+    def is_enabled(self):
+        viewer = self.viewer()
+        return viewer is not None and viewer.sync_armed
+
+
+class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
+    """Why SyncTeX is or is not working here, with the raw output.
+
+    Written because "forward search does nothing" has half a dozen causes
+    that all look identical from the outside: no binary, no .synctex.gz
+    because the build does not pass -synctex=1, a PDF that is not the one
+    this .tex builds, a stale sidecar, a path that cannot cross the WSL
+    boundary. The status bar can only say one of them, quietly, after the
+    fact. This says all of them, in a tab, with the command it ran.
+    """
+
+    def run(self):
+        view = self.window.active_view()
+        if view is None:
+            return
+        threading.Thread(target=self._collect, args=(view,),
+                         daemon=True).start()
+
+    def _collect(self, view):
+        out = []
+
+        def say(line=""):
+            out.append(line)
+
+        say("PdfPane: SyncTeX status")
+        say("=" * 60)
+        say("")
+        settings = V.settings()
+        say("Settings")
+        for key in ("synctex", "synctex_click", "synctex_path",
+                    "report_file_name"):
+            say("  %-18s %r" % (key, settings.get(key)))
+        say("")
+
+        spec = V.synctex_tool()
+        say("The binary")
+        if spec is None:
+            say("  NOT FOUND. Install TeX Live or MiKTeX, or set "
+                "\"synctex_path\".")
+            say("  Searched: PATH, the platform's usual directories, and "
+                "(on Windows) wsl.exe.")
+        else:
+            say("  %s" % (spec,))
+            say("  runs %s" % ("inside WSL -- paths are translated in both "
+                               "directions" if spec.mode == "wsl"
+                               else "natively"))
+        say("")
+
+        path = view.file_name() or ""
+        viewer = V.for_view(view)
+        pdf = None
+        if viewer is not None:
+            pdf = viewer.path
+            say("This tab is a PdfPane view of")
+            say("  %s" % pdf)
+            say("  pages          %s" % viewer.n_pages())
+            say("  index          %s" % viewer.index_state)
+            say("  line boxes     %d page(s), %d span(s)"
+                % (len(viewer.line_boxes),
+                   sum(len(b) // 4 for b in viewer.line_boxes.values())))
+            # The tab itself, because every hotspot measurement so far was
+            # made in a scratch view and the differences live here.
+            say("  file_name()    %s" % (view.file_name() or "None"))
+            say("  read only      %s   scratch %s"
+                % (view.is_read_only(), view.is_scratch()))
+            say("  phantoms       %d in the set"
+                % len(getattr(viewer.ps, "phantoms", ())))
+            for phantom in getattr(viewer.ps, "phantoms", ())[:1]:
+                say("  on_navigate    %r" % (phantom.on_navigate,))
+            say("  click mode     %s%s"
+                % (viewer.sync_mode(),
+                   "  (armed right now)" if viewer.sync_armed else ""))
+            say("  usable here    %s" % viewer.sync_usable())
+            # What is actually in the phantoms on screen, rather than what
+            # the code thinks it would build. The two came apart once
+            # already: a page memoised before the index arrived kept a
+            # target-free phantom, and every click on it did nothing.
+            first, last = viewer.visible
+            for page in range(first, last + 1):
+                html = viewer._html.get(page)
+                if html is None:
+                    continue
+                # Both numbers, because they answer different questions: the
+                # first is what the reader can click right now, the second is
+                # what arming would put there. Reporting only the first says
+                # "0 targets" about a perfectly healthy inert page.
+                spans = len(viewer.line_boxes.get(page, ())) // 4
+                # Link bands are the only thing drawn after the line
+                # targets, so they are the only thing that can be over them.
+                # Their area says whether that is a real worry on this page.
+                links = viewer.links_by_page.get(page) or []
+                box = viewer.layout.boxes[page]
+                area = sum(abs((b[2] - b[0]) * (b[3] - b[1]))
+                           for b in (l.box for l in links))
+                page_area = box.w_pt * box.h_pt or 1.0
+                say("  page %-4d      %d target(s) on screen, %d span(s) "
+                    "known, %d link(s) covering %.1f%% of the page%s"
+                    % (page + 1, html.count('<a href="pdfpane:tex/'), spans,
+                       len(links), 100.0 * area / page_area,
+                       "" if page in viewer.cache else "  (no raster yet)"))
+            if not viewer.sync_usable():
+                say("    because: %s" % self._why_not(viewer, settings))
+            elif viewer.index_state == "complete" and viewer.line_boxes:
+                say("")
+                if viewer.sync_mode() == "armed":
+                    say("  Inverse search is ready: press ctrl+shift+j IN THIS")
+                    say("  TAB, then click directly ON a line of text. The")
+                    say("  targets are the text itself, so blank paper,")
+                    say("  margins and figures do nothing.")
+                    say("  (After a jump the editor takes the focus, so click")
+                    say("  back into the PDF before pressing it again.)")
+                else:
+                    say("  Inverse search is live: click directly ON a line of")
+                    say("  text. No key, no modifier.")
+            elif viewer.index_state in ("building", "absent"):
+                say("    the text index is %s -- click targets appear as it "
+                    "finishes" % viewer.index_state)
+        elif path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
+                                    ".dtx")):
+            say("This tab is a LaTeX source file")
+            say("  %s" % path)
+            head = view.substr(sublime.Region(0, min(view.size(), 4096)))
+            root, out_dir = V.synctex.resolve_magic(path, head)
+            say("  %%!TEX root              %s" % (root or "(none declared)"))
+            say("  %%!TEX output_directory  %s" % (out_dir or "(none)"))
+            override = view.settings().get("pdf_pane_pdf")
+            say("  pdf_pane_pdf            %s" % (override or "(unset)"))
+            say("")
+            say("  PDFs it could build to, best first:")
+            for candidate in V.synctex.pdf_candidates(path, root, out_dir,
+                                                      override):
+                say("    %s   %s" % ("EXISTS " if os.path.isfile(candidate)
+                                     else "missing", candidate))
+            pdf = V.resolve_pdf(None, path, head, override)
+            say("")
+            say("  chosen: %s" % (pdf or "NONE -- build the document first"))
+        else:
+            say("This tab is neither a PDF nor a .tex, so there is nothing")
+            say("to check. Open one and run this again.")
+
+        if pdf:
+            say("")
+            say("The SyncTeX data")
+            sidecars = V.synctex.sidecars(pdf)
+            if not sidecars:
+                base = os.path.splitext(os.path.basename(pdf))[0]
+                say("  NONE. Neither %s.synctex.gz nor %s.synctex exists "
+                    "beside the PDF." % (base, base))
+                say("")
+                say("  This is the commonest cause of \"nothing happens\":")
+                say("  the PDF was built without -synctex=1, so there is no")
+                say("  correspondence to look anything up in. Add the flag to")
+                say("  your build -- pdflatex -synctex=1, or latexmk with")
+                say("  -synctex=1 -- rebuild, and try again.")
+            else:
+                for name in sidecars:
+                    say("  %s   %d bytes" % (name, os.path.getsize(name)))
+                stale, behind = V.synctex.staleness(pdf)
+                say("  %s" % ("STALE: the PDF is %s newer than the SyncTeX "
+                              "data -- rebuild with -synctex=1"
+                              % V._duration(behind) if stale
+                              else "fresh: not older than the PDF"))
+
+        if pdf and spec is not None and path.lower().endswith(
+                (".tex", ".ltx", ".latex", ".rnw", ".dtx")):
+            say("")
+            say("A real forward-search query, and what it answered")
+            line = view.rowcol(view.sel()[0].end())[0] + 1 if len(view.sel()) \
+                else 1
+            try:
+                argument = V.synctex.view_argument(
+                    line, 1, V.to_tool(spec, os.path.normpath(
+                        os.path.abspath(path))))
+                target = V.to_tool(spec, pdf)
+                say("  $ synctex view -i %s -o %s" % (argument, target))
+                raw, error = V.run_synctex(spec, ["view", "-i", argument,
+                                                  "-o", target])
+                say("")
+                for record_line in (raw or "(no output)").splitlines():
+                    say("  | %s" % record_line)
+                if error:
+                    say("  stderr: %s" % error)
+                records = V.synctex.parse_view(raw or "")
+                say("")
+                say("  parsed: %d record(s)%s"
+                    % (len(records),
+                       "" if records else " -- so nothing to scroll to"))
+                for record in records:
+                    say("    %r" % (record,))
+                untagged = V.synctex.no_tag(raw or "")
+                if untagged:
+                    say("  synctex does not know this file: %s" % untagged)
+                    say("  (it is not part of the document this PDF was "
+                        "built from)")
+            except Exception as e:
+                say("  the query itself failed: %s: %s"
+                    % (type(e).__name__, e))
+
+        say("")
+        text = "\n".join(out)
+        print(text)
+        sublime.set_timeout(lambda: self._show(text), 0)
+
+    def _why_not(self, viewer, settings):
+        if not settings.get("synctex", True):
+            return "\"synctex\" is false"
+        if viewer.sync_mode() == "off":
+            return "\"synctex_click\" is off"
+        if not viewer.backend.supports_stext:
+            return ("the %s backend has no structured text -- inverse search "
+                    "needs MuPDF" % viewer.backend.name)
+        if viewer.sync_absent:
+            return "the synctex binary was not found"
+        if viewer.sync_sidecar is None:
+            return "there is no .synctex.gz beside the PDF"
+        return "unknown -- please report this line"
+
+    def _show(self, text):
+        view = self.window.new_file()
+        view.set_name("PdfPane SyncTeX status")
+        view.set_scratch(True)
+        view.settings().set("word_wrap", False)
+        view.run_command("append", {"characters": text})
 
 
 class PdfPaneReloadCommand(PdfPaneBase):

@@ -17,7 +17,8 @@ position.
 - Renders on demand around the viewport, so open time does not depend on page
   count
 - Re-renders in place when the file changes on disk, holding scroll position
-- Zoom, go to page, PDF outline, keyboard scrolling
+- Zoom — fit the width, a whole page or the height — go to page, PDF
+  outline, keyboard scrolling
 - Back and forward after a jump, and it reopens where you left off
 - An optional dark mode that matches your colour scheme: paper becomes the
   editor background and ink its foreground, while figures keep their colours —
@@ -35,6 +36,7 @@ position.
   it — the right file of a multi-file project, at the right line
 - Print, export the current page as a PNG, or hand the file to your system's
   PDF viewer
+- Asks for the password an encrypted PDF needs, instead of refusing it
 
 ## Requirements
 
@@ -89,7 +91,42 @@ Inside a PdfPane tab:
 | `alt+left` / `alt+right` | Back / forward, after a jump |
 | `ctrl+shift+j` | Arm inverse search, then click a line |
 
-macOS uses `super+` in place of `ctrl+`.
+macOS uses `super+` in place of `ctrl+`, except back and forward, which are
+`ctrl+super+left` / `ctrl+super+right` there. Every binding is gated on being
+inside a PdfPane tab, so `ctrl+0` still focuses the side bar, and `ctrl+s`
+still saves, everywhere else.
+
+Fitting a whole page or the height is in the palette — **PdfPane: Fit whole
+page**, **PdfPane: Fit to height** — and bound to no key: `ctrl+1` and
+`ctrl+2`, which other readers use for them, are Sublime's own `focus_group`.
+Bind them yourself with `{"fit": "page"}` or `{"fit": "height"}` on
+`pdf_pane_zoom` if you want them under a key.
+
+An encrypted PDF asks for its password as it opens, and asks again if it is
+wrong. It is kept in memory for as long as Sublime runs and written nowhere.
+Sublime's input panel is the only text prompt a package has and it does not
+mask, so the password is visible while you type it.
+
+### From another package
+
+`pdf_pane_open` takes a `path` and a `page`, so a bibliography manager, a
+build system or a table-of-contents plugin can put the reader on page 42:
+
+```python
+window.run_command("pdf_pane_open",
+                   {"path": "/home/you/thesis.pdf", "page": 42})
+```
+
+It works whether the tab is already open or not, and the jump goes on the
+back stack, so `alt+left` returns to where the reader was. Sublime's own
+convention for this is `open_file` with `ENCODED_POSITION`, which encodes
+`file:row:col` — a PDF page is neither a row nor a column, hence an
+argument. The same works from a key binding of your own:
+
+```json
+{ "keys": ["ctrl+alt+t"], "command": "pdf_pane_open",
+  "args": {"path": "/home/you/thesis.pdf", "page": 42} }
+```
 
 ### LaTeX
 
@@ -133,8 +170,8 @@ ready to paste. Or bind a key:
 ```
 
 Everything else lives in the command palette under `PdfPane:` — outline,
-reload, invert, extract text, export PNG, print, open externally,
-self-check. Nothing
+reload, invert, the other two fits, extract text, export PNG, print, open
+externally, SyncTeX status, self-check. Nothing
 is bound outside a PdfPane tab, and no bare letters are taken. If you want
 `n`/`p`/`o`/`r`, they are in `Example.sublime-keymap`, commented out, ready to
 paste into your own key bindings.
@@ -202,8 +239,12 @@ These are limits of Sublime's minihtml engine, not of the implementation, and
 they are not going to be fixed:
 
 - **No text selection by dragging.** The page is an image, and minihtml
-  gives a phantom no mouse position and no drag event -- only a click on a
-  link. Use *PdfPane: Extract text* for a selectable copy.
+  gives a phantom no mouse position and no drag event — only a click, which
+  is why arming inverse search and then clicking a line works while
+  sweeping a selection across one cannot. Per-line click-to-copy is possible
+  by the same mechanism; it is not built. To copy, run *PdfPane: Extract text
+  of current page* (or *of whole document*), which opens the text in an
+  ordinary tab you can select in.
 - **No annotations, no forms.** PdfPane is a reader.
 - **Search matches within a line.** mutool's lines are visual runs, so a
   phrase broken across a line ending is not found — as in most PDF readers.

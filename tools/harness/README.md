@@ -74,6 +74,22 @@ job in flight — that is how the links race above was reproduced.
 - `synctex_probe.py` — the whole of M4 with the backend, the PDF and the
   `synctex` binary all real. Also forces the WSL branch, including a
   document built under `/home` whose recorded paths Windows cannot open.
+- `phantom_probe.py` — what `apply_phantoms()` costs at 338 and at 1000
+  pages, against Sublime's **own** `PhantomSet.update()` copied out of
+  `Lib/python33/sublime.py`. The stub's `PhantomSet` is a one-line no-op, so
+  the diff — the interesting half of that question — is invisible without
+  it. Answers "does the diff already make this cheap": yes for the redraw,
+  no for the O(pages) paid to reach it.
+- `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
+  settings writes say anything new. 240 polls, 12.
+- `hits_probe.py` — what a highlight band costs in phantom html at real
+  densities (where `MAX_HIT_BANDS` comes from), and what one unreadable page
+  costs the seven batched with it.
+- `close_probe.py` — that `close()` is final. `_ensure_text_worker()` cannot
+  tell "the thread died" from "close() stopped it", and used to start
+  another one on a tab that was gone.
+- `twin_probe.py` — one document open in two windows, which used to mean two
+  Viewers, two render workers and two text indexes over one file.
 - `windows_probe.py` — **what PdfPane would run on Windows**: `os.path`
   becomes `ntpath`, the tool becomes a wsl-mode ToolSpec, and `run_synctex`
   records the argv instead of running it, so the exact command line is

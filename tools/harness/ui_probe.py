@@ -1,0 +1,258 @@
+"""pdfpane.py's three new answers: a page argument, a password, a fit.
+
+None of them is reachable from tests/ -- they live in the command layer,
+which imports sublime -- and each one is a decision made from measurements
+that the code has to keep matching:
+
+- "open this at page 42" has to work whether the tab is already open or not,
+  and land on the page the caller named rather than near it;
+- an encrypted document must be probed before it is asked about, because an
+  owner-password-only PDF carries /Encrypt and still opens without one;
+- a height fit is arithmetic against the page on screen, and the thing it
+  must produce is a page that actually fits in the viewport.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 ui_probe.py
+"""
+import os, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+import PdfPane.pdfpane as P
+from PdfPane.layout import Layout
+from PdfPane.renderer import PageBox, PasswordRequired
+
+FIX = os.path.join(os.path.realpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests", "fixtures")
+PDF = os.path.join(FIX, "inherited-box.pdf")
+FAIL = []
+
+def check(label, ok, detail=""):
+    print("%-58s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok: FAIL.append(label)
+
+def settle(rounds=40):
+    """Let a worker thread finish and its delivery reach the UI thread."""
+    for _ in range(rounds):
+        sublime.drain()
+        time.sleep(0.005)
+    sublime.drain()
+
+
+class FakeView:
+    def __init__(self, ident=1):
+        self._id = ident; self._s = sublime._Settings(); self._st = {}
+        self.y = 0.0
+    def id(self): return self._id
+    def is_valid(self): return True
+    def window(self): return None
+    def viewport_position(self): return (0.0, self.y)
+    def viewport_extent(self): return (900.0, 700.0)
+    def layout_extent(self): return (900.0, 40000.0)
+    def set_viewport_position(self, p, a): self.y = p[1]
+    def text_point(self, r, c): return r
+    def set_status(self, k, v): self._st[k] = v
+    def erase_status(self, k): self._st.pop(k, None)
+    def settings(self): return self._s
+    def style(self): return {"background": "#303841"}
+    def size(self): return 0
+    def set_read_only(self, ro): pass
+    def run_command(self, n, a=None): pass
+
+
+class FakeWindow:
+    _next_id = 1
+
+    def __init__(self, views=()):
+        self._views = list(views); self.panels = []; self.focused = None
+        # find_view() looks in every window now, not only the one it was
+        # given, so a window has to be identifiable.
+        self._id = FakeWindow._next_id
+        FakeWindow._next_id += 1
+    def id(self): return self._id
+    def views(self): return self._views
+    def focus_view(self, view): self.focused = view
+    def active_view(self): return self._views[0] if self._views else None
+    def show_input_panel(self, caption, initial, on_done, on_change, on_cancel):
+        self.panels.append((caption, on_done, on_cancel))
+
+
+class StubBackend:
+    """Only what a Viewer touches before it renders anything."""
+    name = "stub"
+    supports_outline = supports_invert = supports_stext = True
+    supports_tint = supports_links = True
+    speed_factor = 1.0
+    def __init__(self, password=None):
+        self.password = password; self.asked = []
+    def geometry(self, pdf, password=None):
+        self.asked.append(password)
+        if self.password is not None and password != self.password:
+            raise PasswordRequired("%s is encrypted" % os.path.basename(pdf))
+        return [PageBox(595.0, 842.0) for _ in range(20)]
+
+
+def viewer_on(pdf, ident=1, boxes=None, zoom=1.0):
+    # 872 = viewport 900 less the default horizontal_margin of 28, which is
+    # what target_width() produces at zoom 1.0; the fake state has to be
+    # consistent with that or the fit arithmetic is measured against a tab
+    # that could not exist.
+    width = int(872 * zoom)
+    view = FakeView(ident)
+    view.settings().set("pdf_pane_path", os.path.abspath(pdf))
+    v = V.Viewer(view, os.path.abspath(pdf), StubBackend())
+    v.layout = Layout(boxes or [PageBox(595.0, 842.0) for _ in range(20)],
+                      chrome=24.0)
+    v.layout.set_width(width); v.width = width; v.zoom = zoom
+    V.VIEWERS[view.id()] = v
+    return view, v
+
+
+# -- 1. open at a page ------------------------------------------------------
+
+view, v = viewer_on(PDF)
+window = FakeWindow([view])
+opened = []
+real_open = V.open_pdf
+# Stands in for the tab actually appearing: open_pdf calls on_ready both when
+# it creates a tab and when it finds one already open, and "already open" is
+# the case a page argument has to work in too.
+V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None: (
+    opened.append(p), on_ready and on_ready())
+V._backend = StubBackend()
+
+P.PdfPaneOpenCommand(window).run(path=PDF, page=12)
+sublime.drain()
+check("pdf_pane_open lands on the page it was given",
+      abs(view.y - v.layout.offsets()[11]) < 1,
+      "y=%.0f wanted %.0f" % (view.y, v.layout.offsets()[11]))
+check("and the jump is on the back stack", len(v.back) == 1)
+
+P.PdfPaneOpenCommand(window).run(path=PDF, page="7")
+sublime.drain()
+check("a page number arrives as a string from a key binding",
+      abs(view.y - v.layout.offsets()[6]) < 1, "y=%.0f" % view.y)
+
+P.PdfPaneOpenCommand(window).run(path=PDF, page=400)
+sublime.drain()
+check("a page past the end clamps and says so",
+      abs(view.y - v.layout.offsets()[19]) < 1)
+
+view.y = 0.0
+P.PdfPaneOpenCommand(window).run(path=PDF)
+sublime.drain()
+check("no page argument leaves the position alone", view.y == 0.0)
+check("is_visible tolerates the page argument",
+      P.PdfPaneOpenCommand(window).is_visible(path=PDF, page=3) is True)
+
+
+# -- 2. the password ---------------------------------------------------------
+
+plain = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plain.pdf")
+locked = os.path.join(os.path.dirname(os.path.abspath(__file__)), "locked.pdf")
+body = open(PDF, "rb").read()
+open(plain, "wb").write(body)
+# Not a real encryption -- the gate is a byte scan, and what it must get
+# right is where it scans. /Encrypt goes in the trailer, which is the tail.
+open(locked, "wb").write(body + b"\ntrailer\n<< /Encrypt 9 0 R >>\n%%EOF\n")
+deep = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deep.pdf")
+open(deep, "wb").write(b"/Encrypt" + b"\0" * (P.ENCRYPT_TAIL + 4096))
+
+check("the gate is quiet about an ordinary PDF", not P.looks_encrypted(plain))
+check("and fires on a trailer that names /Encrypt", P.looks_encrypted(locked))
+check("it only looks at the tail it says it looks at",
+      not P.looks_encrypted(deep), "%d KB back" % (P.ENCRYPT_TAIL // 1024))
+check("a file that is not there is not encrypted",
+      not P.looks_encrypted(plain + ".missing"))
+
+# An owner-password-only document: /Encrypt is there, geometry() opens it
+# anyway. Measured with mutool 1.23.10 on a real one -- so the gate must
+# never prompt by itself.
+V._backend = StubBackend()
+window = FakeWindow(); went = []
+P.unlock(window, locked, lambda pw: went.append(pw))
+settle()
+check("an encrypted-looking PDF that opens is never asked about",
+      went == [None] and not window.panels,
+      "proceeded with %r" % (went,))
+
+# The real thing: the backend wants "secret".
+V._backend = StubBackend(password="secret")
+window = FakeWindow(); went = []
+P.unlock(window, locked, lambda pw: went.append(pw))
+settle()
+check("a password-protected PDF asks", len(window.panels) == 1 and not went,
+      window.panels[0][0] if window.panels else "no panel")
+
+window.panels[0][1]("wrong")            # on_done
+settle()
+check("a wrong password asks again, and says so", len(window.panels) == 2
+      and window.panels[1][0].startswith("Wrong password"), )
+check("and nothing opened in the meantime", not went)
+
+window.panels[1][1]("secret")
+settle()
+# The password comes back to the caller, because the Viewer is what holds
+# it: the backends are stateless about passwords, so a password that lived
+# only inside this prompt would unlock the geometry probe and nothing else.
+check("the right password opens it, once, and comes back with it",
+      went == ["secret"], "proceeded with %r" % (went,))
+check("the password reached the backend",
+      V._backend.asked[-1] == "secret", "%r" % (V._backend.asked,))
+
+window2 = FakeWindow(); went2 = []
+V._backend = StubBackend(password="secret")
+P.unlock(window2, locked, lambda pw: went2.append(pw))
+settle()
+window2.panels[0][2]()                  # on_cancel: escape
+sublime.drain()
+check("escape leaves the document closed", not went2)
+
+for junk in (plain, locked, deep):
+    os.remove(junk)
+V.open_pdf = real_open
+
+
+# -- 3. fit page and fit height ---------------------------------------------
+
+def fits(boxes, mode, page=0, zoom=1.0):
+    view, v = viewer_on(PDF, ident=7, boxes=boxes, zoom=zoom)
+    view.y = v.layout.offsets()[page]
+    v.visible = (page, page)
+    P.PdfPaneZoomCommand(view).run(None, fit=mode)
+    sublime.drain()
+    w, h = v.layout.page_size(page)
+    return v, view, w, h
+
+A4 = [PageBox(595.0, 842.0) for _ in range(20)]
+LAND = [PageBox(842.0, 595.0) for _ in range(20)]
+
+v, view, w, h = fits(A4, "height")
+room = view.viewport_extent()[1] - v.layout.chrome
+check("fit height puts one page in the viewport",
+      abs(h - room) <= 1, "page %d px, room %.0f" % (h, room))
+
+v, view, w, h = fits(A4, "page")
+check("fit page fits the height of a portrait page",
+      h <= room + 1 and w <= view.viewport_extent()[0], "%dx%d" % (w, h))
+
+v, view, w, h = fits(LAND, "page")
+check("fit page never goes wider than the window on a landscape page",
+      w <= view.viewport_extent()[0] and v.zoom <= 1.0,
+      "%dx%d zoom %.2f" % (w, h, v.zoom))
+
+v, view, w, h = fits(A4, "width")
+check("fit width is still zoom 1.0", v.zoom == 1.0)
+
+v, view, w, h = fits(A4, "height", zoom=2.5)
+check("a height fit from any starting zoom lands in the same place",
+      abs(h - room) <= 1, "page %d px, room %.0f" % (h, room))
+
+view, v = viewer_on(PDF, ident=9)
+before = v.zoom
+P.PdfPaneZoomCommand(view).run(None, fit="pages")
+check("an unknown fit changes nothing", v.zoom == before)
+
+print()
+print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+sys.exit(1 if FAIL else 0)

@@ -41,7 +41,8 @@ class FakeView:
 class FakeBackend:
     name = "mupdf"; supports_stext = True; supports_invert = True
     speed_factor = 1.0
-    def stext(self, path, pages, form="json", page_count=None):
+    def stext(self, path, pages, form="json", page_count=None,
+              password=None):
         JOBS.append((form, list(pages)))
         if form == "json":
             out = []

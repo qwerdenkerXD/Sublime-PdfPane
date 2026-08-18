@@ -36,11 +36,16 @@ SLIDES = boxes(*[(960.0, 540.0)] * 4)
 INHERITED = boxes(*[(595.0, 842.0)] * 21)
 ROTATED = boxes(*[(612.0, 792.0)] * 338)
 ROTATED[111] = PageBox(792.0, 612.0)        # page 112 carries /Rotate 90
+# The two font-free fixtures. Both boxes read the same from mutool and from
+# pdftoppm; 256x192 pt is the smallest page in the corpus.
+SCANNED = boxes(*[(595.0, 842.0)] * 2)
+PHOTOGRAPH = boxes(*[(256.0, 192.0)] * 2)
 SINGLE = boxes((612.0, 792.0))
 MIXED = boxes((612.0, 792.0), (960.0, 540.0), (595.0, 842.0),
               (792.0, 612.0), (200.0, 2000.0))
 
 DOCS = {"slides": SLIDES, "inherited": INHERITED, "rotated": ROTATED,
+        "scanned": SCANNED, "photograph": PHOTOGRAPH,
         "single": SINGLE, "mixed": MIXED}
 
 

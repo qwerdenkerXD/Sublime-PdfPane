@@ -1,0 +1,89 @@
+"""An encrypted PDF, end to end: unlock, open, render, read its text.
+
+The password is a seam between two things that were built separately: the
+backends are stateless about it (a password belongs to a tab, not to a
+process) and the prompt happens before a tab exists. So the Viewer holds it
+and passes it to every call it makes, and this is the probe that says the
+whole chain carries it -- geometry, render and stext -- rather than only the
+one probe the prompt itself makes.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 lock_probe.py
+"""
+import os, subprocess, sys, tempfile, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+import PdfPane.pdfpane as P
+from PdfPane.renderer import detect_backend, PasswordRequired
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
+SRC = os.path.join(REPO, "tests", "fixtures", "slides.pdf")
+FAIL = []
+def check(label, ok, detail=""):
+    print("%-54s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok: FAIL.append(label)
+
+tmp = tempfile.mkdtemp()
+locked = os.path.join(tmp, "locked.pdf")
+subprocess.run(["mutool", "clean", "-E", "aes-128", "-U", "swordfish",
+                SRC, locked], capture_output=True)
+backend = detect_backend("mupdf")
+
+try:
+    backend.geometry(locked)
+    check("a locked document refuses to open unasked", False, "no exception")
+except PasswordRequired:
+    check("a locked document refuses to open unasked", True)
+
+boxes = backend.geometry(locked, password="swordfish")
+check("and opens with the password", len(boxes) == 4, "%d pages" % len(boxes))
+check("the UI notices it is encrypted", P.looks_encrypted(locked))
+
+class FakeView:
+    def __init__(self): self._s = sublime._Settings(); self._st = {}; self.y = 0.0
+    def id(self): return 1
+    def is_valid(self): return True
+    def window(self): return None
+    def viewport_position(self): return (0.0, self.y)
+    def viewport_extent(self): return (900.0, 800.0)
+    def layout_extent(self): return (900.0, 9000.0)
+    def set_viewport_position(self, p, a): self.y = p[1]
+    def text_point(self, r, c): return r
+    def set_status(self, k, v): self._st[k] = v
+    def erase_status(self, k): self._st.pop(k, None)
+    def settings(self): return self._s
+    def style(self): return {"background": "#303841"}
+    def size(self): return 0
+    def set_read_only(self, ro): pass
+    def run_command(self, n, a=None): pass
+
+# The Viewer holds the password and every later call carries it.
+view = FakeView()
+v = V.Viewer(view, locked, backend, password="swordfish")
+v.start()
+for _ in range(60):
+    sublime.drain()
+    if v.layout: break
+    time.sleep(0.05)
+check("the tab lays the locked document out", v.layout is not None and v.n_pages() == 4,
+      "%s pages" % (v.n_pages() if v.layout else None))
+v.width = 600; v.layout.set_width(600)
+with v.cond:
+    batch = [0]
+    v.inflight.update(batch)
+rendered = backend.render(locked, [1], 600, page_count=4, password=v.password)
+check("and renders a page with it", 1 in rendered and rendered[1][:4] == b"\x89PNG")
+raw = backend.stext(locked, [1], "json", page_count=4, password=v.password)
+check("and reads its text", bool(raw) and "blocks" in raw)
+
+v2 = V.Viewer(FakeView(), locked, backend)          # no password
+v2.start()
+for _ in range(40):
+    sublime.drain()
+    time.sleep(0.02)
+check("without one, the tab reports it rather than hanging",
+      v2.layout is None, "layout=%s" % (v2.layout is not None))
+print()
+print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+sys.exit(1 if FAIL else 0)

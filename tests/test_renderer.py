@@ -18,20 +18,26 @@ Ground truth, measured from the fixtures themselves:
 import ast
 import base64
 import os
+import re
+import shutil
 import struct
 import sys
+import tempfile
 import unittest
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from renderer import (Backend, DamagedDocument, MuPdfBackend, PageBox,
-                      PopplerBackend, RendererError, clamp_pages,
-                      contiguous_runs, detect_backend, encode_png, find_tool,
-                      page_spec, parse_color, png_size, run, run_bytes,
-                      solid_png, split_pngs, timed_out, translucent_png,
-                      win_to_wsl, wsl_to_win)
+from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
+                      MuPdfBackend, PageBox, PasswordRequired, PopplerBackend,
+                      RendererError, WrongPassword, bounded_width,
+                      clamp_pages, contiguous_runs, detect_backend, encode_png,
+                      find_tool, normalise_rotate, page_spec, parse_color,
+                      png_size, raster_height_cap, run, run_bytes, solid_png,
+                      split_pngs, timed_out, translucent_png, win_to_wsl,
+                      wsl_to_win)
+import renderer
 
 FIXTURES = os.path.join(HERE, "fixtures")
 
@@ -93,6 +99,101 @@ def decode_data_url(url):
     prefix = "data:image/png;base64,"
     assert url.startswith(prefix), url[:40]
     return base64.b64decode(url[len(prefix):])
+
+
+# ------------------------------------------------------- built-here fixtures
+
+# The geometry and cost findings need pages no real document in tests/fixtures
+# has: a CropBox larger than its MediaBox, a /Rotate of 45, a page 20000 pt
+# tall. Four more checked-in binaries would be four more files nobody can read
+# in a diff, so they are built from the source below, where every rectangle is
+# visible. Both tools accept these: they are plain PDF 1.7 with a real xref.
+
+BUILT = None            # a temp dir, made by setUpModule
+
+
+def setUpModule():
+    global BUILT
+    BUILT = tempfile.mkdtemp(prefix="pdfpane-tests-")
+
+
+def tearDownModule():
+    shutil.rmtree(BUILT, ignore_errors=True)
+
+
+def _rect(box):
+    return " ".join("%g" % v for v in box)
+
+
+def build_pdf(name, media, crop=None, rot=None):
+    """A one-page PDF with the boxes asked for. Returns its path."""
+    body = (b"BT /F1 24 Tf 40 60 Td (PdfPane) Tj ET\n"
+            b"0 0 1 rg 20 20 200 200 re f\n")
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [%s]" % _rect(media)
+    if crop is not None:
+        page += " /CropBox [%s]" % _rect(crop)
+    if rot is not None:
+        page += " /Rotate %d" % rot
+    page += " /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            page.encode("ascii"),
+            b"<< /Length %d >>\nstream\n" % len(body) + body + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for i, obj in enumerate(objs):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % (i + 1) + obj + b"\nendobj\n"
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += (b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objs) + 1, start))
+    path = os.path.join(BUILT, name)
+    with open(path, "wb") as f:
+        f.write(bytes(out))
+    return path
+
+
+def break_the_xref(src, name):
+    """A byte-for-byte copy of `src` with its startxref offset overwritten.
+
+    Nothing else changes -- every object is intact and the file still ends
+    %%EOF -- so this is the ordinary damage that makes mutool rebuild the
+    xref and then read the document perfectly.
+    """
+    data = open(src, "rb").read()
+    m = re.compile(rb"startxref\s*(\d+)").search(data, data.rfind(b"startxref"))
+    assert m, src
+    path = os.path.join(BUILT, name)
+    with open(path, "wb") as f:
+        f.write(data[:m.start(1)] + b"9" * len(m.group(1)) + data[m.end(1):])
+    return path
+
+
+def encrypt(src, name, user, owner):
+    """An aes-128 copy of `src`, or None if mutool declined to make one.
+
+    mutool is the only encryptor on the machine, so the poppler password
+    tests depend on it too -- which is a skip, not a failure, on a box that
+    has only poppler.
+    """
+    if MUPDF is None:
+        return None
+    path = os.path.join(BUILT, name)
+    run(MUPDF.argv("mutool", "clean", "-E", "aes-128", "-U", user,
+                   "-O", owner, MUPDF.path(src), MUPDF.path(path)))
+    return path if os.path.exists(path) else None
+
+
+def raster_size(backend, pdf, page=1, width=300, **kw):
+    """(w, h) of what this backend actually rasterises. The ground truth
+    every geometry assertion below is checked against."""
+    got = backend.render(pdf, [page], width, **kw)
+    assert page in got, "%s rendered nothing for %s" % (backend.name, pdf)
+    return png_size(got[page])
 
 
 # --------------------------------------------------------------- purity
@@ -1048,3 +1149,441 @@ class TestRenderTinted(unittest.TestCase):
     def test_poppler_declines_rather_than_pretending(self):
         self.assertFalse(PopplerBackend.supports_tint)
         self.assertIsNone(Backend.render_tinted(None, "x.pdf", [1], 100, 0, 0))
+
+
+# --------------------------------------------------- the raster pixel bound
+
+class TestRasterAreaBoundIsArithmeticallyRight(unittest.TestCase):
+    """The pure half. See MAX_RASTER_PIXELS for where the number came from."""
+
+    def test_an_ordinary_page_at_the_width_cap_is_untouched(self):
+        """A4, US Letter and a 16:9 slide at 4000 px wide -- the widest the
+        default max_raster_width allows -- must all come back unchanged, or
+        the bound is not a safety net, it is a downgrade."""
+        for name, (w_pt, h_pt) in (("A4", (595.28, 841.89)),
+                                   ("Letter", (612, 792)),
+                                   ("16:9 slide", (960, 540))):
+            self.assertEqual(bounded_width(4000, w_pt, h_pt), 4000, name)
+            self.assertLess(4000 * 4000 * h_pt / w_pt, MAX_RASTER_PIXELS, name)
+
+    def test_the_page_that_motivated_it_is_cut_down(self):
+        """612 x 20000 pt at 4000 px wide is 4000x130719 -- 523 Mpx, measured
+        at 10.1 s and 3.0 GB of mutool RSS for one page."""
+        self.assertGreater(4000 * (4000 * 20000 / 612), 500e6)
+        got = bounded_width(4000, 612, 20000)
+        self.assertLess(got, 4000)
+        self.assertLessEqual(got * got * 20000 / 612, MAX_RASTER_PIXELS)
+
+    def test_the_bound_is_the_largest_width_that_fits(self):
+        """Not merely under the cap: two pixels wider must break it, or the
+        bound is quietly costing resolution it did not have to. Measured
+        against the raster a tool really produces, which rounds the height
+        up -- the closed form that ignored that overshot by 5080 pixels."""
+        def pixels(width):
+            return width * -(-width * h_pt // w_pt)
+
+        for w_pt, h_pt in ((612, 20000), (200, 5000), (100, 900)):
+            got = bounded_width(4000, w_pt, h_pt)
+            self.assertLessEqual(pixels(got), MAX_RASTER_PIXELS)
+            self.assertGreater(pixels(got + 2), MAX_RASTER_PIXELS)
+
+    def test_a_degenerate_box_does_not_divide_by_zero(self):
+        """A CropBox that lies entirely outside the MediaBox gives poppler a
+        0 x 0 page (measured), and that reaches this function."""
+        self.assertEqual(bounded_width(800, 0, 0), 800)
+        self.assertEqual(bounded_width(800, 612, 0), 800)
+        self.assertEqual(bounded_width(0, 612, 792), 1)
+
+    def test_the_height_cap_is_the_conservative_form_of_the_same_bound(self):
+        """mutool gets a box rather than a width, so width x cap is the
+        guarantee -- never above the bound, and never below it either, which
+        would shrink pages that fit."""
+        for width in (120, 800, 4000):
+            cap = raster_height_cap(width)
+            self.assertLessEqual(width * cap, MAX_RASTER_PIXELS)
+            self.assertGreater(width * (cap + 1), MAX_RASTER_PIXELS)
+
+    def test_the_height_cap_clears_every_ordinary_page(self):
+        for width in (800, 2000, 4000):
+            for w_pt, h_pt in ((595.28, 841.89), (612, 792), (960, 540)):
+                self.assertGreater(raster_height_cap(width),
+                                   width * h_pt / w_pt)
+
+
+class TestRasterAreaBoundHolds(unittest.TestCase):
+    """The half that spends subprocesses. max_pixels is passed explicitly and
+    small, so these run in tenths of a second instead of the seconds the real
+    40 Mpx cap costs -- what is under test is the mechanism, not the number.
+    """
+
+    LIMIT = 2000000
+
+    def setUp(self):
+        self.tall = build_pdf("tall.pdf", (0, 0, 612, 20000))
+        self.a4 = build_pdf("a4.pdf", (0, 0, 595, 842))
+
+    def check_bounded(self, backend):
+        w, h = raster_size(backend, self.tall, width=4000,
+                           max_pixels=self.LIMIT)
+        self.assertLessEqual(w * h, self.LIMIT,
+                             "%s produced %dx%d = %.1f Mpx"
+                             % (backend.name, w, h, w * h / 1e6))
+        # And it is still a picture of the page, not a stripe: the aspect
+        # ratio has to survive, which is the trap in both tools' flags (-f
+        # for mutool, -scale-to-x with -scale-to-y for pdftoppm). Within a
+        # tenth, not exactly: mutool's fit-within box leaves this page 16 px
+        # wide, where one pixel of rounding is 4% of the aspect ratio.
+        aspect = 20000 / 612.0
+        self.assertAlmostEqual(h / float(w), aspect, delta=aspect / 10.0,
+                               msg="%s gave %dx%d" % (backend.name, w, h))
+
+    @needs_mupdf
+    def test_a_tall_page_is_bounded_mupdf(self):
+        self.check_bounded(MUPDF)
+
+    @needs_poppler
+    def test_a_tall_page_is_bounded_poppler(self):
+        self.check_bounded(POPPLER)
+
+    def check_untouched(self, backend):
+        """The other half of the promise: a page that fits is not resized."""
+        plain = raster_size(backend, self.a4, width=800, max_pixels=0)
+        bounded = raster_size(backend, self.a4, width=800)
+        self.assertEqual(plain, bounded, backend.name)
+        self.assertEqual(bounded[0], 800)
+
+    @needs_mupdf
+    def test_an_ordinary_page_is_untouched_mupdf(self):
+        self.check_untouched(MUPDF)
+
+    @needs_poppler
+    def test_an_ordinary_page_is_untouched_poppler(self):
+        self.check_untouched(POPPLER)
+
+    @needs_mupdf
+    def test_the_bound_off_really_does_produce_the_huge_raster(self):
+        """Pin the premise. Without a bound, a 20000 pt page at a modest 600
+        px wide is already 12.5 Mpx; the 4000 px the settings allow is 523."""
+        w, h = raster_size(MUPDF, self.tall, width=600, max_pixels=0)
+        self.assertEqual(w, 600)
+        self.assertGreater(w * h, 10000000)
+
+    @needs_mupdf
+    def test_the_tint_path_is_bounded_too(self):
+        """render_tinted rasterises through a different code path (a JS
+        toPixmap, not mutool draw), so it needs its own bound and its own
+        test -- and it can be exact, because the JS has the page box."""
+        got = MUPDF.render_tinted(self.tall, [1], 4000, 0x202020, 0xdddddd,
+                                  max_pixels=self.LIMIT)
+        w, h = png_size(got[1])
+        self.assertLessEqual(w * h, self.LIMIT, "%dx%d" % (w, h))
+        self.assertGreater(w * h, self.LIMIT * 0.8,
+                           "the exact bound should be nearly filled")
+
+    @needs_mupdf
+    def test_one_tall_page_does_not_shrink_the_ordinary_pages_beside_it(self):
+        """A batch is not one raster. Poppler groups the batch by the width
+        each page can afford for exactly this reason; mutool's fit-within box
+        gives it for free."""
+        for backend in BACKENDS:
+            got = backend.render(self.a4, [1], 4000, max_pixels=self.LIMIT)
+            self.assertLess(png_size(got[1])[0] * png_size(got[1])[1],
+                            self.LIMIT + 1)
+
+
+# ------------------------------------------------- CropBox against MediaBox
+
+class TestCropBoxOutsideTheMediaBox(unittest.TestCase):
+    """PDF 1.7 14.11.2 says the CropBox is intersected with the MediaBox.
+    Poppler obeys and MuPDF does not, so there is no single right answer --
+    only "agrees with the rasteriser you are about to call"."""
+
+    def setUp(self):
+        self.bigger = build_pdf("crop-bigger.pdf", (0, 0, 612, 792),
+                                crop=(-100, -100, 800, 1000))
+        self.inset = build_pdf("crop-inset.pdf", (0, 0, 612, 792),
+                               crop=(50, 50, 562, 742))
+
+    def check_agrees_with_the_raster(self, backend, pdf):
+        box = backend.geometry(pdf)[0]
+        w, h = raster_size(backend, pdf, width=300)
+        self.assertAlmostEqual(h / float(w), box.h_pt / box.w_pt, delta=0.01,
+                               msg="%s says %s but rasterised %dx%d"
+                                   % (backend.name, box, w, h))
+
+    @needs_mupdf
+    def test_geometry_agrees_with_mutool(self):
+        self.check_agrees_with_the_raster(MUPDF, self.bigger)
+        self.check_agrees_with_the_raster(MUPDF, self.inset)
+
+    @needs_poppler
+    def test_geometry_agrees_with_pdftoppm(self):
+        self.check_agrees_with_the_raster(POPPLER, self.bigger)
+        self.check_agrees_with_the_raster(POPPLER, self.inset)
+
+    @needs_mupdf
+    def test_mutool_really_does_not_clip_the_cropbox(self):
+        """Pin the premise, so a future mutool that starts obeying the spec
+        fails here rather than silently moving every synctex band."""
+        w, h = raster_size(MUPDF, self.bigger, width=300)
+        self.assertAlmostEqual(h / float(w), 1100 / 900.0, delta=0.01,
+                               msg="mutool gave %dx%d; 300x389 would mean it "
+                                   "had clipped to the MediaBox" % (w, h))
+
+    @needs_poppler
+    def test_poppler_really_does_clip_the_cropbox(self):
+        w, h = raster_size(POPPLER, self.bigger, width=300)
+        self.assertAlmostEqual(h / float(w), 792 / 612.0, delta=0.01,
+                               msg="pdftoppm gave %dx%d; 300x367 would mean "
+                                   "it had kept the whole CropBox" % (w, h))
+
+    @needs_mupdf
+    def test_the_origin_is_the_unclipped_cropbox_for_mupdf(self):
+        """The offset is what synctex lands on. A clipped CropBox put it
+        100 pt right and 208 pt down from where mutool starts drawing."""
+        box = MUPDF.geometry(self.bigger)[0]
+        self.assertAlmostEqual(box.ox_pt, -100.0, delta=0.01)
+        self.assertAlmostEqual(box.oy_pt, 792 - 1000.0, delta=0.01)
+
+    def test_an_inset_cropbox_is_unchanged_by_any_of_this(self):
+        """The ordinary case -- a trimmed preprint -- must not move."""
+        for backend in BACKENDS:
+            box = backend.geometry(self.inset)[0]
+            self.assertAlmostEqual(box.w_pt, 512.0, delta=BOX_TOL)
+            self.assertAlmostEqual(box.h_pt, 692.0, delta=BOX_TOL)
+            self.assertAlmostEqual(box.ox_pt, 50.0, delta=BOX_TOL)
+            self.assertAlmostEqual(box.oy_pt, 50.0, delta=BOX_TOL)
+
+
+# ----------------------------------------------- /Rotate that is not legal
+
+class TestRotateNormalisation(unittest.TestCase):
+
+    def test_the_legal_values_are_identities(self):
+        for value in (0, 90, 180, 270):
+            for snap in (True, False):
+                self.assertEqual(normalise_rotate(value, snap), value)
+
+    def test_negative_and_over_turned_values_fold(self):
+        for value, want in ((-90, 270), (-180, 180), (-450, 270), (360, 0),
+                            (450, 90), (720, 0), (1080, 0)):
+            for snap in (True, False):
+                self.assertEqual(normalise_rotate(value, snap), want,
+                                 "%d snap=%s" % (value, snap))
+
+    def test_mupdf_snaps_to_the_nearest_quarter_turn(self):
+        """Measured, one 612x792 pt file per value rendered 300 px wide:
+        45 and 100 came back 300x232 (the landscape box, so 90) and 30 came
+        back 300x389 (upright, so 0)."""
+        for value, want in ((45, 90), (100, 90), (30, 0), (135, 180),
+                            (350, 0), (200, 180)):
+            self.assertEqual(normalise_rotate(value, True), want, value)
+
+    def test_poppler_throws_an_illegal_value_away(self):
+        """Measured on the same files: 45, 100 and 30 all came back 300x389,
+        which is the unrotated page."""
+        for value in (45, 100, 30, 135, 350, 1):
+            self.assertEqual(normalise_rotate(value, False), 0, value)
+
+    def test_the_result_is_always_something_a_rasteriser_can_do(self):
+        for value in range(-800, 800, 7):
+            for snap in (True, False):
+                self.assertIn(normalise_rotate(value, snap),
+                              (0, 90, 180, 270), "%d snap=%s" % (value, snap))
+
+
+class TestRotateAgainstTheRasteriser(unittest.TestCase):
+    """The point of normalising: PageBox.rot must mean what the rasteriser
+    did, because synctex rotates a record by it and nothing else checks."""
+
+    def check(self, backend, value):
+        pdf = build_pdf("rot%d.pdf" % (value + 1000), (0, 0, 612, 792),
+                        rot=value)
+        box = backend.geometry(pdf)[0]
+        self.assertIn(box.rot, (0, 90, 180, 270),
+                      "%s reported /Rotate %d as %d"
+                      % (backend.name, value, box.rot))
+        w, h = raster_size(backend, pdf, width=300)
+        # The rendered box and the raster must be the same shape, and rot
+        # must be the turn that gets you from 612x792 to that shape.
+        self.assertAlmostEqual(h / float(w), box.h_pt / box.w_pt, delta=0.01,
+                               msg="%s: box %s, raster %dx%d"
+                                   % (backend.name, box, w, h))
+        turned = box.rot in (90, 270)
+        self.assertEqual(turned, w > h,
+                         "%s: rot=%d but the raster is %dx%d"
+                         % (backend.name, box.rot, w, h))
+
+    @needs_mupdf
+    def test_mupdf(self):
+        for value in (0, 45, 90, 100, 30, 180, 270, 450, -90):
+            self.check(MUPDF, value)
+
+    @needs_poppler
+    def test_poppler(self):
+        for value in (0, 45, 90, 100, 30, 180, 270, 450, -90):
+            self.check(POPPLER, value)
+
+
+# ---------------------------------------------- repaired is not the same as
+#                                                 damaged
+
+class TestARepairedDocumentIsNotAutomaticallyDamaged(unittest.TestCase):
+    """mutool rebuilds the xref of plenty of readable PDFs -- anything whose
+    startxref offset is stale. Branding those damaged left a warning in the
+    status bar for the life of the tab, over nothing."""
+
+    @needs_mupdf
+    def test_only_the_truncated_fixture_makes_mutool_repair(self):
+        """Which of the shipped fixtures actually trip the signature. If a
+        healthy one starts to, the verdict below is doing real work and this
+        says so out loud."""
+        repaired = []
+        for pdf in sorted(PAGE_COUNTS) + [TRUNCATED]:
+            _rc, _out, err = run(MUPDF.argv("mutool", "pages",
+                                            MUPDF.path(pdf)))
+            if renderer._REPAIR_RE.search(err):
+                repaired.append(os.path.basename(pdf))
+        self.assertEqual(repaired, ["truncated.pdf"])
+
+    @needs_mupdf
+    def test_a_broken_xref_alone_is_not_damage(self):
+        for src in (SLIDES, INHERITED, OUTLINE):
+            name = os.path.basename(src)
+            broken = break_the_xref(src, "badxref-" + name)
+            _rc, _out, err = run(MUPDF.argv("mutool", "pages",
+                                            MUPDF.path(broken)))
+            self.assertTrue(renderer._REPAIR_RE.search(err),
+                            "%s did not make mutool repair" % name)
+            self.assertEqual([b.as_tuple() for b in MUPDF.geometry(broken)],
+                             [b.as_tuple() for b in MUPDF.geometry(src)],
+                             "%s: the repaired geometry differs" % name)
+
+    @needs_mupdf
+    def test_a_truncated_file_is_still_damage(self):
+        """The other side of the same judgement. truncated.pdf is a 39 KB
+        head of slides.pdf: mutool repairs it into four plausible pages of a
+        document that has one and a bit, and `mutool pages` agrees with the
+        count, so the page-tree check alone would have waved it through."""
+        self.assertTrue(MUPDF._pages_agree(TRUNCATED, 4),
+                        "the page count check no longer catches this, so the "
+                        "%%EOF check is now the only thing standing here")
+        with self.assertRaises(DamagedDocument):
+            MUPDF.geometry(TRUNCATED)
+
+    def test_the_completeness_check_separates_the_two(self):
+        for pdf in sorted(PAGE_COUNTS):
+            self.assertTrue(renderer._ends_with_eof(pdf),
+                            os.path.basename(pdf))
+        self.assertFalse(renderer._ends_with_eof(TRUNCATED))
+        self.assertFalse(renderer._ends_with_eof(
+            os.path.join(FIXTURES, "pdfpane-no-such-file.pdf")))
+
+    def test_a_marker_further_back_than_the_window_is_not_found(self):
+        """It is the *end* of the file that has to be intact -- a %%EOF from
+        an earlier incremental save says nothing about the last one."""
+        path = os.path.join(BUILT, "eof-then-junk.pdf")
+        with open(path, "wb") as f:
+            f.write(b"%%EOF" + b"\x00" * 4096)
+        self.assertFalse(renderer._ends_with_eof(path))
+        self.assertTrue(renderer._ends_with_eof(path, window=8192))
+
+
+# ---------------------------------------------------------- encrypted PDFs
+
+class TestPasswords(unittest.TestCase):
+    """The backend half of encryption support. Asking the user for the
+    password is the viewer's job; this is the interface it calls."""
+
+    USER = "s3cret"
+    OWNER = "own3r"
+
+    def setUp(self):
+        self.plain = build_pdf("to-encrypt.pdf", (0, 0, 612, 792))
+        self.enc = encrypt(self.plain, "encrypted.pdf", self.USER, self.OWNER)
+        if not self.enc:
+            self.skipTest("mutool could not build an encrypted fixture")
+
+    def check_locked(self, backend, call):
+        """No password at all is PasswordRequired; a wrong one is
+        WrongPassword. Neither tool can tell us which: mutool prints `cannot
+        authenticate password` and pdfinfo `Incorrect password` in both
+        cases, so the distinction is drawn from whether we supplied one."""
+        with self.assertRaises(PasswordRequired):
+            call(backend, None)
+        with self.assertRaises(WrongPassword):
+            call(backend, "not-the-password")
+        self.assertTrue(issubclass(WrongPassword, PasswordRequired))
+
+    def geometry_call(self, backend, password):
+        return backend.geometry(self.enc, password)
+
+    def render_call(self, backend, password):
+        return backend.render(self.enc, [1], 200, password=password)
+
+    def text_call(self, backend, password):
+        return backend.text(self.enc, [1], password=password)
+
+    def test_geometry(self):
+        for backend in BACKENDS:
+            self.check_locked(backend, self.geometry_call)
+            box = backend.geometry(self.enc, self.USER)[0]
+            self.assertAlmostEqual(box.w_pt, 612.0, delta=BOX_TOL)
+
+    def test_render(self):
+        for backend in BACKENDS:
+            self.check_locked(backend, self.render_call)
+            got = backend.render(self.enc, [1], 200, password=self.USER)
+            self.assertEqual(png_size(got[1])[0], 200, backend.name)
+
+    def test_text(self):
+        for backend in BACKENDS:
+            self.check_locked(backend, self.text_call)
+            got = backend.text(self.enc, [1], password=self.USER)
+            self.assertIn("PdfPane", got[1], backend.name)
+
+    def test_either_password_opens_the_document(self):
+        """mutool's -p takes either; poppler keeps them apart -- measured,
+        `pdfinfo -upw <owner>` is refused and `-opw <owner>` works -- so the
+        one password we are given goes into both flags."""
+        for backend in BACKENDS:
+            for password in (self.USER, self.OWNER):
+                boxes = backend.geometry(self.enc, password)
+                self.assertEqual(len(boxes), 1,
+                                 "%s rejected %r" % (backend.name, password))
+
+    @needs_mupdf
+    def test_the_javascript_paths_take_it_too(self):
+        """geometry, outline, links and the tint renderer all go through
+        `mutool run`, which does not have -p: the password is an argument to
+        the script, and a wrong one has to be caught on stdout rather than
+        stderr."""
+        for call in (lambda pw: MUPDF.outline(self.enc, password=pw),
+                     lambda pw: MUPDF.links(self.enc, password=pw),
+                     lambda pw: MUPDF.render_tinted(self.enc, [1], 200,
+                                                    0x202020, 0xdddddd,
+                                                    password=pw)):
+            with self.assertRaises(PasswordRequired):
+                call(None)
+            with self.assertRaises(WrongPassword):
+                call("not-the-password")
+            call(self.USER)             # and it must not raise
+        got = MUPDF.render_tinted(self.enc, [1], 200, 0x202020, 0xdddddd,
+                                  password=self.USER)
+        self.assertEqual(png_size(got[1])[0], 200)
+
+    @needs_mupdf
+    def test_stext_takes_it(self):
+        with self.assertRaises(PasswordRequired):
+            MUPDF.stext(self.enc, [1])
+        self.assertIn("PdfPane", MUPDF.stext(self.enc, [1],
+                                             password=self.USER))
+
+    def test_an_unencrypted_document_ignores_a_password(self):
+        """The viewer will hold one for the tab and pass it on every call,
+        including after a recompile that dropped the encryption."""
+        for backend in BACKENDS:
+            boxes = backend.geometry(self.plain, "irrelevant")
+            self.assertEqual(len(boxes), 1, backend.name)
+            got = backend.render(self.plain, [1], 100, password="irrelevant")
+            self.assertIn(1, got, backend.name)

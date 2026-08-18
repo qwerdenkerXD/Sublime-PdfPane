@@ -1,0 +1,147 @@
+"""How often poll() writes something that has not changed.
+
+`_tick` runs at 120 ms by default -- eight times a second, per open tab --
+and every tick ended in update_status(), which built "Page 3 / 338  100%"
+and wrote it to the status bar whether or not it was the string already
+there, plus a settings write of the same reading position beside it. The
+string moves only when the topmost page, the zoom or the inversion does,
+which on a reader turning a page every two and a half seconds is one tick in
+twenty.
+
+This counts the writes over a simulated read: 240 polls, a page turn every
+twentieth. Run it against the shipped code and against the same code with
+the guards defeated (both are done here) to see the ratio.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 status_probe.py
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+from PdfPane.layout import Layout
+
+FAIL = []
+COUNT = {"status": 0, "setting": 0}
+
+
+def check(label, ok, detail=""):
+    print("%-56s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+class Box:
+    def __init__(self):
+        self.w_pt, self.h_pt = 595.0, 842.0
+
+
+class CountingSettings(sublime._Settings):
+    def set(self, k, v):
+        COUNT["setting"] += 1
+        sublime._Settings.set(self, k, v)
+
+
+class FakeView:
+    def __init__(self):
+        self._s = CountingSettings()
+        self._st = {}
+        self.y = 0.0
+
+    def id(self): return 1
+    def is_valid(self): return True
+    def window(self): return None
+    def viewport_position(self): return (0.0, self.y)
+    def viewport_extent(self): return (900.0, 700.0)
+    def layout_extent(self): return (900.0, 300000.0)
+    def set_viewport_position(self, p, a): self.y = p[1]
+    def text_point(self, r, c): return r * 12
+    def settings(self): return self._s
+    def style(self): return {"background": "#303841"}
+    def size(self): return 0
+    def erase_status(self, k): self._st.pop(k, None)
+    def set_read_only(self, ro): pass
+    def run_command(self, n, a=None): pass
+
+    def set_status(self, k, v):
+        if k == "pdfpane":
+            COUNT["status"] += 1
+        self._st[k] = v
+
+
+class FakeBackend:
+    name = "mupdf"
+    supports_invert = supports_tint = supports_links = supports_stext = True
+    speed_factor = 1.0
+
+
+def make():
+    v = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+    v.layout = Layout([Box() for _ in range(338)], chrome=24.0)
+    v.layout.set_width(800)
+    v.width = 800
+    v.sync_wanted()
+    return v
+
+
+POLLS = 240
+TURN_EVERY = 20
+
+
+def read(v, guarded):
+    """Poll POLLS times, turning a page every TURN_EVERY ticks."""
+    COUNT["status"] = COUNT["setting"] = 0
+    offsets = v.layout.offsets()
+    for i in range(POLLS):
+        if i % TURN_EVERY == 0:
+            v.view.y = offsets[min(i // TURN_EVERY, v.n_pages() - 1)]
+        if not guarded:
+            # What the shipped code did before: no memory of the last line,
+            # and a settings write with no read in front of it.
+            v._status_line = None
+            v.view.settings().erase("pdf_pane_page")
+        v.poll()
+        sublime.drain()
+    return COUNT["status"], COUNT["setting"]
+
+
+v = make()
+before = read(v, guarded=False)
+v = make()
+after = read(v, guarded=True)
+turns = POLLS // TURN_EVERY
+
+print("%d polls, a page turn every %d:" % (POLLS, TURN_EVERY))
+print("  status bar writes:  %4d unguarded -> %4d guarded" % (before[0],
+                                                              after[0]))
+print("  settings writes:    %4d unguarded -> %4d guarded" % (before[1],
+                                                              after[1]))
+print()
+
+check("the bar is written only when the line moves", after[0] <= turns + 1,
+      "%d writes for %d page turns" % (after[0], turns))
+check("the reading position likewise", after[1] <= turns + 1,
+      "%d writes" % after[1])
+check("and it was not before", before[0] >= POLLS - 1,
+      "%d writes" % before[0])
+check("the line the reader sees is still right",
+      v.view._st.get("pdfpane") ==
+      "Page %d / 338  100%%" % (v.current_page() + 1),
+      repr(v.view._st.get("pdfpane")))
+check("and so is the remembered page",
+      v.view.settings().get("pdf_pane_page") == v.current_page() + 1)
+
+# The zoom moves the line without the page moving: the guard must not hold a
+# stale string just because the page number is unchanged.
+COUNT["status"] = 0
+v.zoom = 1.5
+v.update_status()
+check("a zoom change gets through the guard",
+      COUNT["status"] == 1 and "150%" in v.view._st.get("pdfpane", ""),
+      repr(v.view._st.get("pdfpane")))
+
+print()
+print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+sys.exit(1 if FAIL else 0)

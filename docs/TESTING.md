@@ -12,7 +12,7 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-270 tests, no Sublime and no third-party packages. Many of them spawn real
+303 tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
@@ -37,6 +37,8 @@ verified nothing against a real PDF is worse than a red one.
 | `inherited-box.pdf` | 21 pages whose MediaBox is inherited from `/Pages`. `mutool pages` omits the box entirely here, and a naive parser lays the whole document out as US Letter. Also the only fixture with links (22 named destinations) |
 | `rotated-and-large.pdf` | 338 pages; page **112** carries `/Rotate 90`. Its rendered box is the swapped one, and `pdftoppm` gets it wrong without `-scale-dimension-before-rotation` |
 | `outline.pdf` | a 4-deep bookmark tree, and a document with no links |
+| `scanned.pdf` | 67 KB, 2 pages, **no font anywhere in the file**: two pages of `inherited-box.pdf` rasterised at 60 dpi and drawn back as full-page images. Readable, 5.9% and 7.6% ink, and completely opaque to a text extractor — this is the only fixture that reaches the "this PDF has no text layer (probably scanned)" branch, which is otherwise indistinguishable from "no match for that word" |
+| `photograph.pdf` | 54 KB, 2 pages, also font-free: one continuous-tone scene at two exposures, full bleed, no paper anywhere. Its luminance histogram has no landslide band, which is the only thing dark mode's polarity rule knows how to read — see below |
 | `truncated.pdf` | a 39 KB head of `slides.pdf`. mutool *repairs* it silently and reports a plausible page count, so damage detection has to reject it rather than trust the count |
 | `synctex/main.pdf` | 3 pages built by `pdflatex -synctex=1` from `main.tex` + an `\input`-ed `chapter.tex`, so forward search has a multi-file case and inverse search has a right answer to be wrong about |
 | `synctex/cropped.pdf` | the same body with `/CropBox [30 90 520 760]` inset into an A4 MediaBox. SyncTeX coordinates are MediaBox-relative and the rasteriser draws the CropBox: skip the offset and the band is **200 px** out — still on the page, which is the failure mode that reads as a rounding error |
@@ -44,6 +46,16 @@ verified nothing against a real PDF is worse than a red one.
 
 The `.tex` sources are beside the PDFs; rebuild with
 `pdflatex -synctex=1 -interaction=nonstopmode <name>.tex`, twice.
+`scanned.pdf` and `photograph.pdf` have no `.tex`: they are assembled byte
+by byte by `tests/fixtures/build-image-fixtures.py`, which needs python3 and
+mutool and nothing else, and which rebuilds both files unchanged. Converters
+were tried first and all three produce a font-free PDF quite happily; they
+lose on the other two counts. pdflatex and ImageMagick each stamp a
+`/CreationDate`, so a rebuild is never byte-identical, and on the same
+single page they came out at 96 KB and 104 KB against 54 KB for both pages
+here (`mutool convert`: 577 KB). The absence of a font is asserted against
+the bytes of the file — without that, "no text came out" would be equally
+consistent with a broken `stext` call.
 
 **How the SyncTeX band is tested, and why not any other way.** Reading `y`
 (the baseline) instead of `v - H` (the box top) puts the band 8 pt low —
@@ -54,8 +66,31 @@ on the fixtures: 0–3 inked pixels there for the correct rule, 356–808 for
 the wrong one. One test asserts the wrong rule *fails* that check, so the
 check cannot quietly stop discriminating.
 
-Missing, and worth adding: a text-free (image-only) page, so the
-"this PDF has no text layer" path has a test.
+**What the photograph is for, and the defect it pins.** Dark mode cannot
+ask a page whether it is paper or a picture, so `renderer.py` decides per
+page from the modal band of a coarse luminance histogram of the page it just
+rasterised: band ≥ 8 of 15 means "light page", and the page is
+luminance-inverted before the two scheme colours are mapped on. Measured at
+400 px across the corpus, that rule is reading a landslide on every document
+— 91% of the sampled points in one band for a text page, 92% for a dark
+slide, 100% for `outline.pdf` — and a plurality of 18% and 34% on the two
+photographs, where there is no such band.
+
+The two exposures of the same scene then fall on opposite sides of the
+threshold, and `test_tint_polarity.py` measures what that does: page 1 is
+left alone, and page 2 is inverted, its sun going from (253,250,236) to
+(57,63,65). **A predominantly light photograph comes out of dark mode as a
+photographic negative, and there is no setting that turns it off.** The
+tests pin that rather than endorse it; the docstring in that file says which
+test is the one to change when the rule is fixed, and the corpus separates
+cleanly for one: 18% and 34% for the photographs against 81% to 100% for
+every document page measured.
+
+The rule is duplicated inside that test file, which is normally how a test
+stops testing anything. It does not here: every case asserts the duplicate's
+prediction against what MuPDF actually produced, over seven pages and both
+polarities, so a duplicate that drifts from `_TINT_JS` fails on the first of
+them.
 
 ## 2. `PdfPane: Self-check`, in the editor
 
