@@ -179,18 +179,25 @@ class TestModuleIsPure(unittest.TestCase):
 class TestBandStyle(unittest.TestCase):
     """A style on the <a>, which exists for `cursor` and nothing else."""
 
-    def test_style_lands_on_the_anchor(self):
+    def test_style_lands_on_every_element_of_the_row(self):
+        # Which element the pointer is taken from is not known, and the
+        # declaration is inert where it is not understood.
         row = overlay.band_row(0, 10, 40, 12, "S", 100, href="x:1/2",
                                style="cursor: default;")
         self.assertIn('<a href="x:1/2" style="cursor: default;">', row)
+        self.assertIn('height="12" style="cursor: default;">', row)
+        self.assertIn('padding-left:0px; cursor: default;"', row)
+        self.assertEqual(row.count("cursor: default;"), 3)
 
     def test_no_style_no_attribute(self):
         row = overlay.band_row(0, 10, 40, 12, "S", 100, href="x:1/2")
         self.assertIn('<a href="x:1/2">', row)
 
-    def test_a_band_with_no_href_cannot_carry_one(self):
+    def test_a_band_with_no_href_still_styles_its_row(self):
+        # No anchor to carry it, but the row and the image are still there.
         row = overlay.band_row(0, 10, 40, 12, "S", 100, style="cursor: text;")
-        self.assertNotIn("cursor", row)
+        self.assertEqual(row.count("cursor: text;"), 2)
+        self.assertNotIn("<a ", row)
 
     def test_page_body_asks_per_band(self):
         body = overlay.page_body(

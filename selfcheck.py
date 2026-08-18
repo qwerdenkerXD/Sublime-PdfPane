@@ -1766,18 +1766,46 @@ class _Check:
             print("PdfPane self-check: " + msg)
             sublime.status_message("PdfPane self-check: " + msg)
 
+        # The same declaration again, but in the construct a page actually
+        # uses: an <a> inside a lifted row <div>, with the <img> inside
+        # that. A bare <a> in this view takes `cursor: default` and a row
+        # like this one, reportedly, does not -- so the question is which
+        # element the pointer comes from.
+        page_w, page_h, band_h = 420, 220, 24
+        rows2 = ['<div><img src="%s" width="%d" height="%d"></div>'
+                 % (_SWATCH, page_w, page_h)]
+        wheres = [("on the <a>", "", "cursor: default;", ""),
+                  ("on the row <div>", "cursor: default;", "", ""),
+                  ("on the <img>", "", "", "cursor: default;"),
+                  ("on all three", "cursor: default;", "cursor: default;",
+                   "cursor: default;")]
+        for i, (label, on_div, on_a, on_img) in enumerate(wheres):
+            y = 20 + i * 48
+            rows2.append(
+                '<div style="line-height:0; font-size:0; position:relative; '
+                'top:-%dpx; margin-bottom:-%dpx; padding-left:30px; %s">'
+                '<a href="pdfpane:cursor/9%d"%s><img src="%s" width="%d" '
+                'height="%d"%s></a></div>'
+                % (page_h - y, band_h, on_div, i,
+                   ' style="%s"' % on_a if on_a else "", _HIGHLIGHT,
+                   page_w - 60, band_h,
+                   ' style="%s"' % on_img if on_img else ""))
+
         ps.update([sublime.Phantom(
             sublime.Region(point, point),
             '<body id="pdfpane" style="margin:0; padding:0;">'
             '<div style="padding:6px;">Cursor probe (section 14): eleven '
             'clickable bands, each asking for a different pointer, labelled '
             'with what it asks for. <b>Hover down the list, and hover the '
-            'text of this paragraph for comparison -- that is the pointer '
-            'this view shows with nothing asked of it.</b> Report the first '
-            'value that matches it, or say that none do. A page can then be '
-            'a click target that focuses the tab while looking exactly like '
-            'the document it is. All eleven are real links, so pressing one '
-            'still reports which it was.</div>%s</body>'
-            % "".join(rows),
+            'text of this paragraph for comparison.</b> Report the first '
+            'value that matches, or say none do.</div>%s'
+            '<div style="padding:8px 6px 4px 6px;">And the same declaration '
+            'in the construct a real page uses -- a lifted row, an anchor '
+            'inside it, an image inside that -- since a bare anchor takes it '
+            'and a row like this one may not. The four bands below ask for '
+            '<b>cursor: default</b> in four places, top to bottom: on the '
+            'anchor, on the row, on the image, on all three. <b>Hover each '
+            'and say which show an arrow.</b></div>%s</body>'
+            % ("".join(rows), "".join(rows2)),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)

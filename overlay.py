@@ -72,21 +72,24 @@ def band_row(x, y, w, h, src, page_height, href=None, pad_left=0,
              style=""):
     """One band, as a row that costs no layout width and no layout height.
 
-    `style` goes on the `<a>`, and exists for one declaration: `cursor`. A
-    click target covering a whole page turns the pointer into a hand
-    everywhere it goes, which tells the reader the page is a link. Whether
-    minihtml honours `cursor` at all is a question for the self-check;
-    an unknown property is ignored, so asking costs nothing.
+    `style` exists for one declaration -- `cursor` -- and is put on all
+    three elements of the row, because which of them the pointer is taken
+    from is not known: the same declaration on a bare `<a>` in a scratch
+    view turns the hand into an arrow, and on the `<a>` of a row like this
+    one it does not. minihtml ignores what it does not understand, so the
+    two extra copies cost nothing but bytes.
     """
-    img = '<img src="%s" width="%d" height="%d">' % (src, w, h)
+    img = '<img src="%s" width="%d" height="%d"%s>' % (
+        src, w, h, ' style="%s"' % style if style else "")
     if href:
         # '?' is rewritten to '/' in transit, so a caller must already have
         # built a path-shaped target. Nothing is escaped here beyond what
         # minihtml needs, because the caller owns the scheme.
         img = '<a href="%s"%s>%s</a>' % (
             href, ' style="%s"' % style if style else "", img)
-    return ('<div style="%s">%s</div>'
-            % (_ROW % (page_height - y, h, pad_left + x), img))
+    return ('<div style="%s%s">%s</div>'
+            % (_ROW % (page_height - y, h, pad_left + x),
+               " " + style if style else "", img))
 
 
 def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
