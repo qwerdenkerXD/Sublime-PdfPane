@@ -12,13 +12,13 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-216 tests, no Sublime and no third-party packages. Many of them spawn real
+270 tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
 
-**The purity rule.** `renderer.py`, `layout.py`, `pdftext.py` and
-`overlay.py` must never `import sublime`. `tests/run.py` refuses to run if
+**The purity rule.** `renderer.py`, `layout.py`, `pdftext.py`, `overlay.py`
+and `synctex.py` must never `import sublime`. `tests/run.py` refuses to run if
 one of them does, and a test asserts `sublime` is not in `sys.modules`. That
 is not tidiness — it is what makes the logic that can actually be wrong
 testable at all. When something is hard to test, the answer is usually to
@@ -38,16 +38,37 @@ verified nothing against a real PDF is worse than a red one.
 | `rotated-and-large.pdf` | 338 pages; page **112** carries `/Rotate 90`. Its rendered box is the swapped one, and `pdftoppm` gets it wrong without `-scale-dimension-before-rotation` |
 | `outline.pdf` | a 4-deep bookmark tree, and a document with no links |
 | `truncated.pdf` | a 39 KB head of `slides.pdf`. mutool *repairs* it silently and reports a plausible page count, so damage detection has to reject it rather than trust the count |
+| `synctex/main.pdf` | 3 pages built by `pdflatex -synctex=1` from `main.tex` + an `\input`-ed `chapter.tex`, so forward search has a multi-file case and inverse search has a right answer to be wrong about |
+| `synctex/cropped.pdf` | the same body with `/CropBox [30 90 520 760]` inset into an A4 MediaBox. SyncTeX coordinates are MediaBox-relative and the rasteriser draws the CropBox: skip the offset and the band is **200 px** out — still on the page, which is the failure mode that reads as a rounding error |
+| `synctex/rotated.pdf` | that page plus `/Rotate 90`. synctex is blind to page attributes and returns byte-identical records, so the rotated band must be the upright one turned a quarter turn |
+
+The `.tex` sources are beside the PDFs; rebuild with
+`pdflatex -synctex=1 -interaction=nonstopmode <name>.tex`, twice.
+
+**How the SyncTeX band is tested, and why not any other way.** Reading `y`
+(the baseline) instead of `v - H` (the box top) puts the band 8 pt low —
+about one line — and it looks nearly right on screen. So the test renders
+the page grey with `mutool draw -F pgm`, requires ink inside the predicted
+band, and requires the 4 px strip immediately above it to be clear. Measured
+on the fixtures: 0–3 inked pixels there for the correct rule, 356–808 for
+the wrong one. One test asserts the wrong rule *fails* that check, so the
+check cannot quietly stop discriminating.
 
 Missing, and worth adding: a text-free (image-only) page, so the
 "this PDF has no text layer" path has a test.
 
 ## 2. `PdfPane: Self-check`, in the editor
 
-Eleven sections measuring what minihtml actually does on the running build,
-plus two questions no measurement can answer — whether the overlay band is
-painted *over* the page, and whether a hotspot is clickable — which are asked
-as pictures and a probe under the report.
+Twelve sections measuring what minihtml actually does on the running build,
+plus three questions no measurement can answer — whether the overlay band is
+painted *over* the page, whether a hotspot is clickable, and which of two
+overlapping hotspots receives the click — which are asked as pictures and
+probes under the report.
+
+The third is not idle curiosity: every link rectangle in the fixture corpus
+sits under a line of text, so the answer decides whether a SyncTeX line
+hotspot may be drawn over a link. Until it is answered, the viewer refuses
+to draw one there.
 
 Run it after any change to the phantom markup. The design rests on measured
 behaviour that the documentation gets wrong, and every one of those
@@ -70,6 +91,17 @@ Two habits it enforces, both learned by getting them wrong:
 get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
+
+Two probes ship with it. `example_probe.py` drives a search with the backend
+faked; `synctex_probe.py` drives the whole of M4 with the backend, the PDF
+and the `synctex` binary all real, and only `sublime` stubbed — index to
+line boxes to phantom html to a forward search that lands on page 2 to a
+click that opens `chapter.tex:7`.
+
+`sublime.set_timeout(fn, delay)` in the stub keeps a delayed callback out of
+`drain()`; `drain_delayed()` runs those. Without that split a flash that
+clears itself after 1.4 s was cleared by the next drain, and the probe saw
+the state after the timer rather than the state the reader sees.
 
 Rule of thumb that has held so far: for anything with state, threads or a
 cache, a fifty-line probe that runs the real functions beats any amount of

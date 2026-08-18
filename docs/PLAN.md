@@ -22,14 +22,16 @@ questions the first version of this plan could only list.*
   printing. See the M3 status section below.
 - **M3a** a dark mode that matches the colour scheme, hue-preserving, off by
   default. Confirmed in the editor.
+- **M4** SyncTeX both ways: forward search with a flash, inverse search by
+  clicking a line. See the M4 section below for what the measurements
+  changed. *Not yet confirmed in the editor.*
 
-**225 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
-no skips). `python3 tests/run.py`; see `docs/TESTING.md` for the other two
-layers.
+**270 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+synctex 1.5, no skips). `python3 tests/run.py`; see `docs/TESTING.md` for the
+other two layers.
 
-**Remaining: M4 and M5.** Both are smaller than they were: per-line hotspots
-make M4's inverse search exact rather than approximate, and the self-check
-M5 wanted is already shipped at eleven sections.
+**Remaining: M5**, and it is smaller than it was: the self-check it wanted
+already ships at twelve sections.
 
 ## What minihtml actually does here
 
@@ -259,33 +261,117 @@ looks wrong.
   a figure need different treatment from a text page, or the reader looks
   broken on exactly the documents people scroll fastest through.
 
-## M4 — LaTeX integration
+## M4 — LaTeX integration  *(built, 2026-08-18; not yet confirmed in the editor)*
 
-- **Resolve the PDF for a `.tex`** in an explicit order: an open PdfPane
-  view; `%!TEX root` / `%!TEX output_directory`; a settings key; then sibling
-  basename. Sibling-only breaks multi-file projects and `-outdir` builds.
-- **Forward search parsing**: take records between `SyncTeX result
-  begin`/`end` (zero records is a normal outcome), use box top `v - H` —
-  **`y` is the baseline**, so using it lands below the target — and convert
-  with `scale = page_width_px / page_width_bp`, offset by the CropBox origin
-  from M1's geometry. Then **flash an overlay band** at the target rather
-  than only scrolling to the page.
-- **Inverse search is now precise.** Tile each page with one hotspot per
-  text line (from the same `stext.json` index M3 builds) and map the click
-  straight to a `.tex` line. This replaces the old plan's viewport-top
-  approximation, and it also **settles the line-number ambiguity by
-  construction**: `synctex help view` and `synctex help edit` contradict each
-  other, but a click on a known line round-trips the base in one test.
-- **Never pass `-d`** — it deletes synctex files it did not choose.
-- **Diagnose the two silent failures**: no `.synctex.gz` without
-  `-synctex=1` (off by default here), and a stale synctex file against a
-  newer PDF. Check for the file beside the resolved PDF before running.
-- **Reuse `find_tool`** for synctex discovery; it was generalised in M1 for
-  exactly this.
-- **Integration convention**: LaTeXYZ ships a hook (`LatexyzJumpToPdfCommand`
-  plus a ctrl+shift+click mousemap). Ship a standalone command *and* a
-  `try`-guarded subclass of LaTeXTools' `BaseViewer`, which is the convention
-  that matters.
+Everything below was measured against synctex 1.5 and the new
+`tests/fixtures/synctex/` before it was written, and the coordinate rule was
+then re-measured by a pass told to refute it.
+
+**The transform** — `synctex.py`, pure, tested against pixels:
+
+- `v - H` is the box **top**, `v` the bottom, and **`y` is the baseline**.
+  Predicted band top against the first inked pixel row, six lines on three
+  pages: 0.04–1.2 px. From `y`: 28–41 px out. This plan carried the `y` rule
+  until the pixels were looked at.
+- Units are big points, origin **top-left**, y downward. No page-height flip.
+- Records are **blind to `/CropBox`, `/Rotate` and the MediaBox origin**:
+  five PDFs built from one body with different page attributes returned
+  byte-identical records. So `PageBox.ox_pt/oy_pt` is mandatory — skipping it
+  is 200 px on a modestly cropped A4 page, still on the page — and `/Rotate`
+  had to be added to `PageBox`. The geometry probe had been printing it since
+  M1 and nothing read it.
+- `W` is the width of the whole text block, not of the matched text, so the
+  flash is a full-width band. `x` is a tight caret anchor (0.0003 pt).
+- 180° and 270° follow the same construction as 90° and have no fixture.
+
+**What synctex will not tell you**, all measured, all silent:
+
+- `view` returns **exit 0 with an empty result** for a missing sidecar —
+  byte-identical to "this line produced no output". So PdfPane stats the
+  `.synctex.gz`/`.synctex` sibling itself. Both forms work; it takes the
+  newer, as synctex does.
+- `view` **never reports a miss**: a comment line, a blank line and a line
+  past EOF all return a record, snapped to the nearest thing it knows.
+- **Staleness is ignored entirely.** A synctex file four years older than its
+  PDF answered with the wrong page, exit 0, no warning. PdfPane compares the
+  mtimes and says so, and jumps anyway.
+- The `Input:` path is the one recorded at build time, complete with a `/./`
+  segment, and does not follow a moved PDF — so it is normalised, checked for
+  existence, and falls back to the basename beside the PDF.
+- `-d` selects a synctex file by recency across four candidate paths **and
+  deletes the losers**. Never passed.
+- There is no `--version`; the banner is on stdout and precedes every result,
+  including the failures. `find_tool` already parsed it, unchanged.
+- The documented page hint in `-i line:column:page:file` is **not
+  implemented** in 1.5: a fourth field silently becomes part of the filename.
+  Exactly three are sent.
+
+**Inverse search** — one transparent hotspot per unmerged text span, built
+from the line boxes the index was already parsing and discarding, packed as
+`array('f')` (19 bytes a span against 186 as tuples):
+
+- The probe point is the span's **midpoint**, and that is measured, not
+  aesthetic: probing at the box origin resolved 6 of 9 fixture rows correctly
+  and named the wrong *file* for two of them, because the left edge lies in
+  the margin where the enclosing box belongs to another `\input`. The
+  midpoint was 9 of 9.
+- Spans, not merged rows. Merging is deliberately over-inclusive for search,
+  and every point it gains costs the horizontal resolution that separates two
+  source lines set on one typeset line. 89 spans on a median page against 38
+  rows, 513 at the worst — inside the 800-band budget M3 measured.
+- **A span that touches a link gets no hotspot.** All 385 link rectangles in
+  the fixture corpus sit under a text line, and which of two overlapping
+  `<a>` rows wins a click is measured nowhere. Self-check section 12 asks a
+  human; if the later row wins, this rule can go and inverse search gains
+  the lines that carry citations.
+- The index therefore starts at **load** for a document that has synctex
+  data: a phantom has to exist before it can be clicked. A PDF without
+  synctex data still indexes lazily, on its first search.
+
+**Integration**, measured on this machine rather than recalled:
+
+- **LaTeXTools is not installed here.** Its `BaseViewer` was therefore *not*
+  written against memory — that is left undone deliberately, and doing it
+  means reading the upstream source first.
+- **LaTeXYZ is installed**, and its jump hook delegates to a command named
+  `jump_to_pdf` taking `from_keybinding` and `keep_focus` and supplying no
+  file and no line. Nothing installed provides that command, so its
+  ctrl+shift+click mousebinding does nothing today. PdfPane answers it — the
+  one un-namespaced command in the package, for that reason.
+- No package on this machine parses `%!TEX root`, so there was no local
+  dialect to match. PdfPane's own is documented rather than claimed to be
+  anyone else's.
+- PDF resolution follows the order this plan set, with one addition: among
+  candidates that exist on disk, a tab already showing one wins.
+
+**Left for the editor**: whether a transparent hotspot over a page of real
+text feels right, and section 12's answer.
+
+## M4b — a tab that *is* the file  *(asked for 2026-08-18, not built)*
+
+A PdfPane tab is a `new_file()` scratch buffer carrying the path in a view
+setting, so `view.file_name()` is `None` and every key binding built on
+`${file}` / `${file_path}` — open with the default application, reveal the
+parent directory in Explorer — silently does nothing. The tab should look
+like the file *and* answer like it.
+
+`View.retarget(path)` gives the buffer a file name without loading it, and
+that is the whole feature; the work is the two hazards it opens, neither of
+which can be settled outside the editor:
+
+- **Saving.** A retargeted buffer saves to that path, and this buffer holds
+  one newline per page. `ctrl+s` would truncate the reader's PDF to a few
+  bytes of whitespace. `save`, `save_all` and `prompt_save_as` have to be
+  intercepted for a PdfPane view the way the font-size commands already are
+  — and the interception has to be verified, not assumed.
+- **Reloading.** Sublime watches a file it believes is open. When a LaTeX
+  build rewrites the PDF — the case this package exists for — Sublime may
+  reload it and drop the raw bytes into the buffer, destroying the one-line-
+  per-page shape the layout depends on. `on_reload` / `on_revert` would have
+  to rewrite the buffer and re-apply the phantoms.
+
+Both are "probably", and probably is what this project has been wrong about
+before. Build it behind the guards, then check it in the editor.
 
 ## M5 — Tests and release
 

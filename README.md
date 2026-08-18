@@ -29,6 +29,9 @@ position.
   find-next and find-previous
 - Clickable cross-references: a link in the PDF jumps to its page, an
   external one opens in your browser
+- SyncTeX both ways for LaTeX: jump from a `.tex` line to the place it was
+  typeset, and click a line of the page to open the source that produced
+  it — the right file of a multi-file project, at the right line
 - Print, export the current page as a PNG, or hand the file to your system's
   PDF viewer
 
@@ -52,9 +55,14 @@ the boundary in both directions, including `\\wsl$` and `\\wsl.localhost`
 paths. A native `mutool.exe` or the Poppler `.exe`s on `PATH` work too.
 Subprocesses run with `CREATE_NO_WINDOW`, so nothing flashes on screen.
 
+For SyncTeX you also need the `synctex` binary, which TeX Live and MiKTeX
+both ship, and a build that passes `-synctex=1` — without that flag there is
+no `.synctex.gz` beside your PDF and nothing to synchronise against.
+
 If a tool is installed somewhere PdfPane does not look, name it with
-`"mutool_path"` or `"pdftoppm_path"`. On macOS this is worth knowing about in
-advance: Sublime does not inherit your login shell's `PATH`.
+`"mutool_path"`, `"pdftoppm_path"` or `"synctex_path"`. On macOS this is
+worth knowing about in advance: Sublime does not inherit your login shell's
+`PATH`.
 
 Run **PdfPane: Self-check** to see what was found and where.
 
@@ -79,6 +87,32 @@ Inside a PdfPane tab:
 | `escape` | Clear the highlights (only while a search is up) |
 
 macOS uses `super+` in place of `ctrl+`.
+
+### LaTeX
+
+**PdfPane: Forward search** runs in the `.tex`, not in the PDF: it opens or
+focuses the PDF that document builds to, scrolls to the line your caret is
+on, and flashes a band there. It finds the PDF from `% !TEX root` and
+`% !TEX output_directory` if they are declared, then the root's directory,
+then the file's own — so an `\input`-ed chapter and an `-outdir` build both
+work.
+
+**Inverse search needs no command**: click any line of a page whose document
+has SyncTeX data and the `.tex` that produced it opens at that line. Set
+`"synctex_click": false` if you would rather the page stayed inert.
+
+If the `.synctex.gz` is older than the PDF, PdfPane says so and jumps
+anyway. `synctex` itself compares nothing: paired with a stale file it
+answers with the wrong page, exit 0, no warning.
+
+Nothing is bound outside a PdfPane tab, so forward search has no default key.
+If you use LaTeXYZ, its **Install Jump to Pdf Mousebinding** command gives
+you `ctrl+shift+click` and PdfPane answers it. Otherwise bind it yourself:
+
+```json
+{ "keys": ["ctrl+alt+j"], "command": "pdf_pane_forward_search",
+  "context": [{"key": "selector", "operand": "text.tex.latex"}] }
+```
 
 Everything else lives in the command palette under `PdfPane:` — outline,
 reload, invert, extract text, export PNG, print, open externally,
@@ -105,6 +139,8 @@ there. The ones worth knowing:
   and costs nothing
 - `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
+- `synctex` / `synctex_click` / `synctex_path` — LaTeX synchronisation, the
+  click gesture that drives inverse search, and where the binary is
 - `centre_pages` — centre a page narrower than the window. minihtml's
   `text-align:center` does nothing to a block phantom, so this is a computed
   left padding; it drops to zero once the page is wider than the window
@@ -127,6 +163,16 @@ they are not going to be fixed:
   on the Poppler backend pages render normally and search says it is
   unavailable rather than finding nothing.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
+- **A line under a link is not a SyncTeX hotspot.** Which of two overlapping
+  clickable bands receives a press is not something anyone has measured on
+  minihtml, and in the test corpus every single link rectangle sits under a
+  line of text. Rather than guess, PdfPane leaves the click to the link — so
+  a line carrying a citation jumps to the citation, not to the source.
+  *PdfPane: Self-check* section 12 exists to settle this.
+- **SyncTeX will answer for a line that produced no output.** `synctex view`
+  snaps a comment or preamble line to the nearest thing it knows and reports
+  success, so a forward search from one lands somewhere plausible and wrong.
+  Nothing in the tool distinguishes the two cases.
 
 ## How it works, and why
 
