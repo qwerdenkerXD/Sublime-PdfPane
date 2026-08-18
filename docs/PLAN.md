@@ -474,11 +474,30 @@ production fixes in `viewer.py` and `pdfpane.py` came with probes, not
 tests. `tools/harness/` now carries five: `example_probe`, `synctex_probe`,
 `windows_probe`, `nav_probe`, `scroll_probe`.
 
-**Still open, deliberately:** a second window opens a second Viewer for the
-same document (two workers, two indexes); `selfcheck.py` has no automated
-coverage although it imports cleanly under the stub; encrypted PDFs are
-detected but have no password prompt; dark mode's polarity rule is untested
-on a full-page photograph; there is no text-free fixture.
+**Then all of it was addressed** (`d0ffd58`), four agents working one file
+group each and the seams between them merged by hand. Of the things this
+section previously listed as open: the second window now focuses the tab
+that exists rather than building a second Viewer; encrypted PDFs have a
+password prompt, and the Viewer holds the password because the backends are
+stateless about it; there is a text-free fixture (`scanned.pdf`, no font in
+the file at all); and dark mode's polarity rule turned out to be **wrong** on
+a photograph -- deciding on a plurality, it inverted a sunlit scene into a
+negative -- so it now requires a landslide, 55%, which the corpus separates
+cleanly at 81-100% for document pages against 18-34% for a photograph.
+
+**Still open, deliberately:** `selfcheck.py` has no automated coverage,
+although it imports cleanly under the harness stub and its pure helpers are
+directly testable. The "Open PDF" item lands at the end of the File menu
+because Sublime's own File children carry no `id` to anchor against.
+
+**And one thing worth remembering about how this went.** Commit `30d2dd0`
+claimed to delete one command and deleted 291 lines, taking four commands
+with it -- `ctrl+shift+j`, its escape, the click test and the SyncTeX status
+report -- while every keymap, menu and palette entry went on naming them.
+Nothing noticed for two commits. `tests/test_wiring.py` now asserts that
+every `pdf_pane_*` command any keymap, menu or palette file names is defined
+somewhere in the package, which is the check that would have caught it in
+the same minute.
 
 ## M5 — Tests and release
 
