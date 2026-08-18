@@ -144,8 +144,9 @@ Clicking a page focuses the tab, which matters in a split window: Sublime
 moves focus when a click lands on buffer space, but a page is a phantom and
 a click on one would otherwise leave the editor focused while you are
 looking at the PDF — so the next key you press would go to the wrong pane.
-That is the one mouse binding PdfPane ships, and it is confined to its own
-tabs.
+The page keeps an ordinary
+arrow pointer while you do it: focusing a pane by clicking it is what every
+tab in the editor already does, and it needs no hint.
 
 A PdfPane tab reports the PDF as its file name, so `${file}` and
 `${file_path}` work in your own key bindings and build systems — open the

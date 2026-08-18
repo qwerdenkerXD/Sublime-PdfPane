@@ -288,18 +288,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
             view.close()
 
     def on_activated_async(self, view):
-        viewer = V.for_view(view)
-        if viewer:
+        if V.for_view(view):
             V.ensure_ticking()
-            viewer.set_focused(True)
-
-    def on_deactivated_async(self, view):
-        # The page becomes a click target only now, so that a press on it
-        # can focus the tab: Sublime does not move focus for a press that
-        # lands on a phantom, and a mouse binding never sees one either.
-        viewer = V.for_view(view)
-        if viewer:
-            viewer.set_focused(False)
 
     # The command interception above is the guard; this is what happens if it
     # ever fails. Sublime is being told the buffer belongs to the PDF, and the
