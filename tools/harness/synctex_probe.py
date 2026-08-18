@@ -1,0 +1,170 @@
+"""Probe: drive M4 end to end with only Sublime faked.
+
+The backend is the REAL MuPDF one, the PDF is the real fixture, and synctex
+is the real binary -- so what this exercises is the wiring: does the index
+retain line boxes, do the hotspots appear in the phantom html, does a forward
+search land on the right page and set a flash, does a click on a hotspot
+resolve back to the right .tex line.
+
+None of that is reachable from tests/, which must never import sublime.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 synctex_probe.py
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+from PdfPane.layout import Layout
+from PdfPane.renderer import detect_backend
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIX = os.path.join(os.path.realpath(os.path.join(HERE, "PdfPane")),
+                   "tests", "fixtures", "synctex")
+PDF = os.path.join(FIX, "main.pdf")
+CHAPTER = os.path.join(FIX, "chapter.tex")
+
+WIDTH = 800
+FAILURES = []
+
+
+def check(label, ok, detail=""):
+    print("%-46s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAILURES.append(label)
+
+
+class FakeView:
+    def __init__(self):
+        self._status = {}
+        self._settings = sublime._Settings()
+        self.window_ = FakeWindow()
+
+    def id(self): return 1
+    def is_valid(self): return True
+    def window(self): return self.window_
+    def viewport_position(self): return (0.0, self.scroll)
+    def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
+    def set_viewport_position(self, pos, animate): self.scroll = pos[1]
+    def text_point(self, row, col): return row
+    def set_status(self, k, v): self._status[k] = v
+    def erase_status(self, k): self._status.pop(k, None)
+    def settings(self): return self._settings
+    def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
+    def size(self): return 0
+
+    scroll = 0.0
+
+
+class FakeWindow:
+    def __init__(self): self.opened = []
+    def open_file(self, spec, flags=0, group=-1): self.opened.append(spec)
+    def views(self): return []
+    def focus_view(self, view): pass
+
+
+def settle(v, rounds=60):
+    """Let the text worker run and deliver, the way Sublime's loop would."""
+    for _ in range(rounds):
+        with v.text_cond:
+            v._text_wake = True
+            v.text_cond.notify()
+        time.sleep(0.01)
+        sublime.drain()
+
+
+def wait_for(predicate, rounds=200):
+    for _ in range(rounds):
+        sublime.drain()
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+backend = detect_backend("mupdf")
+view = FakeView()
+v = V.Viewer(view, PDF, backend)
+v.layout = Layout(backend.geometry(PDF), chrome=24.0)
+v.layout.set_width(WIDTH)
+v.width = WIDTH
+v.visible = (0, 2)
+
+check("synctex binary found", V.synctex_tool() is not None,
+      str(V.synctex_tool()))
+check("sidecar found beside the fixture", v.find_sidecar() is not None,
+      os.path.basename(v.sync_sidecar or ""))
+check("hotspots armed", v.hotspots_wanted())
+
+v.start_index()
+settle(v)
+check("index retained line boxes", bool(v.line_boxes),
+      "pages=%s spans=%s" % (sorted(v.line_boxes),
+                             [len(b) // 4 for _, b in
+                              sorted(v.line_boxes.items())]))
+
+w, h = v.layout.page_size(1)
+bands, hrefs = v.page_bands(1, w, h)
+tex_hrefs = [href for href in hrefs if href and href.startswith("pdfpane:tex")]
+check("page 2 has line hotspots", len(tex_hrefs) >= 3,
+      "%d of %d bands" % (len(tex_hrefs), len(bands)))
+html = v.html(1)
+check("hotspots reach the phantom html", "pdfpane:tex/1/" in html,
+      "%d bytes" % len(html))
+
+# -- forward search ---------------------------------------------------------
+
+v.forward_search(CHAPTER, 5)
+wait_for(lambda: v.flash is not None)
+check("forward search flashed a band", v.flash is not None, str(v.flash))
+check("forward search landed on page 2",
+      v.flash is not None and v.flash[0] == 1,
+      "page %s" % (v.flash[0] + 1 if v.flash else None))
+check("forward search reported it",
+      "page 2" in (view._status.get("pdfpane_sync") or ""),
+      view._status.get("pdfpane_sync"))
+bands, hrefs = v.page_bands(1, w, h)
+check("the flash is drawn as a band", len(bands) > len(tex_hrefs),
+      "%d bands" % len(bands))
+
+sublime.drain_delayed()          # as if FLASH_MS had elapsed
+check("the flash clears itself", v.flash is None)
+
+# -- inverse search ---------------------------------------------------------
+
+# Click the lowest span on page 2. That is "Beta paragraph two", which
+# chapter.tex sets on line 7 -- so this checks the answer, not just that an
+# answer arrived: a hotspot that resolved by page rather than by position
+# would come back with the section heading's line instead.
+boxes = v.line_boxes[1]
+targets = [(i, tuple(boxes[i * 4:i * 4 + 4])) for i in range(len(boxes) // 4)]
+print("   page 2 spans:", targets)
+index = max(range(len(targets)), key=lambda i: targets[i][1][3])
+v.inverse_search(1, index)
+wait_for(lambda: view.window_.opened)
+opened = view.window_.opened[-1] if view.window_.opened else ""
+check("inverse search opened a .tex", opened.startswith(FIX), opened)
+check("inverse search chose chapter.tex", "chapter.tex" in opened, opened)
+check("inverse search found the right line",
+      opened.endswith("chapter.tex:7:1"), opened)
+
+# -- a document with no synctex data ----------------------------------------
+
+plain = os.path.join(os.path.dirname(FIX), "outline.pdf")
+v2 = V.Viewer(FakeView(), plain, backend)
+v2.layout = Layout(backend.geometry(plain), chrome=24.0)
+v2.layout.set_width(WIDTH)
+v2.find_sidecar()
+check("a PDF without synctex arms nothing", not v2.hotspots_wanted())
+v2.forward_search(os.path.join(FIX, "main.tex"), 12)
+wait_for(lambda: v2.view._status.get("pdfpane_sync"))
+check("and says why", "-synctex=1" in (v2.view._status.get("pdfpane_sync")
+                                       or ""),
+      v2.view._status.get("pdfpane_sync"))
+
+print("")
+print("RESULT:", "PASS" if not FAILURES else "FAIL -- %s" % ", ".join(FAILURES))
+sys.exit(1 if FAILURES else 0)

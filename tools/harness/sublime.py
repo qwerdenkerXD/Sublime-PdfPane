@@ -2,12 +2,26 @@ LAYOUT_BLOCK = 2
 OP_EQUAL = 0
 OP_NOT_EQUAL = 1
 _pending = []
-def set_timeout(fn, delay=0): _pending.append(fn)
-def set_timeout_async(fn, delay=0): _pending.append(fn)
+_delayed = []
+# A delay is kept out of the ordinary queue rather than ignored: code that
+# schedules something for *later* (a flash that clears itself, the poll
+# heartbeat) would otherwise have it run on the next drain, and a probe would
+# see the state after the timer instead of the state the user sees.
+def set_timeout(fn, delay=0):
+    (_pending if not delay else _delayed).append(fn)
+def set_timeout_async(fn, delay=0):
+    (_pending if not delay else _delayed).append(fn)
 def drain(limit=200):
     n = 0
     while _pending and n < limit:
         _pending.pop(0)()
+        n += 1
+    return n
+def drain_delayed(limit=200):
+    """Run what was scheduled with a delay, as if the timers had fired."""
+    n = 0
+    while _delayed and n < limit:
+        _delayed.pop(0)()
         n += 1
     return n
 def status_message(msg): pass
@@ -27,3 +41,6 @@ class _Settings(dict):
     def add_on_change(self, *a): pass
     def clear_on_change(self, *a): pass
 def load_settings(name): return _Settings()
+ENCODED_POSITION = 1
+TRANSIENT = 4
+def active_window(): return None

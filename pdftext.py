@@ -25,6 +25,7 @@ single scale factor -- there is no CropBox offset to apply and no rotation to
 undo. If that ever stops holding, `scale_rects` is the one place to fix.
 """
 
+import array
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -89,13 +90,21 @@ class Line:
 class Page:
     """The lines of one page, and the page box they are positioned in."""
 
-    __slots__ = ("lines", "width", "height", "probes")
+    __slots__ = ("lines", "width", "height", "probes", "spans")
 
-    def __init__(self, lines, width=None, height=None, probes=None):
+    def __init__(self, lines, width=None, height=None, probes=None,
+                 spans=None):
         self.lines = lines
         self.width = width              # None from the JSON form
         self.height = height
         self.probes = probes            # squashed haystacks; see parse_json
+        # The boxes mutool itself reported, before _merge_spans joined them
+        # into rows. Search wants the merged rows; a per-line click target
+        # wants these, because merging is deliberately over-inclusive and
+        # every point it gains costs horizontal resolution -- and on a
+        # SyncTeX document the horizontal position is what decides which
+        # source line a typeset row came from.
+        self.spans = spans
 
     def text(self):
         return "\n".join(line.text for line in self.lines)
@@ -261,8 +270,29 @@ def parse_json(data):
             probes.append(squash(_in_reading_order(spans)))
         if page_spans:
             probes.append(squash(_in_reading_order(page_spans)))
-        out.append(Page(lines, probes=[p for p in probes if p]))
+        out.append(Page(lines, probes=[p for p in probes if p],
+                        spans=[s.box for s in page_spans]))
     return out
+
+
+def span_boxes(page):
+    """The unmerged text boxes of a page, packed flat as 32-bit floats.
+
+    Packed because the viewer keeps one of these per page for the life of the
+    tab. Measured on the 338-page fixture (14,775 rows): Python tuples of
+    four floats cost 186 bytes a span, an array('f') 19 -- which is about a
+    tenth of what the probe strings already cost, so retaining the geometry
+    is effectively free. A single-precision float carries a page coordinate
+    to four decimal places, which is three more than a pixel needs.
+
+    The caller reads them four at a time; see viewer.page_bands.
+    """
+    boxes = page.spans if page.spans is not None else [l.box
+                                                       for l in page.lines]
+    flat = array.array("f")
+    for box in boxes:
+        flat.extend(box)
+    return flat
 
 
 _PAGE_ID = re.compile(r"page(\d+)")

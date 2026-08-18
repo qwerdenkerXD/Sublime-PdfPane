@@ -79,6 +79,30 @@
     //               reader usually does. No extra cost.
     "invert_style": "scheme",
 
+    // SyncTeX, the LaTeX <-> PDF correspondence.
+    //
+    // Forward search ("PdfPane: Forward search") opens the PDF your .tex
+    // builds to and flashes the line the caret is on. Inverse search is the
+    // other direction and needs no command: click a line of the page and the
+    // .tex that produced it opens at that line.
+    //
+    // Both need the `synctex` binary (TeX Live and MiKTeX ship it) and a
+    // .synctex.gz beside the PDF, which your build only writes if it passes
+    // -synctex=1. Nothing here costs anything for a PDF that has no synctex
+    // data: the click targets are only built for a document that does.
+    "synctex": true,
+
+    // Whether clicking a line of the page jumps to its source. Off leaves
+    // forward search working and makes the page inert again -- worth knowing
+    // about if you share a window with someone else's document and would
+    // rather a stray click did nothing.
+    "synctex_click": true,
+
+    // Path to the synctex binary, when it is not on PATH. Same translation
+    // rules as the renderer paths above: a Windows path is accepted and
+    // translated for WSL, and vice versa.
+    "synctex_path": "",
+
     // Centre a page narrower than the window. minihtml's text-align:center
     // does nothing to a block phantom -- it shrink-wraps to the image -- so
     // this is a computed left padding, and it is dropped to zero as soon as

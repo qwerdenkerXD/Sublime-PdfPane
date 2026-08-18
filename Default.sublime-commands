@@ -20,6 +20,12 @@
      "command": "pdf_pane_find_clear"},
     {"caption": "PdfPane: Print", "command": "pdf_pane_print"},
 
+    // Runs in a .tex, not in the PDF: it opens or focuses the PDF that
+    // document builds to and flashes the line the caret is on. Inverse
+    // search needs no command -- click a line of the page.
+    {"caption": "PdfPane: Forward search (LaTeX)",
+     "command": "pdf_pane_forward_search"},
+
     {"caption": "PdfPane: Fit to width", "command": "pdf_pane_zoom",
      "args": {"fit": true}},
     {"caption": "PdfPane: Zoom in", "command": "pdf_pane_zoom",

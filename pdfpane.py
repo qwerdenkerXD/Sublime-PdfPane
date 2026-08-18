@@ -415,6 +415,73 @@ class PdfPaneFindClearCommand(PdfPaneBase):
         return viewer is not None and viewer.search is not None
 
 
+class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
+    """Show where the caret's line was typeset. Runs in the .tex, not the PDF.
+
+    The PDF is opened if it is not already open, because a forward search
+    from a document you have not looked at yet is the commonest first use.
+    """
+
+    def run(self, edit, pdf=None, line=None, keep_focus=True):
+        path = self.view.file_name()
+        if not path:
+            return sublime.status_message(
+                "PdfPane: save this file before searching forward from it")
+        if line is None:
+            line = self.view.rowcol(self.view.sel()[0].end())[0] + 1
+        # The buffer, not the file: the caret is usually in an edit that has
+        # not been saved, and a magic comment is normally in the head anyway.
+        head = self.view.substr(sublime.Region(
+            0, min(self.view.size(), 4096)))
+        override = pdf or self.view.settings().get("pdf_pane_pdf")
+        target = V.resolve_pdf(self.view.window(), path, head, override)
+        if target is None:
+            return sublime.status_message(
+                "PdfPane: no PDF found for %s -- build it, or point at it "
+                "with %%!TEX root / \"pdf_pane_pdf\""
+                % os.path.basename(path))
+
+        source = self.view
+        column = self.view.rowcol(self.view.sel()[0].end())[1] + 1
+
+        def ready():
+            window = source.window() or sublime.active_window()
+            view = V.find_view(window, target) if window else None
+            viewer = V.for_view(view) if view is not None else None
+            if viewer is None:
+                return
+            viewer.forward_search(path, line, column)
+            if keep_focus and window is not None and source.is_valid():
+                window.focus_view(source)
+
+        V.open_pdf(self.view.window(), target, on_ready=ready)
+
+    def is_enabled(self):
+        return bool(self.view.file_name() and
+                    self.view.file_name().lower().endswith(
+                        (".tex", ".ltx", ".latex", ".rnw", ".dtx")))
+
+    def is_visible(self):
+        return self.is_enabled()
+
+
+class JumpToPdfCommand(PdfPaneForwardSearchCommand):
+    """The hook LaTeXYZ already calls, with the arguments it already passes.
+
+    Measured on this machine: LaTeXYZ's `latexyz_jump_to_pdf` checks the
+    syntax scope and then runs `jump_to_pdf` with `from_keybinding` and
+    `keep_focus`, supplying no file and no line -- the callee is expected to
+    take those from the view. No installed package provides that command, so
+    its ctrl+shift+click mousebinding currently does nothing; this makes it
+    work, and it is deliberately un-namespaced for that reason. Everything
+    else in the package is `pdf_pane_*`.
+    """
+
+    def run(self, edit, from_keybinding=False, keep_focus=True, pdf=None,
+            line=None):
+        super().run(edit, pdf=pdf, line=line, keep_focus=keep_focus)
+
+
 class PdfPaneReloadCommand(PdfPaneBase):
 
     def run(self, edit):
@@ -666,6 +733,10 @@ def plugin_loaded():
 
 def _settings_changed():
     V.discover_backend(force=True)
+    # Someone who has just installed synctex, or just filled in its path,
+    # would otherwise keep the "not found" answer for the rest of the
+    # session -- discovery is cached and there is no other way to drop it.
+    V.forget_synctex()
     V.restyle_all()
 
 

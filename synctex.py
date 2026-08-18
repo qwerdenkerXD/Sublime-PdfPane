@@ -261,15 +261,20 @@ def to_synctex(box, x_pt, y_pt):
     return x + box.ox_pt, y + box.oy_pt
 
 
-def record_rect(record, box, width_px):
-    """A view record -> (x, y, w, h) in image pixels, or None if degenerate.
+def record_box(record, box):
+    """A view record -> (x0, y0, x1, y1) in rendered points, or None.
 
     The rectangle is the enclosing horizontal box: full text width, one line
-    tall. Negative or zero sizes are possible only for a corrupt record, and
-    are rejected here rather than clamped, because clamp_bands would silently
-    turn a nonsense rect into a thin band at the page edge.
+    tall, because that is what `W` describes -- measured, every record of the
+    fixture carries the same h and W, the whole measure. A tight box round
+    the matched words is not available from synctex and would have to come
+    from PdfPane's own text model.
+
+    Degenerate rectangles are rejected rather than clamped: clamp_bands would
+    quietly turn a nonsense rect into a thin band at the page edge, which
+    looks like a feature.
     """
-    if width_px <= 0 or box.w_pt <= 0:
+    if box.w_pt <= 0:
         return None
     x0, y0 = to_rendered(box, record.h, record.v - record.H)
     x1, y1 = to_rendered(box, record.h + record.W, record.v)
@@ -277,12 +282,23 @@ def record_rect(record, box, width_px):
         x0, x1 = x1, x0
     if y1 < y0:
         y0, y1 = y1, y0
-    scale = float(width_px) / box.w_pt
-    x, y = x0 * scale, y0 * scale
-    w, h = (x1 - x0) * scale, (y1 - y0) * scale
-    if w <= 0 or h <= 0:
+    if x1 <= x0 or y1 <= y0:
         return None
-    return x, y, w, h
+    return x0, y0, x1, y1
+
+
+def record_rect(record, box, width_px):
+    """A view record -> (x, y, w, h) in image pixels, or None if degenerate.
+
+    Pixels are rendered points scaled by width_px / box.w_pt, and pixels map
+    1:1 to layout units, so this is directly a band.
+    """
+    rect = record_box(record, box)
+    if rect is None or width_px <= 0:
+        return None
+    scale = float(width_px) / box.w_pt
+    x0, y0, x1, y1 = rect
+    return x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale
 
 
 def probe_point(box, x0, y0, x1, y1):
