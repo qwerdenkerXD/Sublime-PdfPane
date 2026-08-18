@@ -1727,50 +1727,57 @@ class _Check:
 
 
     def show_cursor_probe(self, view):
-        """Can an <a> keep the pointer from turning into a hand?
+        """Which `cursor` value gives a click target the view's own pointer?
 
-        The page needs to be one big click target so that pressing it
-        focuses the tab -- Sublime does not move focus for a press that
-        lands on a phantom, and a mouse binding never sees it. The cost is
-        that the cursor then reports the whole document as a hyperlink.
+        The page has to be one big click target so that pressing it focuses
+        the tab -- Sublime does not move focus for a press that lands on a
+        phantom, and a mouse binding never sees one. The cost is the
+        pointer: an <a> reports the whole document as a hyperlink.
 
-        minihtml ignores properties it does not know, so asking costs
-        nothing and the answer is worth having: the reference does not list
-        `cursor`, and the reference is wrong about <img> URLs.
+        `cursor` IS honoured -- `cursor: default` turns the hand into an
+        arrow, measured here. But an arrow is not what this view shows
+        either: a phantom lives in a text view, whose pointer is an I-beam.
+        So the question is not whether the property works but which VALUE
+        reaches the I-beam, and unsupported values evidently fall back to
+        the arrow rather than being ignored.
+
+        Every plausible spelling, one row each, against the view's own
+        pointer in the gap beside them.
         """
         point = view.size()
         ps = sublime.PhantomSet(view, "pdfpane_selfcheck_cursor")
-        variants = [
-            ("plain &lt;a&gt;, the control", ""),
-            ("cursor: default", "cursor: default;"),
-            ("cursor: text", "cursor: text;"),
-            ("cursor: arrow", "cursor: arrow;"),
-        ]
+        variants = ["", "auto", "inherit", "initial", "text", "ibeam",
+                    "i-beam", "vertical-text", "default", "arrow", "pointer"]
         rows = []
-        for i, (label, style) in enumerate(variants):
+        for i, value in enumerate(variants):
+            label = value or "nothing asked (a plain link)"
             rows.append(
-                '<div style="padding:2px 0 0 0;">%s</div>'
+                '<div style="padding:3px 0 0 0;">%-14s</div>'
                 '<div><a href="pdfpane:cursor/%d"%s>'
-                '<img src="%s" width="360" height="26"></a></div>'
-                % (label, i, ' style="%s"' % style if style else "",
+                '<img src="%s" width="300" height="22"></a></div>'
+                % (label, i,
+                   ' style="cursor: %s;"' % value if value else "",
                    _HIGHLIGHT))
 
         def clicked(href):
-            msg = "CURSOR: pressed variant %s" % href.rsplit("/", 1)[-1]
+            which = int(href.rsplit("/", 1)[-1])
+            msg = ("CURSOR: pressed %r"
+                   % (variants[which] or "the plain link"))
             print("PdfPane self-check: " + msg)
             sublime.status_message("PdfPane self-check: " + msg)
 
         ps.update([sublime.Phantom(
             sublime.Region(point, point),
             '<body id="pdfpane" style="margin:0; padding:0;">'
-            '<div style="padding:6px;">Cursor probe (section 14): four '
-            'clickable bands, each asking for a different pointer. <b>Hover '
-            'each one, and hover the empty space beside the bands for '
-            'comparison -- that is what this view shows with nothing asked '
-            'of it.</b> The one to use is whichever matches the empty '
-            'space: a whole page can then be a click target while looking '
-            'exactly like the document it is. All four are real links, so '
-            'pressing any of them still reports its number.</div>%s</body>'
+            '<div style="padding:6px;">Cursor probe (section 14): eleven '
+            'clickable bands, each asking for a different pointer, labelled '
+            'with what it asks for. <b>Hover down the list, and hover the '
+            'text of this paragraph for comparison -- that is the pointer '
+            'this view shows with nothing asked of it.</b> Report the first '
+            'value that matches it, or say that none do. A page can then be '
+            'a click target that focuses the tab while looking exactly like '
+            'the document it is. All eleven are real links, so pressing one '
+            'still reports which it was.</div>%s</body>'
             % "".join(rows),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
