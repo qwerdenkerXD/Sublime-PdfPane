@@ -148,6 +148,15 @@ sits behind `mode == "wsl"`. On Windows it was a `NameError` on a worker
 thread: SyncTeX dead for the whole session, and the traceback in a console
 nobody was watching.
 
+### And the fourth layer, which is a person
+
+`docs/VERIFY.md` is the checklist of what none of the three layers can
+answer: whether a page looks right, whether a key reaches a command, whether
+a click lands where the reader aimed. It is written per session, ordered by
+what costs most if it is wrong, and it exists because everything in this
+package that has ever been badly wrong was wrong in the editor while the
+suite was green.
+
 ## 3. The stubbed-Sublime harness
 
 `tools/harness/` — see its README. This is how `viewer.py` and `pdfpane.py`
