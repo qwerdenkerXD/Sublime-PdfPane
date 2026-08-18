@@ -1401,6 +1401,7 @@ class _Check:
         self.show_stack_probe(view)
         self.show_rows_probe(view)
         self.show_dense_probe(view)
+        self.show_crowd_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1765,5 +1766,53 @@ class _Check:
             'nothing at all, the construct stops working at this size and '
             'inverse search needs a different one.</div>%s%s</body>'
             % (page_h, rows, page, "".join(bands)),
+            sublime.LAYOUT_BLOCK, clicked)])
+        _keep.append(ps)
+
+
+    def show_crowd_probe(self, view):
+        """The same again at the density of a real page: 140 rows.
+
+        A page of a real methods paper carries about 137 text spans -- that
+        is measured, on his document -- and inverse search puts a click
+        target on every one. Section 14 answered correctly with twelve. The
+        untested axis between "works" and "does not" is therefore the sheer
+        number of rows, and this is the only probe that varies it.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_crowd")
+        page_w, page_h, band_h, rows = 520, 1500, 10, 140
+        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
+            _SWATCH, page_w, page_h)
+        bands = []
+        for i in range(rows):
+            y = 12 + i * 10
+            wide = i % 10 == 0            # every tenth one is easy to hit
+            bands.append(
+                '<div style="line-height:0; font-size:0; position:relative; '
+                'top:-%dpx; margin-bottom:-%dpx; padding-left:%dpx;">'
+                '<a href="pdfpane:crowd/%d"><img src="%s" width="%d" '
+                'height="%d"></a></div>'
+                % (page_h - y, band_h, 40, i,
+                   _translucent((0, 220, 120, 130)) if wide else _HIGHLIGHT,
+                   page_w - 80, band_h - 2))
+
+        def clicked(href):
+            which = href.rsplit("/", 1)[-1]
+            msg = ("CROWD: press landed on band %s of %d" % (which, rows))
+            print("PdfPane self-check: " + msg)
+            sublime.status_message("PdfPane self-check: " + msg)
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Crowd probe (section 15): %d bands on '
+            'one page, 10 px apart, which is the density of a real page of '
+            'text -- section 14 used twelve. Every tenth band is GREEN. '
+            '<b>Press a green band near the top, then one near the '
+            'bottom.</b> If they answer with their own numbers, density is '
+            'not the problem. If nothing answers, a page can only carry so '
+            'many click targets, and inverse search has to put fewer of them '
+            'on it.</div>%s%s</body>' % (rows, page, "".join(bands)),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)

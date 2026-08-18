@@ -94,10 +94,10 @@ BAND_PROBE = translucent_png((0, 220, 120, 150))
 BAND_FLASH = translucent_png((90, 190, 255, 110))
 FLASH_MS = 1400
 
-# How long "click a line" waits before giving the page back. Long enough to
-# aim at a line in a document you are reading, short enough that a forgotten
-# arm does not surprise anyone a minute later.
-ARM_MS = 15000
+# How long "click a line" waits before giving the page back. Fifteen seconds
+# was too short in practice -- long enough to aim, not long enough to find
+# the line you meant in a document you are still reading.
+ARM_MS = 60000
 
 VIEWERS = {}                    # view id -> Viewer
 _ticking = False

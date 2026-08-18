@@ -733,9 +733,14 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 html = viewer._html.get(page)
                 if html is None:
                     continue
-                say("  page %-4d      %d click target(s) in the phantom on "
-                    "screen%s"
-                    % (page + 1, html.count('<a href="pdfpane:tex/'),
+                # Both numbers, because they answer different questions: the
+                # first is what the reader can click right now, the second is
+                # what arming would put there. Reporting only the first says
+                # "0 targets" about a perfectly healthy inert page.
+                spans = len(viewer.line_boxes.get(page, ())) // 4
+                say("  page %-4d      %d target(s) on screen, %d span(s) "
+                    "known%s"
+                    % (page + 1, html.count('<a href="pdfpane:tex/'), spans,
                        "" if page in viewer.cache else "  (no raster yet)"))
             if not viewer.sync_usable():
                 say("    because: %s" % self._why_not(viewer, settings))
