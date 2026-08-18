@@ -1400,6 +1400,7 @@ class _Check:
         self.show_click_probe(view)
         self.show_stack_probe(view)
         self.show_rows_probe(view)
+        self.show_dense_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1709,5 +1710,60 @@ class _Check:
             'answers with the same number, only one row on a page is ever '
             'reachable and inverse search has to be built some other '
             'way.</div>%s%s</body>' % (page, "".join(bands)),
+            sublime.LAYOUT_BLOCK, clicked)])
+        _keep.append(ps)
+
+
+    def show_dense_probe(self, view):
+        """The row probe again, at the size and density of a real page.
+
+        Section 13 answered with eight bands 24 px apart on a 200 px page.
+        A page of a real document is 1400 x 2000 and carries forty to ninety
+        rows, each lifted by up to two thousand pixels -- and the bands there
+        are visible and, reportedly, not clickable. Everything that could
+        differ between the two is in this one: the height of the phantom, the
+        size of the lift, the number of rows, thin bands, and rows that carry
+        a horizontal offset the way a real line does.
+
+        Twelve bands, every fifth one numbered in the report below.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_dense")
+        page_w, page_h, band_h = 520, 1400, 15
+        rows = 12
+        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
+            _SWATCH, page_w, page_h)
+        bands = []
+        for i in range(rows):
+            y = 40 + i * 112
+            # A real line band is inset from the page edge and does not span
+            # the full width, so neither does this one.
+            bands.append(
+                '<div style="line-height:0; font-size:0; position:relative; '
+                'top:-%dpx; margin-bottom:-%dpx; padding-left:%dpx;">'
+                '<a href="pdfpane:dense/%d"><img src="%s" width="%d" '
+                'height="%d"></a></div>'
+                % (page_h - y, band_h, 60 + (i % 3) * 8, i, _HIGHLIGHT,
+                   page_w - 120, band_h))
+
+        def clicked(href):
+            which = href.rsplit("/", 1)[-1]
+            msg = ("DENSE: press landed on band %s of 12 (0 is the topmost, "
+                   "at 40 px; they are 112 px apart)" % which)
+            print("PdfPane self-check: " + msg)
+            sublime.status_message("PdfPane self-check: " + msg)
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Dense row probe (section 14): a '
+            '%d px tall page carrying %d thin bands, the same shape and lift '
+            'a real document page uses. <b>Press the band nearest the bottom, '
+            'then one near the middle.</b> If they answer with their own '
+            'numbers, tall pages and long lifts are fine and the problem is '
+            'in PdfPane. If they answer with the wrong number, or with '
+            'nothing at all, the construct stops working at this size and '
+            'inverse search needs a different one.</div>%s%s</body>'
+            % (page_h, rows, page, "".join(bands)),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)

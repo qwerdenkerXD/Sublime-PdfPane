@@ -1214,20 +1214,31 @@ class Viewer:
         two integers are enough -- inverse search gets the filename back from
         synctex, it never travels in the link.
         """
+        # Printed unconditionally, because the only thing worse than a
+        # hotspot that does nothing is a hotspot that does nothing quietly:
+        # from the outside, "the click never arrived" and "the click arrived
+        # and was dropped" look identical, and they have opposite fixes.
+        print("PdfPane: click -> %s" % href)
         parts = href.split("/")
         if len(parts) != 3:
-            return
+            return print("PdfPane: ignored, not a 3-part target")
         try:
             page, index = int(parts[1]), int(parts[2])
         except ValueError:
-            return
+            return print("PdfPane: ignored, not a numeric target")
         if parts[0] == "pdfpane:link":
             self._follow_link(page, index)
-        elif parts[0] == "pdfpane:tex" and self.hotspots_wanted():
+        elif parts[0] == "pdfpane:tex":
             # Gated here as well as in page_bands: a page drawn before the
             # setting was turned off keeps its rows until something repaints
             # it, and a click on one of those must do nothing.
+            if not self.hotspots_wanted():
+                return print("PdfPane: ignored, inverse search is not armed "
+                             "(mode=%s armed=%s)"
+                             % (self.sync_mode(), self.sync_armed))
             self.inverse_search(page, index)
+        else:
+            print("PdfPane: ignored, unknown target scheme %r" % parts[0])
 
     def _follow_link(self, page, index):
         links = self.links_by_page.get(page) or []
@@ -1653,10 +1664,14 @@ class Viewer:
         boxes = self.line_boxes.get(page)
         if (not boxes or not self.layout or index < 0
                 or (index + 1) * 4 > len(boxes)):
-            return
+            return print("PdfPane: no box for target %d/%d (%d spans known "
+                         "on that page)"
+                         % (page, index, len(boxes or ()) // 4))
         box = self.layout.boxes[page]
         rect = boxes[index * 4:index * 4 + 4]
         x_pt, y_pt = synctex.probe_point(box, *rect)
+        print("PdfPane: asking synctex about page %d at (%.1f, %.1f) pt"
+              % (page + 1, x_pt, y_pt))
         # One click is the whole gesture: take the targets away again before
         # the answer comes back, so a second click cannot land on a page
         # that is about to change under it.
