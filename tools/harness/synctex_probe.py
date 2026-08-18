@@ -162,8 +162,14 @@ for k in range(400):
     v.line_boxes[1].extend((70.0, top, 300.0, top + 1.5))
 v._html.pop(1, None)
 count = len(tex_hrefs_of(1))
-check("a page of 400 spans is capped", 0 < count <= V.MAX_TARGETS,
+check("every visible span gets a target by default", count > 200,
       "%d targets" % count)
+sublime.load_settings("PdfPane.sublime-settings")["synctex_max_targets"] = 40
+v._html.pop(1, None)
+check("and the ceiling is there for anyone who needs it",
+      len(tex_hrefs_of(1)) == 40, "%d targets" % len(tex_hrefs_of(1)))
+sublime.load_settings("PdfPane.sublime-settings")["synctex_max_targets"] = 0
+v._html.pop(1, None)
 # Emission order is load-bearing: a crowd of rows whose painted positions
 # run backwards answers only its first press.
 tops = [int(chunk.split("top:-")[1].split("px")[0])

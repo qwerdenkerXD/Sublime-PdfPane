@@ -104,13 +104,19 @@ PROBE_COLOURS = ["GREEN", "ORANGE", "MAGENTA", "BLUE"]
 BAND_FLASH = translucent_png((90, 190, 255, 110))
 FLASH_MS = 1400
 
-# The most click targets one page will carry. A page of a dense document
-# holds 199 text spans; a crowd of 70 answers presses and a crowd of 199 is
-# silent, so somewhere between the two a page stops accepting them -- and a
-# reader aiming at one line does not need targets on the parts of the page
-# they cannot see. Targets go to the spans nearest the middle of what is on
-# screen, which is where the aim is.
-MAX_TARGETS = 60
+# A ceiling on the click targets one page will carry, and OFF by default.
+#
+# It was added when a page of 199 targets answered nothing while a crowd of
+# 70 answered everything, which looked like a density limit. It was not: the
+# 199 were emitted in order of decreasing area, and a crowd of rows whose
+# painted positions run backwards answers only its first press. Emitting
+# them top to bottom fixed it, and a cap that survives its reason is just a
+# feature silently missing lines.
+#
+# It stays as a setting because the measurement that would prove there is no
+# limit at all -- a crowd of several hundred, in reading order, in the
+# editor -- has not been made. "synctex_max_targets": 0 means no ceiling.
+DEFAULT_MAX_TARGETS = 0
 
 # How long "click a line" waits before giving the page back. Fifteen seconds
 # was too short in practice -- long enough to aim, not long enough to find
@@ -2228,13 +2234,14 @@ class Viewer:
                 # back to the whole page is merely too many.
                 if inside:
                     keep, middle = inside, (y0 + y1) / 2.0
-            if len(keep) > MAX_TARGETS:
-                # Nearest the middle of what is on screen: the aim is there,
-                # and a page carrying too many answers none of them.
+            cap = _int_setting("synctex_max_targets", DEFAULT_MAX_TARGETS)
+            if 0 < cap < len(keep):
+                # Nearest the middle of what is on screen, because that is
+                # where the aim is.
                 keep = sorted(keep,
                               key=lambda k: abs((boxes[k * 4 + 1] +
                                                  boxes[k * 4 + 3]) / 2.0
-                                                - middle))[:MAX_TARGETS]
+                                                - middle))[:cap]
             # TOP TO BOTTOM, and this is not cosmetic. Every crowd of rows
             # that answered its presses was emitted in vertical order -- the
             # click-test crowd, self-check sections 13, 14 and 15 -- and the

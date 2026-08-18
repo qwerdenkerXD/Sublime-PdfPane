@@ -332,6 +332,13 @@ from the line boxes the index was already parsing and discarding, packed as
   bands 24 px apart, presses on the third and seventh answered 2 and 6. A
   page tiled with one target per line works; minihtml hit-tests a row where
   `position:relative` painted it, not where the flow left it.
+- **Overlay rows must be emitted top to bottom, or only the first one can
+  be pressed.** Four crowds of rows answered every press and all four were
+  written in vertical order; the one crowd written in order of decreasing
+  area answered only its first. It cost five rounds in the editor, because
+  the rows all *paint* correctly whatever order they are in -- the failure
+  is invisible until someone presses one. Self-check section 16 measures it
+  directly: twelve rows in order beside twelve shuffled ones.
 - **A rebuild has to rebuild the index too.** `_reloaded` asked
   `hotspots_wanted()` — are targets on the page right now — where it meant
   `sync_usable()`. In armed mode nothing is armed when a rebuild lands, so
