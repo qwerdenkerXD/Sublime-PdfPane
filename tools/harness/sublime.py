@@ -25,6 +25,8 @@ def drain_delayed(limit=200):
         n += 1
     return n
 def status_message(msg): pass
+def ok_cancel_dialog(msg, ok_title="", title=""): return True
+def message_dialog(msg): pass
 def version(): return "4200"
 def platform(): return "linux"
 def arch(): return "x64"

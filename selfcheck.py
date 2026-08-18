@@ -55,6 +55,16 @@ _GARBAGE = "data:image/png;base64,QUJDREVGRw=="      # valid base64, not a PNG
 _keep = []              # a PhantomSet erases its phantoms when collected
 
 
+def forget_phantoms():
+    """Drop the probe phantom sets, erasing what they drew.
+
+    Called from plugin_unloaded. Without it each run of the self-check left
+    six PhantomSets alive for the session, and an upgrade orphaned the last
+    run's phantoms with nothing left owning them.
+    """
+    del _keep[:]
+
+
 # ------------------------------------------------------------ PNG generation
 
 def _stripes(w, h):

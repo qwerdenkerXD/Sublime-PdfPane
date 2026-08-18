@@ -51,7 +51,15 @@
                                 "args": {"file": "${packages}/PdfPane/README.md"}
                             },
                             {"caption": "-"},
-                            {"caption": "Self-check", "command": "pdf_pane_selfcheck"}
+                            {
+                                // A minute of measurement: it opens a
+                                // report tab, builds a thousand phantoms
+                                // and asks two questions only a human can
+                                // answer. Ask for its output in a bug
+                                // report; do not run it to pass the time.
+                                "caption": "Self-check (takes about a minute)",
+                                "command": "pdf_pane_selfcheck"
+                            }
                         ]
                     }
                 ]

@@ -876,7 +876,22 @@ class Viewer:
         y = self.view.viewport_position()[1]
         h = self.view.viewport_extent()[1]
         first, last = self.layout.visible_range(y, h)
+        was = self.visible
         self.visible = (first, last)
+        if was != self.visible and self.hotspots_wanted():
+            # A page's click targets depend on whether it is on screen, and
+            # html() is memoised per page -- so without this the memo made
+            # before the scroll survives it, and every page scrolled ONTO
+            # keeps a target-free phantom. That is the same bug the index
+            # delivery already guards against, arriving through the other
+            # door: one entry point was patched and the invariant was never
+            # stated. It is stated here -- anything the html depends on that
+            # changes must drop the pages it changed for.
+            changed = (set(range(was[0], was[1] + 1)) ^
+                       set(range(first, last + 1)))
+            if changed:
+                sublime.set_timeout(
+                    lambda pages=changed: self.repaint_pages(pages), 0)
         window = self.layout.window(first, last, self.prefetch())
 
         def priority(page):
@@ -1453,6 +1468,15 @@ class Viewer:
                 "PdfPane: that cross-reference does not resolve (%s)"
                 % (uri[:60] or "no target"))
             return
+        # Show the address before following it. minihtml gives a phantom no
+        # hover, so there is no status-bar preview the way every browser and
+        # every other PDF reader has -- the reader would otherwise be one
+        # click from anywhere a document's author chose, with no way to look
+        # first. The dialog is the preview.
+        window = self.view.window() or sublime.active_window()
+        if window is not None and not sublime.ok_cancel_dialog(
+                "Open this link?\n\n%s" % uri, "Open"):
+            return self._set_sync_status("PdfPane: link not opened")
         import webbrowser
         try:
             webbrowser.open(uri)
@@ -2982,8 +3006,13 @@ def rebuild_views():
     persisted scratch buffer, so both a Sublime restart and a Package Control
     auto-upgrade (which reloads the plugin and empties the dict) leave a tab
     showing nothing but page numbers, with no way to get the pages back. This
-    runs at plugin_loaded, after discovery, and closes the tabs it cannot
-    rebuild rather than leaving them dead.
+    runs at plugin_loaded, after discovery. It never closes a tab: both
+    reasons it might are transient on the platforms this package targets --
+    a PDF on a network share or removable drive not mounted yet, a wsl.exe
+    that is updating, slow or behind a VPN -- and the answer to "I could not
+    check right now" must not be to throw away session state the reader did
+    not ask to lose. The tab says what is wrong and stays; "PdfPane: Reload"
+    picks it up once the file or the renderer is back.
     """
     for window in sublime.windows():
         for view in window.views():
@@ -2991,14 +3020,16 @@ def rebuild_views():
             if not path or view.id() in VIEWERS:
                 continue
             if not os.path.isfile(path):
-                print("PdfPane: %s is gone; closing its tab" % path)
-                view.set_scratch(True)
-                view.close()
+                message = ("PdfPane: %s is not there right now -- reload "
+                           "when it is back" % os.path.basename(path))
+                print("%s (%s)" % (message, path))
+                view.set_status("pdfpane_err", message)
                 continue
             if _backend is None:
-                print("PdfPane: no renderer for %s; closing its tab" % path)
-                view.set_scratch(True)
-                view.close()
+                message = ("PdfPane: no renderer yet for %s -- see the "
+                           "console" % os.path.basename(path))
+                print("%s (%s)" % (message, path))
+                view.set_status("pdfpane_err", message)
                 continue
             prepare_view(view, path)
             viewer = Viewer(view, path, _backend)

@@ -127,16 +127,7 @@
     // Off unless you are chasing something.
     "debug": false,
 
-    // A ceiling on the click targets one page carries, or 0 for none.
-    // Off by default: a page holds a target for every line of text you can
-    // see. It exists because a page of 199 targets once answered nothing --
-    // which turned out to be the order they were written in, not how many
-    // there were -- and the measurement that would prove there is no limit
-    // at all has not been made. If a dense page ever stops responding, set
-    // this to 60 and say so in a bug report.
-    "synctex_max_targets": 0,
-
-    // Path to the synctex binary, when it is not on PATH. Same translation
+// Path to the synctex binary, when it is not on PATH. Same translation
     // rules as the renderer paths above: a Windows path is accepted and
     // translated for WSL, and vice versa.
     "synctex_path": "",

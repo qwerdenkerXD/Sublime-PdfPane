@@ -238,8 +238,13 @@ def _run_login_shell(command, timeout=5.0):
     whole process group.
     """
     si, flags = _hidden()
+    # The user's own login shell, not bash. macOS has defaulted to zsh since
+    # Catalina, and this exists to read the PATH they set in their login
+    # profile -- which for a zsh user is ~/.zprofile, a file bash does not
+    # read. Falling back to bash keeps it working where SHELL is unset.
+    shell = os.environ.get("SHELL") or "/bin/bash"
     try:
-        p = subprocess.Popen(["/usr/bin/env", "bash", "-l", "-c", command],
+        p = subprocess.Popen([shell, "-l", "-c", command],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              startupinfo=si, creationflags=flags,
                              start_new_session=True)
@@ -277,7 +282,9 @@ _VERSION_PATTERNS = {
 }
 
 _CANDIDATE_DIRS = {
-    "darwin": ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"],
+    # Homebrew on Apple silicon and on Intel, MacPorts, then the system.
+    "darwin": ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin",
+               "/usr/bin"],
     "linux": ["/usr/local/bin", "/usr/bin", "/bin"],
 }
 

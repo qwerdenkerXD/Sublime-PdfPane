@@ -7,11 +7,14 @@
 //
 // It is NOT shipped active, because Sublime binds ctrl+shift+button1 to
 // "add to selection and extend" and PdfPane does not take a gesture from
-// you inside someone else's file type. Inside a PdfPane tab nothing needs a
-// mouse map: a plain click on a line of text already jumps to its source.
+// you inside someone else's file type. Inside a PdfPane tab you do not need
+// a mouse map either: ctrl+shift+j arms one click, and then a click on any
+// highlighted line opens its source.
 //
-// If you use LaTeXYZ, its "LaTeXYZ: Install Jump to Pdf Mousebinding"
-// command writes the same gesture, and it ends up calling PdfPane anyway.
+// LaTeXYZ's "Install Jump to Pdf Mousebinding" writes a gesture calling a
+// command named jump_to_pdf, which PdfPane deliberately does not define --
+// LaTeXTools defines one of its own, and two packages cannot own a name.
+// Use the binding below instead.
 [
 	{
 		"button": "button1", "count": 1, "modifiers": ["ctrl", "shift"],

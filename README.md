@@ -125,8 +125,7 @@ Nothing is bound outside a PdfPane tab, so forward search has no default key
 and no default mouse gesture — Sublime already uses `ctrl+shift+click` for
 "add to selection and extend", and PdfPane does not take that from you
 inside someone else's file type. `Example.sublime-mousemap` has the gesture
-ready to paste, and LaTeXYZ's **Install Jump to Pdf Mousebinding** command
-writes the same thing (it calls PdfPane in the end). Or bind a key:
+ready to paste. Or bind a key:
 
 ```json
 { "keys": ["ctrl+alt+j"], "command": "pdf_pane_forward_search",
@@ -180,6 +179,21 @@ there. The ones worth knowing:
 - `centre_pages` — centre a page narrower than the window. minihtml's
   `text-align:center` does nothing to a block phantom, so this is a computed
   left padding; it drops to zero once the page is wider than the window
+
+## If something does not work
+
+- **A page stops responding to clicks on a dense document.** Set
+  `"synctex_max_targets": 60` — it caps how many click targets one page
+  carries. It defaults to 0, meaning no cap, because the limit it guards
+  against turned out to be a different bug entirely; it survives only so
+  that a bug report can carry a number.
+- **Search finds nothing on a PDF that plainly contains the words.** Run
+  *PdfPane: Self-check* and say which backend it found: on Poppler there is
+  no text at all to search.
+- **Forward or inverse search does nothing.** Run *PdfPane: SyncTeX status*
+  in either the `.tex` or the PDF. It reports the binary, the `.synctex.gz`
+  and whether it is stale, which PDF a `.tex` resolves to, and the raw
+  answer `synctex` gave.
 
 ## What it cannot do
 
