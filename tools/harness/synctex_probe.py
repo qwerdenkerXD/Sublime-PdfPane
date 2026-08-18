@@ -149,13 +149,10 @@ check("armed targets are visible, not transparent",
 # The whole page is a focus target, first in the order so everything else
 # outranks it: a press on the picture has to focus the tab, or the next key
 # goes to whatever pane the reader came from.
-html_now = v.html(1)
-check("the page carries a focus target",
-      html_now.count('"pdfpane:focus/1/0"') == 1)
-check("and it comes before every other target",
-      html_now.index('pdfpane:focus/1/0') < html_now.index('pdfpane:tex/1/'))
-check("a page with no raster has none",
-      "pdfpane:focus/2/0" not in v.html(2))
+# Focusing the tab is a mouse binding, not a band: an <a> over the page
+# makes the cursor claim every line is a link.
+check("nothing covers the page for the sake of focus",
+      "pdfpane:focus" not in v.html(1))
 # A page whose raster is not resident shows a placeholder: no glyphs under
 # the cursor, so no click targets. Building them for the whole document is
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.

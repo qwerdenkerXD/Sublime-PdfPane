@@ -64,6 +64,27 @@ def offer_disable_auto_open(window):
 
 # --------------------------------------------------------------- internal
 
+class PdfPaneFocusCommand(sublime_plugin.TextCommand):
+    """Focus this tab. Bound to a plain click inside a PdfPane tab.
+
+    Sublime moves focus when a press lands on buffer space and not when it
+    lands on a phantom, and a PdfPane tab is almost entirely phantom -- so
+    in a split window a click on the page left the editor focused, and the
+    next key went to the wrong pane. In a .tex that key is join_lines.
+
+    The first attempt covered the page with a transparent <a>, which worked
+    and made the cursor claim every line was a link. A mouse binding costs
+    nothing to look at. It replaces drag_select in our tabs, which loses
+    nothing: the buffer holds one invisible line per page and cannot be
+    selected anyway.
+    """
+
+    def run(self, edit):
+        window = self.view.window() or sublime.active_window()
+        if window is not None:
+            window.focus_view(self.view)
+
+
 class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     """What `save` becomes inside a PdfPane tab.
 

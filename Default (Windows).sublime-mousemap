@@ -1,0 +1,20 @@
+// Inside a PdfPane tab only. Everywhere else your mouse is untouched.
+[
+	// A click on the page focuses the tab.
+	//
+	// Sublime moves focus when a press lands on buffer space -- the gaps
+	// between pages, the margin beside them -- and not when it lands on a
+	// phantom, which a PdfPane tab is almost entirely made of. In a split
+	// window that left the editor focused while you were looking at the
+	// PDF, so the next key went to the other pane: ctrl+shift+j in a .tex
+	// is join_lines, which edits your source without asking.
+	//
+	// This replaces drag_select in our tabs, and loses nothing by it: the
+	// buffer behind the phantoms is one invisible line per page, read-only,
+	// with nothing to select and nowhere useful to put a caret.
+	{
+		"button": "button1", "count": 1,
+		"press_command": "pdf_pane_focus",
+		"context": [{"key": "setting.pdf_pane", "operand": true}]
+	}
+]
