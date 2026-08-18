@@ -97,18 +97,13 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # key went to the wrong pane. A mouse binding was tried first and never
 # fired: the phantom takes the press before any mousemap sees it.
 #
-# **minihtml honours `cursor` on an <a>** -- measured in the editor, and not
-# a property the reference lists. That is what makes this bearable: the page
-# is one big click target and says nothing about it, because focusing a pane
-# by clicking it is what every other tab in the editor already does.
-#
-# `default` is the value that works. `text`, which would have matched the
-# I-beam this view shows everywhere else, is not honoured -- and an
-# unhonoured value leaves the link's own hand, so there is no third option.
-# An arrow over a page of pictures is a fair description of it; a hand
-# saying every line is a hyperlink is not.
+# The page therefore shows the hand pointer, and that was a deliberate
+# choice rather than a defeat: `cursor` is honoured on a bare <a> and
+# ignored inside this construct -- on the row, the anchor, the image, and
+# all three at once -- so the alternatives were no click-to-focus at all, or
+# a focus strip confined to the paper margins. Reported and chosen in the
+# editor, 2026-08-18.
 BAND_FOCUS = translucent_png((0, 0, 0, 0))
-FOCUS_STYLE = "cursor: default;"
 
 BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0
@@ -786,10 +781,7 @@ class Viewer:
         bands, hrefs = self.page_bands(i, w, h)
         built = overlay.page_body(
             src, w, h, bands=bands, pad_left=self._pad,
-            href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None,
-            style_of=lambda k, band: (
-                FOCUS_STYLE if hrefs[k] and hrefs[k].startswith(
-                    "pdfpane:focus") else ""))
+            href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None)
         self._html[i] = built
         return built
 

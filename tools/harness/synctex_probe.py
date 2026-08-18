@@ -158,10 +158,8 @@ check("the page is a focus target",
 check("it comes before every other target",
       focus_html.index('pdfpane:focus/1/0')
       < focus_html.index('pdfpane:tex/1/'))
-check("and it asks not to look like a hyperlink",
-      'href="pdfpane:focus/1/0" style="cursor: default;"' in focus_html)
-check("while a line target does not -- that one is worth a hand",
-      'href="pdfpane:tex/1/2" style' not in focus_html)
+check("it is plain markup -- cursor is ignored in this construct",
+      'href="pdfpane:focus/1/0">' in focus_html)
 # A page whose raster is not resident shows a placeholder: no glyphs under
 # the cursor, so no click targets. Building them for the whole document is
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.

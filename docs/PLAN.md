@@ -48,7 +48,7 @@ Measured on ST 4200 (Windows x64, py3.8) by `PdfPane: Self-check`, sections
 | `text-align:center` is a no-op: `LAYOUT_BLOCK` shrink-wraps to the image | Centre with a computed `padding-left` |
 | **`display:block` on an `<img>` reserves its box and paints nothing** | Never style the image; use a `<div>` row around it |
 | A `<div>` row with `position:relative; top:-Npx; margin-bottom:-Npx` draws over the page at **zero** width and height cost | **On-page overlays work** |
-| **`cursor` on an `<a>` is honoured, for some values** — `default` gives an arrow; `text` is not honoured and leaves the link's hand. Not a property the minihtml reference lists | A whole page can be clickable, for focus, without claiming to be a hyperlink |
+| **`cursor` works on a bare `<a>` and not inside an overlay row** — `default` gives an arrow on a plain link; on a lifted row it is ignored wherever it is declared. Not a property the reference lists | A whole page can be clickable, for focus, without claiming to be a hyperlink |
 | A press that lands on a phantom reaches neither a mousemap nor Sublime's own focus handling | Anything a click on the page must do has to be an `<a>` and an `on_navigate` |
 | Eight such rows each keep their own hit area, and of two on the same pixels the **later** one takes the press | A page can be tiled with one target per line; overlap is resolved by emission order |
 | An inline `<img>` keeps descender space its negative margin does not cancel | Overlay rows need `line-height:0`, or the page grows as it gains overlays |
@@ -344,12 +344,13 @@ from the line boxes the index was already parsing and discarding, packed as
   A **mouse binding** (`button1` in the `setting.pdf_pane` context) was
   tried and never fired: the phantom takes the press before any mousemap
   sees it. So the page is a transparent `<a>` covering itself, always, and
-  it carries `cursor: default` — because **minihtml honours `cursor` on an
-  `<a>`**, measured in the editor (section 14) and not a property the
-  reference lists. Only some values: `default` gives an arrow, `text` is
-  not honoured and leaves the hand, so the view's own I-beam is not
-  reachable. An arrow over a page of pictures describes it fairly; a hand
-  claiming every line is a hyperlink does not. Clicking a pane to focus it is what every other tab in
+  and the page therefore shows the **hand** pointer, which was chosen in the
+  editor over the alternatives. `cursor` is honoured by minihtml on a bare
+  `<a>` — `default` gives an arrow, `text` is ignored — but inside this
+  construct it does nothing at all: measured on the row, the anchor, the
+  image, and all three at once (section 14). So the choice was a hand over
+  the page, no click-to-focus, or a focus strip confined to the paper
+  margins. Clicking a pane to focus it is what every other tab in
   the editor already does and needs no visual hint; the line targets keep
   the hand, because those do something.
 - **Every band on a page is emitted in one vertical order, whatever kind it
@@ -406,8 +407,11 @@ from the line boxes the index was already parsing and discarding, packed as
 - PDF resolution follows the order this plan set, with one addition: among
   candidates that exist on disk, a tab already showing one wins.
 
-**Left for the editor**: whether a transparent hotspot over a page of real
-text feels right, and section 12's answer.
+**Confirmed in the editor, 2026-08-18** — forward search, inverse search,
+the flash, the link hotspots, click-to-focus, and the guards around
+`report_file_name`. What it cost is in the table above: five rounds, of
+which four were spent on one unmeasured platform behaviour (rows must be
+written top to bottom) and one on a fix for a cause that turned out wrong.
 
 ## M4b — a tab that *is* the file  *(built 2026-08-18, needs the editor)*
 
