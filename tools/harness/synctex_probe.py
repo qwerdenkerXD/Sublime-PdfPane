@@ -190,13 +190,13 @@ span = tuple(v.line_boxes[1][8:12])
 v.links_by_page[1] = [PageLink(1, span, 2, None)]
 v._html.pop(1, None)
 _bands, hrefs = v.page_bands(1, *v.layout.page_size(1))
-tex_last = max(i for i, h in enumerate(hrefs) if h
-               and h.startswith("pdfpane:tex"))
-link_first = min(i for i, h in enumerate(hrefs) if h
-                 and h.startswith("pdfpane:link"))
-check("a link over a line is emitted after it, so it wins the press",
-      link_first > tex_last, "tex ends at %d, links start at %d"
-      % (tex_last, link_first))
+# Not "after every line target" -- every band on the page is in one
+# vertical order now -- but after THE line it covers, which is what decides
+# the press.
+covered = hrefs.index("pdfpane:tex/1/2")
+link_at = hrefs.index("pdfpane:link/1/0")
+check("a link over a line is emitted after that line, so it wins the press",
+      link_at > covered, "line at %d, link at %d" % (covered, link_at))
 check("and the line under it still has its own target",
       any(h and h.startswith("pdfpane:tex") for h in hrefs))
 v.links_by_page.pop(1, None)

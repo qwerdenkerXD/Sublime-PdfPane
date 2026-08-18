@@ -332,6 +332,13 @@ from the line boxes the index was already parsing and discarding, packed as
   size and density a real page uses. minihtml hit-tests a row where
   `position:relative` painted it, not where the flow left it, so a page can
   be tiled with one target per line.
+- **Every band on a page is emitted in one vertical order, whatever kind it
+  is** — flash, search highlight, line target, link. A page carrying one
+  ordered column and one shuffled column answered three presses out of
+  eighty, so a handful of link rectangles in mutool's order could cost a
+  page of line targets that were themselves perfectly sorted. Kind only
+  breaks a tie at the same top edge, and that tie is the overlap policy: a
+  link is written after the line it covers, so it takes the press.
 - **Overlay rows must be emitted top to bottom, or only the first one can
   be pressed.** Four crowds of rows answered every press and all four were
   written in vertical order; the one crowd written in order of decreasing

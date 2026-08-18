@@ -86,6 +86,15 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # The click test: one unmissable band, in the real tab, on the real
 # document. Everything else about hotspots has been measured in a scratch
 # view, which is not where they have to work.
+# What a band is, which decides only what happens when two share a top edge:
+# a link over a line takes the press, a highlight never wants one. Vertical
+# position comes first for every kind -- see page_bands.
+BAND_RANK_FLASH = 0
+BAND_RANK_HIT = 1
+BAND_RANK_PROBE = 2
+BAND_RANK_TEX = 3
+BAND_RANK_LINK = 4
+
 # One colour per probe band, so a press can be reported by what was pressed
 # rather than by where the reader thinks they pressed.
 PROBE_BANDS = [
@@ -2167,19 +2176,20 @@ class Viewer:
         rectangle.
         """
         bands, hrefs = [], []
+        pending = []
 
-        def add(rect_list, width_pt, src, href, pad=0.5):
-            for rect in pdftext.scale_rects(rect_list, width_pt, width_px,
-                                            pad=pad):
-                kept = overlay.clamp_bands([rect + (src,)], width_px,
-                                           height_px)
-                if kept:
-                    bands.append(kept[0])
-                    hrefs.append(href)
+        def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX):
+            for rect in rect_list:
+                # Area is the tiebreak: where two bands share a top edge the
+                # smaller and more specific one is emitted later and takes
+                # the press.
+                area = abs((rect[2] - rect[0]) * (rect[3] - rect[1]))
+                pending.append((rect[1], rank, -area, rect, width_pt, src,
+                                href, pad))
 
         if self.flash is not None and self.flash[0] == page and self.layout:
             add([self.flash[1]], self.layout.boxes[page].w_pt, BAND_FLASH,
-                None)
+                None, rank=BAND_RANK_FLASH)
 
         if self.probe is not None and self.probe[0] == page and self.layout:
             width_pt = self.layout.boxes[page].w_pt
@@ -2190,7 +2200,8 @@ class Viewer:
                 src = (PROBE_BANDS[i % len(PROBE_BANDS)] if len(probes) <= 4
                        else PROBE_BANDS[0] if i % 10 == 0 else BAND_TEX_ARMED)
                 add([rect], width_pt, src,
-                    "pdfpane:probe/%d/%d" % (page, i))
+                    "pdfpane:probe/%d/%d" % (page, i),
+                    rank=BAND_RANK_PROBE)
 
         entry = self.text_rects.get(page)
         if entry and self.search is not None:
@@ -2199,7 +2210,7 @@ class Viewer:
             current = cursor[1] if (cursor and cursor[0] == page) else -1
             for i, rects in enumerate(per_hit):
                 add(rects, width_pt, BAND_CURRENT if i == current
-                    else BAND_ALL, None)
+                    else BAND_ALL, None, rank=BAND_RANK_HIT)
 
         # SyncTeX line targets go on BEFORE the links, and that order is the
         # whole of the overlap policy. Measured in the editor (self-check
@@ -2272,14 +2283,35 @@ class Viewer:
                 # into the line below it and take its clicks.
                 add([rect], width_pt,
                     BAND_TEX_ARMED if self.sync_armed else BAND_TEX,
-                    "pdfpane:tex/%d/%d" % (page, i // 4), pad=0.0)
+                    "pdfpane:tex/%d/%d" % (page, i // 4), pad=0.0,
+                    rank=BAND_RANK_TEX)
 
         links = self.links_by_page.get(page)
         if links and self.layout:
             width_pt = self.layout.boxes[page].w_pt
             for i, link in enumerate(links):
                 add([link.box], width_pt, BAND_LINK,
-                    "pdfpane:link/%d/%d" % (page, i))
+                    "pdfpane:link/%d/%d" % (page, i), rank=BAND_RANK_LINK)
+
+        # EVERY band on the page, in one vertical order, whatever kind it is.
+        # Rows written out of vertical order do not merely lose their own
+        # press: a page carrying an ordered column and a shuffled one
+        # answered three presses out of eighty, so a handful of link
+        # rectangles in mutool's order could have cost a page of line
+        # targets that were themselves perfectly sorted.
+        #
+        # Rank breaks a tie at the same top edge, and is the overlap policy:
+        # a link is emitted after a line target on the same line, so the
+        # link takes the press.
+        for _top, _rank, _area, rect, width_pt, src, href, pad in sorted(
+                pending, key=lambda entry: entry[:3]):
+            for scaled in pdftext.scale_rects([rect], width_pt, width_px,
+                                              pad=pad):
+                kept = overlay.clamp_bands([scaled + (src,)], width_px,
+                                           height_px)
+                if kept:
+                    bands.append(kept[0])
+                    hrefs.append(href)
         return bands, hrefs
 
     # -- state changes -----------------------------------------------------

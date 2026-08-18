@@ -1663,68 +1663,63 @@ class _Check:
     def show_order_probe(self, view):
         """Many rows on one page: do they answer, and does their order matter?
 
-        This is the probe that five rounds in the editor came down to. A page
-        of a real document carries dozens of overlay rows -- one per line of
-        text, for SyncTeX inverse search -- and everything measured before it
-        used one band, or eight. Two things had to be true and only one of
-        them was:
+        The probe five rounds in the editor came down to. A real page carries
+        one overlay row per line of text -- dozens of them -- and everything
+        measured before it used one band, or eight.
 
-          Each row keeps its own hit area, at the size and lift a real page
-          uses. It does.
-
-          The rows have to be written top to bottom. They did not have to be,
-          as far as anyone knew, and they were not: they were emitted largest
-          first, and every row but one stopped answering. The rows still
-          PAINT correctly in any order, which is what made it invisible.
-
-        LEFT column, green: forty rows written top to bottom.
-        RIGHT column, orange: the same forty positions, written shuffled.
+        TWO PHANTOMS, not one, and that is the whole design. The first
+        version put an ordered column and a shuffled column side by side in a
+        single phantom, and the answer came back "the first band of one
+        column and the first two of the other" -- which measures neither
+        order, because the two columns share a hit map and the shuffle
+        poisons it for both. Whatever that says about minihtml, it cannot say
+        anything about which order a page of targets should use. So each
+        order gets a phantom to itself.
         """
-        point = view.size()
-        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_order")
-        page_w, page_h, band_h, rows = 560, 1300, 14, 40
-        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
-            _SWATCH, page_w, page_h)
+        rows, band_h = 40, 14
+        page_w, page_h = 560, 1300
         ys = [20 + i * 32 for i in range(rows)]
         # A fixed shuffle, not a random one: the report has to mean the same
         # thing every time it is run.
         shuffled = sorted(range(rows), key=lambda i: (i * 37) % rows)
 
-        def band(i, y, left):
-            src = _translucent((0, 220, 120, 120) if left else
-                               (255, 140, 0, 120))
-            return ('<div style="line-height:0; font-size:0; '
-                    'position:relative; top:-%dpx; margin-bottom:-%dpx; '
-                    'padding-left:%dpx;">'
-                    '<a href="pdfpane:order/%s/%d"><img src="%s" width="%d" '
-                    'height="%d"></a></div>'
-                    % (page_h - y, band_h, 20 if left else page_w // 2 + 10,
-                       "sorted" if left else "shuffled", i, src,
-                       page_w // 2 - 30, band_h))
-
-        parts = [band(i, ys[i], True) for i in range(rows)]
-        parts += [band(i, ys[i], False) for i in shuffled]
+        def build(name, colour, order):
+            page = '<div><img src="%s" width="%d" height="%d"></div>' % (
+                _SWATCH, page_w, page_h)
+            bands = [
+                '<div style="line-height:0; font-size:0; position:relative; '
+                'top:-%dpx; margin-bottom:-%dpx; padding-left:30px;">'
+                '<a href="pdfpane:order/%s/%d"><img src="%s" width="%d" '
+                'height="%d"></a></div>'
+                % (page_h - ys[i], band_h, name, i, _translucent(colour),
+                   page_w - 60, band_h)
+                for i in order]
+            return page + "".join(bands)
 
         def clicked(href):
             _, which, number = href.rsplit("/", 2)
-            msg = ("ORDER: press landed on the %s column, band %s of %d "
+            msg = ("ORDER: press landed on the %s page, band %s of %d "
                    "(0 is the topmost)" % (which.upper(), number, rows))
             print("PdfPane self-check: " + msg)
             sublime.status_message("PdfPane self-check: " + msg)
 
-        ps.update([sublime.Phantom(
-            sublime.Region(point, point),
-            '<body id="pdfpane" style="margin:0; padding:0;">'
-            '<div style="padding:6px;">Row probe (section 13): %d GREEN bands '
-            'on the left, written top to bottom, and %d ORANGE bands on the '
-            'right at the same heights, written in a shuffled order. This is '
-            'the density and the size a real page of text carries. '
-            '<b>Press three greens and three oranges, spread down the '
-            'page.</b> Greens that answer with their own numbers mean a page '
-            'can be tiled with click targets; oranges that do not mean the '
-            'order they are written in decides whether they can be pressed '
-            'at all, which is a fact about minihtml worth '
-            'reporting.</div>%s%s</body>'
-            % (rows, rows, page, "".join(parts)),
-            sublime.LAYOUT_BLOCK, clicked)])
-        _keep.append(ps)
+        for name, colour, order, note in (
+                ("sorted", (0, 220, 120, 120), list(range(rows)),
+                 "written TOP TO BOTTOM"),
+                ("shuffled", (255, 140, 0, 120), shuffled,
+                 "the same positions, written in a SHUFFLED order")):
+            point = view.size()
+            ps = sublime.PhantomSet(view, "pdfpane_selfcheck_" + name)
+            ps.update([sublime.Phantom(
+                sublime.Region(point, point),
+                '<body id="pdfpane" style="margin:0; padding:0;">'
+                '<div style="padding:6px;">Row probe (section 13), %s page: '
+                '%d bands, %s. This is the density and size a real page of '
+                'text carries. <b>Press three of them, spread down the '
+                'page.</b> The console names the band. Bands that answer '
+                'with their own number mean a page can be tiled with click '
+                'targets in this order; bands that stay silent mean it '
+                'cannot.</div>%s</body>'
+                % (name.upper(), rows, note, build(name, colour, order)),
+                sublime.LAYOUT_BLOCK, clicked)])
+            _keep.append(ps)
