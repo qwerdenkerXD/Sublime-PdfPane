@@ -344,6 +344,96 @@ def _box_from_quad(quad):
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+# How wide a gap may be and still be a word space, as a multiple of the line
+# height. mutool splits a visual row into several <line> elements wherever it
+# sees a gap it thinks is significant, and the split is invisible to a reader
+# -- so a phrase across one was unfindable, including in every numbered
+# heading, where LaTeX puts the number in a box of its own.
+#
+# Measured across the fixtures, gap / line height:
+#
+#   0.70 - 0.85   an ordinary space between sentences on one line
+#   1.12 - 1.15   a LaTeX section number and its title ("1" + "Alpha")
+#   1.75 - 2.32   the two cells of a description list ("-o filename" + "Set")
+#   7.8  - 15.6   table columns, and a footer's left and right ends
+#
+# 1.5 sits in the empty band between the second group and the third. Above
+# it, joining two runs would invent phrases that span a table's columns.
+MERGE_GAP = 1.5
+
+
+def _baseline(line):
+    """A run's baseline, as the median of its characters' bottom edges.
+
+    The median rather than the box: one tall glyph or one descender stretches
+    a run's bounding box by a third of its height, and comparing boxes then
+    reports two wrapped lines of a paragraph as one row -- which is how the
+    first version of this merge fused a bullet with the line beneath it.
+    """
+    bottoms = sorted(c[3] for c in (line.chars or ()))
+    if not bottoms:
+        return line.box[3]
+    return bottoms[len(bottoms) // 2]
+
+
+def _char_height(line):
+    heights = sorted(c[3] - c[1] for c in (line.chars or ()))
+    if not heights:
+        return max(1e-6, line.box[3] - line.box[1])
+    return max(1e-6, heights[len(heights) // 2])
+
+
+def _same_baseline(a, b):
+    """Do two runs sit on one line of text, as a reader would see it?
+
+    Measured on the fixtures: runs of one visual row share a baseline to
+    within a fifth of a character height (a section number and its title
+    differ by 0.00), while consecutive wrapped lines of a paragraph differ by
+    a whole leading -- 0.41 and up in units of character height.
+    """
+    return abs(_baseline(a) - _baseline(b)) <= 0.3 * min(_char_height(a),
+                                                         _char_height(b))
+
+
+def _merge_row(lines):
+    """Join runs on one visual row that a reader would read as one line.
+
+    The joined line keeps a box per character, because that is what places a
+    highlight -- and it gains one for the space it inserts, spanning the gap
+    itself, so a match that covers the space is drawn over the gap the reader
+    can see.
+    """
+    lines = sorted(lines, key=lambda line: line.box[0])
+    out = [lines[0]]
+    for line in lines[1:]:
+        last = out[-1]
+        height = max(1e-6, last.box[3] - last.box[1])
+        gap = line.box[0] - last.box[2]
+        if gap > MERGE_GAP * height or not _same_baseline(last, line):
+            out.append(line)
+            continue
+        space = (last.box[2], min(last.box[1], line.box[1]),
+                 line.box[0], max(last.box[3], line.box[3]))
+        chars = list(last.chars or []) + [space] + list(line.chars or [])
+        box = (min(last.box[0], line.box[0]), min(last.box[1], line.box[1]),
+               max(last.box[2], line.box[2]), max(last.box[3], line.box[3]))
+        out[-1] = Line(last.text + " " + line.text, box, chars)
+    return out
+
+
+def _rows_of(lines):
+    """Group lines that share a visual row, in reading order."""
+    rows = []
+    for line in lines:
+        for row in rows:
+            if _same_baseline(row[0], line):
+                row.append(line)
+                break
+        else:
+            rows.append([line])
+    return rows
+
+
 def parse_xml(data):
     """mutool `-F stext` -> [Page] with a box per character and a page size.
 
@@ -356,22 +446,33 @@ def parse_xml(data):
     root = ET.fromstring(data)
     pages = []
     for page_el in root.iter("page"):
-        lines = []
-        for line_el in page_el.iter("line"):
-            chars = []
-            text = []
-            for char_el in line_el.iter("char"):
-                quad = char_el.get("quad")
-                if quad is None:
+        merged = []
+        # PER BLOCK, and that boundary is load-bearing. mutool's <line> is a
+        # run rather than a line, so a phrase spanning two of them was
+        # unfindable even though a reader sees one line -- but the JSON index
+        # only ever joins runs within a block, and it decides which pages are
+        # worth fetching XML for. Joining across a block here would let the
+        # XML match text the index will never propose, which is a search that
+        # skips a page it can see. The suite asserts that invariant directly.
+        for block_el in page_el.iter("block"):
+            lines = []
+            for line_el in block_el.iter("line"):
+                chars = []
+                text = []
+                for char_el in line_el.iter("char"):
+                    quad = char_el.get("quad")
+                    if quad is None:
+                        continue
+                    text.append(char_el.get("c", ""))
+                    chars.append(_box_from_quad(quad))
+                if not chars:
                     continue
-                text.append(char_el.get("c", ""))
-                chars.append(_box_from_quad(quad))
-            if not chars:
-                continue
-            box = (min(c[0] for c in chars), min(c[1] for c in chars),
-                   max(c[2] for c in chars), max(c[3] for c in chars))
-            lines.append(Line("".join(text), box, chars))
-        pages.append(Page(lines,
+                box = (min(c[0] for c in chars), min(c[1] for c in chars),
+                       max(c[2] for c in chars), max(c[3] for c in chars))
+                lines.append(Line("".join(text), box, chars))
+            for row in _rows_of(lines):
+                merged.extend(_merge_row(row))
+        pages.append(Page(merged,
                           float(page_el.get("width", 0.0) or 0.0),
                           float(page_el.get("height", 0.0) or 0.0)))
     return pages

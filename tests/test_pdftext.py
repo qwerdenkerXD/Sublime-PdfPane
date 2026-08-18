@@ -616,3 +616,88 @@ class TestAbsorbRetainedIndex(unittest.TestCase):
     def test_a_page_with_no_text_contributes_no_haystack(self):
         """How a scanned PDF is recognised: every page indexes to nothing."""
         self.assertEqual(pdftext.probes_of(Page([])), ())
+
+
+class TestDiacritics(unittest.TestCase):
+    """A German or French document has to be searchable in its own words.
+
+    mutool reports accented text two ways depending on the document's
+    encoding -- composed (U+00F6), or a standalone accent glyph followed by
+    the base letter, which is what pdflatex emits without fontenc -- and a
+    reader types a third thing.
+    """
+
+    def test_every_spelling_folds_together(self):
+        for text in ("Größe", "Grösse", "Grosse", "GRÖSSE"):
+            self.assertEqual(fold(text)[0], "grosse", text)
+
+    def test_a_standalone_accent_is_dropped(self):
+        # "Ga¨nse" is what an unencoded pdflatex page really contains.
+        self.assertEqual(fold("Ga¨nse")[0], "ganse")
+        self.assertEqual(fold("Gänse")[0], "ganse")
+
+    def test_the_index_map_still_names_a_source_character(self):
+        for text in ("café", "Größe", "ﬁn"):
+            folded, index_map = fold(text)
+            self.assertEqual(len(folded), len(index_map), text)
+            self.assertTrue(all(0 <= i < len(text) for i in index_map), text)
+
+    def test_a_dropped_accent_costs_no_position(self):
+        # The accent contributes nothing, so the letters after it still map
+        # to themselves and a highlight lands on the right glyph.
+        folded, index_map = fold("a¨b")
+        self.assertEqual(folded, "ab")
+        self.assertEqual(index_map, [0, 2])
+
+
+class TestRowMerging(unittest.TestCase):
+    """mutool's <line> is a run, not a line of text.
+
+    It splits a visual row wherever it sees a gap it considers significant --
+    including the space between a section number and its title -- so a phrase
+    spanning the split was unfindable although a reader sees one line.
+    """
+
+    def row(self, *runs):
+        """XML for one block whose runs sit on a shared baseline."""
+        lines = []
+        for text, x0, y0 in runs:
+            chars = "".join(
+                '<char quad="%g %g %g %g %g %g %g %g" c="%s"/>'
+                % (x0 + i * 6, y0, x0 + i * 6 + 6, y0,
+                   x0 + i * 6, y0 + 10, x0 + i * 6 + 6, y0 + 10,
+                   {"&": "&amp;", "<": "&lt;", '"': "&quot;"}.get(c, c))
+                for i, c in enumerate(text))
+            lines.append("<line>%s</line>" % chars)
+        return ('<document><page id="page1" width="600" height="800">'
+                '<block>%s</block></page></document>' % "".join(lines))
+
+    def test_a_small_gap_is_a_word_space(self):
+        # "1" then "Alpha", 11 px apart on a 10 px line: 1.1 line heights,
+        # which is what a LaTeX section number measures on the fixtures.
+        page = parse_xml(self.row(("1", 100, 100), ("Alpha", 117, 100)))[0]
+        self.assertEqual([l.text for l in page.lines], ["1 Alpha"])
+        self.assertEqual(len(search_page(page, "1 Alpha")), 1)
+
+    def test_the_inserted_space_can_be_highlighted(self):
+        page = parse_xml(self.row(("1", 100, 100), ("Alpha", 117, 100)))[0]
+        rects = hit_rects(page, search_page(page, "1 Alpha")[0])
+        self.assertTrue(rects)
+        self.assertLessEqual(rects[0][0], 100.0)
+        self.assertGreaterEqual(rects[0][2], 147.0)
+
+    def test_a_wide_gap_is_a_column(self):
+        # Two table cells. Joining them invents phrases that span a table.
+        page = parse_xml(self.row(("Option", 100, 100),
+                                  ("Description", 200, 100)))[0]
+        self.assertEqual([l.text for l in page.lines],
+                         ["Option", "Description"])
+        self.assertEqual(search_page(page, "Option Description"), [])
+
+    def test_two_wrapped_lines_are_not_one_row(self):
+        # The bug the first version of this shipped: a run whose bounding box
+        # is stretched by one tall glyph overlapped the line beneath it by
+        # 59%, and a bullet was joined to the paragraph line under it.
+        page = parse_xml(self.row(("first", 100, 100),
+                                  ("second", 100, 113)))[0]
+        self.assertEqual([l.text for l in page.lines], ["first", "second"])
