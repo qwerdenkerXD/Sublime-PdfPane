@@ -35,7 +35,8 @@ sys.path.insert(0, HERE)
 # The two modules that must stay importable outside the plugin host. A
 # `import sublime` in either one turns the whole suite into an ImportError
 # traceback, which is a much worse message than the one below.
-PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py"]
+PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py",
+                "synctex.py"]
 
 RULE = "=" * 72
 

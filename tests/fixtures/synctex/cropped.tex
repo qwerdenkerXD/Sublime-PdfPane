@@ -1,0 +1,18 @@
+% PdfPane SyncTeX fixture: a page whose CropBox is inset into the MediaBox,
+% which is what a trimmed preprint looks like. synctex reports MediaBox
+% coordinates and mutool renders the CropBox, so a viewer that ignores the
+% offset puts the band ~200 px away -- still on the page, which is why this
+% fixture exists.
+%
+% Build (from this directory):
+%   pdflatex -synctex=1 -interaction=nonstopmode cropped.tex
+\documentclass[a4paper]{article}
+\usepackage[margin=20mm]{geometry}
+\pdfpageattr{/CropBox [30 90 520 760]}
+\pagestyle{empty}
+\begin{document}
+Top line of the cropped page.
+\vspace*{520pt}
+
+Bottom line of the cropped page.
+\end{document}

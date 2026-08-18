@@ -120,23 +120,31 @@ class PageBox:
     corner, before rotation. SyncTeX coordinates are MediaBox-relative and
     measured from the top left, so M4 needs this to land on the right spot in
     a document whose CropBox is inset (a trimmed journal preprint, say).
+    Measured: skipping the offset puts a forward-search band 200 px out on a
+    modestly cropped A4 page -- still on the page, which is the failure mode
+    that looks like a rounding error rather than a bug.
+
+    rot is /Rotate, needed for the same reason and only for the same reason:
+    the rasteriser has already applied it, but synctex has not, so a record
+    has to be rotated into the rendered box's space before it means anything.
     """
 
-    def __init__(self, w_pt, h_pt, ox_pt=0.0, oy_pt=0.0):
+    def __init__(self, w_pt, h_pt, ox_pt=0.0, oy_pt=0.0, rot=0):
         self.w_pt = float(w_pt)
         self.h_pt = float(h_pt)
         self.ox_pt = float(ox_pt)
         self.oy_pt = float(oy_pt)
+        self.rot = int(rot) % 360
 
     def __eq__(self, other):
         return (isinstance(other, PageBox) and
                 self.as_tuple() == other.as_tuple())
 
     def as_tuple(self):
-        return (self.w_pt, self.h_pt, self.ox_pt, self.oy_pt)
+        return (self.w_pt, self.h_pt, self.ox_pt, self.oy_pt, self.rot)
 
     def __repr__(self):
-        return "PageBox(%g, %g, %g, %g)" % self.as_tuple()
+        return "PageBox(%g, %g, %g, %g, rot=%d)" % self.as_tuple()
 
 
 # ------------------------------------------------------------- subprocesses
@@ -601,7 +609,7 @@ def _norm(box):
     return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
 
 
-def _page_box(media, crop, bounds=None):
+def _page_box(media, crop, bounds=None, rot=0):
     """Assemble a PageBox from the raw rectangles a probe reported.
 
     `bounds` is the already-rotated rendered box when the backend can give
@@ -614,7 +622,7 @@ def _page_box(media, crop, bounds=None):
     cx0, cy0 = max(cx0, mx0), max(cy0, my0)
     cx1, cy1 = min(cx1, mx1), min(cy1, my1)
     bx0, by0, bx1, by1 = _norm(bounds) if bounds else (cx0, cy0, cx1, cy1)
-    return PageBox(bx1 - bx0, by1 - by0, cx0 - mx0, my1 - cy1)
+    return PageBox(bx1 - bx0, by1 - by0, cx0 - mx0, my1 - cy1, rot)
 
 
 # ----------------------------------------------------------------- backends
@@ -944,8 +952,12 @@ class MuPdfBackend(Backend):
             elif line.startswith("P "):
                 f = line.split()
                 seen.append(int(f[1]))
-                n = [float(x) for x in f[2:14]]
-                boxes.append(_page_box(n[4:8], n[8:12], bounds=n[0:4]))
+                n = [float(x) for x in f[2:15]]
+                # n[12] is /Rotate. The probe has always printed it; until
+                # M4 nothing read it, because the bounds it also prints are
+                # already rotated. SyncTeX is the one thing that is not.
+                boxes.append(_page_box(n[4:8], n[8:12], bounds=n[0:4],
+                                       rot=int(n[12]) if len(n) > 12 else 0))
 
         name = os.path.basename(pdf)
         if not boxes or count is None:
@@ -1158,16 +1170,17 @@ class PopplerBackend(Backend):
         for n in range(1, count + 1):
             mb = media.get(n)
             cb = crop.get(n) or mb
+            rot = rots.get(n, 0)
             if mb and cb:
                 # Prefer the box lines over the size line: the latter is
                 # rounded to whole points, and a 595.28 pt A4 page reported
                 # as 595 drifts visibly once a few hundred page offsets have
                 # accumulated.
-                box = _page_box(mb, cb)
+                box = _page_box(mb, cb, rot=rot)
             else:
                 w, h = sizes[n]
-                box = PageBox(w, h)
-            if rots.get(n, 0) in (90, 270):
+                box = PageBox(w, h, rot=rot)
+            if rot in (90, 270):
                 box.w_pt, box.h_pt = box.h_pt, box.w_pt
             boxes.append(box)
         return boxes

@@ -1,0 +1,558 @@
+"""Tests for synctex.py. python3 tests/run.py synctex
+
+Two halves. The first is arithmetic and parsing over fixed strings. The
+second spawns the real `synctex` binary against tests/fixtures/synctex and
+checks the predicted band against the PAGE'S ACTUAL PIXELS -- because the
+failure this whole module exists to avoid (using `y`, the baseline, as the
+box top) is 8 pt out, which is a plausible-looking band on a rendered page
+and an obviously wrong one on an ink histogram.
+
+The fixtures, built by pdflatex -synctex=1 from the .tex beside them:
+
+    main.pdf      3 pages, A4, master + \\input{chapter} -- the multi-file case
+    cropped.pdf   1 page,  CropBox [30 90 520 760] inset into an A4 MediaBox
+    rotated.pdf   1 page,  the same CropBox plus /Rotate 90
+"""
+
+import os
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import synctex
+from renderer import PageBox, find_tool
+
+FIXTURES = os.path.join(HERE, "fixtures", "synctex")
+MAIN = os.path.join(FIXTURES, "main.pdf")
+CHAPTER_TEX = os.path.join(FIXTURES, "chapter.tex")
+MAIN_TEX = os.path.join(FIXTURES, "main.tex")
+CROPPED = os.path.join(FIXTURES, "cropped.pdf")
+CROPPED_TEX = os.path.join(FIXTURES, "cropped.tex")
+ROTATED = os.path.join(FIXTURES, "rotated.pdf")
+ROTATED_TEX = os.path.join(FIXTURES, "rotated.tex")
+
+SYNCTEX = find_tool("synctex")
+needs_synctex = unittest.skipIf(
+    SYNCTEX is None, "synctex not available: forward and inverse search "
+                     "cannot be verified")
+
+try:
+    from test_renderer import MUPDF, MUPDF_WHY, needs_mupdf
+except ImportError:                                     # pragma: no cover
+    MUPDF, MUPDF_WHY = None, "test_renderer did not import"
+    needs_mupdf = unittest.skipIf(True, MUPDF_WHY)
+
+
+# One real `view` result, kept verbatim. The banner line is part of it: it is
+# printed on every invocation, including the failures, and a parser that
+# assumes the first line is a record reads the version number as a field.
+VIEW_OUT = """This is SyncTeX command line utility, version 1.5
+SyncTeX result begin
+Output:main.pdf
+Page:2
+x:94.527451
+y:102.649696
+h:70.866135
+v:104.586876
+W:453.543304
+H:8.855677
+before:
+offset:-1
+middle:
+after:
+SyncTeX result end
+"""
+
+# A \\section query. Two records, byte-identical -- drawing both stacks two
+# bands on one line and suggests two targets where there is one.
+VIEW_DUPLICATE = """This is SyncTeX command line utility, version 1.5
+SyncTeX result begin
+Output:main.pdf
+Page:1
+x:70.866135
+y:80.828773
+h:70.866135
+v:83.618301
+W:453.543304
+H:12.752151
+before:
+offset:-1
+middle:
+after:
+Output:main.pdf
+Page:1
+x:70.866135
+y:80.828773
+h:70.866135
+v:83.618301
+W:453.543304
+H:12.752151
+before:
+offset:-1
+middle:
+after:
+SyncTeX result end
+"""
+
+# A line broken across a page boundary: two genuinely different records.
+VIEW_TWO_HITS = VIEW_DUPLICATE.replace("y:80.828773\nh:70.866135\n"
+                                       "v:83.618301", "y:800.911560\n"
+                                       "h:70.866135\nv:803.700928", 1)
+
+EDIT_OUT = """This is SyncTeX command line utility, version 1.5
+SyncTeX result begin
+Output:main.pdf
+Input:/home/u/doc/./chapter.tex
+Line:7
+Column:-1
+Offset:0
+Context:
+SyncTeX result end
+"""
+
+# A missing .synctex.gz on the `view` side: exit 0, empty stderr, and stdout
+# is the banner and nothing else. Byte-identical to "this line produced no
+# output", which is why the viewer stats the sidecar itself.
+VIEW_SILENT = "This is SyncTeX command line utility, version 1.5\n"
+
+VIEW_NO_TAG = (VIEW_SILENT +
+               "SyncTeX Warning: No tag for ../elsewhere/other.tex\n")
+
+
+class TestParseView(unittest.TestCase):
+
+    def test_one_record(self):
+        records = synctex.parse_view(VIEW_OUT)
+        self.assertEqual(len(records), 1)
+        r = records[0]
+        self.assertEqual(r.page, 2)
+        self.assertAlmostEqual(r.v, 104.586876)
+        self.assertAlmostEqual(r.H, 8.855677)
+        self.assertAlmostEqual(r.W, 453.543304)
+
+    def test_identical_records_collapse(self):
+        self.assertEqual(len(synctex.parse_view(VIEW_DUPLICATE)), 1)
+
+    def test_distinct_records_are_both_kept(self):
+        records = synctex.parse_view(VIEW_TWO_HITS)
+        self.assertEqual(len(records), 2)
+        self.assertNotEqual(records[0].v, records[1].v)
+
+    def test_banner_only_is_no_records(self):
+        self.assertEqual(synctex.parse_view(VIEW_SILENT), [])
+
+    def test_no_tag_is_reported(self):
+        self.assertEqual(synctex.no_tag(VIEW_NO_TAG),
+                         "../elsewhere/other.tex")
+        self.assertIsNone(synctex.no_tag(VIEW_OUT))
+
+    def test_error_line_comes_from_stderr(self):
+        err = "SyncTeX ERROR: Bad -i argument\nusage: synctex ...\n"
+        self.assertEqual(synctex.error_line(err),
+                         "SyncTeX ERROR: Bad -i argument")
+        self.assertIsNone(synctex.error_line(""))
+
+    def test_truncated_record_is_dropped_not_guessed(self):
+        cut = VIEW_OUT.split("v:")[0] + "SyncTeX result end\n"
+        self.assertEqual(synctex.parse_view(cut), [])
+
+
+class TestParseEdit(unittest.TestCase):
+
+    def test_fields(self):
+        records = synctex.parse_edit(EDIT_OUT)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0].line, 7)
+        self.assertEqual(records[0].column, -1)
+        self.assertEqual(records[0].path, "/home/u/doc/./chapter.tex")
+
+    def test_two_records(self):
+        doubled = EDIT_OUT.replace(
+            "Context:\nSyncTeX result end",
+            "Context:\nInput:/home/u/doc/main.tex\nLine:3\nColumn:-1\n"
+            "Offset:0\nContext:\nSyncTeX result end")
+        records = synctex.parse_edit(doubled)
+        self.assertEqual([r.line for r in records], [7, 3])
+
+
+class TestTransform(unittest.TestCase):
+    """The arithmetic, on boxes whose numbers are easy to check by hand."""
+
+    PLAIN = PageBox(600.0, 800.0)
+    INSET = PageBox(500.0, 700.0, ox_pt=30.0, oy_pt=40.0)
+
+    def record(self, **kw):
+        fields = dict(page=1, x=100.0, y=210.0, h=90.0, v=212.0, W=400.0,
+                      H=12.0)
+        fields.update(kw)
+        return synctex.ViewRecord(**fields)
+
+    def test_box_top_is_v_minus_H(self):
+        # 1:1 scale, so points are pixels and the numbers are readable.
+        rect = synctex.record_rect(self.record(), self.PLAIN, 600)
+        self.assertEqual(rect, (90.0, 200.0, 400.0, 12.0))
+
+    def test_scale_is_the_rendered_width(self):
+        rect = synctex.record_rect(self.record(), self.PLAIN, 1200)
+        self.assertEqual(rect, (180.0, 400.0, 800.0, 24.0))
+
+    def test_crop_offset_moves_the_band(self):
+        rect = synctex.record_rect(self.record(), self.INSET, 500)
+        # 30 pt of it is off the left of the crop, 40 pt off the top.
+        self.assertEqual(rect, (60.0, 160.0, 400.0, 12.0))
+
+    def test_degenerate_record_is_rejected_not_clamped(self):
+        self.assertIsNone(synctex.record_rect(self.record(W=0.0, H=0.0),
+                                              self.PLAIN, 600))
+
+    def test_rotation_round_trips(self):
+        for rot in (0, 90, 180, 270):
+            box = PageBox(700.0 if rot % 180 == 90 else 500.0,
+                          500.0 if rot % 180 == 90 else 700.0,
+                          ox_pt=30.0, oy_pt=40.0, rot=rot)
+            x, y = synctex.to_rendered(box, 123.0, 456.0)
+            back = synctex.to_synctex(box, x, y)
+            self.assertAlmostEqual(back[0], 123.0, places=6,
+                                   msg="rot=%d x" % rot)
+            self.assertAlmostEqual(back[1], 456.0, places=6,
+                                   msg="rot=%d y" % rot)
+
+    def test_rotate_90_maps_the_corner(self):
+        # Crop 500 wide x 700 tall, rotated: rendered box is 700 x 500. The
+        # crop's top-left corner ends up at the rendered top-right.
+        box = PageBox(700.0, 500.0, ox_pt=0.0, oy_pt=0.0, rot=90)
+        self.assertEqual(synctex.to_rendered(box, 0.0, 0.0), (700.0, 0.0))
+        self.assertEqual(synctex.to_rendered(box, 0.0, 700.0), (0.0, 0.0))
+
+    def test_probe_point_is_the_midpoint(self):
+        box = PageBox(500.0, 700.0, ox_pt=30.0, oy_pt=40.0)
+        # Probing the origin resolves to the wrong file on the real fixture;
+        # the midpoint does not.
+        self.assertEqual(synctex.probe_point(box, 10.0, 20.0, 50.0, 40.0),
+                         (60.0, 70.0))
+
+
+class TestArguments(unittest.TestCase):
+
+    def test_view_argument_has_exactly_three_fields(self):
+        arg = synctex.view_argument(12, 1, "/doc/main.tex")
+        self.assertEqual(arg.count(":"), 2)
+        self.assertTrue(arg.startswith("12:1:"))
+
+    def test_view_argument_floors_at_line_one(self):
+        # Sublime's rowcol() is 0-based; a caller that forgets the +1 must
+        # not produce "0:..." , which synctex answers for anyway.
+        self.assertTrue(synctex.view_argument(0, 0, "a.tex").startswith("1:"))
+
+    def test_edit_argument_packs_one_element(self):
+        arg = synctex.edit_argument(2, 106.150528, 114.604866, "/doc/main.pdf")
+        self.assertTrue(arg.startswith("2:106.150528:114.604866:/doc/main.pdf"))
+
+
+class TestMagicComments(unittest.TestCase):
+
+    def test_root_and_output_directory(self):
+        text = ("% !TEX root = ../thesis.tex\n"
+                "%!TEX output_directory = build\n"
+                "\\section{x}\n")
+        found = synctex.magic_comments(text)
+        self.assertEqual(found["root"], "../thesis.tex")
+        self.assertEqual(found["output_directory"], "build")
+
+    def test_spelling_variants(self):
+        for line in ("%!TEX root = a.tex", "% !TEX  root=a.tex",
+                     "  % !tex root = a.tex", "%! TEX root = a.tex"):
+            self.assertEqual(synctex.magic_comments(line).get("root"),
+                             "a.tex", line)
+
+    def test_only_the_head_of_the_file_is_read(self):
+        text = "\n" * (synctex.MAGIC_LINES + 1) + "% !TEX root = a.tex\n"
+        self.assertEqual(synctex.magic_comments(text), {})
+
+    def test_resolve_is_relative_to_the_declaring_file(self):
+        root, out = synctex.resolve_magic(
+            "/doc/chapters/one.tex",
+            "% !TEX root = ../thesis\n% !TEX output_directory = ../build\n")
+        self.assertEqual(root, os.path.normpath("/doc/thesis.tex"))
+        self.assertEqual(out, os.path.normpath("/doc/build"))
+
+
+class TestPdfCandidates(unittest.TestCase):
+
+    def test_order(self):
+        names = synctex.pdf_candidates(
+            "/doc/chapters/one.tex", root="/doc/thesis.tex",
+            output_dir="/doc/build")
+        self.assertEqual(names[0], os.path.normpath("/doc/build/thesis.pdf"))
+        self.assertEqual(names[1], os.path.normpath("/doc/thesis.pdf"))
+        self.assertIn(os.path.normpath("/doc/chapters/one.pdf"), names)
+
+    def test_override_wins(self):
+        names = synctex.pdf_candidates("/doc/one.tex", override="/x/y.pdf")
+        self.assertEqual(names[0], os.path.normpath("/x/y.pdf"))
+
+    def test_single_file_document(self):
+        self.assertEqual(synctex.pdf_candidates("/doc/one.tex"),
+                         [os.path.normpath("/doc/one.pdf")])
+
+
+class TestSidecarsAndStaleness(unittest.TestCase):
+
+    def test_finds_the_fixture_sidecar(self):
+        self.assertEqual(synctex.newest_sidecar(MAIN),
+                         os.path.join(FIXTURES, "main.synctex.gz"))
+
+    def test_absent_is_none_not_a_guess(self):
+        self.assertIsNone(synctex.newest_sidecar(
+            os.path.join(FIXTURES, "no-such.pdf")))
+
+    def test_fixture_is_not_stale(self):
+        stale, _behind = synctex.staleness(MAIN)
+        self.assertFalse(stale)
+
+    def test_a_newer_pdf_is_stale(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            pdf = os.path.join(d, "a.pdf")
+            side = os.path.join(d, "a.synctex.gz")
+            for path in (side, pdf):
+                open(path, "wb").close()
+            os.utime(side, (1000.0, 1000.0))
+            os.utime(pdf, (9000.0, 9000.0))
+            stale, behind = synctex.staleness(pdf)
+            self.assertTrue(stale)
+            self.assertEqual(behind, 8000.0)
+
+    def test_no_sidecar_is_not_stale(self):
+        # "No data at all" is a different message from "data is old", and
+        # conflating them would tell someone to rebuild a file they have
+        # never built.
+        stale, behind = synctex.staleness(os.path.join(FIXTURES, "nope.pdf"))
+        self.assertFalse(stale)
+        self.assertEqual(behind, 0.0)
+
+
+class TestInputPath(unittest.TestCase):
+
+    def test_existing_path_is_normalised(self):
+        recorded = os.path.join(FIXTURES, ".", "chapter.tex")
+        self.assertEqual(synctex.input_path(recorded, MAIN), CHAPTER_TEX)
+
+    def test_moved_document_falls_back_to_the_pdf_directory(self):
+        # The Input: field is the path recorded at build time and does not
+        # follow a moved PDF.
+        self.assertEqual(
+            synctex.input_path("/somewhere/that/never/existed/chapter.tex",
+                               MAIN),
+            CHAPTER_TEX)
+
+    def test_unfindable_is_none(self):
+        self.assertIsNone(synctex.input_path("/nope/nothing.tex", MAIN))
+
+
+# ------------------------------------------------------- against the binary
+
+def run_synctex(*args):
+    argv = list(SYNCTEX.argv) + [str(a) for a in args]
+    p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return (p.returncode, p.stdout.decode("utf-8", "replace"),
+            p.stderr.decode("utf-8", "replace"))
+
+
+def view(tex, line, pdf):
+    rc, out, err = run_synctex("view", "-i",
+                               synctex.view_argument(line, 1, tex),
+                               "-o", pdf)
+    return synctex.parse_view(out)
+
+
+@needs_synctex
+class TestAgainstTheBinary(unittest.TestCase):
+
+    def test_forward_search_finds_the_right_page(self):
+        # chapter.tex is \\input from main.tex after a \\clearpage, so this
+        # is the multi-file case as well as the page one.
+        self.assertEqual(view(CHAPTER_TEX, 5, MAIN)[0].page, 2)
+        self.assertEqual(view(CHAPTER_TEX, 10, MAIN)[0].page, 3)
+        self.assertEqual(view(MAIN_TEX, 12, MAIN)[0].page, 1)
+
+    def test_a_section_query_returns_one_deduplicated_record(self):
+        # \\section{Beta} is chapter.tex line 3, and synctex prints its
+        # record twice.
+        self.assertEqual(len(view(CHAPTER_TEX, 3, MAIN)), 1)
+
+    def test_line_numbers_round_trip_with_no_offset(self):
+        for tex, line in ((CHAPTER_TEX, 5), (CHAPTER_TEX, 10),
+                          (MAIN_TEX, 12), (MAIN_TEX, 16)):
+            record = view(tex, line, MAIN)[0]
+            rc, out, err = run_synctex(
+                "edit", "-o", synctex.edit_argument(record.page, record.x,
+                                                    record.y, MAIN))
+            hits = synctex.parse_edit(out)
+            self.assertTrue(hits, "no edit record for %s:%d" % (tex, line))
+            self.assertEqual(hits[0].line, line,
+                             "%s:%d came back as %d" % (tex, line,
+                                                        hits[0].line))
+            self.assertEqual(synctex.input_path(hits[0].path, MAIN), tex)
+
+    def test_an_unknown_file_is_reported_as_such(self):
+        rc, out, err = run_synctex("view", "-i", "1:1:/nope/absent.tex",
+                                   "-o", MAIN)
+        self.assertEqual(synctex.parse_view(out), [])
+        self.assertIsNotNone(synctex.no_tag(out))
+
+    def test_a_missing_sidecar_is_silent_and_must_be_stat_ed(self):
+        # The whole reason the viewer checks for the file itself: this is
+        # exit 0, empty stderr, and a stdout that parses to nothing.
+        rc, out, err = run_synctex("view", "-i",
+                                   synctex.view_argument(1, 1, MAIN_TEX),
+                                   "-o", os.path.join(FIXTURES, "absent.pdf"))
+        self.assertEqual(synctex.parse_view(out), [])
+        self.assertIsNone(synctex.newest_sidecar(
+            os.path.join(FIXTURES, "absent.pdf")))
+
+
+def pgm(pdf, page, width):
+    """Render one page grey and return (w, h, pixels)."""
+    argv = list(MUPDF.tools["mutool"].argv) + [
+        "draw", "-F", "pgm", "-o", "-", "-w", str(width),
+        MUPDF.path(pdf), str(page)]
+    p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    magic, dims, _depth, pixels = p.stdout.split(b"\n", 3)
+    assert magic == b"P5", magic
+    w, h = (int(v) for v in dims.split())
+    return w, h, pixels
+
+
+def ink(pixels, w, h, x0, y0, x1, y1):
+    """Count inked pixels in a rectangle, clipped to the raster."""
+    x0, y0 = max(0, int(x0)), max(0, int(y0))
+    x1, y1 = min(w, int(x1)), min(h, int(y1))
+    total = 0
+    for y in range(y0, y1):
+        row = pixels[y * w:(y + 1) * w]
+        total += sum(1 for x in range(x0, x1) if row[x] < 250)
+    return total
+
+
+def baseline_rule(record):
+    """The same record read the wrong way: `y` as the box top.
+
+    Kept as a function because every assertion below is only worth anything
+    if it rejects this. It is not a strawman -- it is the rule the plan
+    carried until the pixels were looked at, and it is 8 pt out, which is
+    about one line.
+    """
+    return synctex.ViewRecord(record.page, record.x, record.y, record.h,
+                              record.y + record.H, record.W, record.H)
+
+
+@needs_synctex
+@needs_mupdf
+class TestBandLandsOnInk(unittest.TestCase):
+    """The measurement, not the argument: predict the band, look at pixels.
+
+    Two assertions per line. The band must contain ink, and the 4 px strip
+    immediately above it must be clear -- 4 px because consecutive lines of
+    the fixture's 10 pt text are ~13 px apart at this width, so the strip
+    fits in the interline gap for a correct band and lands inside the glyphs
+    for one that is a line-height low.
+
+    Measured on all four upright cases: 0-3 inked pixels in that strip for
+    `v - H`, and 356-808 for `y`.
+    """
+
+    WIDTH = 1600
+    CLEAR = 8               # ink tolerated in the strip: antialiasing only
+
+    def strip_above(self, pdf, page, rect):
+        x, y, w, _h = rect
+        raster_w, raster_h, pixels = pgm(pdf, page, self.WIDTH)
+        return ink(pixels, raster_w, raster_h, x, y - 4, x + w, y)
+
+    def check(self, pdf, tex, line, expect_page=None):
+        records = view(tex, line, pdf)
+        self.assertTrue(records, "no record for %s:%d" % (tex, line))
+        record = records[0]
+        if expect_page is not None:
+            self.assertEqual(record.page, expect_page)
+        box = MUPDF.geometry(pdf)[record.page - 1]
+        rect = synctex.record_rect(record, box, self.WIDTH)
+        self.assertIsNotNone(rect)
+        x, y, w, h = rect
+        raster_w, raster_h, pixels = pgm(pdf, record.page, self.WIDTH)
+        self.assertGreater(ink(pixels, raster_w, raster_h, x, y, x + w, y + h),
+                           0, "%s:%d predicted an empty band at %r"
+                              % (os.path.basename(tex), line, rect))
+        self.assertLessEqual(
+            self.strip_above(pdf, record.page, rect), self.CLEAR,
+            "%s:%d has ink directly above the band -- the band sits low, "
+            "which is what reading y as the box top looks like"
+            % (os.path.basename(tex), line))
+        return record, box, rect
+
+    def test_plain_page(self):
+        self.check(MAIN, MAIN_TEX, 12, expect_page=1)
+        self.check(MAIN, CHAPTER_TEX, 10, expect_page=3)
+
+    def test_second_line_of_a_paragraph(self):
+        # chapter.tex line 7 sits below line 5's paragraph, so the clear
+        # strip is a real constraint here rather than a vacuous one.
+        self.check(MAIN, CHAPTER_TEX, 7, expect_page=2)
+
+    def test_inset_cropbox(self):
+        # Without the CropBox offset this band is ~200 px too low: still on
+        # the page, plausible, and wrong.
+        self.check(CROPPED, CROPPED_TEX, 16)
+
+    def test_the_baseline_rule_would_fail_this_test(self):
+        """Guard the guard: the wrong rule must actually be caught here."""
+        for pdf, tex, line in ((MAIN, MAIN_TEX, 12), (MAIN, CHAPTER_TEX, 7),
+                               (CROPPED, CROPPED_TEX, 16)):
+            record = view(tex, line, pdf)[0]
+            box = MUPDF.geometry(pdf)[record.page - 1]
+            rect = synctex.record_rect(baseline_rule(record), box, self.WIDTH)
+            self.assertGreater(
+                self.strip_above(pdf, record.page, rect), 100,
+                "%s:%d -- the y-as-top band passes the ink check, so the "
+                "check proves nothing" % (os.path.basename(tex), line))
+
+
+@needs_synctex
+@needs_mupdf
+class TestRotatedPage(unittest.TestCase):
+    """/Rotate 90, checked against its own unrotated twin.
+
+    rotated.pdf and cropped.pdf are the same document with the same inset
+    CropBox; only /Rotate differs, and synctex returns byte-identical records
+    for both because it is blind to page attributes. So the rotated band must
+    be exactly the unrotated band turned a quarter turn inside the crop box.
+    That is stronger than an ink test on the rotated raster, where "the strip
+    above the line" is a strip beside it and the interline gap is not where
+    the check would look.
+    """
+
+    def test_identical_records(self):
+        upright = view(CROPPED_TEX, 16, CROPPED)[0]
+        rotated = view(ROTATED_TEX, 16, ROTATED)[0]
+        self.assertEqual(upright.key()[1:], rotated.key()[1:])
+
+    def test_band_is_the_upright_band_turned(self):
+        upright = view(CROPPED_TEX, 16, CROPPED)[0]
+        rotated = view(ROTATED_TEX, 16, ROTATED)[0]
+        up_box = MUPDF.geometry(CROPPED)[0]
+        rot_box = MUPDF.geometry(ROTATED)[0]
+        self.assertEqual(rot_box.rot, 90)
+        # One pixel per point on each, so the two rects are comparable.
+        x, y, w, h = synctex.record_rect(upright, up_box, int(up_box.w_pt))
+        got = synctex.record_rect(rotated, rot_box, int(rot_box.w_pt))
+        expected = (up_box.h_pt - (y + h), x, h, w)
+        for a, b in zip(got, expected):
+            self.assertAlmostEqual(a, b, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

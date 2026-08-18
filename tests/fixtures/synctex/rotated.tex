@@ -1,0 +1,17 @@
+% PdfPane SyncTeX fixture: an inset CropBox AND /Rotate 90 together. The
+% rasteriser applies the rotation and synctex does not, so a record has to be
+% rotated into the rendered box before it means anything. Only 90 is covered
+% by a fixture; 180 and 270 follow from the same construction.
+%
+% Build (from this directory):
+%   pdflatex -synctex=1 -interaction=nonstopmode rotated.tex
+\documentclass[a4paper]{article}
+\usepackage[margin=20mm]{geometry}
+\pdfpageattr{/CropBox [30 90 520 760] /Rotate 90}
+\pagestyle{empty}
+\begin{document}
+Top line of the cropped page.
+\vspace*{520pt}
+
+Bottom line of the cropped page.
+\end{document}

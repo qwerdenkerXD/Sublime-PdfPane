@@ -1,0 +1,17 @@
+% PdfPane SyncTeX fixture. Multi-file on purpose: forward search must resolve
+% a line in an \input-ed file, and inverse search must come back with that
+% file's name rather than the master's.
+%
+% Build (from this directory):
+%   pdflatex -synctex=1 -interaction=nonstopmode main.tex
+\documentclass[a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\pagestyle{empty}
+\begin{document}
+\section{Alpha}
+Alpha body line one.
+Alpha body line two.
+\input{chapter}
+\section{Omega}
+Omega body, on the last page.
+\end{document}
