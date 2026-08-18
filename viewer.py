@@ -960,6 +960,23 @@ class Viewer:
             self.view.set_status("pdfpane_err", "PdfPane: %s" % error)
             print("PdfPane: render failed for pages %s: %s"
                   % ([p + 1 for p in batch], error))
+        elif len(data) < len(batch):
+            # The backend returned fewer pages than were asked for and no
+            # error: run_bytes turns a timeout or an OSError into an empty
+            # result, so this is what a vanished file, a dead tool or a
+            # hung render looks like from here. Blank pages and a status bar
+            # still reading "Page 1 / 20  100%" is not an acceptable way to
+            # say it.
+            missing = sorted(p + 1 for p in batch if p not in data)
+            if not os.path.exists(self.path):
+                message = ("PdfPane: %s is no longer on disk"
+                           % os.path.basename(self.path))
+            else:
+                message = ("PdfPane: could not render page%s %s"
+                           % ("" if len(missing) == 1 else "s",
+                              ", ".join(str(p) for p in missing[:6])))
+            self.view.set_status("pdfpane_err", message)
+            print(message)
         else:
             self.view.erase_status("pdfpane_err")
 
@@ -1106,6 +1123,13 @@ class Viewer:
                                 % [p + 1 for p in pages])
         parsed = pdftext.parse_xml(raw)
         numbers = pdftext.page_numbers(raw)
+        if len(numbers) != len(parsed):
+            # zip() would silently pair the shorter list and put every page's
+            # text on the wrong page. An unreadable batch is honest; a
+            # shifted one is a search that answers confidently and wrongly.
+            raise RendererError(
+                "structured text for %d page(s) carried %d page number(s)"
+                % (len(parsed), len(numbers)))
         out = {}
         for number, page in zip(numbers, parsed):
             index = number - 1
@@ -2433,7 +2457,15 @@ class Viewer:
         self.anchor = self.layout.anchor_from(self.view.viewport_position()[1])
         self._drop_rasters()
         self._drop_text()
-        gen = self.generation
+        # doc_gen, NOT generation. `generation` is the RASTER stamp, bumped by
+        # every zoom, invert, resize refit and restyle -- so a keypress while
+        # geometry() was in flight threw the reload away, and poll() had
+        # already claimed the new mtime, so nothing retried. The tab then
+        # showed the old page count with the new file's rasters squashed into
+        # it, silently, until the next recompile. doc_gen moves only for
+        # _drop_text and close(), which are the two cases where a reload
+        # answer really is worthless -- and _drop_text just bumped it.
+        gen = self.doc_gen
         chrome = self.layout.chrome
 
         def work():
@@ -2453,7 +2485,12 @@ class Viewer:
         threading.Thread(target=work, daemon=True).start()
 
     def _reloaded(self, gen, chrome, boxes, warning, error):
-        if gen != self.generation or not self.view.is_valid():
+        if gen != self.doc_gen or not self.view.is_valid():
+            # Belt to the braces: poll() claimed the mtime before scheduling
+            # this, so without giving it back a dropped answer is permanent.
+            self.mtime = 0.0
+            return
+        if not self.view.is_valid():
             return
         if error:
             self.view.set_status("pdfpane_err", "PdfPane: %s" % error)

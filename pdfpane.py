@@ -302,24 +302,59 @@ class PdfPaneListener(sublime_plugin.EventListener):
     _rescue = {}
     RESCUE_LIMIT = 256 * 1024 * 1024
 
+    def _pdf_of(self, view):
+        """The PDF this tab shows, from the SETTING rather than the Viewer.
+
+        `pdf_pane_path` is written by prepare_view and restored with the
+        session; the Viewer is a runtime object that does not exist yet
+        during startup or a Package Control upgrade, which is exactly when
+        Sublime is restoring tabs and a "save all" can land. Keying the net
+        off the Viewer left that window uncovered -- and it is the window
+        where the tab looks like an ordinary file to everything else.
+        """
+        path = view.settings().get("pdf_pane_path")
+        if not path or view.file_name() != path:
+            return None
+        return path
+
     def on_pre_save(self, view):
-        if V.for_view(view) is None:
+        path = self._pdf_of(view)
+        if path is None:
             return
-        path = view.file_name()
         try:
-            if not path or os.path.getsize(path) > self.RESCUE_LIMIT:
+            size = os.path.getsize(path)
+            if size > self.RESCUE_LIMIT:
+                # Saying so matters: this is the case where the net is
+                # absent, and it is absent for the biggest documents.
+                message = ("PdfPane: %s is too large to snapshot (%d MB); a "
+                           "save that reaches this tab cannot be undone"
+                           % (os.path.basename(path), size // (1 << 20)))
+                print(message)
+                sublime.status_message(message)
                 return
             with open(path, "rb") as f:
-                self._rescue[view.id()] = f.read()
+                self._rescue[view.id()] = (path, f.read())
         except OSError as e:
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
 
     def on_post_save(self, view):
-        blob = self._rescue.pop(view.id(), None)
-        if blob is None or V.for_view(view) is None:
+        saved = self._rescue.pop(view.id(), None)
+        if saved is None:
             return
-        path = view.file_name()
+        path, blob = saved
+        # Save As renames the buffer first, so the file Sublime just wrote is
+        # NOT the file that was snapshotted. Writing the PDF's bytes into a
+        # file the user has just named would be its own act of destruction,
+        # and reporting it as a rescue would be a lie.
+        if view.file_name() != path:
+            message = ("PdfPane: this tab was saved as %s -- that file now "
+                       "holds the page-number buffer, not a PDF. %s itself "
+                       "is untouched."
+                       % (os.path.basename(view.file_name() or "another file"),
+                          os.path.basename(path)))
+            print(message)
+            return sublime.status_message(message)
         try:
             with open(path, "rb") as f:
                 head = f.read(5)
@@ -336,6 +371,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         print(message)
         sublime.status_message(message)
 
+
+
     def on_reload(self, view):
         # Sublime reloaded the PDF into a buffer that is meant to hold one
         # line per page. Put it back before anything reads a page offset.
@@ -347,6 +384,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self.on_reload(view)
 
     def on_pre_close(self, view):
+        # A snapshot whose save never completed would otherwise be held for
+        # the life of the session -- up to RESCUE_LIMIT of it.
+        self._rescue.pop(view.id(), None)
         viewer = V.for_view(view)
         if viewer:
             viewer.close()

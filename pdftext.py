@@ -28,6 +28,7 @@ undo. If that ever stops holding, `scale_rects` is the one place to fix.
 import array
 import json
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 
 # Characters that a reader expects to match their ASCII spelling. Ligatures
@@ -52,6 +53,17 @@ _SIMPLE = {
 }
 
 
+# Standalone accents. A pdflatex document without fontenc encodes "ö" as an
+# umlaut glyph followed by an "o", and mutool reports both -- so the text of
+# the page really does contain U+00A8 where a reader sees none. Dropping them
+# is what makes "Größe" match its own page.
+_ACCENTS = "\u00a8\u00b4\u00b8\u02c6\u02c7\u02d8\u02d9\u02da\u02db" \
+           "\u02dc\u02dd\u00af`^~"
+
+# The dotless forms LaTeX uses under an accent, which a reader types as i/j.
+_DOTLESS = {"\u0131": "i", "\u0237": "j"}
+
+
 def fold(text):
     """(folded, index_map) for case- and typography-insensitive matching.
 
@@ -59,15 +71,34 @@ def fold(text):
     contributes several folded characters that all map back to the one source
     character, which is what lets a match on "fi" highlight the glyph that
     carries it.
+
+    Diacritics are removed, both kinds, and that is not a nicety: a German or
+    French document is otherwise unsearchable in every spelling of its own
+    words. mutool reports accented text two different ways depending on the
+    document's encoding -- as a composed character (U+00F6), or as a
+    standalone accent glyph followed by the base letter -- and a reader types
+    a third thing ("Grosse" for "Größe"). Folding to NFKD, dropping the
+    combining marks and dropping the standalone accents makes all three the
+    same string. The index_map contract survives because a dropped mark
+    contributes nothing and a decomposed letter maps every piece back to the
+    one source character.
     """
     out = []
     index_map = []
     for i, ch in enumerate(text):
         rep = _LIGATURES.get(ch)
         if rep is None:
-            rep = _SIMPLE.get(ch, ch)
-        rep = rep.lower()
+            rep = _SIMPLE.get(ch)
+        if rep is None:
+            rep = _DOTLESS.get(ch)
+        if rep is None:
+            if ch in _ACCENTS:
+                continue                # a mark a reader never typed
+            rep = ch
+        rep = unicodedata.normalize("NFKD", rep.lower())
         for c in rep:
+            if unicodedata.combining(c):
+                continue
             out.append(c)
             index_map.append(i)
     return "".join(out), index_map
@@ -295,7 +326,13 @@ def span_boxes(page):
     return flat
 
 
-_PAGE_ID = re.compile(r"page(\d+)")
+# Anchored to the attribute, not to the string "page<digits>" anywhere in the
+# blob. mutool's XML opens with <document name="..."> carrying the file's own
+# path, so the loose form matched the DOCUMENT before it matched any page:
+# a PDF under a directory called "page12" or named "page3.pdf" mapped every
+# parsed page to the wrong number, and search answered "no match" for text
+# that was plainly on the page.
+_PAGE_ID = re.compile(r'<page\b[^>]*\bid="page(\d+)"')
 
 
 def _box_from_quad(quad):
@@ -341,11 +378,16 @@ def parse_xml(data):
 
 
 def page_numbers(data):
-    """The 1-based page numbers an XML stext blob covers, in order."""
+    """The 1-based page numbers an XML stext blob covers, in order.
+
+    Callers pair these with parse_xml's pages positionally, so a count that
+    disagrees with the parse is not a detail -- it silently shifts every
+    page's text onto its neighbour. Better to return nothing and let the
+    caller treat the batch as unreadable.
+    """
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
-    return [int(m.group(1))
-            for m in _PAGE_ID.finditer(re.sub(r"(?s)<char.*?/>", "", data))]
+    return [int(m.group(1)) for m in _PAGE_ID.finditer(data)]
 
 
 # ---------------------------------------------------------------- searching

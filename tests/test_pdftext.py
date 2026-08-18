@@ -200,6 +200,25 @@ class TestParseXml(unittest.TestCase):
     def test_page_numbers_are_the_real_ones(self):
         self.assertEqual(page_numbers(self.XML), [3])
 
+    def test_the_document_name_is_not_a_page(self):
+        """mutool opens with <document name="..."> carrying the file's path.
+
+        A PDF under a directory called "page12", or named "page3.pdf", used
+        to contribute its own number first and shift every page's text onto
+        a neighbour -- so every query answered "no match" for text that was
+        plainly there.
+        """
+        named = self.XML.replace(
+            "<document>",
+            '<document name="/home/u/page12/report page7.pdf">')
+        self.assertEqual(page_numbers(named), [3])
+
+    def test_a_char_that_looks_like_a_page_id_is_not_one(self):
+        text = ('<document><page id="page5" width="10" height="10">'
+                '<block><line><char quad="0 0 1 0 0 1 1 1" c="page9"/>'
+                '</line></block></page></document>')
+        self.assertEqual(page_numbers(text), [5])
+
 
 @needs_mupdf
 class TestAgainstFixtures(unittest.TestCase):
