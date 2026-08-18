@@ -447,6 +447,39 @@ verified outside the editor**:
 and leaves the file byte-identical; `${file}` bindings work; a recompile
 still refreshes in place without the buffer filling with `%PDF-1.5`.
 
+## The pre-release review  *(2026-08-18)*
+
+Seven lenses over the whole package -- lifecycle and threading, the
+subprocess layer, search and text, commands and settings, efficiency,
+missing features and Package Control readiness, adversarial edge cases --
+then a reproduce-or-refute pass, then a completeness critic. **54 findings,
+14 serious ones verified, all 14 confirmed.** Fixed in four batches:
+`b86e51d`, `c6ee52e`, `03cbf7b`, `4f1fee9`, `30d2dd0`.
+
+What it says about the package, in the critic's words and I think fairly:
+**derived state is invalidated by remembering to.** Where that discipline
+was applied to *asynchronous* results it works -- five generation counters
+and an mtime stamp catch every stale delivery at the boundary, and the
+review found them doing it. Where it was not, `Viewer._html` is a per-page
+cache whose value depends on a dozen inputs with a hand-written
+`self._html.pop(page)` at each writer, and the critic found the same bug
+twice from that one root: a page indexed off screen kept a target-free
+phantom, that entry point was patched, and the later fix for a different
+problem reintroduced it through the visibility door.
+
+The other half is structural: the purity rule bought 287 tests for the
+arithmetic and left the coordination testable only by hand. Every
+regression test in the fix commits is for a pure module; the 174 lines of
+production fixes in `viewer.py` and `pdfpane.py` came with probes, not
+tests. `tools/harness/` now carries five: `example_probe`, `synctex_probe`,
+`windows_probe`, `nav_probe`, `scroll_probe`.
+
+**Still open, deliberately:** a second window opens a second Viewer for the
+same document (two workers, two indexes); `selfcheck.py` has no automated
+coverage although it imports cleanly under the stub; encrypted PDFs are
+detected but have no password prompt; dark mode's polarity rule is untested
+on a full-page photograph; there is no text-free fixture.
+
 ## M5 — Tests and release
 
 - **Headless tests over `layout.py` and the pure renderer helpers**, with

@@ -41,7 +41,10 @@
      "args": {"forward": false}},
     {"caption": "PdfPane: Clear search highlights",
      "command": "pdf_pane_find_clear"},
-    {"caption": "PdfPane: Print", "command": "pdf_pane_print"},
+    {"caption": "PdfPane: Print (whole document)",
+     "command": "pdf_pane_print"},
+    {"caption": "PdfPane: Print a range (opens your PDF viewer)",
+     "command": "pdf_pane_print", "args": {"to_viewer": true}},
 
     // Runs in a .tex, not in the PDF: it opens or focuses the PDF that
     // document builds to and flashes the line the caret is on. Inverse

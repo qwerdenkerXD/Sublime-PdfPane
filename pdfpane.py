@@ -812,13 +812,26 @@ class PdfPanePrintCommand(PdfPaneBase):
     one keystroke, and it always works.
     """
 
-    def run(self, edit, to_viewer=False):
-        viewer = self.viewer()
+    def run(self, edit, to_viewer=False, confirm=True):
+        viewer = self.loaded()
         if not viewer:
             return
         if to_viewer:
             self.view.run_command("pdf_pane_open_external")
             return
+        # Ask first. This spools the WHOLE document, and a palette entry that
+        # silently puts two hundred pages on a shared printer is not a
+        # feature -- there is no range to give it, because printing goes
+        # through the system handler and neither `lpr` nor Windows' print
+        # verb takes one from here.
+        if confirm and not sublime.ok_cancel_dialog(
+                "Print all %d pages of %s?\n\nPdfPane hands the whole file "
+                "to your system printer -- there is no page range. For part "
+                "of a document, open it in your PDF viewer and print from "
+                "there."
+                % (viewer.n_pages(), os.path.basename(viewer.path)),
+                "Print all %d pages" % viewer.n_pages()):
+            return sublime.status_message("PdfPane: not printed")
         if sys.platform == "win32":
             try:
                 # The print verb is optional: a handler that lacks it raises

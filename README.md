@@ -150,12 +150,13 @@ The page keeps an ordinary
 arrow pointer while you do it: focusing a pane by clicking it is what every
 tab in the editor already does, and it needs no hint.
 
-A PdfPane tab reports the PDF as its file name, so `${file}` and
-`${file_path}` work in your own key bindings and build systems — open the
-document in your system viewer, reveal its folder, copy its path. Saving is
-refused inside the tab: the buffer behind the phantoms is page numbers, not
-the document. Turn `report_file_name` off if you would rather the tab stayed
-anonymous.
+Set `"report_file_name": true` and a PdfPane tab reports the PDF as its file
+name, so `${file}` and `${file_path}` work in your own key bindings and build
+systems — open the document in your system viewer, reveal its folder, copy
+its path. It is off by default: with it on, Sublime believes the buffer *is*
+your PDF, and the buffer is page numbers. Saving is refused three ways and
+the file's bytes are kept across a save so they can be put back, but that is
+a lot of machinery to run for someone who only wants to read a datasheet.
 
 ## Settings
 
