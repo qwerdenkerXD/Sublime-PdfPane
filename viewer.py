@@ -102,11 +102,13 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # is one big click target and says nothing about it, because focusing a pane
 # by clicking it is what every other tab in the editor already does.
 #
-# `text`, not `default`: the pointer to match is the one Sublime shows over
-# this view without us -- an I-beam, because it is a text view -- and
-# `default` is an arrow, which is just a different wrong answer than a hand.
+# `default` is the value that works. `text`, which would have matched the
+# I-beam this view shows everywhere else, is not honoured -- and an
+# unhonoured value leaves the link's own hand, so there is no third option.
+# An arrow over a page of pictures is a fair description of it; a hand
+# saying every line is a hyperlink is not.
 BAND_FOCUS = translucent_png((0, 0, 0, 0))
-FOCUS_STYLE = "cursor: text;"
+FOCUS_STYLE = "cursor: default;"
 
 BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0

@@ -48,7 +48,7 @@ Measured on ST 4200 (Windows x64, py3.8) by `PdfPane: Self-check`, sections
 | `text-align:center` is a no-op: `LAYOUT_BLOCK` shrink-wraps to the image | Centre with a computed `padding-left` |
 | **`display:block` on an `<img>` reserves its box and paints nothing** | Never style the image; use a `<div>` row around it |
 | A `<div>` row with `position:relative; top:-Npx; margin-bottom:-Npx` draws over the page at **zero** width and height cost | **On-page overlays work** |
-| **`cursor` on an `<a>` is honoured** — `cursor: text` keeps the view's own I-beam over a click target. Not a property the minihtml reference lists | A whole page can be clickable, for focus, without claiming to be a hyperlink |
+| **`cursor` on an `<a>` is honoured, for some values** — `default` gives an arrow; `text` is not honoured and leaves the link's hand. Not a property the minihtml reference lists | A whole page can be clickable, for focus, without claiming to be a hyperlink |
 | A press that lands on a phantom reaches neither a mousemap nor Sublime's own focus handling | Anything a click on the page must do has to be an `<a>` and an `on_navigate` |
 | Eight such rows each keep their own hit area, and of two on the same pixels the **later** one takes the press | A page can be tiled with one target per line; overlap is resolved by emission order |
 | An inline `<img>` keeps descender space its negative margin does not cancel | Overlay rows need `line-height:0`, or the page grows as it gains overlays |
@@ -344,10 +344,12 @@ from the line boxes the index was already parsing and discarding, packed as
   A **mouse binding** (`button1` in the `setting.pdf_pane` context) was
   tried and never fired: the phantom takes the press before any mousemap
   sees it. So the page is a transparent `<a>` covering itself, always, and
-  it carries `cursor: text` — because **minihtml honours `cursor` on an
+  it carries `cursor: default` — because **minihtml honours `cursor` on an
   `<a>`**, measured in the editor (section 14) and not a property the
-  reference lists. `text`, not `default`: the pointer to match is the one
-  the view shows without us, and over a text view that is an I-beam. Clicking a pane to focus it is what every other tab in
+  reference lists. Only some values: `default` gives an arrow, `text` is
+  not honoured and leaves the hand, so the view's own I-beam is not
+  reachable. An arrow over a page of pictures describes it fairly; a hand
+  claiming every line is a hyperlink does not. Clicking a pane to focus it is what every other tab in
   the editor already does and needs no visual hint; the line targets keep
   the hand, because those do something.
 - **Every band on a page is emitted in one vertical order, whatever kind it
