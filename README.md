@@ -95,7 +95,9 @@ focuses the PDF that document builds to, scrolls to the line your caret is
 on, and flashes a band there. It finds the PDF from `% !TEX root` and
 `% !TEX output_directory` if they are declared, then the root's directory,
 then the file's own — so an `\input`-ed chapter and an `-outdir` build both
-work.
+work. If none of that fits, name it per project: `"pdf_pane_pdf":
+"build/thesis.pdf"` in a `.sublime-project`'s `settings` block, relative to
+the `.tex`.
 
 **Inverse search needs no command**: click any line of a page whose document
 has SyncTeX data and the `.tex` that produced it opens at that line. Set

@@ -165,8 +165,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_window_command(self, window, command_name, args):
         # A window command may only be replaced by another window command, so
         # this hands back the wrapper rather than the TextCommand itself.
-        return self._zoom_instead(window.active_view() if window else None,
-                                  command_name, "pdf_pane_zoom_window")
+        view = window.active_view() if window else None
+        return self._zoom_instead(view, command_name, "pdf_pane_zoom_window")
 
     def _zoom_instead(self, view, command_name, replacement):
         """Replace a font-size command with a page zoom, inside our tabs only.
@@ -427,8 +427,18 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
         if not path:
             return sublime.status_message(
                 "PdfPane: save this file before searching forward from it")
+        # Read the selection once and tolerate its absence: a package that
+        # clears it, a macro mid-run, a command invoked programmatically with
+        # an explicit line -- none of those should raise IndexError into the
+        # console and leave the keypress looking dead.
+        sel = self.view.sel()
+        caret = sel[0].end() if len(sel) else 0
+        row, column = self.view.rowcol(caret)
         if line is None:
-            line = self.view.rowcol(self.view.sel()[0].end())[0] + 1
+            line = row + 1
+            column = column + 1
+        else:
+            column = 1
         # The buffer, not the file: the caret is usually in an edit that has
         # not been saved, and a magic comment is normally in the head anyway.
         head = self.view.substr(sublime.Region(
@@ -442,14 +452,14 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
                 % os.path.basename(path))
 
         source = self.view
-        column = self.view.rowcol(self.view.sel()[0].end())[1] + 1
 
         def ready():
             window = source.window() or sublime.active_window()
             view = V.find_view(window, target) if window else None
             viewer = V.for_view(view) if view is not None else None
             if viewer is None:
-                return
+                return sublime.status_message(
+                    "PdfPane: could not open %s" % os.path.basename(target))
             viewer.forward_search(path, line, column)
             if keep_focus and window is not None and source.is_valid():
                 window.focus_view(source)
@@ -457,9 +467,11 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
         V.open_pdf(self.view.window(), target, on_ready=ready)
 
     def is_enabled(self):
-        return bool(self.view.file_name() and
-                    self.view.file_name().lower().endswith(
-                        (".tex", ".ltx", ".latex", ".rnw", ".dtx")))
+        if not V.settings().get("synctex", True):
+            return False
+        name = self.view.file_name() or ""
+        return name.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
+                                      ".dtx"))
 
     def is_visible(self):
         return self.is_enabled()

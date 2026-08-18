@@ -99,21 +99,47 @@ check("sidecar found beside the fixture", v.find_sidecar() is not None,
       os.path.basename(v.sync_sidecar or ""))
 check("hotspots armed", v.hotspots_wanted())
 
-v.start_index()
+# Page 1 is rendered and drawn BEFORE the index arrives, which is the real
+# order: the raster comes back in tens of milliseconds and the whole-document
+# text index takes seconds. Its phantom therefore exists without hotspots,
+# and the index has to drop that memo or the page stays silently unclickable.
+v.cache[0] = v.placeholder
+drawn_early = v.html(0)
+
+v.arm_hotspots()
+wait_for(lambda: v.index_state != "absent")
 settle(v)
+check("the tool probe armed the index", v.index_state == "complete",
+      v.index_state)
 check("index retained line boxes", bool(v.line_boxes),
       "pages=%s spans=%s" % (sorted(v.line_boxes),
                              [len(b) // 4 for _, b in
                               sorted(v.line_boxes.items())]))
 
-w, h = v.layout.page_size(1)
-bands, hrefs = v.page_bands(1, w, h)
-tex_hrefs = [href for href in hrefs if href and href.startswith("pdfpane:tex")]
-check("page 2 has line hotspots", len(tex_hrefs) >= 3,
-      "%d of %d bands" % (len(tex_hrefs), len(bands)))
+
+def tex_hrefs_of(page):
+    w, h = v.layout.page_size(page)
+    _bands, hrefs = v.page_bands(page, w, h)
+    return [href for href in hrefs if href and href.startswith("pdfpane:tex")]
+
+
+# A page whose raster is not resident shows a placeholder: no glyphs under
+# the cursor, so no click targets. Building them for the whole document is
+# what turned a zoom step on a 338-page file into 145 ms of blocked UI.
+check("an unrendered page has no hotspots", not tex_hrefs_of(1))
+v.cache[1] = v.placeholder
+v._html.pop(1, None)
+check("a rendered page has them", len(tex_hrefs_of(1)) >= 3,
+      "%d spans" % len(tex_hrefs_of(1)))
 html = v.html(1)
 check("hotspots reach the phantom html", "pdfpane:tex/1/" in html,
       "%d bytes" % len(html))
+
+# The memo is what the phantom is built from, so a page drawn before its
+# boxes arrived must have lost it -- otherwise its clicks vanish for the life
+# of the tab, with no symptom at all.
+check("a page drawn before the index gains hotspots after it",
+      "pdfpane:tex/0/" not in drawn_early and "pdfpane:tex/0/" in v.html(0))
 
 # -- forward search ---------------------------------------------------------
 
@@ -126,12 +152,31 @@ check("forward search landed on page 2",
 check("forward search reported it",
       "page 2" in (view._status.get("pdfpane_sync") or ""),
       view._status.get("pdfpane_sync"))
-bands, hrefs = v.page_bands(1, w, h)
-check("the flash is drawn as a band", len(bands) > len(tex_hrefs),
+page_w, page_h = v.layout.page_size(1)
+bands, _hrefs = v.page_bands(1, page_w, page_h)
+check("the flash is drawn as a band", len(bands) > len(tex_hrefs_of(1)),
       "%d bands" % len(bands))
+
+
+# Two searches inside FLASH_MS: the first band must not be left baked into
+# the memoised html of a page nothing will repaint again.
+def painted_flash_pages():
+    return [i for i in range(v.n_pages())
+            if "pdfpane" in v.html(i) and BAND_FLASH_MARK in v.html(i)]
+
+
+BAND_FLASH_MARK = V.BAND_FLASH
+v.forward_search(CHAPTER, 5)
+wait_for(lambda: v.flash is not None and v.flash[0] == 1)
+v.forward_search(CHAPTER, 10)
+wait_for(lambda: v.flash is not None and v.flash[0] == 2)
+check("only one page carries a flash band", len(painted_flash_pages()) == 1,
+      "pages %s" % painted_flash_pages())
 
 sublime.drain_delayed()          # as if FLASH_MS had elapsed
 check("the flash clears itself", v.flash is None)
+check("and leaves no band behind", not painted_flash_pages(),
+      "pages %s" % painted_flash_pages())
 
 # -- inverse search ---------------------------------------------------------
 
@@ -159,6 +204,9 @@ v2.layout = Layout(backend.geometry(plain), chrome=24.0)
 v2.layout.set_width(WIDTH)
 v2.find_sidecar()
 check("a PDF without synctex arms nothing", not v2.hotspots_wanted())
+v2.arm_hotspots()
+settle(v2, rounds=5)
+check("and indexes nothing", v2.index_state == "absent", v2.index_state)
 v2.forward_search(os.path.join(FIX, "main.tex"), 12)
 wait_for(lambda: v2.view._status.get("pdfpane_sync"))
 check("and says why", "-synctex=1" in (v2.view._status.get("pdfpane_sync")

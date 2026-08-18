@@ -102,6 +102,7 @@ _tick_lock = threading.Lock()
 # add subprocesses to the path every PDF takes.
 _synctex_spec = None
 _synctex_probed = False
+_synctex_distro = ""
 _synctex_lock = threading.Lock()
 
 
@@ -165,21 +166,27 @@ def synctex_tool():
     login shell. forget_synctex() drops the cache when the settings change,
     which is the only way a user can turn a "not found" into a "found".
     """
-    global _synctex_spec, _synctex_probed
+    global _synctex_spec, _synctex_probed, _synctex_distro
     with _synctex_lock:
         if _synctex_probed:
             return _synctex_spec
     override = (settings().get("synctex_path") or "").strip()
     found = find_tool("synctex", override or None)
+    # A synctex running inside WSL reports paths in WSL's namespace, and
+    # turning /home/you/thesis.tex back into something Sublime can open needs
+    # the distro name. Asked for once, here, because it is a subprocess.
+    distro = wsl_distro() if (found is not None and found.mode == "wsl") else ""
     with _synctex_lock:
         _synctex_spec, _synctex_probed = found, True
+        _synctex_distro = distro
     return found
 
 
 def forget_synctex():
-    global _synctex_spec, _synctex_probed
+    global _synctex_spec, _synctex_probed, _synctex_distro
     with _synctex_lock:
         _synctex_spec, _synctex_probed = None, False
+        _synctex_distro = ""
 
 
 def to_tool(spec, path):
@@ -190,10 +197,17 @@ def to_tool(spec, path):
 def from_tool(spec, path):
     """The reverse: a path synctex printed, back on the host's side.
 
-    Only interesting on Windows, where synctex is usually the WSL binary and
-    every path it knows is a /mnt/c one that Sublime cannot open.
+    Only interesting on Windows, where synctex is usually the WSL binary. A
+    path under /mnt/c comes back as a drive letter; one inside WSL itself
+    needs the distro name to become a \\wsl.localhost UNC, and wsl_to_win
+    raises rather than guess if it does not have one -- which is why every
+    caller of this runs inside the worker's try/except.
     """
-    return wsl_to_win(path) if spec.mode == "wsl" else path
+    if spec.mode != "wsl":
+        return path
+    with _synctex_lock:
+        distro = _synctex_distro
+    return wsl_to_win(path, distro or None)
 
 
 def run_synctex(spec, args, timeout=20):
@@ -438,6 +452,14 @@ class Viewer:
         # survives a zoom, like every other band.
         self.flash = None
         self.flash_gen = 0
+        # Set once the tool has been looked for and not found. Without it a
+        # machine with no TeX installation would index a whole document at
+        # load and tile every page with click targets whose only possible
+        # answer is "synctex was not found".
+        self.sync_absent = False
+        # What the pages on screen were last built with, so a settings change
+        # that flips it can redraw them and nothing else has to.
+        self.hotspots_drawn = False
 
     # -- loading -----------------------------------------------------------
 
@@ -506,8 +528,7 @@ class Viewer:
         # click cannot wait for them. An ordinary PDF still indexes lazily,
         # on its first search.
         self.find_sidecar()
-        if self.hotspots_wanted():
-            self.start_index()
+        self.arm_hotspots()
         self.update_status()
         ensure_ticking()
         if on_ready:
@@ -1065,11 +1086,17 @@ class Viewer:
                 self.line_boxes[lo + offset] = pdftext.span_boxes(page)
         self.index_probes.update(chunk)
         if hotspots:
+            # Every page that gained boxes has to lose its memoised html, not
+            # only the visible ones: apply_phantoms() re-pushes the memo for
+            # the whole document on the next redraw, so a page indexed while
+            # off screen would keep a hotspot-free phantom for the life of
+            # the tab and swallow every click on it in silence.
+            touched = [p for p in range(lo, hi + 1) if p in self.line_boxes]
+            for page in touched:
+                self._html.pop(page, None)
             first, last = self.visible
-            drawn = [p for p in range(max(first, lo), min(last, hi) + 1)
-                     if p in self.line_boxes]
-            if drawn:
-                self.repaint_pages(drawn)
+            if any(first <= p <= last for p in touched):
+                self.apply_phantoms()
         if self.search is not None:
             self.search.absorb(chunk)
         self.index_next = hi + 1
@@ -1155,7 +1182,10 @@ class Viewer:
             return
         if parts[0] == "pdfpane:link":
             self._follow_link(page, index)
-        elif parts[0] == "pdfpane:tex":
+        elif parts[0] == "pdfpane:tex" and self.hotspots_wanted():
+            # Gated here as well as in page_bands: a page drawn before the
+            # setting was turned off keeps its rows until something repaints
+            # it, and a click on one of those must do nothing.
             self.inverse_search(page, index)
 
     def _follow_link(self, page, index):
@@ -1203,6 +1233,7 @@ class Viewer:
         return (self.sync_enabled() and
                 bool(settings().get("synctex_click", True)) and
                 self.backend.supports_stext and
+                not self.sync_absent and
                 self.sync_sidecar is not None)
 
     def find_sidecar(self):
@@ -1219,6 +1250,30 @@ class Viewer:
         else:
             self.view.erase_status("pdfpane_sync")
         return text
+
+    def arm_hotspots(self):
+        """Index the document for inverse search, if it can be used at all.
+
+        The tool probe is a subprocess, so it happens on a thread and the
+        index only starts if synctex is actually there. Otherwise a machine
+        with no TeX installation pays a full-document text index for a PDF it
+        can do nothing with.
+        """
+        if not self.hotspots_wanted() or self.index_state != "absent":
+            return
+        gen = self.doc_gen
+
+        def probe():
+            found = synctex_tool()
+            self._post(gen, lambda: self._armed(found is not None))
+
+        threading.Thread(target=probe, daemon=True).start()
+
+    def _armed(self, found):
+        self.sync_absent = not found
+        if found:
+            self.hotspots_drawn = True
+            self.start_index()
 
     def start_index(self):
         """Read the whole document's text in the background.
@@ -1240,41 +1295,71 @@ class Viewer:
 
     # -- forward search ----------------------------------------------------
 
-    def forward_search(self, tex_path, line, column=1):
+    def forward_search(self, tex_path, line, column=1, retry=True):
         """Show where a .tex line was typeset. Called on the UI thread.
 
         The subprocess is not run here: synctex is fast (2-3 ms on the
         fixture) but it is still a process spawn, and on Windows it is a
         wsl.exe spawn, which is not.
         """
+        if not self.sync_enabled():
+            return self._set_sync_status(
+                "PdfPane: SyncTeX is off -- set \"synctex\" to true to use it")
         tex_path = os.path.normpath(os.path.abspath(tex_path))
         threading.Thread(target=self._run_forward, daemon=True,
                          args=(self.doc_gen, tex_path, max(1, int(line)),
-                               int(column))).start()
+                               int(column), bool(retry))).start()
 
-    def _run_forward(self, gen, tex_path, line, column):
-        spec = synctex_tool()
-        if spec is None:
-            return self._post(gen, self._sync_missing_tool)
-        sidecar = synctex.newest_sidecar(self.path)
-        if sidecar is None:
-            return self._post(gen, lambda: self._sync_no_data(tex_path))
-        stale, behind = synctex.staleness(self.path, sidecar)
-        out, error = run_synctex(
-            spec, ["view",
-                   "-i", synctex.view_argument(line, column,
-                                               to_tool(spec, tex_path)),
-                   "-o", to_tool(spec, self.path)])
-        records = synctex.parse_view(out)
-        untagged = synctex.no_tag(out)
+    def _run_forward(self, gen, tex_path, line, column, retry):
+        # Everything in here can raise: wsl_to_win refuses a path it cannot
+        # map, the subprocess can die, the parse can meet anything. An
+        # unguarded exception on a worker thread is a console traceback and a
+        # keypress that did nothing, which is the worst of both.
+        try:
+            spec = synctex_tool()
+            if spec is None:
+                return self._post(gen, self._sync_missing_tool)
+            sidecar = synctex.newest_sidecar(self.path)
+            if sidecar is None:
+                return self._post(gen, lambda: self._sync_no_data(tex_path))
+            stale, behind = synctex.staleness(self.path, sidecar)
+            out, error = run_synctex(
+                spec, ["view",
+                       "-i", synctex.view_argument(line, column,
+                                                   to_tool(spec, tex_path)),
+                       "-o", to_tool(spec, self.path)])
+            records = synctex.parse_view(out)
+            untagged = synctex.no_tag(out)
+        except Exception as e:
+            message = str(e) or e.__class__.__name__
+            return self._post(gen, lambda: self._set_sync_status(
+                "PdfPane: SyncTeX failed -- %s" % message))
+        # The reload this search was pressed for may have landed while
+        # synctex was running. Ask again against the document that is now
+        # loaded, once, rather than dropping the keypress in silence.
+        again = None
+        if retry:
+            def again():
+                self.forward_search(tex_path, line, column, retry=False)
         self._post(gen, lambda: self._forward_done(
-            tex_path, line, records, untagged, error, stale, behind))
+            tex_path, line, records, untagged, error, stale, behind),
+            on_stale=again)
 
-    def _post(self, gen, callback):
-        """Run `callback` on the UI thread if the document has not moved on."""
+    def _post(self, gen, callback, on_stale=None):
+        """Run `callback` on the UI thread if the document has not moved on.
+
+        `on_stale` is for the one case where "the document reloaded while we
+        were asking" is not a reason to drop the answer: a forward search is
+        usually pressed *because* the file was just rebuilt, and losing it to
+        that race produces nothing at all -- no jump, no error, no status.
+        """
         def guarded():
-            if gen == self.doc_gen and self.view.is_valid():
+            if not self.view.is_valid():
+                return
+            if gen == self.doc_gen:
                 callback()
+            elif on_stale is not None:
+                on_stale()
         sublime.set_timeout(guarded, 0)
 
     def _sync_missing_tool(self):
@@ -1290,12 +1375,25 @@ class Viewer:
     def _forward_done(self, tex_path, line, records, untagged, error, stale,
                       behind):
         name = os.path.basename(tex_path)
+        # Computed before the branches, not after: a stale sidecar is the
+        # commonest cause of "not part of this document" and of an empty
+        # result, and telling someone their PDF is the wrong one when the
+        # code already knows the synctex file predates their edit sends them
+        # looking in the wrong place.
+        note = "" if not stale else \
+            "  (SyncTeX data is %s older than the PDF -- rebuild it)" \
+            % _duration(behind)
         if error:
             return self._set_sync_status("PdfPane: %s" % error)
         if untagged is not None:
             # The one machine-readable "this file is not part of this
             # document" signal synctex gives, and it arrives on stdout with
             # exit 0 like everything else.
+            if stale:
+                return self._set_sync_status(
+                    "PdfPane: %s is not in the SyncTeX data, which is %s "
+                    "older than the PDF -- rebuild with -synctex=1"
+                    % (name, _duration(behind)))
             return self._set_sync_status(
                 "PdfPane: %s is not part of %s -- is this the right PDF?"
                 % (name, os.path.basename(self.path)))
@@ -1304,18 +1402,20 @@ class Viewer:
             # even for a comment line, so an empty result really does mean
             # the document has nothing for this file at all.
             return self._set_sync_status(
-                "PdfPane: SyncTeX has nothing for %s:%d" % (name, line))
+                "PdfPane: SyncTeX has nothing for %s:%d%s"
+                % (name, line, note))
+        if not self.layout or not self.n_pages():
+            # A tab that exists but has no geometry yet would clamp every
+            # page to 1 and announce it, which reads as an answer.
+            return self._set_sync_status(
+                "PdfPane: %s is still loading -- try again"
+                % os.path.basename(self.path))
         record = records[0]
         page = max(0, min(record.page - 1, self.n_pages() - 1))
-        rect = None
-        if self.layout:
-            rect = synctex.record_box(record, self.layout.boxes[page])
+        rect = synctex.record_box(record, self.layout.boxes[page])
         self.reveal_rect(page, rect)
         if rect is not None:
             self.flash_at(page, rect)
-        note = "" if not stale else \
-            "  (SyncTeX data is %s older than the PDF -- rebuild it)" \
-            % _duration(behind)
         self._set_sync_status("PdfPane: %s:%d is on page %d%s"
                               % (name, line, page + 1, note))
 
@@ -1335,11 +1435,19 @@ class Viewer:
         self.update_status()
 
     def flash_at(self, page, rect):
-        """Mark a forward-search target, briefly."""
+        """Mark a forward-search target, briefly.
+
+        The page being left is repainted as well as the page being entered.
+        Without that, a second forward search within FLASH_MS leaves the
+        first band baked into the memoised html of a page nothing will
+        repaint again -- self.flash reads None while the stripe is still on
+        screen, for the rest of the session.
+        """
+        stale = self.flash[0] if self.flash is not None else None
         self.flash_gen += 1
         gen = self.flash_gen
         self.flash = (page, rect)
-        self.repaint_pages([page])
+        self.repaint_pages({page} if stale is None else {page, stale})
         sublime.set_timeout(lambda: self.clear_flash(gen), FLASH_MS)
 
     def clear_flash(self, gen=None):
@@ -1355,7 +1463,8 @@ class Viewer:
     def inverse_search(self, page, index):
         """A line hotspot was clicked: open the .tex that produced it."""
         boxes = self.line_boxes.get(page)
-        if not boxes or not self.layout or (index + 1) * 4 > len(boxes):
+        if (not boxes or not self.layout or index < 0
+                or (index + 1) * 4 > len(boxes)):
             return
         box = self.layout.boxes[page]
         rect = boxes[index * 4:index * 4 + 4]
@@ -1364,23 +1473,34 @@ class Viewer:
                          args=(self.doc_gen, page, x_pt, y_pt)).start()
 
     def _run_inverse(self, gen, page, x_pt, y_pt):
-        spec = synctex_tool()
-        if spec is None:
-            return self._post(gen, self._sync_missing_tool)
-        if synctex.newest_sidecar(self.path) is None:
-            return self._post(gen, self._sync_no_data)
-        out, error = run_synctex(
-            spec, ["edit", "-o",
-                   synctex.edit_argument(page + 1, x_pt, y_pt,
-                                         to_tool(spec, self.path))])
-        records = synctex.parse_edit(out)
-        hit = records[0] if records else None
-        path = None
-        if hit is not None:
-            path = synctex.input_path(from_tool(spec, hit.path), self.path)
-        self._post(gen, lambda: self._inverse_done(hit, path, error))
+        # Guarded for the same reason as _run_forward, and more urgently:
+        # from_tool() raises for a source file that lives inside WSL when the
+        # distro is unknown, and a click that produces a console traceback
+        # and nothing else is indistinguishable from a dead hotspot.
+        try:
+            spec = synctex_tool()
+            if spec is None:
+                return self._post(gen, self._sync_missing_tool)
+            if synctex.newest_sidecar(self.path) is None:
+                return self._post(gen, self._sync_no_data)
+            stale, behind = synctex.staleness(self.path)
+            out, error = run_synctex(
+                spec, ["edit", "-o",
+                       synctex.edit_argument(page + 1, x_pt, y_pt,
+                                             to_tool(spec, self.path))])
+            records = synctex.parse_edit(out)
+            hit = records[0] if records else None
+            path = None
+            if hit is not None:
+                path = synctex.input_path(from_tool(spec, hit.path), self.path)
+        except Exception as e:
+            message = str(e) or e.__class__.__name__
+            return self._post(gen, lambda: self._set_sync_status(
+                "PdfPane: SyncTeX failed -- %s" % message))
+        self._post(gen, lambda: self._inverse_done(hit, path, error, stale,
+                                                   behind))
 
-    def _inverse_done(self, hit, path, error):
+    def _inverse_done(self, hit, path, error, stale=False, behind=0.0):
         if error:
             return self._set_sync_status("PdfPane: %s" % error)
         if hit is None:
@@ -1398,8 +1518,13 @@ class Viewer:
         column = hit.column if hit.column > 0 else 1
         window.open_file("%s:%d:%d" % (path, hit.line, column),
                          sublime.ENCODED_POSITION)
-        self._set_sync_status("PdfPane: %s:%d"
-                              % (os.path.basename(path), hit.line))
+        # The same warning forward search gives. Without it one direction
+        # hedges and the other sounds certain, about the same stale file.
+        note = "" if not stale else \
+            "  (SyncTeX data is %s older than the PDF -- rebuild it)" \
+            % _duration(behind)
+        self._set_sync_status("PdfPane: %s:%d%s"
+                              % (os.path.basename(path), hit.line, note))
 
     def _queue_index_chunk(self):
         lo = self.index_next
@@ -1675,7 +1800,16 @@ class Viewer:
                     "pdfpane:link/%d/%d" % (page, i))
 
         boxes = self.line_boxes.get(page)
-        if boxes and self.layout and self.hotspots_wanted():
+        # `page in self.cache` is the gate that keeps this affordable: the
+        # index covers the whole document, and building a click target for
+        # every span of every page turned a zoom step on a 338-page document
+        # into 145 ms of blocked UI thread and 10 MB of retained html. A page
+        # showing the placeholder has no glyphs under the cursor and needs no
+        # targets; the gate is self-invalidating, because deliver() and
+        # evict() already drop the memo exactly when a raster arrives or
+        # goes.
+        if boxes and page in self.cache and self.layout \
+                and self.hotspots_wanted():
             width_pt = self.layout.boxes[page].w_pt
             # Measured on the fixtures: every one of the 385 link rectangles
             # in the corpus sits under a line of text, so a naive tiling
@@ -1685,7 +1819,16 @@ class Viewer:
             # that touches a link is simply not given a hotspot. The link
             # keeps the click; inverse search loses that one line.
             avoid = [link.box for link in (links or [])]
-            for i in range(0, len(boxes) - 3, 4):
+            # Biggest first, because spans do overlap each other -- a tall
+            # math glyph, an accent, a superscript -- and on the fixtures
+            # ~350 of 33,000 sit entirely inside another. Emitting the large
+            # box first means the small one cannot be buried by it whichever
+            # way minihtml resolves the stack.
+            order = sorted(
+                range(len(boxes) // 4),
+                key=lambda k: -abs((boxes[k * 4 + 2] - boxes[k * 4]) *
+                                   (boxes[k * 4 + 3] - boxes[k * 4 + 1])))
+            for i in (k * 4 for k in order):
                 rect = (boxes[i], boxes[i + 1], boxes[i + 2], boxes[i + 3])
                 if any(_overlaps(rect, other) for other in avoid):
                     continue
@@ -1830,6 +1973,7 @@ class Viewer:
         # it because the build stopped passing -synctex=1, so this is looked
         # up again rather than assumed to be what it was at load.
         self.find_sidecar()
+        self.sync_absent = False        # a rebuild can install the tool too
         if self.search is not None or self.hotspots_wanted():
             # The document changed underneath the search, so the old hits
             # describe text that may not be there any more -- and so do the
@@ -1856,6 +2000,7 @@ class Viewer:
         self.links_state = "absent"
         self.line_boxes = {}
         self.flash = None
+        self._set_sync_status("")
         pages = set(self.text_rects)
         self.text_rects = {}
         self._pending_step = None
@@ -1985,6 +2130,11 @@ def restyle_all():
     whether a page is rendered through the tinted path at all -- and a
     raster made the other way is as stale as one made at the wrong width.
     Only viewers whose colours actually moved are re-rendered.
+
+    The hotspot setting is handled here too, and only by redrawing: turning
+    "synctex_click" off leaves every page already drawn carrying its click
+    targets, so the change would appear to do nothing until each page was
+    repainted for some other reason.
     """
     for viewer in list(VIEWERS.values()):
         if not viewer.view.is_valid() or viewer.layout is None:
@@ -1993,6 +2143,13 @@ def restyle_all():
         viewer.refresh_placeholder()
         if viewer.tint != before:
             viewer.invalidate()
+        wanted = viewer.hotspots_wanted()
+        if wanted != viewer.hotspots_drawn:
+            viewer.hotspots_drawn = wanted
+            viewer._html.clear()
+            viewer.apply_phantoms()
+            if wanted:
+                viewer.arm_hotspots()
 
 
 def prepare_view(view, path):
@@ -2028,14 +2185,17 @@ def find_view(window, path):
 def resolve_pdf(window, tex_path, text, override=None):
     """Which PDF belongs to a .tex, or None. Existing files only.
 
-    The order is the plan's, and every step of it exists because the step
-    before it is not enough: an explicit setting; the output directory and
-    root declared by the file's own magic comments; the root's directory; and
-    only then the file's own sibling. Sibling-only is what the prototype did,
-    and it is wrong for every \\input-ed chapter and every -outdir build.
+    Order, and every step exists because the one before it is not enough:
+    an explicit `pdf_pane_pdf`, which is the only way to say something the
+    file itself does not; the output directory and root declared by its own
+    magic comments; the root's directory; and only then the file's own
+    sibling. Sibling-only is what the prototype did, and it is wrong for
+    every \\input-ed chapter and every -outdir build.
 
-    A tab already showing one of the candidates wins over one that is merely
-    on disk -- that is the document the reader is looking at.
+    Among candidates that exist, a tab already showing one wins -- that is
+    the document the reader is looking at. It is a tiebreak rather than the
+    first rule, because an open tab of the wrong PDF should not beat what
+    the file explicitly declares.
     """
     root, out_dir = synctex.resolve_magic(tex_path, text)
     found = [p for p in synctex.pdf_candidates(tex_path, root, out_dir,

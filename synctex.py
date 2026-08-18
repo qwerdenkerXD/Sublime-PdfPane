@@ -421,6 +421,12 @@ def pdf_candidates(tex_path, root=None, output_dir=None, override=None):
     """
     names = []
     if override:
+        # Relative to the .tex, the way %!TEX root is: the natural thing to
+        # put in a .sublime-project is "build/main.pdf", and resolving that
+        # against the plugin host's working directory finds nothing.
+        if not os.path.isabs(override):
+            override = os.path.join(os.path.dirname(os.path.abspath(tex_path)),
+                                    override)
         names.append(override)
     main = os.path.abspath(root or tex_path)
     base = os.path.splitext(os.path.basename(main))[0] + ".pdf"
@@ -443,22 +449,41 @@ def input_path(record_path, pdf_path):
     """A usable path for an `Input:` field, or None.
 
     The field is the path recorded at BUILD time, complete with the `/./`
-    segment synctex leaves in it, and it does not follow a moved PDF: a
-    document copied to another machine reports a directory that does not
-    exist there. Falling back to the basename beside the PDF recovers the
-    common single-directory case instead of opening an empty buffer named
-    after someone else's home directory.
+    segment synctex leaves in it, and it points wherever the document was
+    compiled -- which need not be where it is being read. Two cases, and
+    they pull in opposite directions:
+
+      - A project that exists twice on the machine (a second checkout, a
+        backup, a synced folder) has BOTH paths present, and the recorded
+        one belongs to the other copy. Clicking a line then opens a file the
+        reader is not looking at, at the right line, with nothing to say so;
+        edits go to the wrong tree and never appear in the PDF.
+      - A project whose sources sit beside the PDF but in another directory
+        (`chapters/one.tex`, `build/main.pdf`) has no sibling at all, and the
+        recorded path is the only answer.
+
+    So the document being read wins when both exist, and the recorded path
+    is used when it is inside the PDF's own tree or when nothing else is.
     """
     if not record_path:
         return None
     candidate = os.path.normpath(record_path)
-    if os.path.isfile(candidate):
+    pdf_dir = os.path.dirname(os.path.abspath(pdf_path))
+    if os.path.isfile(candidate) and _within(candidate, pdf_dir):
         return candidate
-    sibling = os.path.join(os.path.dirname(os.path.abspath(pdf_path)),
-                           os.path.basename(candidate))
+    sibling = os.path.join(pdf_dir, os.path.basename(candidate))
     if os.path.isfile(sibling):
         return sibling
+    if os.path.isfile(candidate):
+        return candidate
     return None
+
+
+def _within(path, directory):
+    """Is `path` inside `directory`? Case-folded, because Windows is."""
+    path = os.path.normcase(os.path.abspath(path))
+    directory = os.path.normcase(os.path.abspath(directory))
+    return path == directory or path.startswith(directory + os.sep)
 
 
 def view_argument(line, column, tex_path):

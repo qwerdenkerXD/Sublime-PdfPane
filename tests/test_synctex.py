@@ -220,12 +220,25 @@ class TestTransform(unittest.TestCase):
             self.assertAlmostEqual(back[1], 456.0, places=6,
                                    msg="rot=%d y" % rot)
 
-    def test_rotate_90_maps_the_corner(self):
-        # Crop 500 wide x 700 tall, rotated: rendered box is 700 x 500. The
-        # crop's top-left corner ends up at the rendered top-right.
-        box = PageBox(700.0, 500.0, ox_pt=0.0, oy_pt=0.0, rot=90)
-        self.assertEqual(synctex.to_rendered(box, 0.0, 0.0), (700.0, 0.0))
-        self.assertEqual(synctex.to_rendered(box, 0.0, 700.0), (0.0, 0.0))
+    def test_each_rotation_maps_the_corner(self):
+        """Where the crop box's top-left corner ends up, per angle.
+
+        test_rotation_round_trips composes _rotate with _unrotate and is
+        blind by construction to an error made consistently in both, which
+        is exactly the mistake a future edit would make. This pins the
+        absolute answer instead. Crop is 500 wide x 700 tall throughout; at
+        90 and 270 the rendered box is the swap of that.
+        """
+        crop_w, crop_h = 500.0, 700.0
+        for rot, corner in ((0, (0.0, 0.0)),
+                            (90, (crop_h, 0.0)),
+                            (180, (crop_w, crop_h)),
+                            (270, (0.0, crop_w))):
+            swap = rot % 180 == 90
+            box = PageBox(crop_h if swap else crop_w,
+                          crop_w if swap else crop_h, rot=rot)
+            self.assertEqual(synctex.to_rendered(box, 0.0, 0.0), corner,
+                             "rot=%d" % rot)
 
     def test_probe_point_is_the_midpoint(self):
         box = PageBox(500.0, 700.0, ox_pt=30.0, oy_pt=40.0)
@@ -294,6 +307,13 @@ class TestPdfCandidates(unittest.TestCase):
         names = synctex.pdf_candidates("/doc/one.tex", override="/x/y.pdf")
         self.assertEqual(names[0], os.path.normpath("/x/y.pdf"))
 
+    def test_relative_override_is_relative_to_the_tex(self):
+        # What anyone would put in a .sublime-project. Resolved against the
+        # plugin host's working directory it finds nothing at all.
+        names = synctex.pdf_candidates("/doc/src/one.tex",
+                                       override="../build/main.pdf")
+        self.assertEqual(names[0], os.path.normpath("/doc/build/main.pdf"))
+
     def test_single_file_document(self):
         self.assertEqual(synctex.pdf_candidates("/doc/one.tex"),
                          [os.path.normpath("/doc/one.pdf")])
@@ -348,6 +368,36 @@ class TestInputPath(unittest.TestCase):
             synctex.input_path("/somewhere/that/never/existed/chapter.tex",
                                MAIN),
             CHAPTER_TEX)
+
+    def test_a_copied_project_opens_its_own_source(self):
+        """Both files exist; the one beside this PDF is the one being read.
+
+        A second checkout, a backup, a synced folder: the recorded path is
+        the other copy's, and following it opens the right line of the wrong
+        tree -- edits go somewhere that is never rebuilt, with nothing on
+        screen to say so.
+        """
+        import shutil
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("main.pdf", "main.synctex.gz", "chapter.tex"):
+                shutil.copy(os.path.join(FIXTURES, name), d)
+            copied = os.path.join(d, "main.pdf")
+            # CHAPTER_TEX exists, and is what synctex would report.
+            self.assertEqual(synctex.input_path(CHAPTER_TEX, copied),
+                             os.path.join(d, "chapter.tex"))
+
+    def test_an_out_of_tree_build_still_uses_the_recorded_path(self):
+        # PDF in build/, sources beside it in the parent: no sibling exists,
+        # so the recorded path is the only answer and must survive.
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            build = os.path.join(d, "build")
+            os.mkdir(build)
+            pdf = os.path.join(build, "main.pdf")
+            open(pdf, "wb").close()
+            self.assertEqual(synctex.input_path(CHAPTER_TEX, pdf),
+                             CHAPTER_TEX)
 
     def test_unfindable_is_none(self):
         self.assertIsNone(synctex.input_path("/nope/nothing.tex", MAIN))
@@ -526,10 +576,13 @@ class TestBandLandsOnInk(unittest.TestCase):
 class TestRotatedPage(unittest.TestCase):
     """/Rotate 90, checked against its own unrotated twin.
 
-    rotated.pdf and cropped.pdf are the same document with the same inset
-    CropBox; only /Rotate differs, and synctex returns byte-identical records
-    for both because it is blind to page attributes. So the rotated band must
-    be exactly the unrotated band turned a quarter turn inside the crop box.
+    rotated.pdf and cropped.pdf hold the same typeset line with the same
+    inset CropBox; only /Rotate differs, and synctex is blind to page
+    attributes, so both queries below return byte-identical records. (Line 16
+    is a different *source* line in each file -- the comment headers differ by
+    one line -- but both resolve to the one line the CropBox leaves visible,
+    which is what is being pinned.) So the rotated band must be exactly the
+    unrotated band turned a quarter turn inside the crop box.
     That is stronger than an ink test on the rotated raster, where "the strip
     above the line" is a strip beside it and the interline gap is not where
     the check would look.

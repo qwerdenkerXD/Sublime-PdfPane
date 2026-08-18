@@ -103,6 +103,14 @@
     // translated for WSL, and vice versa.
     "synctex_path": "",
 
+    // Forward search finds the PDF from "% !TEX root" and
+    // "% !TEX output_directory", then the root's directory, then the .tex's
+    // own sibling. When none of that fits -- a build that renames the file,
+    // say -- name it per project instead, in the "settings" block of a
+    // .sublime-project, where a relative path is taken from the .tex:
+    //
+    //     "settings": { "pdf_pane_pdf": "build/thesis.pdf" }
+
     // Centre a page narrower than the window. minihtml's text-align:center
     // does nothing to a block phantom -- it shrink-wraps to the image -- so
     // this is a computed left padding, and it is dropped to zero as soon as
