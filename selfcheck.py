@@ -1400,6 +1400,7 @@ class _Check:
         self.show_click_probe(view)
         self.show_stack_probe(view)
         self.show_order_probe(view)
+        self.show_cursor_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1723,3 +1724,52 @@ class _Check:
                 % (name.upper(), rows, note, build(name, colour, order)),
                 sublime.LAYOUT_BLOCK, clicked)])
             _keep.append(ps)
+
+
+    def show_cursor_probe(self, view):
+        """Can an <a> keep the pointer from turning into a hand?
+
+        The page needs to be one big click target so that pressing it
+        focuses the tab -- Sublime does not move focus for a press that
+        lands on a phantom, and a mouse binding never sees it. The cost is
+        that the cursor then reports the whole document as a hyperlink.
+
+        minihtml ignores properties it does not know, so asking costs
+        nothing and the answer is worth having: the reference does not list
+        `cursor`, and the reference is wrong about <img> URLs.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_cursor")
+        variants = [
+            ("plain &lt;a&gt;, the control", ""),
+            ("cursor: default", "cursor: default;"),
+            ("cursor: text", "cursor: text;"),
+            ("cursor: arrow", "cursor: arrow;"),
+        ]
+        rows = []
+        for i, (label, style) in enumerate(variants):
+            rows.append(
+                '<div style="padding:2px 0 0 0;">%s</div>'
+                '<div><a href="pdfpane:cursor/%d"%s>'
+                '<img src="%s" width="360" height="26"></a></div>'
+                % (label, i, ' style="%s"' % style if style else "",
+                   _HIGHLIGHT))
+
+        def clicked(href):
+            msg = "CURSOR: pressed variant %s" % href.rsplit("/", 1)[-1]
+            print("PdfPane self-check: " + msg)
+            sublime.status_message("PdfPane self-check: " + msg)
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Cursor probe (section 14): four '
+            'clickable bands, each asking for a different pointer. <b>Hover '
+            'each one and say which show a hand and which show an '
+            'arrow.</b> All four are real links -- pressing any of them '
+            'reports its number -- so this is only about the pointer. If one '
+            'of the three keeps the arrow, a page can be a click target '
+            'without claiming to be a hyperlink.</div>%s</body>'
+            % "".join(rows),
+            sublime.LAYOUT_BLOCK, clicked)])
+        _keep.append(ps)

@@ -59,12 +59,12 @@ Missing, and worth adding: a text-free (image-only) page, so the
 
 ## 2. `PdfPane: Self-check`, in the editor
 
-Twelve sections measuring what minihtml actually does on the running
-build, plus three questions no measurement can answer — whether the overlay band is
+Fourteen sections measuring what minihtml actually does on the running
+build, plus four questions no measurement can answer — whether the overlay band is
 painted *over* the page, whether a hotspot is clickable, which of two
-overlapping hotspots receives the click, and whether forty rows on one page
-each answer their own press — which are asked as pictures and probes under
-the report.
+overlapping hotspots receives the click, whether forty rows on one page each answer
+their own press, and whether an `<a>` can keep the pointer from becoming a
+hand — which are asked as pictures and probes under the report.
 
 The last one is what inverse search rests on, and it took five rounds in
 the editor to get right. A page carries one target per line of text;

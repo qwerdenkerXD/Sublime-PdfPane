@@ -176,5 +176,31 @@ class TestModuleIsPure(unittest.TestCase):
         self.assertNotIn("sublime", sys.modules)
 
 
+class TestBandStyle(unittest.TestCase):
+    """A style on the <a>, which exists for `cursor` and nothing else."""
+
+    def test_style_lands_on_the_anchor(self):
+        row = overlay.band_row(0, 10, 40, 12, "S", 100, href="x:1/2",
+                               style="cursor: default;")
+        self.assertIn('<a href="x:1/2" style="cursor: default;">', row)
+
+    def test_no_style_no_attribute(self):
+        row = overlay.band_row(0, 10, 40, 12, "S", 100, href="x:1/2")
+        self.assertIn('<a href="x:1/2">', row)
+
+    def test_a_band_with_no_href_cannot_carry_one(self):
+        row = overlay.band_row(0, 10, 40, 12, "S", 100, style="cursor: text;")
+        self.assertNotIn("cursor", row)
+
+    def test_page_body_asks_per_band(self):
+        body = overlay.page_body(
+            "P", 100, 200,
+            bands=[(0, 10, 40, 12, "A"), (0, 30, 40, 12, "B")],
+            href_of=lambda i, band: "x:%d" % i,
+            style_of=lambda i, band: "cursor: default;" if i == 0 else "")
+        self.assertIn('<a href="x:0" style="cursor: default;">', body)
+        self.assertIn('<a href="x:1">', body)
+
+
 if __name__ == "__main__":
     unittest.main()

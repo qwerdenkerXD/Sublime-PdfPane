@@ -339,12 +339,14 @@ from the line boxes the index was already parsing and discarding, packed as
   that left the editor focused while the reader was looking at the PDF, so
   `ctrl+shift+j` went to the `.tex`, where it is `join_lines` and silently
   edits their source.
-  A transparent `<a>` over the whole page fixed it and was **rejected**: it
-  makes the cursor claim every line is a link, focused or not, and a page
-  that says it is one big hyperlink is a worse lie than the bug was a
-  nuisance. It is a **mouse binding** instead — `button1` in the
-  `setting.pdf_pane` context, replacing `drag_select`, which costs nothing
-  in a read-only buffer of invisible page numbers.
+  A **mouse binding** (`button1` in the `setting.pdf_pane` context) was
+  tried and never fired: the phantom takes the press before any mousemap
+  sees it. So it is a transparent `<a>` over the page after all, with two
+  concessions to the thing that made it objectionable — it exists only
+  while the tab is **unfocused**, and it asks for `cursor: default`.
+  Whether minihtml honours `cursor` is section 14's question; the reference
+  does not list the property, and the reference is also wrong about `<img>`
+  URLs.
 - **Every band on a page is emitted in one vertical order, whatever kind it
   is** — flash, search highlight, line target, link. A page carrying one
   ordered column and one shuffled column answered three presses out of

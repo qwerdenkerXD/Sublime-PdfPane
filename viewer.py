@@ -89,6 +89,21 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # What a band is, which decides only what happens when two share a top edge:
 # a link over a line takes the press, a highlight never wants one. Vertical
 # position comes first for every kind -- see page_bands.
+# The page itself, transparent, clickable, and asking the pointer to stay an
+# arrow over it. Sublime moves focus when a press lands on buffer space and
+# not when it lands on a phantom -- and a PdfPane tab is almost entirely
+# phantom, so in a split window a click on the page left the editor focused
+# and the next key went to the wrong pane. A mouse binding was tried first
+# and never fired: the phantom takes the press.
+#
+# It exists only while the tab is unfocused, and it asks for `cursor:
+# default`, because a page that reports itself as one big hyperlink is a lie
+# about the document. If minihtml ignores the declaration the lie is back,
+# confined to a pane the reader is not working in.
+BAND_FOCUS = translucent_png((0, 0, 0, 0))
+FOCUS_STYLE = "cursor: default;"
+
+BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
 BAND_RANK_PROBE = 2
@@ -506,6 +521,9 @@ class Viewer:
         # survives a zoom, like every other band.
         self.flash = None
         self.flash_gen = 0
+        # Whether this tab has the focus. Only decides whether the page has
+        # to be clickable in order to get it.
+        self.focused = True
         # [(rect, label), ...] on `probe_page` for the click test, or None.
         self.probe = None
         # Set once the tool has been looked for and not found. Without it a
@@ -764,7 +782,10 @@ class Viewer:
         bands, hrefs = self.page_bands(i, w, h)
         built = overlay.page_body(
             src, w, h, bands=bands, pad_left=self._pad,
-            href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None)
+            href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None,
+            style_of=lambda k, band: (
+                FOCUS_STYLE if hrefs[k] and hrefs[k].startswith(
+                    "pdfpane:focus") else ""))
         self._html[i] = built
         return built
 
@@ -1281,6 +1302,8 @@ class Viewer:
             return debug("ignored, not a numeric target")
         # Any press on the page means the reader is looking at this tab.
         self.take_focus()
+        if parts[0] == "pdfpane:focus":
+            return                          # focusing was the whole point
         if parts[0] == "pdfpane:probe":
             bands = self.probe[1] if self.probe else []
             label = bands[index][1] if index < len(bands) else "?"
@@ -1309,6 +1332,14 @@ class Viewer:
         window = self.view.window() or sublime.active_window()
         if window is not None and self.view.is_valid():
             window.focus_view(self.view)
+
+    def set_focused(self, focused):
+        """Note whether this tab has the focus, and redraw if it changed."""
+        if bool(focused) == self.focused:
+            return
+        self.focused = bool(focused)
+        first, last = self.visible
+        self.repaint_pages(range(first, last + 1))
 
     def _follow_link(self, page, index):
         links = self.links_by_page.get(page) or []
@@ -2194,6 +2225,15 @@ class Viewer:
                 area = abs((rect[2] - rect[0]) * (rect[3] - rect[1]))
                 pending.append((rect[1], rank, -area, rect, width_pt, src,
                                 href, pad))
+
+        if self.layout and page in self.cache and not self.focused:
+            # Covers the page, sorts first, and loses every tie on rank, so
+            # a line target or a link on the same pixels still takes the
+            # press.
+            box = self.layout.boxes[page]
+            add([(0.0, 0.0, box.w_pt, box.h_pt)], box.w_pt, BAND_FOCUS,
+                "pdfpane:focus/%d/0" % page, pad=0.0,
+                rank=BAND_RANK_FOCUS)
 
         if self.flash is not None and self.flash[0] == page and self.layout:
             add([self.flash[1]], self.layout.boxes[page].w_pt, BAND_FLASH,

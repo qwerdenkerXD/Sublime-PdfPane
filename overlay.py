@@ -68,19 +68,29 @@ def clamp_bands(bands, width, height):
     return out
 
 
-def band_row(x, y, w, h, src, page_height, href=None, pad_left=0):
-    """One band, as a row that costs no layout width and no layout height."""
+def band_row(x, y, w, h, src, page_height, href=None, pad_left=0,
+             style=""):
+    """One band, as a row that costs no layout width and no layout height.
+
+    `style` goes on the `<a>`, and exists for one declaration: `cursor`. A
+    click target covering a whole page turns the pointer into a hand
+    everywhere it goes, which tells the reader the page is a link. Whether
+    minihtml honours `cursor` at all is a question for the self-check;
+    an unknown property is ignored, so asking costs nothing.
+    """
     img = '<img src="%s" width="%d" height="%d">' % (src, w, h)
     if href:
         # '?' is rewritten to '/' in transit, so a caller must already have
         # built a path-shaped target. Nothing is escaped here beyond what
         # minihtml needs, because the caller owns the scheme.
-        img = '<a href="%s">%s</a>' % (href, img)
+        img = '<a href="%s"%s>%s</a>' % (
+            href, ' style="%s"' % style if style else "", img)
     return ('<div style="%s">%s</div>'
             % (_ROW % (page_height - y, h, pad_left + x), img))
 
 
-def page_body(src, width, height, bands=(), pad_left=0, href_of=None):
+def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
+              style_of=None):
     """The complete phantom body for one page.
 
     `bands` are (x, y, w, h, src) in image pixels, already scaled and
@@ -91,6 +101,7 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None):
     `href_of(index, band)` returns a link target for a band, or None. It is
     a callback rather than a sixth tuple field so that the common case --
     search highlights, which are not clickable -- costs nothing.
+    `style_of(index, band)` does the same for a style on the `<a>`.
     """
     pad_left = max(0, int(pad_left))
     parts = [BODY_OPEN]
@@ -100,8 +111,9 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None):
     for i, band in enumerate(bands):
         x, y, w, h, band_src = band
         href = href_of(i, band) if href_of is not None else None
+        style = style_of(i, band) if style_of is not None else ""
         parts.append(band_row(x, y, w, h, band_src, int(height), href,
-                              pad_left))
+                              pad_left, style))
     parts.append("</body>")
     return "".join(parts)
 
