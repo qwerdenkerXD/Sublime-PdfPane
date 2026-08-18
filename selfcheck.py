@@ -1398,6 +1398,7 @@ class _Check:
         self.show_visuals(view)
         self.show_band_probe(view)
         self.show_click_probe(view)
+        self.show_stack_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1460,6 +1461,11 @@ class _Check:
                 "  2. the striped card -- crisp black-and-white lines, or grey "
                 "mush? Mush means the platform resamples phantom images and "
                 "pages will render soft.",
+                "Then two things to press: the green band of the click probe "
+                "(section 10), and the OVERLAP of the two bands in the "
+                "stacking probe (section 12). The second one decides whether "
+                "a SyncTeX line hotspot may be drawn over a link, which the "
+                "viewer currently refuses to assume.",
                 blank,
                 "",
                 ""]
@@ -1582,5 +1588,70 @@ class _Check:
             '&lt;a&gt;, lying over a blue rectangle. If pressing it does '
             'nothing, an overlay cannot be a hotspot on this platform, and '
             'that is worth reporting too.</div>%s%s</body>' % (page, hot),
+            sublime.LAYOUT_BLOCK, clicked)])
+        _keep.append(ps)
+
+    def show_stack_probe(self, view):
+        """Which of two overlapping hotspots receives the click?
+
+        The one question M4 had to design around instead of answering. Every
+        one of the 385 link rectangles in the fixture corpus sits under a
+        line of text, so a page tiled with one hotspot per line covers every
+        cross-reference in the document with a second clickable band. Nothing
+        measured on this platform says which of two overlapping <a> rows wins
+        -- emission order is the only structural fact available, and whether
+        minihtml follows the CSS rule that a later positioned sibling paints
+        and hits above an earlier one has never been tested.
+
+        So the viewer does not depend on it: a text span that touches a link
+        is given no hotspot at all. If this probe says the later row wins,
+        that rule can be dropped and inverse search gains the lines that
+        carry citations.
+
+        Two bands, emitted FIRST then SECOND, overlapping in the middle
+        third. Press the middle.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_stack")
+        page_w, page_h = 240, 80
+        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
+            _SWATCH, page_w, page_h)
+        row = ("line-height:0; font-size:0; position:relative; "
+               "top:-%dpx; margin-bottom:-%dpx;" % (page_h, page_h))
+
+        def band(href, width, pad, src):
+            return ('<div style="%s padding-left:%dpx;">'
+                    '<a href="%s"><img src="%s" width="%d" height="%d">'
+                    '</a></div>' % (row, pad, href, src, width, page_h))
+
+        first = band("pdfpane:stack/first", 160, 0, _HIGHLIGHT)
+        second = band("pdfpane:stack/second", 160, 80,
+                      _translucent((255, 140, 0, 120)))
+
+        def clicked(href):
+            which = href.rsplit("/", 1)[-1]
+            msg = ("STACKING: the %s band wins a click where two overlap "
+                   "(href %s)" % (which.upper(), href))
+            print("PdfPane self-check: " + msg)
+            sublime.status_message("PdfPane self-check: " + msg)
+            ps.update([sublime.Phantom(
+                sublime.Region(point, point),
+                '<body id="pdfpane" style="margin:0; padding:0;">'
+                '<div style="padding:6px;">%s<br>Please add this line to the '
+                'report: it decides whether a line hotspot may be drawn over '
+                'a link.</div></body>' % msg,
+                sublime.LAYOUT_BLOCK)])
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Stacking probe (section 12): two '
+            'clickable bands lie over the rectangle below, the green one '
+            'emitted first and the orange one second. They overlap in the '
+            'middle. <b>Press the overlap</b> -- the answer says which of '
+            'two hotspots on the same pixels receives the press, which is '
+            'the one thing SyncTeX line hotspots currently have to avoid '
+            'rather than rely on.</div>%s%s%s</body>'
+            % (page, first, second),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
