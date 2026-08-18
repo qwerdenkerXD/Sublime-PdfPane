@@ -332,6 +332,13 @@ from the line boxes the index was already parsing and discarding, packed as
   bands 24 px apart, presses on the third and seventh answered 2 and 6. A
   page tiled with one target per line works; minihtml hit-tests a row where
   `position:relative` painted it, not where the flow left it.
+- **A rebuild has to rebuild the index too.** `_reloaded` asked
+  `hotspots_wanted()` — are targets on the page right now — where it meant
+  `sync_usable()`. In armed mode nothing is armed when a rebuild lands, so
+  the index was never rebuilt, `line_boxes` stayed empty from `_drop_text`,
+  and inverse search silently stopped working for the life of the tab. It
+  reads as "it worked once and I cannot reproduce it", and a LaTeX rebuild
+  is exactly when someone reaches for it.
 - **The click is armed, not permanent** *(changed 2026-08-18, from the
   editor)*. `ctrl+shift+j`, then one click. Permanent hotspots shipped
   first and were wrong twice over: a click meant to focus the pane jumped

@@ -237,6 +237,35 @@ check("inverse search chose chapter.tex", "chapter.tex" in opened, opened)
 check("inverse search found the right line",
       opened.endswith("chapter.tex:7:1"), opened)
 
+# -- twice in a row, across a rebuild ---------------------------------------
+#
+# "Inverse search worked once and I cannot reproduce it" -- the sequence a
+# LaTeX reader actually performs: arm, click, rebuild the PDF, arm again.
+# The rebuild drops everything derived from the text, and whether it is
+# rebuilt was gated on targets being on the page AT THAT MOMENT, which in
+# armed mode they never are.
+
+v.arm_click()
+check("it arms a second time", v.sync_armed and len(tex_hrefs_of(1)) >= 3,
+      "%d spans" % len(tex_hrefs_of(1)))
+v.disarm_click()
+
+# The shipped reload path, not a copy of it: this is what poll() calls when
+# the PDF changes on disk.
+v.reload()
+check("a rebuild drops the line boxes", not v.line_boxes)
+wait_for(lambda: v.layout is not None and v.index_state != "absent")
+settle(v)
+check("and the index comes back on its own", v.index_state == "complete",
+      v.index_state)
+check("with the line boxes", bool(v.line_boxes),
+      "%d pages" % len(v.line_boxes))
+v.cache[1] = v.placeholder
+v.arm_click()
+check("so it still arms after a rebuild", len(tex_hrefs_of(1)) >= 3,
+      "%d spans" % len(tex_hrefs_of(1)))
+v.disarm_click()
+
 # -- a document with no synctex data ----------------------------------------
 
 plain = os.path.join(os.path.dirname(FIX), "outline.pdf")

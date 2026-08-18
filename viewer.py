@@ -2158,7 +2158,13 @@ class Viewer:
         # up again rather than assumed to be what it was at load.
         self.find_sidecar()
         self.sync_absent = False        # a rebuild can install the tool too
-        if self.search is not None or self.hotspots_wanted():
+        # sync_usable(), NOT hotspots_wanted(): in the default armed mode
+        # nothing is armed at the moment a rebuild lands, so asking whether
+        # targets are on the page right now answers "no" and the index is
+        # never rebuilt. _drop_text has just emptied line_boxes, so inverse
+        # search then does nothing at all until the tab is reopened -- and a
+        # LaTeX rebuild is precisely when a reader reaches for it.
+        if self.search is not None or self.sync_usable():
             # The document changed underneath the search, so the old hits
             # describe text that may not be there any more -- and so do the
             # line boxes the click targets are built from. Rebuild rather

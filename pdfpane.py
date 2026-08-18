@@ -698,15 +698,24 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             say("  line boxes     %d page(s), %d span(s)"
                 % (len(viewer.line_boxes),
                    sum(len(b) // 4 for b in viewer.line_boxes.values())))
-            say("  hotspots armed %s" % viewer.hotspots_wanted())
-            if not viewer.hotspots_wanted():
+            say("  click mode     %s%s"
+                % (viewer.sync_mode(),
+                   "  (armed right now)" if viewer.sync_armed else ""))
+            say("  usable here    %s" % viewer.sync_usable())
+            if not viewer.sync_usable():
                 say("    because: %s" % self._why_not(viewer, settings))
             elif viewer.index_state == "complete" and viewer.line_boxes:
                 say("")
-                say("  Inverse search is live. Click directly ON a line of")
-                say("  text -- the targets are the text itself, so blank")
-                say("  paper, margins and figures do nothing. There is no")
-                say("  key and no modifier: a plain left click.")
+                if viewer.sync_mode() == "armed":
+                    say("  Inverse search is ready: press ctrl+shift+j IN THIS")
+                    say("  TAB, then click directly ON a line of text. The")
+                    say("  targets are the text itself, so blank paper,")
+                    say("  margins and figures do nothing.")
+                    say("  (After a jump the editor takes the focus, so click")
+                    say("  back into the PDF before pressing it again.)")
+                else:
+                    say("  Inverse search is live: click directly ON a line of")
+                    say("  text. No key, no modifier.")
             elif viewer.index_state in ("building", "absent"):
                 say("    the text index is %s -- click targets appear as it "
                     "finishes" % viewer.index_state)
@@ -799,8 +808,8 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
     def _why_not(self, viewer, settings):
         if not settings.get("synctex", True):
             return "\"synctex\" is false"
-        if not settings.get("synctex_click", True):
-            return "\"synctex_click\" is false"
+        if viewer.sync_mode() == "off":
+            return "\"synctex_click\" is off"
         if not viewer.backend.supports_stext:
             return ("the %s backend has no structured text -- inverse search "
                     "needs MuPDF" % viewer.backend.name)
