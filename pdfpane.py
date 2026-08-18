@@ -711,6 +711,15 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             say("  line boxes     %d page(s), %d span(s)"
                 % (len(viewer.line_boxes),
                    sum(len(b) // 4 for b in viewer.line_boxes.values())))
+            # The tab itself, because every hotspot measurement so far was
+            # made in a scratch view and the differences live here.
+            say("  file_name()    %s" % (view.file_name() or "None"))
+            say("  read only      %s   scratch %s"
+                % (view.is_read_only(), view.is_scratch()))
+            say("  phantoms       %d in the set"
+                % len(getattr(viewer.ps, "phantoms", ())))
+            for phantom in getattr(viewer.ps, "phantoms", ())[:1]:
+                say("  on_navigate    %r" % (phantom.on_navigate,))
             say("  click mode     %s%s"
                 % (viewer.sync_mode(),
                    "  (armed right now)" if viewer.sync_armed else ""))
