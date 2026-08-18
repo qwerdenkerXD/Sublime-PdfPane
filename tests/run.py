@@ -40,6 +40,59 @@ PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py",
 
 RULE = "=" * 72
 
+# Every module of the package, including the three the test suite can never
+# import because they need the plugin host. Those three are 4,000 lines that
+# nothing else checks even for a typo -- and a NameError in one of them is
+# not a failing test, it is a dead thread in someone's editor with a
+# traceback in a console they are not looking at.
+ALL_MODULES = ["layout.py", "overlay.py", "pdfpane.py", "pdftext.py",
+               "renderer.py", "selfcheck.py", "synctex.py", "viewer.py"]
+
+
+def lint():
+    """pyflakes over the whole package, if it is installed.
+
+    Optional on purpose -- the suite has no third-party dependencies and is
+    not going to grow one -- but loud when it is skipped, because this is the
+    only check that reads the modules the tests cannot import.
+
+    It exists because of a one-word bug that shipped: viewer.py called
+    wsl_distro() without importing it. Every test passed; the headless probe
+    passed too, because it runs where find_tool() reports "native" and the
+    call sits behind `mode == "wsl"`. On Windows it was a NameError on a
+    worker thread, which killed SyncTeX for the whole session and reported
+    nothing anywhere a user would look.
+    """
+    try:
+        from pyflakes.api import checkPath
+        from pyflakes.reporter import Reporter
+    except ImportError:
+        print(RULE)
+        print("pyflakes is not installed, so the modules that need Sublime")
+        print("(viewer.py, pdfpane.py, selfcheck.py) were not checked at all.")
+        print("  pip install pyflakes")
+        print(RULE)
+        print("")
+        return True
+
+    import io
+    out, err = io.StringIO(), io.StringIO()
+    reporter = Reporter(out, err)
+    problems = sum(checkPath(os.path.join(ROOT, name), reporter)
+                   for name in ALL_MODULES)
+    if not problems:
+        return True
+    print(RULE)
+    print("pyflakes found %d problem(s):" % problems)
+    for line in (out.getvalue() + err.getvalue()).splitlines():
+        print("  %s" % line.replace(ROOT + os.sep, ""))
+    print("")
+    print("An undefined name here is not a style question: viewer.py and")
+    print("pdfpane.py are never imported by this suite, so this is the only")
+    print("thing standing between a typo and a dead thread in the editor.")
+    print(RULE)
+    return False
+
 
 def sublime_imports(path):
     """Every 'sublime' import in `path`, by line number."""
@@ -125,6 +178,8 @@ def report_skips(result):
 def main(argv):
     if not check_purity():
         return 2
+    if not lint():
+        return 4
 
     verbosity = 1 if "-q" in argv else 2
     wanted = [a for a in argv if not a.startswith("-")]

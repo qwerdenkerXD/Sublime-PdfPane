@@ -49,7 +49,7 @@ from .layout import Layout
 from . import synctex
 from .renderer import (DamagedDocument, RendererError, detect_backend,
                        encode_png, find_tool, parse_color, run, solid_png,
-                       translucent_png, win_to_wsl, wsl_to_win)
+                       translucent_png, win_to_wsl, wsl_distro, wsl_to_win)
 
 SETTINGS_FILE = "PdfPane.sublime-settings"
 
@@ -1358,10 +1358,8 @@ class Viewer:
         # The reload this search was pressed for may have landed while
         # synctex was running. Ask again against the document that is now
         # loaded, once, rather than dropping the keypress in silence.
-        again = None
-        if retry:
-            def again():
-                self.forward_search(tex_path, line, column, retry=False)
+        again = (lambda: self.forward_search(tex_path, line, column,
+                                             retry=False)) if retry else None
         self._post(gen, lambda: self._forward_done(
             tex_path, line, records, untagged, error, stale, behind),
             on_stale=again)
@@ -1742,7 +1740,6 @@ class Viewer:
                                        % session.query)
 
     def _describe_hit(self, session, page):
-        hit = session.current()
         total = len(session.resolved.get(page) or [])
         index = (session.cursor[1] + 1) if session.cursor else 0
         return self._set_search_status(

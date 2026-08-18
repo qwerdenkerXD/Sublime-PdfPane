@@ -213,6 +213,78 @@ check("and says why", "-synctex=1" in (v2.view._status.get("pdfpane_sync")
                                        or ""),
       v2.view._status.get("pdfpane_sync"))
 
+# -- the WSL branch, which this machine never takes on its own -------------
+#
+# On Windows, find_tool() reports mode "wsl" and every path crosses the
+# boundary in both directions. Nothing here does, so that whole branch went
+# unexercised -- and shipped a NameError that killed SyncTeX for a whole
+# session, with the traceback going to a console nobody was watching. This
+# forces it.
+
+from PdfPane.renderer import ToolSpec
+
+real_find_tool = V.find_tool
+V.find_tool = lambda name, override=None, probe_login_shell=True: ToolSpec(
+    name, list(V.synctex_tool.__globals__.get("_argv_for_probe", ["synctex"])),
+    "wsl", "synctex 1.5")
+V.wsl_distro = lambda: "Ubuntu"
+V.forget_synctex()
+
+spec = V.synctex_tool()
+check("a wsl-mode tool is discovered without raising",
+      spec is not None and spec.mode == "wsl", str(spec))
+check("a WSL source path comes back as a UNC path",
+      V.from_tool(spec, "/home/franz/thesis/main.tex")
+      == r"\\wsl.localhost\Ubuntu\home\franz\thesis\main.tex",
+      V.from_tool(spec, "/home/franz/thesis/main.tex"))
+check("a /mnt/c path comes back as a drive letter",
+      V.from_tool(spec, "/mnt/c/Users/x/main.tex") == r"C:\Users\x\main.tex",
+      V.from_tool(spec, "/mnt/c/Users/x/main.tex"))
+
+# The same again with no distro -- which is what wsl_distro() returns when
+# it cannot tell -- against a document whose sources really do live inside
+# the Linux filesystem. wsl_to_win refuses to invent a UNC path there, and
+# the click has to report that rather than die on a worker thread.
+#
+# It needs a document built under /home, because what matters is the path
+# recorded INSIDE the synctex file, not where the PDF sits now.
+import shutil
+import subprocess
+import tempfile
+
+wsl_project = os.path.join(os.path.expanduser("~"), ".pdfpane-probe")
+have_latex = shutil.which("pdflatex") is not None
+if have_latex:
+    shutil.rmtree(wsl_project, ignore_errors=True)
+    os.makedirs(wsl_project)
+    for name in ("main.tex", "chapter.tex"):
+        shutil.copy(os.path.join(FIX, name), wsl_project)
+    subprocess.run(["pdflatex", "-synctex=1", "-interaction=nonstopmode",
+                    "main.tex"], cwd=wsl_project, capture_output=True)
+
+if have_latex and os.path.isfile(os.path.join(wsl_project, "main.synctex.gz")):
+    V.wsl_distro = lambda: ""
+    V.forget_synctex()
+    inside = os.path.join(wsl_project, "main.pdf")
+    v3 = V.Viewer(FakeView(), inside, backend)
+    v3.layout = Layout(backend.geometry(inside), chrome=24.0)
+    v3.layout.set_width(WIDTH)
+    v3.find_sidecar()
+    v3.line_boxes[1] = v.line_boxes[1]
+    v3._run_inverse(v3.doc_gen, 1, 106.0, 114.0)
+    sublime.drain()
+    status = v3.view._status.get("pdfpane_sync") or ""
+    check("a source inside WSL that cannot be mapped is reported, not raised",
+          "SyncTeX failed" in status and "wsl" in status.lower(), status)
+    shutil.rmtree(wsl_project, ignore_errors=True)
+else:
+    print("%-46s SKIP no pdflatex, so the unmappable-path case was not run"
+          % "a source inside WSL")
+
+V.find_tool = real_find_tool
+V.wsl_distro = V.wsl_distro
+V.forget_synctex()
+
 print("")
 print("RESULT:", "PASS" if not FAILURES else "FAIL -- %s" % ", ".join(FAILURES))
 sys.exit(1 if FAILURES else 0)

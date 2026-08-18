@@ -85,6 +85,24 @@ Two habits it enforces, both learned by getting them wrong:
   `#7e7729`. "Is it green or olive?" is answerable by a stranger filing a bug
   report. "Is it across or beside?" is not.
 
+### The lint gate
+
+`tests/run.py` runs **pyflakes** over every module of the package before it
+runs a test, and refuses to continue if anything is undefined. It is
+optional — the suite has no third-party dependencies and is not going to
+grow one — but the runner says loudly when it is skipped, because this is
+the only check that reads `viewer.py`, `pdfpane.py` and `selfcheck.py` at
+all. Those are 4,000 lines the suite can never import.
+
+    pip install pyflakes
+
+It exists because of a one-word bug that shipped: `viewer.py` called
+`wsl_distro()` without importing it. Every test passed. The headless probe
+passed too — it runs where `find_tool()` reports `"native"`, and the call
+sits behind `mode == "wsl"`. On Windows it was a `NameError` on a worker
+thread: SyncTeX dead for the whole session, and the traceback in a console
+nobody was watching.
+
 ## 3. The stubbed-Sublime harness
 
 `tools/harness/` — see its README. This is how `viewer.py` and `pdfpane.py`
@@ -97,6 +115,12 @@ faked; `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to
 line boxes to phantom html to a forward search that lands on page 2 to a
 click that opens `chapter.tex:7`.
+
+`synctex_probe.py` also forces the **WSL branch** — `find_tool` patched to
+report `mode="wsl"`, and a document really built under `/home` so the path
+recorded inside the synctex file is one Windows cannot open. That branch is
+the one this machine never takes by itself, and it is where the shipped
+NameError lived.
 
 `sublime.set_timeout(fn, delay)` in the stub keeps a delayed callback out of
 `drain()`; `drain_delayed()` runs those. Without that split a flash that
