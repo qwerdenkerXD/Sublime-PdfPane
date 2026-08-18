@@ -158,8 +158,8 @@ check("the page is a focus target",
 check("it comes before every other target",
       focus_html.index('pdfpane:focus/1/0')
       < focus_html.index('pdfpane:tex/1/'))
-check("and it asks for a plain pointer",
-      'href="pdfpane:focus/1/0" style="cursor: default;"' in focus_html)
+check("and it asks for the pointer this view would show anyway",
+      'href="pdfpane:focus/1/0" style="cursor: text;"' in focus_html)
 check("while a line target does not -- that one is worth a hand",
       'href="pdfpane:tex/1/2" style' not in focus_html)
 # A page whose raster is not resident shows a placeholder: no glyphs under

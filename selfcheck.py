@@ -1765,11 +1765,12 @@ class _Check:
             '<body id="pdfpane" style="margin:0; padding:0;">'
             '<div style="padding:6px;">Cursor probe (section 14): four '
             'clickable bands, each asking for a different pointer. <b>Hover '
-            'each one and say which show a hand and which show an '
-            'arrow.</b> All four are real links -- pressing any of them '
-            'reports its number -- so this is only about the pointer. If one '
-            'of the three keeps the arrow, a page can be a click target '
-            'without claiming to be a hyperlink.</div>%s</body>'
+            'each one, and hover the empty space beside the bands for '
+            'comparison -- that is what this view shows with nothing asked '
+            'of it.</b> The one to use is whichever matches the empty '
+            'space: a whole page can then be a click target while looking '
+            'exactly like the document it is. All four are real links, so '
+            'pressing any of them still reports its number.</div>%s</body>'
             % "".join(rows),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
