@@ -1399,6 +1399,7 @@ class _Check:
         self.show_band_probe(view)
         self.show_click_probe(view)
         self.show_stack_probe(view)
+        self.show_rows_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1653,5 +1654,58 @@ class _Check:
             'the one thing SyncTeX line hotspots currently have to avoid '
             'rather than rely on.</div>%s%s%s</body>'
             % (page, first, second),
+            sublime.LAYOUT_BLOCK, clicked)])
+        _keep.append(ps)
+
+
+    def show_rows_probe(self, view):
+        """Does every row of a tiled page get its own hit area?
+
+        SyncTeX inverse search puts one hotspot on every line of text --
+        dozens per page, each a separate <div> row lifted to its own
+        position. Everything measured so far used ONE band. If minihtml
+        hit-tests a row at its position in the flow rather than where
+        position:relative painted it, every row's clickable area would
+        collapse into the same place and only one of them would ever answer
+        -- which looks exactly like "inverse search works on the first line
+        and nowhere else".
+
+        Eight numbered bands, 24 px apart. Press two of them.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_rows")
+        page_w, page_h, band_h, rows = 260, 200, 22, 8
+        page = '<div><img src="%s" width="%d" height="%d"></div>' % (
+            _SWATCH, page_w, page_h)
+        bands = []
+        for i in range(rows):
+            y = 8 + i * (band_h + 2)
+            src = _HIGHLIGHT if i % 2 else _translucent((90, 190, 255, 120))
+            bands.append(
+                '<div style="line-height:0; font-size:0; position:relative; '
+                'top:-%dpx; margin-bottom:-%dpx; padding-left:12px;">'
+                '<a href="pdfpane:row/%d"><img src="%s" width="%d" '
+                'height="%d"></a></div>'
+                % (page_h - y, band_h, i, src, page_w - 24, band_h))
+
+        def clicked(href):
+            which = href.rsplit("/", 1)[-1]
+            msg = ("ROWS: the press landed on row %s (bands are numbered 0 "
+                   "at the top, 7 at the bottom)" % which)
+            print("PdfPane self-check: " + msg)
+            sublime.status_message("PdfPane self-check: " + msg)
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Row probe (section 13): eight '
+            'clickable bands lie over the rectangle below, evenly spaced, '
+            'numbered 0 at the top to 7 at the bottom. <b>Press the third '
+            'band down (2), then the seventh (6)</b> and report what the '
+            'console says each time. If both answer with their own number, '
+            'a page tiled with one hotspot per line works. If every press '
+            'answers with the same number, only one row on a page is ever '
+            'reachable and inverse search has to be built some other '
+            'way.</div>%s%s</body>' % (page, "".join(bands)),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
