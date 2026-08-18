@@ -324,6 +324,15 @@ from the line boxes the index was already parsing and discarding, packed as
   `<a>` rows wins a click is measured nowhere. Self-check section 12 asks a
   human; if the later row wins, this rule can go and inverse search gains
   the lines that carry citations.
+- **The click is armed, not permanent** *(changed 2026-08-18, from the
+  editor)*. `ctrl+shift+j`, then one click. Permanent hotspots shipped
+  first and were wrong twice over: a click meant to focus the pane jumped
+  the editor somewhere, and every line of text was a second clickable thing
+  over the document's own links — which is the overlap question above,
+  re-entering through the front door. Armed, the page is inert until asked,
+  so links keep every press that lands on them and the overlap never
+  arises. `"synctex_click"` takes `"armed"` (default), `"always"` or
+  `"off"`.
 - The index therefore starts at **load** for a document that has synctex
   data: a phantom has to exist before it can be clicked. A PDF without
   synctex data still indexes lazily, on its first search.

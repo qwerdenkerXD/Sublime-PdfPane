@@ -44,7 +44,10 @@ class _Settings(dict):
     def get(self, k, d=None): return dict.get(self, k, d)
     def add_on_change(self, *a): pass
     def clear_on_change(self, *a): pass
-def load_settings(name): return _Settings()
+# One object per name, as the real API does -- a probe that sets a value has
+# to see it again on the next call, and so does the code under test.
+_settings = {}
+def load_settings(name): return _settings.setdefault(name, _Settings())
 ENCODED_POSITION = 1
 TRANSIENT = 4
 def active_window(): return None

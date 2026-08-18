@@ -97,7 +97,9 @@ check("synctex binary found", V.synctex_tool() is not None,
       str(V.synctex_tool()))
 check("sidecar found beside the fixture", v.find_sidecar() is not None,
       os.path.basename(v.sync_sidecar or ""))
-check("hotspots armed", v.hotspots_wanted())
+check("inverse search is usable here", v.sync_usable())
+check("but the page is inert until asked", not v.hotspots_wanted(),
+      "mode=%s" % v.sync_mode())
 
 # Page 1 is rendered and drawn BEFORE the index arrives, which is the real
 # order: the raster comes back in tens of milliseconds and the whole-document
@@ -123,23 +125,38 @@ def tex_hrefs_of(page):
     return [href for href in hrefs if href and href.startswith("pdfpane:tex")]
 
 
+v.cache[1] = v.placeholder
+v.arm_click()
+check("arming puts targets on the page", len(tex_hrefs_of(1)) >= 3,
+      "%d spans" % len(tex_hrefs_of(1)))
+check("they reach the phantom html", "pdfpane:tex/1/" in v.html(1),
+      "%d bytes" % len(v.html(1)))
+# The memo is what the phantom is built from, so a page drawn before its
+# boxes arrived must have lost it -- otherwise its clicks vanish for the
+# life of the tab, with no symptom at all.
+check("including a page drawn before the index arrived",
+      "pdfpane:tex/0/" not in drawn_early and "pdfpane:tex/0/" in v.html(0))
+check("and the status bar says what to do",
+      "click a line" in (view._status.get("pdfpane_sync") or ""),
+      view._status.get("pdfpane_sync"))
 # A page whose raster is not resident shows a placeholder: no glyphs under
 # the cursor, so no click targets. Building them for the whole document is
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.
-check("an unrendered page has no hotspots", not tex_hrefs_of(1))
-v.cache[1] = v.placeholder
-v._html.pop(1, None)
-check("a rendered page has them", len(tex_hrefs_of(1)) >= 3,
-      "%d spans" % len(tex_hrefs_of(1)))
-html = v.html(1)
-check("hotspots reach the phantom html", "pdfpane:tex/1/" in html,
-      "%d bytes" % len(html))
+check("a page with no raster gets none even while armed",
+      not tex_hrefs_of(2), "%d spans" % len(tex_hrefs_of(2)))
 
-# The memo is what the phantom is built from, so a page drawn before its
-# boxes arrived must have lost it -- otherwise its clicks vanish for the life
-# of the tab, with no symptom at all.
-check("a page drawn before the index gains hotspots after it",
-      "pdfpane:tex/0/" not in drawn_early and "pdfpane:tex/0/" in v.html(0))
+v.disarm_click()
+check("cancelling takes them away again", not tex_hrefs_of(1))
+check("and the html goes back to a plain page",
+      "pdfpane:tex/1/" not in v.html(1))
+
+# "always" is the other half of the setting: no arming, every line live.
+sublime.load_settings("PdfPane.sublime-settings")["synctex_click"] = "always"
+v.repaint_all()
+check("\"always\" needs no arming", len(tex_hrefs_of(1)) >= 3,
+      "%d spans" % len(tex_hrefs_of(1)))
+sublime.load_settings("PdfPane.sublime-settings")["synctex_click"] = "armed"
+v.arm_click()
 
 # -- forward search ---------------------------------------------------------
 
@@ -189,6 +206,7 @@ targets = [(i, tuple(boxes[i * 4:i * 4 + 4])) for i in range(len(boxes) // 4)]
 print("   page 2 spans:", targets)
 index = max(range(len(targets)), key=lambda i: targets[i][1][3])
 v.inverse_search(1, index)
+check("the click disarms the page", not v.sync_armed)
 wait_for(lambda: view.window_.opened)
 opened = view.window_.opened[-1] if view.window_.opened else ""
 check("inverse search opened a .tex", opened.startswith(FIX), opened)
@@ -203,7 +221,7 @@ v2 = V.Viewer(FakeView(), plain, backend)
 v2.layout = Layout(backend.geometry(plain), chrome=24.0)
 v2.layout.set_width(WIDTH)
 v2.find_sidecar()
-check("a PDF without synctex arms nothing", not v2.hotspots_wanted())
+check("a PDF without synctex arms nothing", not v2.sync_usable())
 v2.arm_hotspots()
 settle(v2, rounds=5)
 check("and indexes nothing", v2.index_state == "absent", v2.index_state)

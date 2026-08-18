@@ -103,11 +103,18 @@
     // data: the click targets are only built for a document that does.
     "synctex": true,
 
-    // Whether clicking a line of the page jumps to its source. Off leaves
-    // forward search working and makes the page inert again -- worth knowing
-    // about if you share a window with someone else's document and would
-    // rather a stray click did nothing.
-    "synctex_click": true,
+    // How a click on the page reaches inverse search.
+    //   "armed"  -- ctrl+shift+j, then click a line (the default)
+    //   "always" -- every line of every rendered page is clickable
+    //   "off"    -- forward search only
+    // "armed" is the default for two reasons, both of which "always" pays
+    // for: an ordinary click meant to focus the pane jumps the editor
+    // somewhere, and a click target over every line of text lies on top of
+    // the document's own hyperlinks -- and which of two overlapping targets
+    // receives a press is not something anyone has measured on minihtml.
+    // Armed, the page is inert until you ask, so links keep every press
+    // that lands on them, and one click is the whole gesture.
+    "synctex_click": "armed",
 
     // Path to the synctex binary, when it is not on PATH. Same translation
     // rules as the renderer paths above: a Windows path is accepted and

@@ -236,17 +236,23 @@ class PdfPaneListener(sublime_plugin.EventListener):
         return (replacement, _FONT_COMMANDS[command_name])
 
     def on_query_context(self, view, key, operator, operand, match_all):
-        """`pdfpane_searching`, so escape is only ours while highlights are up.
+        """Context keys, so escape is only ours when it means something.
+
+        `pdfpane_searching` while highlights are up, `pdfpane_sync_armed`
+        while a click is waiting to become a jump.
 
         A key binding is chosen by its context alone -- Sublime does not
         consult the command's is_enabled -- so without this, binding escape
         under setting.pdf_pane would swallow it in a PDF tab that has no
         search running.
         """
-        if key != "pdfpane_searching":
+        if key not in ("pdfpane_searching", "pdfpane_sync_armed"):
             return None
         viewer = V.for_view(view)
-        value = viewer is not None and viewer.search is not None
+        if key == "pdfpane_sync_armed":
+            value = viewer is not None and viewer.sync_armed
+        else:
+            value = viewer is not None and viewer.search is not None
         if operator == sublime.OP_EQUAL:
             return value == bool(operand)
         if operator == sublime.OP_NOT_EQUAL:
@@ -602,6 +608,34 @@ class JumpToPdfCommand(PdfPaneForwardSearchCommand):
     def run(self, edit, from_keybinding=False, keep_focus=True, pdf=None,
             line=None):
         super().run(edit, pdf=pdf, line=line, keep_focus=keep_focus)
+
+
+class PdfPaneSyncSourceCommand(PdfPaneBase):
+    """Arm one click: press, click a line, the source opens.
+
+    The alternative -- every line of every page permanently clickable -- was
+    what M4 shipped first, and it is wrong twice over: a click meant to
+    focus the pane teleports the editor, and the targets lie over the
+    document's own hyperlinks with no measured answer for which one a press
+    reaches. Armed, the page is inert until asked.
+    """
+
+    def run(self, edit):
+        viewer = self.loaded()
+        if viewer:
+            viewer.arm_click()
+
+
+class PdfPaneSyncCancelCommand(PdfPaneBase):
+
+    def run(self, edit):
+        viewer = self.viewer()
+        if viewer:
+            viewer.disarm_click()
+
+    def is_enabled(self):
+        viewer = self.viewer()
+        return viewer is not None and viewer.sync_armed
 
 
 class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):

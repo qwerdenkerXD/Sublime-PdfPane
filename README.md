@@ -99,9 +99,16 @@ work. If none of that fits, name it per project: `"pdf_pane_pdf":
 "build/thesis.pdf"` in a `.sublime-project`'s `settings` block, relative to
 the `.tex`.
 
-**Inverse search needs no command**: click any line of a page whose document
-has SyncTeX data and the `.tex` that produced it opens at that line. Set
-`"synctex_click": false` if you would rather the page stayed inert.
+**Inverse search** is `ctrl+shift+j` in the PDF, then a click on a line: the
+`.tex` that produced it opens at that line, in the right file of a
+multi-file project. The page is inert the rest of the time — which is the
+point. Always-live click targets mean an ordinary click jumps the editor
+somewhere, and they lie over the document's own hyperlinks, so a press on a
+cross-reference has two things to land on. Armed, one click is the whole
+gesture and links keep every press that reaches them.
+
+Set `"synctex_click": "always"` if you would rather have every line live,
+or `"off"` for forward search only.
 
 If nothing happens, run **PdfPane: SyncTeX status**. It reports the binary,
 the `.synctex.gz`, which PDF a `.tex` resolves to, and the raw answer

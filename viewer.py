@@ -83,6 +83,11 @@ BAND_TEX = BAND_LINK
 BAND_FLASH = translucent_png((90, 190, 255, 110))
 FLASH_MS = 1400
 
+# How long "click a line" waits before giving the page back. Long enough to
+# aim at a line in a document you are reading, short enough that a forgotten
+# arm does not surprise anyone a minute later.
+ARM_MS = 15000
+
 VIEWERS = {}                    # view id -> Viewer
 _ticking = False
 
@@ -457,6 +462,11 @@ class Viewer:
         # load and tile every page with click targets whose only possible
         # answer is "synctex was not found".
         self.sync_absent = False
+        # True between "jump to source" and the click that answers it. In
+        # "always" mode it is irrelevant; in the default "armed" mode it is
+        # what puts the click targets on the page at all.
+        self.sync_armed = False
+        self.sync_arm_gen = 0
         # Reasons already reported in a dialog, so a second attempt is quiet.
         self._sync_told = set()
         # What the pages on screen were last built with, so a settings change
@@ -1091,7 +1101,10 @@ class Viewer:
         # after this one was cleared -- can derive its candidates without
         # reading the document again.
         chunk = {}
-        hotspots = self.hotspots_wanted()
+        # Kept whenever inverse search *could* run, not only while it is
+        # armed: arming has to be instant, and re-reading the document's
+        # text at that moment would be seconds of nothing happening.
+        hotspots = self.sync_usable()
         for offset, page in enumerate(pages):
             probes = pdftext.probes_of(page)
             chunk[lo + offset] = probes
@@ -1121,12 +1134,14 @@ class Viewer:
         if self.index_next >= self.n_pages():
             self.index_state = "complete"
             if hotspots and self.has_text:
-                # Inverse search has no command and no key, so nothing about
-                # the window says it is now available. One line, once, when
-                # it actually becomes true.
+                # Nothing about the window says this became available, so
+                # one line, once, when it actually does.
                 self._set_sync_status(
-                    "PdfPane: SyncTeX ready -- click a line of text to open "
-                    "its source")
+                    "PdfPane: SyncTeX ready -- %s"
+                    % ("click a line of text to open its source"
+                       if self.sync_mode() == "always" else
+                       "ctrl+shift+j, then click a line, to open its "
+                       "source"))
         else:
             self._queue_index_chunk()
         self._resume_step()
@@ -1247,19 +1262,43 @@ class Viewer:
     def sync_enabled(self):
         return bool(settings().get("synctex", True))
 
-    def hotspots_wanted(self):
-        """Is inverse search armed for this document?
+    def sync_mode(self):
+        """How a click reaches inverse search: "armed", "always" or "off".
 
-        Three conditions, and the third is the one that keeps this off for
-        every PDF that is not a LaTeX build: there has to be synctex data
-        beside the file. The sidecar is looked up once per load rather than
-        per repaint -- page_bands runs for every page of every rebuild.
+        Defaults to "armed", and that is a considered default rather than a
+        cautious one. Always-on click targets have two costs a reader pays
+        without asking for them: an ordinary click on the page teleports the
+        editor somewhere, and every line of text is a second clickable thing
+        lying over the document's own links. Armed, the page is inert until
+        it is asked -- so links behave exactly as they did, and nothing
+        happens by accident.
+        """
+        value = settings().get("synctex_click", "armed")
+        if value is True:
+            return "armed"
+        if value is False:
+            return "off"
+        value = str(value).lower()
+        return value if value in ("armed", "always", "off") else "armed"
+
+    def sync_usable(self):
+        """Could inverse search work here at all?
+
+        Four conditions, and the last is what keeps this off for every PDF
+        that is not a LaTeX build: there has to be synctex data beside the
+        file. The sidecar is looked up once per load rather than per
+        repaint -- page_bands runs for every page of every rebuild.
         """
         return (self.sync_enabled() and
-                bool(settings().get("synctex_click", True)) and
+                self.sync_mode() != "off" and
                 self.backend.supports_stext and
                 not self.sync_absent and
                 self.sync_sidecar is not None)
+
+    def hotspots_wanted(self):
+        """Should the pages carry click targets *right now*?"""
+        return self.sync_usable() and (self.sync_mode() == "always"
+                                       or self.sync_armed)
 
     def find_sidecar(self):
         """Remember whether this document has synctex data. Cheap; two stats."""
@@ -1284,7 +1323,7 @@ class Viewer:
         with no TeX installation pays a full-document text index for a PDF it
         can do nothing with.
         """
-        if not self.hotspots_wanted() or self.index_state != "absent":
+        if not self.sync_usable() or self.index_state != "absent":
             return
         gen = self.doc_gen
 
@@ -1547,6 +1586,67 @@ class Viewer:
 
     # -- inverse search ----------------------------------------------------
 
+    def arm_click(self):
+        """Put the click targets on the page and wait for one click.
+
+        The whole gesture: press the key, click the line, the source opens
+        and the page is inert again. It exists because always-on hotspots
+        are two problems at once -- an ordinary click on the page jumps the
+        editor somewhere, and every line of text is a second clickable
+        thing lying over the document's own hyperlinks, with no measured
+        answer for which of them wins.
+        """
+        if not self.sync_usable():
+            if not self.sync_enabled() or self.sync_mode() == "off":
+                return self._set_sync_status(
+                    "PdfPane: SyncTeX click is off -- see \"synctex_click\"")
+            if self.sync_absent:
+                return self._sync_missing_tool(loud=True)
+            if self.sync_sidecar is None:
+                return self._sync_no_data(loud=True)
+            return self._set_sync_status(
+                "PdfPane: inverse search needs the MuPDF backend")
+        if self.sync_mode() == "always":
+            return self._set_sync_status(
+                "PdfPane: click any line of text to open its source")
+        if self.index_state != "complete":
+            # Arming with half an index would make half the page dead, which
+            # is indistinguishable from the feature being broken.
+            self.start_index()
+            return self._set_sync_status(
+                "PdfPane: reading the text -- try again in a moment")
+        self.sync_armed = True
+        self.sync_arm_gen += 1
+        gen = self.sync_arm_gen
+        self.repaint_all()
+        self._set_sync_status(
+            "PdfPane: click a line of text to open its source  "
+            "(escape to cancel)")
+        sublime.set_timeout(lambda: self.disarm_click(gen), ARM_MS)
+
+    def disarm_click(self, gen=None, message=None):
+        """Take the click targets away again. Idempotent."""
+        if gen is not None and gen != self.sync_arm_gen:
+            return
+        if not self.sync_armed:
+            return
+        self.sync_armed = False
+        self.repaint_all()
+        self._set_sync_status(message or "")
+
+    def repaint_all(self):
+        """Drop every memoised phantom and redraw.
+
+        Arming changes what a page is made of, and a page memoised before
+        the change keeps its old html until something else repaints it --
+        which for a page the reader has already scrolled past is never.
+        Only resident pages carry hotspots, so this costs what it costs to
+        rebuild the handful of pages that have a raster.
+        """
+        self._html.clear()
+        if self.view.is_valid():
+            self.apply_phantoms()
+
     def inverse_search(self, page, index):
         """A line hotspot was clicked: open the .tex that produced it."""
         boxes = self.line_boxes.get(page)
@@ -1556,6 +1656,10 @@ class Viewer:
         box = self.layout.boxes[page]
         rect = boxes[index * 4:index * 4 + 4]
         x_pt, y_pt = synctex.probe_point(box, *rect)
+        # One click is the whole gesture: take the targets away again before
+        # the answer comes back, so a second click cannot land on a page
+        # that is about to change under it.
+        self.disarm_click(message="PdfPane: looking up the source...")
         threading.Thread(target=self._run_inverse, daemon=True,
                          args=(self.doc_gen, page, x_pt, y_pt)).start()
 
