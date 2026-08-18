@@ -487,16 +487,24 @@ def _within(path, directory):
 
 
 def view_argument(line, column, tex_path):
-    """The `-i` argument: exactly three colon-separated fields.
+    r"""The `-i` argument: exactly three colon-separated fields.
 
     The documented fourth field, a page hint, is not implemented in 1.5 --
     passing it makes synctex read `<hint>:<file>` as the filename and answer
     "No tag for" every time, silently. Lines are 1-based here and in
     Sublime's ENCODED_POSITION, but 0-based in view.rowcol(), which is where
     the conversion belongs, not here.
+
+    **The path is passed through untouched, and that is load-bearing.** By
+    the time it arrives it may already have been translated for the other
+    side of a WSL boundary -- `/mnt/c/Users/...` -- and on Windows
+    `os.path` is `ntpath`, whose normpath turns that into
+    `\mnt\c\Users\...`. synctex then answers "No tag for" for a file it
+    knows perfectly well, with exit 0, and a forward search does nothing
+    with no error anywhere. Normalise the host path before translating it;
+    never after.
     """
-    return "%d:%d:%s" % (max(1, int(line)), max(0, int(column)),
-                         os.path.normpath(tex_path))
+    return "%d:%d:%s" % (max(1, int(line)), max(0, int(column)), tex_path)
 
 
 def edit_argument(page, x_pt, y_pt, pdf_path):

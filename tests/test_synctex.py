@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -263,6 +264,46 @@ class TestArguments(unittest.TestCase):
     def test_edit_argument_packs_one_element(self):
         arg = synctex.edit_argument(2, 106.150528, 114.604866, "/doc/main.pdf")
         self.assertTrue(arg.startswith("2:106.150528:114.604866:/doc/main.pdf"))
+
+
+class TestPathsSurviveTheBoundary(unittest.TestCase):
+    """What the arguments do to a path that has already been translated.
+
+    This is the shape of a bug that shipped and looked exactly like "the
+    feature does nothing": win_to_wsl() produced /mnt/c/Users/..., and
+    view_argument's os.path.normpath -- ntpath.normpath, on Windows --
+    turned it into \\mnt\\c\\Users\\..., for which synctex answers
+    "No tag for" with exit 0.
+
+    Testing it on Linux needs the Windows os.path, because posixpath leaves
+    a POSIX path alone and the test would pass against the broken code.
+    """
+
+    def windows(self):
+        """synctex.py, running as it would inside Sublime on Windows."""
+        import ntpath
+        return unittest.mock.patch.object(synctex.os, "path", ntpath)
+
+    def test_a_translated_path_is_passed_through_unchanged(self):
+        wsl = "/mnt/c/Users/Franz-Eric Sill/Documents/thesis/main.tex"
+        with self.windows():
+            self.assertEqual(synctex.view_argument(951, 1, wsl),
+                             "951:1:" + wsl)
+
+    def test_the_same_for_the_edit_argument(self):
+        wsl = "/mnt/c/Users/x y/main.pdf"
+        with self.windows():
+            arg = synctex.edit_argument(2, 106.150528, 114.604866, wsl)
+        self.assertTrue(arg.endswith(":" + wsl), arg)
+
+    def test_a_windows_path_is_passed_through_too(self):
+        # The native-synctex case: no translation happened, and the drive
+        # letter's colon must not be mistaken for a field separator by
+        # anything on our side.
+        native = r"C:\Users\x y\main.tex"
+        with self.windows():
+            self.assertEqual(synctex.view_argument(12, 1, native),
+                             "12:1:" + native)
 
 
 class TestMagicComments(unittest.TestCase):

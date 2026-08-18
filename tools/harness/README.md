@@ -67,6 +67,21 @@ You supply `FakeView`, `FakeBackend` and `Box`; only those three and
 Make the fake backend block on an `threading.Event` when you want to hold a
 job in flight — that is how the links race above was reproduced.
 
+## The probes here
+
+- `example_probe.py` — a search, with the backend faked. Caught "search
+  works exactly once per tab".
+- `synctex_probe.py` — the whole of M4 with the backend, the PDF and the
+  `synctex` binary all real. Also forces the WSL branch, including a
+  document built under `/home` whose recorded paths Windows cannot open.
+- `windows_probe.py` — **what PdfPane would run on Windows**: `os.path`
+  becomes `ntpath`, the tool becomes a wsl-mode ToolSpec, and `run_synctex`
+  records the argv instead of running it, so the exact command line is
+  printed and checked. It exists because `os.path.normpath` applied to an
+  already-translated `/mnt/c/...` path is a no-op on Linux and mangles it on
+  Windows — which shipped, and looked exactly like "the feature does
+  nothing".
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would
