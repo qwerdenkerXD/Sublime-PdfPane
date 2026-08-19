@@ -77,18 +77,13 @@ both paths when it declines instead of staying silent.
       either way. Either *"a save reached the PDF tab and was undone"*, or
       the two paths the net could not match.
 
-## 3. Search: the two things you found
+## 3. Search: enter and the arrows
 
-**"find and find prev say they could not find."** That message is Sublime's
-own, running its own search over the buffer behind the panel — one line per
-page — so the interception was not taking. Returning a replacement from
-`on_text_command`/`on_window_command` drives some built-ins and not others;
-it does not drive `save` either, and the fix is the one that worked there:
-**a key binding in a matching context**, on a context key of ours
-(`pdfpane_find_target`). The panel's own buttons cannot be reached by a key
-binding, so they get a net: `on_post_window_command` fires with the original
-command name only when the replacement did not take, and it restores the
-tab's selection before answering the press properly.
+**Round three on this, so it is instrumented now.** The binding no longer
+depends on anything I could not establish: its context is Sublime's own two
+keys (`panel == "find"`, `panel_has_focus`) and nothing else, and the command
+decides at run time whether the press is ours — handing it straight back to
+`find_next` when it is not, so nothing is taken from an ordinary file.
 
 - [ ] `enter` and `shift+enter` in the find panel walk the PDF's matches,
       and say where they landed rather than "could not find".
@@ -96,6 +91,22 @@ tab's selection before answering the press properly.
 - [ ] `f3` / `shift+f3` with the panel focused, and with it closed.
 - [ ] Watch the tab while you do it: the caret must never jump to a line of
       page numbers. If it does, tell me which control you pressed.
+- [ ] `ctrl+f` and `enter` in an **ordinary text file** must be exactly as
+      they were. This is the one that would be worst to get wrong.
+
+### If enter still does nothing
+
+- [ ] Press it, then run **PdfPane: Find diagnostics** and paste what it
+      opens. It answers four questions and every combination means something
+      different:
+      - **the binding never fired** — Sublime is not choosing it. That is a
+        precedence problem, and the first suspect is your own
+        `Packages/User` keymap, which loads last and beats a package's. It
+        is what `alt+left` turned out to be.
+      - **the binding fired but did not reach the search** — the tab behind
+        the panel was not recognised, and the trace says why.
+      - **the hooks saw `find_next` and it ran anyway** — the replacement
+        did not take, exactly as with `save`.
 
 **The toggles are honoured now** — regex, case sensitivity, whole word all
 change what PdfPane matches, and they re-run the search when you flip one.
