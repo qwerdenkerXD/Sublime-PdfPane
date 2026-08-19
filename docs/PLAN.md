@@ -648,7 +648,49 @@ intercepted runs Sublime's own search over the buffer — one line per page —
 selecting a page-number line and moving the caret; with the panel's
 `highlight` option on it does that on every keystroke. There is no headless
 coverage for any of it: `on_query_context`, panel focus and widget elements
-are all editor-only. That is what puts this after release rather than before.
+are all editor-only.
+
+### Or our own panel, with only the controls we support
+
+Asked next, and it is the better shape if it measures out: build the panel
+rather than adopt one, so nothing unsupported is on it to disable.
+
+**There is no button in the API.** Not in a panel, not in a view, not
+anywhere — the only clickable thing a package can draw is minihtml, in a
+phantom or a popup. Which is the one construct this package has already
+measured to death, so it is not a new risk so much as the existing one in a
+new place.
+
+Three ways to get a panel, all of them `View`s:
+
+- **`window.show_input_panel(caption, initial, on_done, on_change,
+  on_cancel)`** returns the input widget's View. `on_change` is incremental
+  search for free, `on_done` is Enter, `on_cancel` is escape. Available since
+  ST3. Against it: one line tall, and dismissed when it loses focus.
+- **`window.create_output_panel(name, unlisted=True)`** returns an ordinary
+  View. Not read-only unless we say so, does not auto-hide, and has room for
+  a block phantom. Against it: the input behaviour is ours to build — Enter
+  and escape need key bindings under a context of our own.
+- **`window.create_io_panel(name, on_input, unlisted=True)`** returns
+  *(output, input)*: an output panel with an input box, in one call. Exactly
+  the shape wanted. Against it: **added in build 4200**, and the package
+  declares `>=4107`. Using it means raising the floor or writing a fallback.
+
+**What has to be measured before any of it is designed**, and section 14 of
+the self-check now asks it: does a panel view accept a phantom at all, does
+the panel grow to fit a `LAYOUT_BLOCK` one, does a press on a control in a
+panel get delivered, and does the panel survive the press. The last is the
+interesting one — the measured fact from M4 is that a press landing on a
+phantom reaches neither a mousemap nor Sublime's focus handling, which is
+*why* it might survive, and is exactly the kind of thing to press rather than
+reason about.
+
+The answers decide the shape: controls on their own row if the panel grows,
+inline if not; the input widget if a press does not dismiss it, an output
+panel with our own bindings if it does.
+
+Either way this lands after M6 and before M5, which is why release moved to
+the end of this file.
 
 ## Verification
 
