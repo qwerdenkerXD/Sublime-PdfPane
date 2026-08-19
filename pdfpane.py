@@ -15,7 +15,7 @@ import sublime
 import sublime_plugin
 
 from . import viewer as V
-from . import findbar
+from . import findui
 from .renderer import PasswordRequired
 
 # The build floor. minihtml's inline-block and text-align need 4085, the
@@ -404,6 +404,30 @@ _SAVE_COMMANDS = ("save", "prompt_save_as")
 # here fails silently by printing the page numbers.
 _PRINT_COMMANDS = ("print", "prompt_print")
 
+# Sublime's find panel, driven rather than replaced. Its Enter, its
+# shift+Enter and its two arrow buttons all run these, so intercepting the
+# pair is the whole of making the panel search a PDF.
+_FIND_STEP = {"find_next": True, "find_prev": False}
+
+# And the rest of what that panel and its keys can start, none of which
+# means anything over a buffer holding one line per page. They cannot be
+# greyed -- no API reaches panel chrome -- so they say what they cannot do,
+# which is the closest thing to a disabled button available here.
+_FIND_UNSUPPORTED = {
+    "find_all": "Find All -- a total means reading the text of every page "
+                "that might match, which for a common word is the whole "
+                "document",
+    "find_under": "Find Under, which needs a text selection",
+    "find_under_prev": "Find Under, which needs a text selection",
+    "find_under_expand": "Quick Add Next, which needs a text selection",
+    "find_under_expand_skip": "Quick Skip Next, which needs a text selection",
+    "find_all_under": "Find All Under, which needs a text selection",
+    "slurp_find_string": "Use Selection for Find, which needs a text "
+                         "selection",
+    "replace_next": "Replace -- PdfPane is a reader",
+    "replace_all": "Replace All -- PdfPane is a reader",
+}
+
 
 class PdfPaneListener(sublime_plugin.EventListener):
 
@@ -412,6 +436,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if refuse is not None:
             return refuse
         instead = self._print_instead(view, command_name, "pdf_pane_print")
+        if instead is not None:
+            return instead
+        instead = self._find_instead(
+            view.window() if view is not None else None, command_name,
+            "pdf_pane_find_step", "pdf_pane_find_unsupported")
         if instead is not None:
             return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom")
@@ -426,6 +455,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return refuse
         instead = self._print_instead(view, command_name,
                                       "pdf_pane_print_window")
+        if instead is not None:
+            return instead
+        instead = self._find_instead(window, command_name,
+                                     "pdf_pane_find_step_window",
+                                     "pdf_pane_find_unsupported_window")
         if instead is not None:
             return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom_window")
@@ -453,6 +487,25 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return None
         return (replacement, {})
 
+    def _find_instead(self, window, command_name, step, unsupported):
+        """Sublime's find panel, over a PdfPane tab.
+
+        Both hooks, like the others, because a keypress and a button press
+        do not necessarily arrive the same way -- and here the view Sublime
+        hands to on_text_command is the find WIDGET, not the tab, so the
+        tab is looked up through the window either way.
+        """
+        if window is None or findui.mode() != "native":
+            return None
+        if command_name not in _FIND_STEP and \
+                command_name not in _FIND_UNSUPPORTED:
+            return None
+        if findui.viewer_of(window) is None:
+            return None                     # not our tab; leave it alone
+        if command_name in _FIND_STEP:
+            return (step, {"forward": _FIND_STEP[command_name]})
+        return (unsupported, {"what": _FIND_UNSUPPORTED[command_name]})
+
     def _zoom_instead(self, view, command_name, replacement):
         """Replace a font-size command with a page zoom, inside our tabs only.
 
@@ -469,12 +522,23 @@ class PdfPaneListener(sublime_plugin.EventListener):
         return (replacement, _FONT_COMMANDS[command_name])
 
     def on_modified(self, view):
-        """The find bar's query changed. Every other view is none of ours."""
-        if not view.settings().get("pdf_pane_find_panel"):
+        """A query changed -- ours, or Sublime's over one of our tabs."""
+        if view.settings().get("pdf_pane_find_panel"):
+            bar = findui.bar_for(view.window())
+            if bar is not None:
+                bar.typed()
             return
-        bar = findbar.bar_for(view.window())
-        if bar is not None:
-            bar.typed()
+        if findui.mode() == "native" and findui.is_find_widget(view):
+            findui.widget_typed(view)
+
+    def on_activated(self, view):
+        """Which tab a find panel would belong to, and where the panel is.
+
+        Not window.active_view(): while the find panel has focus that is the
+        widget, and the widget is not in window.views() either -- so both
+        halves have to be caught as they come past.
+        """
+        findui.note_active(view)
 
     def on_query_context(self, view, key, operator, operand, match_all):
         """Context keys, so escape is only ours when it means something.
@@ -649,7 +713,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self._rescue.pop(view.id(), None)
         viewer = V.for_view(view)
         if viewer:
-            findbar.forget_view(view)
+            findui.forget_view(view)
             viewer.close()
 
 
@@ -878,16 +942,26 @@ class PdfPaneFindCommand(PdfPaneBase):
             self._start(viewer, query)
             return
         window = self.view.window()
-        if window is not None and findbar.wanted():
-            # The bar, which searches as you type and carries its own
-            # previous/next/close. See findbar.py for why it is an output
-            # panel and not the one-line input widget.
-            findbar.bar_for(window, create=True).open(self.view, viewer)
+        if window is None:
+            return
+        chosen = findui.mode()
+        if chosen == "native":
+            # Sublime's own panel. Its Enter and its arrow buttons run
+            # find_next/find_prev, which PdfPaneListener answers -- see
+            # findui.py for what it cannot be made to do.
+            findui.note_active(self.view)
+            findui.open_native(window)
+            return
+        if chosen == "bar":
+            findui.bar_for(window, create=True).open(self.view, viewer)
             return
         current = viewer.search.query if viewer.search else ""
         window.show_input_panel(
             "Find in PDF:", current,
-            lambda text: self._start(viewer, text), None, None)
+            lambda text: self._start(viewer, text),
+            # Incremental in this shape too: on_change is what the plain
+            # prompt always had and never used.
+            lambda text: self._start(viewer, text), None)
 
     def _start(self, viewer, text):
         message = viewer.start_search(text)
@@ -914,19 +988,63 @@ class PdfPaneFindNextCommand(PdfPaneBase):
 
 
 class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
-    """Enter and shift+enter inside the find bar.
+    """Walk the matches from whichever find UI is up.
 
-    A TextCommand on the PANEL, not on the PDF tab: the panel is what has
-    the focus, and it is the panel's own setting that gates the binding.
+    A TextCommand on the PANEL -- ours or Sublime's -- and not on the PDF
+    tab, because the panel is what has the focus. Which is also why it looks
+    the tab up through the window rather than through self.view.
     """
 
     def run(self, edit, forward=True):
-        bar = findbar.bar_for(self.view.window())
-        if bar is not None:
-            bar.step(forward)
+        window = self.view.window()
+        bar = findui.bar_for(window)
+        if bar is not None and self.view.settings().get("pdf_pane_find_panel"):
+            return bar.step(forward)
+        findui.native_step(window, forward)
 
     def is_enabled(self, forward=True):
-        return bool(self.view.settings().get("pdf_pane_find_panel"))
+        if self.view.settings().get("pdf_pane_find_panel"):
+            return True
+        return findui.viewer_of(self.view.window()) is not None
+
+
+class PdfPaneFindStepWindowCommand(sublime_plugin.WindowCommand):
+    """Window-command face of pdf_pane_find_step, for the same reason the
+    zoom and print ones exist."""
+
+    def run(self, forward=True):
+        findui.native_step(self.window, forward)
+
+    def is_enabled(self, forward=True):
+        return findui.viewer_of(self.window) is not None
+
+
+class PdfPaneFindUnsupportedCommand(sublime_plugin.TextCommand):
+    """What a find-panel control PdfPane cannot honour becomes.
+
+    Not a no-op: silence is what a broken button looks like. Sublime's panel
+    cannot have a control removed or greyed, so the control has to answer
+    for itself.
+    """
+
+    def run(self, edit, what=""):
+        sublime.status_message(
+            "PdfPane: %s" % (what or "that is not something PdfPane's search "
+                                     "can do"))
+
+    def is_enabled(self, what=""):
+        return True
+
+
+class PdfPaneFindUnsupportedWindowCommand(sublime_plugin.WindowCommand):
+
+    def run(self, what=""):
+        sublime.status_message(
+            "PdfPane: %s" % (what or "that is not something PdfPane's search "
+                                     "can do"))
+
+    def is_enabled(self, what=""):
+        return True
 
 
 class PdfPaneFindCloseCommand(sublime_plugin.TextCommand):
@@ -938,7 +1056,7 @@ class PdfPaneFindCloseCommand(sublime_plugin.TextCommand):
     """
 
     def run(self, edit):
-        bar = findbar.bar_for(self.view.window())
+        bar = findui.bar_for(self.view.window())
         if bar is None:
             return
         viewer = bar.viewer()

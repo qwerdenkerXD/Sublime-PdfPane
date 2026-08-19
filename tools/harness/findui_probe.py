@@ -1,4 +1,13 @@
-"""The find bar: does typing search, does a control press walk, does close
+"""Both find UIs: Sublime's panel driven, and our own bar.
+
+The native half first, because it is the default. Its whole mechanism is
+interception -- find_next and find_prev become ours, everything else the
+panel can start becomes a sentence saying why it cannot -- and the tab it
+belongs to is found through a listener rather than window.active_view(),
+which is the find WIDGET while the panel has focus. Three places to get
+wrong, none of them reachable from tests/.
+
+Then the bar: does typing search, does a control press walk, does close
 put everything back?
 
 None of it is reachable from tests/ -- the bar is a panel, a phantom and an
@@ -14,7 +23,8 @@ import os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.viewer as V
-import PdfPane.findbar as F
+import PdfPane.findui as F
+import PdfPane.pdfpane as P
 from PdfPane.layout import Layout
 from PdfPane.renderer import detect_backend
 
@@ -90,6 +100,11 @@ class FakeWindow:
     def destroy_output_panel(self, name):
         self._panels.pop(name, None)
     def show_input_panel(self, *a): return FakeView(self)
+    def active_view(self):
+        # The widget while a panel has focus, exactly as the real one does.
+        # This is why findui tracks the tab through a listener instead.
+        return self.focused if self.focused is not None else (
+            self._views[-1] if self._views else None)
     def run_command(self, name, args=None):
         if name == "show_panel":
             self._shown = args["panel"]
@@ -111,6 +126,110 @@ for _ in range(60):
     time.sleep(0.05)
 check("the document is open", v.layout is not None and v.n_pages() > 0,
       "%s pages" % v.n_pages())
+
+# ======================================================================
+# native: Sublime's own panel, adopted
+# ======================================================================
+settings = sublime.load_settings("PdfPane.sublime-settings")
+settings["find_ui"] = "native"
+check("native is the shipped default",
+      (settings.pop("find_ui"), F.mode())[1] == "native")
+settings["find_ui"] = "native"
+
+
+class FakeWidget(FakeView):
+    """The find panel's input. Not in window.views(), like the real one."""
+    def element(self): return "find:input"
+
+
+listener = P.PdfPaneListener()
+
+# The tab is what a find panel opened now would search...
+listener.on_activated(view)
+check("the tab a find panel would belong to is remembered",
+      F.target_of(window) is view)
+# ...and it stays that, once the widget takes the focus.
+widget = FakeWidget(window)
+listener.on_activated(widget)
+check("and stays remembered when the widget takes the focus",
+      F.target_of(window) is view and F.find_widget(window) is widget)
+
+native = []
+real_start = v.start_search
+real_step = v.step_search
+
+
+class FakeSession:
+    def __init__(self, query): self.query = query
+
+
+def fake_start(query):
+    # The session too, not just the record: native_step decides between
+    # searching and stepping by comparing the live query with the typed
+    # one, so a stub that never advances the state would make every enter
+    # look like a first enter.
+    native.append(("search", query))
+    v.search = FakeSession(query)
+    return ""
+
+
+v.start_search = fake_start
+v.step_search = lambda d: native.append(("step", d)) or ""
+
+widget._text = "Gr"
+listener.on_modified(widget)
+widget._text = "Größe"
+listener.on_modified(widget)
+sublime.drain()
+check("typing in Sublime's panel does not search on every keystroke",
+      not native, "%r" % (native,))
+sublime.drain_delayed(); sublime.drain()
+check("and coalesces into one search of the PDF",
+      native == [("search", "Größe")], "%r" % (native,))
+
+del native[:]
+check("find_next over a PdfPane tab becomes ours",
+      listener.on_window_command(window, "find_next", None)
+      == ("pdf_pane_find_step_window", {"forward": True}))
+check("and find_prev too",
+      listener.on_window_command(window, "find_prev", None)
+      == ("pdf_pane_find_step_window", {"forward": False}))
+P.PdfPaneFindStepWindowCommand(window).run(forward=True)
+check("which walks the matches", native == [("step", 1)], "%r" % (native,))
+
+taken = listener.on_window_command(window, "find_all", None)
+check("find_all becomes a sentence instead of a selection per hit",
+      taken is not None and taken[0] == "pdf_pane_find_unsupported_window"
+      and "Find All" in taken[1]["what"], "%r" % (taken,))
+check("and so does quick-add-next",
+      (listener.on_window_command(window, "find_under_expand", None) or
+       ("", {}))[0] == "pdf_pane_find_unsupported_window")
+
+# The gate: a window whose active tab is NOT a PDF must be left alone, or
+# ctrl+f in a .tex would stop working.
+other = FakeView(window)
+window._views.append(other)
+listener.on_activated(other)
+check("an ordinary tab's find panel is left alone",
+      listener.on_window_command(window, "find_next", None) is None
+      and listener.on_window_command(window, "find_all", None) is None)
+listener.on_activated(view)
+
+del native[:]
+widget._text = "other"
+F.native_step(window, True)
+check("enter before the timer searches for what was typed",
+      native == [("search", "other")], "%r" % (native,))
+
+v.start_search = real_start
+v.step_search = real_step
+F.forget_window(window)
+
+# ======================================================================
+# bar: a panel of our own
+# ======================================================================
+settings["find_ui"] = "bar"
+check("the bar is reachable by setting alone", F.mode() == "bar")
 
 # -- opening ------------------------------------------------------------
 bar = F.bar_for(window, create=True)

@@ -524,6 +524,36 @@ def solid_png(rgb):
     return encode_png(png)
 
 
+def glyph_png(rows, rgba):
+    """A tiny RGBA PNG drawn from a bitmap, as a data: URL.
+
+    `rows` is a list of equal-length strings; any non-space character is a
+    pixel of `rgba` and a space is transparent.
+
+    This exists because a control drawn with a character is a control that
+    depends on a font. "\u25c0" and "\u2715" are fine on one machine and empty
+    boxes on the next, and a package cannot ship a font -- but it can ship
+    the shape, and minihtml already loads images from data: URLs because
+    that is how every page in this viewer reaches the screen.
+    """
+    h = len(rows)
+    w = len(rows[0]) if h else 0
+    on = bytes(rgba)
+    off = bytes((rgba[0], rgba[1], rgba[2], 0))
+    raw = b"".join(bytes([0]) + b"".join(on if c != " " else off for c in row)
+                   for row in rows)
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data +
+                struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+    png = (_PNG_SIG +
+           chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+           chunk(b"IDAT", zlib.compress(raw, 9)) +
+           chunk(b"IEND", b""))
+    return encode_png(png)
+
+
 def translucent_png(rgba):
     """A 1x1 RGBA PNG as a data: URL -- the search-highlight band.
 

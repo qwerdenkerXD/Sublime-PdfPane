@@ -1,36 +1,43 @@
-"""PdfPane's own find bar: a panel that carries its own controls.
+"""PdfPane's find UI, in three shapes, because only a person can pick one.
 
-Sublime's find panel cannot be adapted. Its buttons -- Find All, In
-Selection, regex, whole word, preserve case -- mean nothing over a buffer
-holding one line per page, and there is no API that reaches panel chrome to
-hide, grey or relabel any of them. There is no button in the API at all, in
-a panel or anywhere else: the only clickable thing a package can draw is
-minihtml.
+`find_ui` chooses:
 
-So the bar is built rather than adopted, and it carries exactly the controls
-this viewer supports. Four things had to be true for that to be possible,
-none of them derivable, all four measured in the editor on 2026-08-19 by
-section 14 of the self-check (Windows, build 4200):
+  "native"  Sublime's own find panel, adopted (the default)
+  "bar"     a panel of ours carrying its own controls
+  "prompt"  the plain one-line input
 
-  1. a panel view accepts a phantom at all;
+The history is the argument for keeping all three. Sublime's find panel
+cannot be adapted -- its Find All, In Selection, regex and whole-word
+controls mean nothing over a buffer holding one line per page, and no API
+reaches panel chrome to hide, grey or relabel any of them. So a bar was
+built instead, on four things section 14 of the self-check measured in the
+editor on 2026-08-19 (Windows, build 4200), none of them derivable:
+
+  1. a panel view accepts a phantom;
   2. the panel gives a LAYOUT_BLOCK phantom room to draw;
   3. a press on an <a> inside it is delivered to on_navigate;
   4. the panel stays open under the press, and the caret stays where it was.
 
-The fourth is the one that decides the design, and it follows from a fact
-measured back in M4: a press landing on a phantom reaches neither a mousemap
-nor Sublime's own focus handling. That is why an output panel survives being
-clicked -- and it is why this is an output panel rather than the one-line
-input widget, which is dismissed the moment focus moves and was never
-pressed.
+The fourth follows from the M4 fact that a press landing on a phantom
+reaches neither a mousemap nor Sublime's own focus handling. All four held --
+and the bar was still rejected, in his words, as "a Terminal feeling inside
+a GUI". It is a text buffer with a caret in it, and no amount of styling
+changes that.
 
-`find_bar` turns it off, because every one of those four facts was measured
-on one platform and one build.
+So "native" is the default: the editor's own panel looks right because it is
+right, and its buttons are Sublime's, which makes them platform-independent
+in a way our own glyphs were not. What we cannot do, we intercept and say
+so, which is the closest thing to disabling a button that exists here.
+
+The other two stay because this is a judgement about how something feels,
+made on one machine, and a setting is cheaper than being wrong.
 """
 
 import sublime
 
+from . import overlay
 from . import viewer as V
+from .renderer import glyph_png
 
 PANEL = "pdfpane_find"
 SHOW = "output.%s" % PANEL
@@ -49,11 +56,17 @@ TYPE_MS = 180
 # unconditionally, no regex because search_page matches literally, and no
 # "find all" because a total means reading the text of every page that might
 # match -- which for a common word is the whole document.
+#
+# The shapes themselves live in overlay.py, which is where markup that has
+# to be testable goes -- tests/ may not import this module, because it
+# imports sublime.
 _CONTROLS = (
-    ("prev", "◀", "previous match (shift+enter)"),
-    ("next", "▶", "next match (enter)"),
-    ("close", "✕", "close (escape)"),
+    ("prev", "previous match (shift+enter)"),
+    ("next", "next match (enter)"),
+    ("close", "close (escape)"),
 )
+
+GLYPH_PX = 11
 
 
 def bar_for(window, create=False):
@@ -78,8 +91,141 @@ def forget_view(view):
             bar.close()
 
 
+MODES = ("native", "bar", "prompt")
+
+
+def mode():
+    chosen = V.settings().get("find_ui", "native")
+    return chosen if chosen in MODES else "native"
+
+
+# ------------------------------------------------------------------ native
+#
+# Sublime's own panel, adopted. Everything it does funnels through a handful
+# of commands -- its Enter, its shift+Enter and its arrow buttons all run
+# find_next and find_prev -- so intercepting those is the whole of driving
+# it, and intercepting the rest is the whole of saying what it cannot do.
+
+# The PdfPane tab each window was last looking at, so the find panel knows
+# what it is searching. Read from a listener rather than from
+# window.active_view(), which is the find WIDGET while the panel has focus.
+_ACTIVE = {}
+
+# Coalesced like the bar's, and for the same measured reason.
+_TYPED = {}
+
+# The find panel's input view, per window. Kept rather than looked up:
+# window.views() does not list widgets, so there is no way to find it again
+# once it has been activated -- and it is the only place the query lives.
+_WIDGETS = {}
+
+
+def note_active(view):
+    """Called for every view that becomes active, widgets included."""
+    window = view.window()
+    if window is None:
+        return
+    if is_find_widget(view):
+        _WIDGETS[window.id()] = view
+        return
+    if view.settings().get("is_widget"):
+        return                              # some other panel; changes nothing
+    _ACTIVE[window.id()] = view.id() if V.for_view(view) is not None else None
+
+
+def find_widget(window):
+    widget = _WIDGETS.get(window.id()) if window is not None else None
+    return widget if widget is not None and widget.is_valid() else None
+
+
+def forget_window(window):
+    if window is not None:
+        _ACTIVE.pop(window.id(), None)
+        _TYPED.pop(window.id(), None)
+        _WIDGETS.pop(window.id(), None)
+
+
+def target_of(window):
+    """The PdfPane tab this window's find panel belongs to, or None."""
+    if window is None:
+        return None
+    view_id = _ACTIVE.get(window.id())
+    if view_id is None:
+        return None
+    for view in window.views():
+        if view.id() == view_id:
+            return view if V.for_view(view) is not None else None
+    return None
+
+
+def viewer_of(window):
+    view = target_of(window)
+    return V.for_view(view) if view is not None else None
+
+
+def is_find_widget(view):
+    """The find panel's own input, however this build spells it.
+
+    element() is ST4 (4050+) and is what Sublime's own history_list.py uses
+    to recognise these; the settings fallback is for anything older, where
+    the worst case is that incremental search does not run.
+    """
+    element = getattr(view, "element", None)
+    if element is not None:
+        return element() in ("find:input", "incremental_find:input")
+    return bool(view.settings().get("is_widget"))
+
+
+def widget_query(view):
+    return view.substr(sublime.Region(0, view.size())).split("\n", 1)[0]
+
+
+def open_native(window):
+    # No pre-fill: the panel restores the last query and selects it, which
+    # is what every other search in the editor does.
+    window.run_command("show_panel", {"panel": "find", "reverse": False})
+
+
+def widget_typed(view):
+    """The find panel's query changed, over a PdfPane tab."""
+    window = view.window()
+    if window is None or viewer_of(window) is None:
+        return
+    gen = _TYPED.get(window.id(), 0) + 1
+    _TYPED[window.id()] = gen
+    text = widget_query(view)
+    sublime.set_timeout(lambda: _native_search(window, gen, text), TYPE_MS)
+
+
+def _native_search(window, gen, text):
+    if _TYPED.get(window.id()) != gen:
+        return
+    viewer = viewer_of(window)
+    if viewer is None:
+        return
+    viewer.start_search(text)
+
+
+def native_step(window, forward=True):
+    """What find_next and find_prev become. Returns False if not ours."""
+    viewer = viewer_of(window)
+    if viewer is None:
+        return False
+    widget = find_widget(window)
+    if widget is not None:
+        text = widget_query(widget)
+        if viewer.search is None or viewer.search.query != text:
+            # Enter straight after typing, before the coalescing timer.
+            _TYPED[window.id()] = _TYPED.get(window.id(), 0) + 1
+            viewer.start_search(text)
+            return True
+    viewer.step_search(1 if forward else -1)
+    return True
+
+
 def wanted():
-    return bool(V.settings().get("find_bar", True))
+    """Is our own bar the chosen UI?"""
+    return mode() == "bar"
 
 
 class FindBar:
@@ -229,18 +375,43 @@ class FindBar:
             sublime.Region(end, end), self.html(), sublime.LAYOUT_BLOCK,
             self.pressed)])
 
+    def ink(self):
+        """The control colour, from the colour scheme rather than chosen.
+
+        His standard for anything this package draws: it has to look like it
+        belongs to the window it is in.
+        """
+        style = self.panel.style() if self.panel is not None else {}
+        text = style.get("foreground") or "#c0c5ce"
+        return _rgb(text) + (255,)
+
     def html(self):
-        style = ("padding:0 7px; text-decoration:none; "
-                 "font-size:1.1rem; cursor:default;")
+        ink = self.ink()
+        style = ("padding:0 7px; text-decoration:none; cursor:default;")
         controls = "".join(
-            '<a href="pdfpane:findbar/%s" title="%s" style="%s">%s</a>'
-            % (name, title, style, glyph)
-            for name, glyph, title in _CONTROLS)
+            '<a href="pdfpane:findbar/%s" title="%s" style="%s">'
+            '<img src="%s" width="%d" height="%d"></a>'
+            % (name, title, style, glyph_png(overlay.CONTROL_SHAPES[name], ink),
+               GLYPH_PX, GLYPH_PX)
+            for name, title in _CONTROLS)
         status = self.status or "Find in PDF -- enter for the next match"
         return ('<body id="pdfpane" style="margin:0; padding:0;">'
                 '<div style="padding:2px 4px;">%s<span style="padding-left:'
                 '10px;">%s</span></div></body>'
                 % (controls, _escape(status)))
+
+
+def _rgb(text, fallback=(192, 197, 206)):
+    """"#rrggbb" or "#rgb" -> (r, g, b). view.style() gives the first."""
+    value = (text or "").strip().lstrip("#")
+    try:
+        if len(value) == 3:
+            return tuple(int(c * 2, 16) for c in value)
+        if len(value) >= 6:
+            return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        pass
+    return fallback
 
 
 def _escape(text):

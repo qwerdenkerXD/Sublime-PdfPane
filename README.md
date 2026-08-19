@@ -28,10 +28,11 @@ position.
   default: a PDF looks as its author made it unless you ask otherwise
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
-- Search the text and highlight the matches on the page itself, from a find
-  bar that searches as you type and carries previous, next and close as
-  clickable controls — and nothing it cannot do. Typography and spelling do
-  not have to match:
+- Search the text and highlight the matches on the page itself, from
+  Sublime's own find panel, searching as you type. What that panel offers
+  and a PDF reader cannot do — Find All, Quick Add Next, replace — says so
+  rather than doing something else. `find_ui` offers two alternatives.
+  Typography and spelling do not have to match:
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,
   `Grösse`, `Grosse` and `Groesse` all find each other
@@ -92,8 +93,8 @@ Inside a PdfPane tab:
 | `up` / `down` | Scroll |
 | `pageup` / `pagedown`, `space` / `shift+space` | Scroll a screen |
 | `home` / `end` | Start / end of document |
-| `ctrl+f` | Open the find bar |
-| `enter` / `shift+enter` | Next / previous match, in the find bar |
+| `ctrl+f` | Open the find panel |
+| `enter` / `shift+enter` | Next / previous match, in the find panel |
 | `f3` / `shift+f3` | Find next / previous, anywhere |
 | `escape` | Close the find bar, or clear the highlights |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
@@ -219,6 +220,11 @@ there. The ones worth knowing:
   MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
   and costs nothing
 - `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
+- `find_ui` — `"native"` uses Sublime's find panel, `"bar"` a panel of
+  PdfPane's own carrying only previous/next/close, `"prompt"` the plain
+  one-line input. Native by default because it is the editor's own chrome;
+  its unsupported controls cannot be hidden, since nothing in the API
+  reaches panel chrome, so they report why they cannot instead
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
 - `synctex` / `synctex_click` / `synctex_path` — LaTeX synchronisation, the
   click gesture that drives inverse search, and where the binary is

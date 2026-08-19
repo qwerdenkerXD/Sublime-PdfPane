@@ -38,6 +38,43 @@ _ROW = ("line-height:0; font-size:0; position:relative; "
 BODY_OPEN = '<body id="pdfpane" style="margin:0; padding:0;">'
 
 
+# The find bar's controls, as bitmaps rather than characters. "◀" and "✕"
+# are arrowheads on one machine and empty boxes on the next; a package
+# cannot ship a font, but it can ship the shape, and minihtml loads images
+# from data: URLs anyway because that is how a page reaches the screen at
+# all. Square, so renderer.glyph_png can scale them to whatever the row
+# needs; any non-space character is ink.
+CONTROL_SHAPES = {
+    "prev": ("    x    ",
+             "   xx    ",
+             "  xxx    ",
+             " xxxx    ",
+             "xxxxx    ",
+             " xxxx    ",
+             "  xxx    ",
+             "   xx    ",
+             "    x    "),
+    "next": ("    x    ",
+             "    xx   ",
+             "    xxx  ",
+             "    xxxx ",
+             "    xxxxx",
+             "    xxxx ",
+             "    xxx  ",
+             "    xx   ",
+             "    x    "),
+    "close": ("xx     xx",
+              "xxx   xxx",
+              " xxx xxx ",
+              "  xxxxx  ",
+              "   xxx   ",
+              "  xxxxx  ",
+              " xxx xxx ",
+              "xxx   xxx",
+              "xx     xx"),
+}
+
+
 def clamp_bands(bands, width, height):
     """Drop or crop bands that do not fit the page box.
 

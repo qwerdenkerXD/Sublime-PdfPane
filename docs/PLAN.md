@@ -29,14 +29,15 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**356 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+**360 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
 synctex 1.5, no skips). `python3 tests/run.py`; thirteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
-- **M7** the find bar: a panel of our own carrying previous, next and close
-  as minihtml controls, searching as you type. Built 2026-08-19 on four
-  facts section 14 of the self-check measured; **not yet pressed in the
-  editor**.
+- **M7** the find UI. Sublime's own panel, adopted and driven, with what it
+  cannot do saying so; `find_ui` also offers a bar of ours and the plain
+  prompt. Built 2026-08-19 — the bar first, on four facts section 14
+  measured, then reversed on how it felt. **Not yet pressed in the
+  editor.**
 
 **Remaining, in the order they will be done — release is last, and this
 document is ordered to match:**
@@ -616,7 +617,7 @@ Still unresolved: an encrypted PDF does not prompt on his machine although
 wrong password, right password — and passes. `unlock()` prints every hop now;
 which line is missing will say which one drops it.
 
-## M7 — the find bar  *(built 2026-08-19; needs the editor)*
+## M7 — the find UI  *(built 2026-08-19; needs the editor)*
 
 Asked for directly: use the editor's own search UI instead of an input panel.
 
@@ -696,13 +697,13 @@ route: an **output panel**, which is what was measured, rather than the
 one-line input widget, which is dismissed the moment focus moves and was
 never pressed.
 
-So `findbar.py` is the bar rather than an adoption of Sublime's, and it
+So `findui.py` grew a bar rather than an adoption of Sublime's, and it
 carries only what the viewer can do — previous, next, close. There is no case
 toggle because `fold()` lowercases unconditionally, no regex because
 `search_page` matches literally, and no "find all" because a total means
 reading the text of every page that might match. Nothing is on it to disable.
 
-The parts that had to be got right, and are in `findbar_probe.py` because
+The parts that had to be got right, and are in `findui_probe.py` because
 each is a shape that has gone wrong in this package before:
 
 - **Typing coalesces.** A search per keystroke queues an XML fetch per
@@ -719,8 +720,41 @@ each is a shape that has gone wrong in this package before:
 - **The panel is a real buffer**, so a pasted newline is a second line of
   query. It is taken back out.
 
-`find_bar` turns the whole thing off, back to the plain prompt, because all
-four facts were measured on one platform and one build.
+### And then it was rejected, on how it felt
+
+*"It doesn't look well. It is a Terminal feeling inside a GUI."* Which is
+fair and was not something a measurement was ever going to say: underneath
+the controls it is a text buffer with a caret in it, and no amount of
+styling changes that. He also asked for the control glyphs to be
+platform-independent, which they were not -- `◀` and `✕` are arrowheads on
+one machine and empty boxes on the next.
+
+Both answers are in the current shape:
+
+- **`find_ui` ships `"native"`.** Sublime's own panel, adopted after all.
+  It looks like the editor because it is the editor, and its buttons are
+  Sublime's rather than glyphs of ours. Its Enter, shift+Enter and two arrow
+  buttons run `find_next`/`find_prev`, which `PdfPaneListener` answers; its
+  query is read from the widget (`element() == "find:input"`) and searched
+  incrementally; and the nine commands it can start that mean nothing over a
+  buffer of page numbers -- Find All, Quick Add Next, replace and the rest --
+  are replaced by a sentence saying why. That is the closest thing to a
+  disabled button that exists here.
+- **The controls are bitmaps now, not characters.** `renderer.glyph_png`
+  draws a 9x9 bitmap into an RGBA PNG data: URL and `overlay.CONTROL_SHAPES`
+  holds the shapes, in the pure module because `tests/` may not import
+  anything that imports `sublime`. A package cannot ship a font; it can ship
+  the shape.
+- **`"bar"` and `"prompt"` stay reachable.** This is a judgement about how
+  something feels, made on one machine, and a setting is cheaper than being
+  wrong. The plain prompt is incremental now too -- `on_change` is a callback
+  it always had and never used.
+
+**The rule worth keeping**: four measurements said the bar was *possible* and
+none of them could say it was *right*. A measurement answers "does this
+work"; only a person answers "does this belong here". Build the thing the
+platform makes native unless there is a reason not to, and treat a custom
+control surface as the fallback rather than the goal.
 
 ## Verification
 

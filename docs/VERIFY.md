@@ -5,7 +5,7 @@ under "the first editor pass" and "the second editor pass" — this file is
 only what is still to be pressed, so it stays short enough to work through in
 one sitting.
 
-Nothing here can be answered headlessly: 356 tests and thirteen probes cannot
+Nothing here can be answered headlessly: 360 tests and thirteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
 
 ## Settings, before anything else
@@ -77,44 +77,40 @@ both paths when it declines instead of staying silent.
       either way. Either *"a save reached the PDF tab and was undone"*, or
       the two paths the net could not match.
 
-## 3. The find bar, built on your three yeses
+## 3. Search, after the reversal
 
-Section 14 said a panel takes a phantom, gives it room, delivers a press and
-stays open under it — so `ctrl+f` now opens a bar of our own instead of a
-one-line prompt. It searches as you type, and it carries **only what this
-viewer can do**: previous, next, close. No case toggle (`fold()` lowercases
-unconditionally), no regex (matching is literal), no Find All (a total means
-reading the text of every page that might match).
+You said the bar reads as a terminal inside a GUI, so `ctrl+f` now opens
+**Sublime's own find panel**, driven by PdfPane. It looks like the editor
+because it is the editor, and its buttons are Sublime's rather than glyphs
+of ours.
 
-`findbar_probe.py` covers the wiring — coalescing, the late status, the tab
-going away underneath, a pasted newline. What it cannot cover is any of the
-following.
+`findui_probe.py` covers the interception and the coalescing. What it cannot
+cover:
 
-- [ ] `ctrl+f` in a PDF opens the bar, with the previous query selected.
-- [ ] Type a word: it searches when you stop, not on every keystroke, and the
-      bands appear.
-- [ ] The **status** beside the controls keeps up — it should say which page
-      it is searching, then where it landed.
-- [ ] `enter` and `shift+enter` walk the matches. **Typing and pressing enter
-      in one motion** must search once, not twice.
-- [ ] Press `◀` and `▶` with the mouse: same thing, and **the bar stays
-      open** with the caret where it was.
-- [ ] `escape` and `✕` both close it and take the highlights off.
-- [ ] Close the PDF tab with the bar open: the bar goes too, and nothing is
-      left behind.
-- [ ] The pointer over a control — is it the arrow, or the hand? (`cursor` is
-      honoured on a bare `<a>`; whether that holds in a panel is unmeasured.)
-- [ ] Set `"find_bar": false` and check the plain prompt still works. That is
-      the way out if any of the above is wrong on your machine.
+- [ ] `ctrl+f` in a PDF opens the normal find panel. Typing searches the
+      **PDF** as you stop typing, and the bands appear on the page.
+- [ ] `enter`, `shift+enter` and the panel's **two arrow buttons** all walk
+      the matches. Typing and pressing enter in one motion searches once.
+- [ ] The panel's caret and selection must never land in the page-number
+      buffer behind it — if the view jumps to a line of page numbers,
+      something is not intercepted and I need to know which button did it.
+- [ ] **Find All**, `ctrl+d`, `ctrl+e` and the replace panel each say why
+      they cannot rather than doing something. They stay on the panel; there
+      is no API that hides or greys one.
+- [ ] `escape` closes the panel; the highlights stay until `escape` in the
+      tab. `f3` / `shift+f3` keep walking with the panel closed.
+- [ ] `ctrl+f` in a **`.tex`** must be completely unaffected.
 
-## 3a. Still to press: how it looks
+### The two alternatives, if native still is not right
 
-Nothing measured any of this, and it is the part a screenshot answers fastest:
+Both are one setting away, and both are worth a minute so you can compare:
 
-- [ ] Is one line of panel plus a row of controls the right height, or should
-      the controls sit **inline** beside the query?
-- [ ] Do the glyphs `◀ ▶ ✕` render on your system font, or come out as
-      boxes?
+- [ ] `"find_ui": "bar"` — PdfPane's own panel. The controls are **bitmaps
+      now, not characters**, so they cannot come out as boxes; they take
+      their colour from the scheme. Is it better or worse than native?
+- [ ] `"find_ui": "prompt"` — the plain one-line input, which is the widget
+      Sublime uses for Go to Line. It searches as you type now, which it
+      never did before.
 
 ## 4. Still open from earlier rounds
 

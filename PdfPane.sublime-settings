@@ -99,21 +99,28 @@
     // never use. Turn it on if you want ${file} to work; it is one line.
     "report_file_name": false,
 
-    // Search in a bar of our own -- a panel that carries previous, next and
-    // close as clickable controls, and searches as you type -- instead of
-    // the plain one-line prompt.
+    // Which search interface ctrl+f opens.
     //
-    // Sublime's own find panel is not reusable here: its buttons (Find All,
-    // In Selection, regex, whole word) mean nothing over a buffer of page
-    // numbers, and no API reaches panel chrome to disable them. There is no
-    // button in the API at all, so the bar draws its controls in minihtml.
+    //   "native"  Sublime's own find panel (the default)
+    //   "bar"     a panel of PdfPane's own, with only the controls it
+    //             supports: previous, next, close
+    //   "prompt"  the plain one-line input
     //
-    // Set this to false for the plain prompt. It is worth knowing that all
-    // four facts the bar rests on -- a panel accepts a phantom, gives it
-    // room, delivers its press, and stays open under it -- were measured on
-    // Windows and build 4200 only. Section 14 of "PdfPane: Self-check"
-    // measures them wherever you are.
-    "find_bar": true,
+    // "native" looks like the rest of the editor, because it is the rest of
+    // the editor, and its buttons are Sublime's rather than glyphs of ours
+    // that may not exist in your font. Its Enter, its shift+Enter and its
+    // two arrow buttons search the PDF.
+    //
+    // What it CANNOT be made to do, it says: Find All, In Selection, Quick
+    // Add Next, replace. Those controls stay on the panel because nothing
+    // in the API reaches panel chrome to hide or grey one -- so instead of
+    // doing something wrong they report why they cannot.
+    //
+    // "bar" is the alternative for anyone who would rather see only what
+    // works. It draws its controls in minihtml, which is the only clickable
+    // thing a package can draw, and that means it is a text buffer wearing
+    // a row of controls rather than a native widget.
+    "find_ui": "native",
 
     // SyncTeX, the LaTeX <-> PDF correspondence.
     //
