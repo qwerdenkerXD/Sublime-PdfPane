@@ -84,6 +84,65 @@ for _ in range(40):
     time.sleep(0.02)
 check("without one, the tab reports it rather than hanging",
       v2.layout is None, "layout=%s" % (v2.layout is not None))
+
+# The prompt itself, which nothing exercised until an encrypted PDF reached
+# the editor and was refused in the console instead of being asked about.
+# open_at -> unlock -> a probe off the UI thread -> show_input_panel.
+class FakeWindow:
+    def __init__(self):
+        self.asked = []
+        self.opened = []
+        self._views = []
+    def id(self): return 7
+    def views(self): return list(self._views)
+    def active_view(self): return None
+    def focus_view(self, v): pass
+    def new_file(self, flags=0):
+        view = FakeView()
+        self._views.append(view)
+        return view
+    def show_input_panel(self, caption, initial, on_done, on_change, on_cancel):
+        self.asked.append((caption, on_done))
+        return FakeView()
+
+win = FakeWindow()
+sublime._windows.append(win)
+opened = []
+real_open = V.open_pdf
+V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None, \
+    unlockable=True: opened.append(password)
+
+# The case that shipped broken: discovery has not answered yet, which is true
+# for the first second of every session -- and the first PDF of a session is
+# exactly when someone opens one.
+saved_backend, V._backend = V._backend, None
+V._backend_error = None
+P.open_at(win, locked)
+for _ in range(20):
+    sublime.drain(); time.sleep(0.02)
+V._backend = saved_backend
+sublime.drain()
+for _ in range(20):
+    sublime.drain(); time.sleep(0.02)
+check("a locked document asks before renderer discovery answers",
+      len(win.asked) == 1, "%d prompt(s), opened=%r" % (len(win.asked), opened))
+
+if win.asked:
+    win.asked[0][1]("wrong")                 # refused, and it says so
+    for _ in range(20):
+        sublime.drain(); time.sleep(0.02)
+    check("a wrong password is refused and asked again",
+          len(win.asked) == 2 and win.asked[-1][0].startswith("Wrong"),
+          "%r" % ([a[0] for a in win.asked],))
+    win.asked[-1][1]("swordfish")
+    for _ in range(20):
+        sublime.drain(); time.sleep(0.02)
+    check("and the right one opens the tab with it",
+          opened == ["swordfish"], "%r" % (opened,))
+
+V.open_pdf = real_open
+sublime._windows.remove(win)
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

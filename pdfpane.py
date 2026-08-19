@@ -110,8 +110,15 @@ def unlock(window, path, proceed):
     once and forgetting it would unlock the geometry probe and nothing else,
     which is a document that opens and then renders no pages.
     """
+    name = os.path.basename(path)
     if not looks_encrypted(path):
+        # No print: this is every ordinary PDF, on every open.
         return proceed(None)
+    # From here on it says what it did, unconditionally. An encrypted
+    # document is rare, the chain is four hops long and three of them are on
+    # other threads, and "it did not ask" arrived once with nothing in the
+    # console to say which hop dropped it.
+    print("PdfPane: %s looks encrypted -- probing the renderer" % name)
     # Discovery is lazy and asynchronous, so V.backend() is None for the
     # first second of a session -- and the first PDF of a session is exactly
     # when someone opens one. Reading the backend straight out of the module
@@ -124,6 +131,8 @@ def unlock(window, path, proceed):
         # No backend is a different failure with its own message; opening
         # says it.
         if back is None:
+            print("PdfPane: %s: no renderer to probe with, opening anyway"
+                  % name)
             return proceed(None)
         _check_password(window, path, back, None, proceed)
 
@@ -142,9 +151,13 @@ def _check_password(window, path, back, password, proceed):
             wrong = False
         except PasswordRequired:
             wrong = True
-        except Exception:
+        except Exception as e:
             # Not this function's failure to report: opening the tab raises
-            # the same thing again, and the Viewer says it in one place.
+            # the same thing again, and the Viewer says it in one place --
+            # but which of the two happened decides whether a prompt appears,
+            # so the reason is worth a line.
+            print("PdfPane: %s: the probe failed for another reason (%s); "
+                  "opening without a password" % (os.path.basename(path), e))
             wrong = False
         # `again` is what tells the reader their password was refused rather
         # than that the document simply wants one: the first probe carries no
@@ -159,10 +172,13 @@ def _check_password(window, path, back, password, proceed):
 
 def _ask_password(window, path, back, proceed, again=False):
     name = os.path.basename(path)
+    window = window or sublime.active_window()
     if window is None:                          # nothing to ask in
-        return sublime.status_message(
-            "PdfPane: %s needs a password and there is no window to ask in"
-            % name)
+        message = ("PdfPane: %s needs a password and there is no window to "
+                   "ask in" % name)
+        print(message)
+        return sublime.status_message(message)
+    print("PdfPane: asking for the password to %s" % name)
     # show_input_panel is the only text prompt a package has, and it does not
     # mask: the password is on screen as it is typed. There is no masked
     # input in the API to use instead, so the README says so rather than
@@ -531,13 +547,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
         where the tab looks like an ordinary file to everything else.
         """
         path = view.settings().get("pdf_pane_path")
-        if not path or view.file_name() != path:
+        name = view.file_name()
+        if not path or not name:
+            return None
+        # normcase/abspath on both sides, not ==. retarget() is given an
+        # abspath and file_name() gives back whatever Sublime made of it, and
+        # on Windows those differ by case and by separator often enough that
+        # a plain comparison silently turns the net off -- which is the one
+        # failure mode this net must not have.
+        if os.path.normcase(os.path.abspath(name)) != \
+                os.path.normcase(os.path.abspath(path)):
             return None
         return path
 
     def on_pre_save(self, view):
         path = self._pdf_of(view)
         if path is None:
+            if view.settings().get("pdf_pane_path"):
+                # A save is reaching a PdfPane tab that the net does not
+                # recognise as one. Silence here reads as "the net held".
+                print("PdfPane: a save is reaching this tab and the rescue "
+                      "net does not cover it -- pdf_pane_path is %r but the "
+                      "tab reports %r"
+                      % (view.settings().get("pdf_pane_path"),
+                         view.file_name()))
             return
         try:
             size = os.path.getsize(path)
@@ -769,6 +802,18 @@ class PdfPaneGoBackCommand(PdfPaneBase):
         if viewer is None:
             return False
         return bool(viewer.forward if forward else viewer.back)
+
+    def is_visible(self, forward=False):
+        """Listed in a PdfPane tab whether or not there is anywhere to go.
+
+        The base class makes is_visible() mean is_enabled(), and here that
+        hid "PdfPane: Forward" at the one moment it means something: the
+        base signature takes no `forward`, so Sublime called it without one
+        and the Forward entry was shown or hidden according to the BACK
+        stack. Going back empties that stack, so the entry disappeared from
+        the palette in the same keystroke that filled the forward one.
+        """
+        return self.viewer() is not None
 
 
 class PdfPaneStepPageCommand(PdfPaneBase):

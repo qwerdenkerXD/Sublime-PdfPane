@@ -114,6 +114,36 @@ V.remember_page(PDF, 2)
 check("and the session value still wins over it",
       V.remembered_page(PDF) == 2 and view2._s.get("pdf_pane_page") == 9)
 
+# The ratchet. Restoring put the viewport on offsets[i], which is the
+# boundary between page i-1 and page i -- and chrome is an estimate until
+# calibrate() corrects it from the first real layout_extent() reading, at
+# which point every offset moves and a viewport parked on the boundary is
+# inside the page before. That page then got remembered, so every reopen
+# went one page lower. He counted it down by hand.
+# The earlier viewers first: they are still ticking, they are on the same
+# document, and remember_place() runs on every poll -- so a live tab on page
+# 9 re-stamps the store under any tab that opens after it. One tab per path
+# is what keeps that out of the editor (see find_view), and it is exactly
+# what M6 has to answer for.
+v2.close()
+v3.close()
+sublime.drain()
+V.remember_page(PDF, 3)
+V._places_dirty = False
+view4 = FakeView()
+v4 = V.Viewer(view4, PDF, backend)
+v4.start()
+for _ in range(40):
+    sublime.drain()
+    if v4.layout: break
+    import time; time.sleep(0.02)
+sublime.drain()
+v4.layout.calibrate(v4.layout.total_height() + 0.6 * v4.n_pages())
+v4.sync_wanted()
+v4.remember_place()
+check("and a reopen does not walk the page backwards",
+      V.remembered_page(PDF) == 3, "came back as %s" % V.remembered_page(PDF))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

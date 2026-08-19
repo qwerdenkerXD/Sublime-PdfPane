@@ -123,20 +123,27 @@ V._backend = StubBackend()
 
 P.PdfPaneOpenCommand(window).run(path=PDF, page=12)
 sublime.drain()
+# page_top, not offsets: a jump lands on the top of the page's IMAGE, which
+# is a whole page away from either boundary. Landing on offsets[i] -- the
+# boundary itself -- is what made the remembered page decrement by one on
+# every reopen.
 check("pdf_pane_open lands on the page it was given",
-      abs(view.y - v.layout.offsets()[11]) < 1,
-      "y=%.0f wanted %.0f" % (view.y, v.layout.offsets()[11]))
+      abs(view.y - v.layout.page_top(11)) < 1,
+      "y=%.0f wanted %.0f" % (view.y, v.layout.page_top(11)))
+check("and reads back as that page, not the one before",
+      v.layout.visible_range(view.y, 700.0)[0] == 11,
+      "reads back as page %d" % (v.layout.visible_range(view.y, 700.0)[0] + 1))
 check("and the jump is on the back stack", len(v.back) == 1)
 
 P.PdfPaneOpenCommand(window).run(path=PDF, page="7")
 sublime.drain()
 check("a page number arrives as a string from a key binding",
-      abs(view.y - v.layout.offsets()[6]) < 1, "y=%.0f" % view.y)
+      abs(view.y - v.layout.page_top(6)) < 1, "y=%.0f" % view.y)
 
 P.PdfPaneOpenCommand(window).run(path=PDF, page=400)
 sublime.drain()
 check("a page past the end clamps and says so",
-      abs(view.y - v.layout.offsets()[19]) < 1)
+      abs(view.y - v.layout.page_top(19)) < 1)
 
 view.y = 0.0
 P.PdfPaneOpenCommand(window).run(path=PDF)

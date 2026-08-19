@@ -123,6 +123,52 @@ class TestOffsets(unittest.TestCase):
         self.assertEqual(lay.position_from_anchor(0, 0.5), 0.0)
 
 
+class TestPageTop(unittest.TestCase):
+    """Scrolling to a page must land INSIDE it, not on its edge.
+
+    offsets[i] is the boundary between page i-1 and page i. Landing there
+    and then reading the page back out of the viewport is a ratchet: any
+    downward drift answers i-1, that gets remembered, and the next open
+    starts one page lower. It was reported as "it decrements by one each
+    time I reopen".
+    """
+
+    def lay(self):
+        lay = Layout(MIXED, chrome=24.0)
+        lay.set_width(600)
+        return lay
+
+    def test_the_page_reads_back_as_itself(self):
+        lay = self.lay()
+        for i in range(lay.n_pages()):
+            first, _last = lay.visible_range(lay.page_top(i), 700.0)
+            self.assertEqual(first, i, "page %d" % i)
+
+    def test_it_survives_a_recalibration(self):
+        # The drift that actually happens: chrome is an estimate, the first
+        # real layout_extent() reading corrects it, and every offset after
+        # page 0 moves. A viewport parked on offsets[i] is then in page i-1.
+        lay = self.lay()
+        tops = [lay.page_top(i) for i in range(lay.n_pages())]
+        edges = list(lay.offsets())
+        measured = lay.total_height() + 0.6 * lay.n_pages()
+        self.assertNotEqual(lay.calibrate(measured), 24.0)
+        moved = [i for i in range(1, lay.n_pages())
+                 if lay.visible_range(edges[i], 700.0)[0] != i]
+        self.assertTrue(moved, "the boundary has to drift, or there is "
+                               "nothing here to be robust against")
+        for i in range(lay.n_pages()):
+            self.assertEqual(lay.visible_range(tops[i], 700.0)[0], i,
+                             "page %d after recalibration" % i)
+
+    def test_page_zero_is_the_top_of_the_document(self):
+        self.assertEqual(self.lay().page_top(0), 0.0)
+
+    def test_out_of_range_is_clamped(self):
+        lay = self.lay()
+        self.assertEqual(lay.page_top(9999), lay.page_top(lay.n_pages() - 1))
+
+
 class TestCalibrate(unittest.TestCase):
 
     def test_recovers_real_chrome(self):

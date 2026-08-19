@@ -681,7 +681,7 @@ class Viewer:
         if 1 < remembered <= self.n_pages():
             x = self.view.viewport_position()[0]
             self.view.set_viewport_position(
-                (x, self.layout.offsets()[remembered - 1]), False)
+                (x, self.layout.page_top(remembered - 1)), False)
         self._ensure_worker()
         self.sync_wanted()
         # Links are read now, not on the first search: a reader who clicks a
@@ -2024,28 +2024,44 @@ class Viewer:
                     "there" % len(bands))
         elif on_a_line:
             boxes = self.line_boxes.get(page)
-            if not boxes:
-                return self._set_sync_status(
-                    "PdfPane: no text spans known for page %d yet"
-                    % (page + 1))
-            # Four spans spread down the page, so the bands do not overlap
-            # and a press can only mean one of them.
-            count = len(boxes) // 4
-            picks = [self._span_near(boxes, box.h_pt * f)
-                     for f in (0.30, 0.45, 0.60)]
-            a, b, c = (tuple(boxes[k * 4:k * 4 + 4]) for k in picks)
-            bands = [
-                (a, "span %d, exactly as its target would be" % picks[0]),
-                ((b[0], (b[1] + b[3]) / 2.0 - (b[3] - b[1]) * 1.5,
-                  b[2], (b[1] + b[3]) / 2.0 + (b[3] - b[1]) * 1.5),
-                 "span %d, three times taller" % picks[1]),
-                ((box.w_pt * 0.08, c[1], box.w_pt * 0.92, c[3]),
-                 "span %d, same height, full width" % picks[2]),
-                ((box.w_pt * 0.25, box.h_pt * 0.75,
-                  box.w_pt * 0.75, box.h_pt * 0.88),
-                 "a big band, the control"),
-            ]
-            note = "%d bands on real text, of %d spans" % (len(bands), count)
+            # Degraded rather than refused: this is the palette entry, and a
+            # reader who runs it wants an answer to "does a press reach the
+            # page at all". Falling through to the single band answers that
+            # much; refusing answers nothing and reads as the command being
+            # broken. It said "no text spans known for page N yet" and drew
+            # nothing, and the report was that only the green band appeared.
+            if not boxes or len(boxes) // 4 < 3:
+                # And start the index, so running it again answers the
+                # sharper question. A document with no SyncTeX data indexes
+                # lazily -- on its first search -- so an ordinary PDF has no
+                # spans at all until something asks for them, which is why
+                # this always drew the plain band.
+                self.start_index()
+                note = ("in the middle of the page -- no text index for "
+                        "page %d yet, so this is the plain band. Reading "
+                        "the text now; run it again for four bands on real "
+                        "lines" % (page + 1))
+                on_a_line = False
+            else:
+                # Four spans spread down the page, so the bands do not overlap
+                # and a press can only mean one of them.
+                count = len(boxes) // 4
+                picks = [self._span_near(boxes, box.h_pt * f)
+                         for f in (0.30, 0.45, 0.60)]
+                a, b, c = (tuple(boxes[k * 4:k * 4 + 4]) for k in picks)
+                bands = [
+                    (a, "span %d, exactly as its target would be" % picks[0]),
+                    ((b[0], (b[1] + b[3]) / 2.0 - (b[3] - b[1]) * 1.5,
+                      b[2], (b[1] + b[3]) / 2.0 + (b[3] - b[1]) * 1.5),
+                     "span %d, three times taller" % picks[1]),
+                    ((box.w_pt * 0.08, c[1], box.w_pt * 0.92, c[3]),
+                     "span %d, same height, full width" % picks[2]),
+                    ((box.w_pt * 0.25, box.h_pt * 0.75,
+                      box.w_pt * 0.75, box.h_pt * 0.88),
+                     "a big band, the control"),
+                ]
+                note = ("%d bands on real text, of %d spans"
+                        % (len(bands), count))
         self.probe = (page, bands)
         self.repaint_pages([page])
         message = ("PdfPane: page %d now carries %s -- press each one; it "
@@ -2759,7 +2775,7 @@ class Viewer:
             self.push_history()
         i = max(0, min(int(page) - 1, self.n_pages() - 1))
         x = self.view.viewport_position()[0]
-        self.view.set_viewport_position((x, self.layout.offsets()[i]), False)
+        self.view.set_viewport_position((x, self.layout.page_top(i)), False)
         self.sync_wanted()
         self.update_status()
 

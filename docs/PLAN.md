@@ -566,6 +566,84 @@ rasters, the text index, the links and the SyncTeX data, and a `View` owning
 the phantoms, the viewport and the zoom. It also happens to be what would
 make `Viewer` testable without the harness. After release, not before.
 
+## The second editor pass  *(2026-08-19)*
+
+Four more, and one of them is the nastiest kind: a **ratchet**, a bug whose
+own output is its next input.
+
+- **Reopening a document walked the page backwards, one per open.** The
+  restore scrolled to `offsets[i]` — the *boundary* between page i-1 and
+  page i. `chrome` is an estimate until `calibrate()` corrects it from the
+  first real `layout_extent()` reading, and when it does every offset after
+  page 0 moves; a viewport parked on the boundary is then inside the page
+  before. That page is what `remember_place()` then stores, so the next open
+  starts one lower, forever. `Layout.page_top(i)` returns the top of the
+  page's *image* instead — a whole page height from either edge, which
+  absorbs both the rounding and the recalibration — and `goto()` uses it too,
+  so every jump benefits. `nav_probe.py` reproduces the countdown; four
+  tests in `test_layout.py` pin it.
+
+  **The general shape is worth naming: never park state on a boundary you
+  will read back through a value that can drift.**
+- **"PdfPane: Forward" was missing from the palette exactly when it was
+  useful.** `PdfPaneBase.is_visible()` means `is_enabled()`, and the base
+  signature takes no `forward`, so Sublime called it without one and the
+  Forward entry was shown according to the BACK stack — which going back
+  empties.
+- **The click test drew one band, not four.** The four-band variant is
+  `on_a_line`, the palette entry ran the plain one, and `on_a_line` refused
+  outright when the page had no text index — which an ordinary PDF has none
+  of until something searches it. It starts the index and degrades with a
+  message now. A diagnostic that answers nothing reads as a broken
+  diagnostic.
+- **The save rescue net compared paths as strings.** `retarget()` is given an
+  abspath and `file_name()` gives back whatever Sublime made of it; on
+  Windows those differ by case. `normcase(abspath(...))` on both sides, and
+  it prints both paths when it declines rather than staying silent — a net
+  that quietly turns itself off is worse than no net.
+
+Still unresolved: an encrypted PDF does not prompt on his machine although
+`lock_probe.py` now drives the whole chain — discovery unanswered, prompt,
+wrong password, right password — and passes. `unlock()` prints every hop now;
+which line is missing will say which one drops it.
+
+## M7 — adopting Sublime's find panel  *(not started)*
+
+Asked for directly: use the editor's own search UI instead of an input panel.
+
+**The buttons cannot be disabled.** There is no API that reaches panel
+chrome — no way to hide, grey or relabel a control on the find panel. That
+part is simply not available.
+
+**The panel itself can be adopted**, and the route is short, because
+everything it does funnels through three commands. From Sublime's own
+`Default (Windows).sublime-keymap`: Enter is `find_next`, shift+Enter is
+`find_prev`, alt+Enter is `find_all {"close_panel": true}`, and the buttons
+run the same. So:
+
+1. Let `show_panel {"panel": "find"}` through in a PdfPane tab instead of
+   answering it with `pdf_pane_find`.
+2. Read the query from the panel's own view. Sublime's `history_list.py`
+   does exactly this: `view.element()` returns `"find:input"`, and its
+   content is `view.substr(...)`, tracked with `on_modified`.
+3. Replace `find_next`/`find_prev` with `pdf_pane_find_next`, the way
+   `save`, `print` and the font-size commands are already replaced. In
+   `on_window_command`, `window.active_view()` is still the PDF tab while
+   the panel has focus — `history_list.py` relies on that.
+4. `find_all`, `find_under_expand` (`ctrl+d`), `find_all_under` and
+   `slurp_find_string` (`ctrl+e`) have no meaning over a buffer of page
+   numbers: intercept and say so.
+5. The toggles live in the panel view's settings. Case, whole word and wrap
+   are cheap to honour in `search_page`; regex is a separate job. Whichever
+   are not honoured must **report**, since they cannot be greyed.
+
+**The risk is completeness, and it is the whole risk.** Anything not
+intercepted runs Sublime's own search over the buffer — one line per page —
+selecting a page-number line and moving the caret; with the panel's
+`highlight` option on it does that on every keystroke. There is no headless
+coverage for any of it: `on_query_context`, panel focus and widget elements
+are all editor-only. That is what puts this after release rather than before.
+
 ## M5 — Tests and release
 
 - **Headless tests over `layout.py` and the pure renderer helpers**, with

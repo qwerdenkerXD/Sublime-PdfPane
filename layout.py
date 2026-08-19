@@ -94,6 +94,27 @@ class Layout:
             self._total = y
         return self._offsets
 
+    def page_top(self, i):
+        """Layout y to scroll to for page i: the top of its IMAGE.
+
+        Not offsets[i], which is the top of the page's LINE and therefore the
+        boundary between two pages -- and landing on a boundary is landing
+        one rounding error above the page you asked for. It happens: chrome
+        is an estimate until calibrate() corrects it from the first real
+        layout_extent() reading, every offset after page 0 moves when it
+        does, and a viewport parked exactly on offsets[i] is then inside
+        page i-1. Reopening a document remembered one page less each time,
+        every time, because the remembered page is read back from the
+        viewport that was restored from it.
+
+        offsets[i] + chrome is a whole page height away from either
+        boundary, which absorbs both the rounding and the recalibration.
+        Page 0 stays at 0.0: the top of the document is not a boundary.
+        """
+        if i <= 0:
+            return 0.0
+        return self.offsets()[min(i, self.n_pages() - 1)] + self.chrome
+
     def total_height(self):
         self.offsets()
         return self._total

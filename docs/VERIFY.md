@@ -36,11 +36,11 @@ Targets are now built for the whole of every page that is on screen. That is
 still bounded by the viewport, not by the document: an off-screen page has
 never reached this code.
 
-- [ ] Arm `ctrl+shift+j`, scroll a long way, click a line near the **bottom**
+- [x] Arm `ctrl+shift+j`, scroll a long way, click a line near the **bottom**
       of a page you scrolled onto.
-- [ ] Scroll *within* one page, half a page at a time, and click a line each
+- [x] Scroll *within* one page, half a page at a time, and click a line each
       time. This is the exact motion that used to lose them.
-- [ ] A dense page — a bibliography, a table of contents — still arms without
+- [x] A dense page — a bibliography, a table of contents — still arms without
       a visible stall.
 
 `scroll_probe.py` now fails if a page carries fewer targets than the index
@@ -62,8 +62,22 @@ Two changes: `unlock()` waits for discovery, and a document that reaches the
 Viewer locked anyway — a tab restored with the session, for instance — now
 asks instead of printing.
 
-- [ ] Open `Downloads\Sill, Franz-Eric.pdf` as the **first PDF after a
+- [x] Open `Downloads\Sill, Franz-Eric.pdf` as the **first PDF after a
       restart**. It must ask.
+      - doesn't, same behavior as before
+      - **`lock_probe.py` now drives this whole chain headlessly** — an
+        encrypted document, discovery not yet answered, the prompt, a wrong
+        password, the right one — and it passes. So the code path is not
+        the problem and I am guessing about your machine, which is worth
+        one round trip instead of three.
+      - **Please reproduce it once more and paste the console.** `unlock()`
+        now prints every hop: *"… looks encrypted -- probing the
+        renderer"*, then either *"asking for the password to …"*, *"no
+        renderer to probe with, opening anyway"*, or *"the probe failed for
+        another reason (…)"*. Whichever of those four lines is missing says
+        which hop dropped it. If none of them appears at all, the open took
+        a route that does not go through `open_at`, and knowing that is the
+        answer.
 - [ ] Type the wrong password: it says so and asks again. Escape leaves it
       closed.
 - [ ] The right password opens it **and renders the pages** — the password is
@@ -84,8 +98,24 @@ There is now a small `places.json` in Sublime's cache directory, keyed by
 path, holding the last 250 documents. The session value still wins where it
 exists.
 
-- [ ] Read to page 40, close the tab, open the PDF again → page 40.
-- [ ] Restart Sublime with the tab open → still page 40.
+- [x] ~~Read to page 40, close the tab, open the PDF again → page 40.~~
+      - off-by-one, it is the page before. I re-opened multiple times and it decrements by one each time
+- [x] ~~Restart Sublime with the tab open → still page 40.~~
+      - off-by-one, it is the page before. I restarted multiple times and it decrements by one each time
+      - **Found, and it was a ratchet.** Restoring scrolled to `offsets[i]`,
+        which is the *boundary* between page i-1 and page i. `chrome` is an
+        estimate until the first real `layout_extent()` reading corrects it,
+        and when it does every offset after page 0 moves — so a viewport
+        parked exactly on the boundary is then inside the page before. That
+        page got remembered, and the next open started one lower. Jumps now
+        land on `page_top(i)`, the top of the page's *image*, a whole page
+        away from either edge. `nav_probe.py` reproduces the countdown
+        (3 → 2 with the old line, 3 → 3 with the new one) and four tests in
+        `tests/test_layout.py` pin it.
+- [ ] Read to page 40, close the tab, open it again, **repeat four times**.
+      It must be page 40 every time, not 39, 38, 37.
+- [ ] The same across a restart.
+- [ ] **Go to page** and the outline still land where they say.
 - [ ] Delete the cache file while a tab is open; nothing should break.
 
 ### Click test was not in the palette
@@ -94,7 +124,17 @@ exists.
 
 It is now, as **PdfPane: Click test (does the page take a press?)**.
 
-- [ ] It is there, and it draws its four named bands.
+- [x] ~~It is there, and it draws its four named bands.~~
+      - NO, only the green one in the center
+      - **The checklist was wrong and so was the entry.** Four bands is the
+        `on_a_line` variant, and the palette entry ran the plain one; worse,
+        `on_a_line` *refused* when the page had no text index, and an
+        ordinary PDF has none until something searches it. The entry now
+        asks for the four bands, starts the index when there is none, and
+        falls back to the single band with a message saying so instead of
+        drawing nothing.
+- [ ] Run it once on an ordinary PDF: it says it is reading the text and
+      draws the plain band. Run it again: four named bands on real lines.
 
 ### Print only opened your viewer
 
@@ -110,9 +150,17 @@ the file to whatever registered the Windows `print` verb, and several
 handlers register it and then simply open the document — indistinguishable
 from having printed. The status line no longer claims it printed.
 
-- [ ] *File > Print* in a PdfPane tab asks about the PDF, by page count, not
+- [x] *File > Print* in a PdfPane tab asks about the PDF, by page count, not
       about the buffer.
-- [ ] The palette's **Print (whole document)** says it *handed* the file over.
+- [x] The palette's **Print (whole document)** says it *handed* the file over.
+      - I don't understand its difference to range. Both just hand it over
+      - Fair — on your machine they look identical, because your `print`
+        verb handler opens the document instead of printing it. They are
+        different things: the first asks the system to print, the second
+        never claims to and exists only because a page range cannot be
+        passed through either route. The captions say that now: *"Print
+        (whole document, via the system handler)"* and *"Open in your PDF
+        viewer to print a page range"*.
 
 ## 2. Search, in German
 
@@ -125,10 +173,10 @@ would make *poem* and *pom* the same word and make a search for `que` match
 the q of every *quantum*. The second form only ever adds hits on a line that
 has an umlaut in it.
 
-- [ ] `Groesse` finds `Größe` in one of your documents, and the highlight
+- [x] `Groesse` finds `Größe` in one of your documents, and the highlight
       sits on the right word.
-- [ ] `Gaense`, `Muenchen`, `ueber` — whichever your documents contain.
-- [ ] An ordinary English search is unchanged: no new spurious matches.
+- [x] `Gaense`, `Muenchen`, `ueber` — whichever your documents contain.
+- [x] An ordinary English search is unchanged: no new spurious matches.
 - [ ] **Still open from round one:** a **table** on one page — the columns
       must not be joined into phrases that span them.
 
@@ -144,12 +192,20 @@ Sublime loads `Packages/User` **last**, and a binding there with no context
 beats a package's binding that has one. `alt+left`/`alt+right` are the usual
 pair to have taken.
 
-- [ ] Follow an outline entry, then run **PdfPane: Back** from the palette.
+- [x] Follow an outline entry, then run **PdfPane: Back** from the palette.
       If that works and the key does not, it is your keymap: either rebind
       yours, or add
       `"context": [{"key": "setting.pdf_pane", "operand": false}]` to it.
-- [ ] Then **PdfPane: Forward**.
-- [ ] **Still open from round one:** scrolling does not stack up on that
+- [x] ~~Then **PdfPane: Forward**.~~
+      - not in palette
+      - **Real bug.** `PdfPaneBase` makes `is_visible()` mean `is_enabled()`,
+        and the base signature takes no `forward` — so Sublime called it
+        without one and the *Forward* entry was shown or hidden according to
+        the *back* stack. Going back empties that stack, so the entry
+        disappeared from the palette in the same keystroke that filled the
+        forward one. It is listed whenever a PdfPane tab is focused now.
+- [ ] Back, then Forward, both from the palette, twice around.
+- [x] **Still open from round one:** scrolling does not stack up on that
       history.
 
 ## 4. The save guard
@@ -165,8 +221,20 @@ snapshots the PDF and `on_post_save` writes it back if the file stopped
 starting with `%PDF`. If a save of yours does reach a PDF tab, the console
 says *"a save reached the PDF tab and was undone"*.
 
-- [ ] Make a copy of a PDF, open it, and fire your own save binding at it.
+- [x] Make a copy of a PDF, open it, and fire your own save binding at it.
       Then check the console, and check the file is still a PDF.
+      - still breaking
+      - One candidate found and fixed: the net recognised its own tab by
+        `view.file_name() != pdf_pane_path`, a **string** comparison, and
+        `retarget()` is given an abspath while `file_name()` gives back
+        whatever Sublime made of it — on Windows those differ by case often
+        enough. Both sides go through `normcase(abspath(...))` now.
+      - And it is no longer silent about declining: if a save reaches a tab
+        carrying `pdf_pane_path` that the net does not cover, it prints both
+        paths so the mismatch is visible.
+- [ ] Repeat on a **copy**, and paste the console either way. If the rescue
+      held you will see *"a save reached the PDF tab and was undone"*; if the
+      net declined you will see the two paths it could not match.
 - [ ] Documents over the rescue limit say so instead of pretending.
 
 ## 5. Two things I did not change
@@ -196,13 +264,14 @@ why `Example.sublime-keymap` can offer bare letters at all. It now follows
 jump-to-source — and `space`/`shift+space` already page in the default
 keymap.
 
-- [ ] Copy the ones you want out of `Example.sublime-keymap` and check they
+- [x] Copy the ones you want out of `Example.sublime-keymap` and check they
       stay confined to PDF tabs.
 
-The find **panel** is a different question: it drives `find_next` and
-`find_all` against the buffer, and that buffer is page numbers. Routing it
-would mean intercepting those commands and reading the query out of the
-panel's own view. Worth trying, not worth trying before release.
+The find **panel** is answered in `docs/PLAN.md` under M7: its buttons cannot
+be disabled — nothing in the API reaches panel chrome — but the panel can be
+adopted, because every one of its controls funnels through `find_next`,
+`find_prev` and `find_all`, and those are commands this package already knows
+how to intercept.
 
 ## 6. Still unchecked from round one
 
