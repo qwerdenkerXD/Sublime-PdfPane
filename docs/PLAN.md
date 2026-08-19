@@ -29,13 +29,19 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**352 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+**356 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
 synctex 1.5, no skips). `python3 tests/run.py`; twelve probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
-**Remaining: M5**, and it is smaller than it was: the self-check it wanted
-already ships at twelve sections. **M6** — one document, several views —
-is a real refactor and comes after release.
+**Remaining, in the order they will be done — release is last, and this
+document is ordered to match:**
+
+1. **M6** — one document, several views. The `Viewer`/`Document` split, so
+   opening a PDF in a second window mirrors the tab instead of refusing.
+2. **M7** — PdfPane's own find panel, since Sublime's cannot have its
+   unsupported buttons taken away.
+3. **M5** — tests and release, now at the end of this file. It is smaller
+   than it was: the self-check it wanted already ships at twelve sections.
 
 ## What minihtml actually does here
 
@@ -644,29 +650,6 @@ selecting a page-number line and moving the caret; with the panel's
 coverage for any of it: `on_query_context`, panel focus and widget elements
 are all editor-only. That is what puts this after release rather than before.
 
-## M5 — Tests and release
-
-- **Headless tests over `layout.py` and the pure renderer helpers**, with
-  fixtures for the cases that silently corrupt: inherited page box, CropBox ≠
-  MediaBox, `/Rotate 90`, mixed page sizes, truncated file, encrypted,
-  multi-level outline. Assert backend equivalence. *(Built: 113 tests. Extend
-  with overlay-geometry cases — page-y to `top:` offset conversion is pure
-  arithmetic and belongs in `layout.py`.)*
-- **`PdfPane: Self-check`, shipped** — sections 1–10, including the visual
-  check and the interactive click probe. Two verdicts need a human
-  (`overlay`'s z-order and `click`), and they say so rather than guessing.
-- **The self-check is instrumentation, not mitigation.** Seek reports via a
-  pre-release tag and an ST forum thread; if a platform fails `data:`, box
-  reservation, or overlays, ship with `platforms` restricted to those that
-  pass rather than shipping broken. **Every one of the four minihtml
-  behaviours the design rests on is measured on Windows/4200 only.**
-- **Release entry**: fork `sublimehq/package_control_channel`, insert
-  alphabetically, `{"name": "PdfPane", "labels": ["pdf", "viewer", "latex"],
-  "releases": [{"sublime_text": ">=4107", "tags": true}]}`. A missing
-  `sublime_text` key defaults to `*`, which would load the package into ST3's
-  3.3 host where `subprocess.run` does not exist. The `plugin_loaded()`
-  version guard is already in place as belt and braces.
-
 ## Verification
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn
@@ -863,3 +846,31 @@ must not leave the index permanently empty, which would answer *no matches*
 for the rest of the session; and **a scanned PDF with no text layer must say
 so** rather than reporting no matches for every query a user will ever run.
 No fixture has a text-free page, so that path is untested — add one.
+
+
+## M5 — Tests and release  *(last, deliberately)*
+
+Moved to the end on 2026-08-19: M6 and M7 both change what a reader sees,
+and shipping to Package Control and then changing it twice is a worse first
+impression than shipping once.
+
+- **Headless tests over `layout.py` and the pure renderer helpers**, with
+  fixtures for the cases that silently corrupt: inherited page box, CropBox ≠
+  MediaBox, `/Rotate 90`, mixed page sizes, truncated file, encrypted,
+  multi-level outline. Assert backend equivalence. *(Built: 113 tests. Extend
+  with overlay-geometry cases — page-y to `top:` offset conversion is pure
+  arithmetic and belongs in `layout.py`.)*
+- **`PdfPane: Self-check`, shipped** — sections 1–10, including the visual
+  check and the interactive click probe. Two verdicts need a human
+  (`overlay`'s z-order and `click`), and they say so rather than guessing.
+- **The self-check is instrumentation, not mitigation.** Seek reports via a
+  pre-release tag and an ST forum thread; if a platform fails `data:`, box
+  reservation, or overlays, ship with `platforms` restricted to those that
+  pass rather than shipping broken. **Every one of the four minihtml
+  behaviours the design rests on is measured on Windows/4200 only.**
+- **Release entry**: fork `sublimehq/package_control_channel`, insert
+  alphabetically, `{"name": "PdfPane", "labels": ["pdf", "viewer", "latex"],
+  "releases": [{"sublime_text": ">=4107", "tags": true}]}`. A missing
+  `sublime_text` key defaults to `*`, which would load the package into ST3's
+  3.3 host where `subprocess.run` does not exist. The `plugin_loaded()`
+  version guard is already in place as belt and braces.

@@ -1411,6 +1411,7 @@ class _Check:
         self.show_stack_probe(view)
         self.show_order_probe(view)
         self.show_cursor_probe(view)
+        self.show_panel_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1735,6 +1736,122 @@ class _Check:
                 sublime.LAYOUT_BLOCK, clicked)])
             _keep.append(ps)
 
+
+    def show_panel_probe(self, view):
+        """Can a PANEL carry controls? The question M7 turns on.
+
+        Sublime's find panel cannot have its unsupported buttons taken away:
+        no API reaches panel chrome. The way out is our own panel -- but the
+        API has no button of any kind either, in a panel or anywhere else.
+        The only clickable thing a package can draw is minihtml, and a panel
+        is a View, so the question is whether a View that happens to be a
+        panel takes a phantom, gives it room, and delivers its press.
+
+        Three things a measurement can answer here, and one that needs a
+        finger. Measured: whether add_phantom is accepted at all, whether
+        the panel's layout grows to fit it, and whether the input widget --
+        a different kind of view, one line tall and dismissed on focus loss
+        -- accepts one too. Pressed: whether the control answers, and
+        whether pressing it leaves the panel open.
+        """
+        r = []
+        window = self.window
+
+        def measure(target, label):
+            """(accepted, grew) for one panel view."""
+            if target is None:
+                r.append("  %-14s no view returned" % label)
+                return
+            before = target.layout_extent()[1]
+            html = ('<body id="pdfpane" style="margin:0; padding:0;">'
+                    '<div style="padding:4px;"><img src="%s" width="120" '
+                    'height="40"></div></body>' % _SWATCH)
+            try:
+                pid = target.add_phantom("pdfpane_panel_probe",
+                                         sublime.Region(target.size(),
+                                                        target.size()),
+                                         html, sublime.LAYOUT_BLOCK)
+            except Exception as e:
+                r.append("  %-14s add_phantom raised %s: %s"
+                         % (label, type(e).__name__, e))
+                return
+            after = target.layout_extent()[1]
+            r.append("  %-14s element=%-18s is_widget=%-5s  height %.0f -> "
+                     "%.0f (%+.0f for a 40 px block)"
+                     % (label, target.element() or "-",
+                        bool(target.settings().get("is_widget")),
+                        before, after, after - before))
+            if pid:
+                target.erase_phantoms("pdfpane_panel_probe")
+
+        out = window.create_output_panel("pdfpane_probe", unlisted=True)
+        out.set_read_only(False)
+        out.run_command("append", {"characters": "PdfPane panel probe"})
+        measure(out, "output panel")
+
+        # The input widget, measured and put away again rather than shown:
+        # it takes the keyboard, and the report is what has the focus now.
+        try:
+            widget = window.show_input_panel("PdfPane probe:", "", None,
+                                             None, None)
+            measure(widget, "input widget")
+        finally:
+            window.run_command("hide_panel")
+
+        io_panel = getattr(window, "create_io_panel", None)
+        r.append("  create_io_panel  %s"
+                 % ("available (an output panel WITH an input box, one call)"
+                    if io_panel else
+                    "not on this build -- added in 4200, and the package "
+                    "declares >=4107"))
+
+        print("PdfPane self-check: panel probe")
+        for line in r:
+            print(line)
+
+        # And the half no measurement can reach: does a control in a panel
+        # answer a press, and does the panel survive it?
+        answered = []
+
+        def pressed(href):
+            answered.append(href)
+            message = ("PANEL CONTROL DELIVERED: %s -- now say whether the "
+                       "panel is still open" % href)
+            print("PdfPane self-check: " + message)
+            sublime.status_message("PdfPane self-check: " + message)
+
+        controls = "".join(
+            '<a href="pdfpane:panel/%s" style="padding:0 8px;">[ %s ]</a>'
+            % (name, name) for name in ("prev", "next", "case"))
+        ps = sublime.PhantomSet(out, "pdfpane_panel_controls")
+        ps.update([sublime.Phantom(
+            sublime.Region(out.size(), out.size()),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:4px;">%s</div></body>' % controls,
+            sublime.LAYOUT_BLOCK, pressed)])
+        _keep.append(ps)
+        window.run_command("show_panel", {"panel": "output.pdfpane_probe"})
+
+        point = view.size()
+        note = sublime.PhantomSet(view, "pdfpane_selfcheck_panel")
+        note.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Panel probe (section 14): a panel is '
+            'open below with three controls in it -- [ prev ] [ next ] '
+            '[ case ]. This is the whole of M7: Sublime has no button in its '
+            'API, so our own search panel would have to draw its controls in '
+            'minihtml, and only a press can say whether that works in a '
+            'panel.<br><br>'
+            'Three answers, please:<br>'
+            '&nbsp;1. do the three controls appear in the panel at all?<br>'
+            '&nbsp;2. does pressing one report itself in the status bar?<br>'
+            '&nbsp;3. does the panel stay open after the press, and does the '
+            'caret stay where it was?<br><br>'
+            'The measured half is in the console under "panel probe". Close '
+            'the panel with escape when you are done.</div></body>',
+            sublime.LAYOUT_BLOCK)])
+        _keep.append(note)
 
     def show_cursor_probe(self, view):
         """Which `cursor` value gives a click target the view's own pointer?
