@@ -173,8 +173,7 @@ def forget_window(window):
         _ACTIVE.pop(window.id(), None)
         _TYPED.pop(window.id(), None)
         _WIDGETS.pop(window.id(), None)
-        for key in [k for k in _TOLD if k[0] == window.id()]:
-            _TOLD.discard(key)
+        _TOGGLES.pop(window.id(), None)
 
 
 def target_of(window):
@@ -212,19 +211,70 @@ def widget_query(view):
     return view.substr(sublime.Region(0, view.size())).split("\n", 1)[0]
 
 
-# The find panel's toggles. There is no API that reports them -- nothing in
-# sublime.py returns the panel's state -- so they are read out of the
-# settings objects they could plausibly live on, widget first and then the
-# window, and anything not found reads as off. Being wrong that way is
-# exactly today's behaviour: a literal, case-insensitive search.
+# The find panel's toggles.
 #
-# "PdfPane: Find options" dumps both objects, so if a flag is somewhere else
-# again it takes one paste to find out rather than a guess.
+# They are NOT settings. Reading them out of the widget's or the window's
+# settings was a guess, and it was measured wrong: "PdfPane: Find options"
+# came back with "nothing that looks like a find flag" on both objects with
+# the toggles on. Nothing in sublime.py reports them either -- the strings
+# case_sensitive, whole_word, preserve_case and in_selection appear zero
+# times in the whole module.
+#
+# They are COMMANDS. Sublime's own keymap binds alt+r, alt+c, alt+w and
+# alt+a to toggle_regex / toggle_case_sensitive / toggle_whole_word /
+# toggle_preserve_case under a find-panel context, and the buttons run the
+# same commands. So the state is tracked by watching those go past, which
+# is the only route that exists.
+#
+# The one thing that cannot be recovered is the state a panel OPENS with:
+# Sublime remembers the toggles across sessions and will not say what it
+# remembered. So tracking starts from off and can be out of step until each
+# toggle has been pressed once -- which is why flipping one says out loud
+# what PdfPane now believes.
+_TOGGLE_COMMANDS = {
+    "toggle_regex": "regex",
+    "toggle_case_sensitive": "case",
+    "toggle_whole_word": "whole_word",
+}
+
+# Watched only to report that they are ignored.
+_TOGGLE_IGNORED = {
+    "toggle_preserve_case": "Preserve Case, which belongs to replace",
+    "toggle_in_selection": "In Selection -- there is no text selection in "
+                           "a PDF",
+}
+
+_TOGGLES = {}                           # window id -> {flag: bool}
+
+# The settings names the first attempt looked under. Kept only so the
+# options report can show that they are still empty wherever anyone looks.
 _FLAG_KEYS = {
     "regex": ("regex", "find_regex", "search_regex"),
     "case": ("case_sensitive", "find_case_sensitive"),
     "whole_word": ("whole_word", "find_whole_word"),
 }
+
+
+def note_toggle(window, command_name):
+    """A find-panel toggle went past. Returns a message, or "".
+
+    Called from the command hook and deliberately not replacing anything:
+    the toggle must still happen, this only watches it happen.
+    """
+    if window is None:
+        return ""
+    if command_name in _TOGGLE_IGNORED:
+        return "PdfPane: ignoring %s" % _TOGGLE_IGNORED[command_name]
+    flag = _TOGGLE_COMMANDS.get(command_name)
+    if flag is None:
+        return ""
+    state = _TOGGLES.setdefault(window.id(), {})
+    state[flag] = not state.get(flag, False)
+    trace("toggle %s -> %s" % (flag, state[flag]))
+    return "PdfPane: %s %s" % (
+        {"regex": "regular expressions", "case": "case sensitivity",
+         "whole_word": "whole word"}[flag],
+        "ON" if state[flag] else "off")
 
 # Read but not honoured, and they have to say so: a control that silently
 # does nothing is the failure this whole milestone is about.
@@ -260,16 +310,22 @@ def flag_sources(window):
 
 
 def panel_flags(window):
+    """What the panel's toggles are, as far as anything here can know.
+
+    Tracked state first, because it is the only thing measured. The
+    settings lookup stays underneath it as a pure fallback: it has never
+    returned anything, and if a future build ever does put the flags in a
+    settings object this will start working without being touched.
+    """
+    if window is None:
+        return pdftext.PLAIN
+    tracked = _TOGGLES.get(window.id(), {})
     objects = flag_sources(window)
-    flags = pdftext.Flags(
-        regex=_flag(objects, _FLAG_KEYS["regex"]),
-        case=_flag(objects, _FLAG_KEYS["case"]),
-        whole_word=_flag(objects, _FLAG_KEYS["whole_word"]))
-    for name, why in _FLAGS_IGNORED.items():
-        if _flag(objects, (name,)) and (window.id(), name) not in _TOLD:
-            _TOLD.add((window.id(), name))
-            sublime.status_message("PdfPane: ignoring %s" % why)
-    return flags
+    return pdftext.Flags(
+        regex=tracked.get("regex", _flag(objects, _FLAG_KEYS["regex"])),
+        case=tracked.get("case", _flag(objects, _FLAG_KEYS["case"])),
+        whole_word=tracked.get(
+            "whole_word", _flag(objects, _FLAG_KEYS["whole_word"])))
 
 
 def watching(window):
@@ -359,11 +415,16 @@ def options_report(window):
                 found = True
         if not found:
             lines.append("    (nothing that looks like a find flag)")
+    lines.append("  tracked from toggle commands: %r"
+                 % (_TOGGLES.get(window.id() if window else 0, {}),))
     lines.append("  resolved: %r" % (panel_flags(window),))
     lines.append("")
-    lines.append("  If the toggles on the panel are on and every line above")
-    lines.append("  says nothing, the flags live somewhere this cannot see")
-    lines.append("  and PdfPane needs to be told where. Please paste this.")
+    lines.append("  The settings lookup above is expected to be empty: the")
+    lines.append("  toggles are commands, not settings, and nothing in the")
+    lines.append("  API reports them. The tracked line is the real one, and")
+    lines.append("  it fills in as each toggle is pressed -- what a panel")
+    lines.append("  OPENS with is remembered by Sublime and never told to")
+    lines.append("  anyone, so press a toggle twice if it is out of step.")
     return "\n".join(lines)
 
 

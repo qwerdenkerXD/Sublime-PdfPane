@@ -247,14 +247,41 @@ window._settings["whole_word"] = True
 check("and one on the window is read too",
       F.panel_flags(window) == T.Flags(whole_word=True),
       "%r" % (F.panel_flags(window),))
+window._settings.pop("whole_word")
 
+# ... but that settings lookup has never returned anything in the editor,
+# because the toggles are COMMANDS. This is the route that works.
+listener.on_window_command(window, "toggle_regex", None)
+check("a toggle command is watched, not swallowed",
+      F.panel_flags(window) == T.Flags(regex=True),
+      "%r" % (F.panel_flags(window),))
+check("and the command itself still runs",
+      listener.on_window_command(window, "toggle_regex", None) is None)
+check("toggling twice comes back", F.panel_flags(window) == T.Flags(),
+      "%r" % (F.panel_flags(window),))
+listener.on_window_command(window, "toggle_case_sensitive", None)
+listener.on_window_command(window, "toggle_whole_word", None)
+check("each toggle is its own flag",
+      F.panel_flags(window) == T.Flags(case=True, whole_word=True),
+      "%r" % (F.panel_flags(window),))
+listener.on_window_command(window, "toggle_case_sensitive", None)
+listener.on_window_command(window, "toggle_whole_word", None)
+
+# A toggle changes the search without changing a character of it, so the
+# next press has to notice that the FLAGS moved, not just the query.
 del native[:]
 widget._text = "other"
 v.search = FakeSession("other")
 F.native_step(window, True)
+check("the same query with the same flags only steps",
+      native == [("step", 1)], "%r" % (native,))
+del native[:]
+listener.on_window_command(window, "toggle_regex", None)
+F.native_step(window, True)
 check("flipping a toggle re-runs the search it changed",
-      native and native[0][0] == "search", "%r" % (native,))
-window._settings.pop("whole_word")
+      native and native[0][0] == "search"
+      and native[0][2] == T.Flags(regex=True), "%r" % (native,))
+listener.on_window_command(window, "toggle_regex", None)
 
 report = F.options_report(window)
 check("the options report names both places it looked",

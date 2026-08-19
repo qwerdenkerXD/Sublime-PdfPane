@@ -432,8 +432,16 @@ _FIND_UNSUPPORTED = {
 class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_text_command(self, view, command_name, args):
-        window = view.window() if view is not None else None
+        # `or active_window()`, the same fallback run() carries: the view
+        # handed to this hook for a find-panel press is the WIDGET, and a
+        # widget does not always report a window of its own. Without it,
+        # _find_instead returned None on its first line and the trace could
+        # not tell "the hook was never called" from "the hook was called
+        # with no window".
+        window = (view.window() if view is not None else None) \
+            or sublime.active_window()
         self._seen(window, "on_text_command", command_name)
+        self._watch_toggle(window, command_name)
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
             return refuse
@@ -452,6 +460,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # this hands back the wrapper rather than the TextCommand itself.
         view = window.active_view() if window else None
         self._seen(window, "on_window_command", command_name)
+        self._watch_toggle(window, command_name)
         refuse = self._refuse_save(view, command_name,
                                    "pdf_pane_refuse_save_window")
         if refuse is not None:
@@ -489,6 +498,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if V.for_view(view) is None:
             return None
         return (replacement, {})
+
+    def _watch_toggle(self, window, command_name):
+        """A find-panel toggle, watched and not touched.
+
+        Watched because there is no other way: the toggles are commands and
+        nothing in the API reports their state. Not touched because the
+        toggle still has to happen -- this returns None always, so the
+        command runs exactly as it would have.
+        """
+        message = findui.note_toggle(window, command_name)
+        if message:
+            sublime.status_message(message)
+        return None
 
     def _seen(self, window, where, command_name):
         """Every command dispatched while a find panel is up over our tab.
@@ -596,7 +618,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         findui.note_active(view)
 
     def on_post_text_command(self, view, command_name, args):
-        self._find_afterwards(view.window(), command_name)
+        self._find_afterwards(view.window() or sublime.active_window(),
+                              command_name)
 
     def on_post_window_command(self, window, command_name, args):
         self._find_afterwards(window, command_name)
@@ -1080,9 +1103,29 @@ class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
             window.run_command("find_next" if forward else "find_prev")
 
     def is_enabled(self, forward=True):
-        if self.view.settings().get("pdf_pane_find_panel"):
-            return True
-        return findui.viewer_of(self.view.window()) is not None
+        """Always. The decision belongs to run(), and only to run().
+
+        This used to answer `findui.viewer_of(self.view.window())`, and it
+        is the best candidate for why the binding never fired: over
+        Sublime's find panel `self.view` is the WIDGET, whose window() may
+        be None -- run() carries an `or sublime.active_window()` fallback
+        for exactly that and this did not -- so it answered False, and a
+        disabled command is a binding Sublime skips.
+
+        Two of Sublime's own commands are written as though key dispatch
+        does consult is_enabled, and would raise if it did not:
+        Default/history_list.py:633 gates on a window and its run() indexes
+        an empty list; Default/kill_ring.py:92 gates on a non-empty ring and
+        its run() splits None. Both are bound context-free. So assume it is
+        consulted -- the comment in on_query_context above saying otherwise
+        cites nothing and is contradicted by those two.
+
+        Answering True unconditionally is safe because run() already ends by
+        handing an unrecognised press back to find_next, which is what
+        Sublime's own binding for these keys runs. Answering False made that
+        hand-back unreachable in precisely the case it was written for.
+        """
+        return True
 
 
 class PdfPaneFindStepWindowCommand(sublime_plugin.WindowCommand):
@@ -1090,10 +1133,11 @@ class PdfPaneFindStepWindowCommand(sublime_plugin.WindowCommand):
     zoom and print ones exist."""
 
     def run(self, forward=True):
-        findui.native_step(self.window, forward)
+        if not findui.native_step(self.window, forward):
+            self.window.run_command("find_next" if forward else "find_prev")
 
     def is_enabled(self, forward=True):
-        return findui.viewer_of(self.window) is not None
+        return True
 
 
 class PdfPaneFindUnsupportedCommand(sublime_plugin.TextCommand):
@@ -1181,23 +1225,34 @@ class PdfPaneLogInputCommand(sublime_plugin.WindowCommand):
         del findui.TRACE[:]                 # so what follows is only this run
         sublime.log_input(True)
         sublime.log_commands(True)
-        message = ("PdfPane: logging for %d seconds -- ctrl+f in a PDF, type "
-                   "a word, press ENTER, then BACKSPACE" % self.SECONDS)
+        message = ("PdfPane: logging for %d seconds -- ctrl+f in a PDF, "
+                   "type a word, then walk the matches every way there is"
+                   % self.SECONDS)
         print("=" * 70)
         print(message)
         print("")
-        print("  Please do exactly those four, in that order:")
+        print("  Please do all of these, in this order. They are separate")
+        print("  mechanisms and they can fail separately -- a BUTTON cannot")
+        print("  be reached by a key binding at all, and a KEY can.")
+        print("")
         print("    1. ctrl+f in a PDF tab")
         print("    2. type a word that is in the document")
-        print("    3. press ENTER          <- the one that does not work")
-        print("    4. press BACKSPACE      <- the control: a key in the same")
-        print("                               panel that certainly does work")
+        print("    3. click the NEXT arrow on the panel")
+        print("    4. click the PREVIOUS arrow on the panel")
+        print("    5. press f3, then shift+f3")
+        print("    6. press enter, then shift+enter")
+        print("    7. press backspace          <- the control")
         print("")
-        print("  Backspace is the control on purpose. If backspace prints a")
-        print("  command and enter prints none, the panel is not consulting")
-        print("  the keymap for enter at all. If enter prints a command that")
-        print("  is not pdf_pane_find_step, that command names whatever beat")
-        print("  us. Either answer settles it.")
+        print("  Backspace is the control on purpose: it is a key in the")
+        print("  same panel that certainly works, and it already logged as")
+        print("  left_delete. So for each of 3 to 6:")
+        print("")
+        print("    prints pdf_pane_find_step   -> that route works")
+        print("    prints something else       -> that command names")
+        print("                                   whatever beat us")
+        print("    prints nothing at all       -> that route never reaches")
+        print("                                   the command dispatcher,")
+        print("                                   and no package can touch it")
         print("=" * 70)
         sublime.status_message(message)
         sublime.set_timeout(self._stop, self.SECONDS * 1000)

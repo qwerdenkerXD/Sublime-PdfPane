@@ -11,6 +11,14 @@
 // a mouse map either: ctrl+shift+j arms one click, and then a click on any
 // highlighted line opens its source.
 //
+// NEEDS BUILD 4151 OR NEWER for the "context" below: mousemaps did not
+// support a context key before it ("API: Added support for the "context"
+// key in mousemaps", Sublime Text build 4151). PdfPane itself declares
+// >=4107, so on 4107-4150 this entry is not safe to paste as it stands --
+// without the context, ctrl+shift+click would be taken in EVERY file, not
+// only in a .tex. Check Help > About; if you are older than 4151, bind a
+// gesture Sublime does not already use instead of relying on the context.
+//
 // LaTeXYZ's "Install Jump to Pdf Mousebinding" writes a gesture calling a
 // command named jump_to_pdf, which PdfPane deliberately does not define --
 // LaTeXTools defines one of its own, and two packages cannot own a name.
