@@ -34,8 +34,7 @@ from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       RendererError, WrongPassword, bounded_width,
                       clamp_pages, contiguous_runs, detect_backend, encode_png,
                       find_tool, normalise_rotate, page_spec, parse_color,
-                      glyph_png, png_size, raster_height_cap, run,
-                      run_bytes, solid_png,
+                      png_size, raster_height_cap, run, run_bytes, solid_png,
                       split_pngs, timed_out, translucent_png, win_to_wsl,
                       wsl_to_win)
 import renderer
@@ -389,53 +388,6 @@ class TestSolidPng(unittest.TestCase):
             seen.append(tag)
             pos += 12 + length
         self.assertEqual(seen, [b"IHDR", b"IDAT", b"IEND"])
-
-
-class TestGlyphPng(unittest.TestCase):
-    """A control drawn with a character depends on a font, and a package
-    cannot ship one. It can ship the shape."""
-
-    SHAPE = ("x x",
-             " x ",
-             "x x")
-
-    def test_is_a_valid_rgba_png_of_the_bitmap_size(self):
-        raw = decode_data_url(glyph_png(self.SHAPE, (200, 200, 200, 255)))
-        self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"))
-        self.assertEqual(png_size(raw), (3, 3))
-        # Colour type 6: a glyph without an alpha channel is a rectangle.
-        start = raw.index(b"IHDR") + 4
-        self.assertEqual(raw[start + 9], 6)
-
-    def test_a_space_is_transparent_and_anything_else_is_ink(self):
-        raw = decode_data_url(glyph_png(self.SHAPE, (10, 20, 30, 255)))
-        start = raw.index(b"IDAT") + 4
-        length = struct.unpack(">I", raw[start - 8:start - 4])[0]
-        rows = zlib.decompress(raw[start:start + length])
-        # Filter byte, then 3 pixels of 4 bytes, per row.
-        self.assertEqual(len(rows), 3 * (1 + 3 * 4))
-        alphas = [rows[1 + i * (1 + 12) + p * 4 + 3]
-                  for i in range(3) for p in range(3)]
-        self.assertEqual(alphas, [255, 0, 255,
-                                  0, 255, 0,
-                                  255, 0, 255])
-
-    def test_the_ink_colour_is_the_one_asked_for(self):
-        raw = decode_data_url(glyph_png(("x",), (1, 2, 3, 255)))
-        start = raw.index(b"IDAT") + 4
-        length = struct.unpack(">I", raw[start - 8:start - 4])[0]
-        self.assertEqual(zlib.decompress(raw[start:start + length]),
-                         bytes([0, 1, 2, 3, 255]))
-
-    def test_the_shapes_the_find_bar_ships_are_square_and_drawable(self):
-        # A ragged bitmap would encode a row of the wrong length and give
-        # minihtml a PNG it silently refuses to draw.
-        from overlay import CONTROL_SHAPES
-        for name, rows in CONTROL_SHAPES.items():
-            widths = {len(row) for row in rows}
-            self.assertEqual(len(widths), 1, name)
-            self.assertEqual(widths.pop(), len(rows), name)
-            self.assertTrue(any(c != " " for row in rows for c in row), name)
 
 
 class TestEncodePng(unittest.TestCase):

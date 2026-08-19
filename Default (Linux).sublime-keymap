@@ -233,59 +233,60 @@
         ]
     },
 
-    // -- the find bar ------------------------------------------------------
-    // These are on the PANEL, not on a PdfPane tab: the panel is what has
-    // the focus while you are typing a query, so its own setting is what
-    // gates them. Without the enter binding, enter would put a newline in
-    // the query -- the panel is a real buffer.
+    // -- PdfPane's find prompt ---------------------------------------------
+    // The prompt is show_input_panel, whose on_done fires on enter and
+    // closes the widget -- so enter is taken here first and never reaches
+    // it. Walking the matches with the query still in front of you is the
+    // whole point.
+    //
+    // The context is a setting on the widget itself, which is what Sublime
+    // evaluates directly without asking any plugin. alt+r/alt+c/alt+w are
+    // the same three keys Sublime binds for the same three modes on its own
+    // find panel; the caption shows which are on, since a one-line input
+    // has nowhere else to put them.
     {
         "keys": ["enter"], "command": "pdf_pane_find_step",
         "args": {"forward": true},
-        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
     {
         "keys": ["shift+enter"], "command": "pdf_pane_find_step",
         "args": {"forward": false},
-        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
     {
         "keys": ["keypad_enter"], "command": "pdf_pane_find_step",
         "args": {"forward": true},
-        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
     {
-        "keys": ["escape"], "command": "pdf_pane_find_close",
-        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+        "keys": ["shift+keypad_enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": false},
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
     {
         "keys": ["f3"], "command": "pdf_pane_find_step",
         "args": {"forward": true},
-        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
     {
         "keys": ["shift+f3"], "command": "pdf_pane_find_step",
         "args": {"forward": false},
-        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
-    },
-
-    {
-        "keys": ["f3"], "command": "pdf_pane_find_next",
-        "args": {"forward": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
     {
-        "keys": ["shift+f3"], "command": "pdf_pane_find_next",
-        "args": {"forward": false},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "keys": ["alt+r"], "command": "pdf_pane_find_toggle",
+        "args": {"flag": "regex"},
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
     {
-        // Gated on a search actually running: a binding is chosen by its
-        // context alone, so an unconditional escape here would swallow the
-        // key in every PdfPane tab.
-        "keys": ["escape"], "command": "pdf_pane_find_clear",
-        "context": [
-            {"key": "setting.pdf_pane", "operand": true},
-            {"key": "pdfpane_searching", "operand": true}
-        ]
+        "keys": ["alt+c"], "command": "pdf_pane_find_toggle",
+        "args": {"flag": "case"},
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
+    },
+    {
+        "keys": ["alt+w"], "command": "pdf_pane_find_toggle",
+        "args": {"flag": "whole_word"},
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     }
 ]

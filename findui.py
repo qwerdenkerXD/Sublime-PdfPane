@@ -1,49 +1,56 @@
-"""PdfPane's find UI, in three shapes, because only a person can pick one.
+"""PdfPane's find UI: one native input line, and Sublime's panel as an option.
 
 `find_ui` chooses:
 
-  "native"  Sublime's own find panel, adopted (the default)
-  "bar"     a panel of ours carrying its own controls
-  "prompt"  the plain one-line input
+  "prompt"  a native one-line input (the default)
+  "native"  Sublime's own find panel
 
-The history is the argument for keeping all three. Sublime's find panel
-cannot be adapted -- its Find All, In Selection, regex and whole-word
-controls mean nothing over a buffer holding one line per page, and no API
-reaches panel chrome to hide, grey or relabel any of them. So a bar was
-built instead, on four things section 14 of the self-check measured in the
-editor on 2026-08-19 (Windows, build 4200), none of them derivable:
+Four shapes were built to get here, and the three that were discarded are
+worth keeping in writing, because each was discarded for a different reason
+and only one of them was a matter of taste.
 
-  1. a panel view accepts a phantom;
-  2. the panel gives a LAYOUT_BLOCK phantom room to draw;
-  3. a press on an <a> inside it is delivered to on_navigate;
-  4. the panel stays open under the press, and the caret stays where it was.
+1. **Sublime's find panel, adopted.** Its keys can be answered and are:
+   enter, shift+enter, f3 and shift+f3 all reach PdfPane over a PDF tab, and
+   the regex, case and whole-word toggles are honoured. Its BUTTONS cannot
+   be answered at all -- Find, Find Next, Find All and the option toggles
+   dispatch NO command when clicked, nothing prints under
+   sublime.log_commands, so nothing in any package can ever hear them. And
+   nothing in the API reaches panel chrome to hide or grey a control, so
+   they cannot be taken away either. A panel of dead buttons is worse than
+   no panel. It stays available as "native" for anyone who works from the
+   keyboard.
 
-The fourth follows from the M4 fact that a press landing on a phantom
-reaches neither a mousemap nor Sublime's own focus handling. All four held --
-and the bar was still rejected, in his words, as "a Terminal feeling inside
-a GUI". It is a text buffer with a caret in it, and no amount of styling
-changes that.
+2. **An output panel of ours, carrying minihtml controls.** Possible: four
+   things had to be true and section 14 of the self-check measured all four
+   -- a panel view accepts a phantom, gives a LAYOUT_BLOCK one room,
+   delivers a press on an <a> inside it, and stays open under the press.
+   Rejected on sight all the same: "a Terminal feeling inside a GUI". It is
+   a text buffer with a caret in it.
 
-So "native" is the default: the editor's own panel looks right because it is
-right, and its buttons are Sublime's, which makes them platform-independent
-in a way our own glyphs were not. What we cannot do, we intercept and say
-so, which is the closest thing to disabling a button that exists here.
+3. **The same, wearing Sublime's own Widget.sublime-settings and using
+   create_io_panel (4200) for a real input box.** The input field was right.
+   The panel half below it was not.
 
-The other two stay because this is a judgement about how something feels,
-made on one machine, and a setting is cheaper than being wrong.
+So: the input field alone. show_input_panel is the native one-line widget --
+the same one Go to Line uses -- it has been in the API since ST3, and there
+is nothing of ours in it to look wrong.
+
+What goes with the panel is the clickable previous/next, and there is
+nowhere left to put them: the API has no button anywhere, and minihtml needs
+a surface. What replaces them is the keyboard, which is where find-next has
+always lived.
+
+**The rule this cost four attempts to learn: a measurement can say a UI is
+possible and never that it is right.** Build what the platform makes native,
+and treat a control surface of your own as the fallback rather than the goal.
 """
 
 import sublime
 
-from . import overlay
 from . import pdftext
 from . import viewer as V
-from .renderer import glyph_png
 
-PANEL = "pdfpane_find"
-SHOW = "output.%s" % PANEL
-
-# Per window, because the panel is. {window id: FindBar}
+# Per window, because the prompt is. {window id: Prompt}
 _BARS = {}
 
 # Keystrokes coalesce into one search. Every keystroke starting a search
@@ -52,44 +59,26 @@ _BARS = {}
 # and four of them wasted.
 TYPE_MS = 180
 
-# The controls, in the order they are drawn. Only what the viewer can
-# actually do: there is no case toggle because fold() lowercases
-# unconditionally, no regex because search_page matches literally, and no
-# "find all" because a total means reading the text of every page that might
-# match -- which for a common word is the whole document.
-#
-# The shapes themselves live in overlay.py, which is where markup that has
-# to be testable goes -- tests/ may not import this module, because it
-# imports sublime.
-_CONTROLS = (
-    ("prev", "previous match (shift+enter)"),
-    ("next", "next match (enter)"),
-    ("close", "close (escape)"),
-)
-
-GLYPH_PX = 11
-
 
 def bar_for(window, create=False):
     if window is None:
         return None
     bar = _BARS.get(window.id())
     if bar is None and create:
-        bar = _BARS[window.id()] = FindBar(window)
+        bar = _BARS[window.id()] = Prompt(window)
     return bar
 
 
 def close_for(window):
-    bar = _BARS.pop(window.id(), None) if window is not None else None
-    if bar is not None:
-        bar.close()
+    if window is not None:
+        _BARS.pop(window.id(), None)
 
 
 def forget_view(view):
-    """A PdfPane tab is going away; take its bar with it."""
-    for bar in list(_BARS.values()):
+    """A PdfPane tab is going away; take its prompt with it."""
+    for wid, bar in list(_BARS.items()):
         if bar.target_id == view.id():
-            bar.close()
+            _BARS.pop(wid, None)
 
 
 # A ring of what the find plumbing actually did, for
@@ -108,12 +97,16 @@ def trace(line):
         del TRACE[:-TRACE_MAX]
 
 
-MODES = ("native", "bar", "prompt")
+# "bar" is kept as a spelling of "prompt": it named the output panel that
+# was built and then removed, and someone may have it in their settings.
+MODES = ("prompt", "native", "bar")
 
 
 def mode():
-    chosen = V.settings().get("find_ui", "bar")
-    return chosen if chosen in MODES else "bar"
+    chosen = V.settings().get("find_ui", "prompt")
+    if chosen == "bar":
+        return "prompt"
+    return chosen if chosen in MODES else "prompt"
 
 
 # ------------------------------------------------------------------ native
@@ -507,116 +500,111 @@ def native_count(window):
 
 
 def wanted():
-    """Is our own bar the chosen UI?"""
-    return mode() == "bar"
+    """Is our own prompt the chosen UI?"""
+    return mode() == "prompt"
 
+class Prompt:
+    """The find UI: one native input line, and nothing else.
 
-class FindBar:
+    Three shapes were built before this one and each was rejected by the
+    only test that counts, which is looking at it:
+
+      - Sublime's find panel, adopted. Its keys can be answered; its
+        BUTTONS dispatch no command at all, so Find, Find Next, Find All
+        and the option toggles can never be made to work, and nothing in
+        the API reaches panel chrome to take them away. A panel of dead
+        buttons is worse than no panel.
+      - An output panel of our own carrying minihtml controls. "A Terminal
+        feeling inside a GUI" -- it is a text buffer with a caret in it,
+        and no styling changes that.
+      - The same, wearing Sublime's own widget settings and using
+        create_io_panel for a real input box. The input field was right;
+        the panel half below it was not.
+
+    So: the input field alone. show_input_panel is the native one-line
+    widget, the same one Go to Line uses, and it has been in the API since
+    ST3 -- no build floor, no panel, nothing of ours to look wrong.
+
+    What is lost with the panel is the clickable previous/next, and there
+    is nowhere left to put them: the API has no button, and minihtml needs
+    a surface. What replaces them is the keyboard, which is where find-next
+    has always lived: enter goes to the first match, f3 and shift+f3 walk.
+    """
+
+    # What Sublime's own widget views carry, from Default.sublime-package ->
+    # Widget.sublime-settings, plus the two paddings: the widget is one line
+    # by construction and the padding is the only height left to give back.
+    SETTINGS = {
+        "pdf_pane_find_prompt": True,   # the context its keys hang on
+        "line_padding_top": 0,
+        "line_padding_bottom": 0,
+        "gutter": False,
+        "line_numbers": False,
+        "draw_indent_guides": False,
+        "highlight_line": False,
+        "draw_white_space": "none",
+        "scroll_past_end": False,
+    }
 
     def __init__(self, window):
         self.window = window
-        self.panel = None               # what you type in
-        self.canvas = None              # what the controls are drawn on
-        self.phantoms = None
         self.target_id = None
-        self.status = ""
         self.gen = 0
+        self.open_panel = False
+        self.widget = None
 
-    # -- lifecycle ---------------------------------------------------------
+    def caption(self):
+        """The prompt's label, which is also where the modes are shown.
 
-    # Exactly what Sublime applies to its own widget views, copied from
-    # Default.sublime-package -> Widget.sublime-settings. `is_widget` is the
-    # one that matters: it is how a theme knows to draw an input field
-    # rather than a slab of editor, and drawing a slab of editor is what
-    # made the first version of this bar read as "a Terminal feeling inside
-    # a GUI".
-    WIDGET_SETTINGS = {
-        "rulers": [], "translate_tabs_to_spaces": False, "gutter": False,
-        "margin": 1, "syntax": "Packages/Text/Plain text.tmLanguage",
-        "is_widget": True, "word_wrap": False, "auto_match_enabled": False,
-        "scroll_past_end": False, "draw_indent_guides": False,
-        "draw_centered": False, "auto_complete": False,
-        "match_selection": False, "mini_diff": False,
-        "highlight_line": False, "line_numbers": False,
-        "draw_white_space": "none", "spell_check": False,
-    }
-
-    def open(self, view, viewer):
-        self.target_id = view.id()
-        # create_io_panel gives an output panel WITH a real input box and
-        # hands back both views -- which is the shape this wants and the
-        # reason it exists. Build 4200; the package floor is 4107, so the
-        # output panel below is the fallback and not a lesser thing, only a
-        # less native-looking one.
-        make_io = getattr(self.window, "create_io_panel", None)
-        panel = None
-        if make_io is not None:
-            try:
-                out, panel = make_io(PANEL, self.entered, unlisted=True)
-                self.canvas = out
-            except Exception as e:
-                # Present but unhappy is a case getattr cannot see, and a
-                # find bar that raises is worse than one that looks less
-                # native. Fall through to the panel that has always worked.
-                print("PdfPane: create_io_panel failed (%s), using an "
-                      "output panel" % e)
-                panel = None
-        if panel is None:
-            panel = self.window.create_output_panel(PANEL, unlisted=True)
-            self.canvas = panel
-        self.panel = panel
-        for target in {id(panel): panel, id(self.canvas): self.canvas}.values():
-            s = target.settings()
-            for key, value in self.WIDGET_SETTINGS.items():
-                s.set(key, value)
-            # The context every key binding of the bar hangs on. Sublime
-            # picks a binding by the FOCUSED view's settings, and that is
-            # the panel, not the PDF tab -- so setting.pdf_pane would not
-            # match and enter would put a newline in the query.
-            s.set("pdf_pane_find_panel", True)
-        panel.set_read_only(False)
-
-        previous = viewer.search.query if viewer.search else ""
-        panel.run_command("pdf_pane_replace", {"text": previous})
-        self.window.run_command("show_panel", {"panel": SHOW})
-        self.window.focus_view(panel)
-        panel.sel().clear()
-        panel.sel().add(sublime.Region(0, panel.size()))
-        self.status = viewer.view.get_status("pdfpane_find")
-        # Every later status line -- "searching page 12...", "no matches",
-        # the one the walk writes when it lands -- arrives asynchronously,
-        # long after the keystroke. Without this the bar would show the
-        # answer to the previous question.
-        viewer.status_sink = self.refresh
-        self.draw()
-
-    def entered(self, text):
-        """Enter in an io panel's input box. An API contract, not a binding.
-
-        The one route to enter that cannot be outranked by anything: it is
-        a callback create_io_panel was given, not a key binding competing
-        with Sublime's own.
+        There is nowhere else to put them. A panel would have had toggle
+        buttons; this has a caption, and a caption is not the worst place --
+        it is the thing being read at the moment the mode matters.
         """
-        self.step(True)
+        flags = panel_flags(self.window)
+        on = [name for name, live in
+              (("regex", flags.regex), ("case", flags.case),
+               ("whole word", flags.whole_word)) if live]
+        return "Find in PDF%s:" % ((" [%s]" % ", ".join(on)) if on else "")
 
-    def close(self):
-        _BARS.pop(self.window.id(), None)
+    def open(self, view, viewer, text=None):
+        self.target_id = view.id()
+        self.open_panel = True
+        if text is None:
+            text = viewer.search.query if viewer.search else ""
+        self.widget = self.window.show_input_panel(
+            self.caption(), text, self.done, self.typed, self.cancelled)
+        if self.widget is not None:
+            settings = self.widget.settings()
+            for key, value in self.SETTINGS.items():
+                settings.set(key, value)
+
+    def text(self):
+        if self.widget is None or not self.widget.is_valid():
+            return ""
+        return self.widget.substr(
+            sublime.Region(0, self.widget.size())).split("\n", 1)[0]
+
+    def toggle(self, flag):
+        """A mode key -- alt+r, alt+c, alt+w -- inside the prompt.
+
+        Reopens rather than mutates, because the caption is fixed when the
+        widget is made and the caption is the only place the mode is
+        visible. The query survives; the reader sees the label change.
+        """
+        state = _TOGGLES.setdefault(self.window.id(), {})
+        state[flag] = not state.get(flag, False)
         viewer = self.viewer()
-        if viewer is not None and viewer.status_sink == self.refresh:
-            viewer.status_sink = None
-        self.phantoms = None                # its phantoms go with it
-        self.canvas = None
-        if self.window.active_panel() == SHOW:
-            self.window.run_command("hide_panel", {"panel": SHOW})
-        self.window.destroy_output_panel(PANEL)
-        self.panel = None
-        target = self.target()
-        if target is not None:
-            self.window.focus_view(target)
-
-    def is_open(self):
-        return (self.panel is not None and self.panel.is_valid()
-                and self.window.active_panel() == SHOW)
+        view = self.target()
+        text = self.text()
+        if viewer is None or view is None:
+            return
+        self.open(view, viewer, text)
+        # And the search itself: a mode change is a different question
+        # about the same words.
+        self.gen += 1
+        message = viewer.start_search(text, panel_flags(self.window))
+        if message:
+            sublime.status_message(message)
 
     # -- the tab it belongs to --------------------------------------------
 
@@ -630,115 +618,78 @@ class FindBar:
         view = self.target()
         return V.for_view(view) if view is not None else None
 
-    # -- the query ---------------------------------------------------------
+    # -- what the widget tells us -----------------------------------------
 
-    def query(self):
-        if self.panel is None or not self.panel.is_valid():
-            return ""
-        # One line, whatever arrives. A paste can carry newlines and the
-        # panel is a real buffer, so it would happily hold them.
-        text = self.panel.substr(sublime.Region(0, self.panel.size()))
-        return text.split("\n", 1)[0]
-
-    def typed(self):
-        """The panel changed. Coalesce, then search."""
+    def typed(self, text):
+        """on_change: search as you type, coalesced."""
         self.gen += 1
         gen = self.gen
-        sublime.set_timeout(lambda: self._search(gen), TYPE_MS)
+        sublime.set_timeout(lambda: self._search(gen, text), TYPE_MS)
 
-    def _search(self, gen):
-        if gen != self.gen or not self.is_open():
+    def _search(self, gen, text):
+        if gen != self.gen or not self.open_panel:
             return
         viewer = self.viewer()
         if viewer is None:
-            return self.close()
-        text = self.query()
-        whole = self.panel.substr(sublime.Region(0, self.panel.size()))
-        if whole != text:                   # a pasted newline, taken back out
-            self.panel.run_command("pdf_pane_replace", {"text": text})
-        self.refresh(viewer.start_search(text))
+            return
+        message = viewer.start_search(text, panel_flags(self.window))
+        if message:
+            sublime.status_message(message)
 
     def step(self, forward=True):
+        """enter / shift+enter, from the binding that keeps the prompt open.
+
+        show_input_panel closes on enter -- that is on_done's contract --
+        so enter is bound in the prompt's own context instead and never
+        reaches it. Walking the matches with the query still in front of
+        you is the whole point of a find bar.
+        """
         viewer = self.viewer()
         if viewer is None:
-            return self.close()
-        if viewer.search is None or viewer.search.query != self.query():
-            # Enter before the coalescing timer fired, which is what happens
-            # to anyone who types and presses enter in one motion.
-            self.gen += 1
-            return self.refresh(viewer.start_search(self.query()))
-        self.refresh(viewer.step_search(1 if forward else -1))
+            return False
+        text = self.text()
+        flags = panel_flags(self.window)
+        live = viewer.search
+        if live is None or live.query != text or live.flags != flags:
+            self.gen += 1                   # any coalesced search is moot
+            message = viewer.start_search(text, flags)
+            if message:
+                sublime.status_message(message)
+        message = viewer.step_search(1 if forward else -1)
+        if message:
+            sublime.status_message(message)
+        return True
 
-    # -- drawing -----------------------------------------------------------
+    def done(self, text):
+        """on_done: enter, IF the binding above did not take it first.
 
-    def refresh(self, status=None):
-        if status is not None:
-            self.status = status
-        if self.is_open():
-            self.draw()
-
-    def pressed(self, href):
-        what = href.split("/")[-1]
-        if what == "next":
-            self.step(True)
-        elif what == "prev":
-            self.step(False)
-        elif what == "close":
-            viewer = self.viewer()
-            if viewer is not None:
-                viewer.clear_search()
-            self.close()
-
-    def draw(self):
-        canvas = self.canvas
-        if canvas is None or not canvas.is_valid():
-            return
-        if self.phantoms is None:
-            self.phantoms = sublime.PhantomSet(canvas, "pdfpane_findbar")
-        end = canvas.size()
-        self.phantoms.update([sublime.Phantom(
-            sublime.Region(end, end), self.html(), sublime.LAYOUT_BLOCK,
-            self.pressed)])
-
-    def ink(self):
-        """The control colour, from the colour scheme rather than chosen.
-
-        His standard for anything this package draws: it has to look like it
-        belongs to the window it is in.
+        Reaching here means the prompt is closing anyway, so it goes to a
+        match and hands the focus back. The highlights stay up, which is
+        what makes f3 still useful afterwards.
         """
-        style = self.canvas.style() if self.canvas is not None else {}
-        text = style.get("foreground") or "#c0c5ce"
-        return _rgb(text) + (255,)
+        self.open_panel = False
+        self.gen += 1                       # any pending coalesced search
+        viewer = self.viewer()
+        if viewer is None:
+            return
+        live = viewer.search
+        flags = panel_flags(self.window)
+        if live is None or live.query != text or live.flags != flags:
+            viewer.start_search(text, flags)
+        message = viewer.step_search(1)
+        if message:
+            sublime.status_message(message)
+        view = self.target()
+        if view is not None:
+            self.window.focus_view(view)
 
-    def html(self):
-        ink = self.ink()
-        style = ("padding:0 7px; text-decoration:none; cursor:default;")
-        controls = "".join(
-            '<a href="pdfpane:findbar/%s" title="%s" style="%s">'
-            '<img src="%s" width="%d" height="%d"></a>'
-            % (name, title, style, glyph_png(overlay.CONTROL_SHAPES[name], ink),
-               GLYPH_PX, GLYPH_PX)
-            for name, title in _CONTROLS)
-        status = self.status or "Find in PDF -- enter for the next match"
-        return ('<body id="pdfpane" style="margin:0; padding:0;">'
-                '<div style="padding:2px 4px;">%s<span style="padding-left:'
-                '10px;">%s</span></div></body>'
-                % (controls, _escape(status)))
-
-
-def _rgb(text, fallback=(192, 197, 206)):
-    """"#rrggbb" or "#rgb" -> (r, g, b). view.style() gives the first."""
-    value = (text or "").strip().lstrip("#")
-    try:
-        if len(value) == 3:
-            return tuple(int(c * 2, 16) for c in value)
-        if len(value) >= 6:
-            return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
-    except ValueError:
-        pass
-    return fallback
-
-
-def _escape(text):
-    return (text.replace("&", "&amp;").replace("<", "&lt;")
-            .replace(">", "&gt;"))
+    def cancelled(self):
+        """on_cancel: escape. The highlights STAY -- escape in the tab is
+        what clears them, and a reader who dismissed the prompt may still
+        want to walk what it found."""
+        self.open_panel = False
+        self.gen += 1
+        self.widget = None
+        view = self.target()
+        if view is not None:
+            self.window.focus_view(view)

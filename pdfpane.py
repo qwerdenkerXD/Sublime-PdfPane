@@ -614,12 +614,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         return (replacement, _FONT_COMMANDS[command_name])
 
     def on_modified(self, view):
-        """A query changed -- ours, or Sublime's over one of our tabs."""
-        if view.settings().get("pdf_pane_find_panel"):
-            bar = findui.bar_for(view.window())
-            if bar is not None:
-                bar.typed()
-            return
+        """Sublime's find panel changed, over one of our tabs.
+
+        Only that one: the prompt is a show_input_panel widget and reports
+        its own changes through the on_change callback it was given.
+        """
         if findui.mode() == "native" and findui.is_find_widget(view):
             findui.widget_typed(view)
 
@@ -1056,24 +1055,13 @@ class PdfPaneFindCommand(PdfPaneBase):
         window = self.view.window()
         if window is None:
             return
-        chosen = findui.mode()
-        if chosen == "native":
-            # Sublime's own panel. Its Enter and its arrow buttons run
-            # find_next/find_prev, which PdfPaneListener answers -- see
-            # findui.py for what it cannot be made to do.
+        if findui.mode() == "native":
+            # Sublime's own panel. Its keys reach us; its buttons reach
+            # nobody -- see findui.py.
             findui.note_active(self.view)
             findui.open_native(window)
             return
-        if chosen == "bar":
-            findui.bar_for(window, create=True).open(self.view, viewer)
-            return
-        current = viewer.search.query if viewer.search else ""
-        window.show_input_panel(
-            "Find in PDF:", current,
-            lambda text: self._start(viewer, text),
-            # Incremental in this shape too: on_change is what the plain
-            # prompt always had and never used.
-            lambda text: self._start(viewer, text), None)
+        findui.bar_for(window, create=True).open(self.view, viewer)
 
     def _start(self, viewer, text):
         message = viewer.start_search(text)
@@ -1111,9 +1099,12 @@ class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
         # A panel widget does not always report a window of its own.
         window = self.view.window() or sublime.active_window()
         findui.trace("pdf_pane_find_step ran (forward=%s)" % forward)
-        bar = findui.bar_for(window)
-        if bar is not None and self.view.settings().get("pdf_pane_find_panel"):
-            return bar.step(forward)
+        if self.view.settings().get("pdf_pane_find_prompt"):
+            # Inside PdfPane's own prompt, where enter must walk the
+            # matches rather than dismiss the widget.
+            prompt = findui.bar_for(window)
+            if prompt is not None and prompt.step(forward):
+                return
         if findui.native_step(window, forward):
             return
         # Not a PdfPane tab behind the panel, so this press was never ours.
@@ -1219,25 +1210,26 @@ class PdfPaneFindUnsupportedWindowCommand(sublime_plugin.WindowCommand):
         return True
 
 
-class PdfPaneFindCloseCommand(sublime_plugin.TextCommand):
-    """Escape inside the find bar: close it and take the highlights off.
+class PdfPaneFindToggleCommand(sublime_plugin.TextCommand):
+    """A mode key inside PdfPane's find prompt: alt+r, alt+c, alt+w.
 
-    Both, because the bar being up is what a reader reads as "a search is
-    running" -- leaving bands on a page with nothing to walk them with is
-    the state escape is pressed to get out of.
+    The same keys Sublime binds for the same three modes on its own panel,
+    so there is one thing to remember rather than two. The prompt has no
+    buttons to toggle -- it is one input line and nothing else -- so the
+    caption is where the modes are shown, and flipping one rewrites it.
     """
 
-    def run(self, edit):
-        bar = findui.bar_for(self.view.window())
-        if bar is None:
-            return
-        viewer = bar.viewer()
-        if viewer is not None:
-            viewer.clear_search()
-        bar.close()
+    FLAGS = ("regex", "case", "whole_word")
 
-    def is_enabled(self):
-        return bool(self.view.settings().get("pdf_pane_find_panel"))
+    def run(self, edit, flag="regex"):
+        if flag not in self.FLAGS:
+            return
+        prompt = findui.bar_for(self.view.window() or sublime.active_window())
+        if prompt is not None:
+            prompt.toggle(flag)
+
+    def is_enabled(self, flag="regex"):
+        return True
 
 
 class PdfPaneFindDiagnosticsCommand(sublime_plugin.WindowCommand):

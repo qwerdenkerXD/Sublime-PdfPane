@@ -142,9 +142,9 @@ check("the document is open", v.layout is not None and v.n_pages() > 0,
 # native: Sublime's own panel, adopted
 # ======================================================================
 settings = sublime.load_settings("PdfPane.sublime-settings")
-check("the bar is the shipped default -- Sublime's panel has buttons "
+check("the prompt is the shipped default -- Sublime's panel has buttons "
       "that dispatch nothing",
-      (settings.pop("find_ui", None), F.mode())[1] == "bar")
+      (settings.pop("find_ui", None), F.mode())[1] == "prompt")
 settings["find_ui"] = "native"
 
 
@@ -337,100 +337,103 @@ v.step_search = real_step
 F.forget_window(window)
 
 # ======================================================================
-# bar: a panel of our own
+# prompt: one native input line, and nothing else
 # ======================================================================
-settings["find_ui"] = "bar"
-check("the bar is reachable by setting alone", F.mode() == "bar")
+settings["find_ui"] = "prompt"
+check("the prompt is the chosen UI", F.mode() == "prompt")
+check('and "bar" still spells it, for anyone who set it',
+      (settings.__setitem__("find_ui", "bar"), F.mode())[1] == "prompt")
+settings["find_ui"] = "prompt"
 
-# -- opening ------------------------------------------------------------
-bar = F.bar_for(window, create=True)
-bar.open(view, v)
-check("the bar opens as a panel", bar.is_open(), window.active_panel())
-check("and takes the focus", window.focused is bar.panel)
-check("the panel carries the context its keys hang on",
-      bar.panel.settings().get("pdf_pane_find_panel") is True)
-check("and the widget settings a theme styles an input field by",
-      bar.panel.settings().get("is_widget") is True
-      and bar.canvas.settings().get("is_widget") is True)
-if hasattr(FakeWindow, "create_io_panel"):
-    check("an io panel puts the controls on the OUTPUT half",
-          bar.canvas is not bar.panel)
-    check("and enter arrives through the callback, not a key binding",
-          callable(window.on_input))
-else:
-    check("without create_io_panel it is one panel, still widget-styled",
-          bar.canvas is bar.panel
-          and bar.panel.settings().get("is_widget") is True)
-hrefs = re.findall(r'href="([^"]+)"', bar.phantoms.phantoms[0].content)
-check("its controls are the ones the viewer supports",
-      hrefs == ["pdfpane:findbar/prev", "pdfpane:findbar/next",
-                "pdfpane:findbar/close"], "%r" % (hrefs,))
+asked = []
+def fake_input(caption, initial, done, change, cancel):
+    widget = FakeView(window)
+    widget._text = initial
+    asked.append((caption, initial, done, change, cancel, widget))
+    return widget
+window.show_input_panel = fake_input
 
-# -- typing -------------------------------------------------------------
-searches = []
-real_start = v.start_search
-v.start_search = lambda q: (searches.append(q), real_start(q))[1]
+del native[:]
+v.start_search = fake_start
+v.step_search = lambda d: native.append(("step", d)) or ""
+prompt = F.bar_for(window, create=True)
+prompt.open(view, v)
+check("it opens the native one-line widget and nothing else",
+      len(asked) == 1 and asked[0][0] == "Find in PDF:", "%r" % (asked,))
 
-for text in ("t", "th", "the"):          # one word, typed
-    bar.panel.type(text)
+caption, initial, done, change, cancel, widget = asked[0]
+check("the widget carries the context its keys hang on",
+      widget.settings().get("pdf_pane_find_prompt") is True)
+check("and no line padding, so it is one line and no taller",
+      widget.settings().get("line_padding_top") == 0
+      and widget.settings().get("line_padding_bottom") == 0)
+change("Gr")
+change("Größe")
 sublime.drain()
-check("typing does not search on every keystroke", not searches,
-      "%r" % (searches,))
-sublime.drain_delayed()
-sublime.drain()
-check("and coalesces into one search when the typing stops",
-      searches == ["the"], "%r" % (searches,))
-check("the viewer is searching for what is in the bar",
-      v.search is not None and v.search.query == "the")
-
-# -- the status the search writes later ---------------------------------
-v._set_search_status("PdfPane: searching page 2...")
-check("a status written later reaches the bar",
-      "searching page 2" in bar.phantoms.phantoms[0].content,
-      bar.status)
-
-# -- pressing a control -------------------------------------------------
-steps = []
-v.step_search = lambda d: steps.append(d) or ""
-bar.pressed("pdfpane:findbar/next")
-bar.pressed("pdfpane:findbar/prev")
-check("the controls walk the matches", steps == [1, -1], "%r" % (steps,))
-
-# -- enter before the timer fired ---------------------------------------
-del searches[:]
-bar.panel.type("other")
-bar.step(True)                            # enter, straight after typing
-check("enter before the timer starts the search it was typed for",
-      searches == ["other"], "%r" % (searches,))
+check("typing does not search on every keystroke", not native,
+      "%r" % (native,))
 sublime.drain_delayed(); sublime.drain()
-check("and the coalescing timer does not then run it twice",
-      searches == ["other"], "%r" % (searches,))
+check("and coalesces into one search",
+      len(native) == 1 and native[0][:2] == ("search", "Größe"),
+      "%r" % (native,))
 
-# -- a pasted newline ---------------------------------------------------
-del searches[:]
-bar.panel.type("two\nlines")
+# enter is the BINDING, not on_done: the prompt has to stay open while you
+# walk, and show_input_panel closes on on_done by contract.
+del native[:]
+widget._text = "Größe"
+stepper = P.PdfPaneFindStepCommand(widget)
+stepper.run(None, forward=True)
+check("enter walks without searching again", native == [("step", 1)],
+      "%r" % (native,))
+check("and the prompt is still open", prompt.open_panel is True)
+stepper.run(None, forward=False)
+check("shift+enter walks back", native == [("step", 1), ("step", -1)],
+      "%r" % (native,))
+
+# The modes, which a one-line input has no buttons for.
+del native[:]
+del asked[:]
+P.PdfPaneFindToggleCommand(widget).run(None, flag="regex")
+check("alt+r turns regex on and says so in the caption",
+      asked and "regex" in asked[-1][0], "%r" % (asked[-1][0] if asked else None,))
+check("and re-runs the search with it",
+      native and native[0][2] == T.Flags(regex=True), "%r" % (native,))
+check("the query survives the toggle", asked[-1][1] == "Größe",
+      "%r" % (asked[-1][1],))
+P.PdfPaneFindToggleCommand(asked[-1][5]).run(None, flag="regex")
+check("and toggling back clears it",
+      "regex" not in asked[-1][0], "%r" % (asked[-1][0],))
+widget = asked[-1][5]
+done = asked[-1][2]
+cancel = asked[-1][4]
+change = asked[-1][3]
+
+del native[:]
+done("Größe")
+check("on_done still answers, for a build where the binding does not",
+      ("step", 1) in native, "%r" % (native,))
+check("and gives the tab back the focus", window.focused is view)
+
+del native[:]
+widget._text = "other"
+change("other")
+done("other")
+check("enter after a change searches for what was typed",
+      native and native[0][:2] == ("search", "other") and ("step", 1) in native,
+      "%r" % (native,))
 sublime.drain_delayed(); sublime.drain()
-check("a pasted newline is taken back out", searches == ["two"],
-      "%r" % (searches,))
+check("and the coalescing timer does not then run it again",
+      len([x for x in native if x[0] == "search"]) == 1, "%r" % (native,))
 
-# -- closing ------------------------------------------------------------
 cleared = []
 v.clear_search = lambda: cleared.append(True)
-bar.pressed("pdfpane:findbar/close")
-check("close clears the search", cleared == [True])
-check("close hides the panel", window.active_panel() is None)
-check("close gives the tab back the focus", window.focused is view)
-check("and the viewer is no longer talking to a bar that is gone",
-      v.status_sink is None)
-check("the window has no bar any more", F.bar_for(window) is None)
+cancel()
+check("escape leaves the highlights up -- the tab's escape clears them",
+      cleared == [], "%r" % (cleared,))
+check("and gives the tab back the focus", window.focused is view)
 
-# -- the tab going away under it ----------------------------------------
-bar2 = F.bar_for(window, create=True)
-bar2.open(view, v)
-check("a second bar opens", bar2.is_open())
 F.forget_view(view)
-check("closing the PDF tab takes the bar with it",
-      F.bar_for(window) is None and window.active_panel() is None)
+check("closing the PDF tab forgets the prompt", F.bar_for(window) is None)
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

@@ -101,31 +101,26 @@
 
     // Which search interface ctrl+f opens.
     //
-    //   "bar"     a panel of PdfPane's own (the default)
+    //   "prompt"  one native input line (the default)
     //   "native"  Sublime's own find panel
-    //   "prompt"  a plain one-line input
+    //
+    // The prompt is show_input_panel -- the same one-line widget Go to Line
+    // uses -- and it is all there is: it searches as you type, enter and
+    // shift+enter walk the matches WITHOUT closing it, f3 and shift+f3 do
+    // the same, and escape dismisses it while leaving the highlights up.
+    // alt+r, alt+c and alt+w turn regular expressions, case sensitivity and
+    // whole word on and off; the caption says which are on, because a
+    // one-line input has nowhere else to put them.
     //
     // "native" is not the default, and the reason is measured rather than
     // aesthetic: the buttons on Sublime's find panel -- Find, Find Next,
     // Find All, and the option toggles -- dispatch NO command when clicked.
-    // Nothing prints in sublime.log_commands, so no package can answer
+    // Nothing prints under sublime.log_commands, so no package can answer
     // them, and nothing in the API reaches panel chrome to hide or grey a
-    // control either. Its KEYS work (PdfPane answers enter, shift+enter,
-    // f3 and shift+f3 over a PDF) but its buttons cannot be made to, and a
+    // control either. Its KEYS work, and so does Find All, which counts
+    // every match in the document. Its buttons cannot be made to, and a
     // panel of buttons that do nothing is worse than no panel.
-    //
-    // "bar" is a panel of PdfPane's own carrying only what this viewer can
-    // do -- previous, next, close -- drawn as bitmaps rather than
-    // characters, tinted from your colour scheme, and wearing the same
-    // widget settings Sublime applies to its own panel inputs. On build
-    // 4200 and newer it uses create_io_panel, which gives it a real input
-    // box; below that it is one panel and looks slightly less native.
-    //
-    // Everything works in every mode: searching as you type, enter and
-    // shift+enter, f3 and shift+f3, and -- in "native" -- the regex, case
-    // and whole-word toggles, and Find All, which counts every match in the
-    // document and says how many, on how many pages.
-    "find_ui": "bar",
+    "find_ui": "prompt",
 
     // SyncTeX, the LaTeX <-> PDF correspondence.
     //

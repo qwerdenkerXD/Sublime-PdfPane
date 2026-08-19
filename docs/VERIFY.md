@@ -77,55 +77,46 @@ both paths when it declines instead of staying silent.
       either way. Either *"a save reached the PDF tab and was undone"*, or
       the two paths the net could not match.
 
-## 3. Search, and the panel that could not be used
+## 3. Search: one input line
 
 **The buttons on Sublime's find panel dispatch no command.** Your log,
 clicking them, is empty: `ctrl+f`, `show_panel`, and then nothing at all.
 No package can answer a button that never reaches the command dispatcher,
 and nothing in the API reaches panel chrome to hide or grey one either — so
-they cannot even be taken away. Its *keys* can be answered and are.
+they cannot even be taken away.
 
-A panel of buttons that do nothing is worse than no panel, so **`find_ui`
-now ships `"bar"`** and native is the opt-in.
+So the find UI is `show_input_panel` and nothing else: the same one-line
+widget Go to Line uses, native since ST3, with no panel under it and nothing
+of ours in it to look wrong.
 
-### The bar, rebuilt on two things the sources gave up
+- [ ] `ctrl+f` in a PDF opens one input line. Is it one line, and does it
+      look like it belongs?
+- [ ] Type a word — it searches as you stop typing and the bands appear.
+- [ ] **`enter` and `shift+enter` walk the matches and the prompt STAYS
+      OPEN.** This is a key binding on a setting the widget carries, taken
+      before `show_input_panel`'s own enter, so it is the one to watch: if
+      the prompt closes instead, the binding lost and I need to know.
+- [ ] `f3` / `shift+f3` do the same.
+- [ ] `escape` dismisses it and **leaves the highlights up**; `escape` in the
+      tab clears them.
+- [ ] `alt+r` turns regular expressions on — the caption becomes
+      *Find in PDF [regex]:*, the query survives, and the search re-runs.
+      Try `Gr.+e`, and `\bKapitel\s+\d+`.
+- [ ] `alt+c` (case) and `alt+w` (whole word), same thing.
+- [ ] A broken pattern — type `(` — says it is not a regular expression
+      rather than finding nothing.
 
-- It wears the settings Sublime applies to its own widget views, from
-  `Default.sublime-package → Widget.sublime-settings`. **`is_widget: true`
-  is how a theme knows to draw an input field rather than a slab of
-  editor** — and drawing a slab of editor is exactly what made the first
-  version read as a terminal.
-- On build 4200 it uses `create_io_panel`, which returns an output panel
-  **with a real input box** and hands back both views. The query goes in
-  the input, the controls on the output, and **enter arrives through the
-  callback that call was given** — an API contract, not a binding competing
-  with Sublime's.
+### Sublime's panel, still there as an option
 
-- [ ] `ctrl+f` in a PDF: does it look like it belongs in the window now, or
-      still like a buffer with a caret in it? This is the whole question and
-      only you can answer it.
-- [ ] Type a word — it searches as you stop typing.
-- [ ] `enter` / `shift+enter`, and the `◀ ▶` controls with the mouse. The
-      bar must stay open under a click, with the caret where it was.
-- [ ] `escape` and `✕` close it and clear the highlights.
-- [ ] The controls are bitmaps now, tinted from your scheme — no font, so no
-      boxes. Do they read as arrows at that size?
+`"find_ui": "native"` — everything except the buttons works:
 
-### And if you would rather have the native panel anyway
-
-`"find_ui": "native"` — everything except the buttons works there:
-
-- [ ] `enter`, `shift+enter`, `f3`, `shift+f3` walk the matches. Watch the
-      page: they must scroll and land on the right one.
-- [ ] `alt+enter` or **PdfPane: Count every match** — Find All now counts
-      every match in the document and says how many, on how many pages. It
-      reads every candidate page, so it takes a moment and counts up while
-      it works.
-- [ ] Toggle regex with `alt+r`, case with `alt+c`, whole word with `alt+w`
-      — by **key**, since the buttons do nothing. Each says what PdfPane now
-      believes, and re-runs the search.
+- [ ] `enter`, `shift+enter`, `f3`, `shift+f3` walk the matches.
+- [ ] `alt+enter`, or **PdfPane: Count every match** — Find All counts every
+      match in the document and says how many, on how many pages. It reads
+      every candidate page, so it takes a moment and counts up while it
+      works.
 - [ ] `ctrl+f` and `enter` in an **ordinary text file** must be exactly as
-      they were.
+      they were. This is the one that would be worst to get wrong.
 
 ## 4. Still open from earlier rounds
 
