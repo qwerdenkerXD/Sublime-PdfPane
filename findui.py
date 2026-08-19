@@ -239,15 +239,6 @@ _TOGGLE_IGNORED = {
 
 _TOGGLES = {}                           # window id -> {flag: bool}
 
-# The settings names the first attempt looked under. Kept only so the
-# options report can show that they are still empty wherever anyone looks.
-_FLAG_KEYS = {
-    "regex": ("regex", "find_regex", "search_regex"),
-    "case": ("case_sensitive", "find_case_sensitive"),
-    "whole_word": ("whole_word", "find_whole_word"),
-}
-
-
 def note_toggle(window, command_name):
     """A find-panel toggle went past. Returns a message, or "".
 
@@ -269,56 +260,24 @@ def note_toggle(window, command_name):
          "whole_word": "whole word"}[flag],
         "ON" if state[flag] else "off")
 
-# Read but not honoured, and they have to say so: a control that silently
-# does nothing is the failure this whole milestone is about.
-_FLAGS_IGNORED = {
-    "in_selection": "In Selection -- there is no text selection in a PDF",
-    "preserve_case": "Preserve Case, which belongs to replace",
-}
-
-# Said once per panel, not once per keystroke.
-_TOLD = set()
-
-
-def _flag(objects, names):
-    for obj in objects:
-        if obj is None:
-            continue
-        for name in names:
-            value = obj.get(name)
-            if value is not None:
-                return bool(value)
-    return False
-
-
-def flag_sources(window):
-    """The settings objects a find flag might live on, nearest first."""
-    widget = find_widget(window)
-    out = []
-    if widget is not None:
-        out.append(widget.settings())
-    if window is not None:
-        out.append(window.settings())
-    return out
-
 
 def panel_flags(window):
-    """What the panel's toggles are, as far as anything here can know.
+    """The search modes for this window. Tracked, and only tracked.
 
-    Tracked state first, because it is the only thing measured. The
-    settings lookup stays underneath it as a pure fallback: it has never
-    returned anything, and if a future build ever does put the flags in a
-    settings object this will start working without being touched.
+    There used to be a fallback that read the flags out of the widget's and
+    the window's settings. It never returned anything -- the sweep proved
+    the toggles are commands, not settings -- and then it did: something on
+    the window answered `regex` truthy, so the prompt opened saying [regex]
+    before anything had been pressed, and alt+r could not clear it, because
+    toggle() flips the TRACKED value and the tracked value was never the
+    one being read. A fallback that can only be wrong is worse than none.
     """
     if window is None:
         return pdftext.PLAIN
     tracked = _TOGGLES.get(window.id(), {})
-    objects = flag_sources(window)
-    return pdftext.Flags(
-        regex=tracked.get("regex", _flag(objects, _FLAG_KEYS["regex"])),
-        case=tracked.get("case", _flag(objects, _FLAG_KEYS["case"])),
-        whole_word=tracked.get(
-            "whole_word", _flag(objects, _FLAG_KEYS["whole_word"])))
+    return pdftext.Flags(regex=bool(tracked.get("regex")),
+                         case=bool(tracked.get("case")),
+                         whole_word=bool(tracked.get("whole_word")))
 
 
 def watching(window):
@@ -391,33 +350,29 @@ def diagnostics(window):
 
 
 def options_report(window):
-    """Everything on both settings objects that could be a find flag."""
-    interesting = ("regex", "case", "word", "wrap", "selection", "preserve",
-                   "highlight", "find", "search")
-    lines = ["PdfPane: find options"]
-    for label, obj in zip(("find widget", "window"), flag_sources(window)):
-        lines.append("  %s:" % label)
-        found = False
-        for key in sorted(set(sum(_FLAG_KEYS.values(), ()))
-                          | set(_FLAGS_IGNORED)
-                          | {"wrap", "highlight", "show_context",
-                             "preserve_case", "in_selection"}):
-            value = obj.get(key)
-            if value is not None:
-                lines.append("    %-22s %r" % (key, value))
-                found = True
-        if not found:
-            lines.append("    (nothing that looks like a find flag)")
-    lines.append("  tracked from toggle commands: %r"
-                 % (_TOGGLES.get(window.id() if window else 0, {}),))
-    lines.append("  resolved: %r" % (panel_flags(window),))
-    lines.append("")
-    lines.append("  The settings lookup above is expected to be empty: the")
-    lines.append("  toggles are commands, not settings, and nothing in the")
-    lines.append("  API reports them. The tracked line is the real one, and")
-    lines.append("  it fills in as each toggle is pressed -- what a panel")
-    lines.append("  OPENS with is remembered by Sublime and never told to")
-    lines.append("  anyone, so press a toggle twice if it is out of step.")
+    """Which search modes are on, and where they came from."""
+    flags = panel_flags(window)
+    lines = ["PdfPane: search modes",
+             "  regular expressions   %s" % ("ON" if flags.regex else "off"),
+             "  case sensitivity      %s" % ("ON" if flags.case else "off"),
+             "  whole word            %s"
+             % ("ON" if flags.whole_word else "off"),
+             "",
+             "  These are PdfPane's own, and nothing else can set them.",
+             "  In the prompt they are alt+r, alt+c and alt+w, and the",
+             "  caption says which are on. In \"native\" mode they are",
+             "  tracked by watching Sublime's toggle_regex,",
+             "  toggle_case_sensitive and toggle_whole_word commands go",
+             "  past -- the only route there is, since nothing in the API",
+             "  reports the find panel's state. What that panel OPENS with",
+             "  is remembered by Sublime and told to nobody, so press a",
+             "  toggle twice there if it is out of step.",
+             "",
+             "  There used to be a fallback that read these out of the",
+             "  window's and the widget's settings. It was removed: it",
+             "  never answered, and then it answered WRONG -- something on",
+             "  the window said regex, so the prompt opened claiming regex",
+             "  before a key was pressed, and alt+r could not clear it."]
     return "\n".join(lines)
 
 
@@ -553,18 +508,46 @@ class Prompt:
         self.open_panel = False
         self.widget = None
 
-    def caption(self):
-        """The prompt's label, which is also where the modes are shown.
+    # Key, flag, and the word for it. One table, so the caption, the
+    # legend and the toggle command cannot drift apart.
+    MODES = (("alt+r", "regex", "regex"),
+             ("alt+c", "case", "case"),
+             ("alt+w", "whole_word", "word"))
 
-        There is nowhere else to put them. A panel would have had toggle
-        buttons; this has a caption, and a caption is not the worst place --
-        it is the thing being read at the moment the mode matters.
+    def caption(self):
+        """The prompt's label. One line -- that is what a caption is.
+
+        Only what is ON goes here, because the label is read at a glance
+        and a glance wants the exception, not the roster. The full roster,
+        with the key for each, goes in the status bar: see legend().
         """
         flags = panel_flags(self.window)
-        on = [name for name, live in
-              (("regex", flags.regex), ("case", flags.case),
-               ("whole word", flags.whole_word)) if live]
+        on = [word for _key, flag, word in self.MODES
+              if getattr(flags, flag)]
         return "Find in PDF%s:" % ((" [%s]" % ", ".join(on)) if on else "")
+
+    def legend(self):
+        """Every mode, its key and its state, for the status bar.
+
+        The status bar is where this belongs: it is multi-part and native,
+        it costs no height -- which is the whole reason the panel went --
+        and it is already where this viewer says which page you are on.
+        """
+        flags = panel_flags(self.window)
+        parts = ["%s %s %s" % (key, word,
+                               "ON" if getattr(flags, flag) else "off")
+                 for key, flag, word in self.MODES]
+        return "Find:  %s  |  enter next  shift+enter previous  esc close" \
+            % "   ".join(parts)
+
+    def show_legend(self):
+        viewer = self.viewer()
+        if viewer is None or not viewer.view.is_valid():
+            return
+        if self.open_panel:
+            viewer.view.set_status("pdfpane_modes", self.legend())
+        else:
+            viewer.view.erase_status("pdfpane_modes")
 
     def open(self, view, viewer, text=None):
         self.target_id = view.id()
@@ -577,12 +560,16 @@ class Prompt:
             settings = self.widget.settings()
             for key, value in self.SETTINGS.items():
                 settings.set(key, value)
+        self.show_legend()
 
     def text(self):
         if self.widget is None or not self.widget.is_valid():
             return ""
         return self.widget.substr(
             sublime.Region(0, self.widget.size())).split("\n", 1)[0]
+
+    NAMES = {"regex": "regular expressions", "case": "case sensitivity",
+             "whole_word": "whole word"}
 
     def toggle(self, flag):
         """A mode key -- alt+r, alt+c, alt+w -- inside the prompt.
@@ -593,6 +580,9 @@ class Prompt:
         """
         state = _TOGGLES.setdefault(self.window.id(), {})
         state[flag] = not state.get(flag, False)
+        sublime.status_message("PdfPane: %s %s"
+                               % (self.NAMES[flag],
+                                  "ON" if state[flag] else "off"))
         viewer = self.viewer()
         view = self.target()
         text = self.text()
@@ -669,6 +659,7 @@ class Prompt:
         """
         self.open_panel = False
         self.gen += 1                       # any pending coalesced search
+        self.show_legend()
         viewer = self.viewer()
         if viewer is None:
             return
@@ -684,12 +675,34 @@ class Prompt:
             self.window.focus_view(view)
 
     def cancelled(self):
-        """on_cancel: escape. The highlights STAY -- escape in the tab is
-        what clears them, and a reader who dismissed the prompt may still
-        want to walk what it found."""
+        """on_cancel: escape. Dismisses the prompt AND clears the bands.
+
+        The first version left them up, on the reasoning that f3 could still
+        walk them. That is not what escape means to anyone: it means put it
+        back the way it was.
+        """
         self.open_panel = False
         self.gen += 1
         self.widget = None
+        self.show_legend()
+        viewer = self.viewer()
+        if viewer is not None:
+            viewer.clear_search()
         view = self.target()
         if view is not None:
             self.window.focus_view(view)
+
+    def reopen(self):
+        """ctrl+f while the prompt is already up.
+
+        Without this, ctrl+f in the prompt opens SUBLIME's find panel: our
+        binding for it is gated on setting.pdf_pane, which is a setting of
+        the PDF TAB, and the focused view is the widget. Re-showing selects
+        the query, which is what ctrl+f does everywhere else in the editor.
+        """
+        viewer = self.viewer()
+        view = self.target()
+        if viewer is None or view is None:
+            return False
+        self.open(view, viewer, self.text())
+        return True

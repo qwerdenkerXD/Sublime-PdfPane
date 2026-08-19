@@ -242,20 +242,19 @@ check("and goes to the match rather than stopping at the search",
 import PdfPane.pdftext as T
 check("with nothing set, the search is literal and case-insensitive",
       F.panel_flags(window) == T.Flags(), "%r" % (F.panel_flags(window),))
+# A settings fallback used to sit under this. It never answered in the
+# editor -- the toggles are COMMANDS, not settings -- and then it answered
+# WRONG: something on the window said `regex`, so the prompt opened claiming
+# regex before a key was pressed, and alt+r could not clear it, because
+# toggle() flips the TRACKED value and the tracked value was never the one
+# being read. A fallback that can only be wrong is worse than none.
 widget._s["regex"] = True
-widget._s["case_sensitive"] = True
-check("a toggle on the find widget is read",
-      F.panel_flags(window) == T.Flags(regex=True, case=True),
-      "%r" % (F.panel_flags(window),))
-widget._s.pop("regex"); widget._s.pop("case_sensitive")
-window._settings["whole_word"] = True
-check("and one on the window is read too",
-      F.panel_flags(window) == T.Flags(whole_word=True),
-      "%r" % (F.panel_flags(window),))
-window._settings.pop("whole_word")
+window._settings["case_sensitive"] = True
+check("a stray setting cannot turn a mode on behind our back",
+      F.panel_flags(window) == T.Flags(), "%r" % (F.panel_flags(window),))
+widget._s.pop("regex"); window._settings.pop("case_sensitive")
 
-# ... but that settings lookup has never returned anything in the editor,
-# because the toggles are COMMANDS. This is the route that works.
+# The route that does work: watching the toggle commands go past.
 listener.on_window_command(window, "toggle_regex", None)
 check("a toggle command is watched, not swallowed",
       F.panel_flags(window) == T.Flags(regex=True),
@@ -289,9 +288,8 @@ check("flipping a toggle re-runs the search it changed",
 listener.on_window_command(window, "toggle_regex", None)
 
 report = F.options_report(window)
-check("the options report names both places it looked",
-      "find widget" in report and "window" in report
-      and "resolved" in report)
+check("the modes report says which are on, and which key sets each",
+      "regular expressions" in report and "alt+r" in report)
 
 # Find All: the one button whose meaning survives the translation to a PDF.
 del native[:]
@@ -396,6 +394,11 @@ del asked[:]
 P.PdfPaneFindToggleCommand(widget).run(None, flag="regex")
 check("alt+r turns regex on and says so in the caption",
       asked and "regex" in asked[-1][0], "%r" % (asked[-1][0] if asked else None,))
+legend = view._status.get("pdfpane_modes", "")
+check("and the status bar carries every mode with its key",
+      "alt+r regex ON" in legend and "alt+c case off" in legend
+      and "alt+w word off" in legend and "enter next" in legend,
+      "%r" % (legend,))
 check("and re-runs the search with it",
       native and native[0][2] == T.Flags(regex=True), "%r" % (native,))
 check("the query survives the toggle", asked[-1][1] == "Größe",
@@ -428,9 +431,20 @@ check("and the coalescing timer does not then run it again",
 cleared = []
 v.clear_search = lambda: cleared.append(True)
 cancel()
-check("escape leaves the highlights up -- the tab's escape clears them",
-      cleared == [], "%r" % (cleared,))
+check("escape clears the highlights -- it means put it back",
+      cleared == [True], "%r" % (cleared,))
+check("and takes the legend off the status bar",
+      "pdfpane_modes" not in view._status, "%r" % (view._status,))
 check("and gives the tab back the focus", window.focused is view)
+
+# ctrl+f inside the prompt, which otherwise opens SUBLIME's find panel:
+# our ctrl+f is gated on setting.pdf_pane, a setting of the TAB, and the
+# focused view is the widget.
+del asked[:]
+prompt.open(view, v, "again")
+P.PdfPaneFindRefocusCommand(prompt.widget).run(None)
+check("ctrl+f in the prompt reopens it with the query, not Sublime's panel",
+      len(asked) == 2 and asked[-1][1] == "again", "%r" % (asked,))
 
 F.forget_view(view)
 check("closing the PDF tab forgets the prompt", F.bar_for(window) is None)

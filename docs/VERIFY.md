@@ -79,32 +79,42 @@ both paths when it declines instead of staying silent.
 
 ## 3. Search: one input line
 
-**The buttons on Sublime's find panel dispatch no command.** Your log,
-clicking them, is empty: `ctrl+f`, `show_panel`, and then nothing at all.
-No package can answer a button that never reaches the command dispatcher,
-and nothing in the API reaches panel chrome to hide or grey one either — so
-they cannot even be taken away.
+The buttons on Sublime's find panel dispatch no command — your log, clicking
+them, is empty — so the find UI is `show_input_panel` and nothing else: the
+one-line widget Go to Line uses, native since ST3, with no panel under it.
 
-So the find UI is `show_input_panel` and nothing else: the same one-line
-widget Go to Line uses, native since ST3, with no panel under it and nothing
-of ours in it to look wrong.
+Three things you found last round are fixed:
 
-- [ ] `ctrl+f` in a PDF opens one input line. Is it one line, and does it
-      look like it belongs?
-- [ ] Type a word — it searches as you stop typing and the bands appear.
-- [ ] **`enter` and `shift+enter` walk the matches and the prompt STAYS
-      OPEN.** This is a key binding on a setting the widget carries, taken
-      before `show_input_panel`'s own enter, so it is the one to watch: if
-      the prompt closes instead, the binding lost and I need to know.
-- [ ] `f3` / `shift+f3` do the same.
-- [ ] `escape` dismisses it and **leaves the highlights up**; `escape` in the
-      tab clears them.
-- [ ] `alt+r` turns regular expressions on — the caption becomes
-      *Find in PDF [regex]:*, the query survives, and the search re-runs.
-      Try `Gr.+e`, and `\bKapitel\s+\d+`.
-- [ ] `alt+c` (case) and `alt+w` (whole word), same thing.
-- [ ] A broken pattern — type `(` — says it is not a regular expression
-      rather than finding nothing.
+- **escape now clears the highlights.** Leaving them up was my reasoning,
+  not yours, and escape means put it back.
+- **`ctrl+f` in the prompt no longer opens Sublime's find panel.** Our
+  `ctrl+f` is gated on `setting.pdf_pane`, a setting of the *tab*, and the
+  focused view is the widget — so the binding did not match and Sublime's
+  did. It reopens the prompt with the query selected now, which is what
+  `ctrl+f` does everywhere else.
+- **The caption said `[regex]` whatever the mode.** A fallback under the
+  mode state read the flags out of the window's settings; it had never
+  answered anything, and then it answered wrong — something on the window
+  said `regex`. `alt+r` could not clear it either, because the toggle flips
+  the *tracked* value and the tracked value was never the one being read.
+  The fallback is gone: the modes are PdfPane's own and nothing else can
+  set them.
+
+- [ ] `ctrl+f` in a PDF opens one input line, no taller than one line.
+- [ ] Type a word — it searches as you stop typing.
+- [ ] **`enter` and `shift+enter` walk the matches and the prompt stays
+      open.** This is a binding taken ahead of `show_input_panel`'s own
+      enter, so it is the one most likely to lose.
+- [ ] `f3` / `shift+f3` do the same. `ctrl+f` reopens with the query
+      selected.
+- [ ] `escape` dismisses it **and** the bands go.
+- [ ] `alt+r`: the caption becomes *Find in PDF [regex]:*, the query
+      survives, the search re-runs, and the status bar reads
+      *alt+r regex ON   alt+c case off   alt+w word off*. Try `Gr.+e`.
+- [ ] `alt+c` and `alt+w` — check each shows up **on its own**, not as
+      regex. If a key does nothing, say which: it means something else in
+      your setup has it.
+- [ ] A broken pattern — type `(` — says it is not a regular expression.
 
 ### Sublime's panel, still there as an option
 

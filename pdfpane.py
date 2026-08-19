@@ -1219,7 +1219,7 @@ class PdfPaneFindToggleCommand(sublime_plugin.TextCommand):
     caption is where the modes are shown, and flipping one rewrites it.
     """
 
-    FLAGS = ("regex", "case", "whole_word")
+    FLAGS = ("regex", "case", "whole_word")     # findui.Prompt.MODES
 
     def run(self, edit, flag="regex"):
         if flag not in self.FLAGS:
@@ -1229,6 +1229,25 @@ class PdfPaneFindToggleCommand(sublime_plugin.TextCommand):
             prompt.toggle(flag)
 
     def is_enabled(self, flag="regex"):
+        return True
+
+
+class PdfPaneFindRefocusCommand(sublime_plugin.TextCommand):
+    """ctrl+f while PdfPane's find prompt is already open.
+
+    Without it, ctrl+f there opens SUBLIME's find panel: our binding for
+    ctrl+f is gated on setting.pdf_pane, which is a setting of the PDF TAB,
+    and the focused view is the prompt widget. So the binding does not
+    match, Sublime's does, and you get a second search UI on top of the
+    first.
+    """
+
+    def run(self, edit):
+        prompt = findui.bar_for(self.view.window() or sublime.active_window())
+        if prompt is not None:
+            prompt.reopen()
+
+    def is_enabled(self):
         return True
 
 

@@ -105,12 +105,21 @@
     //   "native"  Sublime's own find panel
     //
     // The prompt is show_input_panel -- the same one-line widget Go to Line
-    // uses -- and it is all there is: it searches as you type, enter and
-    // shift+enter walk the matches WITHOUT closing it, f3 and shift+f3 do
-    // the same, and escape dismisses it while leaving the highlights up.
+    // uses -- and it is all there is. It searches as you type; enter and
+    // shift+enter walk the matches WITHOUT closing it, and so do f3 and
+    // shift+f3; ctrl+f reopens it with the query selected; escape dismisses
+    // it and clears the highlights.
+    //
     // alt+r, alt+c and alt+w turn regular expressions, case sensitivity and
-    // whole word on and off; the caption says which are on, because a
-    // one-line input has nowhere else to put them.
+    // whole word on and off -- the same three keys Sublime uses for the
+    // same three modes. The caption names the ones that are ON, and the
+    // status bar carries the whole roster with its keys, which is where it
+    // belongs: multi-part, native, and it costs the prompt no height.
+    //
+    // Those modes are PdfPane's own and nothing else can set them. A
+    // fallback that read them out of the window's settings was removed
+    // after it answered wrong: something on the window said `regex`, so the
+    // prompt opened claiming regex before a key had been pressed.
     //
     // "native" is not the default, and the reason is measured rather than
     // aesthetic: the buttons on Sublime's find panel -- Find, Find Next,

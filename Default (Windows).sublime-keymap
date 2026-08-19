@@ -288,5 +288,9 @@
         "keys": ["alt+w"], "command": "pdf_pane_find_toggle",
         "args": {"flag": "whole_word"},
         "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+f"], "command": "pdf_pane_find_refocus",
+        "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     }
 ]
