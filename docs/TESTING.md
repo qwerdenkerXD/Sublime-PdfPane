@@ -164,8 +164,17 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Two probes ship with it. `example_probe.py` drives a search with the backend
-faked; `synctex_probe.py` drives the whole of M4 with the backend, the PDF
+Thirteen probes ship with it, and they are the only coverage the parts of
+this package that talk to Sublime have. `example_probe.py` drives a search
+with the backend faked; `nav_probe.py` holds the back/forward stack and the
+remembered reading place, including the ratchet that walked it backwards one
+page per reopen; `scroll_probe.py` holds the invariant that an on-screen page
+carries a click target for every line of it; `lock_probe.py` drives an
+encrypted document from the prompt to a rendered page; `findbar_probe.py`
+drives the find bar -- a panel, a phantom and an event listener, none of it
+reachable from `tests/`.
+
+`synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to
 line boxes to phantom html to a forward search that lands on page 2 to a
 click that opens `chapter.tex:7`.

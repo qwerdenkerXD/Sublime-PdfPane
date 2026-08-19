@@ -30,18 +30,21 @@ questions the first version of this plan could only list.*
   `report_file_name`, which ships `false`.
 
 **356 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
-synctex 1.5, no skips). `python3 tests/run.py`; twelve probes in
+synctex 1.5, no skips). `python3 tests/run.py`; thirteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
+
+- **M7** the find bar: a panel of our own carrying previous, next and close
+  as minihtml controls, searching as you type. Built 2026-08-19 on four
+  facts section 14 of the self-check measured; **not yet pressed in the
+  editor**.
 
 **Remaining, in the order they will be done — release is last, and this
 document is ordered to match:**
 
 1. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
-2. **M7** — PdfPane's own find panel, since Sublime's cannot have its
-   unsupported buttons taken away.
-3. **M5** — tests and release, now at the end of this file. It is smaller
-   than it was: the self-check it wanted already ships at twelve sections.
+2. **M5** — tests and release, now at the end of this file. It is smaller
+   than it was: the self-check it wanted already ships at fourteen sections.
 
 ## What minihtml actually does here
 
@@ -613,7 +616,7 @@ Still unresolved: an encrypted PDF does not prompt on his machine although
 wrong password, right password — and passes. `unlock()` prints every hop now;
 which line is missing will say which one drops it.
 
-## M7 — adopting Sublime's find panel  *(not started)*
+## M7 — the find bar  *(built 2026-08-19; needs the editor)*
 
 Asked for directly: use the editor's own search UI instead of an input panel.
 
@@ -676,21 +679,48 @@ Three ways to get a panel, all of them `View`s:
   the shape wanted. Against it: **added in build 4200**, and the package
   declares `>=4107`. Using it means raising the floor or writing a fallback.
 
-**What has to be measured before any of it is designed**, and section 14 of
-the self-check now asks it: does a panel view accept a phantom at all, does
-the panel grow to fit a `LAYOUT_BLOCK` one, does a press on a control in a
-panel get delivered, and does the panel survive the press. The last is the
-interesting one — the measured fact from M4 is that a press landing on a
-phantom reaches neither a mousemap nor Sublime's focus handling, which is
-*why* it might survive, and is exactly the kind of thing to press rather than
-reason about.
+### Measured, 2026-08-19, and then built
 
-The answers decide the shape: controls on their own row if the panel grows,
-inline if not; the input widget if a press does not dismiss it, an output
-panel with our own bindings if it does.
+Section 14 of the self-check asked the four things the design turned on, and
+all four came back yes on Windows/4200:
 
-Either way this lands after M6 and before M5, which is why release moved to
-the end of this file.
+1. **a panel view accepts a phantom**;
+2. **the panel gives a `LAYOUT_BLOCK` phantom room** to draw;
+3. **a press on an `<a>` inside it is delivered** to `on_navigate`;
+4. **the panel stays open under the press**, and the caret stays where it was.
+
+The fourth is the one that decides it, and it follows from the M4 fact that a
+press landing on a phantom reaches neither a mousemap nor Sublime's own focus
+handling — which is *why* nothing dismisses the panel. It also settles the
+route: an **output panel**, which is what was measured, rather than the
+one-line input widget, which is dismissed the moment focus moves and was
+never pressed.
+
+So `findbar.py` is the bar rather than an adoption of Sublime's, and it
+carries only what the viewer can do — previous, next, close. There is no case
+toggle because `fold()` lowercases unconditionally, no regex because
+`search_page` matches literally, and no "find all" because a total means
+reading the text of every page that might match. Nothing is on it to disable.
+
+The parts that had to be got right, and are in `findbar_probe.py` because
+each is a shape that has gone wrong in this package before:
+
+- **Typing coalesces.** A search per keystroke queues an XML fetch per
+  candidate page at 0.117 s each, so a five-letter word typed at speed is
+  five searches racing and four of them wasted. 180 ms, and pressing enter
+  before the timer fires runs the search once, not twice.
+- **The status arrives later than the keystroke.** "searching page 12...",
+  then the answer, both from wherever the search happens to be. `Viewer`
+  grew a `status_sink` so the bar shows the answer to the current question
+  rather than the previous one.
+- **The tab can go away under the bar.** `on_pre_close` takes the bar with
+  it, closing hands the focus back, and the sink is dropped both ways —
+  a sink that raises drops itself rather than taking the search down.
+- **The panel is a real buffer**, so a pasted newline is a second line of
+  query. It is taken back out.
+
+`find_bar` turns the whole thing off, back to the plain prompt, because all
+four facts were measured on one platform and one build.
 
 ## Verification
 

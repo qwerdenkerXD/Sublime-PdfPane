@@ -167,6 +167,42 @@
         "keys": ["ctrl+f"], "command": "pdf_pane_find",
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
+
+    // -- the find bar ------------------------------------------------------
+    // These are on the PANEL, not on a PdfPane tab: the panel is what has
+    // the focus while you are typing a query, so its own setting is what
+    // gates them. Without the enter binding, enter would put a newline in
+    // the query -- the panel is a real buffer.
+    {
+        "keys": ["enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": true},
+        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+    },
+    {
+        "keys": ["shift+enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": false},
+        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+    },
+    {
+        "keys": ["keypad_enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": true},
+        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+    },
+    {
+        "keys": ["escape"], "command": "pdf_pane_find_close",
+        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+    },
+    {
+        "keys": ["f3"], "command": "pdf_pane_find_step",
+        "args": {"forward": true},
+        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+    },
+    {
+        "keys": ["shift+f3"], "command": "pdf_pane_find_step",
+        "args": {"forward": false},
+        "context": [{"key": "setting.pdf_pane_find_panel", "operand": true}]
+    },
+
     {
         "keys": ["f3"], "command": "pdf_pane_find_next",
         "args": {"forward": true},

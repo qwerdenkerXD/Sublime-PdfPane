@@ -5,7 +5,7 @@ under "the first editor pass" and "the second editor pass" — this file is
 only what is still to be pressed, so it stays short enough to work through in
 one sitting.
 
-Nothing here can be answered headlessly: 356 tests and twelve probes cannot
+Nothing here can be answered headlessly: 356 tests and thirteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
 
 ## Settings, before anything else
@@ -77,27 +77,44 @@ both paths when it declines instead of staying silent.
       either way. Either *"a save reached the PDF tab and was undone"*, or
       the two paths the net could not match.
 
-## 3. The new question: can a panel carry controls?
+## 3. The find bar, built on your three yeses
 
-This is M7 in one press. Sublime has **no button in its API** — not in a
-panel, not anywhere — so our own search panel would draw its controls in
-minihtml, the way the pages already do. A panel is a `View`, and views take
-phantoms, so it should work; "should" is not a measurement.
+Section 14 said a panel takes a phantom, gives it room, delivers a press and
+stays open under it — so `ctrl+f` now opens a bar of our own instead of a
+one-line prompt. It searches as you type, and it carries **only what this
+viewer can do**: previous, next, close. No case toggle (`fold()` lowercases
+unconditionally), no regex (matching is literal), no Find All (a total means
+reading the text of every page that might match).
 
-- [ ] Run **PdfPane: Self-check** and answer section 14. A panel opens with
-      `[ prev ] [ next ] [ case ]` in it:
-      1. do the three controls appear in the panel at all?
-      2. does pressing one report itself in the status bar?
-      3. does the panel stay open after the press, and does the caret stay
-         where it was?
-- [ ] Paste the console block under *"panel probe"* — it measures whether the
-      panel grew to fit the phantom, and whether the one-line input widget
-      accepts one too.
+`findbar_probe.py` covers the wiring — coalescing, the late status, the tab
+going away underneath, a pasted newline. What it cannot cover is any of the
+following.
 
-If all three are yes, M7 is a straightforward build. If the panel does not
-grow, the controls have to be inline rather than on their own row. If a press
-closes the panel, the input widget is out and it has to be an output panel
-with its own key bindings.
+- [ ] `ctrl+f` in a PDF opens the bar, with the previous query selected.
+- [ ] Type a word: it searches when you stop, not on every keystroke, and the
+      bands appear.
+- [ ] The **status** beside the controls keeps up — it should say which page
+      it is searching, then where it landed.
+- [ ] `enter` and `shift+enter` walk the matches. **Typing and pressing enter
+      in one motion** must search once, not twice.
+- [ ] Press `◀` and `▶` with the mouse: same thing, and **the bar stays
+      open** with the caret where it was.
+- [ ] `escape` and `✕` both close it and take the highlights off.
+- [ ] Close the PDF tab with the bar open: the bar goes too, and nothing is
+      left behind.
+- [ ] The pointer over a control — is it the arrow, or the hand? (`cursor` is
+      honoured on a bare `<a>`; whether that holds in a panel is unmeasured.)
+- [ ] Set `"find_bar": false` and check the plain prompt still works. That is
+      the way out if any of the above is wrong on your machine.
+
+## 3a. Still to press: how it looks
+
+Nothing measured any of this, and it is the part a screenshot answers fastest:
+
+- [ ] Is one line of panel plus a row of controls the right height, or should
+      the controls sit **inline** beside the query?
+- [ ] Do the glyphs `◀ ▶ ✕` render on your system font, or come out as
+      boxes?
 
 ## 4. Still open from earlier rounds
 

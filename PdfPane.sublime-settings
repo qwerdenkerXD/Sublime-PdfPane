@@ -99,6 +99,22 @@
     // never use. Turn it on if you want ${file} to work; it is one line.
     "report_file_name": false,
 
+    // Search in a bar of our own -- a panel that carries previous, next and
+    // close as clickable controls, and searches as you type -- instead of
+    // the plain one-line prompt.
+    //
+    // Sublime's own find panel is not reusable here: its buttons (Find All,
+    // In Selection, regex, whole word) mean nothing over a buffer of page
+    // numbers, and no API reaches panel chrome to disable them. There is no
+    // button in the API at all, so the bar draws its controls in minihtml.
+    //
+    // Set this to false for the plain prompt. It is worth knowing that all
+    // four facts the bar rests on -- a panel accepts a phantom, gives it
+    // room, delivers its press, and stays open under it -- were measured on
+    // Windows and build 4200 only. Section 14 of "PdfPane: Self-check"
+    // measures them wherever you are.
+    "find_bar": true,
+
     // SyncTeX, the LaTeX <-> PDF correspondence.
     //
     // Forward search ("PdfPane: Forward search") opens the PDF your .tex

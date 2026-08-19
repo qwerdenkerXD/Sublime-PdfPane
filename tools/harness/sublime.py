@@ -41,10 +41,16 @@ class Region:
     def empty(self): return self.a == self.b
     def size(self): return abs(self.b - self.a)
 class Phantom:
+    # region/layout/on_navigate are kept, not just the html: a probe that
+    # wants to press a control has to be able to find its href and call the
+    # callback the way minihtml would.
     def __init__(self, region, content, layout, on_navigate=None):
+        self.region = region
         self.content = content
+        self.layout = layout
+        self.on_navigate = on_navigate
 class PhantomSet:
-    def __init__(self, view, key): self.phantoms = []
+    def __init__(self, view, key): self.view = view; self.key = key; self.phantoms = []
     def update(self, ph): self.phantoms = ph
 class _Settings(dict):
     def get(self, k, d=None): return dict.get(self, k, d)

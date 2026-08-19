@@ -603,6 +603,12 @@ class Viewer:
         self.sync_arm_gen = 0
         # Reasons already reported in a dialog, so a second attempt is quiet.
         self._sync_told = set()
+        # Where the search status goes besides the status bar. The find bar
+        # sets this: almost every line the search writes arrives long after
+        # the keystroke that caused it -- "searching page 12...", then the
+        # answer -- so a bar that only showed what start_search returned
+        # would show the answer to the previous question.
+        self.status_sink = None
         # What the pages on screen were last built with, so a settings change
         # that flips it can redraw them and nothing else has to.
         self.hotspots_drawn = False
@@ -2426,6 +2432,14 @@ class Viewer:
                 self.view.set_status("pdfpane_find", text)
             else:
                 self.view.erase_status("pdfpane_find")
+        if self.status_sink is not None:
+            try:
+                self.status_sink(text)
+            except Exception as e:
+                # A broken sink must not take the search down with it, and a
+                # find bar whose panel has gone is exactly that.
+                self.status_sink = None
+                print("PdfPane: search status sink failed (%s)" % e)
         return text
 
     def reveal_hit(self, page, hit):

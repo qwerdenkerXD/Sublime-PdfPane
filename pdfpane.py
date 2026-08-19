@@ -15,6 +15,7 @@ import sublime
 import sublime_plugin
 
 from . import viewer as V
+from . import findbar
 from .renderer import PasswordRequired
 
 # The build floor. minihtml's inline-block and text-align need 4085, the
@@ -467,6 +468,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return None
         return (replacement, _FONT_COMMANDS[command_name])
 
+    def on_modified(self, view):
+        """The find bar's query changed. Every other view is none of ours."""
+        if not view.settings().get("pdf_pane_find_panel"):
+            return
+        bar = findbar.bar_for(view.window())
+        if bar is not None:
+            bar.typed()
+
     def on_query_context(self, view, key, operator, operand, match_all):
         """Context keys, so escape is only ours when it means something.
 
@@ -640,6 +649,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self._rescue.pop(view.id(), None)
         viewer = V.for_view(view)
         if viewer:
+            findbar.forget_view(view)
             viewer.close()
 
 
@@ -867,8 +877,15 @@ class PdfPaneFindCommand(PdfPaneBase):
         if query is not None:
             self._start(viewer, query)
             return
+        window = self.view.window()
+        if window is not None and findbar.wanted():
+            # The bar, which searches as you type and carries its own
+            # previous/next/close. See findbar.py for why it is an output
+            # panel and not the one-line input widget.
+            findbar.bar_for(window, create=True).open(self.view, viewer)
+            return
         current = viewer.search.query if viewer.search else ""
-        self.view.window().show_input_panel(
+        window.show_input_panel(
             "Find in PDF:", current,
             lambda text: self._start(viewer, text), None, None)
 
@@ -894,6 +911,43 @@ class PdfPaneFindNextCommand(PdfPaneBase):
     def is_enabled(self):
         viewer = self.viewer()
         return viewer is not None and viewer.search is not None
+
+
+class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
+    """Enter and shift+enter inside the find bar.
+
+    A TextCommand on the PANEL, not on the PDF tab: the panel is what has
+    the focus, and it is the panel's own setting that gates the binding.
+    """
+
+    def run(self, edit, forward=True):
+        bar = findbar.bar_for(self.view.window())
+        if bar is not None:
+            bar.step(forward)
+
+    def is_enabled(self, forward=True):
+        return bool(self.view.settings().get("pdf_pane_find_panel"))
+
+
+class PdfPaneFindCloseCommand(sublime_plugin.TextCommand):
+    """Escape inside the find bar: close it and take the highlights off.
+
+    Both, because the bar being up is what a reader reads as "a search is
+    running" -- leaving bands on a page with nothing to walk them with is
+    the state escape is pressed to get out of.
+    """
+
+    def run(self, edit):
+        bar = findbar.bar_for(self.view.window())
+        if bar is None:
+            return
+        viewer = bar.viewer()
+        if viewer is not None:
+            viewer.clear_search()
+        bar.close()
+
+    def is_enabled(self):
+        return bool(self.view.settings().get("pdf_pane_find_panel"))
 
 
 class PdfPaneFindClearCommand(PdfPaneBase):
