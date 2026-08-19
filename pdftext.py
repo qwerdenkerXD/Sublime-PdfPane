@@ -26,6 +26,7 @@ undo. If that ever stops holding, `scale_rects` is the one place to fix.
 """
 
 import array
+import collections
 import json
 import re
 import unicodedata
@@ -73,7 +74,7 @@ _UMLAUT = re.compile("[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc"
 _DIGRAPH_E = re.compile("(?<=[aou])e")
 
 
-def fold(text, digraph=False):
+def fold(text, digraph=False, lower=True):
     """(folded, index_map) for case- and typography-insensitive matching.
 
     index_map[i] is the index in `text` that produced folded[i]. A ligature
@@ -106,6 +107,10 @@ def fold(text, digraph=False):
     "pom", and a search for "que" matches the q of every "quantum". Form B
     changes nothing on a line with no umlaut in it, so it can only ever add
     the hits it is for.
+
+    `lower` is off for a case-sensitive search. Everything else this does is
+    typography rather than case -- a ligature is still two letters and an
+    umlaut is still an umlaut -- so only the one call changes.
     """
     out = []
     index_map = []
@@ -131,7 +136,7 @@ def fold(text, digraph=False):
                         pending = True
                 continue                # a mark a reader never typed
             rep = ch
-        rep = unicodedata.normalize("NFKD", rep.lower())
+        rep = unicodedata.normalize("NFKD", rep.lower() if lower else rep)
         for c in rep:
             if unicodedata.combining(c):
                 if digraph and c == "\u0308" and out and out[-1] in "aou":
@@ -572,20 +577,67 @@ def page_numbers(data):
 
 # ---------------------------------------------------------------- searching
 
-def search_page(page, query, page_index=0):
+# What the find panel's toggles mean here. A value object rather than three
+# arguments, because it travels from the panel through the viewer and the
+# session to every page, and because a session has to be able to tell that
+# the flags changed -- retyping the same query with "regex" newly on is a
+# different search.
+Flags = collections.namedtuple("Flags", "regex case whole_word")
+Flags.__new__.__defaults__ = (False, False, False)
+PLAIN = Flags()
+
+
+class BadPattern(ValueError):
+    """A regular expression the reader typed that will not compile."""
+
+
+def compile_query(query, flags=PLAIN):
+    """The regex form of a query, or None when matching is literal.
+
+    Regex matches the RAW line text, not the folded form. Folding is for a
+    reader who types "Grosse" and means "Größe"; someone writing `Gr.+e` is
+    working at the level of the characters themselves, and folding the
+    pattern would rewrite their character classes underneath them. So this
+    is the one mode where what is on the page is what is matched.
+    """
+    if not flags.regex:
+        return None
+    pattern = query
+    if flags.whole_word:
+        pattern = r"\b(?:%s)\b" % pattern
+    try:
+        return re.compile(pattern, 0 if flags.case else re.IGNORECASE)
+    except re.error as e:
+        raise BadPattern(str(e))
+
+
+def _is_word(ch):
+    return ch.isalnum() or ch == "_"
+
+
+def _whole(text, start, end):
+    """Is text[start:end] bounded by non-word characters?"""
+    if start > 0 and _is_word(text[start - 1]):
+        return False
+    return not (end < len(text) and _is_word(text[end]))
+
+
+def search_page(page, query, page_index=0, flags=PLAIN):
     """Every occurrence of `query` in `page`, as Hits with source offsets.
 
     Matching is per line. A phrase broken across a line ending is not found,
     which is what every PDF reader does: mutool's lines are visual runs, so
     "the end" and "of it" on two lines are not adjacent in any useful sense.
     """
-    folded_query, _ = fold(query)
+    if flags.regex:
+        return _search_regex(page, query, page_index, flags)
+    folded_query, _ = fold(query, lower=not flags.case)
     if not folded_query:
         return []
     # The umlaut-as-digraph form of the query, matched against the same form
     # of the line -- see fold(). Skipped, per line, when it would be the same
     # comparison twice, which is every line of a document without umlauts.
-    digraph_query, _ = fold(query, digraph=True)
+    digraph_query, _ = fold(query, digraph=True, lower=not flags.case)
     same_query = digraph_query == folded_query
     hits = []
     for i, line in enumerate(page.lines):
@@ -593,10 +645,14 @@ def search_page(page, query, page_index=0):
         for form, needle in ((False, folded_query), (True, digraph_query)):
             if form and same_query and not _UMLAUT.search(line.text):
                 continue
-            folded, index_map = fold(line.text, digraph=form)
+            folded, index_map = fold(line.text, digraph=form,
+                                     lower=not flags.case)
             start = folded.find(needle)
             while start != -1:
                 end = start + len(needle)
+                if flags.whole_word and not _whole(folded, start, end):
+                    start = folded.find(needle, start + 1)
+                    continue
                 # Map back to source offsets. end - 1 is the last folded
                 # character that is part of the match, and its source
                 # character is the last one to highlight.
@@ -610,6 +666,26 @@ def search_page(page, query, page_index=0):
     return hits
 
 
+def _search_regex(page, query, page_index, flags):
+    """A regular expression over the raw text, line by line.
+
+    No index_map: the offsets a regex reports are already source offsets,
+    which is the other half of matching the raw text rather than the folded
+    form. An empty match is skipped rather than looped on -- `a*` matches
+    nothing at every position, and a band on nothing is not a hit.
+    """
+    try:
+        pattern = compile_query(query, flags)
+    except BadPattern:
+        return []
+    hits = []
+    for i, line in enumerate(page.lines):
+        for m in pattern.finditer(line.text):
+            if m.end() > m.start():
+                hits.append(Hit(page_index, i, m.start(), m.end()))
+    return hits
+
+
 def probes_of(page):
     """The haystacks for one parsed page, for a caller that retains them."""
     if page.probes is not None:
@@ -620,7 +696,7 @@ def probes_of(page):
     return tuple(out)
 
 
-def candidate_pages(pages, query, first_page=0):
+def candidate_pages(pages, query, first_page=0, flags=PLAIN):
     """Pages that might contain `query`, from the cheap JSON index.
 
     Deliberately not a hit count. The index joins spans more freely than
@@ -631,6 +707,14 @@ def candidate_pages(pages, query, first_page=0):
     fetching XML for every candidate page, and for a query like "e" that is
     the whole document.
     """
+    if flags.regex:
+        # No substring to filter on, so every page that has any text is a
+        # candidate. That is the honest answer and it is the slow one: the
+        # filter exists to avoid fetching the structured text of every page,
+        # and a regex costs exactly that. Widening is the only direction a
+        # filter may be wrong in.
+        return [first_page + offset for offset, page in enumerate(pages)
+                if page.lines]
     needles = needle_forms(query)
     if not needles:
         return []
@@ -724,8 +808,9 @@ class SearchSession:
     Pages are 0-based throughout.
     """
 
-    def __init__(self, query, n_pages, start_page=0):
+    def __init__(self, query, n_pages, start_page=0, flags=PLAIN):
         self.query = query
+        self.flags = flags
         self.n_pages = max(0, int(n_pages))
         self.start_page = min(max(0, int(start_page)), max(0, self.n_pages - 1))
         self.indexed = set()        # pages whose index chunk has arrived
@@ -745,7 +830,8 @@ class SearchSession:
         """
         for offset in range(len(pages)):
             self.indexed.add(first_page + offset)
-        for page in candidate_pages(pages, self.query, first_page):
+        for page in candidate_pages(pages, self.query, first_page,
+                                    self.flags):
             self.candidates.add(page)
 
     def absorb(self, probes_by_page):
@@ -757,6 +843,11 @@ class SearchSession:
         no subprocess, no parse -- which is the difference between a second
         search being instant and being impossible.
         """
+        if self.flags.regex:
+            for page in probes_by_page:
+                self.indexed.add(page)
+                self.candidates.add(page)
+            return
         needles = needle_forms(self.query)
         for page, probes in probes_by_page.items():
             self.indexed.add(page)

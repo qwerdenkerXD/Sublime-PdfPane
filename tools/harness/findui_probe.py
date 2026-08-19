@@ -88,6 +88,7 @@ class FakeWindow:
         self._panels = {}
         self._shown = None
         self.focused = None
+        self._settings = sublime._Settings()
     def id(self): return 3
     def views(self): return list(self._views)
     def focus_view(self, v): self.focused = v
@@ -100,6 +101,7 @@ class FakeWindow:
     def destroy_output_panel(self, name):
         self._panels.pop(name, None)
     def show_input_panel(self, *a): return FakeView(self)
+    def settings(self): return self._settings
     def active_view(self):
         # The widget while a panel has focus, exactly as the real one does.
         # This is why findui tracks the tab through a listener instead.
@@ -142,6 +144,10 @@ class FakeWidget(FakeView):
     def element(self): return "find:input"
 
 
+class FakeWindowSettings(sublime._Settings):
+    pass
+
+
 listener = P.PdfPaneListener()
 
 # The tab is what a find panel opened now would search...
@@ -160,16 +166,19 @@ real_step = v.step_search
 
 
 class FakeSession:
-    def __init__(self, query): self.query = query
+    def __init__(self, query, flags=None):
+        import PdfPane.pdftext as _T
+        self.query = query
+        self.flags = flags or _T.PLAIN
 
 
-def fake_start(query):
+def fake_start(query, flags=None):
     # The session too, not just the record: native_step decides between
     # searching and stepping by comparing the live query with the typed
     # one, so a stub that never advances the state would make every enter
     # look like a first enter.
-    native.append(("search", query))
-    v.search = FakeSession(query)
+    native.append(("search", query, flags))
+    v.search = FakeSession(query, flags)
     return ""
 
 
@@ -185,7 +194,8 @@ check("typing in Sublime's panel does not search on every keystroke",
       not native, "%r" % (native,))
 sublime.drain_delayed(); sublime.drain()
 check("and coalesces into one search of the PDF",
-      native == [("search", "Größe")], "%r" % (native,))
+      len(native) == 1 and native[0][:2] == ("search", "Größe"),
+      "%r" % (native,))
 
 del native[:]
 check("find_next over a PdfPane tab becomes ours",
@@ -219,7 +229,37 @@ del native[:]
 widget._text = "other"
 F.native_step(window, True)
 check("enter before the timer searches for what was typed",
-      native == [("search", "other")], "%r" % (native,))
+      native and native[0][:2] == ("search", "other"), "%r" % (native,))
+check("and goes to the match rather than stopping at the search",
+      ("step", 1) in native, "%r" % (native,))
+
+# -- the panel's toggles ------------------------------------------------
+import PdfPane.pdftext as T
+check("with nothing set, the search is literal and case-insensitive",
+      F.panel_flags(window) == T.Flags(), "%r" % (F.panel_flags(window),))
+widget._s["regex"] = True
+widget._s["case_sensitive"] = True
+check("a toggle on the find widget is read",
+      F.panel_flags(window) == T.Flags(regex=True, case=True),
+      "%r" % (F.panel_flags(window),))
+widget._s.pop("regex"); widget._s.pop("case_sensitive")
+window._settings["whole_word"] = True
+check("and one on the window is read too",
+      F.panel_flags(window) == T.Flags(whole_word=True),
+      "%r" % (F.panel_flags(window),))
+
+del native[:]
+widget._text = "other"
+v.search = FakeSession("other")
+F.native_step(window, True)
+check("flipping a toggle re-runs the search it changed",
+      native and native[0][0] == "search", "%r" % (native,))
+window._settings.pop("whole_word")
+
+report = F.options_report(window)
+check("the options report names both places it looked",
+      "find widget" in report and "window" in report
+      and "resolved" in report)
 
 v.start_search = real_start
 v.step_search = real_step

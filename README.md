@@ -29,10 +29,11 @@ position.
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
 - Search the text and highlight the matches on the page itself, from
-  Sublime's own find panel, searching as you type. What that panel offers
-  and a PDF reader cannot do — Find All, Quick Add Next, replace — says so
-  rather than doing something else. `find_ui` offers two alternatives.
-  Typography and spelling do not have to match:
+  Sublime's own find panel, searching as you type. Its regex, case and
+  whole-word toggles are honoured; what that panel offers and a PDF reader
+  cannot do — Find All, Quick Add Next, replace — says so rather than doing
+  something else. `find_ui` offers two alternatives. Outside regex mode,
+  typography and spelling do not have to match:
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,
   `Grösse`, `Grosse` and `Groesse` all find each other
@@ -280,6 +281,12 @@ they are not going to be fixed:
   of current page* (or *of whole document*), which opens the text in an
   ordinary tab you can select in.
 - **No annotations, no forms.** PdfPane is a reader.
+- **A regular expression matches the raw text, not the folded form.** The
+  literal search folds ligatures, quotes and diacritics, so `Grosse` finds
+  `Größe`; a pattern is written against the characters that are on the page,
+  so `Grosse` as a pattern does not. Both are right and they are right for
+  different reasons. A regex also has no index to filter on, so it reads the
+  text of every page rather than of the pages a substring proposes.
 - **Search matches within a line.** mutool's lines are visual runs, so a
   phrase broken across a line ending is not found — as in most PDF readers.
   There is also no "match 3 of 47": a total would mean reading the text of

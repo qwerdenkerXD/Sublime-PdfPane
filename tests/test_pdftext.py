@@ -21,7 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import pdftext
-from pdftext import (Hit, Line, Page, candidate_pages, fold, hit_rects,
+from pdftext import (BadPattern, Flags, Hit, Line, Page, candidate_pages,
+                     compile_query, fold, hit_rects,
                      page_numbers, parse_json, parse_xml, scale_rects,
                      search_page)
 from test_renderer import (INHERITED, ROTATED, ROTATED_PAGE, SLIDES,
@@ -719,6 +720,96 @@ class TestUmlautDigraphs(unittest.TestCase):
         # substring relation the index rests on is gone.
         page = self.page("rotate followed by a value. In the case of it")
         self.assertEqual(candidate_pages([page], "e. In "), [0])
+
+
+class TestFindFlags(unittest.TestCase):
+    """The find panel's toggles, which have to mean something or come off.
+
+    A control that is on and changes nothing is the failure this milestone
+    exists to avoid, and it is worse than a control that says it cannot.
+    """
+
+    def page(self, *lines):
+        return Page([Line(text, (0.0, 0.0, 10.0, 10.0)) for text in lines])
+
+    def found(self, page, query, **kw):
+        return [page.lines[hit.line].text[hit.start:hit.end]
+                for hit in search_page(page, query, flags=Flags(**kw))]
+
+    SAMPLE = ("The Grosse Größe of grossest things", "a GROSSE shout")
+
+    def test_case_insensitive_is_still_the_default(self):
+        page = self.page(*self.SAMPLE)
+        self.assertEqual(self.found(page, "grosse"),
+                         ["Grosse", "Größe", "grosse", "GROSSE"])
+
+    def test_case_sensitive_keeps_the_typography_folding(self):
+        # Case is case; a ligature is still two letters and an umlaut is
+        # still an umlaut, so "Grosse" must still find "Größe".
+        page = self.page(*self.SAMPLE)
+        self.assertEqual(self.found(page, "Grosse", case=True),
+                         ["Grosse", "Größe"])
+        self.assertEqual(self.found(page, "grosse", case=True), ["grosse"])
+
+    def test_whole_word_drops_the_substring_match(self):
+        page = self.page(*self.SAMPLE)
+        self.assertEqual(self.found(page, "grosse", whole_word=True),
+                         ["Grosse", "Größe", "GROSSE"])
+
+    def test_regex_matches_the_raw_text_not_the_folded_form(self):
+        # The one mode where what is on the page is what is matched:
+        # someone writing a pattern is working at the level of characters,
+        # and folding the pattern would rewrite their character classes.
+        page = self.page(*self.SAMPLE)
+        self.assertEqual(self.found(page, "Gr.+?e", regex=True, case=True),
+                         ["Grosse", "Größe"])
+        # The sharp form of it. A literal "Grosse" finds "Größe", because
+        # folding is what that mode is for; the same characters as a pattern
+        # do not, because "ö" and "ß" are on the page and "o" and "s" are
+        # not. Both are right, and they are right for different reasons.
+        self.assertIn("Größe", self.found(page, "Grosse"))
+        self.assertNotIn("Größe", self.found(page, "Grosse", regex=True))
+        self.assertIn("Größe", self.found(page, "Gr[oö][sß]+e", regex=True))
+
+    def test_regex_and_whole_word_together(self):
+        page = self.page(*self.SAMPLE)
+        self.assertEqual(self.found(page, "gross", regex=True,
+                                    whole_word=True), [])
+        self.assertEqual(self.found(page, "grosse", regex=True,
+                                    whole_word=True), ["Grosse", "GROSSE"])
+
+    def test_an_empty_regex_match_is_not_a_hit(self):
+        # "a*" matches nothing at every position, and a band on nothing is
+        # a band the reader cannot see and cannot walk past.
+        page = self.page("bbb")
+        self.assertEqual(search_page(page, "a*", flags=Flags(regex=True)), [])
+
+    def test_a_pattern_that_will_not_compile_says_so(self):
+        with self.assertRaises(BadPattern):
+            compile_query("(unclosed", Flags(regex=True))
+        # And never raises out of a search, which runs on a worker thread.
+        self.assertEqual(search_page(self.page("x"), "(unclosed",
+                                     flags=Flags(regex=True)), [])
+
+    def test_literal_matching_compiles_nothing(self):
+        self.assertIsNone(compile_query("Gr.+e", Flags()))
+
+    def test_the_filter_may_only_widen(self):
+        # Case and whole-word are filtered out by the exact pass, never by
+        # the index -- squash() is case-insensitive and knows no word
+        # boundaries, and both of those are widenings.
+        page = self.page(*self.SAMPLE)
+        page.probes = list(pdftext.probes_of(page))
+        for kw in ({}, {"case": True}, {"whole_word": True}):
+            self.assertEqual(
+                candidate_pages([page], "Grosse", flags=Flags(**kw)), [0], kw)
+
+    def test_a_regex_makes_every_page_with_text_a_candidate(self):
+        # There is no substring to filter on. Slow and honest: a filter may
+        # only ever be wrong by proposing too much.
+        pages = [self.page("nothing like it"), self.page(), self.page("x")]
+        self.assertEqual(candidate_pages(pages, "Gr.+e",
+                                         flags=Flags(regex=True)), [0, 2])
 
 
 class TestRowMerging(unittest.TestCase):

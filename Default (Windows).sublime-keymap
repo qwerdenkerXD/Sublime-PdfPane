@@ -168,6 +168,72 @@
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
 
+    // -- Sublime's find panel, over a PdfPane tab --------------------------
+    // The bindings are what actually drives it. Returning a replacement
+    // from on_text_command/on_window_command is not enough for every
+    // built-in -- it is not enough for `save`, and find_next reported "could
+    // not find" through it, which is Sublime's own search running over a
+    // buffer of page numbers. A key binding in a matching context has never
+    // lost here.
+    //
+    // "pdfpane_find_target" is ours: a find panel is open over a PdfPane
+    // tab. The panel's own view is what has the focus, so setting.pdf_pane
+    // would not match.
+    {
+        "keys": ["enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": true},
+        "context": [
+            {"key": "panel", "operand": "find"},
+            {"key": "panel_has_focus"},
+            {"key": "pdfpane_find_target", "operand": true}
+        ]
+    },
+    {
+        "keys": ["shift+enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": false},
+        "context": [
+            {"key": "panel", "operand": "find"},
+            {"key": "panel_has_focus"},
+            {"key": "pdfpane_find_target", "operand": true}
+        ]
+    },
+    {
+        "keys": ["keypad_enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": true},
+        "context": [
+            {"key": "panel", "operand": "find"},
+            {"key": "panel_has_focus"},
+            {"key": "pdfpane_find_target", "operand": true}
+        ]
+    },
+    {
+        "keys": ["shift+keypad_enter"], "command": "pdf_pane_find_step",
+        "args": {"forward": false},
+        "context": [
+            {"key": "panel", "operand": "find"},
+            {"key": "panel_has_focus"},
+            {"key": "pdfpane_find_target", "operand": true}
+        ]
+    },
+    {
+        "keys": ["f3"], "command": "pdf_pane_find_step",
+        "args": {"forward": true},
+        "context": [
+            {"key": "panel", "operand": "find"},
+            {"key": "panel_has_focus"},
+            {"key": "pdfpane_find_target", "operand": true}
+        ]
+    },
+    {
+        "keys": ["shift+f3"], "command": "pdf_pane_find_step",
+        "args": {"forward": false},
+        "context": [
+            {"key": "panel", "operand": "find"},
+            {"key": "panel_has_focus"},
+            {"key": "pdfpane_find_target", "operand": true}
+        ]
+    },
+
     // -- the find bar ------------------------------------------------------
     // These are on the PANEL, not on a PdfPane tab: the panel is what has
     // the focus while you are typing a query, so its own setting is what

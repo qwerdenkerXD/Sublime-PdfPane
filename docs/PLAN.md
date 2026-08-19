@@ -29,7 +29,7 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**360 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+**370 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
 synctex 1.5, no skips). `python3 tests/run.py`; thirteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
@@ -755,6 +755,54 @@ none of them could say it was *right*. A measurement answers "does this
 work"; only a person answers "does this belong here". Build the thing the
 platform makes native unless there is a reason not to, and treat a custom
 control surface as the fallback rather than the goal.
+
+### Adopting it properly, which took two more things
+
+**The hooks were not enough, and this is the second time.** Returning a
+replacement from `on_text_command`/`on_window_command` drives the font-size
+commands and does *not* drive `find_next`: it reported "could not find",
+which is Sublime's own search running over a buffer of one line per page.
+`save` behaved exactly this way in M4b, and the fix is the same one -- **a
+key binding in a matching context has never lost here**. `pdfpane_find_target`
+is the context key ("a find panel is open over a PdfPane tab"), because the
+panel's own view is what has the focus and `setting.pdf_pane` cannot match
+it.
+
+The buttons on the panel cannot be reached by a key binding, so they get a
+net instead: `on_post_window_command` fires with the ORIGINAL name only when
+the replacement did not take, which is a clean discriminator. It restores
+the tab's selection -- snapshotted in the pre-hook, because Sublime's search
+can drag the caret to a page NUMBER that happens to match -- and then answers
+the press properly.
+
+**The toggles are honoured, not reported.** regex, case sensitivity and
+whole word now reach `search_page` as a `Flags` value that travels with the
+query through the session and every delivery, because the same words with
+"regex" newly on is a different search and a delivery carrying the old flags
+would record the wrong hits.
+
+- **Case sensitivity is one argument to `fold()`**: `lower=False`. Everything
+  else folding does is typography rather than case, so "Grosse" still finds
+  "Größe" with the capital kept.
+- **Whole word is a bounds check on the folded string**, after the match, so
+  it composes with the digraph forms.
+- **A regex matches the RAW line text.** Folding is for a reader typing a
+  word; someone writing `Gr.+e` is working at the level of characters, and
+  folding their pattern would rewrite their character classes underneath
+  them. It also means the offsets need no index_map, and that `Grosse` as a
+  pattern does not find `Größe` although `Grosse` as a literal does. Both
+  are right, for different reasons.
+- **A regex has no filter.** The index proposes candidates by substring and
+  there is no substring, so every page with text is a candidate -- the honest
+  answer and the slow one. A filter may only ever be wrong by proposing too
+  much.
+
+**And there is no API that reports the toggles at all.** Nothing in
+`sublime.py` returns the panel's state. They are read out of the settings
+objects they could live on, widget first and then the window, with anything
+missing reading as off -- which is exactly today's behaviour, so being wrong
+is safe. **PdfPane: Find options** dumps both objects, so if they live
+somewhere else it takes one paste rather than one guess.
 
 ## Verification
 

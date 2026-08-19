@@ -36,6 +36,7 @@ made on one machine, and a setting is cheaper than being wrong.
 import sublime
 
 from . import overlay
+from . import pdftext
 from . import viewer as V
 from .renderer import glyph_png
 
@@ -143,6 +144,8 @@ def forget_window(window):
         _ACTIVE.pop(window.id(), None)
         _TYPED.pop(window.id(), None)
         _WIDGETS.pop(window.id(), None)
+        for key in [k for k in _TOLD if k[0] == window.id()]:
+            _TOLD.discard(key)
 
 
 def target_of(window):
@@ -180,6 +183,92 @@ def widget_query(view):
     return view.substr(sublime.Region(0, view.size())).split("\n", 1)[0]
 
 
+# The find panel's toggles. There is no API that reports them -- nothing in
+# sublime.py returns the panel's state -- so they are read out of the
+# settings objects they could plausibly live on, widget first and then the
+# window, and anything not found reads as off. Being wrong that way is
+# exactly today's behaviour: a literal, case-insensitive search.
+#
+# "PdfPane: Find options" dumps both objects, so if a flag is somewhere else
+# again it takes one paste to find out rather than a guess.
+_FLAG_KEYS = {
+    "regex": ("regex", "find_regex", "search_regex"),
+    "case": ("case_sensitive", "find_case_sensitive"),
+    "whole_word": ("whole_word", "find_whole_word"),
+}
+
+# Read but not honoured, and they have to say so: a control that silently
+# does nothing is the failure this whole milestone is about.
+_FLAGS_IGNORED = {
+    "in_selection": "In Selection -- there is no text selection in a PDF",
+    "preserve_case": "Preserve Case, which belongs to replace",
+}
+
+# Said once per panel, not once per keystroke.
+_TOLD = set()
+
+
+def _flag(objects, names):
+    for obj in objects:
+        if obj is None:
+            continue
+        for name in names:
+            value = obj.get(name)
+            if value is not None:
+                return bool(value)
+    return False
+
+
+def flag_sources(window):
+    """The settings objects a find flag might live on, nearest first."""
+    widget = find_widget(window)
+    out = []
+    if widget is not None:
+        out.append(widget.settings())
+    if window is not None:
+        out.append(window.settings())
+    return out
+
+
+def panel_flags(window):
+    objects = flag_sources(window)
+    flags = pdftext.Flags(
+        regex=_flag(objects, _FLAG_KEYS["regex"]),
+        case=_flag(objects, _FLAG_KEYS["case"]),
+        whole_word=_flag(objects, _FLAG_KEYS["whole_word"]))
+    for name, why in _FLAGS_IGNORED.items():
+        if _flag(objects, (name,)) and (window.id(), name) not in _TOLD:
+            _TOLD.add((window.id(), name))
+            sublime.status_message("PdfPane: ignoring %s" % why)
+    return flags
+
+
+def options_report(window):
+    """Everything on both settings objects that could be a find flag."""
+    interesting = ("regex", "case", "word", "wrap", "selection", "preserve",
+                   "highlight", "find", "search")
+    lines = ["PdfPane: find options"]
+    for label, obj in zip(("find widget", "window"), flag_sources(window)):
+        lines.append("  %s:" % label)
+        found = False
+        for key in sorted(set(sum(_FLAG_KEYS.values(), ()))
+                          | set(_FLAGS_IGNORED)
+                          | {"wrap", "highlight", "show_context",
+                             "preserve_case", "in_selection"}):
+            value = obj.get(key)
+            if value is not None:
+                lines.append("    %-22s %r" % (key, value))
+                found = True
+        if not found:
+            lines.append("    (nothing that looks like a find flag)")
+    lines.append("  resolved: %r" % (panel_flags(window),))
+    lines.append("")
+    lines.append("  If the toggles on the panel are on and every line above")
+    lines.append("  says nothing, the flags live somewhere this cannot see")
+    lines.append("  and PdfPane needs to be told where. Please paste this.")
+    return "\n".join(lines)
+
+
 def open_native(window):
     # No pre-fill: the panel restores the last query and selects it, which
     # is what every other search in the editor does.
@@ -203,7 +292,7 @@ def _native_search(window, gen, text):
     viewer = viewer_of(window)
     if viewer is None:
         return
-    viewer.start_search(text)
+    sublime.status_message(viewer.start_search(text, panel_flags(window)) or "")
 
 
 def native_step(window, forward=True):
@@ -212,14 +301,25 @@ def native_step(window, forward=True):
     if viewer is None:
         return False
     widget = find_widget(window)
+    flags = panel_flags(window)
     if widget is not None:
         text = widget_query(widget)
-        if viewer.search is None or viewer.search.query != text:
-            # Enter straight after typing, before the coalescing timer.
+        live = viewer.search
+        if live is None or live.query != text or live.flags != flags:
+            # Enter straight after typing, before the coalescing timer --
+            # or after a toggle was flipped, which changes the search
+            # without changing a character of it.
             _TYPED[window.id()] = _TYPED.get(window.id(), 0) + 1
-            viewer.start_search(text)
+            message = viewer.start_search(text, flags)
+            if message:
+                sublime.status_message(message)
+            # Walk to the first match rather than stopping at "searching":
+            # the reader pressed enter, and enter means go there.
+            viewer.step_search(1 if forward else -1)
             return True
-    viewer.step_search(1 if forward else -1)
+    message = viewer.step_search(1 if forward else -1)
+    if message:
+        sublime.status_message(message)
     return True
 
 

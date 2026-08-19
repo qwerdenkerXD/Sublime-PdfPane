@@ -111,10 +111,21 @@
     // that may not exist in your font. Its Enter, its shift+Enter and its
     // two arrow buttons search the PDF.
     //
+    // Its toggles are honoured: regex, case sensitivity and whole word all
+    // change what PdfPane matches. One difference worth knowing -- a regex
+    // matches the page's RAW text, so "Grosse" as a pattern does not find
+    // "Größe" although "Grosse" as a literal does. Folding is for someone
+    // typing a word; a pattern is written against the characters.
+    //
     // What it CANNOT be made to do, it says: Find All, In Selection, Quick
     // Add Next, replace. Those controls stay on the panel because nothing
     // in the API reaches panel chrome to hide or grey one -- so instead of
     // doing something wrong they report why they cannot.
+    //
+    // There is no API that reports the toggles either, so PdfPane reads
+    // them out of the settings objects they could live on. If one is on and
+    // the search behaves as though it were off, run "PdfPane: Find options":
+    // it prints where PdfPane looked and what it found.
     //
     // "bar" is the alternative for anyone who would rather see only what
     // works. It draws its controls in minihtml, which is the only clickable

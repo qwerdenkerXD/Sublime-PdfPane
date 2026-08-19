@@ -564,6 +564,10 @@ class Viewer:
         # pair a new stamp with an old query -- or raise, if clear_search
         # lands between the truth test and the attribute access.
         self._text_query = ""
+        # Published with the query and read with it, for the same reason:
+        # the same words with "regex" newly on is a different search, and a
+        # delivery carrying the old flags would record the wrong hits.
+        self._text_flags = pdftext.PLAIN
         # Link rectangles: one pass for the whole document, kept for the
         # life of the tab. Started at load rather than on first search --
         # every other text job is search-driven, and a reader who clicks a
@@ -1301,7 +1305,7 @@ class Viewer:
                 self._text_wake = False
                 job = self._next_text_job()
                 doc_gen, search_gen = self.doc_gen, self.search_gen
-                query = self._text_query
+                query, flags = self._text_query, self._text_flags
             if not job:
                 continue
 
@@ -1313,7 +1317,7 @@ class Viewer:
                     payload = self.backend.links(self.path,
                                                  password=self.password)
                 else:
-                    payload = self._read_hits(job[1], query)
+                    payload = self._read_hits(job[1], query, flags)
             except Exception as e:
                 error = str(e) or e.__class__.__name__
 
@@ -1333,7 +1337,7 @@ class Viewer:
                                 % (lo + 1, hi + 1))
         return pdftext.parse_json(raw)
 
-    def _read_hits(self, pages, query):
+    def _read_hits(self, pages, query, flags=pdftext.PLAIN):
         """Exact hits and rects for `pages`, in stext units.
 
         Matching and rect building happen here rather than on delivery: a
@@ -1358,7 +1362,7 @@ class Viewer:
         out = {}
         for number, page in zip(numbers, parsed):
             index = number - 1
-            hits = pdftext.search_page(page, query, index)
+            hits = pdftext.search_page(page, query, index, flags)
             out[index] = (page.width, hits,
                           [pdftext.hit_rects(page, hit) for hit in hits])
         return out
@@ -2282,7 +2286,7 @@ class Viewer:
             self._text_wake = True
             self.text_cond.notify()
 
-    def start_search(self, query):
+    def start_search(self, query, flags=None):
         """Begin a new search. Returns a message for the status line."""
         if not self.layout:
             return "PdfPane: nothing loaded"
@@ -2290,12 +2294,26 @@ class Viewer:
             return ("PdfPane: the %s backend cannot locate text, so search "
                     "is unavailable" % self.backend.name)
         query = query or ""
-        if not pdftext.squash(query):
+        flags = flags or pdftext.PLAIN
+        if flags.regex:
+            if not query:
+                self.clear_search()
+                return ""
+            # Checked here, once, rather than on every page of a worker
+            # thread: a pattern that will not compile is one the reader is
+            # still typing, and it has to say so instead of finding nothing.
+            try:
+                pdftext.compile_query(query, flags)
+            except pdftext.BadPattern as e:
+                return self._set_search_status(
+                    "PdfPane: %s is not a regular expression (%s)"
+                    % (query, e))
+        elif not pdftext.squash(query):
             self.clear_search()
             return ""
         previous = set(self.text_rects)
         session = pdftext.SearchSession(query, self.n_pages(),
-                                        self.current_page())
+                                        self.current_page(), flags)
         # Whatever has been indexed so far belongs to the document, so the
         # new query starts from it rather than from nothing. This is a
         # substring scan over strings already in memory.
@@ -2312,6 +2330,7 @@ class Viewer:
             self.search_gen += 1
             self.search = session
             self._text_query = query
+            self._text_flags = flags
             del self._xml_urgent[:]
             del self._xml_want[:]
             del self._xml_solo[:]
@@ -2485,6 +2504,7 @@ class Viewer:
             self.search = None
             self.search_gen += 1
             self._text_query = ""
+            self._text_flags = pdftext.PLAIN
             del self._xml_urgent[:]
             del self._xml_want[:]
             del self._xml_solo[:]
