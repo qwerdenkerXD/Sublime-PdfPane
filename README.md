@@ -28,12 +28,12 @@ position.
   default: a PDF looks as its author made it unless you ask otherwise
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
-- Search the text and highlight the matches on the page itself, from
-  Sublime's own find panel, searching as you type. Its regex, case and
-  whole-word toggles are honoured, and Find All counts every match in the
-  document; what that panel offers and a PDF reader cannot do — Quick Add
-  Next, replace — says so rather than doing something else. `find_ui` offers two alternatives. Outside regex mode,
-  typography and spelling do not have to match:
+- Search the text and highlight the matches on the page itself, from a find
+  bar carrying only what a PDF reader can do — previous, next, close —
+  searching as you type. `find_ui` also offers Sublime's own find panel,
+  where the regex, case and whole-word toggles are honoured and Find All
+  counts every match in the document. Outside regex mode, typography and
+  spelling do not have to match:
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,
   `Grösse`, `Grosse` and `Groesse` all find each other
@@ -221,11 +221,10 @@ there. The ones worth knowing:
   MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
   and costs nothing
 - `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
-- `find_ui` — `"native"` uses Sublime's find panel, `"bar"` a panel of
-  PdfPane's own carrying only previous/next/close, `"prompt"` the plain
-  one-line input. Native by default because it is the editor's own chrome;
-  its unsupported controls cannot be hidden, since nothing in the API
-  reaches panel chrome, so they report why they cannot instead
+- `find_ui` — `"bar"` (the default) is a panel of PdfPane's own carrying
+  only previous/next/close; `"native"` is Sublime's find panel, whose keys
+  work and whose buttons cannot be made to; `"prompt"` is a plain one-line
+  input
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
 - `synctex` / `synctex_click` / `synctex_path` — LaTeX synchronisation, the
   click gesture that drives inverse search, and where the binary is
@@ -266,6 +265,12 @@ there. The ones worth knowing:
 These are limits of Sublime's minihtml engine, not of the implementation, and
 they are not going to be fixed:
 
+- **Sublime's find panel has buttons no package can answer.** Find, Find
+  Next, Find All and the option toggles dispatch no command at all when
+  clicked — nothing prints under `sublime.log_commands` — and nothing in the
+  API reaches panel chrome to hide or grey a control. Its *keys* can be
+  answered and are, so `"find_ui": "native"` works from the keyboard; its
+  buttons cannot, which is why PdfPane ships a bar of its own instead.
 - **One tab per document, across every window.** Sublime opens a second view
   on a file you open twice, because two views can share one buffer for
   nothing. Two PdfPane tabs cannot: each carries its own render worker, its

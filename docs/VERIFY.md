@@ -77,74 +77,55 @@ both paths when it declines instead of staying silent.
       either way. Either *"a save reached the PDF tab and was undone"*, or
       the two paths the net could not match.
 
-## 3. Search: enter and the arrows
+## 3. Search, and the panel that could not be used
 
-**Round three on this, so it is instrumented now.** The binding no longer
-depends on anything I could not establish: its context is Sublime's own two
-keys (`panel == "find"`, `panel_has_focus`) and nothing else, and the command
-decides at run time whether the press is ours — handing it straight back to
-`find_next` when it is not, so nothing is taken from an ordinary file.
+**The buttons on Sublime's find panel dispatch no command.** Your log,
+clicking them, is empty: `ctrl+f`, `show_panel`, and then nothing at all.
+No package can answer a button that never reaches the command dispatcher,
+and nothing in the API reaches panel chrome to hide or grey one either — so
+they cannot even be taken away. Its *keys* can be answered and are.
 
-- [ ] `enter` and `shift+enter` in the find panel walk the PDF's matches,
-      and say where they landed rather than "could not find".
-- [ ] The panel's **two arrow buttons** do the same.
-- [ ] `f3` / `shift+f3` with the panel focused, and with it closed.
-- [ ] Watch the tab while you do it: the caret must never jump to a line of
-      page numbers. If it does, tell me which control you pressed.
+A panel of buttons that do nothing is worse than no panel, so **`find_ui`
+now ships `"bar"`** and native is the opt-in.
+
+### The bar, rebuilt on two things the sources gave up
+
+- It wears the settings Sublime applies to its own widget views, from
+  `Default.sublime-package → Widget.sublime-settings`. **`is_widget: true`
+  is how a theme knows to draw an input field rather than a slab of
+  editor** — and drawing a slab of editor is exactly what made the first
+  version read as a terminal.
+- On build 4200 it uses `create_io_panel`, which returns an output panel
+  **with a real input box** and hands back both views. The query goes in
+  the input, the controls on the output, and **enter arrives through the
+  callback that call was given** — an API contract, not a binding competing
+  with Sublime's.
+
+- [ ] `ctrl+f` in a PDF: does it look like it belongs in the window now, or
+      still like a buffer with a caret in it? This is the whole question and
+      only you can answer it.
+- [ ] Type a word — it searches as you stop typing.
+- [ ] `enter` / `shift+enter`, and the `◀ ▶` controls with the mouse. The
+      bar must stay open under a click, with the caret where it was.
+- [ ] `escape` and `✕` close it and clear the highlights.
+- [ ] The controls are bitmaps now, tinted from your scheme — no font, so no
+      boxes. Do they read as arrows at that size?
+
+### And if you would rather have the native panel anyway
+
+`"find_ui": "native"` — everything except the buttons works there:
+
+- [ ] `enter`, `shift+enter`, `f3`, `shift+f3` walk the matches. Watch the
+      page: they must scroll and land on the right one.
+- [ ] `alt+enter` or **PdfPane: Count every match** — Find All now counts
+      every match in the document and says how many, on how many pages. It
+      reads every candidate page, so it takes a moment and counts up while
+      it works.
+- [ ] Toggle regex with `alt+r`, case with `alt+c`, whole word with `alt+w`
+      — by **key**, since the buttons do nothing. Each says what PdfPane now
+      believes, and re-runs the search.
 - [ ] `ctrl+f` and `enter` in an **ordinary text file** must be exactly as
-      they were. This is the one that would be worst to get wrong.
-
-### Confirmed 2026-08-19
-
-`enter`, `shift+enter`, `f3` and `shift+f3` all dispatch
-`pdf_pane_find_step` with the right argument, and nothing falls through to
-Sublime's `find_next`. The cause was `is_enabled`, not precedence: it
-answered False over the find panel, and a disabled command is a binding
-Sublime skips.
-
-Two things that log did **not** cover, so they are still open:
-
-- [ ] Type a word that is in the document, then press `f3` a few times and
-      **watch the page**. The command runs — what is unproven is that it
-      walks, scrolls and lands on the right match.
-- [ ] Click the panel's **next and previous arrows**. A button cannot be
-      reached by a key binding at all, so this is a different mechanism from
-      the keys, and the sweep found that the arrows are reachable only if
-      they dispatch `find_next` by name — which no file states. If they do
-      nothing, run **PdfPane: Find diagnostics** and the trace will say
-      whether the command hooks saw anything at all.
-
-**The toggles are honoured now** — regex, case sensitivity, whole word all
-change what PdfPane matches, and they re-run the search when you flip one.
-
-- [ ] **Case sensitive**: `Grosse` finds `Größe` but not `grosse`. Folding is
-      typography, not case, so the umlaut still matches.
-- [ ] **Whole word**: `grosse` stops finding it inside `grossest`.
-- [ ] **Regex**: `Gr.+?e` works. `\bKapitel\s+\d+` on one of your documents.
-- [ ] A **broken pattern** — type `(` — says it is not a regular expression
-      rather than finding nothing.
-- [ ] Regex on a **long** document is slower, and is meant to be: there is no
-      substring to filter candidate pages with, so it reads every page.
-- [ ] **In Selection** and **Preserve Case** say they are ignored.
-
-### If a toggle seems to do nothing
-
-There is no API that reports the panel's toggles — nothing in `sublime.py`
-returns them — so PdfPane reads them out of the settings objects they could
-plausibly live on. If I guessed wrong, they read as off, which is exactly the
-old behaviour and is why it would look like nothing happened.
-
-- [ ] Turn **regex** and **case sensitive** on, then run **PdfPane: Find
-      options** and paste the console. It prints where PdfPane looked and
-      what it found. If both lists are empty, the flags live somewhere else
-      and that report is what tells me where to look next.
-
-### The two alternatives, still one setting away
-
-- [ ] `"find_ui": "bar"` — PdfPane's own panel. Its controls are **bitmaps
-      now, not characters**, so they cannot come out as boxes.
-- [ ] `"find_ui": "prompt"` — the plain one-line input, which searches as you
-      type now.
+      they were.
 
 ## 4. Still open from earlier rounds
 
