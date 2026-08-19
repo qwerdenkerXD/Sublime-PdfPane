@@ -11,15 +11,33 @@
     // Preferences > Key Bindings and uncomment them. They stay confined to
     // PdfPane tabs through the "setting.pdf_pane" context, so they cost you
     // nothing in ordinary buffers.
+    //
+    // Bare letters are safe here in a way they are not in a buffer: the view
+    // is read-only (viewer.py sets it after every buffer write), so nothing
+    // you type can reach it. That is why these can exist at all.
+    //
+    // The set below follows less, because that is the reader everyone
+    // already has the muscle memory for: / searches, n and N walk the
+    // matches, j and k scroll, space and shift+space page. Next and previous
+    // PAGE are already space and shift+space in the default keymap, so n is
+    // free to mean what it means in less.
 
     // {
-    //     "keys": ["n"], "command": "pdf_pane_scroll",
-    //     "args": {"by": "page", "amount": 1},
+    //     "keys": ["/"], "command": "pdf_pane_find",
     //     "context": [{"key": "setting.pdf_pane", "operand": true}]
     // },
     // {
-    //     "keys": ["p"], "command": "pdf_pane_scroll",
-    //     "args": {"by": "page", "amount": -1},
+    //     "keys": ["n"], "command": "pdf_pane_find_next",
+    //     "args": {"forward": true},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["shift+n"], "command": "pdf_pane_find_next",
+    //     "args": {"forward": false},
+    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
+    // },
+    // {
+    //     "keys": ["s"], "command": "pdf_pane_sync_source",
     //     "context": [{"key": "setting.pdf_pane", "operand": true}]
     // },
     // {

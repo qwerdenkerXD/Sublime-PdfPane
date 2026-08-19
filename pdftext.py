@@ -63,8 +63,17 @@ _ACCENTS = "\u00a8\u00b4\u00b8\u02c6\u02c7\u02d8\u02d9\u02da\u02db" \
 # The dotless forms LaTeX uses under an accent, which a reader types as i/j.
 _DOTLESS = {"\u0131": "i", "\u0237": "j"}
 
+# A diaeresis, however the page spells it: composed into the letter (NFKD
+# gives U+0308 back), decomposed already, or standing alone in front of the
+# letter the way a pdflatex document without fontenc writes it.
+_UMLAUT = re.compile("[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc"
+                     "\u0308\u00a8]")
 
-def fold(text):
+# The "e" of a German digraph, for the index filter only -- see squash().
+_DIGRAPH_E = re.compile("(?<=[aou])e")
+
+
+def fold(text, digraph=False):
     """(folded, index_map) for case- and typography-insensitive matching.
 
     index_map[i] is the index in `text` that produced folded[i]. A ligature
@@ -82,9 +91,25 @@ def fold(text):
     same string. The index_map contract survives because a dropped mark
     contributes nothing and a decomposed letter maps every piece back to the
     one source character.
+
+    `digraph` writes an umlaut the other way German does when one cannot be
+    typed -- "oe" for ö, "ae" for ä, "ue" for ü -- instead of dropping the
+    mark. It is the SECOND form of both the query and the line, never a
+    replacement for the first, and search_page compares like with like: form
+    A finds "Größe" for a reader who typed "Grösse" or "Grosse", form B
+    finds it for one who typed "Groesse", and a page that spells it out as
+    "Groesse" is found by every one of those spellings through the same two
+    passes.
+
+    Two forms rather than one collapsed form, because collapsing is not
+    reversible in a language: fold "oe" to "o" everywhere and "poem" becomes
+    "pom", and a search for "que" matches the q of every "quantum". Form B
+    changes nothing on a line with no umlaut in it, so it can only ever add
+    the hits it is for.
     """
     out = []
     index_map = []
+    pending = False                     # a standalone accent, applies next
     for i, ch in enumerate(text):
         rep = _LIGATURES.get(ch)
         if rep is None:
@@ -93,14 +118,33 @@ def fold(text):
             rep = _DOTLESS.get(ch)
         if rep is None:
             if ch in _ACCENTS:
+                # Which side of its letter a standalone accent sits on is
+                # not fixed: "Gr¨oße" and "Ga¨nse" are both real pdflatex
+                # output for the same construct, so form B has to look both
+                # ways. Form A drops the mark either way and neither order
+                # matters to it.
+                if digraph and ch == "\u00a8":
+                    if out and out[-1] in "aou":
+                        out.append("e")
+                        index_map.append(i)
+                    else:
+                        pending = True
                 continue                # a mark a reader never typed
             rep = ch
         rep = unicodedata.normalize("NFKD", rep.lower())
         for c in rep:
             if unicodedata.combining(c):
+                if digraph and c == "\u0308" and out and out[-1] in "aou":
+                    out.append("e")
+                    index_map.append(i)
                 continue
             out.append(c)
             index_map.append(i)
+            if pending:
+                if c in "aou":
+                    out.append("e")
+                    index_map.append(i)
+                pending = False
     return "".join(out), index_map
 
 
@@ -167,7 +211,7 @@ class Hit:
 _WHITESPACE = re.compile(r"\s+")
 
 
-def squash(text):
+def squash(text, digraph=False):
     """Folded, with all whitespace removed. For the index only.
 
     mutool's JSON drops the space at a span boundary that its XML keeps, so
@@ -175,8 +219,38 @@ def squash(text):
     "3)is a point". Comparing without whitespace at all costs the index
     nothing -- it is a filter, and ignoring spaces can only widen it -- and
     removed 3 of 10 measured misses.
+
+    `digraph` is fold()'s second form, and the filter needs it for the same
+    reason the exact pass does -- see probe_forms().
     """
-    return _WHITESPACE.sub("", fold(text)[0])
+    return _WHITESPACE.sub("", fold(text, digraph=digraph)[0])
+
+
+def probe_forms(text):
+    """The haystack forms of one line: one string, or two if it has umlauts.
+
+    A collapsing rule would be cheaper -- fold every "oe" down to "o" and
+    one probe covers both spellings -- and it is wrong, because a substring
+    filter cannot survive a transformation that depends on context. "ue. In"
+    collapses to "u. In", while the probe "e. In " taken from the same text
+    collapses to itself, and the substring relation the whole index rests on
+    is gone. Measured: 12 of 15,322 probes in the sweep stopped matching,
+    and a probe that stops matching is a page the reader cannot search.
+    """
+    plain = squash(text)
+    if not _UMLAUT.search(text):
+        return (plain,)
+    other = squash(text, digraph=True)
+    return (plain,) if other == plain else (plain, other)
+
+
+def needle_forms(query):
+    """The forms of a query to try against probe_forms(). Empty if unusable."""
+    plain = squash(query)
+    if not plain:
+        return ()
+    other = squash(query, digraph=True)
+    return (plain,) if other == plain else (plain, other)
 
 
 def _in_reading_order(spans):
@@ -300,7 +374,12 @@ def parse_json(data):
             # of these. They only ever add candidates.
             probes.append(squash(_in_reading_order(spans)))
         if page_spans:
-            probes.append(squash(_in_reading_order(page_spans)))
+            # Both forms, and only here. The page's whole text in reading
+            # order already contains every row contiguously, so one extra
+            # string per page covers the umlaut spellings that the row
+            # probes would otherwise need one extra string each for -- and
+            # in a German document that is most rows.
+            probes.extend(probe_forms(_in_reading_order(page_spans)))
         out.append(Page(lines, probes=[p for p in probes if p],
                         spans=[s.box for s in page_spans]))
     return out
@@ -503,18 +582,31 @@ def search_page(page, query, page_index=0):
     folded_query, _ = fold(query)
     if not folded_query:
         return []
+    # The umlaut-as-digraph form of the query, matched against the same form
+    # of the line -- see fold(). Skipped, per line, when it would be the same
+    # comparison twice, which is every line of a document without umlauts.
+    digraph_query, _ = fold(query, digraph=True)
+    same_query = digraph_query == folded_query
     hits = []
     for i, line in enumerate(page.lines):
-        folded, index_map = fold(line.text)
-        start = folded.find(folded_query)
-        while start != -1:
-            end = start + len(folded_query)
-            # Map back to source offsets. end - 1 is the last folded character
-            # that is part of the match, and its source character is the last
-            # one to highlight.
-            hits.append(Hit(page_index, i, index_map[start],
-                            index_map[end - 1] + 1))
-            start = folded.find(folded_query, start + 1)
+        found = set()
+        for form, needle in ((False, folded_query), (True, digraph_query)):
+            if form and same_query and not _UMLAUT.search(line.text):
+                continue
+            folded, index_map = fold(line.text, digraph=form)
+            start = folded.find(needle)
+            while start != -1:
+                end = start + len(needle)
+                # Map back to source offsets. end - 1 is the last folded
+                # character that is part of the match, and its source
+                # character is the last one to highlight.
+                found.add((index_map[start], index_map[end - 1] + 1))
+                start = folded.find(needle, start + 1)
+        # Both forms answer the same occurrence whenever the reader typed the
+        # spelling the page uses, so the same span must not become two hits
+        # for find-next to walk through twice.
+        for begin, end in sorted(found):
+            hits.append(Hit(page_index, i, begin, end))
     return hits
 
 
@@ -522,7 +614,10 @@ def probes_of(page):
     """The haystacks for one parsed page, for a caller that retains them."""
     if page.probes is not None:
         return tuple(page.probes)
-    return tuple(squash(line.text) for line in page.lines)
+    out = []
+    for line in page.lines:
+        out.extend(probe_forms(line.text))
+    return tuple(out)
 
 
 def candidate_pages(pages, query, first_page=0):
@@ -536,17 +631,16 @@ def candidate_pages(pages, query, first_page=0):
     fetching XML for every candidate page, and for a query like "e" that is
     the whole document.
     """
-    needle = squash(query)
-    if not needle:
+    needles = needle_forms(query)
+    if not needles:
         return []
     out = []
     for offset, page in enumerate(pages):
         haystacks = (page.probes if page.probes is not None
-                     else [squash(line.text) for line in page.lines])
-        for haystack in haystacks:
-            if needle in haystack:
-                out.append(first_page + offset)
-                break
+                     else probes_of(page))
+        if any(needle in haystack
+               for haystack in haystacks for needle in needles):
+            out.append(first_page + offset)
     return out
 
 
@@ -663,10 +757,11 @@ class SearchSession:
         no subprocess, no parse -- which is the difference between a second
         search being instant and being impossible.
         """
-        needle = squash(self.query)
+        needles = needle_forms(self.query)
         for page, probes in probes_by_page.items():
             self.indexed.add(page)
-            if needle and any(needle in probe for probe in probes):
+            if any(needle in probe
+                   for probe in probes for needle in needles):
                 self.candidates.add(page)
 
     def record_page(self, page, hits):

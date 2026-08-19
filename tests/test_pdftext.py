@@ -656,6 +656,71 @@ class TestDiacritics(unittest.TestCase):
         self.assertEqual(index_map, [0, 2])
 
 
+class TestUmlautDigraphs(unittest.TestCase):
+    """"Groesse" is how German writes "Größe" where an umlaut cannot be typed.
+
+    fold()'s first form drops the mark, so "Größe", "Grösse" and "Grosse"
+    already meet at "grosse" -- but "Groesse" does not, and neither does a
+    query for "Größe" against a page that spells it out. The second form is
+    for those, and the two are compared like with like: a form that only
+    ever ADDS hits on a line with an umlaut in it cannot invent one anywhere
+    else, which a collapsing rule ("oe" -> "o" everywhere) would.
+    """
+
+    def page(self, *lines):
+        return Page([Line(text, (0.0, 0.0, 10.0, 10.0)) for text in lines])
+
+    def found(self, page, query):
+        return [page.lines[hit.line].text[hit.start:hit.end]
+                for hit in search_page(page, query)]
+
+    def test_the_digraph_spelling_finds_the_umlaut(self):
+        page = self.page("Die Größe der Sache")
+        self.assertEqual(self.found(page, "Groesse"), ["Größe"])
+
+    def test_the_umlaut_finds_the_digraph_spelling(self):
+        page = self.page("Die Groesse der Sache")
+        self.assertEqual(self.found(page, "Größe"), ["Groesse"])
+
+    def test_every_spelling_still_finds_the_umlaut(self):
+        page = self.page("Die Größe der Sache")
+        for query in ("Größe", "Grösse", "Grosse", "Groesse", "GROESSE"):
+            self.assertEqual(self.found(page, query), ["Größe"], query)
+
+    def test_one_occurrence_is_one_hit(self):
+        # Both forms answer "Grösse" on a page that spells it "Größe", and
+        # find-next must not walk the same band twice.
+        page = self.page("Die Größe der Sache")
+        self.assertEqual(len(search_page(page, "Grösse")), 1)
+
+    def test_a_standalone_accent_on_either_side_of_its_letter(self):
+        for text in ("Gr¨oße", "Ga¨nse"):
+            self.assertIn("e", fold(text, digraph=True)[0], text)
+        self.assertEqual(fold("Gr¨oße", digraph=True)[0], "groesse")
+        self.assertEqual(fold("Ga¨nse", digraph=True)[0], "gaense")
+
+    def test_english_words_are_not_collapsed(self):
+        # The reason this is two forms and not one. Under a collapsing rule
+        # "poem" and "pom" are the same word and "que" matches the q of
+        # every "quantum".
+        page = self.page("a poem about pom", "a question of quantum")
+        self.assertEqual(self.found(page, "poem"), ["poem"])
+        self.assertEqual(self.found(page, "pom"), ["pom"])
+        self.assertEqual(self.found(page, "quantum"), ["quantum"])
+
+    def test_the_index_filter_proposes_the_page_for_both_spellings(self):
+        page = self.page("Die Größe der Sache")
+        for query in ("Größe", "Grosse", "Groesse"):
+            self.assertEqual(candidate_pages([page], query), [0], query)
+
+    def test_the_filter_survives_a_probe_that_straddles_a_digraph(self):
+        # A collapsing rule broke exactly this: "ue. In" collapses to
+        # "u. In" while the probe taken from it collapses to itself, and the
+        # substring relation the index rests on is gone.
+        page = self.page("rotate followed by a value. In the case of it")
+        self.assertEqual(candidate_pages([page], "e. In "), [0])
+
+
 class TestRowMerging(unittest.TestCase):
     """mutool's <line> is a run, not a line of text.
 
