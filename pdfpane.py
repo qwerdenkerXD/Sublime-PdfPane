@@ -501,7 +501,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 command_name not in _FIND_UNSUPPORTED:
             return None
         if findui.viewer_of(window) is None:
+            findui.trace("pre %s: not over a PdfPane tab, left alone"
+                         % command_name)
             return None                     # not our tab; leave it alone
+        findui.trace("pre %s: answered with a replacement" % command_name)
         if command_name in _FIND_STEP:
             # And a snapshot, because the replacement may not take. A
             # built-in is not always dispatched through these hooks in a way
@@ -532,6 +535,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         view = findui.target_of(window)
         if view is None:
             return
+        findui.trace("post %s: it ran anyway -- the replacement did not take"
+                     % command_name)
         saved = self._find_sel.pop(window.id(), None)
         if saved is not None:
             view.sel().clear()
@@ -594,19 +599,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         under setting.pdf_pane would swallow it in a PDF tab that has no
         search running.
         """
-        if key == "pdfpane_find_target":
-            # "a find panel is open over a PdfPane tab". The key bindings
-            # for the panel hang on this, and they are what actually drives
-            # it: a key binding in a matching context is the one mechanism
-            # that has always beaten a built-in here.
-            window = view.window() or sublime.active_window()
-            value = findui.mode() == "native" and \
-                findui.viewer_of(window) is not None
-            if operator == sublime.OP_EQUAL:
-                return value == bool(operand)
-            if operator == sublime.OP_NOT_EQUAL:
-                return value != bool(operand)
-            return None
         if key not in ("pdfpane_searching", "pdfpane_sync_armed"):
             return None
         viewer = V.for_view(view)
@@ -1057,10 +1049,22 @@ class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
     def run(self, edit, forward=True):
         # A panel widget does not always report a window of its own.
         window = self.view.window() or sublime.active_window()
+        findui.trace("pdf_pane_find_step ran (forward=%s)" % forward)
         bar = findui.bar_for(window)
         if bar is not None and self.view.settings().get("pdf_pane_find_panel"):
             return bar.step(forward)
-        findui.native_step(window, forward)
+        if findui.native_step(window, forward):
+            return
+        # Not a PdfPane tab behind the panel, so this press was never ours.
+        # The binding is gated on Sublime's own two context keys and nothing
+        # else -- deliberately, because a context key of ours is the part
+        # that could not be made to work -- so it matches in every window
+        # and it has to hand back what it took. find_next and find_prev with
+        # no arguments is exactly what Sublime's own binding for these keys
+        # runs, so nothing is taken from anyone.
+        if window is not None:
+            findui.trace("not ours -- handing the press back to Sublime")
+            window.run_command("find_next" if forward else "find_prev")
 
     def is_enabled(self, forward=True):
         if self.view.settings().get("pdf_pane_find_panel"):
@@ -1126,6 +1130,27 @@ class PdfPaneFindCloseCommand(sublime_plugin.TextCommand):
 
     def is_enabled(self):
         return bool(self.view.settings().get("pdf_pane_find_panel"))
+
+
+class PdfPaneFindDiagnosticsCommand(sublime_plugin.WindowCommand):
+    """What the find plumbing knows and what it actually did.
+
+    Written after three rounds of "it still does not work" in which the one
+    unknown was always the same: which hop dropped it. This says so.
+    """
+
+    def run(self):
+        report = findui.diagnostics(self.window)
+        print(report)
+        view = self.window.new_file()
+        view.set_name("PdfPane find diagnostics")
+        view.set_scratch(True)
+        view.settings().set("word_wrap", False)
+        view.run_command("append", {"characters": report})
+        sublime.status_message("PdfPane: find diagnostics opened")
+
+    def is_enabled(self):
+        return True
 
 
 class PdfPaneFindOptionsCommand(sublime_plugin.WindowCommand):

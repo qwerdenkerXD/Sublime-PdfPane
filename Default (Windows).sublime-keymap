@@ -176,16 +176,20 @@
     // buffer of page numbers. A key binding in a matching context has never
     // lost here.
     //
-    // "pdfpane_find_target" is ours: a find panel is open over a PdfPane
-    // tab. The panel's own view is what has the focus, so setting.pdf_pane
-    // would not match.
+    // The context is Sublime's own two keys and nothing else, deliberately.
+    // A context key of ours went through on_query_context, and whether that
+    // is consulted for a binding evaluated against a PANEL is the one thing
+    // three rounds of this could not establish -- so the binding no longer
+    // depends on it. pdf_pane_find_step decides at run time instead: if the
+    // tab behind the panel is not a PdfPane tab it hands the press straight
+    // back to find_next, which is exactly what Sublime's own binding for
+    // this key does. Nothing is taken from anyone.
     {
         "keys": ["enter"], "command": "pdf_pane_find_step",
         "args": {"forward": true},
         "context": [
             {"key": "panel", "operand": "find"},
-            {"key": "panel_has_focus"},
-            {"key": "pdfpane_find_target", "operand": true}
+            {"key": "panel_has_focus"}
         ]
     },
     {
@@ -193,8 +197,7 @@
         "args": {"forward": false},
         "context": [
             {"key": "panel", "operand": "find"},
-            {"key": "panel_has_focus"},
-            {"key": "pdfpane_find_target", "operand": true}
+            {"key": "panel_has_focus"}
         ]
     },
     {
@@ -202,8 +205,7 @@
         "args": {"forward": true},
         "context": [
             {"key": "panel", "operand": "find"},
-            {"key": "panel_has_focus"},
-            {"key": "pdfpane_find_target", "operand": true}
+            {"key": "panel_has_focus"}
         ]
     },
     {
@@ -211,8 +213,7 @@
         "args": {"forward": false},
         "context": [
             {"key": "panel", "operand": "find"},
-            {"key": "panel_has_focus"},
-            {"key": "pdfpane_find_target", "operand": true}
+            {"key": "panel_has_focus"}
         ]
     },
     {
@@ -220,8 +221,7 @@
         "args": {"forward": true},
         "context": [
             {"key": "panel", "operand": "find"},
-            {"key": "panel_has_focus"},
-            {"key": "pdfpane_find_target", "operand": true}
+            {"key": "panel_has_focus"}
         ]
     },
     {
@@ -229,8 +229,7 @@
         "args": {"forward": false},
         "context": [
             {"key": "panel", "operand": "find"},
-            {"key": "panel_has_focus"},
-            {"key": "pdfpane_find_target", "operand": true}
+            {"key": "panel_has_focus"}
         ]
     },
 

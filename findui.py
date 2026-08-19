@@ -92,6 +92,22 @@ def forget_view(view):
             bar.close()
 
 
+# A ring of what the find plumbing actually did, for
+# "PdfPane: Find diagnostics". Every round of "it still does not work" has
+# come down to not knowing WHICH hop dropped it -- whether the key binding
+# was reached at all, whether the context key was asked, whether the
+# replacement took. Guessing at that from the outside has now cost three
+# rounds; a list append costs nothing.
+TRACE = []
+TRACE_MAX = 120
+
+
+def trace(line):
+    TRACE.append(line)
+    if len(TRACE) > TRACE_MAX:
+        del TRACE[:-TRACE_MAX]
+
+
 MODES = ("native", "bar", "prompt")
 
 
@@ -128,10 +144,19 @@ def note_active(view):
         return
     if is_find_widget(view):
         _WIDGETS[window.id()] = view
+        trace("activated: the find widget (element=%r)"
+              % (view.element() if hasattr(view, "element") else "?"))
         return
     if view.settings().get("is_widget"):
+        trace("activated: some other widget, ignored")
         return                              # some other panel; changes nothing
-    _ACTIVE[window.id()] = view.id() if V.for_view(view) is not None else None
+    is_ours = V.for_view(view) is not None
+    _ACTIVE[window.id()] = view.id() if is_ours else None
+    # getattr, because this is a diagnostic and a diagnostic that raises is
+    # worse than no diagnostic. Not every view answers every accessor.
+    name = getattr(view, "file_name", lambda: None)() or "an untitled view"
+    trace("activated: %s -> target is %s"
+          % (name, "this tab" if is_ours else "nothing"))
 
 
 def find_widget(window):
@@ -243,6 +268,50 @@ def panel_flags(window):
     return flags
 
 
+def diagnostics(window):
+    """Everything the find plumbing knows, and everything it did.
+
+    Ordered so the first thing a reader sees is the one that has been wrong
+    three times: whether the key binding was reached at all.
+    """
+    asked = [t for t in TRACE if t.startswith("pdf_pane_find_step ran")]
+    steps = [t for t in TRACE if t.startswith("step")]
+    pre = [t for t in TRACE if t.startswith("pre ")]
+    post = [t for t in TRACE if t.startswith("post ")]
+    lines = ["PdfPane: find diagnostics",
+             "  mode                 %s" % mode(),
+             "  a PdfPane tab behind %s" % (viewer_of(window) is not None),
+             "  the find widget seen %s" % (find_widget(window) is not None),
+             "",
+             "  Did the key binding fire?              %s"
+             % ("YES, %d time(s)" % len(asked) if asked else
+                "NO -- the binding was never even considered"),
+             "  Did it reach the PDF's search?         %s"
+             % ("YES, %d time(s)" % len(steps) if steps else "NO"),
+             "  Did the command hooks see find_next?   %s"
+             % ("YES, %d time(s)" % len(pre) if pre else "NO"),
+             "  Did it run anyway, after the hook?     %s"
+             % ("YES, %d time(s)" % len(post) if post else "NO"),
+             "",
+             "  What that means:",
+             "    binding fired, search reached -> it works; the fault is",
+             "                                     further in.",
+             "    binding fired, no search      -> the tab behind the panel",
+             "                                     was not recognised.",
+             "    binding NEVER fired           -> Sublime is not choosing",
+             "                                     it: a keymap or",
+             "                                     precedence problem, not",
+             "                                     a logic one.",
+             "    hooks saw it, post saw it    -> the replacement did not",
+             "                                    take, as with `save`.",
+             "",
+             "  Trace, oldest first:"]
+    lines.extend("    %s" % t for t in TRACE[-60:] or ["(nothing recorded)"])
+    lines.append("")
+    lines.append(options_report(window))
+    return "\n".join(lines)
+
+
 def options_report(window):
     """Everything on both settings objects that could be a find flag."""
     interesting = ("regex", "case", "word", "wrap", "selection", "preserve",
@@ -290,6 +359,7 @@ def _native_search(window, gen, text):
     if _TYPED.get(window.id()) != gen:
         return
     viewer = viewer_of(window)
+    trace("search %r (viewer=%s)" % (text, viewer is not None))
     if viewer is None:
         return
     sublime.status_message(viewer.start_search(text, panel_flags(window)) or "")
@@ -298,6 +368,9 @@ def _native_search(window, gen, text):
 def native_step(window, forward=True):
     """What find_next and find_prev become. Returns False if not ours."""
     viewer = viewer_of(window)
+    trace("step %s: viewer=%s widget=%s"
+          % ("forward" if forward else "back", viewer is not None,
+             find_widget(window) is not None))
     if viewer is None:
         return False
     widget = find_widget(window)

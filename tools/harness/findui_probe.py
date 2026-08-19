@@ -261,6 +261,31 @@ check("the options report names both places it looked",
       "find widget" in report and "window" in report
       and "resolved" in report)
 
+# The press has to be handed back where it is not ours. The binding is gated
+# on Sublime's own two context keys and nothing else, so it fires in every
+# window, and a package that swallowed enter in everyone's find panel would
+# be a package nobody should install.
+listener.on_activated(other)
+handed = []
+window.run_command = lambda name, args=None, _r=window.run_command: (
+    handed.append(name), _r(name, args))[1]
+P.PdfPaneFindStepCommand(FakeView(window)).run(None, forward=True)
+check("a press in someone else's find panel is handed straight back",
+      handed == ["find_next"], "%r" % (handed,))
+P.PdfPaneFindStepCommand(FakeView(window)).run(None, forward=False)
+check("and backwards too", handed == ["find_next", "find_prev"],
+      "%r" % (handed,))
+listener.on_activated(view)
+del handed[:]
+P.PdfPaneFindStepCommand(FakeView(window)).run(None, forward=True)
+check("but a press over a PdfPane tab is kept", handed == [],
+      "%r" % (handed,))
+
+d = F.diagnostics(window)
+check("the diagnostics say whether the binding fired",
+      "Did the key binding fire?" in d and "YES" in d.split(
+          "Did the key binding fire?")[1][:40], d.splitlines()[5:6])
+
 v.start_search = real_start
 v.step_search = real_step
 F.forget_window(window)
