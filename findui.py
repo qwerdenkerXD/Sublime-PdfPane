@@ -510,33 +510,32 @@ class Prompt:
 
     # Key, flag, and the word for it. One table, so the caption, the
     # legend and the toggle command cannot drift apart.
+    # Key, flag, and the short word the label uses. Short because the
+    # label is one line and every character of it widens the prompt.
     MODES = (("alt+r", "regex", "regex"),
-             ("alt+c", "case", "case sensitive"),
-             ("alt+w", "whole_word", "whole word"))
+             ("alt+c", "case", "case"),
+             ("alt+w", "whole_word", "word"))
 
     def caption(self):
-        """The prompt's label: every mode, its key and its state.
+        """The prompt's label. One line, and short.
 
-        Multi-line, which is the part nothing in the API promises. A
-        caption is a label and no documentation says a newline in one is
-        honoured -- so this may render as several lines, as one run with
-        the breaks swallowed, or with a box where each break was. It was
-        asked for, it costs one string, and the alternative was the status
-        bar, which is already carrying the page, the zoom, the search
-        status and whatever else the editor puts there.
+        MEASURED, 2026-08-19: a newline in a show_input_panel caption is
+        NOT honoured. The label is a single line whatever the string
+        contains, so a laid-out legend does not render as a legend -- it
+        renders as "Find in PDF:" followed by all the padding, and the
+        label grows to hold it. There is no multi-line label in this API.
 
-        Padded rather than tabbed: a tab in a label is even less promised
-        than a newline.
+        So the label carries only what a label can: which modes are ON, and
+        the keys that change them. Everything a mode does is one keystroke
+        away and named in the README; what the label has to answer is "is
+        this search doing what I think it is", and only the exceptions
+        answer that.
         """
         flags = panel_flags(self.window)
-        lines = ["Find in PDF:"]
-        lines.extend(
-            "  %-6s  %-14s  %s" % (key, word,
-                                   "ON" if getattr(flags, flag) else "off")
-            for key, flag, word in self.MODES)
-        lines.append("  enter / shift+enter   next / previous match")
-        lines.append("  esc     close and clear")
-        return "\n".join(lines)
+        on = [word for _key, flag, word in self.MODES
+              if getattr(flags, flag)]
+        return "Find in PDF%s  (alt+r/c/w):" % (
+            (" [%s]" % ", ".join(on)) if on else "")
 
     def open(self, view, viewer, text=None):
         self.target_id = view.id()

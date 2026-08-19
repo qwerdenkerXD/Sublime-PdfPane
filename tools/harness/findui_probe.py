@@ -357,7 +357,7 @@ v.step_search = lambda d: native.append(("step", d)) or ""
 prompt = F.bar_for(window, create=True)
 prompt.open(view, v)
 check("it opens the native input widget and nothing else",
-      len(asked) == 1 and asked[0][0].startswith("Find in PDF:"),
+      len(asked) == 1 and asked[0][0].startswith("Find in PDF"),
       "%r" % (asked[0][0] if asked else None,))
 
 caption, initial, done, change, cancel, widget = asked[0]
@@ -394,13 +394,13 @@ del native[:]
 del asked[:]
 P.PdfPaneFindToggleCommand(widget).run(None, flag="regex")
 caption = asked[-1][0] if asked else ""
-check("alt+r turns regex on and the caption says which one",
-      "alt+r   regex           ON" in caption
-      and "alt+c   case sensitive  off" in caption, "%r" % (caption,))
-check("the caption is the whole legend, and multi-line",
-      caption.count("\n") == 5 and caption.startswith("Find in PDF:")
-      and "shift+enter" in caption and "esc" in caption,
-      "%d lines" % (caption.count("\n") + 1))
+check("alt+r turns regex on and the label says so",
+      caption == "Find in PDF [regex]  (alt+r/c/w):", "%r" % (caption,))
+# A newline in a show_input_panel caption is NOT honoured -- measured in
+# the editor: the label is one line whatever the string holds, so a
+# laid-out legend rendered as "Find in PDF:" and a great deal of padding.
+check("the label is one line, and short enough not to widen the prompt",
+      "\n" not in caption and len(caption) < 50, "%d chars" % len(caption))
 check("and nothing is put on the status bar",
       "pdfpane_modes" not in view._status, "%r" % (view._status,))
 check("and re-runs the search with it",
@@ -409,7 +409,7 @@ check("the query survives the toggle", asked[-1][1] == "Größe",
       "%r" % (asked[-1][1],))
 P.PdfPaneFindToggleCommand(asked[-1][5]).run(None, flag="regex")
 check("and toggling back clears it",
-      "regex           off" in asked[-1][0], "%r" % (asked[-1][0],))
+      asked[-1][0] == "Find in PDF  (alt+r/c/w):", "%r" % (asked[-1][0],))
 widget = asked[-1][5]
 done = asked[-1][2]
 cancel = asked[-1][4]

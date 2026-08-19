@@ -112,9 +112,11 @@
     //
     // alt+r, alt+c and alt+w turn regular expressions, case sensitivity and
     // whole word on and off -- the same three keys Sublime uses for the
-    // same three modes -- and the prompt's own label lists all three with
-    // their keys and their state, so there is nothing to remember and
-    // nothing added to the status bar, which has enough on it already.
+    // same three modes. The label names the ones that are ON and the keys
+    // that change them: "Find in PDF [regex]  (alt+r/c/w):". It cannot say
+    // more than that, because a caption is one line however many newlines
+    // it is given -- measured -- and every character of it widens the
+    // prompt.
     //
     // Those modes are PdfPane's own and nothing else can set them. A
     // fallback that read them out of the window's settings was removed
