@@ -94,19 +94,25 @@ decides at run time whether the press is ours — handing it straight back to
 - [ ] `ctrl+f` and `enter` in an **ordinary text file** must be exactly as
       they were. This is the one that would be worst to get wrong.
 
-### If enter still does nothing
+### Confirmed 2026-08-19
 
-- [ ] Press it, then run **PdfPane: Find diagnostics** and paste what it
-      opens. It answers four questions and every combination means something
-      different:
-      - **the binding never fired** — Sublime is not choosing it. That is a
-        precedence problem, and the first suspect is your own
-        `Packages/User` keymap, which loads last and beats a package's. It
-        is what `alt+left` turned out to be.
-      - **the binding fired but did not reach the search** — the tab behind
-        the panel was not recognised, and the trace says why.
-      - **the hooks saw `find_next` and it ran anyway** — the replacement
-        did not take, exactly as with `save`.
+`enter`, `shift+enter`, `f3` and `shift+f3` all dispatch
+`pdf_pane_find_step` with the right argument, and nothing falls through to
+Sublime's `find_next`. The cause was `is_enabled`, not precedence: it
+answered False over the find panel, and a disabled command is a binding
+Sublime skips.
+
+Two things that log did **not** cover, so they are still open:
+
+- [ ] Type a word that is in the document, then press `f3` a few times and
+      **watch the page**. The command runs — what is unproven is that it
+      walks, scrolls and lands on the right match.
+- [ ] Click the panel's **next and previous arrows**. A button cannot be
+      reached by a key binding at all, so this is a different mechanism from
+      the keys, and the sweep found that the arrows are reachable only if
+      they dispatch `find_next` by name — which no file states. If they do
+      nothing, run **PdfPane: Find diagnostics** and the trace will say
+      whether the command hooks saw anything at all.
 
 **The toggles are honoured now** — regex, case sensitivity, whole word all
 change what PdfPane matches, and they re-run the search when you flip one.

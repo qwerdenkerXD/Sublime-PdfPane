@@ -630,10 +630,20 @@ class PdfPaneListener(sublime_plugin.EventListener):
         `pdfpane_searching` while highlights are up, `pdfpane_sync_armed`
         while a click is waiting to become a jump.
 
-        A key binding is chosen by its context alone -- Sublime does not
-        consult the command's is_enabled -- so without this, binding escape
+        Context is how a binding says WHEN it applies, and it is the right
+        place for "only while a search is up": without this, binding escape
         under setting.pdf_pane would swallow it in a PDF tab that has no
         search running.
+
+        This used to say Sublime never consults a command's is_enabled, and
+        that was wrong -- measured 2026-08-19. It does. A find-panel binding
+        of ours never fired for months of this feature's life because its
+        is_enabled answered False, and it started firing the moment that
+        became `return True`. Sublime's own Default package is written the
+        same way: history_list.py:633 and kill_ring.py:92 both gate on
+        is_enabled from context-free bindings and would raise if it were
+        ignored. So a command reached by a key binding has TWO gates, the
+        context and is_enabled, and the second one is easy to forget.
         """
         if key not in ("pdfpane_searching", "pdfpane_sync_armed"):
             return None

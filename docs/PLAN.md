@@ -797,12 +797,87 @@ would record the wrong hits.
   answer and the slow one. A filter may only ever be wrong by proposing too
   much.
 
-**And there is no API that reports the toggles at all.** Nothing in
-`sublime.py` returns the panel's state. They are read out of the settings
-objects they could live on, widget first and then the window, with anything
-missing reading as off -- which is exactly today's behaviour, so being wrong
-is safe. **PdfPane: Find options** dumps both objects, so if they live
-somewhere else it takes one paste rather than one guess.
+**And there is no API that reports the toggles, because they are commands.**
+The first attempt read them out of the settings objects they might live on;
+that came back empty on both, with the toggles on, and the sweep found why:
+`case_sensitive`, `whole_word`, `preserve_case` and `in_selection` appear
+**zero times** in `sublime.py`. Sublime binds `alt+r`/`alt+c`/`alt+w` to
+`toggle_regex`/`toggle_case_sensitive`/`toggle_whole_word` under a find-panel
+context and the buttons run the same commands, so the state is tracked by
+watching those go past -- watched, never replaced, so the toggle still
+happens. What a panel OPENS with is remembered by Sublime and told to nobody;
+that half is genuinely impossible, so tracking starts from off and says out
+loud what it now believes each time one is flipped.
+
+### And the reason nothing worked: is_enabled  *(2026-08-19)*
+
+`PdfPaneFindStepCommand.is_enabled` answered
+`findui.viewer_of(self.view.window())`, and over Sublime's find panel
+`self.view` is the WIDGET, whose `window()` may be None -- `run()` carries an
+`or sublime.active_window()` fallback for exactly that and `is_enabled` did
+not. **A disabled command is a binding Sublime skips**, which from inside
+looks exactly like a binding that is never chosen.
+
+`sublime.py`, `sublime_plugin.py` and `changelog.txt` say nothing about
+whether key dispatch consults `is_enabled` -- but two of Sublime's own
+commands are written as though it does and would raise if it did not:
+`Default/history_list.py:633` gates on a window while its `run()` indexes an
+empty list, and `Default/kill_ring.py:92` gates on a non-empty ring while its
+`run()` splits `None`. Both are bound context-free.
+
+Confirmed in the editor the same day: with `is_enabled` returning True,
+`enter`, `shift+enter`, `f3` and `shift+f3` all dispatch `pdf_pane_find_step`
+with the right argument and nothing falls through to `find_next`.
+
+**The rule, and it corrects one this project had written down:** a command
+reached by a key binding has TWO gates, the context and `is_enabled`. This
+file previously asserted that Sublime never consults `is_enabled`; it does.
+Context is the right place for "when does this apply"; `is_enabled` should
+answer True and let `run()` decide, or the fall-through `run()` was written
+for becomes unreachable in the one case it exists for.
+
+### What the API sweep found elsewhere  *(2026-08-19)*
+
+Read against the real ST4 sources on the machine -- `sublime.py`,
+`sublime_plugin.py`, `Default.sublime-package` and `changelog.txt`, build
+4200. The declared floor is `>=4107`.
+
+**Impossible, proved:**
+
+- **No API reads or writes the find panel's query or its toggles.** The only
+  find-named callables in `sublime.py` are `find_resources`,
+  `find_open_file`, `find_output_panel`, `find_io_panel`, `View.find`,
+  `find_all`, `find_by_selector`, `find_by_class`, `find_all_results` and
+  `find_syntax_*`. The query is reachable only by being handed the widget and
+  reading its buffer, which is what `findui.widget_query` does.
+- **No API returns the find panel's view.** `find_output_panel` and
+  `find_io_panel` are for plugin-created panels; `active_panel` returns a
+  name; `Window.views()` returns sheets. The widget can only be caught as it
+  passes a listener.
+- **A plugin can never veto another package's binding.** `on_query_context`
+  (`sublime_plugin.py:984-994`) takes the first truthy answer and treats
+  `False` and `None` alike; an unanswered key is False. A plugin key can only
+  assert True. You can out-rank a binding, never suppress one.
+- **The find panel's arrow buttons cannot be bound.** All six shipped
+  mousemaps contain zero occurrences of "find". They are reachable only if
+  they dispatch `find_next`/`find_prev` by name.
+
+**Worth acting on, with build numbers:**
+
+| Finding | Build | Clears 4107 |
+| --- | --- | --- |
+| `Example.sublime-mousemap` uses a `"context"` key; mousemaps did not support one before 4151, so on an older build the gesture is taken in every file, not only a `.tex` | 4151 | no -- said so in the file |
+| `show_quick_panel` `WANT_EVENT` gives modifier keys on selection: the outline could open a page in a split, or without closing | 4096 | yes |
+| Gutter icons from `add_regions` are available but invisible -- `viewer.py` sets `"gutter": false`. A per-page match marker would cost nothing | <=4107 | yes |
+| `show_panel` takes a `"pattern"` for the find panel -- seeds the query, closing the gap in the write direction | 4126 | no, guard it |
+| Commands can be run without the find panel having input focus | 4113 | no, guard it |
+| M6: `View.clones()`, `Buffer.views()`, `View.is_primary()`, `applies_to_primary_view_only` -- the read half of one document, several views | 4081 | read yes; `force_clone` is 4135/4151 |
+| `Window.create_io_panel` | 4200 | no |
+
+**Dead ends, do not spend time on them:** `View.export_to_html` and
+`set_reference_document` both work on the buffer, which is page numbers;
+`ImageSheet` cannot be constructed, since `make_sheet` types by
+`sheet_id & 3` and no API creates one.
 
 ## Verification
 
