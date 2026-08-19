@@ -89,6 +89,31 @@ sublime.drain()
 check("and restored when the document is reopened", v2.current_page() + 1 == 9,
       "landed on page %s" % (v2.current_page() + 1))
 
+# ... and the case that setting does NOT cover, which is the one the reader
+# meant: pdf_pane_page lives in the view's settings, so it survives a restart
+# with the tab open and dies with the tab. Closing a document and opening it
+# again landed on page 1, whatever page it had been left on.
+V.remember_page(PDF, 7)
+V.save_places()
+V._places = None                        # a later session, reading the file
+check("the reading place outlives the tab", V.remembered_page(PDF) == 7,
+      "stored %s" % V.remembered_page(PDF))
+
+view3 = FakeView()                      # no pdf_pane_page: an opened tab,
+v3 = V.Viewer(view3, PDF, backend)      # not a restored one
+v3.start()
+for _ in range(40):
+    sublime.drain()
+    if v3.layout: break
+    import time; time.sleep(0.02)
+sublime.drain()
+check("a reopened document lands where it was left", v3.current_page() + 1 == 7,
+      "landed on page %s" % (v3.current_page() + 1))
+
+V.remember_page(PDF, 2)
+check("and the session value still wins over it",
+      V.remembered_page(PDF) == 2 and view2._s.get("pdf_pane_page") == 9)
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

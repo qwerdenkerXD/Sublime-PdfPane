@@ -110,11 +110,24 @@ def unlock(window, path, proceed):
     once and forgetting it would unlock the geometry probe and nothing else,
     which is a document that opens and then renders no pages.
     """
-    back = V.backend()
-    # No backend is a different failure with its own message; opening says it.
-    if back is None or not looks_encrypted(path):
+    if not looks_encrypted(path):
         return proceed(None)
-    _check_password(window, path, back, None, proceed)
+    # Discovery is lazy and asynchronous, so V.backend() is None for the
+    # first second of a session -- and the first PDF of a session is exactly
+    # when someone opens one. Reading the backend straight out of the module
+    # skipped the probe on that path, the tab opened without a password, and
+    # the only report was a console line that scrolled away: "is encrypted
+    # and needs a password", from the Viewer, with no prompt behind it.
+    # with_backend() waits for the answer instead.
+    def ready():
+        back = V.backend()
+        # No backend is a different failure with its own message; opening
+        # says it.
+        if back is None:
+            return proceed(None)
+        _check_password(window, path, back, None, proceed)
+
+    V.with_backend(ready)
 
 
 def _check_password(window, path, back, password, proceed):
@@ -184,7 +197,7 @@ def turn_to(window, path, page):
     viewer.goto(number)
 
 
-def open_at(window, path, page=None, on_ready=None):
+def open_at(window, path, page=None, on_ready=None, unlockable=True):
     """The one route into a tab: unlock, open, then turn to `page`.
 
     `page` is 1-based and works whether the tab is already open or not --
@@ -200,7 +213,22 @@ def open_at(window, path, page=None, on_ready=None):
 
     unlock(window, path,
            lambda password: V.open_pdf(window, path, on_ready=ready,
-                                       password=password))
+                                       password=password,
+                                       unlockable=unlockable))
+
+
+def prompt_password(window, path):
+    """Reopen `path`, asking for its password on the way in.
+
+    viewer.py calls this when a document it opened turned out to be locked:
+    a tab restored with the session, or one opened in the first second of a
+    session, before renderer discovery had an answer for unlock() to probe
+    with. `unlockable=False` makes it one shot -- see _open_failed.
+    """
+    open_at(window, path, unlockable=False)
+
+
+V.prompt_password = prompt_password
 
 
 # --------------------------------------------------------------- internal
@@ -353,6 +381,12 @@ _FONT_COMMANDS = {
 # save someone's actual work because a PDF tab happened to be focused.
 _SAVE_COMMANDS = ("save", "prompt_save_as")
 
+# Sublime's own printing, which in a PdfPane tab would spool the buffer --
+# one line per page, the page numbers and nothing else. Both spellings,
+# because the built-in has been dispatched under either and a wrong guess
+# here fails silently by printing the page numbers.
+_PRINT_COMMANDS = ("print", "prompt_print")
+
 
 class PdfPaneListener(sublime_plugin.EventListener):
 
@@ -360,6 +394,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
             return refuse
+        instead = self._print_instead(view, command_name, "pdf_pane_print")
+        if instead is not None:
+            return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom")
 
     def on_window_command(self, window, command_name, args):
@@ -370,6 +407,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                                    "pdf_pane_refuse_save_window")
         if refuse is not None:
             return refuse
+        instead = self._print_instead(view, command_name,
+                                      "pdf_pane_print_window")
+        if instead is not None:
+            return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom_window")
 
     def _refuse_save(self, view, command_name, replacement):
@@ -377,6 +418,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Sublime dispatches a built-in through whichever suits the caller and
         this one has to hold on every route."""
         if view is None or command_name not in _SAVE_COMMANDS:
+            return None
+        if V.for_view(view) is None:
+            return None
+        return (replacement, {})
+
+    def _print_instead(self, view, command_name, replacement):
+        """File > Print in a PdfPane tab means print the PDF.
+
+        Without this it means print the buffer, and the buffer is one line
+        per page holding the page number -- so the one thing the menu item
+        obviously ought to do was the one thing it did not do.
+        """
+        if view is None or command_name not in _PRINT_COMMANDS:
             return None
         if V.for_view(view) is None:
             return None
@@ -598,6 +652,21 @@ class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
             view.run_command("pdf_pane_zoom", {"factor": factor,
                                                "absolute": absolute,
                                                "fit": fit})
+
+    def is_enabled(self):
+        view = self.window.active_view()
+        return view is not None and V.for_view(view) is not None
+
+
+class PdfPanePrintWindowCommand(sublime_plugin.WindowCommand):
+    """Window-command face of pdf_pane_print, for the same reason the zoom
+    one exists: on_window_command may only answer with a window command."""
+
+    def run(self, to_viewer=False, confirm=True):
+        view = self.window.active_view()
+        if view is not None:
+            view.run_command("pdf_pane_print", {"to_viewer": to_viewer,
+                                                "confirm": confirm})
 
     def is_enabled(self):
         view = self.window.active_view()
@@ -1296,8 +1365,18 @@ class PdfPanePrintCommand(PdfPaneBase):
                 # The print verb is optional: a handler that lacks it raises
                 # OSError, which is the fallback below.
                 os.startfile(viewer.path, "print")
+                # Deliberately hedged. A handler that registers the verb and
+                # then merely opens the document -- which is what several of
+                # them do, Edge among them -- is indistinguishable from one
+                # that printed: startfile returns the same nothing either
+                # way. Claiming "sent to the printer" and opening a viewer
+                # instead is the report being wrong, so it says what was
+                # actually done and what it means if a window appeared.
                 sublime.status_message(
-                    "PdfPane: sent to the system print handler")
+                    "PdfPane: handed %s to the Windows print handler -- if "
+                    "your viewer just opened, that handler has no print verb "
+                    "and printing from it is the way"
+                    % os.path.basename(viewer.path))
             except Exception as e:
                 self._fell_back(e)
             return

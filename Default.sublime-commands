@@ -61,6 +61,12 @@
     {"caption": "PdfPane: SyncTeX status",
      "command": "pdf_pane_synctex_status"},
 
+    // The other half of that report: SyncTeX status says what the tooling
+    // knows, this says whether a press on the page reaches us at all. It
+    // draws four named bands and prints which one answered.
+    {"caption": "PdfPane: Click test (does the page take a press?)",
+     "command": "pdf_pane_click_test"},
+
     // "fit": true still means width -- that is what the key bindings send.
     {"caption": "PdfPane: Fit to width", "command": "pdf_pane_zoom",
      "args": {"fit": "width"}},

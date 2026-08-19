@@ -117,7 +117,7 @@ real_open = V.open_pdf
 # Stands in for the tab actually appearing: open_pdf calls on_ready both when
 # it creates a tab and when it finds one already open, and "already open" is
 # the case a page argument has to work in too.
-V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None: (
+V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None, unlockable=True: (
     opened.append(p), on_ready and on_ready())
 V._backend = StubBackend()
 

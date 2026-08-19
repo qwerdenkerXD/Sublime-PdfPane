@@ -37,6 +37,7 @@ reprioritise when the user jumps from page 3 to page 500 while a batch is in
 flight.
 """
 
+import json
 import os
 import threading
 import time
@@ -47,9 +48,10 @@ from . import overlay
 from . import pdftext
 from .layout import Layout
 from . import synctex
-from .renderer import (DamagedDocument, RendererError, detect_backend,
-                       encode_png, find_tool, parse_color, run, solid_png,
-                       translucent_png, win_to_wsl, wsl_distro, wsl_to_win)
+from .renderer import (DamagedDocument, PasswordRequired, RendererError,
+                       detect_backend, encode_png, find_tool, parse_color,
+                       run, solid_png, translucent_png, win_to_wsl,
+                       wsl_distro, wsl_to_win)
 
 SETTINGS_FILE = "PdfPane.sublime-settings"
 
@@ -467,6 +469,11 @@ class Viewer:
         # on the tool's command line, because that is the only interface
         # either mutool or pdftoppm offers.
         self.password = password
+        # Set when geometry() refused the document for want of a password, so
+        # the open failure can be answered with a prompt rather than a line
+        # in the console. A tab restored from a session and a tab opened
+        # before renderer discovery answered both arrive here.
+        self.locked = False
         self.layout = None
         self.zoom = 1.0
         self.invert = False
@@ -594,9 +601,6 @@ class Viewer:
         # what puts the click targets on the page at all.
         self.sync_armed = False
         self.sync_arm_gen = 0
-        # {page: (y0_pt, y1_pt)} frozen when the click was armed, so the
-        # targets stay where the reader saw them even if the view moves.
-        self.arm_slice = {}
         # Reasons already reported in a dialog, so a second attempt is quiet.
         self._sync_told = set()
         # What the pages on screen were last built with, so a settings change
@@ -617,7 +621,7 @@ class Viewer:
         gen = self.generation
 
         def work():
-            boxes, warning, error = None, "", None
+            boxes, warning, error, locked = None, "", None, False
             try:
                 boxes = self.backend.geometry(self.path,
                                               password=self.password)
@@ -628,17 +632,20 @@ class Viewer:
                     boxes, warning = e.boxes, str(e)
                 else:
                     error = str(e)
+            except PasswordRequired as e:
+                error, locked = str(e), True
             except Exception as e:
                 error = str(e)
             sublime.set_timeout(
-                lambda: self._loaded(gen, boxes, warning, error,
+                lambda: self._loaded(gen, boxes, warning, error, locked,
                                      on_ready, on_error), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _loaded(self, gen, boxes, warning, error, on_ready, on_error):
+    def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error):
         if gen != self.generation or not self.view.is_valid():
             return
+        self.locked = locked
         if error:
             self.view.set_status("pdfpane", "PdfPane: %s" % error)
             print("PdfPane: %s: %s" % (self.path, error))
@@ -667,7 +674,10 @@ class Viewer:
         try:
             remembered = int(remembered)
         except (TypeError, ValueError):
-            remembered = 0
+            # No session value means a tab that was opened rather than
+            # restored, and that is exactly when the cross-session store is
+            # the only thing that knows where this document was left.
+            remembered = remembered_page(self.path)
         if 1 < remembered <= self.n_pages():
             x = self.view.viewport_position()[0]
             self.view.set_viewport_position(
@@ -720,6 +730,7 @@ class Viewer:
     def close(self):
         VIEWERS.pop(self.view.id(), None)
         self._closed = True
+        save_places()
         self.generation += 1
         self.doc_gen += 1
         # Two sequential blocks, never nested. The text delivery runs on the
@@ -2110,12 +2121,6 @@ class Viewer:
         # A leftover click test would sit under the line targets and confuse
         # a report of which band answered.
         self.probe = None
-        first, last = self.visible
-        self.arm_slice = {}
-        for page in range(first, last + 1):
-            window = self.visible_slice(page)
-            if window is not None:
-                self.arm_slice[page] = window
         self.repaint_all()
         self._report_targets("armed")
         self._set_sync_status(
@@ -2130,7 +2135,6 @@ class Viewer:
         if not self.sync_armed:
             return
         self.sync_armed = False
-        self.arm_slice = {}
         self.repaint_all()
         debug("disarmed (%s)" % (message or "cancelled or timed out"))
         self._set_sync_status(message or "")
@@ -2614,27 +2618,33 @@ class Viewer:
             # another. Emitting the large box first means the small, more
             # specific one is emitted later and takes the press.
             keep = list(range(len(boxes) // 4))
-            window = (self.arm_slice or {}).get(page) or \
-                self.visible_slice(page)
             middle = self.layout.boxes[page].h_pt / 2.0
-            if window is not None:
-                y0, y1 = window
-                inside = [k for k in keep
-                          if boxes[k * 4 + 3] >= y0 and boxes[k * 4 + 1] <= y1]
-                # An empty window on a page that IS on screen means the
-                # arithmetic is wrong, and no targets at all is the failure
-                # this feature has already been blamed for once -- so fall
-                # back to the whole page, which is merely too many.
-                #
-                # The gate above is what makes that safe: a page off screen
-                # never reaches here, so the fallback cannot fire for the
-                # 300 resident pages nobody is looking at. It did, and
-                # arming a long document cost 180 ms of blocked UI thread
-                # and 32,715 <a> rows that no press could ever reach.
-                if inside:
-                    keep, middle = inside, (y0 + y1) / 2.0
+            # THE WHOLE PAGE, not the part of it on screen. Narrowing to the
+            # visible slice was the cause of "many lines are not highlighted
+            # when I scroll": this html is memoised per page, and the memo is
+            # only dropped for pages that ENTER or LEAVE the visible range --
+            # scrolling *within* a page changes neither, so the slice frozen
+            # into the phantom when the page first appeared is the slice it
+            # keeps. Half a page of dead lines is indistinguishable from the
+            # feature being broken, which is what it was reported as.
+            #
+            # What made the narrowing look necessary was a fallback firing
+            # for 300 resident pages (32,715 rows, 180 ms of blocked UI
+            # thread). The `on_screen` gate above is what actually fixed
+            # that, and it still holds: at most the two or three pages the
+            # reader can see reach here at all, so the cost of covering
+            # every one of them completely is bounded by the viewport, not
+            # by the document.
             cap = _int_setting("synctex_max_targets", DEFAULT_MAX_TARGETS)
             if 0 < cap < len(keep):
+                # The cap still aims where the reader is looking, which is
+                # the one thing the visible slice was genuinely good for. It
+                # only decides WHICH targets survive a ceiling nobody sets by
+                # default (synctex_max_targets ships 0, meaning none), so a
+                # stale midpoint costs a choice rather than a page.
+                window = self.visible_slice(page)
+                if window is not None:
+                    middle = (window[0] + window[1]) / 2.0
                 # Nearest the middle of what is on screen, because that is
                 # where the aim is.
                 keep = sorted(keep,
@@ -2803,6 +2813,9 @@ class Viewer:
         # 240 writes over 240 polls, 12 of which changed anything.
         if self.view.settings().get("pdf_pane_page") != page:
             self.view.settings().set("pdf_pane_page", page)
+        # And outside the session, so closing the tab does not forget it.
+        # remember_page() is a dict lookup on the unchanged tick.
+        remember_page(self.path, page)
 
     def scroll_by(self, dy):
         """Move the viewport by `dy` layout units, clamped to the document."""
@@ -3206,17 +3219,116 @@ def resolve_pdf(window, tex_path, text, override=None):
     return found[0]
 
 
-def open_pdf(window, path, transient=False, on_ready=None, password=None):
+# ---------------------------------------------------------- reading places
+#
+# Where each document was last left, keyed by path and kept outside the
+# session. `pdf_pane_page` in the view's settings already survives a restart
+# with the tab open -- Sublime persists it -- but it dies with the tab, so
+# closing a document and opening it again landed on page 1. That is the one
+# thing every reader expects a reader to remember.
+#
+# In the cache directory rather than in User settings, because it is derived
+# state and losing it costs a scroll: it must not be something the reader has
+# to think about, back up, or find in a settings file next to the ones they
+# chose.
+PLACES_FILE = "places.json"
+# Enough to cover the documents anyone is actually working through; the file
+# is read at startup, so it must not grow with every PDF ever opened.
+PLACES_MAX = 250
+
+_places = None                          # path -> page, in touch order
+_places_dirty = False
+
+
+def _places_path():
+    return os.path.join(sublime.cache_path(), "PdfPane", PLACES_FILE)
+
+
+def places():
+    """The path -> page map, read once."""
+    global _places
+    if _places is None:
+        _places = {}
+        try:
+            with open(_places_path(), encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                for key, page in loaded.items():
+                    if isinstance(key, str) and isinstance(page, int):
+                        _places[key] = page
+        except (OSError, ValueError):
+            pass                        # no file yet, or one we did not write
+    return _places
+
+
+def remember_page(path, page):
+    """Note that `path` was last read at `page` (1-based). Not written yet."""
+    global _places_dirty
+    try:
+        key = os.path.normcase(os.path.abspath(path))
+    except (OSError, ValueError):
+        return
+    known = places()
+    if known.get(key) == page and key != next(reversed(known), None):
+        # Same page, and already the most recent entry: nothing to record and
+        # nothing to reorder. This runs on the status-line tick.
+        return
+    known.pop(key, None)                # reinsert, so the order is touch order
+    known[key] = page
+    while len(known) > PLACES_MAX:
+        del known[next(iter(known))]
+    _places_dirty = True
+
+
+def remembered_page(path):
+    """The page `path` was last read at, or 0."""
+    try:
+        key = os.path.normcase(os.path.abspath(path))
+    except (OSError, ValueError):
+        return 0
+    return places().get(key, 0)
+
+
+def save_places():
+    """Write the map out, if anything changed. Cheap enough to call often."""
+    global _places_dirty
+    if not _places_dirty or _places is None:
+        return
+    _places_dirty = False
+    target = _places_path()
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        # Through a temporary file in the same directory: a half-written
+        # places.json is one that json.load rejects, and the reader would
+        # lose every position rather than the one being written.
+        tmp = target + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_places, f)
+        os.replace(tmp, target)
+    except OSError as e:
+        print("PdfPane: could not save reading positions (%s)" % e)
+
+
+def open_pdf(window, path, transient=False, on_ready=None, password=None,
+             unlockable=True):
     """Open `path` in a PdfPane tab, or focus the tab already showing it.
 
     Callable from any thread -- on_load_async is the usual caller -- and every
     view operation is marshalled onto the UI thread.
     """
     sublime.set_timeout(
-        lambda: _open_pdf(window, path, transient, on_ready, password), 0)
+        lambda: _open_pdf(window, path, transient, on_ready, password,
+                          unlockable), 0)
 
 
-def _open_pdf(window, path, transient, on_ready, password=None):
+# Set by pdfpane.py at import: prompt_password(window, path) reopens `path`
+# through the unlock flow. viewer.py cannot import it -- pdfpane imports
+# viewer -- and a locked document reaches its failure here, not there.
+prompt_password = None
+
+
+def _open_pdf(window, path, transient, on_ready, password=None,
+              unlockable=True):
     path = os.path.abspath(path)
     existing = find_view(window, path)
     # Through the window that owns the view, which is not always this one.
@@ -3246,7 +3358,8 @@ def _open_pdf(window, path, transient, on_ready, password=None):
         if _backend_error is not None:
             report_no_backend()
             return
-        with_backend(lambda: _open_pdf(window, path, transient, on_ready))
+        with_backend(lambda: _open_pdf(window, path, transient, on_ready,
+                                       password, unlockable))
         return
 
     if not os.path.isfile(path):
@@ -3259,15 +3372,30 @@ def _open_pdf(window, path, transient, on_ready, password=None):
     viewer = Viewer(view, path, _backend, password=password)
     VIEWERS[view.id()] = viewer
     viewer.start(on_ready=on_ready,
-                 on_error=lambda message: _open_failed(view, path, message))
+                 on_error=lambda message: _open_failed(view, path, message,
+                                                       unlockable))
 
 
-def _open_failed(view, path, message):
+def _open_failed(view, path, message, unlockable=True):
     """Only ever closes a tab this module created a moment ago."""
-    VIEWERS.pop(view.id(), None)
+    viewer = VIEWERS.pop(view.id(), None)
+    window = view.window() if view.is_valid() else None
     if view.is_valid():
         view.set_scratch(True)
         view.close()
+    # An encrypted document that got this far was never asked about: either
+    # the tab came back with a restored session, or it was opened before
+    # renderer discovery had an answer and unlock() had no backend to probe
+    # with. Ask now rather than printing a line nobody sees.
+    #
+    # `unlockable` is the one-shot: the reopen carries it false, so a
+    # document whose probe succeeds without a password but whose geometry
+    # refuses one anyway fails once instead of reopening forever.
+    if (unlockable and viewer is not None and viewer.locked
+            and prompt_password is not None and window is not None):
+        print("PdfPane: %s needs a password (%s)" % (path, message))
+        prompt_password(window, path)
+        return
     sublime.status_message("PdfPane: could not open %s -- see the console"
                            % os.path.basename(path))
     print("PdfPane: could not open %s\n  %s" % (path, message))
@@ -3321,3 +3449,4 @@ def shutdown():
         except Exception as e:
             print("PdfPane: shutdown:", e)
     VIEWERS.clear()
+    save_places()

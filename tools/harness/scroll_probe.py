@@ -74,6 +74,21 @@ check("armed: the page scrolled onto has them too", targets(2) > 0,
       "%d targets on page 3" % targets(2))
 check("armed: the page left behind loses them", targets(0) == 0)
 
+# And the other half of the same bug, which the first version of this probe
+# did not state: a scroll WITHIN a page changes neither the first nor the
+# last visible page, so sync_wanted() drops no memo -- and page_bands() used
+# to narrow its targets to the part of the page on screen when it built
+# them. The frozen slice was then the only clickable part of the page for
+# the life of the phantom, which is "not all lines are highlighted".
+full = len(v.line_boxes.get(2, ())) // 4
+check("armed: a visible page carries EVERY line, not the visible slice",
+      full > 0 and targets(2) == full, "%d of %d" % (targets(2), full))
+view.y = v.layout.offsets()[2] + 400.0     # same page, further down it
+v.sync_wanted()
+sublime.drain()
+check("armed: scrolling inside a page does not shrink its targets",
+      targets(2) == full, "%d of %d" % (targets(2), full))
+
 # "always" mode: every rendered page on screen is clickable, whenever
 sublime.load_settings("PdfPane.sublime-settings")["synctex_click"] = "always"
 v.disarm_click(); v.repaint_all()

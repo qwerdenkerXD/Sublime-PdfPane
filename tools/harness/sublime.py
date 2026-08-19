@@ -1,3 +1,6 @@
+import os
+import tempfile
+
 LAYOUT_BLOCK = 2
 OP_EQUAL = 0
 OP_NOT_EQUAL = 1
@@ -29,6 +32,7 @@ def ok_cancel_dialog(msg, ok_title="", title=""): return True
 def message_dialog(msg): pass
 def version(): return "4200"
 def platform(): return "linux"
+def cache_path(): return os.path.join(tempfile.gettempdir(), "pdfpane-harness")
 def arch(): return "x64"
 class Region:
     def __init__(self, a, b=None): self.a, self.b = a, b if b is not None else a
