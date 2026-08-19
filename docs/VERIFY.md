@@ -1,9 +1,14 @@
 # What only you can check
 
-Round three. The history of what each round found lives in `docs/PLAN.md`
-under "the first editor pass" and "the second editor pass" — this file is
-only what is still to be pressed, so it stays short enough to work through in
-one sitting.
+**Start here next session.** The history of what each round found lives in
+`docs/PLAN.md`; this file is only what is still to be pressed, so it stays
+short enough to work through in one sitting. Cross things off as you go and
+add a note under any that misbehaves — that is what the last three rounds
+ran on and it worked.
+
+Where the project is: M0–M4b and M7 are done, **M6 (one document, several
+views) is next**, then M5 (release), which needs you to create the GitHub
+repo. `docs/PLAN.md` opens with that order.
 
 Nothing here can be answered headlessly: 366 tests and thirteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
@@ -38,7 +43,7 @@ after *"… looks encrypted -- probing the renderer"*:
 | `the probe failed for another reason (…)` | mutool refused for something else |
 | *(none of them at all)* | the open never went through `open_at` — which is itself the answer |
 
-## 2. The four fixed since your last pass
+## 2. Fixed since your last pass
 
 **Reopening walked the page backwards, one per open.** It was a ratchet: the
 restore parked the viewport on `offsets[i]`, the *boundary* between two
@@ -145,6 +150,22 @@ Three things you found last round are fixed:
 - [ ] Copy the single-key bindings you want out of `Example.sublime-keymap`
       (it follows `less` now: `/`, `n`, `N`, `s`) and check they stay
       confined to PDF tabs.
+- [ ] The save guard, again, on a **copy**: fire your own save binding at a
+      PdfPane tab and check the console either way. Either *"a save reached
+      the PDF tab and was undone"*, or the two paths the net could not
+      match.
+
+## Before release (M5), and only then
+
+Not for this pass — listed so they are not forgotten:
+
+- Raise the declared build floor, or drop the `"context"` from
+  `Example.sublime-mousemap`: mousemaps did not support one before **4151**
+  and the package declares `>=4107`. On an older build that gesture is taken
+  in every file, not only in a `.tex`.
+- `selfcheck.py` still has no automated coverage.
+- "Open PDF" lands at the end of the File menu, because Sublime's own File
+  children carry no `id` to anchor against.
 
 ## The self-check's standing human answers
 
