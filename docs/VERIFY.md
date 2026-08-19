@@ -5,7 +5,7 @@ under "the first editor pass" and "the second editor pass" — this file is
 only what is still to be pressed, so it stays short enough to work through in
 one sitting.
 
-Nothing here can be answered headlessly: 370 tests and thirteen probes cannot
+Nothing here can be answered headlessly: 366 tests and thirteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
 
 ## Settings, before anything else

@@ -29,7 +29,7 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**370 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+**366 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
 synctex 1.5, no skips). `python3 tests/run.py`; thirteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
@@ -44,6 +44,9 @@ document is ordered to match:**
 
 1. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
+   The *read* half of the API clears the 4107 floor (`View.clones()`,
+   `Buffer.views()`, `is_primary()`); clone creation does not —
+   `force_clone` is 4135/4151 — so that is the first thing to settle.
 2. **M5** — tests and release, now at the end of this file. It is smaller
    than it was: the self-check it wanted already ships at fourteen sections.
 
@@ -617,7 +620,47 @@ Still unresolved: an encrypted PDF does not prompt on his machine although
 wrong password, right password — and passes. `unlock()` prints every hop now;
 which line is missing will say which one drops it.
 
-## M7 — the find UI  *(built 2026-08-19; needs the editor)*
+## M7 — the find UI  *(done, 2026-08-19)*
+
+**Where it landed, before the four attempts that got there.** `ctrl+f` opens
+`show_input_panel` and nothing else: one native line that searches as you
+type, walks on enter/shift+enter and f3/shift+f3 **without closing**,
+reopens on ctrl+f with the query selected, and clears on escape. `alt+r`,
+`alt+c` and `alt+w` switch regular expressions, case sensitivity and whole
+word — the same three keys Sublime uses — and the label names what is on:
+`Find in PDF [regex]  (alt+r/c/w):`. `find_ui: "native"` still gives
+Sublime's panel to anyone who works from the keyboard.
+
+**Four attempts, and each was killed by a different kind of fact. That is
+the value of this section: three of the four could not have been reasoned
+out.**
+
+| Attempt | Killed by | Kind of fact |
+| --- | --- | --- |
+| Sublime's panel, adopted | its **buttons dispatch no command** — nothing prints under `log_commands` — and no API reaches panel chrome to hide one | measurable, and only in the editor |
+| An output panel of ours with minihtml controls | *"a Terminal feeling inside a GUI"* | taste; no measurement could have said it |
+| The same, widget-styled, with `create_io_panel` | the input was right, the panel half was not | taste again, but narrower |
+| A multi-line caption listing the modes | **a newline in a caption is not honoured**; the label is one line and the string widens it | measurable, and only in the editor |
+
+**The rule underneath all four: a measurement can say a UI is possible and
+never that it is right.** Section 14 of the self-check proved a panel could
+carry clickable controls — four separate facts, all favourable — and the
+thing it proved possible was rejected on sight. Build what the platform
+makes native; treat a control surface of your own as the fallback rather
+than the goal.
+
+**And one that is not about UI at all.** The search modes had a fallback
+that read the flags out of the widget's and the window's settings, kept
+because it "had never answered anything and so was harmless". It was not:
+something on the window answered `regex` truthy, the prompt opened claiming
+regex before a key was pressed, and `alt+r` could not clear it, because the
+toggle flipped the *tracked* value while the reader read the *fallback* —
+two variables wearing one name. **A fallback that can only be wrong is
+worse than no fallback.** Deleted, with the twenty-three lines behind it.
+
+---
+
+### How it got there  *(kept for the API facts, which are reusable)*
 
 Asked for directly: use the editor's own search UI instead of an input panel.
 
