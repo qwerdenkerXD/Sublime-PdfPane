@@ -112,8 +112,8 @@ MODES = ("native", "bar", "prompt")
 
 
 def mode():
-    chosen = V.settings().get("find_ui", "native")
-    return chosen if chosen in MODES else "native"
+    chosen = V.settings().get("find_ui", "bar")
+    return chosen if chosen in MODES else "bar"
 
 
 # ------------------------------------------------------------------ native
@@ -515,7 +515,8 @@ class FindBar:
 
     def __init__(self, window):
         self.window = window
-        self.panel = None
+        self.panel = None               # what you type in
+        self.canvas = None              # what the controls are drawn on
         self.phantoms = None
         self.target_id = None
         self.status = ""
@@ -523,27 +524,57 @@ class FindBar:
 
     # -- lifecycle ---------------------------------------------------------
 
+    # Exactly what Sublime applies to its own widget views, copied from
+    # Default.sublime-package -> Widget.sublime-settings. `is_widget` is the
+    # one that matters: it is how a theme knows to draw an input field
+    # rather than a slab of editor, and drawing a slab of editor is what
+    # made the first version of this bar read as "a Terminal feeling inside
+    # a GUI".
+    WIDGET_SETTINGS = {
+        "rulers": [], "translate_tabs_to_spaces": False, "gutter": False,
+        "margin": 1, "syntax": "Packages/Text/Plain text.tmLanguage",
+        "is_widget": True, "word_wrap": False, "auto_match_enabled": False,
+        "scroll_past_end": False, "draw_indent_guides": False,
+        "draw_centered": False, "auto_complete": False,
+        "match_selection": False, "mini_diff": False,
+        "highlight_line": False, "line_numbers": False,
+        "draw_white_space": "none", "spell_check": False,
+    }
+
     def open(self, view, viewer):
         self.target_id = view.id()
-        panel = self.window.create_output_panel(PANEL, unlisted=True)
+        # create_io_panel gives an output panel WITH a real input box and
+        # hands back both views -- which is the shape this wants and the
+        # reason it exists. Build 4200; the package floor is 4107, so the
+        # output panel below is the fallback and not a lesser thing, only a
+        # less native-looking one.
+        make_io = getattr(self.window, "create_io_panel", None)
+        panel = None
+        if make_io is not None:
+            try:
+                out, panel = make_io(PANEL, self.entered, unlisted=True)
+                self.canvas = out
+            except Exception as e:
+                # Present but unhappy is a case getattr cannot see, and a
+                # find bar that raises is worse than one that looks less
+                # native. Fall through to the panel that has always worked.
+                print("PdfPane: create_io_panel failed (%s), using an "
+                      "output panel" % e)
+                panel = None
+        if panel is None:
+            panel = self.window.create_output_panel(PANEL, unlisted=True)
+            self.canvas = panel
         self.panel = panel
-        s = panel.settings()
-        # The context every key binding of the bar hangs on. Sublime picks a
-        # binding by the focused view's settings, and the focused view here
-        # is the panel, not the PDF tab -- so setting.pdf_pane would not
-        # match and enter would insert a newline into the query.
-        s.set("pdf_pane_find_panel", True)
-        s.set("gutter", False)
-        s.set("line_numbers", False)
-        s.set("word_wrap", False)
-        s.set("scroll_past_end", False)
-        s.set("draw_indent_guides", False)
-        s.set("highlight_line", False)
-        s.set("draw_white_space", "none")
-        s.set("auto_complete", False)
-        s.set("spell_check", False)
+        for target in {id(panel): panel, id(self.canvas): self.canvas}.values():
+            s = target.settings()
+            for key, value in self.WIDGET_SETTINGS.items():
+                s.set(key, value)
+            # The context every key binding of the bar hangs on. Sublime
+            # picks a binding by the FOCUSED view's settings, and that is
+            # the panel, not the PDF tab -- so setting.pdf_pane would not
+            # match and enter would put a newline in the query.
+            s.set("pdf_pane_find_panel", True)
         panel.set_read_only(False)
-        panel.assign_syntax("Packages/Text/Plain text.tmLanguage")
 
         previous = viewer.search.query if viewer.search else ""
         panel.run_command("pdf_pane_replace", {"text": previous})
@@ -559,12 +590,22 @@ class FindBar:
         viewer.status_sink = self.refresh
         self.draw()
 
+    def entered(self, text):
+        """Enter in an io panel's input box. An API contract, not a binding.
+
+        The one route to enter that cannot be outranked by anything: it is
+        a callback create_io_panel was given, not a key binding competing
+        with Sublime's own.
+        """
+        self.step(True)
+
     def close(self):
         _BARS.pop(self.window.id(), None)
         viewer = self.viewer()
         if viewer is not None and viewer.status_sink == self.refresh:
             viewer.status_sink = None
         self.phantoms = None                # its phantoms go with it
+        self.canvas = None
         if self.window.active_panel() == SHOW:
             self.window.run_command("hide_panel", {"panel": SHOW})
         self.window.destroy_output_panel(PANEL)
@@ -649,11 +690,12 @@ class FindBar:
             self.close()
 
     def draw(self):
-        if self.panel is None or not self.panel.is_valid():
+        canvas = self.canvas
+        if canvas is None or not canvas.is_valid():
             return
         if self.phantoms is None:
-            self.phantoms = sublime.PhantomSet(self.panel, "pdfpane_findbar")
-        end = self.panel.size()
+            self.phantoms = sublime.PhantomSet(canvas, "pdfpane_findbar")
+        end = canvas.size()
         self.phantoms.update([sublime.Phantom(
             sublime.Region(end, end), self.html(), sublime.LAYOUT_BLOCK,
             self.pressed)])
@@ -664,7 +706,7 @@ class FindBar:
         His standard for anything this package draws: it has to look like it
         belongs to the window it is in.
         """
-        style = self.panel.style() if self.panel is not None else {}
+        style = self.canvas.style() if self.canvas is not None else {}
         text = style.get("foreground") or "#c0c5ce"
         return _rgb(text) + (255,)
 

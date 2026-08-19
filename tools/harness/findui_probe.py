@@ -98,6 +98,15 @@ class FakeWindow:
         if panel is None:
             panel = self._panels[name] = FakeView(self)
         return panel
+    on_input = None
+    def create_io_panel(self, name, on_input, unlisted=False):
+        # Build 4200 only. A build without it does not have the attribute
+        # at all, which is what `io_panels = False` stands in for -- the
+        # probe deletes the method rather than raising from it.
+        out = self._panels.setdefault(name, FakeView(self))
+        inp = self._panels.setdefault(name + ":input", FakeView(self))
+        self.on_input = on_input
+        return out, inp
     def destroy_output_panel(self, name):
         self._panels.pop(name, None)
     def show_input_panel(self, *a): return FakeView(self)
@@ -133,9 +142,9 @@ check("the document is open", v.layout is not None and v.n_pages() > 0,
 # native: Sublime's own panel, adopted
 # ======================================================================
 settings = sublime.load_settings("PdfPane.sublime-settings")
-settings["find_ui"] = "native"
-check("native is the shipped default",
-      (settings.pop("find_ui"), F.mode())[1] == "native")
+check("the bar is the shipped default -- Sublime's panel has buttons "
+      "that dispatch nothing",
+      (settings.pop("find_ui", None), F.mode())[1] == "bar")
 settings["find_ui"] = "native"
 
 
@@ -340,6 +349,18 @@ check("the bar opens as a panel", bar.is_open(), window.active_panel())
 check("and takes the focus", window.focused is bar.panel)
 check("the panel carries the context its keys hang on",
       bar.panel.settings().get("pdf_pane_find_panel") is True)
+check("and the widget settings a theme styles an input field by",
+      bar.panel.settings().get("is_widget") is True
+      and bar.canvas.settings().get("is_widget") is True)
+if hasattr(FakeWindow, "create_io_panel"):
+    check("an io panel puts the controls on the OUTPUT half",
+          bar.canvas is not bar.panel)
+    check("and enter arrives through the callback, not a key binding",
+          callable(window.on_input))
+else:
+    check("without create_io_panel it is one panel, still widget-styled",
+          bar.canvas is bar.panel
+          and bar.panel.settings().get("is_widget") is True)
 hrefs = re.findall(r'href="([^"]+)"', bar.phantoms.phantoms[0].content)
 check("its controls are the ones the viewer supports",
       hrefs == ["pdfpane:findbar/prev", "pdfpane:findbar/next",

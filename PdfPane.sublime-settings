@@ -101,43 +101,31 @@
 
     // Which search interface ctrl+f opens.
     //
-    //   "native"  Sublime's own find panel (the default)
-    //   "bar"     a panel of PdfPane's own, with only the controls it
-    //             supports: previous, next, close
-    //   "prompt"  the plain one-line input
+    //   "bar"     a panel of PdfPane's own (the default)
+    //   "native"  Sublime's own find panel
+    //   "prompt"  a plain one-line input
     //
-    // "native" looks like the rest of the editor, because it is the rest of
-    // the editor, and its buttons are Sublime's rather than glyphs of ours
-    // that may not exist in your font. Its Enter, its shift+Enter and its
-    // two arrow buttons search the PDF.
+    // "native" is not the default, and the reason is measured rather than
+    // aesthetic: the buttons on Sublime's find panel -- Find, Find Next,
+    // Find All, and the option toggles -- dispatch NO command when clicked.
+    // Nothing prints in sublime.log_commands, so no package can answer
+    // them, and nothing in the API reaches panel chrome to hide or grey a
+    // control either. Its KEYS work (PdfPane answers enter, shift+enter,
+    // f3 and shift+f3 over a PDF) but its buttons cannot be made to, and a
+    // panel of buttons that do nothing is worse than no panel.
     //
-    // Its toggles are honoured: regex, case sensitivity and whole word all
-    // change what PdfPane matches. One difference worth knowing -- a regex
-    // matches the page's RAW text, so "Grosse" as a pattern does not find
-    // "Größe" although "Grosse" as a literal does. Folding is for someone
-    // typing a word; a pattern is written against the characters.
+    // "bar" is a panel of PdfPane's own carrying only what this viewer can
+    // do -- previous, next, close -- drawn as bitmaps rather than
+    // characters, tinted from your colour scheme, and wearing the same
+    // widget settings Sublime applies to its own panel inputs. On build
+    // 4200 and newer it uses create_io_panel, which gives it a real input
+    // box; below that it is one panel and looks slightly less native.
     //
-    // Find All counts every match in the document and says how many, on
-    // how many pages. That is the one number PdfPane otherwise refuses to
-    // produce, because it means reading the text of every page that might
-    // match -- so it is asked for by pressing the button, never assumed,
-    // and it counts up in the status bar while it works.
-    //
-    // What it CANNOT be made to do, it says: In Selection, Quick Add Next,
-    // replace. Those controls stay on the panel because nothing in the API
-    // reaches panel chrome to hide or grey one -- so instead of doing
-    // something wrong they report why they cannot.
-    //
-    // There is no API that reports the toggles either, so PdfPane reads
-    // them out of the settings objects they could live on. If one is on and
-    // the search behaves as though it were off, run "PdfPane: Find options":
-    // it prints where PdfPane looked and what it found.
-    //
-    // "bar" is the alternative for anyone who would rather see only what
-    // works. It draws its controls in minihtml, which is the only clickable
-    // thing a package can draw, and that means it is a text buffer wearing
-    // a row of controls rather than a native widget.
-    "find_ui": "native",
+    // Everything works in every mode: searching as you type, enter and
+    // shift+enter, f3 and shift+f3, and -- in "native" -- the regex, case
+    // and whole-word toggles, and Find All, which counts every match in the
+    // document and says how many, on how many pages.
+    "find_ui": "bar",
 
     // SyncTeX, the LaTeX <-> PDF correspondence.
     //
