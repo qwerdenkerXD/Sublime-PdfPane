@@ -207,11 +207,7 @@ check("and find_prev too",
 P.PdfPaneFindStepWindowCommand(window).run(forward=True)
 check("which walks the matches", native == [("step", 1)], "%r" % (native,))
 
-taken = listener.on_window_command(window, "find_all", None)
-check("find_all becomes a sentence instead of a selection per hit",
-      taken is not None and taken[0] == "pdf_pane_find_unsupported_window"
-      and "Find All" in taken[1]["what"], "%r" % (taken,))
-check("and so does quick-add-next",
+check("quick-add-next becomes a sentence instead of a selection",
       (listener.on_window_command(window, "find_under_expand", None) or
        ("", {}))[0] == "pdf_pane_find_unsupported_window")
 
@@ -287,6 +283,20 @@ report = F.options_report(window)
 check("the options report names both places it looked",
       "find widget" in report and "window" in report
       and "resolved" in report)
+
+# Find All: the one button whose meaning survives the translation to a PDF.
+del native[:]
+counted = []
+v.count_all = lambda: counted.append(True) or "PdfPane: 3 matches on 2 pages"
+taken = listener.on_window_command(window, "find_all", None)
+check("find_all is answered, not refused",
+      taken == ("pdf_pane_find_all_window", {}), "%r" % (taken,))
+P.PdfPaneFindAllWindowCommand(window).run()
+check("and it counts", counted == [True], "%r" % (counted,))
+check("a window with no PdfPane tab is left alone",
+      (listener.on_activated(other) or
+       listener.on_window_command(window, "find_all", None)) is None)
+listener.on_activated(view)
 
 # The press has to be handed back where it is not ours. The binding is gated
 # on Sublime's own two context keys and nothing else, so it fires in every

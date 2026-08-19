@@ -568,6 +568,11 @@ class Viewer:
         # the same words with "regex" newly on is a different search, and a
         # delivery carrying the old flags would record the wrong hits.
         self._text_flags = pdftext.PLAIN
+        # A count-every-match walk in progress. Find All, in other words --
+        # the expensive thing this viewer refuses to do on its own, because
+        # a total means reading the structured text of every page that might
+        # match. Pressing a button called Find All is asking for it.
+        self._counting = False
         # Link rectangles: one pass for the whole document, kept for the
         # life of the tab. Started at load rather than on first search --
         # every other text job is search-driven, and a reader who clicks a
@@ -2312,6 +2317,7 @@ class Viewer:
             self.clear_search()
             return ""
         previous = set(self.text_rects)
+        self._counting = False              # a new query is a new question
         session = pdftext.SearchSession(query, self.n_pages(),
                                         self.current_page(), flags)
         # Whatever has been indexed so far belongs to the document, so the
@@ -2349,8 +2355,69 @@ class Viewer:
         return self.step_search(1)
 
     def step_search(self, direction):
+        self._counting = False              # a walk cancels a count
         self._ensure_text_worker()
         return self._drive_search(direction)
+
+    def count_all(self):
+        """Every match in the document, counted. What Find All means here.
+
+        The one thing the status line has always refused to say -- see
+        PdfPaneFindCommand -- because a total means reading the structured
+        text of every candidate page, and for a common word that is the
+        whole document: 68 MB and six seconds on a 338-page manual against
+        6.7 MB and two for the index that proposes the candidates.
+
+        Refusing to do it on every keystroke is right. Refusing to do it
+        when someone presses a button labelled Find All is not: they asked,
+        and the cost is theirs to spend. It runs in the same batches as the
+        walk, so the editor stays responsive and the status line counts up.
+        """
+        if self.search is None:
+            return "PdfPane: search first, then Find All counts them"
+        self._counting = True
+        self._ensure_text_worker()
+        return self._drive_count()
+
+    def _drive_count(self):
+        session = self.search
+        if session is None or not self._counting:
+            return ""
+        if self.index_state in ("absent", "failed"):
+            self._counting = False
+            return self._set_search_status(
+                "PdfPane: the text of this document could not be read")
+        if self.index_state != "complete":
+            # Candidates are still arriving, so any total now would be a
+            # lower bound presented as an answer.
+            return self._set_search_status(
+                "PdfPane: counting -- %d of %d pages indexed"
+                % (len(session.indexed), session.n_pages))
+        wanted = [page for page in sorted(session.candidates)
+                  if page not in session.resolved
+                  and page not in session.failed]
+        if wanted:
+            with self.text_cond:
+                for page in wanted[:XML_BATCH]:
+                    if (page not in self._xml_urgent
+                            and page not in self._xml_inflight):
+                        self._xml_urgent.append(page)
+                self._text_wake = True
+                self.text_cond.notify()
+            read = len(session.candidates) - len(wanted)
+            return self._set_search_status(
+                "PdfPane: counting every match -- %d of %d pages read"
+                % (read, len(session.candidates)))
+        self._counting = False
+        total = sum(len(hits) for hits in session.resolved.values())
+        pages = sum(1 for hits in session.resolved.values() if hits)
+        if not total:
+            return self._set_search_status("PdfPane: no match for %r"
+                                           % session.query)
+        return self._set_search_status(
+            "PdfPane: %r -- %d match%s on %d page%s"
+            % (session.query, total, "" if total == 1 else "es",
+               pages, "" if pages == 1 else "s"))
 
     def _resume_step(self):
         """Re-enter the walk only if one is actually outstanding.
@@ -2359,6 +2426,11 @@ class Viewer:
         and yank the viewport, so scrolling a document with a live search
         would fight the reader.
         """
+        if self._counting:
+            # A count is its own kind of outstanding walk, and it must not
+            # move the viewport: it answers "how many", not "where".
+            self._drive_count()
+            return
         if self._pending_step is not None:
             direction = self._pending_step
             self._pending_step = None
@@ -2500,6 +2572,7 @@ class Viewer:
         # and the use. index_probes deliberately survives -- the index is a
         # property of the document, and throwing it away here would make the
         # next search re-read the whole file.
+        self._counting = False
         with self.text_cond:
             self.search = None
             self.search_gen += 1

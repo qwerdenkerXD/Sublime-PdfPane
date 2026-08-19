@@ -117,10 +117,16 @@
     // "Größe" although "Grosse" as a literal does. Folding is for someone
     // typing a word; a pattern is written against the characters.
     //
-    // What it CANNOT be made to do, it says: Find All, In Selection, Quick
-    // Add Next, replace. Those controls stay on the panel because nothing
-    // in the API reaches panel chrome to hide or grey one -- so instead of
-    // doing something wrong they report why they cannot.
+    // Find All counts every match in the document and says how many, on
+    // how many pages. That is the one number PdfPane otherwise refuses to
+    // produce, because it means reading the text of every page that might
+    // match -- so it is asked for by pressing the button, never assumed,
+    // and it counts up in the status bar while it works.
+    //
+    // What it CANNOT be made to do, it says: In Selection, Quick Add Next,
+    // replace. Those controls stay on the panel because nothing in the API
+    // reaches panel chrome to hide or grey one -- so instead of doing
+    // something wrong they report why they cannot.
     //
     // There is no API that reports the toggles either, so PdfPane reads
     // them out of the settings objects they could live on. If one is on and

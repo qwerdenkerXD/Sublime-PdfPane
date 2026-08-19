@@ -486,6 +486,26 @@ def native_step(window, forward=True):
     return True
 
 
+def native_count(window):
+    """Find All over a PdfPane tab. False if this window has none."""
+    viewer = viewer_of(window)
+    trace("count all: viewer=%s" % (viewer is not None))
+    if viewer is None:
+        return False
+    widget = find_widget(window)
+    flags = panel_flags(window)
+    if widget is not None:
+        text = widget_query(widget)
+        live = viewer.search
+        if live is None or live.query != text or live.flags != flags:
+            _TYPED[window.id()] = _TYPED.get(window.id(), 0) + 1
+            viewer.start_search(text, flags)
+    message = viewer.count_all()
+    if message:
+        sublime.status_message(message)
+    return True
+
+
 def wanted():
     """Is our own bar the chosen UI?"""
     return mode() == "bar"

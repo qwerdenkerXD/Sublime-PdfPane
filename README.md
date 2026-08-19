@@ -30,9 +30,9 @@ position.
   tab you can select and copy from
 - Search the text and highlight the matches on the page itself, from
   Sublime's own find panel, searching as you type. Its regex, case and
-  whole-word toggles are honoured; what that panel offers and a PDF reader
-  cannot do — Find All, Quick Add Next, replace — says so rather than doing
-  something else. `find_ui` offers two alternatives. Outside regex mode,
+  whole-word toggles are honoured, and Find All counts every match in the
+  document; what that panel offers and a PDF reader cannot do — Quick Add
+  Next, replace — says so rather than doing something else. `find_ui` offers two alternatives. Outside regex mode,
   typography and spelling do not have to match:
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,

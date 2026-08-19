@@ -42,6 +42,13 @@
     {"caption": "PdfPane: Clear search highlights",
      "command": "pdf_pane_find_clear"},
 
+    // What the find panel's Find All button does over a PDF. It reads the
+    // text of every page that might match, which is the one thing the
+    // status line otherwise refuses to do -- so it is asked for, never
+    // assumed, and it counts up in the status bar while it works.
+    {"caption": "PdfPane: Count every match (Find All)",
+     "command": "pdf_pane_find_all"},
+
     // Run this if a toggle on the find panel is on and PdfPane searches as
     // though it were off: it prints where PdfPane looked for that toggle
     // and what it found, which is the one thing the API does not report.

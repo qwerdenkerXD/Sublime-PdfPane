@@ -413,10 +413,9 @@ _FIND_STEP = {"find_next": True, "find_prev": False}
 # means anything over a buffer holding one line per page. They cannot be
 # greyed -- no API reaches panel chrome -- so they say what they cannot do,
 # which is the closest thing to a disabled button available here.
+# Find All is NOT in here: see _FIND_COUNT. It is the one button whose
+# meaning survives the translation to a PDF.
 _FIND_UNSUPPORTED = {
-    "find_all": "Find All -- a total means reading the text of every page "
-                "that might match, which for a common word is the whole "
-                "document",
     "find_under": "Find Under, which needs a text selection",
     "find_under_prev": "Find Under, which needs a text selection",
     "find_under_expand": "Quick Add Next, which needs a text selection",
@@ -427,6 +426,14 @@ _FIND_UNSUPPORTED = {
     "replace_next": "Replace -- PdfPane is a reader",
     "replace_all": "Replace All -- PdfPane is a reader",
 }
+
+# Find All, and the keys and menu items that reach it. In a text buffer it
+# selects every match; over a PDF the nearest honest thing is to COUNT every
+# match, which is the one number this viewer has always refused to produce
+# because it means reading the text of every candidate page. Refusing on
+# every keystroke is right; refusing when someone presses the button that
+# says Find All is not.
+_FIND_COUNT = ("find_all", "find_all_under")
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -450,7 +457,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return instead
         instead = self._find_instead(
             window, command_name,
-            "pdf_pane_find_step", "pdf_pane_find_unsupported")
+            "pdf_pane_find_step", "pdf_pane_find_unsupported",
+            "pdf_pane_find_all")
         if instead is not None:
             return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom")
@@ -471,7 +479,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return instead
         instead = self._find_instead(window, command_name,
                                      "pdf_pane_find_step_window",
-                                     "pdf_pane_find_unsupported_window")
+                                     "pdf_pane_find_unsupported_window",
+                                     "pdf_pane_find_all_window")
         if instead is not None:
             return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom_window")
@@ -522,7 +531,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if window is not None and findui.watching(window):
             findui.trace("%s saw %s" % (where, command_name))
 
-    def _find_instead(self, window, command_name, step, unsupported):
+    def _find_instead(self, window, command_name, step, unsupported, count):
         """Sublime's find panel, over a PdfPane tab.
 
         Both hooks, like the others, because a keypress and a button press
@@ -532,14 +541,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         if window is None or findui.mode() != "native":
             return None
-        if command_name not in _FIND_STEP and \
-                command_name not in _FIND_UNSUPPORTED:
+        if command_name not in _FIND_STEP \
+                and command_name not in _FIND_UNSUPPORTED \
+                and command_name not in _FIND_COUNT:
             return None
         if findui.viewer_of(window) is None:
             findui.trace("pre %s: not over a PdfPane tab, left alone"
                          % command_name)
             return None                     # not our tab; leave it alone
         findui.trace("pre %s: answered with a replacement" % command_name)
+        if command_name in _FIND_COUNT:
+            return (count, {})
         if command_name in _FIND_STEP:
             # And a snapshot, because the replacement may not take. A
             # built-in is not always dispatched through these hooks in a way
@@ -564,8 +576,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         if window is None or findui.mode() != "native":
             return
-        if command_name not in _FIND_STEP and \
-                command_name not in _FIND_UNSUPPORTED:
+        if command_name not in _FIND_STEP \
+                and command_name not in _FIND_UNSUPPORTED \
+                and command_name not in _FIND_COUNT:
             return
         view = findui.target_of(window)
         if view is None:
@@ -577,7 +590,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
             view.sel().clear()
             for a, b in saved:
                 view.sel().add(sublime.Region(a, b))
-        if command_name in _FIND_STEP:
+        if command_name in _FIND_COUNT:
+            findui.native_count(window)
+        elif command_name in _FIND_STEP:
             findui.native_step(window, _FIND_STEP[command_name])
         else:
             sublime.status_message(
@@ -1150,6 +1165,32 @@ class PdfPaneFindStepWindowCommand(sublime_plugin.WindowCommand):
         return True
 
 
+class PdfPaneFindAllCommand(sublime_plugin.TextCommand):
+    """Find All: count every match in the document."""
+
+    def run(self, edit):
+        window = self.view.window() or sublime.active_window()
+        if not findui.native_count(window):
+            sublime.status_message(
+                "PdfPane: Find All counts the matches in a PDF -- open one "
+                "first")
+
+    def is_enabled(self):
+        return True
+
+
+class PdfPaneFindAllWindowCommand(sublime_plugin.WindowCommand):
+
+    def run(self):
+        if not findui.native_count(self.window):
+            sublime.status_message(
+                "PdfPane: Find All counts the matches in a PDF -- open one "
+                "first")
+
+    def is_enabled(self):
+        return True
+
+
 class PdfPaneFindUnsupportedCommand(sublime_plugin.TextCommand):
     """What a find-panel control PdfPane cannot honour becomes.
 
@@ -1241,28 +1282,31 @@ class PdfPaneLogInputCommand(sublime_plugin.WindowCommand):
         print("=" * 70)
         print(message)
         print("")
-        print("  Please do all of these, in this order. They are separate")
-        print("  mechanisms and they can fail separately -- a BUTTON cannot")
-        print("  be reached by a key binding at all, and a KEY can.")
+        print("  THE BUTTONS this time -- the keys are already known to")
+        print("  work. A button cannot be reached by a key binding at all,")
+        print("  so it is a different mechanism and it can fail on its own.")
         print("")
         print("    1. ctrl+f in a PDF tab")
         print("    2. type a word that is in the document")
-        print("    3. click the NEXT arrow on the panel")
-        print("    4. click the PREVIOUS arrow on the panel")
-        print("    5. press f3, then shift+f3")
-        print("    6. press enter, then shift+enter")
-        print("    7. press backspace          <- the control")
+        print("    3. click FIND")
+        print("    4. click FIND NEXT")
+        print("    5. click FIND ALL")
+        print("    6. click each OPTION button -- regex, case, whole word")
         print("")
-        print("  Backspace is the control on purpose: it is a key in the")
-        print("  same panel that certainly works, and it already logged as")
-        print("  left_delete. So for each of 3 to 6:")
+        print("  For each click, one of three things prints:")
         print("")
-        print("    prints pdf_pane_find_step   -> that route works")
-        print("    prints something else       -> that command names")
-        print("                                   whatever beat us")
-        print("    prints nothing at all       -> that route never reaches")
-        print("                                   the command dispatcher,")
-        print("                                   and no package can touch it")
+        print("    a command starting pdf_pane_  -> PdfPane answered it")
+        print("    find_next / find_all / toggle_ -> the button dispatches a")
+        print("                                      command and PdfPane can")
+        print("                                      be made to answer it")
+        print("    nothing at all                 -> that button never")
+        print("                                      reaches the command")
+        print("                                      dispatcher, and no")
+        print("                                      package can ever touch")
+        print("                                      it. That is the answer")
+        print("                                      too, and it decides")
+        print("                                      whether this panel is")
+        print("                                      the right one to use.")
         print("=" * 70)
         sublime.status_message(message)
         sublime.set_timeout(self._stop, self.SECONDS * 1000)
