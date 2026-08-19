@@ -108,9 +108,23 @@ Three things you found last round are fixed:
 - [ ] `f3` / `shift+f3` do the same. `ctrl+f` reopens with the query
       selected.
 - [ ] `escape` dismisses it **and** the bands go.
-- [ ] `alt+r`: the caption becomes *Find in PDF [regex]:*, the query
-      survives, the search re-runs, and the status bar reads
-      *alt+r regex ON   alt+c case off   alt+w word off*. Try `Gr.+e`.
+- [ ] **The label is multi-line now**, and that is the part nothing in the
+      API promises — a caption is a label, and no documentation says a
+      newline in one is honoured. It should read:
+
+      ```
+      Find in PDF:
+        alt+r   regex           off
+        alt+c   case sensitive  off
+        alt+w   whole word      off
+        enter / shift+enter   next / previous match
+        esc     close and clear
+      ```
+
+      If the breaks are swallowed into one run, or a box appears where each
+      one was, say so — it is one string and it goes back to a single line.
+- [ ] `alt+r`: that line flips to **ON**, the query survives, the search
+      re-runs. Try `Gr.+e`.
 - [ ] `alt+c` and `alt+w` — check each shows up **on its own**, not as
       regex. If a key does nothing, say which: it means something else in
       your setup has it.

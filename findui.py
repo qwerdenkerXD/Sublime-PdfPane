@@ -511,43 +511,32 @@ class Prompt:
     # Key, flag, and the word for it. One table, so the caption, the
     # legend and the toggle command cannot drift apart.
     MODES = (("alt+r", "regex", "regex"),
-             ("alt+c", "case", "case"),
-             ("alt+w", "whole_word", "word"))
+             ("alt+c", "case", "case sensitive"),
+             ("alt+w", "whole_word", "whole word"))
 
     def caption(self):
-        """The prompt's label. One line -- that is what a caption is.
+        """The prompt's label: every mode, its key and its state.
 
-        Only what is ON goes here, because the label is read at a glance
-        and a glance wants the exception, not the roster. The full roster,
-        with the key for each, goes in the status bar: see legend().
+        Multi-line, which is the part nothing in the API promises. A
+        caption is a label and no documentation says a newline in one is
+        honoured -- so this may render as several lines, as one run with
+        the breaks swallowed, or with a box where each break was. It was
+        asked for, it costs one string, and the alternative was the status
+        bar, which is already carrying the page, the zoom, the search
+        status and whatever else the editor puts there.
+
+        Padded rather than tabbed: a tab in a label is even less promised
+        than a newline.
         """
         flags = panel_flags(self.window)
-        on = [word for _key, flag, word in self.MODES
-              if getattr(flags, flag)]
-        return "Find in PDF%s:" % ((" [%s]" % ", ".join(on)) if on else "")
-
-    def legend(self):
-        """Every mode, its key and its state, for the status bar.
-
-        The status bar is where this belongs: it is multi-part and native,
-        it costs no height -- which is the whole reason the panel went --
-        and it is already where this viewer says which page you are on.
-        """
-        flags = panel_flags(self.window)
-        parts = ["%s %s %s" % (key, word,
-                               "ON" if getattr(flags, flag) else "off")
-                 for key, flag, word in self.MODES]
-        return "Find:  %s  |  enter next  shift+enter previous  esc close" \
-            % "   ".join(parts)
-
-    def show_legend(self):
-        viewer = self.viewer()
-        if viewer is None or not viewer.view.is_valid():
-            return
-        if self.open_panel:
-            viewer.view.set_status("pdfpane_modes", self.legend())
-        else:
-            viewer.view.erase_status("pdfpane_modes")
+        lines = ["Find in PDF:"]
+        lines.extend(
+            "  %-6s  %-14s  %s" % (key, word,
+                                   "ON" if getattr(flags, flag) else "off")
+            for key, flag, word in self.MODES)
+        lines.append("  enter / shift+enter   next / previous match")
+        lines.append("  esc     close and clear")
+        return "\n".join(lines)
 
     def open(self, view, viewer, text=None):
         self.target_id = view.id()
@@ -560,7 +549,6 @@ class Prompt:
             settings = self.widget.settings()
             for key, value in self.SETTINGS.items():
                 settings.set(key, value)
-        self.show_legend()
 
     def text(self):
         if self.widget is None or not self.widget.is_valid():
@@ -659,7 +647,6 @@ class Prompt:
         """
         self.open_panel = False
         self.gen += 1                       # any pending coalesced search
-        self.show_legend()
         viewer = self.viewer()
         if viewer is None:
             return
@@ -684,7 +671,6 @@ class Prompt:
         self.open_panel = False
         self.gen += 1
         self.widget = None
-        self.show_legend()
         viewer = self.viewer()
         if viewer is not None:
             viewer.clear_search()

@@ -112,9 +112,9 @@
     //
     // alt+r, alt+c and alt+w turn regular expressions, case sensitivity and
     // whole word on and off -- the same three keys Sublime uses for the
-    // same three modes. The caption names the ones that are ON, and the
-    // status bar carries the whole roster with its keys, which is where it
-    // belongs: multi-part, native, and it costs the prompt no height.
+    // same three modes -- and the prompt's own label lists all three with
+    // their keys and their state, so there is nothing to remember and
+    // nothing added to the status bar, which has enough on it already.
     //
     // Those modes are PdfPane's own and nothing else can set them. A
     // fallback that read them out of the window's settings was removed

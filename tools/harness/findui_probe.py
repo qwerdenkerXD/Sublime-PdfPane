@@ -356,8 +356,9 @@ v.start_search = fake_start
 v.step_search = lambda d: native.append(("step", d)) or ""
 prompt = F.bar_for(window, create=True)
 prompt.open(view, v)
-check("it opens the native one-line widget and nothing else",
-      len(asked) == 1 and asked[0][0] == "Find in PDF:", "%r" % (asked,))
+check("it opens the native input widget and nothing else",
+      len(asked) == 1 and asked[0][0].startswith("Find in PDF:"),
+      "%r" % (asked[0][0] if asked else None,))
 
 caption, initial, done, change, cancel, widget = asked[0]
 check("the widget carries the context its keys hang on",
@@ -392,20 +393,23 @@ check("shift+enter walks back", native == [("step", 1), ("step", -1)],
 del native[:]
 del asked[:]
 P.PdfPaneFindToggleCommand(widget).run(None, flag="regex")
-check("alt+r turns regex on and says so in the caption",
-      asked and "regex" in asked[-1][0], "%r" % (asked[-1][0] if asked else None,))
-legend = view._status.get("pdfpane_modes", "")
-check("and the status bar carries every mode with its key",
-      "alt+r regex ON" in legend and "alt+c case off" in legend
-      and "alt+w word off" in legend and "enter next" in legend,
-      "%r" % (legend,))
+caption = asked[-1][0] if asked else ""
+check("alt+r turns regex on and the caption says which one",
+      "alt+r   regex           ON" in caption
+      and "alt+c   case sensitive  off" in caption, "%r" % (caption,))
+check("the caption is the whole legend, and multi-line",
+      caption.count("\n") == 5 and caption.startswith("Find in PDF:")
+      and "shift+enter" in caption and "esc" in caption,
+      "%d lines" % (caption.count("\n") + 1))
+check("and nothing is put on the status bar",
+      "pdfpane_modes" not in view._status, "%r" % (view._status,))
 check("and re-runs the search with it",
       native and native[0][2] == T.Flags(regex=True), "%r" % (native,))
 check("the query survives the toggle", asked[-1][1] == "Größe",
       "%r" % (asked[-1][1],))
 P.PdfPaneFindToggleCommand(asked[-1][5]).run(None, flag="regex")
 check("and toggling back clears it",
-      "regex" not in asked[-1][0], "%r" % (asked[-1][0],))
+      "regex           off" in asked[-1][0], "%r" % (asked[-1][0],))
 widget = asked[-1][5]
 done = asked[-1][2]
 cancel = asked[-1][4]
@@ -433,8 +437,6 @@ v.clear_search = lambda: cleared.append(True)
 cancel()
 check("escape clears the highlights -- it means put it back",
       cleared == [True], "%r" % (cleared,))
-check("and takes the legend off the status bar",
-      "pdfpane_modes" not in view._status, "%r" % (view._status,))
 check("and gives the tab back the focus", window.focused is view)
 
 # ctrl+f inside the prompt, which otherwise opens SUBLIME's find panel:
