@@ -1,105 +1,218 @@
 # What only you can check
 
-Everything below is built, tested headlessly and driven through the harness,
-and **none of it has been seen in the editor**. The headless suite cannot
-open a tab, and twelve probes with `sublime` stubbed cannot tell you whether
-a page looks right.
+Round two. Your notes from round one are kept below each item, because they
+are the record of what the editor actually did — the headless suite and the
+twelve probes cannot open a tab, and everything here was found by opening
+one.
 
 Ordered by what costs most if it is wrong.
 
 ## Before anything else
 
-**`report_file_name` now defaults to `false`.** Your `${file}` key bindings —
-open with the default application, reveal the parent directory — will stop
-working until you add this to *Preferences > Package Settings > PdfPane >
-Settings*:
+**`report_file_name` still defaults to `false`.** Your `${file}` key bindings
+— open with the default application, reveal the parent directory — need this
+in *Preferences > Package Settings > PdfPane > Settings*:
 
 ```json
 { "report_file_name": true }
 ```
 
-It was defaulted off because it is one line of feature and the sole reason
-for four guard mechanisms, and a stranger reading a datasheet gets all of the
-risk. It is still exactly what you asked for; it now has to be asked for.
+## 1. The five things you found
 
-## 1. The four commands that were dead
+### Inverse search loses lines as you scroll
 
-Commit `30d2dd0` deleted 291 lines while claiming to delete one command.
-Between then and `d0ffd58`, these did nothing at all:
+> *"not reliably when scrolling through it then. In that case it happens that
+> many lines are not highlighted"* — and, in §4, *"many lines missing. The
+> dynamic addition of targets is not reliable, currently"*
 
-- [ ] `ctrl+shift+j` in a PDF arms inverse search — the lines highlight
-- [ ] `escape` while armed cancels it — the highlights go
-- [ ] **PdfPane: SyncTeX status** opens its report
-- [ ] **PdfPane: Click test** draws its bands
+One cause, and it was mine. A page's click targets were built only for the
+part of that page **on screen at the moment the phantom was made**, and the
+html is memoised per page. Scrolling *within* a page changes neither the
+first nor the last visible page, so nothing dropped the memo — and the slice
+frozen in when the page appeared stayed the only clickable part of it for
+the life of the tab. Half a page of dead lines.
 
-`tests/test_wiring.py` now fails if a command named by a keymap, menu or
-palette entry does not exist, so this class of hole cannot reopen quietly.
+Targets are now built for the whole of every page that is on screen. That is
+still bounded by the viewport, not by the document: an off-screen page has
+never reached this code.
 
-## 2. Search, which changed twice
+- [ ] Arm `ctrl+shift+j`, scroll a long way, click a line near the **bottom**
+      of a page you scrolled onto.
+- [ ] Scroll *within* one page, half a page at a time, and click a line each
+      time. This is the exact motion that used to lose them.
+- [ ] A dense page — a bibliography, a table of contents — still arms without
+      a visible stall.
 
-- [ ] Search a **numbered heading** — `1 Introduction`, `2.3 Methods`. This
-      never worked before: mutool splits a heading's number from its title,
-      and a phrase across the split was unfindable.
-- [ ] Search an **accented word** in your German documents, in all its
-      spellings: `Größe`, `Grösse`, `Grosse`. All three should find the same
-      places, and the highlight should sit on the right word.
-- [ ] Check a **table** on the same page: the columns must *not* be joined
-      into phrases that span them. That is the risk the merge takes.
+`scroll_probe.py` now fails if a page carries fewer targets than the index
+knows spans for it, and fails again if scrolling inside a page shrinks the
+count.
 
-## 3. Navigation
+### The encrypted PDF that never asked
 
-- [ ] Follow a link or an outline entry, then `alt+left` — back where you
-      were. `alt+right` returns.
-- [ ] Scrolling does **not** stack up on that history.
-- [ ] Close a document and reopen it: it lands where you left off, not on
-      page 1.
+> *"doesn't ask, just this in the console: … is encrypted and needs a
+> password"*
 
-## 4. SyncTeX, end to end
+`unlock()` read the renderer straight out of the module, and renderer
+discovery is lazy and asynchronous — so for the first second of a session it
+was `None`, the probe was skipped, and the tab opened with no password and
+failed in the Viewer, where the only report is a console line. The first PDF
+of a session is exactly when someone opens one.
 
-- [ ] Forward search from a `.tex` — the PDF scrolls and flashes the line.
-- [ ] `ctrl+shift+j`, then click a highlighted line — the source opens.
-- [ ] **Scroll first, then click.** This is the regression the critic found:
-      targets used to die on the pages you scrolled onto.
-- [ ] Rebuild the document and do it again. The index used to stall for the
-      life of the tab after a rebuild.
+Two changes: `unlock()` waits for discovery, and a document that reaches the
+Viewer locked anyway — a tab restored with the session, for instance — now
+asks instead of printing.
 
-## 5. Documents that used to fail
+- [ ] Open `Downloads\Sill, Franz-Eric.pdf` as the **first PDF after a
+      restart**. It must ask.
+- [ ] Type the wrong password: it says so and asks again. Escape leaves it
+      closed.
+- [ ] The right password opens it **and renders the pages** — the password is
+      held per tab and passed to every later call, so a document that opens
+      and then shows nothing is a different bug.
+- [ ] With that tab open, restart Sublime. The restored tab must ask again
+      rather than closing itself.
 
-- [ ] An **encrypted PDF**: it asks for a password, retries on a wrong one,
-      escape leaves it closed, and the right password opens *and renders*.
-- [ ] A **scanned PDF** (no text layer): search says the document has no text
-      rather than "no match".
-- [ ] A PDF with a **photograph** in dark mode (`"invert": "on"`): the
-      photograph must look like itself, not like a negative. This was wrong
-      until today.
-- [ ] A PDF whose **path contains a folder like `page12`**: search worked
-      nowhere on those.
+### Reopening landed on page 1
 
-## 6. The dangerous ones
+> *"it is page 1"*
 
-- [ ] With `report_file_name` on, press `ctrl+s` in a PdfPane tab: it must
-      say there is nothing to save, and the file must be **byte-identical**
-      afterwards. Check it on a copy first.
-- [ ] **PdfPane: Print** asks before spooling, and names the page count.
-- [ ] Click a **web link** in a PDF: it shows the address and asks before
-      opening a browser.
+Correct, and the checklist was wrong to claim otherwise: the remembered page
+lived in the view's settings, which Sublime persists with the *session*. It
+survived a restart with the tab open and died with the tab.
 
-## 7. Odds and ends
+There is now a small `places.json` in Sublime's cache directory, keyed by
+path, holding the last 250 documents. The session value still wins where it
+exists.
 
-- [ ] The side bar's **Open in PdfPane** does not appear on folders.
-- [ ] **Preferences: PdfPane Settings** is in the command palette.
-- [ ] Open the same PDF from a second window: it focuses the tab that
-      exists instead of opening a second one.
-- [ ] **Fit whole page** and **Fit to height** in the palette.
+- [ ] Read to page 40, close the tab, open the PDF again → page 40.
+- [ ] Restart Sublime with the tab open → still page 40.
+- [ ] Delete the cache file while a tab is open; nothing should break.
 
-## Two questions the self-check still asks a human
+### Click test was not in the palette
 
-Run **PdfPane: Self-check** (it takes about a minute) and answer:
+> *"not in command palette"*
 
-- section 12 — which of two overlapping click targets takes the press
-- section 13 — do forty rows on one page each answer their own press, and
-  does the order they are written in matter
+It is now, as **PdfPane: Click test (does the page take a press?)**.
 
-Both were answered on 2026-08-18 and both answers are load-bearing: the later
-row wins, and rows must be written top to bottom. They stay in the report
-because they are facts about minihtml on one build, not about PdfPane.
+- [ ] It is there, and it draws its four named bands.
+
+### Print only opened your viewer
+
+> *"both options only open my default app. Anyway, this feature should rather
+> be bound to sublime's print feature, which is currently only printing the
+> text"*
+
+The second half is done: *File > Print* in a PdfPane tab now prints the PDF
+instead of the buffer behind it, which held one line per page.
+
+The first half cannot be fixed from here. `os.startfile(path, "print")` hands
+the file to whatever registered the Windows `print` verb, and several
+handlers register it and then simply open the document — indistinguishable
+from having printed. The status line no longer claims it printed.
+
+- [ ] *File > Print* in a PdfPane tab asks about the PDF, by page count, not
+      about the buffer.
+- [ ] The palette's **Print (whole document)** says it *handed* the file over.
+
+## 2. Search, in German
+
+`Größe`, `Grösse` and `Grosse` already met. `Groesse` now does too, in both
+directions — a query typed with the digraph finds a page with the umlaut, and
+a query with the umlaut finds a page that spells it out.
+
+It is two comparisons, not one collapsing rule: collapsing every `oe` to `o`
+would make *poem* and *pom* the same word and make a search for `que` match
+the q of every *quantum*. The second form only ever adds hits on a line that
+has an umlaut in it.
+
+- [ ] `Groesse` finds `Größe` in one of your documents, and the highlight
+      sits on the right word.
+- [ ] `Gaense`, `Muenchen`, `ueber` — whichever your documents contain.
+- [ ] An ordinary English search is unchanged: no new spurious matches.
+- [ ] **Still open from round one:** a **table** on one page — the columns
+      must not be joined into phrases that span them.
+
+## 3. `alt+left` — almost certainly yours, not ours
+
+> *"not working"*
+
+The stack itself is exercised by `nav_probe.py`: a jump remembers where it
+came from, back returns there, forward returns again, and scrolling does not
+stack up. All four pass.
+
+Sublime loads `Packages/User` **last**, and a binding there with no context
+beats a package's binding that has one. `alt+left`/`alt+right` are the usual
+pair to have taken.
+
+- [ ] Follow an outline entry, then run **PdfPane: Back** from the palette.
+      If that works and the key does not, it is your keymap: either rebind
+      yours, or add
+      `"context": [{"key": "setting.pdf_pane", "operand": false}]` to it.
+- [ ] Then **PdfPane: Forward**.
+- [ ] **Still open from round one:** scrolling does not stack up on that
+      history.
+
+## 4. The save guard
+
+> *"works, but custom bindings allow it"*
+
+The key binding is the veto, and a binding of yours that reaches `save`
+first will get past it — Sublime does not dispatch a built-in save through
+anything a package can refuse.
+
+Behind it there is a second net you may not have noticed: `on_pre_save`
+snapshots the PDF and `on_post_save` writes it back if the file stopped
+starting with `%PDF`. If a save of yours does reach a PDF tab, the console
+says *"a save reached the PDF tab and was undone"*.
+
+- [ ] Make a copy of a PDF, open it, and fire your own save binding at it.
+      Then check the console, and check the file is still a PDF.
+- [ ] Documents over the rescue limit say so instead of pretending.
+
+## 5. Two things I did not change
+
+**Opening a PDF from a second window focuses the tab that exists.**
+
+> *"inconsistent with usual behavior. New windows re-open files. Maybe you
+> can mirror the tab without rendering new"*
+
+You are right about the inconsistency, and mirroring is the right answer —
+but it is not a setting. A `Viewer` today owns both the document (rasters,
+text index, links, SyncTeX) and the view (phantoms, viewport, zoom), and one
+tab per document is what keeps a second tab from starting a second render
+worker, a second whole-document index and a second poll loop over the same
+file. Mirroring means splitting `Viewer` into a `Document` shared by several
+`View`s. That is a milestone, not a patch, and it should come after release —
+noted in `docs/PLAN.md`.
+
+**Single-key bindings.**
+
+> *"inside a pdf view it is not intended to write. We could block any text
+> input and use it for our own bindings instead"*
+
+Already true: the view is read-only, so nothing you type reaches it. That is
+why `Example.sublime-keymap` can offer bare letters at all. It now follows
+`less` — `/` searches, `n` and `N` walk the matches, `j`/`k` scroll, `s` arms
+jump-to-source — and `space`/`shift+space` already page in the default
+keymap.
+
+- [ ] Copy the ones you want out of `Example.sublime-keymap` and check they
+      stay confined to PDF tabs.
+
+The find **panel** is a different question: it drives `find_next` and
+`find_all` against the buffer, and that buffer is page numbers. Routing it
+would mean intercepting those commands and reading the query out of the
+panel's own view. Worth trying, not worth trying before release.
+
+## 6. Still unchecked from round one
+
+- [ ] Rebuild the document, then forward-search into it again. The index used
+      to stall for the life of the tab after a rebuild.
+- [ ] A PDF whose **path contains a folder like `page12`**.
+
+## The self-check's two human questions
+
+Both were answered on 2026-08-18 and you confirmed both: the later of two
+overlapping targets takes the press, and forty rows on one page all answer
+when they are written top to bottom. They stay in the report because they are
+facts about minihtml on one build, not about PdfPane.

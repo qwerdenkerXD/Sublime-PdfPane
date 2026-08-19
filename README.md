@@ -19,7 +19,8 @@ position.
 - Re-renders in place when the file changes on disk, holding scroll position
 - Zoom — fit the width, a whole page or the height — go to page, PDF
   outline, keyboard scrolling
-- Back and forward after a jump, and it reopens where you left off
+- Back and forward after a jump, and it reopens where you left off — the
+  page survives closing the tab, not just restarting the editor
 - An optional dark mode that matches your colour scheme: paper becomes the
   editor background and ink its foreground, while figures keep their colours —
   a yellow curve stays yellow rather than turning blue. Decided per page, so a
@@ -28,14 +29,18 @@ position.
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
 - Search the text and highlight the matches on the page itself, with
-  find-next and find-previous
+  find-next and find-previous. Typography and spelling do not have to match:
+  ligatures, curly quotes and dashes fold to what you type, and a German
+  document is searchable in every spelling of its own words — `Größe`,
+  `Grösse`, `Grosse` and `Groesse` all find each other
 - Clickable cross-references: a link in the PDF jumps to its page, an
   external one opens in your browser
 - SyncTeX both ways for LaTeX: jump from a `.tex` line to the place it was
   typeset, and click a line of the page to open the source that produced
   it — the right file of a multi-file project, at the right line
 - Print, export the current page as a PNG, or hand the file to your system's
-  PDF viewer
+  PDF viewer. *File > Print* in a PdfPane tab prints the PDF, not the buffer
+  behind it
 - Asks for the password an encrypted PDF needs, instead of refusing it
 
 ## Requirements
@@ -231,13 +236,33 @@ there. The ones worth knowing:
 - **Forward or inverse search does nothing.** Run *PdfPane: SyncTeX status*
   in either the `.tex` or the PDF. It reports the binary, the `.synctex.gz`
   and whether it is stale, which PDF a `.tex` resolves to, and the raw
-  answer `synctex` gave.
+  answer `synctex` gave. If a press on the page seems to reach nothing at
+  all, *PdfPane: Click test* draws four named bands and prints which one
+  answered.
+- **One of PdfPane's keys does nothing, but the same command works from the
+  palette.** Your own key bindings win: Sublime loads `Packages/User` last,
+  and a binding there with no context beats a package's binding that has
+  one. `alt+left` and `alt+right` are the usual pair. Either rebind yours or
+  add `"context": [{"key": "setting.pdf_pane", "operand": false}]` to it, so
+  it stays out of PdfPane tabs.
+- **Printing opens your PDF viewer instead of printing.** On Windows,
+  printing goes through the handler registered for the `print` verb, and
+  several handlers register it and then simply open the document. There is
+  nothing here that can tell the two apart — print from the viewer it
+  opened.
 
 ## What it cannot do
 
 These are limits of Sublime's minihtml engine, not of the implementation, and
 they are not going to be fixed:
 
+- **One tab per document, across every window.** Sublime opens a second view
+  on a file you open twice, because two views can share one buffer for
+  nothing. Two PdfPane tabs cannot: each carries its own render worker, its
+  own whole-document text index and its own poll loop over the same file, so
+  opening a PDF that is already open focuses the tab that exists — in
+  whichever window it lives. Making it a second *view* of one document is a
+  real change to how the viewer is put together, not a setting.
 - **No text selection by dragging.** The page is an image, and minihtml
   gives a phantom no mouse position and no drag event — only a click, which
   is why arming inverse search and then clicking a line works while

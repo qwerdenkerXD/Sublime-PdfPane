@@ -24,14 +24,18 @@ questions the first version of this plan could only list.*
   default. Confirmed in the editor.
 - **M4** SyncTeX both ways: forward search with a flash, inverse search by
   clicking a line. See the M4 section below for what the measurements
-  changed. *Not yet confirmed in the editor.*
+  changed. Confirmed in the editor 2026-08-19, which found five bugs; see
+  "The first editor pass".
+- **M4b** the tab reports the PDF as its file name, behind
+  `report_file_name`, which ships `false`.
 
-**270 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
-synctex 1.5, no skips). `python3 tests/run.py`; see `docs/TESTING.md` for the
-other two layers.
+**352 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+synctex 1.5, no skips). `python3 tests/run.py`; twelve probes in
+`tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
 **Remaining: M5**, and it is smaller than it was: the self-check it wanted
-already ships at twelve sections.
+already ships at twelve sections. **M6** — one document, several views —
+is a real refactor and comes after release.
 
 ## What minihtml actually does here
 
@@ -498,6 +502,69 @@ Nothing noticed for two commits. `tests/test_wiring.py` now asserts that
 every `pdf_pane_*` command any keymap, menu or palette file names is defined
 somewhere in the package, which is the check that would have caught it in
 the same minute.
+
+## The first editor pass  *(2026-08-19)*
+
+`docs/VERIFY.md` came back with five real failures, and the shape of them is
+worth keeping, because four of the five are the *same* shape: something that
+was never exercised on the path a person actually takes.
+
+- **Inverse-search targets were built for the visible slice of a page, and
+  the html is memoised per page.** Scrolling *within* a page changes neither
+  the first nor the last visible page, so nothing dropped the memo, and the
+  slice frozen in when the page appeared stayed the only clickable part of
+  it. This is the third appearance of the root the review named -- derived
+  state invalidated by remembering to -- and this time the fix removes the
+  dependency instead of adding another invalidation: an on-screen page now
+  carries targets for all of itself, which is bounded by the viewport rather
+  than by the document. `scroll_probe.py` fails if a page carries fewer
+  targets than the index knows spans for it.
+- **`unlock()` read `V.backend()` directly, and discovery is asynchronous.**
+  For the first second of a session it is `None`, so the probe was skipped
+  and an encrypted PDF opened without a password and failed inside the
+  Viewer, where the report is a console line. The first PDF of a session is
+  exactly when someone opens one. `unlock()` now waits for discovery, and
+  `_open_failed` asks rather than printing when the document turned out to
+  be locked -- which also covers a tab restored with the session, a path
+  that had no prompt at all.
+- **The remembered page lived in the view's settings.** Sublime persists
+  those with the session, so it survived a restart with the tab open and
+  died with the tab -- and closing a document and opening it again landed on
+  page 1, which is the thing every reader is expected to remember. There is
+  now a `places.json` in the cache directory, 250 documents deep.
+- **`pdf_pane_click_test` was in no palette file**, so the diagnostic that
+  exists for "a press reaches nothing" could not be reached.
+- **File > Print printed the buffer**, which is one line per page holding
+  the page number. It is intercepted now, the way save and the font-size
+  commands already were.
+
+And one that is not a bug: `alt+left` does nothing for him although
+`nav_probe.py` exercises the whole stack. `Packages/User` loads last, and an
+uncontexted binding there beats a package's contexted one. Documented under
+"If something does not work" rather than worked around.
+
+**German search gained a second fold form.** `Größe`/`Grösse`/`Grosse`
+already met; `Groesse` now does too, both ways. The first attempt collapsed
+the digraph in `squash()` and broke the index filter -- 12 of 15,322 probes
+in the sweep stopped matching -- because a substring filter cannot survive a
+transformation that depends on context: `"ue. In"` collapses to `"u. In"`
+while the probe `"e. In "` taken from the same text collapses to itself. The
+rule that follows: **a filter may only be widened by transformations that
+commute with taking a substring.** Two parallel forms, compared like with
+like, instead of one collapsed form.
+
+## M6 — one document, several views  *(not started)*
+
+Opening a PDF that is already open focuses the tab that exists, in whichever
+window it lives. That is right for the machinery -- a second `Viewer` is a
+second render worker, a second whole-document text index and a second poll
+loop over the same file -- and wrong for the editor, where opening a file in
+a second window gives you a second view of one buffer for nothing.
+
+The fix is the split the class has been asking for: a `Document` owning the
+rasters, the text index, the links and the SyncTeX data, and a `View` owning
+the phantoms, the viewport and the zoom. It also happens to be what would
+make `Viewer` testable without the harness. After release, not before.
 
 ## M5 — Tests and release
 
