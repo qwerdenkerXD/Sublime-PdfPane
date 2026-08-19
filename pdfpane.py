@@ -1175,21 +1175,30 @@ class PdfPaneLogInputCommand(sublime_plugin.WindowCommand):
     User keymap, which loads last and beats all of them.
     """
 
-    SECONDS = 30
+    SECONDS = 60
 
     def run(self):
+        del findui.TRACE[:]                 # so what follows is only this run
         sublime.log_input(True)
         sublime.log_commands(True)
-        message = ("PdfPane: logging keys and commands for %d seconds -- do "
-                   "the thing that does not work now, then paste the console"
-                   % self.SECONDS)
-        print("=" * 68)
+        message = ("PdfPane: logging for %d seconds -- ctrl+f in a PDF, type "
+                   "a word, press ENTER, then BACKSPACE" % self.SECONDS)
+        print("=" * 70)
         print(message)
-        print("Each key press prints its name; each command prints its name "
-              "and arguments.")
-        print("If a key prints and no command follows it, no binding "
-              "matched.")
-        print("=" * 68)
+        print("")
+        print("  Please do exactly those four, in that order:")
+        print("    1. ctrl+f in a PDF tab")
+        print("    2. type a word that is in the document")
+        print("    3. press ENTER          <- the one that does not work")
+        print("    4. press BACKSPACE      <- the control: a key in the same")
+        print("                               panel that certainly does work")
+        print("")
+        print("  Backspace is the control on purpose. If backspace prints a")
+        print("  command and enter prints none, the panel is not consulting")
+        print("  the keymap for enter at all. If enter prints a command that")
+        print("  is not pdf_pane_find_step, that command names whatever beat")
+        print("  us. Either answer settles it.")
+        print("=" * 70)
         sublime.status_message(message)
         sublime.set_timeout(self._stop, self.SECONDS * 1000)
 
@@ -1197,7 +1206,12 @@ class PdfPaneLogInputCommand(sublime_plugin.WindowCommand):
         sublime.log_input(False)
         sublime.log_commands(False)
         print("PdfPane: logging off")
-        sublime.status_message("PdfPane: logging off")
+        print("")
+        # The other half, automatically: the log says what Sublime did, the
+        # trace says what reached us, and neither is much use alone.
+        print(findui.diagnostics(self.window))
+        sublime.status_message("PdfPane: logging off -- please paste all of "
+                               "the console")
 
     def is_enabled(self):
         return hasattr(sublime, "log_input")

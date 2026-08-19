@@ -59,7 +59,7 @@
     // command a key really runs, and whether ANY binding matched -- from
     // every other package, and from your own keymap, which loads last and
     // beats all of them.
-    {"caption": "PdfPane: Log keys and commands for 30 seconds",
+    {"caption": "PdfPane: Log keys and commands (then press enter in the find panel)",
      "command": "pdf_pane_log_input"},
     // Two entries because they do genuinely different things, even where
     // they look identical: the first hands the file to the system's print
