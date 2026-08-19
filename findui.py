@@ -148,7 +148,11 @@ def note_active(view):
               % (view.element() if hasattr(view, "element") else "?"))
         return
     if view.settings().get("is_widget"):
-        trace("activated: some other widget, ignored")
+        # Named, not just counted. "some other widget" was the line in the
+        # first real trace that could not be told apart from the find panel
+        # failing to be recognised, and that ambiguity cost a round.
+        trace("activated: widget %r, ignored"
+              % (getattr(view, "element", lambda: None)() or "unnamed"))
         return                              # some other panel; changes nothing
     is_ours = V.for_view(view) is not None
     _ACTIVE[window.id()] = view.id() if is_ours else None
@@ -268,6 +272,16 @@ def panel_flags(window):
     return flags
 
 
+def watching(window):
+    """Is a find panel open over one of our tabs right now?
+
+    The gate on tracing commands: every command in the editor is offered to
+    the listener, and tracing all of them would be a ring full of noise by
+    the time anyone read it.
+    """
+    return find_widget(window) is not None and viewer_of(window) is not None
+
+
 def diagnostics(window):
     """Everything the find plumbing knows, and everything it did.
 
@@ -308,6 +322,21 @@ def diagnostics(window):
              "  Trace, oldest first:"]
     lines.extend("    %s" % t for t in TRACE[-60:] or ["(nothing recorded)"])
     lines.append("")
+    if not asked:
+        lines.append("  Because the binding never fired, the next step is")
+        lines.append("  Sublime's own logging, which sees what this cannot --")
+        lines.append("  every other package's bindings, and your own keymap,")
+        lines.append("  which loads last and beats them all:")
+        lines.append("")
+        lines.append("    1. run \"PdfPane: Log keys and commands for 30")
+        lines.append("       seconds\"")
+        lines.append("    2. press enter in the find panel over a PDF")
+        lines.append("    3. paste the console")
+        lines.append("")
+        lines.append("  A key that prints with no command after it means no")
+        lines.append("  binding matched at all. A command that is not")
+        lines.append("  pdf_pane_find_step names whatever won.")
+        lines.append("")
     lines.append(options_report(window))
     return "\n".join(lines)
 

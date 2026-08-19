@@ -432,6 +432,8 @@ _FIND_UNSUPPORTED = {
 class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_text_command(self, view, command_name, args):
+        window = view.window() if view is not None else None
+        self._seen(window, "on_text_command", command_name)
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
             return refuse
@@ -439,7 +441,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if instead is not None:
             return instead
         instead = self._find_instead(
-            view.window() if view is not None else None, command_name,
+            window, command_name,
             "pdf_pane_find_step", "pdf_pane_find_unsupported")
         if instead is not None:
             return instead
@@ -449,6 +451,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # A window command may only be replaced by another window command, so
         # this hands back the wrapper rather than the TextCommand itself.
         view = window.active_view() if window else None
+        self._seen(window, "on_window_command", command_name)
         refuse = self._refuse_save(view, command_name,
                                    "pdf_pane_refuse_save_window")
         if refuse is not None:
@@ -486,6 +489,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if V.for_view(view) is None:
             return None
         return (replacement, {})
+
+    def _seen(self, window, where, command_name):
+        """Every command dispatched while a find panel is up over our tab.
+
+        Which command `enter` actually runs is the question the last two
+        rounds turned on, and nothing outside Sublime can answer it. The
+        gate keeps this to the seconds when it matters.
+        """
+        if window is not None and findui.watching(window):
+            findui.trace("%s saw %s" % (where, command_name))
 
     def _find_instead(self, window, command_name, step, unsupported):
         """Sublime's find panel, over a PdfPane tab.
@@ -1151,6 +1164,43 @@ class PdfPaneFindDiagnosticsCommand(sublime_plugin.WindowCommand):
 
     def is_enabled(self):
         return True
+
+
+class PdfPaneLogInputCommand(sublime_plugin.WindowCommand):
+    """Turn Sublime's own key and command logging on for half a minute.
+
+    The one instrument that can answer "what does this key actually run,
+    and did any binding match" -- and it is Sublime's, not ours, so it sees
+    what our listener cannot: bindings from every other package, and the
+    User keymap, which loads last and beats all of them.
+    """
+
+    SECONDS = 30
+
+    def run(self):
+        sublime.log_input(True)
+        sublime.log_commands(True)
+        message = ("PdfPane: logging keys and commands for %d seconds -- do "
+                   "the thing that does not work now, then paste the console"
+                   % self.SECONDS)
+        print("=" * 68)
+        print(message)
+        print("Each key press prints its name; each command prints its name "
+              "and arguments.")
+        print("If a key prints and no command follows it, no binding "
+              "matched.")
+        print("=" * 68)
+        sublime.status_message(message)
+        sublime.set_timeout(self._stop, self.SECONDS * 1000)
+
+    def _stop(self):
+        sublime.log_input(False)
+        sublime.log_commands(False)
+        print("PdfPane: logging off")
+        sublime.status_message("PdfPane: logging off")
+
+    def is_enabled(self):
+        return hasattr(sublime, "log_input")
 
 
 class PdfPaneFindOptionsCommand(sublime_plugin.WindowCommand):
