@@ -1454,6 +1454,7 @@ class _Check:
         self.show_cursor_probe(view)
         self.show_panel_probe(view)
         self.show_event_probe(view)
+        self.show_pointer_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1698,6 +1699,129 @@ class _Check:
             'and that is the answer.'
             '</div>%s</body>' % hot,
             sublime.LAYOUT_BLOCK)])
+        _keep.append(ps)
+
+    ROW = ("line-height:0; font-size:0; position:relative; "
+           "top:-%dpx; margin-bottom:-24px; padding-left:%dpx;")
+
+    def show_pointer_probe(self, view):
+        """What decides the mouse pointer over a phantom, and what it can say.
+
+        Section 16, and it exists to retire a fact of ours that is wrong.
+        `viewer.py:137` and `overlay.py:75` say "cursor is honoured on a bare
+        <a> and ignored inside this construct". The first half is false:
+        **`cursor` is not a minihtml property at all.** In the 7.4 MB
+        sublime_text.exe of build 4200 the byte run appears exactly once, as
+        part of the setting name `inverse_cursor_state`, with no reference
+        from minihtml's CSS property chain, and no cursor VALUE keyword
+        (pointer, hand, arrow, ibeam, crosshair) occurs anywhere. So the
+        arrow seen in 2026-08-18 was not the declaration working.
+
+        What the disassembly says instead: minihtml has one function that
+        hit-tests a point, walks up for an <a>, and looks for an `href`. Its
+        only two callers are the mouse handler and the cursor callback,
+        whose whole body is "call it, and only if true ask for the hand".
+        The non-link default writes the arrow. So **the hand and the click
+        are the same fact**, and the hand over the whole page comes from one
+        band of ours -- the full-page focus anchor -- rather than from a
+        limit of the API.
+
+        That is a claim about a binary, and a claim about a binary is worth
+        exactly as much as its next contradiction. Everything below is the
+        contradiction, made cheap.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_pointer")
+        band = lambda w=360: ('<img src="%s" width="%d" height="24">'
+                              % (_HIGHLIGHT, w))
+        swatch = ('<div><img src="%s" width="420" height="220"></div>'
+                  % _SWATCH)
+
+        def row(inner, up, pad=20):
+            return '<div style="%s">%s</div>' % (self.ROW % (up, pad), inner)
+
+        # A: the predicate. An <a href>, an <a> WITHOUT href, and a bare
+        #    <img> -- three bands that look identical and should not feel it.
+        a = (swatch
+             + row('<a href="pdfpane:cur/1">%s</a>' % band(), 200)
+             + row('<a>%s</a>' % band(), 150)
+             + row(band(), 100))
+
+        # B: does the hand stop at the anchor's own width, or run the line?
+        b = (swatch
+             + row('<a href="pdfpane:cur/2">%s</a>' % band(40), 120, pad=0))
+
+        # C: an unknown declaration. If it costs the element its href, our
+        #    own rows are at risk -- they all carry style -- and it would
+        #    retroactively explain the 2026-08-18 reading.
+        c = ('<div><a href="pdfpane:cur/3">%s</a></div>' % band(200)
+             + '<div><a href="pdfpane:cur/4" style="cursor: default;">%s</a>'
+               '</div>' % band(200)
+             + '<div><a href="pdfpane:cur/5" style="zzz: default;">%s</a>'
+               '</div>' % band(200))
+
+        # D: `title` is one of only seven attributes minihtml interns, and
+        #    the disassembly says it reaches the real tooltip control after a
+        #    ~618 ms dwell, splitting on newlines. A hover affordance that
+        #    needs no anchor at all would be new.
+        d = ('<div><a href="pdfpane:cur/6" title="Go to page 4">%s</a></div>'
+             % band(200)
+             + '<div><a href="pdfpane:cur/7">%s</a></div>' % band(200)
+             + '<div><img src="%s" width="200" height="24" title="figure 3">'
+               '</div>' % _HIGHLIGHT
+             + '<div><a href="pdfpane:cur/8" title="line one&#10;line two">'
+               '%s</a></div>' % band(200))
+
+        pressed = []
+
+        def clicked(href):
+            pressed.append(href)
+            print("PdfPane self-check: pointer probe click %s" % href)
+            sublime.status_message(
+                "PdfPane self-check: %d of 5 clickable bands answered"
+                % len(set(pressed)))
+
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">'
+            '<b>Pointer probe (section 16)</b> -- this one is answered with '
+            'the mouse and the eyes, and it decides whether the pointer over '
+            'a PDF page can mean something.<br><br>'
+            '<b>A.</b> Three bands on the blue page below, all identical to '
+            'look at: the first is a link, the second an &lt;a&gt; with no '
+            'href, the third a bare image. Report the pointer as HAND, ARROW '
+            'or I-BEAM at <b>five</b> places: on each of the three bands, on '
+            'the bare blue page between them, and in the empty space to the '
+            'RIGHT of the page. Expected: hand on the first band only.'
+            '</div>%s'
+            '<div style="padding:6px;"><b>B.</b> One narrow link, 40 px wide, '
+            'at the left of the page below. Report the pointer at its left '
+            'edge and at the middle of the same line, 200 px to the right. '
+            'Expected: hand only over the 40 px.</div>%s'
+            '<div style="padding:6px;"><b>C.</b> Three links: plain, one '
+            'carrying <tt>cursor: default</tt>, one carrying a nonsense '
+            'declaration. Hover each, then <b>click all three</b>. Expected: '
+            'three hands and three lines in the console. If the third does '
+            'not answer, an unknown declaration costs an element its href -- '
+            'which every row this package draws would then be risking.'
+            '</div>%s'
+            '<div style="padding:6px;"><b>D.</b> Rest the pointer on each of '
+            'these for two seconds without moving: a link with a '
+            '<tt>title</tt>, a link without, a bare image with a title, and '
+            'a title containing a newline. Does a tooltip appear, on which, '
+            'and is the last one two lines? The third is the interesting '
+            'one -- a hover affordance with no anchor and no hand.'
+            '</div>%s'
+            '<div style="padding:6px;">And two more, away from here:<br>'
+            '<b>E.</b> In a real PdfPane tab with the page narrower than the '
+            'window, hover and click the empty space beside the paper. '
+            'Pointer? And in a split window, does that click move focus to '
+            'the PDF?<br>'
+            '<b>F.</b> Right-click anywhere on a page. Does Sublime\'s own '
+            'Cut/Copy/Paste menu open?</div>'
+            '</body>' % (a, b, c, d),
+            sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
 
     def show_stack_probe(self, view):

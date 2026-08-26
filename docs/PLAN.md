@@ -1203,6 +1203,57 @@ a side effect, and the incremental save is what makes that defensible: the
 original bytes stay where they are and the change is appended. Creation is
 **mupdf-only**; Poppler renders annotations but cannot write them.
 
+## The pointer over a page  *(2026-08-26)*
+
+*"One whole page with only the hand as a cursor is not something I'd like."*
+The recorded answer was that `cursor` is ignored in this construct and the
+hand is the price of click-to-focus. **That answer was wrong, and the thing
+he asked for is available today.**
+
+`cursor` is not a minihtml property **at all**. In the 7.4 MB
+`sublime_text.exe` of build 4200 the byte run appears exactly once — inside
+the setting name `inverse_cursor_state` — with no reference from minihtml's
+CSS property chain, and no cursor *value* keyword (`pointer`, `hand`,
+`arrow`, `ibeam`, `crosshair`) occurs anywhere. `changelog.txt` names every
+minihtml CSS addition and never adds it. So the arrow observed on
+2026-08-18 was not the declaration being honoured; the likeliest reading is
+that the pointer was off the 300×22 band.
+
+What the disassembly says instead — found twice, independently, agreeing
+instruction for instruction. minihtml has one function that hit-tests a
+point, walks up for an `<a>`, and looks for an `href`. It has exactly two
+callers: the mouse handler, and the cursor callback, whose whole body is
+*call it, and only if true ask for cursor kind 3* — `IDC_HAND`. The
+non-link default writes `0`, the arrow.
+
+**So the hand and the click are the same fact, not two things CSS could
+separate — and that is the good news: a hand is never paid for nothing.**
+The hand over the whole page comes from one band of ours, the full-page
+focus anchor at `viewer.py:2762`, covering `(0, 0, w_pt, h_pt)`. Shrink it
+and the page is arrow by default with the hand only on real targets.
+
+Also settled, and worth not re-asking: no `pointer-events`, no `:hover`, no
+`z-index`, `visibility`, `opacity`, `overflow` or `position:absolute`; no
+click target that is not an `<a href>`; and one pointer callback in the
+whole API, `on_hover`.
+
+**And one thing that may be new: `title`.** It is one of only seven
+attributes minihtml interns (`class, height, href, id, src, title, width`),
+and the disassembly has it reaching the real tooltip control after a
+~618 ms dwell, splitting on newlines into one label per line — on any
+element, anchor or not. A hover affordance that costs neither an anchor nor
+a hand would be worth having for annotations, where hovering a highlight to
+read its comment is the obvious gesture. Untested in the editor; **section
+16 of the self-check** asks it, along with the pointer questions above.
+
+**The cost of shrinking the focus band**, stated so it is not a surprise: a
+click on inert paper stops focusing the pane, which is the bug the band was
+added for. Every remaining anchor still focuses — `take_focus()` runs on
+every navigate — so with the line targets on, the text block focuses and
+only margins and figures do not. Section 16E asks whether there is view
+space beside the paper, which would be a free, arrow-cursored focus region
+and would settle it outright.
+
 ## Verification
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn
