@@ -1106,6 +1106,67 @@ tick at which the buffer still describes pages, and the repair restores
 that, overriding whatever has been written since. **A value captured after
 the damage is not a fallback, it is a wrong answer with a plausible type.**
 
+## Two questions asked on 2026-08-26, and what the measurements say
+
+### The minimap in a PdfPane tab
+
+It shows one tiny line per page and nothing of the document, because the
+minimap renders the BUFFER and the pages are phantoms.
+
+**There is no per-view control.** `set_minimap_visible` is a method of
+`Window`, and it moves a window UI element (`window_set_ui_element_visible`,
+`UIElement.MINIMAP`) — the same thing View > Hide Minimap moves. Nothing in
+the API scopes it to a view, a syntax or a setting. So "hide it for this
+view only" can only be done by toggling it as focus enters and leaves a
+PdfPane tab, and the honest cost is that a window showing a `.tex` beside a
+PDF loses its minimap for the `.tex` too while the PDF has focus.
+
+**But the minimap is not necessarily useless.** Regions ARE drawn on it —
+`sublime.RegionFlags.HIDE_ON_MINIMAP` exists precisely to opt out, so the
+default is to show. One buffer line is one page, and pages are near enough
+equal height that line N of M sits at the same fraction of the minimap as
+page N of M does of the document. So `add_regions` over the page lines that
+hold search hits turns the minimap into a where-are-my-matches strip, for
+nothing.
+
+### Annotations — comments, notes, highlights, drawings
+
+**Possible, and more cheaply than expected.** Measured against the shipped
+`mutool` (1.23.10):
+
+| measured | |
+| --- | --- |
+| `page.createAnnotation(kind)` accepts **all sixteen** PDF kinds — Text, FreeText, Highlight, Underline, StrikeOut, Squiggly, Ink, Square, Circle, Line, Polygon, PolyLine, Stamp, Caret, FileAttachment, Redact | none refused |
+| `doc.save(path, "incremental")` | the original bytes are **byte-for-byte the first 116,140 of the new file** — append-only, non-destructive |
+| a rendered page of the annotated file differs from the plain one | annotations **render for free**; nothing has to be drawn as an overlay |
+| `page.getAnnotations()` reads them back, with type and contents | round trip works (`getRect` throws on a Highlight, which carries QuadPoints instead — an API detail, not a limit) |
+
+So display and storage are solved. **The whole difficulty is input**, and it
+divides cleanly:
+
+- **Highlight / underline / strikeout over found text — nearly free.** The
+  search already computes the quads; writing them as a Highlight annotation
+  is the rects we already have plus one `mutool run`.
+- **A sticky note or a FreeText box at a point — needs a click grid.** A
+  press on a phantom reaches only an `<a>`'s `on_navigate`, so a page must
+  be tiled with cells to locate a click. That is the same trick the armed
+  inverse-search click already uses, and `hits_probe` has measured 800 bands
+  on one page, so a 24×16 grid is affordable — armed, on one page, the way
+  `ctrl+shift+j` arms one click today.
+- **Freehand drawing — no.** minihtml delivers a click on an `<a>` and
+  nothing else: no press, no move, no release, so there is no drag anywhere
+  in the API. Ink annotations can be built from clicked points (a polyline),
+  which is a different feature wearing the same name.
+
+**And the product question this raises is bigger than the API one: it would
+make PdfPane a writer.** Everything about this package says the opposite —
+the tab refuses saves, the buffer is not the file, and today's whole save
+guard exists to keep a write off the document. Annotations are still worth
+doing, but they need to be an explicit act with an explicit command, never
+a side effect, and the incremental save is what makes that defensible: the
+original bytes stay where they are and the change is appended. Creation is
+**mupdf-only**; Poppler renders annotations but cannot write them.
+
 ## Verification
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn
