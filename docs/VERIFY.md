@@ -6,9 +6,25 @@ short enough to work through in one sitting. Cross things off as you go and
 add a note under any that misbehaves — that is what the last three rounds
 ran on and it worked.
 
-Where the project is: M0–M4b and M7 are done, **M6 (one document, several
-views) is next**, then M5 (release), which needs you to create the GitHub
-repo. `docs/PLAN.md` opens with that order.
+Where the project is, after 2026-08-26: M0–M4b and M7 are done and the save
+guard is closed. What is next is **not M6 any more** — a click on a phantom
+turned out to be able to report its own position, button and modifiers, and
+that unlocked annotations. The approved plan is at
+`~/.claude/plans/foamy-moseying-ritchie.md`:
+
+1. **Phase 1** — one content-shaped set of anchors (text rows and link
+   rects, no page-sized band, so the pointer means something), a click
+   command that turns a press into a page and a point, then the deletion of
+   the arming machine and the per-span target grid. **Started**:
+   `Layout.point_at()` is in, tested against its inverse.
+2. **Phase 2** — show the annotations a file already has. PdfPane shows
+   none of them today.
+3. **Phase 3** — create them: click a word to highlight, the tab goes
+   modified, `ctrl+s` appends to the PDF.
+4. **A table-of-contents pane**, after annotations, planned carefully.
+
+M6 and M5 (release) follow. `docs/PLAN.md` carries the measurements behind
+all of it.
 
 Nothing here can be answered headlessly: 369 tests and fourteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
@@ -481,6 +497,24 @@ PdfPane tab.
       menu item has no context key — `is_visible()` is its only gate, and
       an entry leaking into every right-click in the editor would be worse
       than no entry.
+
+## Open for you, next time
+
+Nothing here blocks the work; these are the questions only the editor can
+answer, smallest first.
+
+- [ ] **The find panel's input field, right-clicked.** Section 16F was
+      answered on a *button*, which turned out to be chrome. The input
+      field **is a view**, so `Context.sublime-menu` may well apply to it —
+      which would put PdfPane's find actions on that panel's own right-click
+      menu. The one genuinely untried thing left on the native panel, and
+      you asked for that door to stay open.
+- [ ] **A `title` with a newline** — does the tooltip render two lines?
+      Section 16D left it unanswered. Only affects how much a tooltip can
+      say.
+- [ ] **The five from earlier rounds**: a table on one page, rebuild then
+      forward-search, a path containing `page12`, deleting `places.json`
+      while a tab is open, and a document over the save-rescue limit.
 
 ## The self-check's standing human answers
 
