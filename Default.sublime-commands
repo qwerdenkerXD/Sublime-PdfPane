@@ -136,7 +136,13 @@
     {"caption": "PdfPane: Self-check (takes about a minute)",
      "command": "pdf_pane_selfcheck"},
 	{
-		"caption": "PdfPane: Probe the find input with a phantom",
-		"command": "pdf_pane_probe_input_phantom"
+		"caption": "PdfPane: Probe the find input with an inline control",
+		"command": "pdf_pane_probe_input_phantom",
+		"args": {"layout": "inline"}
+	},
+	{
+		"caption": "PdfPane: Probe the find input with a block control",
+		"command": "pdf_pane_probe_input_phantom",
+		"args": {"layout": "block"}
 	}
 ]

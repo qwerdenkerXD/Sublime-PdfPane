@@ -363,7 +363,7 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
     now.
     """
 
-    def run(self):
+    def run(self, layout="inline"):
         widget = findui.find_widget(self.window)
         which = "Sublime's find panel"
         if widget is None:
@@ -386,15 +386,19 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
         control = ('<body id="pdfpane" style="margin:0; padding:0;">'
                    '<a href="pdfpane:probe/%s">'
                    '<img src="%s" width="24" height="14"></a></body>')
+        # ONE at a time. The first version drew both, and a LAYOUT_BLOCK
+        # phantom grows the panel by itself -- which hid the only thing that
+        # actually needed measuring, whether INLINE alone leaves the prompt
+        # one line tall. Two controls in one measurement measure neither.
+        kinds = {"inline": (sublime.LAYOUT_INLINE, _HIGHLIGHT),
+                 "block": (sublime.LAYOUT_BLOCK, _SWATCH)}
+        if layout not in kinds:
+            layout = "inline"
+        mode, image = kinds[layout]
         ps = sublime.PhantomSet(widget, "pdfpane_selfcheck_input")
-        ps.update([
-            sublime.Phantom(sublime.Region(end, end),
-                            control % ("inline", _HIGHLIGHT),
-                            sublime.LAYOUT_INLINE, clicked),
-            sublime.Phantom(sublime.Region(end, end),
-                            control % ("block", _SWATCH),
-                            sublime.LAYOUT_BLOCK, clicked),
-        ])
+        ps.update([sublime.Phantom(sublime.Region(end, end),
+                                   control % (layout, image),
+                                   mode, clicked)])
         _keep.append(ps)
 
         def measure():
@@ -402,6 +406,8 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
             report = [
                 "PdfPane self-check: input phantom probe",
                 "  surface            %s" % which,
+                "  layout             %s (%s)"
+                % (layout, "light band" if layout == "inline" else "blue"),
                 "  element            %r"
                 % (widget.element() if hasattr(widget, "element") else "?"),
                 "  layout_extent      %r -> %r" % (before, after),
@@ -411,7 +417,8 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
                 "",
                 "  Now look at the input, and report:",
                 "    1. is anything drawn in it at all?",
-                "    2. did the panel grow taller, and by how much?",
+                "    2. INLINE: is it on the SAME LINE as what you type,",
+                "       and is the input still one line tall?",
                 "    3. click whatever appeared -- does the console print",
                 "       'input phantom CLICK'?",
                 "    4. can you still type, and does enter still walk?",
