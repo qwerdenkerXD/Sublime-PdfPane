@@ -259,6 +259,28 @@ V.prompt_password = prompt_password
 
 # --------------------------------------------------------------- internal
 
+def _describe(view):
+    """Which view a traced effect happened in, in one short phrase.
+
+    "some other widget" was the line in the first real trace that could not
+    be told apart from the find panel, so nothing here is merely counted.
+    """
+    if view is None:
+        return "no view"
+    if findui.is_find_widget(view):
+        return "the find widget"
+    try:
+        if view.settings().get("is_widget"):
+            element = view.element() if hasattr(view, "element") else None
+            return "another widget (element=%r)" % (element,)
+        if view.settings().get("pdf_pane"):
+            return "the PDF tab"
+        name = view.file_name()
+        return os.path.basename(name) if name else "an unnamed view"
+    except Exception:
+        return "a view that would not answer"
+
+
 class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     """What `save` becomes inside a PdfPane tab.
 
@@ -557,9 +579,37 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Which command `enter` actually runs is the question the last two
         rounds turned on, and nothing outside Sublime can answer it. The
         gate keeps this to the seconds when it matters.
+
+        FOUR hooks report here, not two. The recorded conclusion about
+        Sublime's find panel -- that its BUTTONS dispatch no command, so no
+        package can answer them -- rests on one observer: nothing appeared
+        under `sublime.log_commands` when they were clicked. That inference
+        assumes the console log and a listener see the same thing, and on
+        2026-08-26 they were measured NOT to: File > Save printed
+        `command: save {"async": true}` in the log and never reached
+        on_text_command at all. Two observers that disagree in one direction
+        are worth checking in the other, and the post_* hooks were never
+        asked. Cheap: a list append, only while a find panel is up over a
+        PdfPane tab.
         """
         if window is not None and findui.watching(window):
             findui.trace("%s saw %s" % (where, command_name))
+
+    def _seen_effect(self, view, what):
+        """Something CHANGED while a find panel is up -- not a command.
+
+        The question never asked about the buttons was not "what did this
+        dispatch" but "what changed when it was pressed". A press that never
+        becomes a command can still move a selection or modify a buffer, and
+        either of those is a signal a package can act on.
+        """
+        if view is None:
+            return
+        window = view.window() or sublime.active_window()
+        if window is not None and findui.watching(window):
+            findui.trace("%s: %s%s" % (what, _describe(view),
+                                       "" if not view.sel()
+                                       else " sel=%r" % (view.sel()[0],)))
 
     def _find_instead(self, window, command_name, step, unsupported, count):
         """Sublime's find panel, over a PdfPane tab.
@@ -649,6 +699,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Only that one: the prompt is a show_input_panel widget and reports
         its own changes through the on_change callback it was given.
         """
+        self._seen_effect(view, "buffer modified in")
         if findui.mode() == "native" and findui.is_find_widget(view):
             findui.widget_typed(view)
 
@@ -673,11 +724,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
             findui.unmark(view)
 
     def on_post_text_command(self, view, command_name, args):
-        self._find_afterwards(view.window() or sublime.active_window(),
-                              command_name)
+        window = (view.window() if view is not None else None) \
+            or sublime.active_window()
+        self._seen(window, "on_post_text_command", command_name)
+        self._find_afterwards(window, command_name)
 
     def on_post_window_command(self, window, command_name, args):
+        self._seen(window, "on_post_window_command", command_name)
         self._find_afterwards(window, command_name)
+
+    def on_selection_modified(self, view):
+        self._seen_effect(view, "selection moved in")
 
     def on_query_context(self, view, key, operator, operand, match_all):
         """Context keys, so escape is only ours when it means something.

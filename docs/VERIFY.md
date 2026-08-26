@@ -321,6 +321,32 @@ Three things you found last round are fixed:
       your setup has it.
 - [x] A broken pattern — type `(` — says it is not a regular expression.
 
+### The buttons, asked again with more observers
+
+The recorded conclusion — *the find panel's buttons dispatch no command, so
+no package can ever answer them* — rests on **one** observer: nothing
+appeared under `sublime.log_commands` when you clicked them. That inference
+assumes the console log and a listener see the same thing, and today those
+two were measured **not** to: File > Save printed `command: save
+{"async": true}` in the log and never reached `on_text_command` at all.
+
+Two observers that disagree in one direction are worth asking in the other.
+So the trace ring now takes **four** command hooks instead of two
+(`on_post_text_command` and `on_post_window_command` were never asked), plus
+two *effects* — a selection that moved, a buffer that changed — because the
+question never put to those buttons was not "what did this dispatch" but
+"what changed when it was pressed". All of it stays gated on a find panel
+being open over a PdfPane tab, so it is silent otherwise.
+
+My expectation is still that they are native UI and nothing will fire. It
+costs four clicks to stop one observer speaking for all of them.
+
+- [ ] `"find_ui": "native"`, open a PDF, `ctrl+f`, then click **Find**,
+      **Find Next**, **Find All** and one option toggle — four clicks.
+- [ ] Run **PdfPane: Find diagnostics** and paste it. The line to read is
+      `Did ANY observer see a button press?`; the trace under it names what
+      fired, if anything.
+
 ### Sublime's panel, still there as an option
 
 `"find_ui": "native"` — everything except the buttons works:

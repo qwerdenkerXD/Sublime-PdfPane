@@ -343,6 +343,27 @@ def watching(window):
     return find_widget(window) is not None and viewer_of(window) is not None
 
 
+def _button_evidence():
+    """Did anything at all reach us while the find panel had the focus?
+
+    The recorded conclusion about Sublime's find panel is that its BUTTONS
+    dispatch no command, and it rests on a single observer: nothing appeared
+    under `sublime.log_commands` when they were clicked. That inference
+    assumes the console log and a listener see the same thing, and on
+    2026-08-26 the two were measured NOT to -- File > Save printed
+    `command: save {"async": true}` and never reached on_text_command.
+
+    So four command hooks and two effects (a selection that moved, a buffer
+    that changed) report into the ring now, and this line says whether any
+    of them fired. Nothing here proves a button IS answerable; it only
+    stops one observer speaking for all of them.
+    """
+    return [t for t in TRACE
+            if t.startswith(("on_post_text_command saw",
+                             "on_post_window_command saw",
+                             "selection moved in", "buffer modified in"))]
+
+
 def diagnostics(window):
     """Everything the find plumbing knows, and everything it did.
 
@@ -367,6 +388,10 @@ def diagnostics(window):
              % ("YES, %d time(s)" % len(pre) if pre else "NO"),
              "  Did it run anyway, after the hook?     %s"
              % ("YES, %d time(s)" % len(post) if post else "NO"),
+             "",
+             "  Did ANY observer see a button press?   %s"
+             % ("YES -- see the trace" if _button_evidence()
+                else "no (four command hooks and two effects watched)"),
              "",
              "  What that means:",
              "    binding fired, search reached -> it works; the fault is",
