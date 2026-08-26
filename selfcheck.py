@@ -1673,8 +1673,10 @@ class _Check:
         the whole line are one gesture apart. If it does not, the granularity
         has to come from somewhere else.
 
-        The band is 240x80 with a 20px grid drawn on it, so the answer says
-        which corner the coordinates are counted from and in what units.
+        The band is 240x80 with 20px vertical stripes on it -- _blocks draws
+        columns, not squares, which the first version of this text called a
+        grid of squares. The stripes are enough: they say which column a
+        click landed in, and the two corner clicks give the scale.
         """
         point = view.size()
         ps = sublime.PhantomSet(view, "pdfpane_selfcheck_event")
@@ -1688,11 +1690,12 @@ class _Check:
             '<div style="padding:6px;">Event probe (section 15): the grid '
             'below is one &lt;a&gt; whose href is a <b>subl:</b> link, not '
             'an on_navigate callback. Click it <b>three times</b> -- once '
-            'plainly near the TOP-LEFT square, once near the BOTTOM-RIGHT '
-            'square, and once with <b>shift</b> held. Each click prints a '
+            'plainly near the TOP-LEFT corner, once near the BOTTOM-RIGHT '
+            'corner, and once with <b>shift</b> held. Each click prints a '
             'line to the console. Please paste all three.<br>'
-            'Squares are 20px. If nothing prints at all, subl: links do not '
-            'run commands from a phantom, and that is the answer.'
+            'The stripes are 20px wide and the band is 240x80. If nothing '
+            'prints at all, subl: links do not run commands from a phantom, '
+            'and that is the answer.'
             '</div>%s</body>' % hot,
             sublime.LAYOUT_BLOCK)])
         _keep.append(ps)
