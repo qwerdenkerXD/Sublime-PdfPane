@@ -370,14 +370,46 @@ class PdfPaneContextProbeCommand(sublime_plugin.TextCommand):
             message = ("the context menu ran the command with NO event -- a "
                        "menu item cannot know where the press landed")
         else:
+            # ANSWERED 2026-08-26:
+            #   {'modifier_keys': {}, 'text_point': 104, 'x': 563.5, 'y': 333.5}
+            # -- coordinates AND a text point, the latter unmentioned by the
+            # changelog. window_to_layout gave (220.5, 18999.5) against a
+            # viewport at y 18700.0, so x/y are WINDOW coordinates and the
+            # conversion is exact.
+            #
+            # What is left is whether the two agree: `text_point` is the
+            # nearest buffer position, and the buffer is one line per page,
+            # so its ROW should be the page under the pointer -- and the
+            # same page should fall out of the layout y through Layout.
+            # Two independent routes to one answer, and Phase 1's whole
+            # click design rests on the second one being right.
+            lines = ["context menu event: %r" % (event,)]
             try:
                 layout = self.view.window_to_layout((event["x"], event["y"]))
+                lines.append("    window_to_layout  -> %r" % (layout,))
             except Exception as e:
-                layout = "no x/y (%s)" % e
-            message = ("context menu event: %r\n"
-                       "    window_to_layout -> %r\n"
-                       "    viewport_position -> %r"
-                       % (event, layout, self.view.viewport_position()))
+                layout = None
+                lines.append("    window_to_layout  -> unavailable (%s)" % e)
+            lines.append("    viewport_position -> %r"
+                         % (self.view.viewport_position(),))
+            point = event.get("text_point") if hasattr(event, "get") else None
+            if point is not None:
+                row = self.view.rowcol(point)[0]
+                lines.append("    text_point %d -> row %d -> page %d"
+                             % (point, row, row + 1))
+            viewer = V.for_view(self.view)
+            if viewer is not None and viewer.layout is not None \
+                    and layout is not None:
+                # anchor_from is the shipped page lookup -- the one goto(),
+                # the reopen restore and every refit already trust -- so the
+                # probe measures the real arithmetic rather than a copy of it.
+                page, fraction = viewer.layout.anchor_from(layout[1])
+                lines.append("    layout y %.1f -> page %d, %.1f px into it "
+                             "(fraction %.3f)"
+                             % (layout[1], page + 1,
+                                layout[1] - viewer.layout.page_top(page),
+                                fraction))
+            message = "\n".join(lines)
         print("PdfPane self-check: " + message)
         sublime.status_message("PdfPane self-check: see the console")
 
