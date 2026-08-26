@@ -98,6 +98,16 @@ job in flight — that is how the links race above was reproduced.
   Windows — which shipped, and looked exactly like "the feature does
   nothing".
 
+- `save_probe.py` — **the one thing here that can destroy a file.** A PdfPane
+  tab reports the PDF as its file name, so Sublime will write the buffer —
+  one line per page — to it. Holds both layers to their contracts: the
+  refusal that rewrites `save`, and the `on_pre_save`/`on_post_save` net that
+  every route runs through whatever started it. It exists because the two
+  disagreed about what a PdfPane tab *is*: the refusal asked for the runtime
+  Viewer, a plugin reload empties that dict, and for the seconds after an
+  upgrade — exactly when a session is being restored and a Save All is
+  likeliest — a save walked straight past it.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

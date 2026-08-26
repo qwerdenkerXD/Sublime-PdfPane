@@ -10,7 +10,7 @@ Where the project is: M0–M4b and M7 are done, **M6 (one document, several
 views) is next**, then M5 (release), which needs you to create the GitHub
 repo. `docs/PLAN.md` opens with that order.
 
-Nothing here can be answered headlessly: 369 tests and thirteen probes cannot
+Nothing here can be answered headlessly: 369 tests and fourteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
 Both bugs your last pass found had a green probe standing over them — one
 because the stub handed out a fresh input widget per call where Sublime
@@ -123,9 +123,36 @@ abspath while `file_name()` gives back whatever Sublime made of it — on
 Windows those differ by case. Both sides are normalised now, and it prints
 both paths when it declines instead of staying silent.
 
-- [ ] On a **copy**, fire your own save binding at it and paste the console
-      either way. Either *"a save reached the PDF tab and was undone"*, or
-      the two paths the net could not match.
+- [x] On a **copy**, fire your own save binding at it.
+      - **File > Save bypasses the refusal.** Your note, and I overwrote it
+        rewriting this file — it is restored here.
+
+**Why the menu gets past the refusal, and what changed.** Two things, and
+only one of them is settled.
+
+*Settled, and fixed.* The refusal asked `V.for_view(view)` — the **runtime**
+Viewer — while the rescue net asks the `pdf_pane_path` **setting**. `VIEWERS`
+is a dict in `viewer.py` and a plugin reload empties it, so between a Package
+Control upgrade (or a restart, or any of my edits landing in your junctioned
+copy) and `rebuild_views()` finishing — which waits on renderer discovery,
+seconds — every PdfPane tab looked like an ordinary file to the refusal while
+still reporting the PDF as its name. That is also exactly the window in which
+Sublime is restoring a session and a *Save All* is most likely. The refusal
+is keyed off the setting now, the same as the net, and `save_probe.py` fails
+if it ever goes back.
+
+*Not settled.* Whether a menu dispatch reaches `on_text_command` at all. File
+> Save is `save` with `{"async": true}`; `ctrl+s` is `save` with no args. If
+the menu route never reaches the hook, no gate fixes it and the answer is the
+one below. Both layers now say what they did, so one more attempt settles it:
+
+- [ ] `sublime.log_commands(True)`, then **File > Save** on a PdfPane tab
+      (use a copy). Paste the console. Exactly one of these appears:
+      | line | what it means |
+      | --- | --- |
+      | `save was refused on this tab` | the hook was reached; the gate was the bug and it is fixed |
+      | `a save reached this tab and the refusal did not take it` | the menu route does not reach `on_text_command`; the net is the only guard on it |
+      | `a save reached the PDF tab and was undone` | it landed and was put back — the net worked, and you should have your PDF |
 
 ## 3. Search: one input line
 

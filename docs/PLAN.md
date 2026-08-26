@@ -30,7 +30,7 @@ questions the first version of this plan could only list.*
   `report_file_name`, which ships `false`.
 
 **369 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
-synctex 1.5, no skips). `python3 tests/run.py`; thirteen probes in
+synctex 1.5, no skips). `python3 tests/run.py`; fourteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
 - **M7** the find UI. Sublime's own panel, adopted and driven, with what it
@@ -968,6 +968,52 @@ one that is too kind is indistinguishable from working code. Both stubs
 now do what Sublime does, and both probes fail without the fix — checked
 by reverting it, which is the only thing that makes a regression test a
 regression test.
+
+### The save guard, and why the buffer is not the file  *(2026-08-26)*
+
+From the editor: **File > Save gets past the refusal.** Two causes, one
+settled and one still open.
+
+*Settled.* The refusal asked `V.for_view(view)` — the runtime Viewer —
+while the rescue net asks the `pdf_pane_path` **setting**. `VIEWERS` is a
+module dict and a plugin reload empties it, so between a Package Control
+upgrade and `rebuild_views()` (which waits on renderer discovery) every
+PdfPane tab looked like an ordinary file to the refusal while still
+reporting the PDF as its name — and that is precisely when Sublime is
+restoring a session and a *Save All* is likeliest. `_pdf_of` already
+carried this reasoning in its docstring; only the net had read it. Both
+gates key off the setting now, and `save_probe.py` fails if that regresses.
+
+*Open.* Whether a menu dispatch reaches `on_text_command` at all. File >
+Save is `save` with `{"async": true}` where `ctrl+s` is `save` with no
+args. Both layers now print what they did, so one log settles it.
+
+**And the shape of the answer, whichever way that goes: the refusal is a
+blacklist of command names and can never be the guarantee.** It covers the
+routes it enumerates; `on_pre_save`/`on_post_save` run for every route
+whatever started it. Treat the refusal as the message and the net as the
+guard, not the other way round.
+
+**Rejected: making the buffer hold the file's real bytes** so that a save
+writes the document back unchanged, with the phantoms on top and the raw
+text below. The idea is right in spirit — align the buffer with the file
+and a save costs nothing — and it fails on measurement:
+
+| measured on the fixtures | consequence |
+| --- | --- |
+| every PDF contains 0x81, 0x8D, 0x8F, 0x90, 0x9D — **undefined in Windows-1252**, the encoding Sublime falls back to | the buffer cannot represent the file; the round trip is lossy before anything is edited |
+| `rotated-and-large.pdf`: 17,592 lone CR bytes, 64 CRLF | any editor normalises line endings on save, and those bytes are inside binary streams |
+| the same file: 5.4 MB, 38,398 lines, 17,884 NUL bytes | and the page model is one line per page, which this destroys |
+
+The last row is the reason to say no even if the first two were solved.
+The first two are the reason to say no *loudly*: a lossy round trip
+replaces a **loud** failure with a **silent** one. Today a save that lands
+writes whitespace, the file stops being a PDF, and the net puts it back —
+its test is literally `head.startswith(b"%PDF")`. A round-tripped file
+still starts with `%PDF`, so the net would report "the save did not reach
+the file" and leave the corruption sitting there. **A guard that tests for
+a catastrophic failure cannot see a subtle one, so do not trade the
+catastrophe for the subtlety.**
 
 ## Verification
 

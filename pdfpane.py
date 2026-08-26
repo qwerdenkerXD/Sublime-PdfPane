@@ -496,11 +496,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def _refuse_save(self, view, command_name, replacement):
         """Never let a save reach a PdfPane tab. Both hooks, because
         Sublime dispatches a built-in through whichever suits the caller and
-        this one has to hold on every route."""
+        this one has to hold on every route.
+
+        Gated on the SETTING, through _pdf_of, and not on `V.for_view` --
+        which is what it asked before 2026-08-26. `VIEWERS` is a dict in
+        viewer.py, and a plugin reload empties it: a Package Control
+        upgrade, or Sublime restarting, leaves every PdfPane tab with its
+        `pdf_pane_path`, its file name and its phantoms, and no Viewer,
+        until `rebuild_views()` runs at plugin_loaded -- which waits on
+        renderer discovery, and that is seconds. For those seconds the tab
+        looked like an ordinary file to this refusal, and a save went
+        straight through to the rescue net. That is exactly the window in
+        which a "save all" is most likely: Sublime has just restored a
+        session.
+
+        The net has keyed off the setting since the day it was written, for
+        this reason, spelled out in _pdf_of's docstring. This did not, and
+        the two disagreed about what a PdfPane tab is.
+        """
         if view is None or command_name not in _SAVE_COMMANDS:
             return None
-        if V.for_view(view) is None:
+        if self._pdf_of(view) is None:
             return None
+        print("PdfPane: %s was refused on this tab -- it is a view of the "
+              "PDF, not its text" % command_name)
         return (replacement, {})
 
     def _print_instead(self, view, command_name, replacement):
@@ -512,7 +531,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         if view is None or command_name not in _PRINT_COMMANDS:
             return None
-        if V.for_view(view) is None:
+        # The setting, not the Viewer, for the reason in _refuse_save: a
+        # reload empties VIEWERS and the tab is still a PdfPane tab.
+        if self._pdf_of(view) is None and V.for_view(view) is None:
             return None
         return (replacement, {})
 
@@ -788,6 +809,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return
             with open(path, "rb") as f:
                 self._rescue[view.id()] = (path, f.read())
+            # Reaching here at all means the refusal did NOT take this save:
+            # a refused command never starts one, so on_pre_save never runs
+            # for it. So this line is not chatter -- it is the only report
+            # that a save route got past the interception, and which routes
+            # do is not answerable from outside the editor. File > Save is
+            # `save` with {"async": true} where ctrl+s is `save` with no
+            # args, and whether a menu dispatch reaches on_text_command at
+            # all is exactly what this says.
+            print("PdfPane: a save reached this tab and the refusal did not "
+                  "take it -- %s is snapshotted (%d bytes) and will be put "
+                  "back if the save lands on it"
+                  % (os.path.basename(path), size))
         except OSError as e:
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
