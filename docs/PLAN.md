@@ -568,6 +568,21 @@ like, instead of one collapsed form.
 
 ## M6 — one document, several views  *(not started)*
 
+**The build floor is settled and does not have to move** (`changelog.txt`,
+2026-08-26). Everything M6 reads is at or below the declared 4107 floor —
+`View.clones()`, `Buffer.id()`, `Buffer.file_name()` all arrived **in 4107**,
+`is_primary()` predates ST4, and `on_clone`/`on_clone_async` are listener
+hooks, not versioned API. Creating the second view does **not** need
+`force_clone` (4151): that is an argument to `open_file`, and the route
+that matters is Sublime's own `clone_file` — the command behind File >
+Split View — which predates ST4. The only 4151 thing left in the package is
+the mousemap `"context"` key, in a file meant to be copied, which says so
+in a comment.
+
+So the blocker recorded here was a wrong reading of which API creates a
+clone. M6 is unblocked at 4107.
+
+
 Opening a PDF that is already open focuses the tab that exists, in whichever
 window it lives. That is right for the machinery -- a second `Viewer` is a
 second render worker, a second whole-document text index and a second poll

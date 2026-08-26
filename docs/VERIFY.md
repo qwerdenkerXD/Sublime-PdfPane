@@ -355,10 +355,12 @@ Three things you found last round are fixed:
 
 Not for this pass — listed so they are not forgotten:
 
-- Raise the declared build floor, or drop the `"context"` from
-  `Example.sublime-mousemap`: mousemaps did not support one before **4151**
-  and the package declares `>=4107`. On an older build that gesture is taken
-  in every file, not only in a `.tex`.
+- ~~Raise the declared build floor for the mousemap `"context"` key.~~
+  **Not needed** — checked against `changelog.txt` on 2026-08-26.
+  `Example.sublime-mousemap` is a file to copy, not shipped behaviour, and
+  it already carries the caveat in a comment: the `"context"` key needs
+  build **4151**, and a reader on 4107–4150 is told to bind an unused
+  gesture instead. Nothing in the package depends on it.
 - `selfcheck.py` still has no automated coverage.
 - "Open PDF" lands at the end of the File menu, because Sublime's own File
   children carry no `id` to anchor against.
