@@ -1079,6 +1079,18 @@ the session, and is what "scrolling through it loads pages into the source"
 was. poll() is on Sublime's async thread, so it schedules the repair rather
 than doing it.
 
+*And the repair then landed on page one*, while `PdfPane: Reload` came back
+exactly where it was — which is the diagnosis, not a coincidence: `reload()`
+takes its anchor **before** it drops anything, and the repair cannot,
+because by the time it runs the buffer has already been replaced. It was
+not even finding a stale anchor of its own; between the clobber and the
+repair, anything that takes an anchor for its own reasons — a refit, a
+calibration — computes one from a viewport sitting over somebody else's
+lines and leaves `(0, 0.0)` behind. So `poll()` records the anchor on every
+tick at which the buffer still describes pages, and the repair restores
+that, overriding whatever has been written since. **A value captured after
+the damage is not a fallback, it is a wrong answer with a plausible type.**
+
 ## Verification
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn

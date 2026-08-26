@@ -211,6 +211,21 @@ sublime.drain()
 check("and the queued repair puts the pages back",
       v.buffer_is_ours() and v._repairing is False)
 
+# ...and puts the reader back where they were. The viewport after a repair
+# used to be 0 -- page one -- because restore_anchor()'s anchor had been
+# consumed the last time it ran, and one taken here would describe the
+# clobbered buffer.
+v.goto(9)
+at9 = view.y
+v.poll()                                    # records the anchor
+with open(PDF, "rb") as handle:
+    view._text = handle.read().decode("latin-1")
+view.y = 0.0                                # what a rewrite leaves behind
+v.poll()
+sublime.drain()
+check("and the reader is where they were, not on page one",
+      abs(view.y - at9) < 1, "y=%.0f, was %.0f" % (view.y, at9))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

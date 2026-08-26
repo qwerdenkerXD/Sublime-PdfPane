@@ -240,12 +240,28 @@ being handed that height, which poisons the per-page chrome for the rest of
 the session. That is what *"scrolling then through it, it loads pages into
 the source"* was.
 
-- [ ] File > Save on a copy once more. The tab should stay on the **pages**
-      — at worst a flicker, not a second of source, and not until you switch
-      tabs.
-- [ ] Then scroll it. The pages must sit where they did before the save; if
-      the spacing looks wrong, the chrome was poisoned and I want to know.
-- [ ] **PdfPane: Reload** on that tab: still pages.
+- [x] The tab stays on the pages now.
+      - your note: *the view is positioned at first page — on save. Reload
+        works perfectly.*
+
+**And that pair of facts is the diagnosis.** `PdfPane: Reload` takes its
+anchor *before* it drops anything, so it comes back exactly where it was.
+The repair could not: by the time it runs the buffer has already been
+replaced, and an anchor taken from that viewport is `(0, 0.0)` — page one.
+Worse, it was not even reading a stale anchor of its own: between the
+clobber and the repair, anything that takes an anchor for its own reasons
+— a refit, a calibration — computed one from a viewport sitting over
+somebody else's lines and left `(0, 0.0)` behind for the repair to find.
+
+So `poll()` records where the reader is on every tick at which the buffer
+still describes pages, and the repair restores *that*, overriding whatever
+has been written since. The tick before a clobber is at most an eighth of
+a second old.
+
+- [ ] File > Save on a copy once more: the tab stays on the pages **and on
+      the page you were reading**.
+- [ ] Then scroll it — the spacing must be what it was before the save.
+- [ ] **PdfPane: Reload**: still pages, still your page.
 ## 3. Search: one input line
 
 The buttons on Sublime's find panel dispatch no command — your log, clicking

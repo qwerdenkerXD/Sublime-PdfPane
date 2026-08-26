@@ -563,6 +563,8 @@ class Viewer:
         self._index_want = None     # (lo, hi) chunk the worker should read
         self._links_want = False    # one whole-document link pass
         self._repairing = False     # a buffer repair is queued on the UI thread
+        self.last_anchor = None     # where the reader was, while the buffer
+                                    # still described the pages
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         # Pages split out of a batch that came back unreadable as a batch,
@@ -866,6 +868,15 @@ class Viewer:
             return False
         print("PdfPane: the buffer of %s is not one line per page any more "
               "-- rebuilding it" % os.path.basename(self.path))
+        # Where the reader was on the last tick at which the buffer still
+        # described pages. Overriding whatever self.anchor holds is the
+        # point: between the clobber and this repair, anything that takes
+        # an anchor -- a refit, a calibration -- computes it from a viewport
+        # sitting over somebody else's lines, and gets (0, 0.0). That is
+        # how a repaired tab ended up on page one while "PdfPane: Reload",
+        # which captures its anchor before it drops anything, came back
+        # exactly where it was.
+        self.anchor = self.last_anchor
         self.rebuild_buffer()
         return True
 
@@ -877,9 +888,18 @@ class Viewer:
         may reload the file and replace one-line-per-page with the document's
         own bytes. Every offset in layout.py is derived from that shape, so
         the buffer is written again and the phantoms with it.
+
+        The anchor is the one poll() recorded while the buffer was still
+        ours. It cannot be taken here: by the time this runs the viewport
+        describes somebody else's lines, `anchor_from` on it is meaningless,
+        and `restore_anchor` -- whose own anchor was consumed the last time
+        it ran -- would leave the tab sitting on page 1. Which it did, after
+        the first save that repaired itself.
         """
         if not self.layout or not self.view.is_valid():
             return
+        if self.anchor is None:
+            self.anchor = self.last_anchor
         self.write_buffer()
         self._html.clear()
         self.apply_phantoms()
@@ -3233,6 +3253,11 @@ class Viewer:
                 self._repairing = True
                 sublime.set_timeout(self.ensure_buffer, 0)
             return
+        # And where the reader is, while the buffer still means something.
+        # A repair restores to this: the tick before the clobber is at most
+        # an eighth of a second old, and it is the last moment at which the
+        # viewport describes pages rather than somebody else's lines.
+        self.last_anchor = self.layout.anchor_from(view.viewport_position()[1])
 
         # A width change means a refit. The threshold and the cooldown both
         # matter: an appearing scrollbar moves the width by a few pixels, and
