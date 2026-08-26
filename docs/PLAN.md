@@ -1246,13 +1246,35 @@ a hand would be worth having for annotations, where hovering a highlight to
 read its comment is the obvious gesture. Untested in the editor; **section
 16 of the self-check** asks it, along with the pointer questions above.
 
-**The cost of shrinking the focus band**, stated so it is not a surprise: a
-click on inert paper stops focusing the pane, which is the bug the band was
-added for. Every remaining anchor still focuses — `take_focus()` runs on
-every navigate — so with the line targets on, the text block focuses and
-only margins and figures do not. Section 16E asks whether there is view
-space beside the paper, which would be a free, arrow-cursored focus region
-and would settle it outright.
+### Answered in the editor, 2026-08-26
+
+| | result |
+| --- | --- |
+| **A** hand on three identical-looking bands | **hand on the `<a href>` only.** Arrow on the href-less `<a>`, on the bare `<img>`, on the page itself and beside it. The predicate is confirmed |
+| **B** a 40 px link | **the hand stops at the anchor's own width.** Confinement holds in x as well as y, so a strip is possible |
+| **C** `cursor: default` and a nonsense declaration | **three hands, three clicks.** An unknown declaration does *not* cost an element its href — which every styled row here was quietly risking |
+| **D** `title` | **tooltips on all of them except the anchor with no title** — including **a bare `<img>` with no anchor at all** |
+| **E** the space beside the paper | arrow, **but a click there does not focus the pane** |
+| **F** right-click on a page | as expected — Sublime's own menu does not open; the phantom takes it |
+
+**D is the one that changes a design decision.** A tooltip needs neither an
+anchor nor a hand, so *"which of these can I click, and what happens if I
+do"* can be answered by resting the pointer on the thing — per element,
+with no wash over the page, no mode to arm, and no clutter. That is a
+better affordance than the blue arming wash it replaces, and it removes the
+one real objection to deleting the arming machine: the wash existed because
+"click a line" is not a usable instruction if the lines are invisible.
+
+**E closes the cheap escape.** There is no free focus region beside the
+paper — the pointer is an arrow there and a click does nothing. So
+shrinking the focus band really does cost click-to-focus on inert paper,
+and the replacement has to be the text itself: with line anchors always
+present, clicking any text focuses the pane (`take_focus()` runs on every
+navigate), and only margins, figures and page background are inert. Hand
+over text and links, arrow elsewhere — which is what was asked for.
+
+Still unanswered from D: whether a `title` containing `&#10;` renders as
+two lines. Minor, and only affects how much a tooltip can say.
 
 ## Verification
 
