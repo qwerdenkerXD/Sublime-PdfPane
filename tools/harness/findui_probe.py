@@ -354,6 +354,13 @@ the_widget = FakeView(window)
 def fake_input(caption, initial, done, change, cancel):
     the_widget._text = initial
     asked.append((caption, initial, done, change, cancel, the_widget))
+    # Sublime focuses the input panel when it opens, so window.active_view()
+    # is the WIDGET while the prompt is up -- which is the state
+    # hand_focus_back() reads to tell "the panel has the focus" from "the
+    # reader has gone to another tab". Without this the stub answered with
+    # the last tab in the window and the prompt looked as though the reader
+    # had always moved away.
+    window.focused = the_widget
     return the_widget
 window.show_input_panel = fake_input
 
@@ -444,6 +451,21 @@ cancel()
 check("escape clears the highlights -- it means put it back",
       cleared == [True], "%r" % (cleared,))
 check("and gives the tab back the focus", window.focused is view)
+
+# ...but only when the reader has not gone somewhere else meanwhile. The
+# prompt stays open across a tab switch, and escape there used to drag them
+# back to the PDF.
+other = FakeView(window)
+window._views.append(other)
+del cleared[:]
+prompt.open(view, v, "elsewhere")
+window.focused = other                          # the reader clicked away
+asked[-1][4]()                                  # escape, in the other tab
+check("escape in another tab clears the search without stealing the focus",
+      cleared == [True] and window.focused is other,
+      "focused=%r" % (window.focused is other,))
+window._views.remove(other)
+window.focused = view
 
 # ctrl+f inside the prompt, which otherwise opens SUBLIME's find panel:
 # our ctrl+f is gated on setting.pdf_pane, a setting of the TAB, and the

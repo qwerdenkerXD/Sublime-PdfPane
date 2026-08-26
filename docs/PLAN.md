@@ -988,11 +988,26 @@ gates key off the setting now, and `save_probe.py` fails if that regresses.
 Save is `save` with `{"async": true}` where `ctrl+s` is `save` with no
 args. Both layers now print what they did, so one log settles it.
 
-**And the shape of the answer, whichever way that goes: the refusal is a
-blacklist of command names and can never be the guarantee.** It covers the
-routes it enumerates; `on_pre_save`/`on_post_save` run for every route
-whatever started it. Treat the refusal as the message and the net as the
-guard, not the other way round.
+*Settled too, 2026-08-26, from his log:* **a menu dispatch does not reach
+the command hooks.** `command: save {"async": true}` was logged and the
+refusal — which prints when it fires — never fired. So no gate fixes File >
+Save. **The refusal is a blacklist of command names and can never be the
+guarantee.** It covers the routes it enumerates; `on_pre_save`/`on_post_save`
+run for every route whatever started it. The refusal is the message; the net
+is the guard.
+
+**And "restore afterwards" is second best**, which the same log shows: the
+document really is overwritten first, Sublime sees its own write and reloads
+the file into the tab (his log has the `reloading …` line and the
+encoding-fallback line under it — the raw PDF text briefly *was* the
+buffer), a crash in between would take the PDF, and a document over
+`RESCUE_LIMIT` has no snapshot at all. So `on_pre_save` now **retargets the
+tab to a throwaway file** and `on_post_save` puts the name back: the write
+lands somewhere else and the PDF is never opened for writing. Whether
+Sublime resolves the destination before or after that hook is undocumented
+and cannot be measured headlessly, so it is written to be harmless if it is
+ignored — the snapshot still stands behind it, and the console says which of
+the two happened.
 
 **Rejected: making the buffer hold the file's real bytes** so that a save
 writes the document back unchanged, with the phantoms on top. The idea is

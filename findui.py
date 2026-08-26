@@ -609,6 +609,28 @@ class Prompt:
         return self.widget.substr(
             sublime.Region(0, self.widget.size())).split("\n", 1)[0]
 
+    def hand_focus_back(self):
+        """Put the focus on the PDF tab -- unless the reader has moved.
+
+        MEASURED, 2026-08-26, from "escape switches to the pdf tab if I do
+        it in a different tab": the prompt stays open when the reader clicks
+        into another tab, and escape then dragged them back to the PDF. The
+        focus call was written for the ordinary case, where the thing with
+        the focus is the WIDGET -- and a widget is not in window.views(),
+        which is exactly what tells the two apart. An active view that IS in
+        window.views() and is not our tab means the reader chose to be
+        somewhere else. Escape means put it back the way it was, not take me
+        somewhere.
+        """
+        view = self.target()
+        if view is None:
+            return
+        active = self.window.active_view()
+        if active is not None and active.id() != view.id():
+            if any(v.id() == active.id() for v in self.window.views()):
+                return
+        self.window.focus_view(view)
+
     def owns(self, view):
         """Is this view the widget this prompt is open in, right now?"""
         return (self.open_panel and view is not None
@@ -741,9 +763,7 @@ class Prompt:
         message = viewer.step_search(1)
         if message:
             sublime.status_message(message)
-        view = self.target()
-        if view is not None:
-            self.window.focus_view(view)
+        self.hand_focus_back()
 
     def cancelled(self):
         """on_cancel: escape. Dismisses the prompt AND clears the bands.
@@ -758,9 +778,7 @@ class Prompt:
         viewer = self.viewer()
         if viewer is not None:
             viewer.clear_search()
-        view = self.target()
-        if view is not None:
-            self.window.focus_view(view)
+        self.hand_focus_back()
 
     def reopen(self):
         """ctrl+f while the prompt is already up.

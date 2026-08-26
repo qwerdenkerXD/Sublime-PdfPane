@@ -59,6 +59,7 @@ class FakeView:
     def __init__(self, name=None):
         self._s = sublime._Settings()
         self._name = name
+        self.retargeted = name
         self.id_ = FakeView._next
         FakeView._next += 1
 
@@ -66,6 +67,11 @@ class FakeView:
     def is_valid(self): return True
     def window(self): return None
     def file_name(self): return self._name
+
+    def retarget(self, name):
+        """Sublime's own: "change the file path the buffer will save to"."""
+        self._name = name
+        self.retargeted = name
     def settings(self): return self._s
     def set_status(self, k, v): pass
     def erase_status(self, k): pass
@@ -129,10 +135,37 @@ check("the net snapshots the document before a save",
       tab.id() in listener._rescue
       and listener._rescue[tab.id()][1] == ORIGINAL)
 
+# ...and points the tab somewhere else for the length of the write, so the
+# document is never opened for writing at all. File > Save is `save` with
+# {"async": true} and does not reach on_text_command -- measured in the
+# editor, 2026-08-26 -- so this hook is the only one every route runs
+# through, and restoring afterwards is second best.
+check("and diverts the write off the document",
+      tab.id() in listener._diverted
+      and tab.retargeted is not None
+      and tab.retargeted != pdf
+      and os.path.dirname(tab.retargeted) != os.path.dirname(pdf))
+decoy = listener._diverted[tab.id()][1]
+with open(decoy, "wb") as handle:           # where the save actually lands
+    handle.write(b"1\n2\n3\n4\n")
+listener.on_post_save(tab)
+check("the document is untouched and the tab has its name back",
+      open(pdf, "rb").read() == ORIGINAL and tab.retargeted == pdf
+      and not os.path.exists(decoy))
+check("and the snapshot is not left behind",
+      tab.id() not in listener._rescue
+      and tab.id() not in listener._diverted)
+
+# And the backstop, for a build where the retarget is ignored and the write
+# reaches the document anyway. Whether Sublime resolves the destination
+# before or after on_pre_save is not documented; the snapshot costs nothing
+# and the answer must not depend on it.
+listener.on_pre_save(tab)
+tab._name = pdf                             # as though retarget did nothing
 with open(pdf, "wb") as handle:             # what a save would have written
     handle.write(b"1\n2\n3\n4\n")
 listener.on_post_save(tab)
-check("and puts every byte back if the save landed on it",
+check("and puts every byte back if the write reached it anyway",
       open(pdf, "rb").read() == ORIGINAL,
       "%d bytes" % os.path.getsize(pdf))
 check("and does not hold the snapshot afterwards",

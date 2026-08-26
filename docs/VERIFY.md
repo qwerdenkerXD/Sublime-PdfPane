@@ -61,9 +61,35 @@ mechanism, `lock_probe.py` reproduces your console line word for word
 and `tests/test_wiring.py` now fails the build if any module catches
 another module's exception by a bare name.
 
-- [ ] Open `Downloads\Sill, Franz-Eric.pdf` once more. It should ask for
-      the password. If it does not, the console now names the class it
-      caught -- paste it.
+- [x] Open `Downloads\Sill, Franz-Eric.pdf` once more. **It asks.**
+      - your note: *hyperlinks aren't working there*
+
+**The links, in that document.** Not the encryption and not the
+permissions — both measured today. A linked fixture encrypted with
+`aes-128` returns its 22 link rectangles with the password, and encrypting
+it again with the extract permission cleared changes nothing: mupdf reads
+annotations and text either way. The password does reach `links()` — the
+Viewer holds it and passes it to every call.
+
+So it is either that document (a PDF whose cross-references are not link
+annotations at all — plenty of exporters draw them as coloured text and
+nothing else) or something in this tab. One line in the console tells us
+which, with that PDF in front:
+
+```python
+import PdfPane.viewer as V
+v = V.for_view(sublime.active_window().active_view())
+print(v.links_state, sum(len(x) for x in v.links_by_page.values()),
+      v.password is not None)
+```
+
+- [ ] Paste those three values.
+      | `links_state` | what it means |
+      | --- | --- |
+      | `ready` with a count of 0 | the document has no link annotations; nothing to fix |
+      | `ready` with a count > 0 | they were read and the hotspots are not being drawn — a bug in this package |
+      | `failed` | the console has a `could not read links:` line above; paste that too |
+      | `absent` or `reading` | the pass never ran or never came back |
 
 ## 2. Fixed since your last pass
 
@@ -94,11 +120,11 @@ one of the prompt's commands asks the live prompt whether it owns *this*
 widget before acting; and a mark found on a widget nobody owns is erased
 the moment that widget takes focus — before its first keypress.
 
-- [ ] `ctrl+f` in a PDF, type something, **escape**. Then **Go to page**,
+- [x] `ctrl+f` in a PDF, type something, **escape**. Then **Go to page**,
       type a number, `enter`. It must go there.
-- [ ] The same for **Go to Line** (`ctrl+g`) in an ordinary text file,
+- [x] The same for **Go to Line** (`ctrl+g`) in an ordinary text file,
       after having used the PDF prompt in that window.
-- [ ] And the prompt itself must be unharmed: `ctrl+f`, `enter` and
+- [x] And the prompt itself must be unharmed: `ctrl+f`, `enter` and
       `shift+enter` still walk without closing it.
 
 **PdfPane: Forward was missing from the palette** exactly when it became
@@ -146,14 +172,46 @@ if it ever goes back.
 the menu route never reaches the hook, no gate fixes it and the answer is the
 one below. Both layers now say what they did, so one more attempt settles it:
 
-- [ ] `sublime.log_commands(True)`, then **File > Save** on a PdfPane tab
+- [x] `sublime.log_commands(True)`, then **File > Save** on a PdfPane tab
       (use a copy). Paste the console. Exactly one of these appears:
       | line | what it means |
       | --- | --- |
       | `save was refused on this tab` | the hook was reached; the gate was the bug and it is fixed |
       | `a save reached this tab and the refusal did not take it` | the menu route does not reach `on_text_command`; the net is the only guard on it |
       | `a save reached the PDF tab and was undone` | it landed and was put back — the net worked, and you should have your PDF |
+      - output:
+            >>> sublime.log_commands(True)
+            command: save {"async": true}
+            PdfPane: a save reached this tab and the refusal did not take it -- Fortran_Coding_Guides.pdf is snapshotted (338629 bytes) and will be put back if the save lands on it
+            PdfPane: a save reached the PDF tab and was undone -- Fortran_Coding_Guides.pdf is back as it was. Please report this.
+            reloading /C/Users/Franz-Eric Sill/Documents/Git Repos/TensorOmicsGH/misc/Fortran_Coding_Guides.pdf
+            unable to auto detect encoding for C:\Users\Franz-Eric Sill\Documents\Git Repos\TensorOmicsGH\misc\Fortran_Coding_Guides.pdf, using fallback encoding Western (Windows 1252)
+            command: exec {"update_annotations_only": true}
 
+**That log answers it, and the answer is that the refusal can never cover
+this.** `save {"async": true}` was dispatched and `on_text_command` was
+never consulted — the refusal prints when it fires, and it did not. A menu
+dispatch does not reach the command hooks, so no gate fixes it: **the
+refusal is a blacklist of command names, and the guarantee has to live in
+`on_pre_save`/`on_post_save`, which every route runs through whatever
+started it.**
+
+Your log also shows what "restore afterwards" costs: the document really
+was overwritten, Sublime saw its own write and *reloaded the file into the
+tab* — that is the `reloading …` and the encoding-fallback line, i.e. the
+raw PDF text briefly became the buffer. And a document over 256 MB has no
+snapshot at all.
+
+So the write is now moved instead of undone: `on_pre_save` retargets the
+tab to a throwaway file, `on_post_save` puts the name back. Whether Sublime
+resolves the destination before or after that hook is undocumented, so the
+snapshot still stands behind it and the console says which happened.
+
+- [ ] File > Save on a **copy** again. Best case is a new line, **`the save
+      was diverted -- N bytes went to a temp file and X was never opened
+      for writing`**, and no reload of the tab. If instead you get the two
+      old lines, the retarget is ignored on this build and the net caught it
+      as before — either way the PDF is intact; tell me which appeared.
 ## 3. Search: one input line
 
 The buttons on Sublime's find panel dispatch no command — your log, clicking
@@ -177,36 +235,52 @@ Three things you found last round are fixed:
   The fallback is gone: the modes are PdfPane's own and nothing else can
   set them.
 
-- [ ] `ctrl+f` in a PDF opens one input line, no taller than one line.
-- [ ] Type a word — it searches as you stop typing.
-- [ ] **`enter` and `shift+enter` walk the matches and the prompt stays
+- [x] `ctrl+f` in a PDF opens one input line.
+      - your note: *still the same size as before. Is it even possible to
+        resize it?* **No.** The widget is one line by construction and its
+        height is the panel's own chrome; nothing in the API sets a panel's
+        height, and the settings that shrink a view (`line_padding_top`,
+        `line_padding_bottom`) act on the text inside it, not on the box
+        around it. What can still change is the FONT, which does move the
+        line height — `font_size` on the widget. Say the word and it becomes
+        a setting; it is not one now because a find field smaller than the
+        editor's text is a strange thing to ship by default.
+- [x] Type a word — it searches as you stop typing.
+- [x] **`enter` and `shift+enter` walk the matches and the prompt stays
       open.** This is a binding taken ahead of `show_input_panel`'s own
       enter, so it is the one most likely to lose.
-- [ ] `f3` / `shift+f3` do the same. `ctrl+f` reopens with the query
+- [x] `f3` / `shift+f3` do the same. `ctrl+f` reopens with the query
       selected.
-- [ ] `escape` dismisses it **and** the bands go.
-- [ ] The label reads `Find in PDF  (alt+r/c/w):` — short, one line. A
+- [x] `escape` dismisses it **and** the bands go.
+      - your note: *it switches to the pdf tab if I do it in a different
+        tab.* Fixed. The prompt hands the focus back because the thing that
+        has it is normally the widget — and a widget is not in
+        `window.views()`, which is exactly what tells "the panel has the
+        focus" from "the reader went somewhere else". It checks now.
+- [ ] Open the prompt, click into another tab, press `escape` there: the
+      bands go and you stay where you are.
+- [x] The label reads `Find in PDF  (alt+r/c/w):` — short, one line. A
       multi-line caption was tried and **measured not to work**: the label
       is one line whatever the string holds, so the laid-out legend came
       back as the first words and a great deal of padding. There is no
       multi-line label in this API.
-- [ ] `alt+r`: the label becomes `Find in PDF [regex]  (alt+r/c/w):`, the
+- [x] `alt+r`: the label becomes `Find in PDF [regex]  (alt+r/c/w):`, the
       query survives, the search re-runs. Try `Gr.+e`.
-- [ ] `alt+c` and `alt+w` — check each shows up **on its own**, not as
+- [x] `alt+c` and `alt+w` — check each shows up **on its own**, not as
       regex. If a key does nothing, say which: it means something else in
       your setup has it.
-- [ ] A broken pattern — type `(` — says it is not a regular expression.
+- [x] A broken pattern — type `(` — says it is not a regular expression.
 
 ### Sublime's panel, still there as an option
 
 `"find_ui": "native"` — everything except the buttons works:
 
-- [ ] `enter`, `shift+enter`, `f3`, `shift+f3` walk the matches.
-- [ ] `alt+enter`, or **PdfPane: Count every match** — Find All counts every
+- [x] `enter`, `shift+enter`, `f3`, `shift+f3` walk the matches.
+- [x] `alt+enter`, or **PdfPane: Count every match** — Find All counts every
       match in the document and says how many, on how many pages. It reads
       every candidate page, so it takes a moment and counts up while it
       works.
-- [ ] `ctrl+f` and `enter` in an **ordinary text file** must be exactly as
+- [x] `ctrl+f` and `enter` in an **ordinary text file** must be exactly as
       they were. This is the one that would be worst to get wrong.
 
 ## 4. Still open from earlier rounds

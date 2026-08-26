@@ -9,6 +9,7 @@ before it can put a page in its place.
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 
 import sublime
@@ -755,6 +756,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
     #
     # In normal operation this never runs: no save reaches a PdfPane tab.
     _rescue = {}
+    # view id -> (pdf path, temp path): a save whose destination was moved
+    # off the document for the duration of the write. See on_pre_save.
+    _diverted = {}
     # Per window, the PDF tab's selection before a find command that might
     # run over its buffer. See _find_instead.
     _find_sel = {}
@@ -809,6 +813,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return
             with open(path, "rb") as f:
                 self._rescue[view.id()] = (path, f.read())
+            self._divert(view, path)
             # Reaching here at all means the refusal did NOT take this save:
             # a refused command never starts one, so on_pre_save never runs
             # for it. So this line is not chatter -- it is the only report
@@ -825,7 +830,75 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
 
+    def _divert(self, view, path):
+        """Point the tab at a temp file for the length of this save.
+
+        MEASURED, 2026-08-26: File > Save is `save` with {"async": true} and
+        does NOT reach on_text_command -- the refusal never sees it, and no
+        gate can fix that, because the refusal is a blacklist of command
+        names and a menu dispatch is not a command dispatch it is shown.
+        on_pre_save/on_post_save, by contrast, run for every route whatever
+        started it. So the guarantee has to live here.
+
+        Restoring afterwards is second best: the document really is
+        overwritten first, Sublime notices its own write and reloads the
+        file into the tab, and a crash in between would take the PDF with
+        it. A document over RESCUE_LIMIT has no snapshot at all. Retarget
+        moves the destination instead, so the write lands on a throwaway
+        file and the PDF is never opened for writing.
+
+        Whether Sublime resolves the destination before or after this hook
+        is not documented and cannot be measured headlessly, so this is
+        written to be harmless if it is ignored: the snapshot above still
+        stands, and on_post_save says which of the two actually happened.
+        """
+        try:
+            handle, temp = tempfile.mkstemp(prefix="pdfpane-save-",
+                                            suffix=".txt")
+            os.close(handle)
+        except OSError as e:
+            return print("PdfPane: could not make a decoy for the save (%s)"
+                         % e)
+        try:
+            view.retarget(temp)
+        except Exception as e:              # an API that grew a guard
+            os.unlink(temp)
+            return print("PdfPane: could not divert the save (%s)" % e)
+        self._diverted[view.id()] = (path, temp)
+        # If on_post_save never comes -- a save that failed outright -- the
+        # tab must not be left answering with a temp path.
+        sublime.set_timeout(lambda: self._undivert(view, quiet=True), 5000)
+
+    def _undivert(self, view, quiet=False):
+        """Put the document's name back, and say where the write went."""
+        diverted = self._diverted.pop(view.id(), None)
+        if diverted is None:
+            return None
+        path, temp = diverted
+        try:
+            view.retarget(path)
+        except Exception as e:
+            print("PdfPane: could not put %s back on this tab (%s)"
+                  % (os.path.basename(path), e))
+        landed = 0
+        try:
+            landed = os.path.getsize(temp)
+            os.unlink(temp)
+        except OSError:
+            pass
+        if quiet:
+            return None
+        if landed:
+            print("PdfPane: the save was diverted -- %d bytes went to a "
+                  "temp file and %s was never opened for writing"
+                  % (landed, os.path.basename(path)))
+        return landed
+
     def on_post_save(self, view):
+        # The name comes back first: everything below compares file_name()
+        # against the snapshotted path, and while a save is diverted they
+        # differ on purpose.
+        self._undivert(view)
         saved = self._rescue.pop(view.id(), None)
         if saved is None:
             return
