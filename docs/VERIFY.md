@@ -526,13 +526,10 @@ answer, smallest first.
       click reach us, and can you still type and walk matches.
       | | |
       | --- | --- |
-      **ANSWERED: inline is inline and the input stays one line; block grows
-      it.** So the prompt can carry previous/next and the three modes beside
-      the query. Two things left before building it:
-      - [ ] Does a click on the inline control reach us — does the console
-            print `input phantom CLICK`?
-      - [ ] With it there, can you still type, and does `enter` still walk
-            the matches?
+      **ANSWERED, all of it.** Inline is inline and the input stays one line;
+      block grows it. The click reaches us, typing is unaffected, and
+      `enter` still walks. So a one-line prompt with working controls is
+      buildable — it is now a decision, not a question.
       Caveat for Sublime's own panel: its dead buttons cannot be hidden, so
       controls of ours would sit next to three inert ones. Our prompt has no
       such problem.

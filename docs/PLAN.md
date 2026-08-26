@@ -1352,9 +1352,18 @@ If the modes become clickable, the caption can shrink back to `Find in PDF:`
 — the legend exists only because a one-line label was the sole place left
 to show state.
 
-Still to confirm: that a click on such a control reaches us, and that
-typing and `enter` are unaffected. `PdfPane: Probe the find input with an
-inline control` asks both.
+**Confirmed in the editor, the whole chain:** the control renders inline,
+the input stays one line, a click on it reaches us, typing is unaffected,
+and `enter` still walks the matches. A one-line prompt with working mouse
+controls is a decision now, not a question.
+
+**And his standing preference, which this does not satisfy:** *"the truly
+native way would still be better."* It should not be argued away. Note the
+inversion it leaves, because it is the honest summary of M7 and of today:
+**Sublime's own panel is keyboard-complete and mouse-dead** — every key
+works, no button does, and its chrome is beyond reach — while **ours can be
+both.** Whoever picks this up should read that as a reason to keep asking
+about the native panel, not as permission to stop.
 
 **Sublime's own panel is a different matter** and gains much less: its dead
 buttons cannot be hidden, so controls of ours would sit beside three inert
