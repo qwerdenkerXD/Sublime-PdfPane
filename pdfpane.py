@@ -592,8 +592,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
         asked. Cheap: a list append, only while a find panel is up over a
         PdfPane tab.
         """
-        if window is not None and findui.watching(window):
-            findui.trace("%s saw %s" % (where, command_name))
+        if window is None or not findui.watching(window):
+            return
+        # Two rings, deliberately. Everything goes in for the enter
+        # question; only what arrives WHILE THE PANEL ITSELF HAS FOCUS
+        # counts as evidence about the buttons, because a button press does
+        # not move the focus and everything else does. Without that gate the
+        # first run reported YES -- and the evidence was the command
+        # palette's own typing, from opening the diagnostics report.
+        findui.trace("%s%s saw %s"
+                     % ("while the panel had focus: "
+                        if findui.panel_focused(window) else "",
+                        where, command_name))
 
     def _seen_effect(self, view, what):
         """Something CHANGED while a find panel is up -- not a command.
@@ -606,10 +616,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if view is None:
             return
         window = view.window() or sublime.active_window()
-        if window is not None and findui.watching(window):
-            findui.trace("%s: %s%s" % (what, _describe(view),
-                                       "" if not view.sel()
-                                       else " sel=%r" % (view.sel()[0],)))
+        if window is None or not findui.watching(window):
+            return
+        # Only in the find widget or the PDF tab. The palette, Go to Line
+        # and every other panel are somebody else's business, and counting
+        # them is what produced the false YES.
+        if not (findui.is_find_widget(view)
+                or view.settings().get("pdf_pane")):
+            return
+        findui.trace("%s%s: %s%s"
+                     % ("while the panel had focus: "
+                        if findui.panel_focused(window) else "",
+                        what, _describe(view),
+                        "" if not view.sel() else " sel=%r" % (view.sel()[0],)))
 
     def _find_instead(self, window, command_name, step, unsupported, count):
         """Sublime's find panel, over a PdfPane tab.

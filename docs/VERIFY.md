@@ -338,14 +338,30 @@ question never put to those buttons was not "what did this dispatch" but
 "what changed when it was pressed". All of it stays gated on a find panel
 being open over a PdfPane tab, so it is silent otherwise.
 
-My expectation is still that they are native UI and nothing will fire. It
-costs four clicks to stop one observer speaking for all of them.
+- [x] Four clicks on the buttons, then the diagnostics. **Nothing fired.**
+      Between the find widget taking focus and the palette opening, the
+      trace is empty.
 
-- [ ] `"find_ui": "native"`, open a PDF, `ctrl+f`, then click **Find**,
-      **Find Next**, **Find All** and one option toggle — four clicks.
-- [ ] Run **PdfPane: Find diagnostics** and paste it. The line to read is
-      `Did ANY observer see a button press?`; the trace under it names what
-      fired, if anything.
+**The conclusion stands, now on six observers instead of one.** Find, Find
+Next, Find All and the option toggles reach neither `on_text_command`,
+`on_window_command`, `on_post_text_command` nor `on_post_window_command`,
+and move neither a selection nor a buffer. They are native UI whose action
+never becomes anything a package can see. `find_ui: "native"` therefore
+ships with buttons that cannot be made to work, and that is a fact about
+Sublime rather than a gap in this package.
+
+**The first run of this check reported YES, and it was my detector's
+fault.** It counted anything arriving in those six channels, and what
+arrived was the *command palette's own typing* — from opening the
+diagnostics report — plus `show_panel` (which is `ctrl+f`) and
+`pdf_pane_find` (which is ours). None of it a button. The gate it lacked:
+a button press does **not** move the focus, so only what arrives while the
+find widget is the most recently activated view can be evidence. That gate
+is in now, our own commands are excluded by name, and effects in other
+widgets are not traced at all.
+
+A detector that answers YES for the wrong reason is worse than no detector,
+because it is read as a discovery rather than as noise.
 
 ### Sublime's panel, still there as an option
 

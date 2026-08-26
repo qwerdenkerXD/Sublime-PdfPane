@@ -180,6 +180,7 @@ _TYPED = {}
 # The find panel's input view, per window. Kept rather than looked up:
 # window.views() does not list widgets, so there is no way to find it again
 # once it has been activated -- and it is the only place the query lives.
+_FOCUS = {}             # window id -> "widget" | "tab" | "other"
 _WIDGETS = {}
 
 
@@ -190,10 +191,12 @@ def note_active(view):
         return
     if is_find_widget(view):
         _WIDGETS[window.id()] = view
+        _FOCUS[window.id()] = "widget"
         trace("activated: the find widget (element=%r)"
               % (view.element() if hasattr(view, "element") else "?"))
         return
     if view.settings().get("is_widget"):
+        _FOCUS[window.id()] = "other"
         # Named, not just counted. "some other widget" was the line in the
         # first real trace that could not be told apart from the find panel
         # failing to be recognised, and that ambiguity cost a round.
@@ -201,6 +204,7 @@ def note_active(view):
               % (getattr(view, "element", lambda: None)() or "unnamed"))
         return                              # some other panel; changes nothing
     is_ours = V.for_view(view) is not None
+    _FOCUS[window.id()] = "tab"
     _ACTIVE[window.id()] = view.id() if is_ours else None
     # getattr, because this is a diagnostic and a diagnostic that raises is
     # worse than no diagnostic. Not every view answers every accessor.
@@ -219,6 +223,7 @@ def forget_window(window):
         _ACTIVE.pop(window.id(), None)
         _TYPED.pop(window.id(), None)
         _WIDGETS.pop(window.id(), None)
+        _FOCUS.pop(window.id(), None)
         _TOGGLES.pop(window.id(), None)
 
 
@@ -343,8 +348,26 @@ def watching(window):
     return find_widget(window) is not None and viewer_of(window) is not None
 
 
+def panel_focused(window):
+    """Is the find widget the thing that most recently took focus?
+
+    The gate that the first version of the button check did not have, and
+    it reported a false YES on the first run: the palette's own typing --
+    the reader opening "PdfPane: Find diagnostics" -- was counted as
+    evidence that a button had fired. A detector that answers yes for the
+    wrong reason is worse than no detector, because it is read as a
+    discovery.
+
+    Clicking a find-panel button does NOT move the focus -- the panel stays
+    open and keeps it, measured 2026-08-19 -- so "the widget was the last
+    thing activated" is exactly the window in which a button press could
+    arrive.
+    """
+    return window is not None and _FOCUS.get(window.id()) == "widget"
+
+
 def _button_evidence():
-    """Did anything at all reach us while the find panel had the focus?
+    """Did anything reach us while the find panel itself had the focus?
 
     The recorded conclusion about Sublime's find panel is that its BUTTONS
     dispatch no command, and it rests on a single observer: nothing appeared
@@ -358,10 +381,10 @@ def _button_evidence():
     of them fired. Nothing here proves a button IS answerable; it only
     stops one observer speaking for all of them.
     """
-    return [t for t in TRACE
-            if t.startswith(("on_post_text_command saw",
-                             "on_post_window_command saw",
-                             "selection moved in", "buffer modified in"))]
+    return [t for t in TRACE if t.startswith("while the panel had focus: ")
+            # Our own commands are not evidence of anything: pdf_pane_find
+            # IS ctrl+f, and show_panel is the panel opening.
+            and "pdf_pane_" not in t and "show_panel" not in t]
 
 
 def diagnostics(window):
@@ -389,9 +412,14 @@ def diagnostics(window):
              "  Did it run anyway, after the hook?     %s"
              % ("YES, %d time(s)" % len(post) if post else "NO"),
              "",
-             "  Did ANY observer see a button press?   %s"
-             % ("YES -- see the trace" if _button_evidence()
-                else "no (four command hooks and two effects watched)"),
+             "  Did anything reach us WHILE THE PANEL",
+             "  had the focus?                         %s"
+             % ("YES, %d -- see the trace" % len(_button_evidence())
+                if _button_evidence() else
+                "no (six observers: four command hooks,"),
+             "                                         %s"
+             % ("" if _button_evidence()
+                else " a selection, a buffer)"),
              "",
              "  What that means:",
              "    binding fired, search reached -> it works; the fault is",
