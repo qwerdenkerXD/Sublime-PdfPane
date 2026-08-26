@@ -526,9 +526,13 @@ answer, smallest first.
       click reach us, and can you still type and walk matches.
       | | |
       | --- | --- |
-      | inline appears, panel does not grow | **the answer** — prev/next beside the query, still one line |
-      | only block appears | a two-line prompt, which is the thing you rejected; probably still no |
-      | nothing appears | a panel view accepts a phantom (section 14) but an *input* does not, and that is worth knowing |
+      **ANSWERED: inline is inline and the input stays one line; block grows
+      it.** So the prompt can carry previous/next and the three modes beside
+      the query. Two things left before building it:
+      - [ ] Does a click on the inline control reach us — does the console
+            print `input phantom CLICK`?
+      - [ ] With it there, can you still type, and does `enter` still walk
+            the matches?
       Caveat for Sublime's own panel: its dead buttons cannot be hidden, so
       controls of ours would sit next to three inert ones. Our prompt has no
       such problem.

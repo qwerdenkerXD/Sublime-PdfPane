@@ -1326,6 +1326,40 @@ not proof; one mousemap binding of our own would settle it.
 Still unanswered from D: whether a `title` containing `&#10;` renders as
 two lines. Minor, and only affects how much a tooltip can say.
 
+### An input widget is a surface  *(2026-08-26)*
+
+The `Prompt` docstring has carried this since M7: *"What is lost with the
+panel is the clickable previous/next, and there is nowhere left to put
+them: the API has no button, and minihtml needs a surface."* That is no
+longer true, and the way in was his:
+
+- Sublime's context menu appears on the find panel's **input field**, so an
+  input is a real **view** — where a button is chrome.
+- A view can carry phantoms. **Measured in the editor:** an input widget
+  accepts them, and the two layouts differ exactly as the design needs.
+  **`LAYOUT_INLINE` renders on the same line as the query and the input
+  stays one line tall; `LAYOUT_BLOCK` grows it.**
+
+So the one-line prompt can have controls beside the text — previous, next,
+and the three modes — without becoming the two-line thing that was rejected
+in M7 on sight. Two rules from earlier apply directly: **never draw a
+control with a character** (`◀` and `✕` are arrowheads on one machine and
+empty boxes on the next; a 9×9 bitmap in an RGBA PNG data URL is ~140
+characters and works everywhere), and the phantom hangs off a region at the
+end of the widget's text, so it has to be re-placed as the query changes.
+
+If the modes become clickable, the caption can shrink back to `Find in PDF:`
+— the legend exists only because a one-line label was the sole place left
+to show state.
+
+Still to confirm: that a click on such a control reaches us, and that
+typing and `enter` are unaffected. `PdfPane: Probe the find input with an
+inline control` asks both.
+
+**Sublime's own panel is a different matter** and gains much less: its dead
+buttons cannot be hidden, so controls of ours would sit beside three inert
+ones. Ours has no such problem.
+
 ## Verification
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn
