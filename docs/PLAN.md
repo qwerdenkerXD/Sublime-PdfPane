@@ -1141,21 +1141,49 @@ nothing.
 | a rendered page of the annotated file differs from the plain one | annotations **render for free**; nothing has to be drawn as an overlay |
 | `page.getAnnotations()` reads them back, with type and contents | round trip works (`getRect` throws on a Highlight, which carries QuadPoints instead — an API detail, not a limit) |
 
-So display and storage are solved. **The whole difficulty is input**, and it
-divides cleanly:
+**ANSWERED, 2026-08-26, and it changes the design.** Section 15 of the
+self-check put a `subl:` link on a phantom and gave the command it runs a
+`want_event()`. What came back:
+
+    {'button': 1, 'modifier_keys': {},              'x': 353.5, 'y': 462.5}
+    {'button': 1, 'modifier_keys': {},              'x': 575.5, 'y': 527.5}
+    {'button': 1, 'modifier_keys': {'shift': True}, 'x': 491.5, 'y': 499.5}
+
+**Position, button and held modifiers, all of them.** So the older note in
+this file — that a press on a phantom reaches neither a mousemap nor
+Sublime's own focus handling — is true of the press as an *event* and
+irrelevant the moment the link runs a command instead of calling
+`on_navigate`. Three consequences:
+
+- **One hotspot per page, not a grid.** The 114 KB of word-sized bands is
+  not needed: an `<a>` over the whole page reports the pixel, and
+  `view.window_to_layout((x, y))` converts. Layout units map 1:1 to image
+  pixels here (measured at M2), and `Layout` already turns a layout y into
+  a page and an offset within it.
+- **Shift-click is distinguishable**, so word / line / block granularity is
+  one gesture apart rather than a mode to arm.
+- **`button` is in there too**, which is a right-click gesture for free if
+  one is ever wanted.
+
+The one thing still open is which space `x`/`y` are in — window
+coordinates, almost certainly, since that is the idiom everywhere else a
+command receives a mouse event, and `window_to_layout` is then the
+conversion. The probe now prints the conversion, the scroll offset and the
+layout extent beside the raw event, so clicking the same spot at two scroll
+positions says which number stays put.
+
+So display and storage are solved, and input is now a matter of arithmetic
+this package already does. What is left, in order:
 
 - **Highlight / underline / strikeout over found text — nearly free.** The
   search already computes the quads; writing them as a Highlight annotation
   is the rects we already have plus one `mutool run`.
-- **A sticky note or a FreeText box at a point — needs a click grid.** A
-  press on a phantom reaches only an `<a>`'s `on_navigate`, so a page must
-  be tiled with cells to locate a click. That is the same trick the armed
-  inverse-search click already uses, and `hits_probe` has measured 800 bands
-  on one page, so a 24×16 grid is affordable — armed, on one page, the way
-  `ctrl+shift+j` arms one click today.
-- **Freehand drawing — no.** minihtml delivers a click on an `<a>` and
-  nothing else: no press, no move, no release, so there is no drag anywhere
-  in the API. Ink annotations can be built from clicked points (a polyline),
+- **A sticky note or a FreeText box at a point — one hotspot and one
+  conversion.** No grid, no arming, no per-word bands: the click reports the
+  pixel and `Layout` already knows which page a layout y belongs to.
+- **Freehand drawing — still no.** The event says where a click landed, not
+  where the pointer went: there is no press, no move, no release, so no
+  drag. Ink annotations can be built from clicked points (a polyline),
   which is a different feature wearing the same name.
 
 **And the product question this raises is bigger than the API one: it would

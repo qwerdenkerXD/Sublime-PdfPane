@@ -352,13 +352,25 @@ class PdfPaneSelfcheckEventCommand(sublime_plugin.TextCommand):
             message = ("subl: link ran the command, but NO event was passed "
                        "-- a phantom click cannot say where it landed")
         else:
-            keys = event.get("modifier_keys") if hasattr(event, "get") else None
-            message = ("subl: link event: %r  (keys present: %s; "
-                       "modifier_keys: %s)"
-                       % (event,
-                          ", ".join(sorted(event)) if hasattr(event, "keys")
-                          else type(event).__name__,
-                          keys if keys is not None else "ABSENT"))
+            # ANSWERED 2026-08-26: the dict is
+            # {'button': 1, 'modifier_keys': {'shift': True}, 'x': .., 'y': ..}
+            # -- so a phantom click carries the position, the button AND the
+            # held modifiers. What is left is which space x/y are in. Window
+            # coordinates are the idiom everywhere else a command receives a
+            # mouse event, and window_to_layout() is the conversion; printing
+            # both, plus the scroll offset, lets one click say so for certain:
+            # click the same spot at two different scroll positions and see
+            # which of the two numbers stays put.
+            view = self.view
+            try:
+                layout = view.window_to_layout((event["x"], event["y"]))
+            except Exception as e:
+                layout = "window_to_layout raised %s" % e
+            message = ("subl: link event: %r\n"
+                       "    window_to_layout -> %r\n"
+                       "    viewport_position -> %r  layout_extent -> %r"
+                       % (event, layout, view.viewport_position(),
+                          view.layout_extent()))
         print("PdfPane self-check: " + message)
         sublime.status_message("PdfPane self-check: see the console")
 
