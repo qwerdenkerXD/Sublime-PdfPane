@@ -1138,7 +1138,8 @@ nothing.
 | --- | --- |
 | `page.createAnnotation(kind)` accepts **all sixteen** PDF kinds — Text, FreeText, Highlight, Underline, StrikeOut, Squiggly, Ink, Square, Circle, Line, Polygon, PolyLine, Stamp, Caret, FileAttachment, Redact | none refused |
 | `doc.save(path, "incremental")` | the original bytes are **byte-for-byte the first 116,140 of the new file** — append-only, non-destructive |
-| a rendered page of the annotated file differs from the plain one | annotations **render for free**; nothing has to be drawn as an overlay |
+| a Highlight written over the title of `inherited-box.pdf` renders at image rows 106-127, x 104-340, where `stext` puts that line at 106-128, x 108-337 | annotations **render for free**, on the right words |
+| the same write with the rect **flipped** to PDF user space lands 630 points down the page | **mupdf's annotation API takes stext units, origin top-left, y down** -- the space `pdftext` already works in. No flip, no offset, no scale: the conversion is the identity |
 | `page.getAnnotations()` reads them back, with type and contents | round trip works (`getRect` throws on a Highlight, which carries QuadPoints instead — an API detail, not a limit) |
 
 **ANSWERED, 2026-08-26, and it changes the design.** Section 15 of the
@@ -1175,9 +1176,16 @@ positions says which number stays put.
 So display and storage are solved, and input is now a matter of arithmetic
 this package already does. What is left, in order:
 
-- **Highlight / underline / strikeout over found text — nearly free.** The
-  search already computes the quads; writing them as a Highlight annotation
-  is the rects we already have plus one `mutool run`.
+- **Highlight / underline / strikeout over found text — nearly free**, and
+  literally so: the search already computes the rects and they go into
+  `setQuadPoints` unchanged. Measured 2026-08-26, after getting it wrong
+  first. Flipping y to PDF user space put the highlight 630 points down the
+  page, and checking the band where it was *expected* -- rather than where
+  the numbers said it went -- produced a confident "annotations do not
+  render" across `mutool draw`, `pdftoppm` and our own renderer, under both
+  save modes. The written object had the answer in it the whole time: `736`
+  in, `/QuadPoints[108 106 ...]` out, which is 842-736. **A verdict checked
+  against a region chosen by an assumption is not a measurement.**
 - **A sticky note or a FreeText box at a point — one hotspot and one
   conversion.** No grid, no arming, no per-word bands: the click reports the
   pixel and `Layout` already knows which page a layout y belongs to.
