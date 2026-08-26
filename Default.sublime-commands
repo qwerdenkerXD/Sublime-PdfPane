@@ -134,5 +134,9 @@
     // Reports what the package found and what minihtml actually does on this
     // machine. Ask for its output in a bug report.
     {"caption": "PdfPane: Self-check (takes about a minute)",
-     "command": "pdf_pane_selfcheck"}
+     "command": "pdf_pane_selfcheck"},
+	{
+		"caption": "PdfPane: Probe the find input with a phantom",
+		"command": "pdf_pane_probe_input_phantom"
+	}
 ]

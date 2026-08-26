@@ -503,12 +503,35 @@ PdfPane tab.
 Nothing here blocks the work; these are the questions only the editor can
 answer, smallest first.
 
-- [ ] **The find panel's input field, right-clicked.** Section 16F was
-      answered on a *button*, which turned out to be chrome. The input
-      field **is a view**, so `Context.sublime-menu` may well apply to it —
-      which would put PdfPane's find actions on that panel's own right-click
-      menu. The one genuinely untried thing left on the native panel, and
-      you asked for that door to stay open.
+- [x] **The find panel's input field, right-clicked.** It works — the input
+      is a real view, where the buttons are chrome. So the find actions now
+      live on its right-click menu: find next, find previous, count every
+      match, and the three modes, on Sublime's panel **and** on our own
+      prompt. It does not repair the buttons; it means a mouse user is not
+      stranded.
+      - [ ] Check the entries appear on a find input over a PDF and
+            **nowhere else** — not in an ordinary file, not in a PDF tab
+            with no panel open. `is_visible()` is the only gate a menu entry
+            has.
+
+- [ ] **Can a find input carry a phantom?** Your idea, and the better half
+      of it: never mind Sublime's panel — **our own prompt is a view too**,
+      and the `Prompt` docstring records exactly what the one-line input
+      cost: *"what is lost with the panel is the clickable previous/next,
+      and there is nowhere left to put them."* A view is a surface.
+      Open a find input, then run **PdfPane: Probe the find input with a
+      phantom** from the palette. It puts an INLINE control and a BLOCK one
+      into whichever input is up, prints the layout extent before and after,
+      and asks four things: is anything drawn, did the panel grow, does a
+      click reach us, and can you still type and walk matches.
+      | | |
+      | --- | --- |
+      | inline appears, panel does not grow | **the answer** — prev/next beside the query, still one line |
+      | only block appears | a two-line prompt, which is the thing you rejected; probably still no |
+      | nothing appears | a panel view accepts a phantom (section 14) but an *input* does not, and that is worth knowing |
+      Caveat for Sublime's own panel: its dead buttons cannot be hidden, so
+      controls of ours would sit next to three inert ones. Our prompt has no
+      such problem.
 - [ ] **A `title` with a newline** — does the tooltip render two lines?
       Section 16D left it unanswered. Only affects how much a tooltip can
       say.

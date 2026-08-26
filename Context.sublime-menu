@@ -1,16 +1,39 @@
-// The right-click menu inside a PdfPane tab.
+// The right-click menu, inside a PdfPane tab and on a find input.
 //
-// MEASURED 2026-08-26: button 2 passes straight through a phantom -- the
-// context menu opens over a page, where button 1 is swallowed. So this is a
-// real UI surface over a PDF, and Sublime's own Cut/Copy/Paste is three
-// dead items there.
+// MEASURED 2026-08-26: button 2 passes straight through a phantom, so the
+// context menu opens over a page where a left click is swallowed; and it
+// applies to the find panel's INPUT FIELD, which is a real view, while its
+// BUTTONS raise only their own tooltip because they are chrome. The dead
+// buttons cannot be repaired. This is the mouse route that works.
 //
-// Menu items carry no context key; visibility is the command's own
-// is_visible(), which is why every entry here must define one. The probe
-// below answers the one thing still unknown about this route: whether a
-// menu invocation carries the press's coordinates, which decides whether a
-// menu item can act on the WORD that was clicked or only on the page.
+// Menu items carry no context key: is_visible() on the command is the only
+// gate an entry has, which is why every command named here defines one.
 [
+	{
+		"caption": "PdfPane: Find next",
+		"command": "pdf_pane_menu_find", "args": {"do": "next"}
+	},
+	{
+		"caption": "PdfPane: Find previous",
+		"command": "pdf_pane_menu_find", "args": {"do": "prev"}
+	},
+	{
+		"caption": "PdfPane: Count every match",
+		"command": "pdf_pane_menu_find", "args": {"do": "all"}
+	},
+	{ "caption": "-", "id": "pdfpane_find_modes" },
+	{
+		"caption": "PdfPane: Regular expressions",
+		"command": "pdf_pane_menu_find", "args": {"do": "regex"}
+	},
+	{
+		"caption": "PdfPane: Case sensitive",
+		"command": "pdf_pane_menu_find", "args": {"do": "case"}
+	},
+	{
+		"caption": "PdfPane: Whole word",
+		"command": "pdf_pane_menu_find", "args": {"do": "word"}
+	},
 	{
 		"caption": "PdfPane: what did this press carry?",
 		"command": "pdf_pane_context_probe"

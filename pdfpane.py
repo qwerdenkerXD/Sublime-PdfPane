@@ -1495,6 +1495,69 @@ class PdfPaneFindRefocusCommand(sublime_plugin.TextCommand):
         return True
 
 
+class PdfPaneMenuFindCommand(sublime_plugin.TextCommand):
+    """The find actions, on the right-click menu of a find input.
+
+    MEASURED 2026-08-26: Sublime's context menu applies to the find panel's
+    INPUT FIELD -- it is a real view -- while its BUTTONS raise only their
+    own tooltip, because they are chrome. So the panel's dead buttons cannot
+    be repaired, but a mouse user need not be stranded: this puts find next,
+    find previous, count-every-match and the three modes one right-click
+    away, on our own prompt as well as on Sublime's panel.
+
+    A separate command rather than `is_visible` on the existing ones. Those
+    are reached by key bindings, `is_enabled` on them is deliberately
+    unconditional -- a False there is what cost three rounds in M7 -- and
+    adding a second gate to a load-bearing command to satisfy a menu is how
+    that bug would come back wearing a different hat.
+    """
+
+    DO = {"next": ("step", True), "prev": ("step", False),
+          "all": ("all", None), "regex": ("toggle", "regex"),
+          "case": ("toggle", "case"), "word": ("toggle", "whole_word")}
+
+    def is_visible(self, do="next"):
+        """Only on a find input, and only over a PdfPane tab.
+
+        Menu entries have no context key, so this is the only gate one has,
+        and an entry leaking into every right-click in the editor would be
+        worse than no entry at all.
+        """
+        if do not in self.DO:
+            return False
+        window = self.view.window() or sublime.active_window()
+        if window is None or findui.viewer_of(window) is None:
+            return False
+        return bool(findui.is_find_widget(self.view)
+                    or findui.prompt_owning(self.view) is not None)
+
+    def is_enabled(self, do="next"):
+        return self.is_visible(do)
+
+    def run(self, edit, do="next"):
+        kind, arg = self.DO.get(do, (None, None))
+        window = self.view.window() or sublime.active_window()
+        prompt = findui.prompt_owning(self.view)
+        if kind == "step":
+            if prompt is not None:
+                prompt.step(arg)
+            elif not findui.native_step(window, arg):
+                sublime.status_message("PdfPane: no PDF behind this panel")
+        elif kind == "all":
+            if not findui.native_count(window):
+                sublime.status_message("PdfPane: no PDF behind this panel")
+        elif kind == "toggle":
+            if prompt is not None:
+                prompt.toggle(arg)
+            else:
+                # Sublime's own panel owns its toggles; ours only watches
+                # them go past. Running Sublime's command keeps the two in
+                # step, which is the whole of how that state is tracked.
+                window.run_command({"regex": "toggle_regex",
+                                    "case": "toggle_case_sensitive",
+                                    "whole_word": "toggle_whole_word"}[arg])
+
+
 class PdfPaneFindDiagnosticsCommand(sublime_plugin.WindowCommand):
     """What the find plumbing knows and what it actually did.
 

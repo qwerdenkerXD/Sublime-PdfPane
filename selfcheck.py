@@ -33,6 +33,7 @@ import zlib
 import sublime
 import sublime_plugin
 
+from . import findui
 from . import viewer as V
 from .renderer import encode_png, png_size, solid_png
 
@@ -332,6 +333,92 @@ class PdfPaneSelfcheckCommand(sublime_plugin.WindowCommand):
 
     def run(self):
         _Check(self.window).start()
+
+
+class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
+    """Can a find input carry a phantom -- ours, or Sublime's own?
+
+    Run it with a find UI open. It finds whichever input is up, measures the
+    view, puts two phantoms in it, and measures again.
+
+    Why it matters. The `Prompt` docstring records what the one-line input
+    cost: "What is lost with the panel is the clickable previous/next, and
+    there is nowhere left to put them: the API has no button, and minihtml
+    needs a surface." A view IS a surface -- and both inputs are views, as
+    the context menu appearing on them proved. If a phantom lands in one,
+    the prompt can carry working controls of its own.
+
+    Two layouts, because they answer different questions. LAYOUT_BLOCK puts
+    the phantom on its own line, which would make a one-line prompt two
+    lines -- and "the one-line input field is good, the panel is not" was
+    the judgement that produced the current UI, so a block phantom is
+    probably a no even if it works. LAYOUT_INLINE would sit it beside the
+    query on the same line, which is the shape that would actually be worth
+    having.
+
+    Sublime's own panel is measured too, but with a caveat worth saying out
+    loud before anyone gets excited: its dead buttons cannot be hidden --
+    nothing reaches panel chrome -- so controls of ours there would sit
+    NEXT to three inert ones, which may well look worse than the panel does
+    now.
+    """
+
+    def run(self):
+        widget = findui.find_widget(self.window)
+        which = "Sublime's find panel"
+        if widget is None:
+            prompt = findui.bar_for(self.window)
+            widget = prompt.widget if prompt is not None else None
+            which = "PdfPane's own prompt"
+        if widget is None or not widget.is_valid():
+            return sublime.status_message(
+                "PdfPane: open a find input first, then run this")
+
+        before = widget.layout_extent()
+        end = widget.size()
+        pressed = []
+
+        def clicked(href):
+            pressed.append(href)
+            print("PdfPane self-check: input phantom CLICK %s" % href)
+            sublime.status_message("PdfPane self-check: the control answered")
+
+        control = ('<body id="pdfpane" style="margin:0; padding:0;">'
+                   '<a href="pdfpane:probe/%s">'
+                   '<img src="%s" width="24" height="14"></a></body>')
+        ps = sublime.PhantomSet(widget, "pdfpane_selfcheck_input")
+        ps.update([
+            sublime.Phantom(sublime.Region(end, end),
+                            control % ("inline", _HIGHLIGHT),
+                            sublime.LAYOUT_INLINE, clicked),
+            sublime.Phantom(sublime.Region(end, end),
+                            control % ("block", _SWATCH),
+                            sublime.LAYOUT_BLOCK, clicked),
+        ])
+        _keep.append(ps)
+
+        def measure():
+            after = widget.layout_extent() if widget.is_valid() else None
+            report = [
+                "PdfPane self-check: input phantom probe",
+                "  surface            %s" % which,
+                "  element            %r"
+                % (widget.element() if hasattr(widget, "element") else "?"),
+                "  layout_extent      %r -> %r" % (before, after),
+                "  phantoms accepted  %d"
+                % (len(widget.query_phantoms([]))
+                   if hasattr(widget, "query_phantoms") else -1),
+                "",
+                "  Now look at the input, and report:",
+                "    1. is anything drawn in it at all?",
+                "    2. did the panel grow taller, and by how much?",
+                "    3. click whatever appeared -- does the console print",
+                "       'input phantom CLICK'?",
+                "    4. can you still type, and does enter still walk?",
+            ]
+            print("\n".join(report))
+
+        sublime.set_timeout(measure, 300)
 
 
 class PdfPaneContextProbeCommand(sublime_plugin.TextCommand):
