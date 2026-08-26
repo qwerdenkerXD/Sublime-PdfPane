@@ -823,6 +823,46 @@ class Viewer:
         self._points_size = -1
         self._pushed = None
 
+    def buffer_is_ours(self):
+        """Is the buffer still one line per page?
+
+        MEASURED, 2026-08-26: retargeting a tab back onto its PDF makes
+        Sublime read the file into the buffer, and that is NOT reported as
+        a reload -- `on_reload` never fires, so nothing called
+        rebuild_buffer() and the phantoms ended up laid over the document's
+        own bytes ("the PDF view vanishes, it becomes the original text").
+
+        Every offset in layout.py is derived from the one-line-per-page
+        shape, so that shape is the invariant, and anything that could have
+        disturbed it asks here rather than assuming. Two cheap questions:
+        the line count, and whether the last line is the one write_buffer()
+        would have written.
+
+        Answers True when it cannot tell. A rebuild replaces the reader's
+        buffer, and doing that on a guess is worse than not doing it: the
+        callers are all places where a wrong shape is visible anyway.
+        """
+        if not self.layout or not self.view.is_valid():
+            return True
+        try:
+            n = self.n_pages()
+            if self.view.rowcol(self.view.size())[0] + 1 != n:
+                return False
+            digits = len(str(n))
+            last = self.view.substr(self.view.line(self.view.size()))
+            return last == "%*d / %d" % (digits, n, n)
+        except Exception:
+            return True
+
+    def ensure_buffer(self):
+        """Repair the buffer if something replaced it. True if it did."""
+        if self.buffer_is_ours():
+            return False
+        print("PdfPane: the buffer of %s is not one line per page any more "
+              "-- rebuilding it" % os.path.basename(self.path))
+        self.rebuild_buffer()
+        return True
+
     def rebuild_buffer(self):
         """Put the buffer back after Sublime reloaded the file into it.
 
@@ -3049,7 +3089,13 @@ class Viewer:
             self.search.start_page = min(self.search.start_page,
                                          max(0, self.n_pages() - 1))
         self.apply_width()
-        if self.n_pages() != old_pages:
+        # Not only when the page COUNT changed. That was the whole test
+        # until 2026-08-26, and it meant a tab whose buffer had been
+        # replaced by the document's own bytes -- same page count -- came
+        # back from "PdfPane: Reload" with the pages embedded in the PDF
+        # source. Reload is the reader's escape hatch; it has to repair the
+        # shape, not just the geometry.
+        if self.n_pages() != old_pages or not self.buffer_is_ours():
             self.write_buffer()
         self.apply_phantoms()
         self.restore_anchor()

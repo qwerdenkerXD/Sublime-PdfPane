@@ -1049,6 +1049,24 @@ leave the damage in place. **A guard that tests for a catastrophic failure
 cannot see a subtle one, so do not trade the catastrophe for the
 subtlety.**
 
+**And the diversion found an older bug on its first run.** Retargeting the
+tab back onto its PDF makes Sublime read the file into the buffer, and it
+does **not** report that as a reload — `on_reload`, where
+`rebuild_buffer()` has always been wired, never fires. The tab showed the
+document's own bytes with the phantoms laid over them. The part that was
+already broken: **`PdfPane: Reload` rewrote the buffer only when the page
+count had changed**, and a clobbered buffer has the same page count, so the
+reader's one escape hatch came back with the pages embedded in PDF source.
+
+One-line-per-page is now an invariant with a name — `buffer_is_ours()`, a
+line count plus one line's text — and three holders: the diversion repairs
+after the retarget, Reload rebuilds whenever the shape is wrong, and a tab
+repairs itself on activation. **The lesson is the one this file keeps
+learning: a repair keyed to the cause it was written for (`on_reload`, "the
+page count changed") does not fire for the next cause. Key it to the
+INVARIANT instead, and every cause is covered, including the ones not
+thought of yet.**
+
 ## Verification
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn

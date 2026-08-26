@@ -201,11 +201,35 @@ tab to a throwaway file, `on_post_save` puts the name back. Whether Sublime
 resolves the destination before or after that hook is undocumented, so the
 snapshot still stands behind it and the console says which happened.
 
-- [ ] File > Save on a **copy** again. Best case is a new line, **`the save
-      was diverted -- N bytes went to a temp file and X was never opened
-      for writing`**, and no reload of the tab. If instead you get the two
-      old lines, the retarget is ignored on this build and the net caught it
-      as before — either way the PDF is intact; tell me which appeared.
+- [x] File > Save on a **copy**: **the save diverts** — the document is
+      never opened for writing.
+      - your note: *the PDF view vanishes, it becomes the original text.
+        And on pdfpane reload the pages embed into the original text.*
+
+**Putting the name back reads the file into the buffer, and Sublime does
+not call that a reload.** `on_reload` is where `rebuild_buffer()` has always
+been wired, so nothing put the one-line-per-page shape back and the
+phantoms ended up laid over the document's own bytes. Worse, **`PdfPane:
+Reload` could not repair it**: it rewrote the buffer only when the page
+*count* had changed, which a clobbered buffer does not change — so the
+reader's escape hatch came back with the pages embedded in the PDF source.
+That second half is the older bug; the diversion only made it reachable.
+
+The shape is an invariant now, and three places hold it: the diversion
+repairs the buffer when the name comes back (now, next tick, and once more
+a moment later, because the load's timing is not knowable from here);
+`PdfPane: Reload` rebuilds whenever the shape is wrong, not only when the
+page count moved; and a tab repairs itself when you next look at it. The
+check is a line count and one line's text, so it costs nothing when
+nothing is wrong. `nav_probe.py` covers all of it — and its stub grew a
+real buffer to do so, because `size() -> 0` cannot tell a good buffer from
+a clobbered one.
+
+- [ ] File > Save on a copy once more. `the save was diverted …`, and the
+      tab still shows the **pages** — no PDF source, before or after.
+- [ ] **PdfPane: Reload** on that tab: still pages.
+- [ ] And if you ever see a tab full of PDF source again, switching away
+      and back should now fix it by itself. Tell me if it does not.
 ## 3. Search: one input line
 
 The buttons on Sublime's find panel dispatch no command — your log, clicking

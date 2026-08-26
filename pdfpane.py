@@ -744,8 +744,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             view.close()
 
     def on_activated_async(self, view):
-        if V.for_view(view):
+        viewer = V.for_view(view)
+        if viewer:
             V.ensure_ticking()
+            # Cheap invariant, at the moment the reader looks at the tab: if
+            # anything replaced one-line-per-page with the document's own
+            # bytes, the tab repairs itself instead of staying broken until
+            # it is closed. Two API calls when nothing is wrong.
+            viewer.ensure_buffer()
 
     # The command interception above is the guard; this is what happens if it
     # ever fails. Sublime is being told the buffer belongs to the PDF, and the
@@ -886,6 +892,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
             os.unlink(temp)
         except OSError:
             pass
+        # Putting the name back makes Sublime read the file into the
+        # buffer, and it does NOT report that as a reload -- on_reload never
+        # fires, so the tab was left showing the PDF's own bytes with the
+        # phantoms laid over them. Measured in the editor, 2026-08-26, the
+        # first time this diversion ran.
+        #
+        # Three attempts because the load's timing is not knowable from
+        # here: now, in case retarget() reads the file synchronously; on the
+        # next tick; and once more a moment later. Each asks the buffer's
+        # shape first, so the ones that are not needed cost a line count.
+        self._repair(view)
+        sublime.set_timeout(lambda: self._repair(view), 0)
+        sublime.set_timeout(lambda: self._repair(view), 300)
         if quiet:
             return None
         if landed:
@@ -893,6 +912,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
                   "temp file and %s was never opened for writing"
                   % (landed, os.path.basename(path)))
         return landed
+
+    def _repair(self, view):
+        """One line per page, if something replaced the buffer."""
+        if not view.is_valid():
+            return
+        viewer = V.for_view(view)
+        if viewer is not None:
+            viewer.ensure_buffer()
 
     def on_post_save(self, view):
         # The name comes back first: everything below compares file_name()

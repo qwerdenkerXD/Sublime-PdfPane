@@ -27,7 +27,12 @@ def check(label, ok, detail=""):
     if not ok: FAIL.append(label)
 
 class FakeView:
-    def __init__(self): self._s = sublime._Settings(); self._st = {}; self.y = 0.0
+    def __init__(self):
+        self._s = sublime._Settings(); self._st = {}; self.y = 0.0
+        # A real buffer, not a stub that answers 0. The one-line-per-page
+        # shape is what every offset in layout.py is derived from, and
+        # `size() -> 0` cannot tell a correct buffer from a clobbered one.
+        self._text = ""
     def id(self): return 1
     def is_valid(self): return True
     def window(self): return None
@@ -35,7 +40,9 @@ class FakeView:
     def viewport_extent(self): return (900.0, 800.0)
     def layout_extent(self): return (900.0, 40000.0)
     def set_read_only(self, ro): pass
-    def run_command(self, name, args=None): pass
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_replace":
+            self._text = args["text"]
     def set_name(self, name): pass
     def assign_syntax(self, s): pass
     def retarget(self, path): pass
@@ -46,7 +53,17 @@ class FakeView:
     def erase_status(self, k): self._st.pop(k, None)
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
-    def size(self): return 0
+    def size(self): return len(self._text)
+    def substr(self, region):
+        return self._text[region.begin():region.end()]
+    def rowcol(self, point):
+        head = self._text[:point]
+        row = head.count("\n")
+        return (row, point - (head.rfind("\n") + 1))
+    def line(self, point):
+        start = self._text.rfind("\n", 0, point) + 1
+        end = self._text.find("\n", point)
+        return sublime.Region(start, len(self._text) if end < 0 else end)
 
 backend = detect_backend("mupdf")
 view = FakeView()
@@ -143,6 +160,37 @@ v4.sync_wanted()
 v4.remember_place()
 check("and a reopen does not walk the page backwards",
       V.remembered_page(PDF) == 3, "came back as %s" % V.remembered_page(PDF))
+
+# ----------------------------------------------------------------------
+# the buffer shape, which is an invariant and was not checked anywhere
+# ----------------------------------------------------------------------
+# From the editor, 2026-08-26: "the PDF view vanishes, it becomes the
+# original text". Retargeting a tab back onto its PDF makes Sublime read
+# the file into the buffer and does NOT report it as a reload, so nothing
+# put the shape back -- and "PdfPane: Reload" rewrote the buffer only when
+# the page COUNT had changed, so the reader's escape hatch came back with
+# the pages embedded in the PDF's source.
+v.write_buffer()
+check("write_buffer gives one line per page",
+      v.buffer_is_ours() and view._text.count("\n") + 1 == v.n_pages(),
+      "%d lines for %d pages" % (view._text.count("\n") + 1, v.n_pages()))
+
+with open(PDF, "rb") as handle:                 # what Sublime would load
+    view._text = handle.read().decode("latin-1")
+check("a buffer holding the document's own bytes is spotted",
+      not v.buffer_is_ours(),
+      "%d lines" % (view._text.count("\n") + 1,))
+check("and ensure_buffer puts it back",
+      v.ensure_buffer() and v.buffer_is_ours())
+check("and says so only when there was something to do",
+      v.ensure_buffer() is False)
+
+# The same document, one line short of the shape: the line count alone is
+# not the test, because a page could be lost without changing it.
+view._text = view._text.rsplit("\n", 1)[0] + "\nnot a page line"
+check("a buffer of the right length but the wrong content is spotted",
+      not v.buffer_is_ours())
+v.ensure_buffer()
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
