@@ -64,32 +64,26 @@ another module's exception by a bare name.
 - [x] Open `Downloads\Sill, Franz-Eric.pdf` once more. **It asks.**
       - your note: *hyperlinks aren't working there*
 
-**The links, in that document.** Not the encryption and not the
-permissions — both measured today. A linked fixture encrypted with
-`aes-128` returns its 22 link rectangles with the password, and encrypting
-it again with the extract permission cleared changes nothing: mupdf reads
-annotations and text either way. The password does reach `links()` — the
-Viewer holds it and passes it to every call.
+**The links, in that document: there are none.** `ready 0 True` — the pass
+ran and came back, the Viewer holds the password, and the document reports
+**zero link annotations**. Not the encryption and not the permissions,
+both measured: a linked fixture encrypted with `aes-128` returns its 22
+link rectangles with the password, and encrypting it again with the
+extract permission cleared changes nothing.
 
-So it is either that document (a PDF whose cross-references are not link
-annotations at all — plenty of exporters draw them as coloured text and
-nothing else) or something in this tab. One line in the console tells us
-which, with that PDF in front:
+So there is nothing to fix here — a PDF's clickable regions are `/Link`
+annotations, and plenty of documents draw cross-references as coloured
+underlined text and stop there. **Printing to PDF flattens them**, which is
+the usual way a CV loses its links.
 
-```python
-import PdfPane.viewer as V
-v = V.for_view(sublime.active_window().active_view())
-print(v.links_state, sum(len(x) for x in v.links_by_page.values()),
-      v.password is not None)
+If you want it confirmed without PdfPane in the picture, this counts the
+same thing straight out of the file and agreed exactly with us on the
+fixtures (22 and 0):
+
+```sh
+mutool show -p 'the-password' "/mnt/c/Users/Franz-Eric Sill/Downloads/Sill, Franz-Eric.pdf" grep \
+  | grep -c "/Subtype */Link"
 ```
-
-- [ ] Paste those three values.
-      | `links_state` | what it means |
-      | --- | --- |
-      | `ready` with a count of 0 | the document has no link annotations; nothing to fix |
-      | `ready` with a count > 0 | they were read and the hotspots are not being drawn — a bug in this package |
-      | `failed` | the console has a `could not read links:` line above; paste that too |
-      | `absent` or `reading` | the pass never ran or never came back |
 
 ## 2. Fixed since your last pass
 
