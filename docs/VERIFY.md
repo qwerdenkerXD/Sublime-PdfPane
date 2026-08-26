@@ -441,6 +441,31 @@ fallback and needs no modifier at all.
       | a dict with `x` and `y` | one hotspot per page, pixel precision — and the corner and units are in the numbers |
       | ...and `modifier_keys` in it | shift-click is distinguishable, and your gesture works as you described it |
 
+## What a right-click carries
+
+Section 16F found that **button 2 passes straight through a phantom** — the
+context menu opens over a page, where a left click is swallowed. That makes
+the right-click menu a real UI surface over a PDF, and it is where the
+annotation commands belong: discoverable, unlike a modifier gesture, and
+Sublime's own Cut/Copy/Paste is three dead items there.
+
+Two things about that route are still unknown, and one command answers both.
+`Context.sublime-menu` now carries a single probe entry, hidden outside a
+PdfPane tab.
+
+- [ ] **Right-click a page**, choose *"PdfPane: what did this press
+      carry?"*, and paste the console line.
+      | what comes back | what it means |
+      | --- | --- |
+      | an event with `x` and `y` | a menu item can act on the **word** that was right-clicked, and the press came through the mouse path — so mousemaps see button 2 over a phantom, a second click route |
+      | an event with only `modifier_keys` | the menu knows *how* it was invoked but not *where* — items can act on the page or on a prior selection, not on a word |
+      | `NO event` | the menu is raised natively, below anything a package can read |
+
+- [ ] While you are there: does the entry appear **only** in a PDF tab? A
+      menu item has no context key — `is_visible()` is its only gate, and
+      an entry leaking into every right-click in the editor would be worse
+      than no entry.
+
 ## The self-check's standing human answers
 
 Answered on 2026-08-18 and confirmed by you: the later of two overlapping

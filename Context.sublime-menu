@@ -1,0 +1,18 @@
+// The right-click menu inside a PdfPane tab.
+//
+// MEASURED 2026-08-26: button 2 passes straight through a phantom -- the
+// context menu opens over a page, where button 1 is swallowed. So this is a
+// real UI surface over a PDF, and Sublime's own Cut/Copy/Paste is three
+// dead items there.
+//
+// Menu items carry no context key; visibility is the command's own
+// is_visible(), which is why every entry here must define one. The probe
+// below answers the one thing still unknown about this route: whether a
+// menu invocation carries the press's coordinates, which decides whether a
+// menu item can act on the WORD that was clicked or only on the page.
+[
+	{
+		"caption": "PdfPane: what did this press carry?",
+		"command": "pdf_pane_context_probe"
+	}
+]

@@ -30,6 +30,7 @@ WIRING = ["Default.sublime-commands",
           "Default (Windows).sublime-keymap",
           "Example.sublime-keymap",
           "Example.sublime-mousemap",
+          "Context.sublime-menu",
           "Main.sublime-menu",
           "Side Bar.sublime-menu",
           "Tab Context.sublime-menu"]

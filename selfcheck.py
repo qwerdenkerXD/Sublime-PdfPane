@@ -334,6 +334,54 @@ class PdfPaneSelfcheckCommand(sublime_plugin.WindowCommand):
         _Check(self.window).start()
 
 
+class PdfPaneContextProbeCommand(sublime_plugin.TextCommand):
+    """What a RIGHT-click carries, when it comes back through a menu.
+
+    Section 16F measured that button 2 passes straight through a phantom:
+    right-clicking a page opens Sublime's context menu, where a left click
+    is swallowed. That makes `Context.sublime-menu` a real UI surface over a
+    PDF -- and Cut/Copy/Paste, the three items Sublime puts there, are
+    meaningless on one.
+
+    Two things are still unknown about that route, and this answers both.
+
+    1. Does a menu invocation carry the press's COORDINATES? `changelog.txt`
+       records `modifier_keys` being added to menu event dicts at build 4107
+       and says nothing about x/y. With them, a menu item can act on the
+       word that was right-clicked; without them, only on the page.
+    2. Which layer caught the press. `context_menu` is bound in the Default
+       mousemaps as a `press_command`, so either mousemaps do see button 2
+       over a phantom -- which would be a second click route -- or the menu
+       is raised natively, below the mousemap layer. An event carrying a
+       position is evidence for the first.
+
+    Hidden outside a PdfPane tab, because a menu item has no context key of
+    its own: is_visible() is the only gate a menu entry has.
+    """
+
+    def want_event(self):
+        return True
+
+    def is_visible(self):
+        return bool(self.view.settings().get("pdf_pane"))
+
+    def run(self, edit, event=None):
+        if event is None:
+            message = ("the context menu ran the command with NO event -- a "
+                       "menu item cannot know where the press landed")
+        else:
+            try:
+                layout = self.view.window_to_layout((event["x"], event["y"]))
+            except Exception as e:
+                layout = "no x/y (%s)" % e
+            message = ("context menu event: %r\n"
+                       "    window_to_layout -> %r\n"
+                       "    viewport_position -> %r"
+                       % (event, layout, self.view.viewport_position()))
+        print("PdfPane self-check: " + message)
+        sublime.status_message("PdfPane self-check: see the console")
+
+
 class PdfPaneSelfcheckEventCommand(sublime_plugin.TextCommand):
     """What a phantom's subl: link hands to the command it runs.
 
