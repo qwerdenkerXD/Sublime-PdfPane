@@ -562,6 +562,7 @@ class Viewer:
         self._text_wake = False
         self._index_want = None     # (lo, hi) chunk the worker should read
         self._links_want = False    # one whole-document link pass
+        self._repairing = False     # a buffer repair is queued on the UI thread
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         # Pages split out of a batch that came back unreadable as a batch,
@@ -855,7 +856,12 @@ class Viewer:
             return True
 
     def ensure_buffer(self):
-        """Repair the buffer if something replaced it. True if it did."""
+        """Repair the buffer if something replaced it. True if it did.
+
+        Must run on the UI thread: it writes to the view. poll() only ever
+        schedules it.
+        """
+        self._repairing = False
         if self.buffer_is_ours():
             return False
         print("PdfPane: the buffer of %s is not one line per page any more "
@@ -3202,6 +3208,30 @@ class Viewer:
             self.close()
             return
         if not self.layout:
+            return
+
+        # The buffer's shape, before anything reads a measurement off it.
+        #
+        # This is the tick, not a timer, because the timing is not knowable
+        # from here: retargeting the tab back onto its PDF makes Sublime
+        # read the file into the buffer somewhere around a second later,
+        # with no event to hang a repair on -- so the repair was guessing at
+        # delays and missing. Twice a line count, eight times a second, is
+        # cheaper than being wrong about when.
+        #
+        # And it must come BEFORE calibrate() below: a buffer holding the
+        # document's own bytes has a layout height with nothing to do with
+        # the pages, and feeding that to calibrate() poisons the per-page
+        # chrome for the rest of the session -- which is what "scrolling
+        # through it loads pages into the source" looked like.
+        #
+        # poll() runs on Sublime's async thread and ensure_buffer() writes
+        # to the view, so it is scheduled rather than called, and the flag
+        # keeps a slow repair from being queued eight times a second.
+        if not self.buffer_is_ours():
+            if not self._repairing:
+                self._repairing = True
+                sublime.set_timeout(self.ensure_buffer, 0)
             return
 
         # A width change means a refit. The threshold and the cooldown both

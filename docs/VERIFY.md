@@ -225,11 +225,27 @@ nothing is wrong. `nav_probe.py` covers all of it — and its stub grew a
 real buffer to do so, because `size() -> 0` cannot tell a good buffer from
 a clobbered one.
 
-- [ ] File > Save on a copy once more. `the save was diverted …`, and the
-      tab still shows the **pages** — no PDF source, before or after.
+**Round two of the same thing, from your second pass:** *"on save I see
+source … it takes a second, then the view becomes source"* — with tab
+switch and Reload both fixing it. So the repair was right and its *timing*
+was wrong: I had it firing immediately and 300 ms later, and Sublime reads
+the file in about a **second** after the retarget, with no event to hang a
+repair on. Guessing at delays is what that was.
+
+It is on the tick now: `poll()` already runs eight times a second, and it
+checks the buffer's shape **before** it reads any measurement off it. That
+second part matters — a buffer holding the document's own bytes has a
+layout height with nothing to do with the pages, and `calibrate()` was
+being handed that height, which poisons the per-page chrome for the rest of
+the session. That is what *"scrolling then through it, it loads pages into
+the source"* was.
+
+- [ ] File > Save on a copy once more. The tab should stay on the **pages**
+      — at worst a flicker, not a second of source, and not until you switch
+      tabs.
+- [ ] Then scroll it. The pages must sit where they did before the save; if
+      the spacing looks wrong, the chrome was poisoned and I want to know.
 - [ ] **PdfPane: Reload** on that tab: still pages.
-- [ ] And if you ever see a tab full of PDF source again, switching away
-      and back should now fix it by itself. Tell me if it does not.
 ## 3. Search: one input line
 
 The buttons on Sublime's find panel dispatch no command — your log, clicking

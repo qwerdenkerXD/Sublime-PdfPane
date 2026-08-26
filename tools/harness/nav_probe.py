@@ -192,6 +192,25 @@ check("a buffer of the right length but the wrong content is spotted",
       not v.buffer_is_ours())
 v.ensure_buffer()
 
+# And the tick is what actually catches it. The load that clobbers the
+# buffer arrives about a second after the retarget that caused it, with no
+# event to hang a repair on -- so poll() checks the shape, before it reads
+# any measurement off the buffer, and schedules the repair onto the UI
+# thread. It must NOT write to the view itself: poll() runs on Sublime's
+# async thread.
+with open(PDF, "rb") as handle:
+    view._text = handle.read().decode("latin-1")
+before = v.layout.chrome
+v.poll()
+check("poll spots a clobbered buffer without touching the view",
+      not v.buffer_is_ours() and v._repairing is True,
+      "repairing=%r" % (v._repairing,))
+check("and does not feed the wrong height to calibrate",
+      v.layout.chrome == before, "%.2f -> %.2f" % (before, v.layout.chrome))
+sublime.drain()
+check("and the queued repair puts the pages back",
+      v.buffer_is_ours() and v._repairing is False)
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

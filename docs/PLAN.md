@@ -1067,6 +1067,18 @@ page count changed") does not fire for the next cause. Key it to the
 INVARIANT instead, and every cause is covered, including the ones not
 thought of yet.**
 
+*And the same mistake once more, in the repair itself:* the first version
+fired immediately and 300 ms later, which is a guess about when Sublime
+reads the file — measured, it is about a **second**. So the check moved to
+`poll()`, which already runs eight times a second: twice a line count per
+tick is cheaper than being wrong about when. It runs **before** the
+calibration below it, because a buffer holding the document's own bytes has
+a layout height with nothing to do with the pages, and `calibrate()` was
+being fed that height — which poisons the per-page chrome for the rest of
+the session, and is what "scrolling through it loads pages into the source"
+was. poll() is on Sublime's async thread, so it schedules the repair rather
+than doing it.
+
 ## Verification
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn

@@ -898,13 +898,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # phantoms laid over them. Measured in the editor, 2026-08-26, the
         # first time this diversion ran.
         #
-        # Three attempts because the load's timing is not knowable from
-        # here: now, in case retarget() reads the file synchronously; on the
-        # next tick; and once more a moment later. Each asks the buffer's
-        # shape first, so the ones that are not needed cost a line count.
+        # Twice here, for the case where retarget() reads the file
+        # synchronously or on the next tick. The load is measured to come
+        # about a SECOND later, though, and its timing is not knowable from
+        # here -- so the thing that actually catches it is poll(), which
+        # checks the buffer's shape eight times a second. Guessing at delays
+        # is what this used to do, and it missed.
         self._repair(view)
         sublime.set_timeout(lambda: self._repair(view), 0)
-        sublime.set_timeout(lambda: self._repair(view), 300)
         if quiet:
             return None
         if landed:
