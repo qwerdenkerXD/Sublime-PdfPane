@@ -1288,10 +1288,40 @@ Cut/Copy/Paste is meaningless over a PDF, and a package may supply
 `Context.sublime-menu` gated on `setting.pdf_pane` — so a right-click on a
 page could raise PdfPane's own menu (highlight this line, add a note, copy
 the text, go to source) instead of three dead items. That is a discoverable
-affordance where a modifier gesture is not, and the changelog records that
-**menu invocations carry `modifier_keys` in their event dict** — so the
-open question is whether they carry `x`/`y` as well, which decides whether
-the menu knows *which word* was right-clicked.
+affordance where a modifier gesture is not.
+
+**And it knows where it was raised. Measured 2026-08-26**, through a
+`Context.sublime-menu` item whose command declares `want_event()`:
+
+    {'modifier_keys': {}, 'text_point': 104, 'x': 563.5, 'y': 333.5}
+    window_to_layout  -> (220.5, 18999.5)
+    viewport_position -> (0.0, 18700.0)
+
+Three things, one of them unadvertised:
+
+- **A menu invocation carries the press's coordinates**, so a menu item can
+  act on the word that was right-clicked, not merely on the page.
+- **`x`/`y` are WINDOW coordinates and `window_to_layout` is exact.** Layout
+  y 18999.5 against a viewport at 18700.0 puts the press 299.5 units below
+  the top of the visible area for a window y of 333.5 — the difference is
+  the chrome above the view. This also settles, by strong inference, the
+  space question left open for the phantom-link route in section 15: the
+  same mouse path, the same space.
+- **It also carries `text_point`, which `changelog.txt` never mentions** —
+  the nearest buffer position to the press. Here the buffer is one line per
+  page, so its *row* is the page under the pointer, handed over with no
+  arithmetic at all.
+
+That last is a second, independent route to the page, and section 16's
+probe now prints both to be compared: `text_point` → row → page, beside
+`window_to_layout` → `Layout.anchor_from` → page and offset. Phase 1's
+click design rests on the arithmetic one being right, and a free
+cross-check is worth having.
+
+The layer question is answered by implication: an event carrying
+coordinates came through the mouse path, so **mousemaps very likely do see
+button 2 over a phantom** — a second click route, with modifiers. Evidence,
+not proof; one mousemap binding of our own would settle it.
 
 Still unanswered from D: whether a `title` containing `&#10;` renders as
 two lines. Minor, and only affects how much a tooltip can say.
