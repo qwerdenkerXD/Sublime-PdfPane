@@ -363,6 +363,22 @@ widgets are not traced at all.
 A detector that answers YES for the wrong reason is worse than no detector,
 because it is read as a discovery rather than as noise.
 
+**And closed for good, 2026-08-26.** Right-clicking a find-panel button
+raises **nothing but a tooltip** — not Sublime's context menu, not ours.
+A `Context.sublime-menu` applies to views, so a surface that refuses one is
+not a view, and that is the whole explanation: those buttons are panel
+chrome. No event route can exist to something that is not a view, and no
+coordinate would identify them anyway, since nothing in the API reports
+panel chrome geometry.
+
+Seven observations now: four command hooks, two effects, and the absence of
+a context menu. The reason the native panel stays half-dead is worth
+stating precisely, because it is *not* "the API hides the buttons": **we
+have no model of that surface and no event about it.** Where PdfPane owns
+the model — a page, whose layout it computes — a coordinate is enough to
+say which line and which word was pressed. Where it owns nothing, a
+coordinate is just a number.
+
 ### Sublime's panel, still there as an option
 
 `"find_ui": "native"` — everything except the buttons works:
