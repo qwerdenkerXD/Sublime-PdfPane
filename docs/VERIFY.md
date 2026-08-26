@@ -365,6 +365,40 @@ Not for this pass — listed so they are not forgotten:
 - "Open PDF" lands at the end of the File menu, because Sublime's own File
   children carry no `id` to anchor against.
 
+## The one measurement that decides the annotation input design
+
+**Run `PdfPane: Self-check` and scroll to section 15, the event probe.**
+Everything else about annotations is settled — `mutool` creates all sixteen
+PDF annotation kinds, an incremental save leaves the original bytes
+untouched at the head of the file, and annotated pages render for free. The
+open question is how a click says *what* to annotate.
+
+Two lines in `changelog.txt`, both at build **4107** and so inside our floor:
+minihtml processes `subl:` links by running them as commands, and *"the
+event parameter passed to commands when a minihtml link is clicked changed
+from a two-element list to a dict with the keys x and y"*. If that is true
+here, a page needs **one** hotspot instead of several hundred word-sized
+ones — a dense page has 356 to 443 words, about 114 KB of html per page —
+and a click can be located to the pixel.
+
+`modifier_keys` is the second half. The changelog adds it to the event dicts
+of the quick panel, of input handlers and of *menu* invocations, and says
+nothing about minihtml links. If a held shift does come through, then
+click-a-word-to-highlight and shift-click-for-the-whole-line are one gesture
+apart. If it does not, the granularity has to come from somewhere else — a
+click-cycle (word, then line, then block, then clear) is the obvious
+fallback and needs no modifier at all.
+
+- [ ] Section 15: click the grid **three times** — near the top-left square,
+      near the bottom-right square, and once with **shift** held. Paste the
+      three console lines. Squares are 20 px, the band is 240x80.
+      | what comes back | what it means |
+      | --- | --- |
+      | nothing at all | `subl:` links do not run commands from a phantom; the click grid is the only way |
+      | `NO event was passed` | commands run, but a click cannot say where it landed |
+      | a dict with `x` and `y` | one hotspot per page, pixel precision — and the corner and units are in the numbers |
+      | ...and `modifier_keys` in it | shift-click is distinguishable, and your gesture works as you described it |
+
 ## The self-check's standing human answers
 
 Answered on 2026-08-18 and confirmed by you: the later of two overlapping

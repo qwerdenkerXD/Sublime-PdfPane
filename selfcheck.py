@@ -334,6 +334,35 @@ class PdfPaneSelfcheckCommand(sublime_plugin.WindowCommand):
         _Check(self.window).start()
 
 
+class PdfPaneSelfcheckEventCommand(sublime_plugin.TextCommand):
+    """What a phantom's subl: link hands to the command it runs.
+
+    Reached only from the self-check's section 15. It prints rather than
+    returns because the press happens in the editor and nothing here can
+    synthesise it.
+    """
+
+    def want_event(self):
+        """Opt in. Without this, Command.filter_args deletes the event
+        before run() is ever called -- see sublime_plugin.py."""
+        return True
+
+    def run(self, edit, event=None):
+        if event is None:
+            message = ("subl: link ran the command, but NO event was passed "
+                       "-- a phantom click cannot say where it landed")
+        else:
+            keys = event.get("modifier_keys") if hasattr(event, "get") else None
+            message = ("subl: link event: %r  (keys present: %s; "
+                       "modifier_keys: %s)"
+                       % (event,
+                          ", ".join(sorted(event)) if hasattr(event, "keys")
+                          else type(event).__name__,
+                          keys if keys is not None else "ABSENT"))
+        print("PdfPane self-check: " + message)
+        sublime.status_message("PdfPane self-check: see the console")
+
+
 class _Check:
 
     def __init__(self, window):
@@ -1412,6 +1441,7 @@ class _Check:
         self.show_order_probe(view)
         self.show_cursor_probe(view)
         self.show_panel_probe(view)
+        self.show_event_probe(view)
         sublime.status_message("PdfPane self-check: done")
 
     def one_liner(self):
@@ -1602,6 +1632,57 @@ class _Check:
             'nothing, an overlay cannot be a hotspot on this platform, and '
             'that is worth reporting too.</div>%s%s</body>' % (page, hot),
             sublime.LAYOUT_BLOCK, clicked)])
+        _keep.append(ps)
+
+    def show_event_probe(self, view):
+        """Does a click on a phantom say WHERE it landed, and with what held?
+
+        The question the whole annotation input design turns on. Two facts
+        from `changelog.txt`, both at build 4107 and so inside our floor:
+
+          - "Minihtml now processes subl: links, running them as commands";
+          - "The event parameter passed to commands when a minihtml link is
+            clicked changed from a two-element list to a dict with the keys
+            x and y".
+
+        If that event really arrives, a page needs ONE hotspot instead of a
+        grid of several hundred word-sized ones -- 356 to 443 words on a
+        dense page, about 114 KB of html each time -- and the click can be
+        located to the pixel rather than to a cell. `Command.want_event()`
+        is the opt-in: "receive an Event argument when the command is
+        triggered by a mouse action ... determine which portion of the view
+        was clicked on".
+
+        And `modifier_keys` is the second question. The changelog adds it to
+        the event dicts of the quick panel, of input handlers and of MENU
+        invocations -- and says nothing about minihtml links, which is a
+        reason to measure rather than to assume either way. If a held shift
+        does come through, click-to-highlight-a-word and shift-click-to-take
+        the whole line are one gesture apart. If it does not, the granularity
+        has to come from somewhere else.
+
+        The band is 240x80 with a 20px grid drawn on it, so the answer says
+        which corner the coordinates are counted from and in what units.
+        """
+        point = view.size()
+        ps = sublime.PhantomSet(view, "pdfpane_selfcheck_event")
+        grid = encode_png(_blocks(240, 80, 20, (74, 84, 96), (96, 108, 122)))
+        hot = ('<div style="line-height:0; font-size:0;">'
+               '<a href="subl:pdf_pane_selfcheck_event">'
+               '<img src="%s" width="240" height="80"></a></div>' % grid)
+        ps.update([sublime.Phantom(
+            sublime.Region(point, point),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="padding:6px;">Event probe (section 15): the grid '
+            'below is one &lt;a&gt; whose href is a <b>subl:</b> link, not '
+            'an on_navigate callback. Click it <b>three times</b> -- once '
+            'plainly near the TOP-LEFT square, once near the BOTTOM-RIGHT '
+            'square, and once with <b>shift</b> held. Each click prints a '
+            'line to the console. Please paste all three.<br>'
+            'Squares are 20px. If nothing prints at all, subl: links do not '
+            'run commands from a phantom, and that is the answer.'
+            '</div>%s</body>' % hot,
+            sublime.LAYOUT_BLOCK)])
         _keep.append(ps)
 
     def show_stack_probe(self, view):
