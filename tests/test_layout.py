@@ -445,3 +445,99 @@ class TestLargeDocument(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestPointAt(unittest.TestCase):
+    """The arithmetic a click lands on.
+
+    A press on a page reports window coordinates; the viewer converts them
+    with View.window_to_layout and hands the result here. Everything the
+    annotation and inverse-search work does with a click starts from this
+    function, so it is tested against the inverse -- page_top() -- rather
+    than against numbers typed out by hand, which would only prove that two
+    transcriptions agree.
+    """
+
+    def layout(self):
+        lay = Layout(boxes((600, 800), (600, 800), (300, 800)), chrome=24.0)
+        lay.set_width(600)
+        return lay
+
+    def test_the_top_of_every_page_is_that_page(self):
+        lay = self.layout()
+        for i in range(lay.n_pages()):
+            got = lay.point_at(0, lay.offsets()[i] + lay.chrome)
+            self.assertIsNotNone(got, "page %d" % i)
+            page, _x, y = got
+            self.assertEqual(page, i)
+            self.assertAlmostEqual(y, 0.0, places=6)
+
+    def test_page_top_round_trips_for_every_page_but_the_first(self):
+        # page_top(0) is 0.0 by contract -- the top of the document is not a
+        # boundary -- so it lands in page 0's chrome and not on the image.
+        lay = self.layout()
+        for i in range(1, lay.n_pages()):
+            got = lay.point_at(0, lay.page_top(i))
+            self.assertIsNotNone(got, "page %d" % i)
+            self.assertEqual(got[0], i)
+            self.assertAlmostEqual(got[2], 0.0, places=6)
+
+    def test_a_point_in_the_chrome_is_on_no_page(self):
+        lay = self.layout()
+        for i in range(1, lay.n_pages()):
+            top = lay.offsets()[i]
+            self.assertIsNone(lay.point_at(0, top))            # the line
+            self.assertIsNone(lay.point_at(0, top + lay.chrome - 0.5))
+
+    def test_above_the_first_page_and_past_the_last(self):
+        lay = self.layout()
+        self.assertIsNone(lay.point_at(0, -1.0))
+        self.assertIsNone(lay.point_at(0, lay.total_height()))
+        self.assertIsNone(lay.point_at(0, lay.total_height() + 500))
+
+    def test_beside_the_paper_is_on_no_page(self):
+        lay = self.layout()
+        inside = lay.offsets()[1] + lay.chrome + 10
+        width = lay.page_size(1)[0]
+        self.assertIsNotNone(lay.point_at(0, inside))
+        self.assertIsNotNone(lay.point_at(width - 1, inside))
+        self.assertIsNone(lay.point_at(width, inside))
+        self.assertIsNone(lay.point_at(-1, inside))
+
+    def test_centring_offset_comes_off_x(self):
+        """The viewer shifts the image and every band by the same padding,
+        so a click has to be shifted back by it before it means anything."""
+        lay = self.layout()
+        inside = lay.offsets()[1] + lay.chrome + 10
+        self.assertEqual(lay.point_at(120, inside, pad_left=100)[1], 20.0)
+        # Left of the padded page is off the paper, not at x=0.
+        self.assertIsNone(lay.point_at(99, inside, pad_left=100))
+
+    def test_the_narrow_last_page_is_narrower_to_click_too(self):
+        """A page of a different aspect is laid out at the same width here,
+        so this guards the day that stops being true rather than today."""
+        lay = self.layout()
+        inside = lay.offsets()[2] + lay.chrome + 10
+        width = lay.page_size(2)[0]
+        self.assertIsNotNone(lay.point_at(width - 1, inside))
+        self.assertIsNone(lay.point_at(width, inside))
+
+    def test_every_y_in_the_document_is_either_a_page_or_chrome(self):
+        """Swept, not sampled: an off-by-one at a boundary is exactly the
+        bug this function would have, and it would show as a click landing
+        on the page above."""
+        lay = self.layout()
+        step = 0.5
+        y = 0.0
+        seen = set()
+        while y < lay.total_height():
+            got = lay.point_at(0, y)
+            if got is not None:
+                page, _x, y_px = got
+                seen.add(page)
+                self.assertGreaterEqual(y_px, 0.0)
+                self.assertLess(y_px, lay._page_heights()[page])
+                # and it agrees with the page anchor_from would name
+                self.assertEqual(page, lay.anchor_from(y)[0])
+            y += step
+        self.assertEqual(seen, set(range(lay.n_pages())))

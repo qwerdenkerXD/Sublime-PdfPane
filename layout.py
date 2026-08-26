@@ -196,6 +196,52 @@ class Layout:
         # last one stays representable, and so round-trips.
         return page, (y - offsets[page]) / self.page_span(page)
 
+    def point_at(self, x, y, pad_left=0.0):
+        """Which page a layout point is on, and where inside its image.
+
+        Returns `(page, x_px, y_px)` measured from the top-left corner of
+        the page's IMAGE, or None when the point is not on a page at all --
+        above the first, past the last, in the chrome between two, or left
+        or right of the paper. "Nothing is there" is an answer a caller
+        needs: a click on the margin must not be snapped onto a page.
+
+        The units are image pixels, which map 1:1 to layout units here
+        (measured at M2, slope 1.0000), so no scaling happens on the way in.
+        Turning `y_px` into stext points is the caller's business and is one
+        division by `page_size(page)[0] / boxes[page].w_pt` -- the same
+        factor `pdftext.scale_rects` multiplies by on the way out.
+
+        `pad_left` is the centring offset the viewer applies to the page
+        image and to every band with it (`overlay.centre_pad`), so it has to
+        come off x before the result means anything.
+
+        This is the inverse of what the bands do, and it is the arithmetic a
+        click lands on. Confirmed against Sublime's own answer in the editor
+        on 2026-08-26: a right-click reported `text_point` 128, whose row is
+        page 17, and this path put the same press on page 17, 198.9 px down.
+        Two independent routes, one answer.
+        """
+        n = self.n_pages()
+        if n == 0:
+            return None
+        offsets = self.offsets()
+        y = float(y)
+        if y < offsets[0] or y >= self.total_height():
+            return None
+        page = bisect.bisect_right(offsets, y) - 1
+        page = min(max(page, 0), n - 1)
+        # The buffer's line sits above the image and the chrome is its
+        # height, so the image starts `chrome` into the page's span -- the
+        # same relation page_top() scrolls to.
+        y_px = y - (offsets[page] + self.chrome)
+        height = self._page_heights()[page]
+        if y_px < 0.0 or y_px >= height:
+            return None                     # between two pages
+        x_px = float(x) - float(pad_left)
+        if x_px < 0.0 or x_px >= self.page_size(page)[0]:
+            return None                     # beside the paper
+        return page, x_px, y_px
+
     def position_from_anchor(self, page, fraction):
         """Inverse of anchor_from(). Clamps only the page index, which can be
         out of range after a recompile drops pages."""
