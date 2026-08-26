@@ -995,25 +995,44 @@ whatever started it. Treat the refusal as the message and the net as the
 guard, not the other way round.
 
 **Rejected: making the buffer hold the file's real bytes** so that a save
-writes the document back unchanged, with the phantoms on top and the raw
-text below. The idea is right in spirit — align the buffer with the file
-and a save costs nothing — and it fails on measurement:
+writes the document back unchanged, with the phantoms on top. The idea is
+right in spirit and the objection is not the one it looks like.
 
-| measured on the fixtures | consequence |
-| --- | --- |
-| every PDF contains 0x81, 0x8D, 0x8F, 0x90, 0x9D — **undefined in Windows-1252**, the encoding Sublime falls back to | the buffer cannot represent the file; the round trip is lossy before anything is edited |
-| `rotated-and-large.pdf`: 17,592 lone CR bytes, 64 CRLF | any editor normalises line endings on save, and those bytes are inside binary streams |
-| the same file: 5.4 MB, 38,398 lines, 17,884 NUL bytes | and the page model is one line per page, which this destroys |
+*Not the reason (measured, and I had it wrong first time):* the encoding
+round trip is fine. Python's `cp1252` codec leaves five slots undefined and
+raises on every PDF here; the browser/WHATWG table maps them to U+0081 and
+friends and **all three fixtures round-trip byte for byte**. That was a
+fact about Python, not about Sublime.
 
-The last row is the reason to say no even if the first two were solved.
-The first two are the reason to say no *loudly*: a lossy round trip
-replaces a **loud** failure with a **silent** one. Today a save that lands
-writes whitespace, the file stops being a PDF, and the net puts it back —
-its test is literally `head.startswith(b"%PDF")`. A round-tripped file
-still starts with `%PDF`, so the net would report "the save did not reach
-the file" and leave the corruption sitting there. **A guard that tests for
-a catastrophic failure cannot see a subtle one, so do not trade the
-catastrophe for the subtlety.**
+*The reason:* **a phantom is not an overlay.** `LAYOUT_BLOCK` gives it its
+own block *between* two lines — it pushes the text apart, it does not cover
+it, and nothing in the API hides text (`fold()` leaves a clickable marker;
+painting foreground as background keeps the height and the selection). The
+buffer is one line per page precisely so that there is nothing to see
+beside the page. With the file's own content in it, `rotated-and-large.pdf`
+is 338 pages anchored in **38,398 lines** of PDF source — about 730,000
+layout units of visible binary between the pages.
+
+*And the buffer is the coordinate system, not just a save target.* Page ↔
+row is the whole navigation: one `text_point(i, 0)` per page to place the
+phantoms, `Layout.page_top(i)`, `pdf_pane_page`, the scroll-to-page
+mapping, outline jumps, forward search, the SyncTeX click targets. Real
+content breaks that mapping before anything is rendered.
+
+*The save premise would not hold either*, though it is the weakest of the
+three: every fixture carries **all three line-ending kinds at once**
+(`slides.pdf`: 942 CRLF, 285 lone CR, 351 lone LF), Sublime keeps one
+`line_endings` per file and normalises on load, so a save rewrites every
+one of them — inside binary streams. Plus 959 to 17,884 NUL bytes per file.
+
+**The rule worth keeping from it:** a lossy round trip would replace a
+**loud** failure with a **silent** one. A save that lands today leaves
+whitespace, the file stops being a PDF, and the net puts it back — its test
+is literally `head.startswith(b"%PDF")`. A round-tripped file still starts
+with `%PDF`, so the net would report "the save did not reach the file" and
+leave the damage in place. **A guard that tests for a catastrophic failure
+cannot see a subtle one, so do not trade the catastrophe for the
+subtlety.**
 
 ## Verification
 
