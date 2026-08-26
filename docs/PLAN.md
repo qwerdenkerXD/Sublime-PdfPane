@@ -1255,7 +1255,7 @@ read its comment is the obvious gesture. Untested in the editor; **section
 | **C** `cursor: default` and a nonsense declaration | **three hands, three clicks.** An unknown declaration does *not* cost an element its href — which every styled row here was quietly risking |
 | **D** `title` | **tooltips on all of them except the anchor with no title** — including **a bare `<img>` with no anchor at all** |
 | **E** the space beside the paper | arrow, **but a click there does not focus the pane** |
-| **F** right-click on a page | as expected — Sublime's own menu does not open; the phantom takes it |
+| **F** right-click on a page | **the context menu opens.** A phantom does NOT swallow button 2 |
 
 **D is the one that changes a design decision.** A tooltip needs neither an
 anchor nor a hand, so *"which of these can I click, and what happens if I
@@ -1272,6 +1272,26 @@ and the replacement has to be the text itself: with line anchors always
 present, clicking any text focuses the pane (`take_focus()` runs on every
 navigate), and only margins, figures and page background are inert. Hand
 over text and links, arrow elsewhere — which is what was asked for.
+
+**F is not a footnote.** "A press on a phantom reaches neither a mousemap
+nor Sublime's own focus handling" has been in this file since M4, and it is
+now known to be about **button 1 only**: button 2 goes straight past the
+phantom to Sublime's own handling. `context_menu` is bound in the Default
+mousemaps as a `press_command`, so either mousemaps do see button 2 over a
+phantom — which would be a second click route, with modifiers and
+coordinates through `want_event()` — or the context menu is raised natively
+below the mousemap layer. Those are very different, and one command with a
+`want_event()` in a `Context.sublime-menu` distinguishes them.
+
+Either way it is a UI opening rather than a curiosity. Sublime's own
+Cut/Copy/Paste is meaningless over a PDF, and a package may supply
+`Context.sublime-menu` gated on `setting.pdf_pane` — so a right-click on a
+page could raise PdfPane's own menu (highlight this line, add a note, copy
+the text, go to source) instead of three dead items. That is a discoverable
+affordance where a modifier gesture is not, and the changelog records that
+**menu invocations carry `modifier_keys` in their event dict** — so the
+open question is whether they carry `x`/`y` as well, which decides whether
+the menu knows *which word* was right-clicked.
 
 Still unanswered from D: whether a `title` containing `&#10;` renders as
 two lines. Minor, and only affects how much a tooltip can say.
