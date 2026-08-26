@@ -71,7 +71,9 @@ def bar_for(window, create=False):
 
 def close_for(window):
     if window is not None:
-        _BARS.pop(window.id(), None)
+        bar = _BARS.pop(window.id(), None)
+        if bar is not None:
+            bar.release()
 
 
 def forget_view(view):
@@ -79,6 +81,57 @@ def forget_view(view):
     for wid, bar in list(_BARS.items()):
         if bar.target_id == view.id():
             _BARS.pop(wid, None)
+            bar.release()
+
+
+def unmark(view):
+    """Erase the prompt's settings from an input widget.
+
+    Deliberately does not check is_valid() first: release() runs from
+    on_done, where Sublime is already taking the panel down, and a widget
+    that answers False there is exactly the one that must not keep the
+    mark -- it is the view the NEXT input panel in this window will be.
+    """
+    if view is None:
+        return
+    try:
+        settings = view.settings()
+        for key in Prompt.SETTINGS:
+            settings.erase(key)
+    except Exception:                   # a view Sublime has truly finished with
+        pass
+
+
+def stale_mark(view):
+    """This widget wears the prompt's mark but no live prompt owns it.
+
+    The state that made "go to page" swallow its own enter. Anything that
+    notices it may erase it; nothing has to.
+    """
+    if view is None:
+        return False
+    try:
+        if not view.settings().get("pdf_pane_find_prompt"):
+            return False
+    except Exception:
+        return False
+    return prompt_owning(view) is None
+
+
+def prompt_owning(view):
+    """The Prompt whose widget this view IS, or None.
+
+    The question every one of the prompt's key bindings has to answer, and
+    a setting on the widget cannot answer it -- see Prompt.release(). This
+    can: it compares the focused view against the widget a live, open
+    Prompt is actually holding.
+    """
+    if view is None:
+        return None
+    for bar in _BARS.values():
+        if bar.owns(view):
+            return bar
+    return None
 
 
 # A ring of what the find plumbing actually did, for
@@ -542,6 +595,7 @@ class Prompt:
         self.open_panel = True
         if text is None:
             text = viewer.search.query if viewer.search else ""
+        self.release()                  # the mark, off whatever held it
         self.widget = self.window.show_input_panel(
             self.caption(), text, self.done, self.typed, self.cancelled)
         if self.widget is not None:
@@ -554,6 +608,36 @@ class Prompt:
             return ""
         return self.widget.substr(
             sublime.Region(0, self.widget.size())).split("\n", 1)[0]
+
+    def owns(self, view):
+        """Is this view the widget this prompt is open in, right now?"""
+        return (self.open_panel and view is not None
+                and self.widget is not None and self.widget.is_valid()
+                and self.widget.id() == view.id())
+
+    def release(self):
+        """Take the prompt's mark back off the input widget.
+
+        MEASURED, 2026-08-26, from "go to page asks for a number and enter
+        does nothing": Sublime keeps ONE input-panel view per window and
+        hands the same View to every show_input_panel -- ours, Go to page,
+        Go to line, the side bar's New Name, anybody's. The mark our key
+        bindings hang on is a SETTING of that view, so a prompt that closed
+        without clearing it left the next input panel in the window wearing
+        it, and enter -- bound in the prompt's context so it walks matches
+        instead of dismissing the widget -- was taken from a panel that had
+        nothing to do with PdfPane. Nothing gave the key back: the binding
+        matched, the command ran, it walked a search in a PDF tab that was
+        not even in front, and Go to page never heard its own enter.
+
+        So the mark goes on when the prompt opens and comes off every way
+        it can close. It is still only half the answer -- a setting cannot
+        say "right now" -- which is what owns() and prompt_owning() are
+        for, and every one of the prompt's commands asks them before acting.
+        """
+        widget = self.widget
+        self.widget = None
+        unmark(widget)
 
     NAMES = {"regex": "regular expressions", "case": "case sensitivity",
              "whole_word": "whole word"}
@@ -645,6 +729,7 @@ class Prompt:
         what makes f3 still useful afterwards.
         """
         self.open_panel = False
+        self.release()
         self.gen += 1                       # any pending coalesced search
         viewer = self.viewer()
         if viewer is None:
@@ -669,7 +754,7 @@ class Prompt:
         """
         self.open_panel = False
         self.gen += 1
-        self.widget = None
+        self.release()
         viewer = self.viewer()
         if viewer is not None:
             viewer.clear_search()

@@ -10,8 +10,12 @@ Where the project is: M0–M4b and M7 are done, **M6 (one document, several
 views) is next**, then M5 (release), which needs you to create the GitHub
 repo. `docs/PLAN.md` opens with that order.
 
-Nothing here can be answered headlessly: 366 tests and thirteen probes cannot
+Nothing here can be answered headlessly: 369 tests and thirteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
+Both bugs your last pass found had a green probe standing over them — one
+because the stub handed out a fresh input widget per call where Sublime
+reuses one, the other because nothing headless ever reloads a module. Both
+stubs now do what Sublime does, and both probes fail without the fix.
 
 ## Settings, before anything else
 
@@ -23,25 +27,43 @@ default application, reveal the parent directory — need this in
 { "report_file_name": true }
 ```
 
-## 1. One thing I need from you before I can fix it
+## 1. Answered: the encrypted PDF
 
-**The encrypted PDF still does not prompt on your machine.** `lock_probe.py`
-now drives the whole chain headlessly — an encrypted document, renderer
-discovery not yet answered, the prompt, a wrong password, the right one —
-and it passes. So I would be guessing about your machine, which is worth one
-round trip instead of three.
+Your console said it, and it named the bug outright:
 
-- [ ] Open `Downloads\Sill, Franz-Eric.pdf` again and **paste the console**.
+```
+PdfPane: ... the probe failed for another reason
+         (Sill, Franz-Eric.pdf is encrypted and needs a password)
+```
 
-`unlock()` now prints every hop. Exactly one of these four should appear
-after *"… looks encrypted -- probing the renderer"*:
+That message comes from `except Exception`, which sits *after*
+`except PasswordRequired` -- and the thing it caught **is** a
+`PasswordRequired`, quoting a sentence only `PasswordRequired` ever
+produces. An exception got past a clause naming its own class, which
+happens for exactly one reason: two class objects for one source.
 
-| line in the console | what it means |
-| --- | --- |
-| `asking for the password to …` | the prompt was raised and something ate it |
-| `no renderer to probe with, opening anyway` | discovery answered with nothing |
-| `the probe failed for another reason (…)` | mutool refused for something else |
-| *(none of them at all)* | the open never went through `open_at` — which is itself the answer |
+Sublime reloads plugin modules one at a time, and `importlib.reload`
+re-executes a module in its existing namespace with brand-new class
+objects. So `from .renderer import PasswordRequired`, bound when
+`pdfpane.py` was first read, is the *previous* class the moment
+`renderer.py` is reloaded on its own -- while the backend, which looks the
+name up in the reloaded module, raises the new one. Neither is wrong;
+they are just not the same object, and `except` compares objects.
+
+It needs no editing to reach a user: Package Control replaces a package's
+files on upgrade and Sublime reloads them in an order nobody controls.
+
+Fixed by naming every renderer exception through the module --
+`R.PasswordRequired` -- because the module object survives a reload and its
+attributes do not go stale. `tests/test_renderer.py` reproduces the
+mechanism, `lock_probe.py` reproduces your console line word for word
+(reload the module under the probe and it prints exactly what you pasted),
+and `tests/test_wiring.py` now fails the build if any module catches
+another module's exception by a bare name.
+
+- [ ] Open `Downloads\Sill, Franz-Eric.pdf` once more. It should ask for
+      the password. If it does not, the console now names the class it
+      caught -- paste it.
 
 ## 2. Fixed since your last pass
 
@@ -52,26 +74,49 @@ corrects it — at which point every offset moves and a viewport on the
 boundary is inside the page before. That page got remembered. Jumps now land
 on the top of the page's *image*, a whole page from either edge.
 
-- [ ] Read to page 40, close the tab, reopen — **four times in a row**. Page
-      40 every time, not 39, 38, 37.
-- [ ] The same across a restart.
-- [ ] **Go to page**, the outline and a forward search all still land where
-      they say they do.
+- [x] Read to page 40, close the tab, reopen — four times in a row, and
+      across a restart. **Confirmed**, and the outline, forward search,
+      back and forward all land where they say they do.
+
+**Go to page asked for a number and never heard its enter.** Your note,
+and it is the find prompt's fault: Sublime keeps **one** input-panel view
+per window and hands the same one to every `show_input_panel` — ours, Go
+to page, Go to line, the side bar's New Name. The prompt's keys hang on a
+*setting* of that view, and a prompt that closed without clearing it left
+the next panel wearing the mark. So `enter` matched the prompt's binding,
+walked a search in a PDF tab that was not even in front, and Go to page
+never saw its own key. Escape was enough to arm it: the mark went on at
+`ctrl+f` and nothing ever took it off.
+
+Three things now, because one of them is a setting and a setting cannot
+say *right now*: the mark comes off every way the prompt can close; every
+one of the prompt's commands asks the live prompt whether it owns *this*
+widget before acting; and a mark found on a widget nobody owns is erased
+the moment that widget takes focus — before its first keypress.
+
+- [ ] `ctrl+f` in a PDF, type something, **escape**. Then **Go to page**,
+      type a number, `enter`. It must go there.
+- [ ] The same for **Go to Line** (`ctrl+g`) in an ordinary text file,
+      after having used the PDF prompt in that window.
+- [ ] And the prompt itself must be unharmed: `ctrl+f`, `enter` and
+      `shift+enter` still walk without closing it.
 
 **PdfPane: Forward was missing from the palette** exactly when it became
 useful — `is_visible()` meant `is_enabled()` and the base signature took no
 `forward`, so the Forward entry was shown according to the *back* stack,
 which going back empties.
 
-- [ ] Back, then Forward, both from the palette, twice around.
+- [x] Back, then Forward, both from the palette, twice around.
+      **Confirmed.**
 
 **The click test drew one band, not four.** Four bands is the on-a-line
 variant, the palette ran the plain one, and the on-a-line variant refused
 outright when the page had no text index — which an ordinary PDF has none of
 until something searches it.
 
-- [ ] Run it on an ordinary PDF: it says it is reading the text and draws the
+- [x] Run it on an ordinary PDF: it says it is reading the text and draws the
       plain band. Run it again: four named bands on real lines.
+      **Confirmed.**
 
 **The save rescue net compared paths as strings**, and `retarget()` gets an
 abspath while `file_name()` gives back whatever Sublime made of it — on

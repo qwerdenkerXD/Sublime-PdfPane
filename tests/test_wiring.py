@@ -126,5 +126,73 @@ class TestWiring(unittest.TestCase):
             self.assertIn(command, defined)
 
 
+class TestExceptionsSurviveAReload(unittest.TestCase):
+    """No module may catch another module's exception by a bare name.
+
+    Sublime reloads plugin modules one at a time, importlib.reload gives a
+    module brand-new class objects in its existing namespace, and a name
+    bound by `from .renderer import PasswordRequired` is then the PREVIOUS
+    class -- while the code that raises, reading the reloaded module dict,
+    raises the new one. `except PasswordRequired` stops catching
+    PasswordRequired.
+
+    It is not a developer-only hazard: Package Control replaces a package's
+    files on upgrade and Sublime reloads them in an order nobody controls.
+    An encrypted PDF opened without ever asking for a password because of
+    it (console, 2026-08-26). tests/test_renderer.py reproduces the
+    mechanism and tools/harness/lock_probe.py the symptom; this keeps the
+    rule.
+
+    Same-module catches are fine -- one namespace, one class -- so only
+    names imported FROM another module of this package are checked.
+    """
+
+    OURS = ("renderer", "layout", "pdftext", "overlay", "synctex", "viewer",
+            "findui", "pdfpane")
+
+    def _imported_names(self, tree):
+        """{name: module} for `from .x import name` at any depth."""
+        names = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            module = (node.module or "").split(".")[-1]
+            if module not in self.OURS:
+                continue
+            for alias in node.names:
+                names[alias.asname or alias.name] = module
+        return names
+
+    def _caught_names(self, tree):
+        """Every bare Name used in an `except` clause."""
+        caught = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ExceptHandler) or node.type is None:
+                continue
+            parts = (node.type.elts if isinstance(node.type, ast.Tuple)
+                     else [node.type])
+            for part in parts:
+                if isinstance(part, ast.Name):
+                    caught.append((part.id, part.lineno))
+        return caught
+
+    def test_no_module_catches_another_module_s_class_by_name(self):
+        for name in ("pdfpane.py", "viewer.py", "findui.py", "selfcheck.py",
+                     "renderer.py", "pdftext.py", "layout.py", "overlay.py",
+                     "synctex.py"):
+            path = os.path.join(ROOT, name)
+            with open(path, encoding="utf-8") as handle:
+                tree = ast.parse(handle.read())
+            imported = self._imported_names(tree)
+            for caught, line in self._caught_names(tree):
+                self.assertNotIn(
+                    caught, imported,
+                    "%s:%d catches %s, imported from %s. A reload of that "
+                    "module makes this clause stop catching it -- name it "
+                    "through the module instead (%s.%s)."
+                    % (name, line, caught, imported.get(caught),
+                       imported.get(caught), caught))
+
+
 if __name__ == "__main__":
     unittest.main()

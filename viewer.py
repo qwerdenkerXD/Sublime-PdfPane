@@ -48,10 +48,22 @@ from . import overlay
 from . import pdftext
 from .layout import Layout
 from . import synctex
-from .renderer import (DamagedDocument, PasswordRequired, RendererError,
-                       detect_backend, encode_png, find_tool, parse_color,
+from . import renderer as R
+from .renderer import (detect_backend, encode_png, find_tool, parse_color,
                        run, solid_png, translucent_png, win_to_wsl,
                        wsl_distro, wsl_to_win)
+
+# Every renderer EXCEPTION is named through the module, never imported by
+# name. Sublime reloads plugin modules one at a time, importlib.reload
+# re-executes a module in its existing namespace, and the classes it makes
+# are new objects -- so a name bound by `from .renderer import X` at this
+# module's import is the PREVIOUS class the moment renderer.py is reloaded
+# on its own, while the backend, whose functions read the module dict,
+# raises the new one. `except X` then does not catch X. That is not
+# hypothetical: it is why an encrypted PDF opened without ever asking for
+# a password (console, 2026-08-26), and tests/test_renderer.py
+# reproduces it. The module object survives reload; its attributes do not
+# go stale. So: R.PasswordRequired, R.DamagedDocument, R.RendererError.
 
 SETTINGS_FILE = "PdfPane.sublime-settings"
 
@@ -337,7 +349,7 @@ def _discover():
     found, error = None, None
     try:
         found = detect_backend(preference, overrides)
-    except RendererError as e:
+    except R.RendererError as e:
         error = str(e)
     except Exception as e:                  # a broken PATH, a dead wsl.exe
         error = "%s: %s" % (type(e).__name__, e)
@@ -640,14 +652,14 @@ class Viewer:
             try:
                 boxes = self.backend.geometry(self.path,
                                               password=self.password)
-            except DamagedDocument as e:
+            except R.DamagedDocument as e:
                 # A repaired document is still readable; refusing to show it
                 # helps nobody. Say so in the status bar and carry on.
                 if e.boxes and e.recoverable:
                     boxes, warning = e.boxes, str(e)
                 else:
                     error = str(e)
-            except PasswordRequired as e:
+            except R.PasswordRequired as e:
                 error, locked = str(e), True
             except Exception as e:
                 error = str(e)
@@ -1338,7 +1350,7 @@ class Viewer:
                                  "json", page_count=self.n_pages(),
                                  password=self.password)
         if not raw:
-            raise RendererError("no structured text for pages %d-%d"
+            raise R.RendererError("no structured text for pages %d-%d"
                                 % (lo + 1, hi + 1))
         return pdftext.parse_json(raw)
 
@@ -1353,7 +1365,7 @@ class Viewer:
                                  page_count=self.n_pages(),
                                  password=self.password)
         if not raw:
-            raise RendererError("no structured text for pages %s"
+            raise R.RendererError("no structured text for pages %s"
                                 % [p + 1 for p in pages])
         parsed = pdftext.parse_xml(raw)
         numbers = pdftext.page_numbers(raw)
@@ -1361,7 +1373,7 @@ class Viewer:
             # zip() would silently pair the shorter list and put every page's
             # text on the wrong page. An unreadable batch is honest; a
             # shifted one is a search that answers confidently and wrongly.
-            raise RendererError(
+            raise R.RendererError(
                 "structured text for %d page(s) carried %d page number(s)"
                 % (len(parsed), len(numbers)))
         out = {}
@@ -2989,7 +3001,7 @@ class Viewer:
             try:
                 boxes = self.backend.geometry(self.path,
                                               password=self.password)
-            except DamagedDocument as e:
+            except R.DamagedDocument as e:
                 if e.boxes and e.recoverable:
                     boxes, warning = e.boxes, str(e)
                 else:

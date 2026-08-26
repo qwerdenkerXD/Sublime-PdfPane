@@ -29,7 +29,7 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**366 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+**369 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
 synctex 1.5, no skips). `python3 tests/run.py`; thirteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
@@ -921,6 +921,53 @@ Read against the real ST4 sources on the machine -- `sublime.py`,
 `set_reference_document` both work on the buffer, which is page numbers;
 `ImageSheet` cannot be constructed, since `make_sheet` types by
 `sheet_id & 3` and no API creates one.
+
+## The third editor pass  *(2026-08-26)*
+
+Two bugs, and the same shape twice: **a thing that is true at one moment,
+recorded somewhere that cannot say "now".**
+
+**An encrypted PDF opened without ever asking.** The console line was
+`the probe failed for another reason (… is encrypted and needs a
+password)` — an `except Exception` catching a `PasswordRequired`, from a
+clause sitting after `except PasswordRequired`. Two class objects, one
+source: Sublime reloads plugin modules one at a time, `importlib.reload`
+re-executes a module in its existing namespace with new classes, and
+`from .renderer import PasswordRequired` keeps the class it bound at *its*
+import — the previous one — while the backend, resolving through the
+reloaded module dict, raises the new one. Package Control's upgrade does
+exactly this to a user who never edits a file. Fix: name every
+cross-module exception through the module (`R.PasswordRequired`); the
+module object survives a reload, its attributes do not go stale.
+`test_wiring.py` now fails the build on a bare cross-module `except`.
+
+**Go to page asked for a number and never heard its enter.** Sublime keeps
+**one input-panel view per window** and hands the same one to every
+`show_input_panel` — ours, Go to page, Go to line, New Name. The find
+prompt's keys hang on a *setting* of that view, and nothing took it off
+when the prompt closed, so the next panel in that window was still wearing
+it: `enter` matched the prompt's binding, walked a search in a PDF tab
+that was not in front, and Go to page never saw its own key. Fix in three
+layers, because a setting cannot say *right now*: the mark comes off every
+way the prompt can close; the commands ask the live prompt whether it owns
+*this* widget; and a mark on a widget nobody owns is erased when that
+widget takes focus.
+
+**And what both of them cost was in the harness, not the code.** Thirteen
+green probes could not see either one:
+
+| the fixture said | the editor said | why |
+| --- | --- | --- |
+| `show_input_panel` returns a fresh view each call | one view, reused for the life of the window | the stub was written from the signature, not from the behaviour |
+| modules are imported once | modules are reloaded, one at a time, in no fixed order | nothing headless ever reloads anything |
+
+A fixture cleaner than the real thing reports a pass the real thing has not
+earned. This is the mirror of the false-failure rule and it is the more
+dangerous half: a fixture that is too harsh fails loudly and gets fixed,
+one that is too kind is indistinguishable from working code. Both stubs
+now do what Sublime does, and both probes fail without the fix — checked
+by reverting it, which is the only thing that makes a regression test a
+regression test.
 
 ## Verification
 

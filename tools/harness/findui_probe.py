@@ -344,11 +344,17 @@ check('and "bar" still spells it, for anyone who set it',
 settings["find_ui"] = "prompt"
 
 asked = []
+# ONE widget for the window, handed to every show_input_panel -- ours, Go
+# to page, Go to line, the side bar's New Name. That is what Sublime does,
+# and the first version of this stub made a fresh FakeView per call, which
+# is why the probe could not see the bug in section "the mark comes off"
+# below: a fixture cleaner than the real thing reports a pass the real
+# thing does not earn.
+the_widget = FakeView(window)
 def fake_input(caption, initial, done, change, cancel):
-    widget = FakeView(window)
-    widget._text = initial
-    asked.append((caption, initial, done, change, cancel, widget))
-    return widget
+    the_widget._text = initial
+    asked.append((caption, initial, done, change, cancel, the_widget))
+    return the_widget
 window.show_input_panel = fake_input
 
 del native[:]
@@ -448,8 +454,58 @@ P.PdfPaneFindRefocusCommand(prompt.widget).run(None)
 check("ctrl+f in the prompt reopens it with the query, not Sublime's panel",
       len(asked) == 2 and asked[-1][1] == "again", "%r" % (asked,))
 
+# ======================================================================
+# the mark comes off: one input widget is shared by every panel
+# ======================================================================
+# From the editor, 2026-08-26: "go to page asks for input, but typing and
+# hitting enter then doesn't do something". The prompt's keys hang on a
+# SETTING of the input widget, the widget is the window's only one, and a
+# prompt that closed without clearing it left Go to page wearing the mark
+# -- so enter was taken by pdf_pane_find_step and Go to page never heard
+# its own.
+del asked[:]
+prompt.open(view, v, "marked")
+widget = prompt.widget
+check("the prompt marks the widget while it is open",
+      widget.settings().get("pdf_pane_find_prompt") is True)
+check("and the prompt owns it", F.prompt_owning(widget) is prompt)
+asked[-1][4]()                                  # escape
+check("escape takes the mark off again",
+      not widget.settings().get("pdf_pane_find_prompt"),
+      "%r" % (widget.settings().get("pdf_pane_find_prompt"),))
+check("and nothing owns the widget any more", F.prompt_owning(widget) is None)
+
+# The same widget, now Go to page's. Enter must reach ITS on_done.
+del native[:]
+went = []
+window.show_input_panel("Go to page (1-4):", "1", lambda t: went.append(t),
+                        None, None)
+the_widget._text = "3"
+P.PdfPaneFindStepCommand(the_widget).run(None, forward=True)
+check("enter in the next panel is not taken by the find prompt", not native,
+      "%r" % (native,))
+check("nor is alt+r", (P.PdfPaneFindToggleCommand(the_widget).run(
+          None, flag="regex"), len(asked))[1] == len(asked))
+
+# And the net under it, for a mark that outlived its prompt some other way
+# -- a plugin reload with the prompt open empties _BARS and leaves it on.
+the_widget.settings().set("pdf_pane_find_prompt", True)
+check("a mark with no prompt behind it reads as stale",
+      F.stale_mark(the_widget) is True)
+del native[:]
+P.PdfPaneFindStepCommand(the_widget).run(None, forward=True)
+check("a stale mark is erased rather than acted on",
+      not native and not the_widget.settings().get("pdf_pane_find_prompt"),
+      "%r %r" % (native, the_widget.settings().get("pdf_pane_find_prompt")))
+the_widget.settings().set("pdf_pane_find_prompt", True)
+P.PdfPaneListener().on_activated(the_widget)
+check("and activating the widget sweeps it, before any key arrives",
+      not the_widget.settings().get("pdf_pane_find_prompt"))
+
 F.forget_view(view)
 check("closing the PDF tab forgets the prompt", F.bar_for(window) is None)
+check("and takes the mark with it",
+      not the_widget.settings().get("pdf_pane_find_prompt"))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

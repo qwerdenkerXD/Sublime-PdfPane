@@ -1587,3 +1587,94 @@ class TestPasswords(unittest.TestCase):
             self.assertEqual(len(boxes), 1, backend.name)
             got = backend.render(self.plain, [1], 100, password="irrelevant")
             self.assertIn(1, got, backend.name)
+
+
+class ReloadedClassIdentity(unittest.TestCase):
+    """Why an encrypted PDF opened without ever asking for a password.
+
+    From the console, 2026-08-26:
+
+        PdfPane: ... looks encrypted -- probing the renderer
+        PdfPane: ...: the probe failed for another reason
+                 (... is encrypted and needs a password); opening
+                 without a password
+
+    That message comes from `except Exception` in pdfpane._check_password,
+    which sits AFTER `except PasswordRequired` -- and the exception it
+    caught is a PasswordRequired, raised at renderer.py:705 with that exact
+    wording. An exception got past a clause naming its own class, which
+    happens for one reason: two class objects, one source.
+
+    Sublime reloads plugin modules one at a time
+    (sublime_plugin.reload_plugin -> importlib.reload, measured in
+    Lib/python38/sublime_plugin.py on build 4200). importlib.reload
+    re-executes the module in its EXISTING namespace, so:
+
+      - `from .renderer import PasswordRequired` in another module keeps
+        the class object it bound at ITS import, which is now the previous
+        one;
+      - a function defined before the reload still resolves globals through
+        the module dict that reload has just refilled, so it raises the NEW
+        class.
+
+    Which is precisely a raise the other module cannot catch. It needs no
+    editing to reach a user: Package Control replaces a package's files on
+    upgrade and Sublime reloads them, in an order nobody controls, while a
+    tab holds a live Viewer and a backend.
+
+    The fix is to catch through the module -- `renderer.PasswordRequired` --
+    because the module OBJECT survives reload and its attributes do not go
+    stale. This test is the reproduction; test_wiring asserts the fix.
+    """
+
+    def _private_copy(self):
+        """renderer.py loaded again under a private name, plus the callable
+        that reloads it.
+
+        Private so that reloading cannot disturb the copy the rest of the
+        suite imported. The reload is `exec_module` on the module that is
+        already there, which is what importlib.reload does once it has
+        re-found the spec -- and re-finding it is the only part that needs
+        the module to be on sys.path, which a private copy is not.
+        """
+        import importlib.util
+        name = "renderer_reload_probe"
+        path = os.path.join(os.path.dirname(HERE), "renderer.py")
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        self.addCleanup(sys.modules.pop, name, None)
+        spec.loader.exec_module(module)
+        return module, lambda: spec.loader.exec_module(module)
+
+    def test_a_from_import_goes_stale_across_a_reload(self):
+        module, reload_it = self._private_copy()
+        stale = module.PasswordRequired          # what `from x import y` holds
+        raise_for_stderr = module._raise_for_stderr
+        reload_it()
+
+        self.assertIsNot(stale, module.PasswordRequired,
+                         "reload did not make a new class -- the whole "
+                         "mechanism rests on it")
+
+        # The pre-reload function raises the POST-reload class: it looks
+        # PasswordRequired up in the module dict, and reload refilled it.
+        try:
+            raise_for_stderr("error: cannot authenticate password", "x.pdf")
+        except stale:                            # `except PasswordRequired`
+            self.fail("the stale class caught it; there would be no bug")
+        except module.PasswordRequired as e:     # `except renderer.Password...`
+            self.assertIn("needs a password", str(e))
+        else:
+            self.fail("nothing was raised")
+
+    def test_wrong_password_stays_a_subclass_after_a_reload(self):
+        """The prompt's "wrong password, try again" hangs on the subclass
+        relation, which must survive the same reload."""
+        module, reload_it = self._private_copy()
+        reload_it()
+        self.assertTrue(issubclass(module.WrongPassword,
+                                   module.PasswordRequired))
+        with self.assertRaises(module.PasswordRequired):
+            module._raise_for_stderr("incorrect password", "x.pdf",
+                                     password="nope")

@@ -16,7 +16,7 @@ import sublime_plugin
 
 from . import viewer as V
 from . import findui
-from .renderer import PasswordRequired
+from . import renderer as R
 
 # The build floor. minihtml's inline-block and text-align need 4085, the
 # measured facts are ST4-only, and Package Control will happily load this into
@@ -100,7 +100,7 @@ def unlock(window, path, proceed):
     """Ask for the password an encrypted document needs, then `proceed`.
 
     Before this, an encrypted PDF had no way in at all: the tab opened,
-    geometry() raised PasswordRequired, and the tab closed again behind a
+    geometry() raised R.PasswordRequired, and the tab closed again behind a
     status message that was gone before it could be read.
 
     `proceed(password)` is called with the password that worked, or None for
@@ -150,15 +150,23 @@ def _check_password(window, path, back, password, proceed):
             else:
                 back.geometry(path, password=password)
             wrong = False
-        except PasswordRequired:
+        except R.PasswordRequired:
+            # Named through the module and never imported by name: see the
+            # note in viewer.py. `except PasswordRequired` here is what let
+            # an encrypted document open without a prompt -- the class this
+            # module bound at import was the previous one, and the branch
+            # below caught it instead and said "another reason", quoting a
+            # message only PasswordRequired ever produces.
             wrong = True
         except Exception as e:
             # Not this function's failure to report: opening the tab raises
             # the same thing again, and the Viewer says it in one place --
             # but which of the two happened decides whether a prompt appears,
-            # so the reason is worth a line.
-            print("PdfPane: %s: the probe failed for another reason (%s); "
-                  "opening without a password" % (os.path.basename(path), e))
+            # so the reason is worth a line. The class name is in it because
+            # the last time this line printed, the class WAS the answer.
+            print("PdfPane: %s: the probe failed for another reason (%s: %s); "
+                  "opening without a password"
+                  % (os.path.basename(path), type(e).__name__, e))
             wrong = False
         # `again` is what tells the reader their password was refused rather
         # than that the document simply wants one: the first probe carries no
@@ -628,8 +636,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Not window.active_view(): while the find panel has focus that is the
         widget, and the widget is not in window.views() either -- so both
         halves have to be caught as they come past.
+
+        This is also where a stale find-prompt mark dies. Sublime hands the
+        same input-panel view to every show_input_panel in a window, so the
+        moment Go to page takes focus is the moment to check that the mark
+        on it is still ours -- before its first enter, which is the press
+        that went missing. That widgets reach a listener at all is what the
+        paragraph above is about: this callback is how the find panel is
+        found.
         """
         findui.note_active(view)
+        if findui.stale_mark(view):
+            findui.trace("a find-prompt mark outlived its prompt -- erased")
+            findui.unmark(view)
 
     def on_post_text_command(self, view, command_name, args):
         self._find_afterwards(view.window() or sublime.active_window(),
@@ -1099,12 +1118,23 @@ class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
         # A panel widget does not always report a window of its own.
         window = self.view.window() or sublime.active_window()
         findui.trace("pdf_pane_find_step ran (forward=%s)" % forward)
-        if self.view.settings().get("pdf_pane_find_prompt"):
-            # Inside PdfPane's own prompt, where enter must walk the
-            # matches rather than dismiss the widget.
-            prompt = findui.bar_for(window)
-            if prompt is not None and prompt.step(forward):
-                return
+        # Inside PdfPane's own prompt, where enter must walk the matches
+        # rather than dismiss the widget. "Inside" is asked of the live
+        # Prompt and not of the widget's settings: one input view is shared
+        # by every panel in the window, so the setting can outlive us --
+        # see findui.Prompt.release().
+        prompt = findui.prompt_owning(self.view)
+        if prompt is not None and prompt.step(forward):
+            return
+        if findui.stale_mark(self.view):
+            # Some other panel -- Go to page, Go to line, New Name -- is
+            # wearing a mark we left behind. Take it off so the next press
+            # reaches its own panel, and STOP: native_step below answers
+            # for the whole window and would walk the PDF's search from a
+            # panel that is asking for something else entirely.
+            findui.trace("a stale find-prompt mark on this widget -- erased")
+            findui.unmark(self.view)
+            return
         if findui.native_step(window, forward):
             return
         # Not a PdfPane tab behind the panel, so this press was never ours.
@@ -1224,9 +1254,11 @@ class PdfPaneFindToggleCommand(sublime_plugin.TextCommand):
     def run(self, edit, flag="regex"):
         if flag not in self.FLAGS:
             return
-        prompt = findui.bar_for(self.view.window() or sublime.active_window())
+        prompt = findui.prompt_owning(self.view)
         if prompt is not None:
             prompt.toggle(flag)
+        elif findui.stale_mark(self.view):
+            findui.unmark(self.view)
 
     def is_enabled(self, flag="regex"):
         return True
@@ -1243,9 +1275,11 @@ class PdfPaneFindRefocusCommand(sublime_plugin.TextCommand):
     """
 
     def run(self, edit):
-        prompt = findui.bar_for(self.view.window() or sublime.active_window())
+        prompt = findui.prompt_owning(self.view)
         if prompt is not None:
             prompt.reopen()
+        elif findui.stale_mark(self.view):
+            findui.unmark(self.view)
 
     def is_enabled(self):
         return True

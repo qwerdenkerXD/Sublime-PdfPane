@@ -140,6 +140,42 @@ if win.asked:
     check("and the right one opens the tab with it",
           opened == ["swordfish"], "%r" % (opened,))
 
+# ----------------------------------------------------------------------
+# The same chain, after Sublime has reloaded renderer.py on its own
+# ----------------------------------------------------------------------
+# What the console showed on 2026-08-26: "the probe failed for another
+# reason (locked.pdf is encrypted and needs a password)" -- an
+# `except Exception` catching a PasswordRequired, because the class the
+# probe was comparing against was the one bound before the reload and the
+# backend raises the one bound after. Sublime reloads plugin modules one
+# at a time (sublime_plugin.reload_plugin -> importlib.reload), and
+# Package Control's upgrade does it to a user who never edits a file.
+#
+# Everything above passes with or without the fix: nothing here reloaded
+# anything, which is the whole reason thirteen green probes did not see
+# this. tests/test_renderer.py reproduces the mechanism; this reproduces
+# the symptom.
+import importlib
+import PdfPane.renderer
+importlib.reload(PdfPane.renderer)
+
+del win.asked[:]
+del opened[:]
+V._backend = backend            # discovery answered; this is about the reload
+P.open_at(win, locked)
+for _ in range(120):                    # mutool on /mnt/c is not instant
+    sublime.drain()
+    if win.asked: break
+    time.sleep(0.02)
+check("it still asks after renderer.py is reloaded under it",
+      len(win.asked) == 1, "%d prompt(s), opened=%r" % (len(win.asked), opened))
+if win.asked:
+    win.asked[-1][1]("swordfish")
+    for _ in range(20):
+        sublime.drain(); time.sleep(0.02)
+    check("and the password still gets through",
+          opened == ["swordfish"], "%r" % (opened,))
+
 V.open_pdf = real_open
 sublime._windows.remove(win)
 
