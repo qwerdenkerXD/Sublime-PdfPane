@@ -1950,16 +1950,22 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         viewer = self.viewer()
         if viewer is None:
             return
-        annot = viewer.undo_mark()
-        if annot is None:
+        mark = viewer.undo_mark()
+        if mark is None:
             sublime.status_message(
                 "PdfPane: nothing to undo"
                 if not viewer.annots_by_page else
-                "PdfPane: nothing to undo -- marks already saved are part "
-                "of the document")
+                "PdfPane: nothing left to undo -- marks made before this "
+                "session are part of the document; right-click one to "
+                "remove it")
             return
-        sublime.status_message("PdfPane: took back one %s -- ctrl+y to "
-                               "put it back" % annot.kind.lower())
+        if mark.op == "remove":
+            sublime.status_message(
+                "PdfPane: %s will be removed on the next save -- ctrl+z "
+                "again to keep it" % mark.annot.kind.lower())
+        else:
+            sublime.status_message("PdfPane: took back one %s -- ctrl+y to "
+                                   "put it back" % mark.annot.kind.lower())
 
 
 class PdfPaneRedoMarkCommand(PdfPaneBase):
@@ -1969,10 +1975,12 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
         viewer = self.viewer()
         if viewer is None:
             return
-        annot = viewer.redo_mark()
+        mark = viewer.redo_mark()
         sublime.status_message(
-            "PdfPane: nothing to redo" if annot is None else
-            "PdfPane: put back one %s" % annot.kind.lower())
+            "PdfPane: nothing to redo" if mark is None else
+            "PdfPane: %s one %s"
+            % ("removing" if mark.op == "remove" else "put back",
+               mark.annot.kind.lower()))
 
 
 class PdfPaneDropPendingCommand(PdfPaneBase):
@@ -1988,7 +1996,7 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
     def description(self, **kwargs):
         viewer = self.viewer()
         n = len(viewer.pending) if viewer else 0
-        return ("PdfPane: Discard %d unsaved mark%s"
+        return ("PdfPane: Discard %d unsaved change%s"
                 % (n, "" if n == 1 else "s"))
 
     def run(self, edit):
@@ -1998,6 +2006,52 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
             viewer.drop_pending()
             sublime.status_message("PdfPane: discarded %d unsaved mark%s"
                                    % (n, "" if n == 1 else "s"))
+
+
+class PdfPaneRemoveHereCommand(PdfPaneBase):
+    """Right-click an annotation, choose this, and it goes on the next save.
+
+    Only annotations already in the file: an unsaved one is taken back with
+    ctrl+z or with "Discard unsaved changes", neither of which touches the
+    document.
+    """
+
+    def want_event(self):
+        return True
+
+    def _annot_under(self, event):
+        viewer = self.viewer()
+        if viewer is None or event is None or viewer.layout is None:
+            return None, None
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception:
+            return viewer, None
+        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        if hit is None:
+            return viewer, None
+        return viewer, viewer.annot_at(hit[0], hit[1], hit[2])
+
+    def is_visible(self, event=None):
+        viewer = self.viewer()
+        if viewer is None or not viewer.backend.supports_annotations:
+            return False
+        return self._annot_under(event)[1] is not None
+
+    def is_enabled(self, event=None):
+        return self.is_visible(event)
+
+    def description(self, event=None):
+        annot = self._annot_under(event)[1]
+        return ("PdfPane: Remove this %s"
+                % (annot.kind.lower() if annot else "annotation"))
+
+    def run(self, edit, event=None):
+        viewer, annot = self._annot_under(event)
+        if viewer is None or annot is None:
+            return sublime.status_message(
+                "PdfPane: there is no annotation there")
+        viewer.remove_annotation(annot)
 
 
 class PdfPaneSourceHereCommand(PdfPaneBase):

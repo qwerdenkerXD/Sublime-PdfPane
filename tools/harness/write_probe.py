@@ -121,7 +121,7 @@ v.highlight_at(x_pt * scale + v._pad,
                v.layout.offsets()[0] + v.layout.chrome + y_pt * scale)
 check("the mark arrives", wait(lambda: bool(v.pending)),
       "%d pending" % len(v.pending))
-mark = v.pending[0] if v.pending else None
+mark = v.pending[0].annot if v.pending else None
 check("it is a highlight", mark is not None and mark.kind == "Highlight")
 check("on the word, not on the line",
       mark is not None and mark.rects[0][2] - mark.rects[0][0]
@@ -201,7 +201,8 @@ class Failing:
 
 
 v.backend = Failing()
-v.pending = [PageAnnotation(0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], "")]
+v.pending = [V.PendingMark(
+    "add", PageAnnotation(0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
 view.set_scratch(False)
 try:
     listener.on_pre_save(view)
@@ -252,22 +253,24 @@ v2.add_pending(first)
 v2.add_pending(second)
 check("two marks are pending", len(v2.pending) == 2)
 
-check("undo takes the last one back", v2.undo_mark() is second)
-check("leaving the first", [a.contents for a in v2.pending] == ["one"],
-      str([a.contents for a in v2.pending]))
+check("undo takes the last one back", v2.undo_mark().annot is second)
+check("leaving the first",
+      [m.annot.contents for m in v2.pending] == ["one"],
+      str([m.annot.contents for m in v2.pending]))
 check("and the tab is still modified, because one is left",
       not view.is_scratch())
-check("undo again empties it", v2.undo_mark() is first)
+check("undo again empties it", v2.undo_mark().annot is first)
 check("and the tab goes back to scratch -- the dot goes",
       view.is_scratch())
 check("undo on an empty stack answers None", v2.undo_mark() is None)
 
-check("redo puts the last one taken back", v2.redo_mark() is first)
+check("redo puts the last one taken back",
+      v2.redo_mark().annot is first)
 check("and marks the tab modified again", not view.is_scratch())
-check("redo again", v2.redo_mark() is second)
+check("redo again", v2.redo_mark().annot is second)
 check("in the order they were made",
-      [a.contents for a in v2.pending] == ["one", "two"],
-      str([a.contents for a in v2.pending]))
+      [m.annot.contents for m in v2.pending] == ["one", "two"],
+      str([m.annot.contents for m in v2.pending]))
 check("redo on an empty stack answers None", v2.redo_mark() is None)
 
 # A new mark ends the redo line, the way it does in every editor.
@@ -287,11 +290,58 @@ check("and redo brings them back one at a time",
 
 # A save ends both stacks: a redo afterwards would append a second copy of
 # a mark the document already has.
-v2.pending = [PageAnnotation(0, "Highlight", [(108.0, 106.0, 200.0, 128.0)],
-                             "saved one")]
+v2.pending = [V.PendingMark("add", PageAnnotation(
+    0, "Highlight", [(108.0, 106.0, 200.0, 128.0)], "saved one"))]
 v2.flush_pending()
 check("a save clears the redo line", not v2.undone and not v2.pending,
       "%d undone, %d pending" % (len(v2.undone), len(v2.pending)))
+
+# ----------------------------------------------------------------------
+# 8. undo reaches a mark that has already been SAVED
+# ----------------------------------------------------------------------
+# It cannot be dropped -- it is in the document -- so undoing one queues a
+# REMOVAL, which the next save carries out. Removing is a write, and writes
+# here happen at save time.
+check("the session remembers what it wrote", len(v2.made) == 1,
+      "%d" % len(v2.made))
+undone = v2.undo_mark()
+check("undo on a saved mark queues its removal",
+      undone is not None and undone.op == "remove",
+      undone.op if undone else "None")
+check("the tab is modified again", not view.is_scratch())
+check("and the document still has it until the save",
+      len([a for a in backend.annotations(pdf)
+           if a.contents == "saved one"]) == 1)
+
+w1, h1 = v2.layout.page_size(0)
+bands, hrefs, titles = v2.page_bands(0, w1, h1)
+striking = [t for b, href, t in zip(bands, hrefs, titles)
+            if href is None and t and "will be REMOVED" in t]
+check("the page says it is going", len(striking) == 1,
+      "%d" % len(striking))
+check("in a different colour from a mark that is arriving",
+      V.BAND_REMOVING in v2.html(0) and V.BAND_PENDING not in v2.html(0))
+
+# ctrl+z again cancels the removal: the mark goes back to being saved and
+# untouched, which is what "undo the undo" has to mean here.
+v2.undo_mark()
+check("undoing again calls the removal off", not v2.pending,
+      "%d pending" % len(v2.pending))
+v2.redo_mark()
+check("and redo queues it once more",
+      len(v2.pending) == 1 and v2.pending[0].op == "remove")
+
+v2.flush_pending()
+check("the save removes it from the document",
+      not [a for a in backend.annotations(pdf)
+           if a.contents == "saved one"])
+with open(pdf, "rb") as fh:
+    grown = fh.read()
+check("and the removal is an append too -- the original is still there",
+      grown[:len(ORIGINAL)] == ORIGINAL and len(grown) > len(ORIGINAL),
+      "%d bytes" % len(grown))
+check("the session no longer offers to undo it", not v2.made,
+      "%d" % len(v2.made))
 
 # And the key route. The tab has to be UNDIVERTED first: on_pre_save
 # retargets it to a throwaway file so Sublime's write misses the PDF, and

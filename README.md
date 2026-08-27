@@ -301,9 +301,15 @@ they are not going to be fixed:
 
   To make one, **right-click a word and choose *Highlight this word***. It
   is *not* in the file yet: the mark is painted on the page, the tab goes
-  modified, and `ctrl+s` is what puts it in the document. `ctrl+z` and
-  `ctrl+y` take marks back and put them again, and *Discard unsaved marks*
-  on the same menu clears them all — which `ctrl+z` also undoes. That is deliberate in a
+  modified, and `ctrl+s` is what puts it in the document.
+
+  **Removing one works the same way**: right-click an annotation and choose
+  *Remove this*, and it is struck through until a save takes it out.
+  `ctrl+z` and `ctrl+y` walk back and forth through everything you have
+  done — including marks you have already saved this session, where undo
+  queues their removal rather than pretending the file never changed.
+  Removing is an append too, so the document you had is still at the head
+  of the document you get. That is deliberate in a
   package that otherwise refuses every save it can reach: a mark on
   someone's document must be an act, never a side effect of a click. The
   write is **incremental**, so the file you had stays byte-for-byte at the

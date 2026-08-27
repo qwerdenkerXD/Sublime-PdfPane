@@ -960,6 +960,12 @@ class Backend:
         raise RendererError(
             "the %s backend cannot write annotations" % self.name)
 
+    def delete_annotations(self, pdf, annots, password=None):
+        """Remove annotations from a file. Raises where unsupported, for
+        the same reason."""
+        raise RendererError(
+            "the %s backend cannot remove annotations" % self.name)
+
 
 # The prelude every script below is built on. It puts the password at
 # scriptArgs[1] whenever there is a document at all, so a script's own
@@ -1141,6 +1147,61 @@ if (locked) {
 	}
 	doc.save(scriptArgs[0], "incremental");
 	print("SAVED\t" + spec.length);
+}
+"""
+
+
+# Removing an annotation, which is also an append: measured 2026-08-27, a
+# delete + incremental save GREW the file by 186 bytes. So taking a mark
+# out is as non-destructive as putting one in -- the document that was
+# there is still there, at the head, and the removal is recorded after it.
+#
+# Matched by CONTENT, never by index. The index of an annotation on a page
+# is only meaningful against the read that produced it, and if the file has
+# changed underneath -- another program, another window -- a stale index
+# deletes something else. Matching refuses instead: no match, nothing
+# deleted, and the caller is told how many it actually removed.
+_DELETE_ANNOTS_JS = _OPEN_JS + r"""
+function near(a, b) { return Math.abs(a - b) < 0.5; }
+if (locked) {
+	reportLock();
+} else {
+	var spec = JSON.parse(scriptArgs[2]);
+	var removed = 0;
+	for (var i = 0; i < spec.length; i++) {
+		var s = spec[i];
+		var page = doc.loadPage(s.page);
+		var annots = page.getAnnotations();
+		for (var j = 0; j < annots.length; j++) {
+			var a = annots[j];
+			if (String(a.getType()) !== s.kind) continue;
+			if (String(a.getContents()) !== s.contents) continue;
+			var box = null;
+			try {
+				var q = a.getQuadPoints();
+				if (q.length) {
+					box = [q[0][0], q[0][1], q[0][0], q[0][1]];
+					for (var k = 2; k < 8; k += 2) {
+						if (q[0][k] < box[0]) box[0] = q[0][k];
+						if (q[0][k] > box[2]) box[2] = q[0][k];
+						if (q[0][k + 1] < box[1]) box[1] = q[0][k + 1];
+						if (q[0][k + 1] > box[3]) box[3] = q[0][k + 1];
+					}
+				}
+			} catch (e) { box = null; }
+			if (box === null) {
+				try { box = a.getRect(); } catch (e) { continue; }
+			}
+			if (near(box[0], s.rect[0]) && near(box[1], s.rect[1]) &&
+			    near(box[2], s.rect[2]) && near(box[3], s.rect[3])) {
+				page.deleteAnnotation(a);
+				removed += 1;
+				break;
+			}
+		}
+	}
+	doc.save(scriptArgs[0], "incremental");
+	print("REMOVED\t" + removed);
 }
 """
 
@@ -1628,6 +1689,47 @@ class MuPdfBackend(Backend):
         # marks and a file that never received them.
         raise RendererError(
             "mutool did not report saving the annotations (rc=%s) %s"
+            % (rc, (err or out or "").strip()[:200]))
+
+    def delete_annotations(self, pdf, annots, password=None):
+        """Remove annotations from `pdf`, in place. Returns how many went.
+
+        Also an append -- a delete plus an incremental save grows the file,
+        so the original is still at the head of it. Matched by kind,
+        contents and first rectangle rather than by index, because an index
+        means nothing against a file that has changed since it was read,
+        and deleting the wrong annotation is worse than deleting none.
+
+        The count is the answer, not a promise: a caller that asked for
+        three and is told two has to decide what that means. It usually
+        means the file moved on.
+        """
+        if not annots:
+            return 0
+        spec = []
+        for annot in annots:
+            if not annot.rects:
+                continue
+            spec.append({
+                "page": int(annot.page),
+                "kind": annot.kind,
+                "contents": annot.contents or "",
+                "rect": [float(v) for v in annot.rects[0]],
+            })
+        if not spec:
+            return 0
+        rc, out, err = self._run_js(_DELETE_ANNOTS_JS, pdf,
+                                    [json.dumps(spec)], password=password)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
+        for line in out.splitlines():
+            if line.startswith("REMOVED\t"):
+                try:
+                    return int(line.split("\t", 1)[1])
+                except ValueError:
+                    break
+        raise RendererError(
+            "mutool did not report removing the annotations (rc=%s) %s"
             % (rc, (err or out or "").strip()[:200]))
 
     def annotations(self, pdf, password=None):

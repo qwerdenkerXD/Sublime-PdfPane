@@ -106,10 +106,16 @@ the file and the suite asserts that on every run.
       mutool drawing the annotation out of the file rather than our band.
 - [x] **Close the tab and reopen it.** The highlight is in the document, and
       hovering it goes through phase 2's reader.
-- [ ] **Open the file in another reader** — Acrobat, Edge, Okular. The
-      highlight must be there too. If it is not, what we write lacks a
-      usable appearance stream, and that is the one thing that would have to
-      be built differently.
+- [x] **Open the file in another reader** — confirmed 2026-08-27, the
+      highlight is there. So what PdfPane writes carries a usable
+      appearance stream and nothing has to build `/AP` by hand.
+- [ ] **Removing one.** Right-click a saved annotation → *Remove this
+      highlight*. It should be struck through in red, the tab modified, and
+      the annotation still in the file until `ctrl+s`. Then it goes — and
+      the file grows, because a removal is an append like everything else
+      here.
+- [ ] **`ctrl+z` on a mark you saved this session.** It should queue the
+      removal rather than doing nothing; `ctrl+z` again calls it off.
 - [x] **Mark a word, then *Discard unsaved marks***. The band goes, the dot
       goes, the file is untouched.
 - [ ] **Mark a word, then edit a package file** so Sublime reloads the

@@ -14,7 +14,11 @@
 		"command": "pdf_pane_highlight_here"
 	},
 	{
-		"caption": "PdfPane: Discard unsaved marks",
+		"caption": "PdfPane: Remove this annotation",
+		"command": "pdf_pane_remove_here"
+	},
+	{
+		"caption": "PdfPane: Discard unsaved changes",
 		"command": "pdf_pane_drop_pending"
 	},
 	{ "caption": "-", "id": "pdfpane_annots" },

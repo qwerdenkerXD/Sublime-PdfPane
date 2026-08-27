@@ -1882,11 +1882,25 @@ destructive thing this feature offers and it is one menu click from making
 a mark. A save clears both stacks, because a redo afterwards would append a
 second copy of a mark the document already has.
 
-Two limits, both stated rather than papered over: **Edit > Undo does not
-come through** (a menu dispatch does not reach `on_text_command`, measured
-for File > Save), and **undo only reaches unsaved marks** -- one already
-written is in the document, and removing it means writing again, which is a
-different operation and is not built.
+**And then removal, on his question:** *"removing a highlight does not
+work? If it works, the undo on a saved one should be applicable."* It
+works, and he is right that it makes undo's limit arbitrary. Measured
+2026-08-27: `page.deleteAnnotation` plus an incremental save **grows** the
+file by 186 bytes, so taking a mark out is as non-destructive as putting
+one in -- the document that was there is still at the head of it.
+
+So the pending list became one ordered list of ACTIONS, `add` and `remove`
+alike, and undo walks back along it without caring which. Undoing a mark
+already saved queues its removal rather than pretending the file never
+changed; the mark is struck through in red until the save carries it out,
+and `ctrl+z` again calls it off. A removal is matched by kind, contents and
+rectangle rather than by index -- an index means nothing against a file
+that has changed since it was read, and deleting the wrong annotation is
+worse than deleting none, so a stale mark removes nothing and says so.
+
+One limit remains, stated rather than papered over: **Edit > Undo does not
+come through**, because a menu dispatch does not reach `on_text_command`
+(measured for File > Save). `ctrl+z` does.
 
 **Four assumptions that must be rewritten with it**, not left standing:
 

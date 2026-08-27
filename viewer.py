@@ -125,6 +125,31 @@ BAND_PENDING = translucent_png((255, 224, 0, 90))
 # is; the reader's other tools will show it the same way.
 HIGHLIGHT_COLOUR = (1.0, 1.0, 0.0)
 
+# A mark on its way OUT. It has to be painted too, and differently: the
+# annotation is still in the file, so mutool is still drawing it, and
+# without this the page would look exactly as it did and the reader would
+# have no sign that a save is about to take it away.
+BAND_REMOVING = translucent_png((200, 60, 60, 70))
+
+
+class PendingMark:
+    """One unsaved change to the document's annotations.
+
+    An addition and a removal are the same kind of thing -- something the
+    reader has asked for and has not yet committed -- so they go in one
+    ordered list, and undo walks back along it without caring which is
+    which.
+    """
+
+    __slots__ = ("op", "annot")
+
+    def __init__(self, op, annot):
+        self.op = op                # "add" or "remove"
+        self.annot = annot
+
+    def __repr__(self):
+        return "PendingMark(%s, %r)" % (self.op, self.annot)
+
 # While a click is armed, the targets are shown. "Click a line" is not a
 # usable instruction if the lines are invisible -- and a reader who clicks
 # and gets nothing cannot tell an inert page from a missed line. Light
@@ -200,10 +225,15 @@ ANNOT_TOOLTIP_COLS = 68
 ANNOT_TOOLTIP_LINES = 24
 
 
-def _pending_label(annot):
-    """What an unsaved mark says on hover. It says that it is unsaved."""
+def _pending_label(mark):
+    """What an unsaved change says on hover. It says what will happen."""
+    annot = mark.annot
     text = " ".join((annot.contents or "").split())
-    head = "%s -- not saved yet, ctrl+s to keep it" % annot.kind
+    if mark.op == "remove":
+        head = ("%s -- will be REMOVED on save, ctrl+z to keep it"
+                % annot.kind)
+    else:
+        head = "%s -- not saved yet, ctrl+s to keep it" % annot.kind
     return head if not text else head + "\n" + text
 
 
@@ -757,6 +787,10 @@ class Viewer:
         # is committed, because a redo after a save would put a second copy
         # of a mark into a document that already has it.
         self.undone = []
+        # And what this session has actually written, so that ctrl+z can
+        # reach a mark the reader has already saved: undoing one queues its
+        # removal, which the next save carries out.
+        self.made = []
 
         # -- SyncTeX ---------------------------------------------------------
         # Unmerged text boxes, page -> array('f') of flat quads in rendered
@@ -1900,6 +1934,20 @@ class Viewer:
             "PdfPane: highlighted %s -- ctrl+s to keep it, or "
             "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
 
+    def remove_annotation(self, annot):
+        """Take a saved annotation out of the document, on the next save.
+
+        Not now. Removing is a write like any other and this package makes
+        writes at save time, so the mark is struck through until then and
+        `ctrl+z` can call it off.
+        """
+        if any(m.op == "remove" and m.annot is annot for m in self.pending):
+            return
+        self._push(PendingMark("remove", annot))
+        self._set_sync_status(
+            "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
+            "keep it" % annot.kind.lower())
+
     def add_pending(self, annot):
         """Hold a new annotation until the reader saves.
 
@@ -1910,8 +1958,12 @@ class Viewer:
         modified so the dot appears and closing asks, and `ctrl+s` is what
         commits it.
         """
-        self.pending.append(annot)
-        # A new mark ends the redo line, the way it does in every editor.
+        self._push(PendingMark("add", annot))
+
+    def _push(self, mark):
+        """Queue one change and make the tab say so."""
+        self.pending.append(mark)
+        # A new action ends the redo line, the way it does in every editor.
         del self.undone[:]
         self._save_pending()
         # set_scratch is the switch: is_dirty() is read-only and nothing
@@ -1920,7 +1972,7 @@ class Viewer:
         # editor before any of this was built.
         if self.view.is_valid():
             self.view.set_scratch(False)
-        self.repaint_pages({annot.page})
+        self.repaint_pages({mark.annot.page})
         self.update_status()
 
     def drop_pending(self):
@@ -1930,7 +1982,7 @@ class Viewer:
         most destructive thing this feature offers, and it is one menu
         click away from "highlight this word".
         """
-        pages = {a.page for a in self.pending}
+        pages = {m.annot.page for m in self.pending}
         self.undone.extend(reversed(self.pending))
         self.pending = []
         self._save_pending()
@@ -1949,9 +2001,30 @@ class Viewer:
         """
         if not self.pending:
             return 0
-        pages = {a.page for a in self.pending}
-        written = self.backend.write_annotations(self.path, self.pending,
-                                                 password=self.password)
+        pages = {m.annot.page for m in self.pending}
+        going = [m.annot for m in self.pending if m.op == "remove"]
+        coming = [m.annot for m in self.pending if m.op == "add"]
+        # Removals FIRST. They are matched against the file as it is now,
+        # and an addition made in the same save could otherwise be matched
+        # by a removal meant for something already there.
+        gone = 0
+        if going:
+            gone = self.backend.delete_annotations(self.path, going,
+                                                   password=self.password)
+            if gone < len(going):
+                print("PdfPane: %d of %d marks could not be found to "
+                      "remove -- the file has changed since it was read"
+                      % (len(going) - gone, len(going)))
+        written = 0
+        if coming:
+            written = self.backend.write_annotations(self.path, coming,
+                                                     password=self.password)
+        written += gone
+        # What was written can be taken back again, which is what makes
+        # ctrl+z reach a mark that has already been saved.
+        self.made.extend(coming)
+        for annot in going:
+            self.made = [a for a in self.made if a is not annot]
         self.pending = []
         # Nothing written can be taken back by a redo: it would append a
         # second copy of a mark the document already has. Deleting one that
@@ -1981,35 +2054,45 @@ class Viewer:
         return written
 
     def undo_mark(self):
-        """Take the last unsaved mark back off the page. Returns it, or None.
+        """Take back the last thing the reader did. Returns it, or None.
 
-        Only the unsaved ones. A mark that has been written is in the
-        document, and removing it means writing again -- a real operation,
-        and not this one.
+        Two kinds of last thing, and they read the same way from the
+        outside. An uncommitted action is simply dropped. A mark that has
+        already been SAVED cannot be dropped -- it is in the document -- so
+        undoing one queues its removal, which the next save carries out.
+        That is a write, and writes here happen at save time; the mark is
+        struck through in the meantime.
         """
-        if not self.pending:
-            return None
-        annot = self.pending.pop()
-        self.undone.append(annot)
-        self._save_pending()
-        if not self.pending and self.view.is_valid():
-            self.view.set_scratch(True)
-        self.repaint_pages({annot.page})
-        self.update_status()
-        return annot
+        if self.pending:
+            mark = self.pending.pop()
+            self.undone.append(mark)
+            self._save_pending()
+            if not self.pending and self.view.is_valid():
+                self.view.set_scratch(True)
+            self.repaint_pages({mark.annot.page})
+            self.update_status()
+            return mark
+        if self.made:
+            annot = self.made.pop()
+            self._push(PendingMark("remove", annot))
+            # _push cleared the redo line, which is right: this IS a new
+            # action. Undoing it again cancels the removal, and the mark
+            # goes back to being saved and untouched.
+            return self.pending[-1]
+        return None
 
     def redo_mark(self):
-        """Put back what undo took. Returns the mark, or None."""
+        """Put back what undo took. Returns the action, or None."""
         if not self.undone:
             return None
-        annot = self.undone.pop()
-        self.pending.append(annot)
+        mark = self.undone.pop()
+        self.pending.append(mark)
         self._save_pending()
         if self.view.is_valid():
             self.view.set_scratch(False)
-        self.repaint_pages({annot.page})
+        self.repaint_pages({mark.annot.page})
         self.update_status()
-        return annot
+        return mark
 
     def _save_pending(self):
         """Mirror the pending marks onto the view's settings.
@@ -2021,11 +2104,11 @@ class Viewer:
         if not self.view.is_valid():
             return
         self.view.settings().set("pdf_pane_pending", [
-            {"page": a.page, "kind": a.kind,
-             "rects": [list(r) for r in a.rects],
-             "contents": a.contents,
-             "colour": list(a.colour) if a.colour else None}
-            for a in self.pending])
+            {"op": m.op, "page": m.annot.page, "kind": m.annot.kind,
+             "rects": [list(r) for r in m.annot.rects],
+             "contents": m.annot.contents,
+             "colour": list(m.annot.colour) if m.annot.colour else None}
+            for m in self.pending])
 
     def _load_pending(self):
         """Take them back after a reload, and restore the modified state
@@ -2037,11 +2120,13 @@ class Viewer:
         restored = []
         for item in raw:
             try:
-                restored.append(R.PageAnnotation(
-                    int(item["page"]), item["kind"],
-                    [tuple(float(v) for v in r) for r in item["rects"]],
-                    item.get("contents", ""),
-                    tuple(item["colour"]) if item.get("colour") else None))
+                restored.append(PendingMark(item.get("op", "add"),
+                    R.PageAnnotation(
+                        int(item["page"]), item["kind"],
+                        [tuple(float(v) for v in r) for r in item["rects"]],
+                        item.get("contents", ""),
+                        tuple(item["colour"]) if item.get("colour")
+                        else None)))
             except (KeyError, TypeError, ValueError) as e:
                 debug("dropping an unreadable pending annotation: %s" % e)
         self.pending = restored
@@ -3278,12 +3363,13 @@ class Viewer:
         # spent a day removing.
         if self.pending and self.layout:
             width_pt = self.layout.boxes[page].w_pt
-            for annot in self.pending:
-                if annot.page != page:
+            for mark in self.pending:
+                if mark.annot.page != page:
                     continue
-                for rect in annot.rects:
-                    add([rect], width_pt, BAND_PENDING, None,
-                        rank=BAND_RANK_ANNOT, title=_pending_label(annot))
+                src = BAND_PENDING if mark.op == "add" else BAND_REMOVING
+                for rect in mark.annot.rects:
+                    add([rect], width_pt, src, None,
+                        rank=BAND_RANK_ANNOT, title=_pending_label(mark))
 
         annots = self.annots_by_page.get(page)
         if annots and self.layout:
