@@ -1993,7 +1993,7 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
     def is_enabled(self):
         return self.is_visible()
 
-    def description(self, **kwargs):
+    def description(self, event=None):
         viewer = self.viewer()
         n = len(viewer.pending) if viewer else 0
         return ("PdfPane: Discard %d unsaved change%s"
@@ -2010,12 +2010,16 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
 
 # What the last right-click was over, per view.
 #
-# A menu caption is built by description(), and description() is handed the
-# event only if the menu build passes one -- it did not, so the caption said
-# "Add a note here" over an annotation that plainly had a note. is_visible()
-# IS given the event (the entry appeared at all, and its gate needs a page),
-# and Sublime asks is_visible before description for the same item. So the
-# target is remembered there and read here.
+# The belt to description()'s braces. A menu caption comes from
+# description(), which IS handed the event -- Sublime's own
+# open_context_url is written that way, `def description(self, event)` with
+# no default -- but only for an entry that has no static "caption", because
+# a caption wins. That was the real fault behind "Add a note here" appearing
+# over an annotation that had a note: our entries carried captions.
+#
+# This stays because is_visible() is asked first for the same item and is
+# reliably given the event, so a build that hands description() nothing
+# still names the right thing rather than the wrong one.
 #
 # Keyed by view id rather than held on the command, because Sublime's
 # command instances are not something to make assumptions about.
@@ -2142,13 +2146,18 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         viewer = self.viewer()
         if viewer is None or not viewer.backend.supports_annotations:
             return False
-        return self._annot_under(event)[1] is not None
+        found = self._annot_under(event)
+        if found[1] is not None:
+            _MENU_TARGET[self.view.id()] = found
+        return found[1] is not None
 
     def is_enabled(self, event=None):
         return self.is_visible(event)
 
     def description(self, event=None):
         annot = self._annot_under(event)[1]
+        if annot is None:
+            annot = (_MENU_TARGET.get(self.view.id()) or (None, None))[1]
         return ("PdfPane: Remove this %s"
                 % (annot.kind.lower() if annot else "annotation"))
 

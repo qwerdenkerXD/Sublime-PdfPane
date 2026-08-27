@@ -1934,12 +1934,18 @@ package knowing something the reader could not see.**
    does this say", and the display now asks it. Which also means an
    annotation whose *only* text is an unsaved edit becomes hoverable, where
    before it was silent.
-3. **The menu said "Add a note here" over an annotation that had one.** A
-   caption comes from `description()`, and `description()` is handed the
-   mouse event only if the menu build passes one — it does not.
-   `is_visible()` *is* given it (the entry appears at all, and its gate
-   needs a page), and Sublime asks `is_visible` before `description` for
-   the same item, so the target is remembered there and read here.
+3. **The menu said "Add a note here" over an annotation that had one**, and
+   the first fix did not fix it — the caption still never changed. The
+   cause is not that `description()` is starved of the event: **a
+   `"caption"` in the `.sublime-menu` wins over `description()` outright**,
+   so an entry carrying both is named the same thing forever. Sublime's own
+   `Context.sublime-menu` leaves the caption out for `open_context_url` and
+   `toggle_inline_diff`, whose commands are written `def description(self,
+   event)` with the event required and no default. So the three entries
+   whose wording depends on what was pressed carry no caption now, and
+   `tests/test_wiring.py` fails if one gains a caption or loses its
+   `description()`. The remembered target from the first attempt stays as
+   the belt to that braces.
 
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`

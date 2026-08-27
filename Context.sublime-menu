@@ -8,23 +8,22 @@
 //
 // Menu items carry no context key: is_visible() on the command is the only
 // gate an entry has, which is why every command named here defines one.
+//
+// AND AN ENTRY THAT NAMES ITSELF HAS NO "caption". A static caption WINS
+// over the command's description(), so the three entries below whose
+// wording depends on what was right-clicked leave it out -- which is what
+// Sublime's own Context.sublime-menu does for open_context_url and
+// toggle_inline_diff, and how those name what is under the pointer.
+// Reported from the editor 2026-08-27: with a caption present, "Add a note
+// here" was shown over an annotation that plainly had one.
 [
 	{
 		"caption": "PdfPane: Highlight this word",
 		"command": "pdf_pane_highlight_here"
 	},
-	{
-		"caption": "PdfPane: Add a note here",
-		"command": "pdf_pane_note_here"
-	},
-	{
-		"caption": "PdfPane: Remove this annotation",
-		"command": "pdf_pane_remove_here"
-	},
-	{
-		"caption": "PdfPane: Discard unsaved changes",
-		"command": "pdf_pane_drop_pending"
-	},
+	{ "command": "pdf_pane_note_here" },
+	{ "command": "pdf_pane_remove_here" },
+	{ "command": "pdf_pane_drop_pending" },
 	{ "caption": "-", "id": "pdfpane_annots" },
 	{
 		"caption": "PdfPane: Open the source of this line",

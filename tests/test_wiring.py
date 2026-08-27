@@ -127,6 +127,68 @@ class TestWiring(unittest.TestCase):
             self.assertIn(command, defined)
 
 
+class TestMenuCaptions(unittest.TestCase):
+    """A menu entry that names what is under the pointer must NOT carry a
+    static caption.
+
+    Measured 2026-08-27, from the editor: "Add a note here" was shown over
+    an annotation that plainly had a note, because a `"caption"` in the
+    .sublime-menu wins over the command's description(). Sublime's own
+    Context.sublime-menu leaves it out for exactly this -- open_context_url
+    and toggle_inline_diff name what they found.
+
+    This test exists because the failure is invisible from here: the entry
+    works, it is simply always called the wrong thing.
+    """
+
+    #: Commands whose caption depends on what was right-clicked.
+    DYNAMIC = ("pdf_pane_note_here", "pdf_pane_remove_here",
+               "pdf_pane_drop_pending")
+
+    def entries(self):
+        path = os.path.join(ROOT, "Context.sublime-menu")
+        with open(path, encoding="utf-8") as fh:
+            raw = re.sub(r"^\s*//.*$", "", fh.read(), flags=re.M)
+        return [e for e in json.loads(raw) if isinstance(e, dict)]
+
+    def test_a_dynamic_entry_has_no_static_caption(self):
+        for entry in self.entries():
+            if entry.get("command") in self.DYNAMIC:
+                self.assertNotIn(
+                    "caption", entry,
+                    "%s names what was right-clicked, so a static caption "
+                    "would hide its description()" % entry["command"])
+
+    def test_and_every_such_command_defines_description(self):
+        """Read with ast, like the rest of this file: the package cannot be
+        imported here, and a command with no caption and no description()
+        would show as an empty line in the menu."""
+        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "pdfpane.py")
+        described = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if any(isinstance(n, ast.FunctionDef) and n.name == "description"
+                   for n in node.body):
+                described.add(command_name(node.name))
+        for command in self.DYNAMIC:
+            self.assertIn(
+                command, described,
+                "%s has no caption in the menu, so description() is the "
+                "only thing that can name it" % command)
+
+    def test_the_others_still_carry_one(self):
+        """An entry whose wording never changes keeps its caption: without
+        one it would be named by a description() that does not exist, and
+        show as an empty line."""
+        fixed = [e for e in self.entries()
+                 if e.get("command") and e["command"] not in self.DYNAMIC]
+        self.assertTrue(fixed)
+        for entry in fixed:
+            self.assertIn("caption", entry, entry["command"])
+
+
 class TestExceptionsSurviveAReload(unittest.TestCase):
     """No module may catch another module's exception by a bare name.
 
