@@ -121,10 +121,9 @@ check("index retained line boxes", bool(v.line_boxes),
 def anchors_of(page):
     """Every anchor a page draws, as (band, title).
 
-    Since the deletion there are only two kinds: the document's own links,
-    and the focus strip at the left margin. The text carries none at all --
-    what a press MEANS is resolved against `line_boxes`, which nothing is
-    drawn for.
+    Since the deletions there is only one kind: the document's own links.
+    The text carries none at all -- what a press MEANS is resolved against
+    `line_boxes`, which nothing is drawn for.
     """
     w, h = v.layout.page_size(page)
     bands, hrefs, titles = v.page_bands(page, w, h)
@@ -138,23 +137,13 @@ view.scroll = v.layout.offsets()[1]
 
 w1, h1 = v.layout.page_size(1)
 drawn = anchors_of(1)
-check("an indexed page draws nothing over its text", len(drawn) == 1,
+check("an indexed page with no links draws nothing at all", not drawn,
       "%d anchors" % len(drawn))
-check("and what it does draw is the focus strip",
-      drawn and drawn[0][1] == V.FOCUS_TITLE,
-      str(drawn[0][1]) if drawn else "")
-check("a sliver of it, not the sheet",
-      drawn and drawn[0][0][2] < w1 / 8.0 and drawn[0][0][2] > 0,
-      "%d px of %d" % (drawn[0][0][0 + 2] if drawn else -1, w1))
-check("no anchor covers the sheet",
-      not [b for b, _t in drawn if b[2] >= w1 and b[3] >= h1])
 # The index is what a press is resolved against, and it is the whole
 # document's -- not only the pages on screen, and not gated on a mode.
 check("every page's spans are known", len(v.line_boxes) == v.n_pages(),
       "%d of %d pages" % (len(v.line_boxes), v.n_pages()))
-# A page showing the placeholder still gets its strip: a press has to be
-# able to focus the pane before the raster arrives.
-check("a page with no raster still focuses", len(anchors_of(2)) == 0,
+check("and neither does one with no raster", not anchors_of(2),
       "%d" % len(anchors_of(2)))
 
 # Overlap USED to be expressed as emission order: of two <a> rows on the
@@ -174,8 +163,8 @@ check("a link is found by the point, not by the order",
       v._link_at(1, *mid) == 0)
 check("a point off the link finds no link at all",
       v._link_at(1, span[0] - 40.0, mid[1]) is None)
-check("the link is the second anchor, after the strip",
-      [t for _b, t in anchors_of(1)] == [V.FOCUS_TITLE, "Go to page 3"],
+check("the link is the only anchor on the page",
+      [t for _b, t in anchors_of(1)] == ["Go to page 3"],
       str([t for _b, t in anchors_of(1)]))
 check("and its tooltip says where it goes",
       "Go to page 3" == V._link_label(v.links_by_page[1][0]),

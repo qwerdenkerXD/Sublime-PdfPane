@@ -74,9 +74,9 @@ def html_of_cached():
     return {p: v.html(p) for p in range(v.n_pages()) if p in v.cache}
 
 
-# A link on page 2, because links are the one thing a page draws besides the
-# focus strip -- and a probe that only ever sees the strip would pass for a
-# document with nothing on it.
+# A link on page 2, because a link is the ONLY thing a page draws now --
+# without one there is no html to watch change, and the probe would pass
+# for a document with nothing in it.
 from PdfPane.renderer import PageLink
 v.links_by_page[1] = [PageLink(1, (70.0, 90.0, 300.0, 104.0), 2, None)]
 v._html.clear()
@@ -87,11 +87,11 @@ sublime.drain()
 before = html_of_cached()
 check("every page is drawn", len(before) == v.n_pages(),
       "%d of %d" % (len(before), v.n_pages()))
-check("and carries at least the focus strip",
-      all(V.CLICK_HREF in h for h in before.values()))
-check("page 2 carries its link too",
-      before[1].count('<a href="%s"' % V.CLICK_HREF) == 2,
+check("page 2 carries its link",
+      before[1].count('<a href="%s"' % V.CLICK_HREF) == 1,
       "%d anchors" % before[1].count('<a href="%s"' % V.CLICK_HREF))
+check("and the others carry no anchor at all",
+      all(V.CLICK_HREF not in h for p, h in before.items() if p != 1))
 
 moved = []
 for page in range(v.n_pages()):
@@ -113,7 +113,7 @@ check("a memo that is not dropped keeps the old page",
       v.html(1) == before[1], "the memo is the point")
 v.repaint_pages({1})
 check("and dropping it picks the new link up",
-      v.html(1).count('<a href="%s"' % V.CLICK_HREF) == 3,
+      v.html(1).count('<a href="%s"' % V.CLICK_HREF) == 2,
       "%d anchors" % v.html(1).count('<a href="%s"' % V.CLICK_HREF))
 
 print()

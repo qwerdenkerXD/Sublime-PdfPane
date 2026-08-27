@@ -1703,8 +1703,18 @@ minihtml whether or not a link is under it — so inverse search became a
 context-menu item acting on the line that was right-clicked, and nothing has
 to be drawn for it at all.
 
-What a page draws now: **the document's own links, and an 8 pt focus strip
-at the left margin.** Nothing else. The text is arrow throughout.
+What a page draws now: **the document's own links. Nothing else at all.**
+The text is arrow throughout.
+
+The focus strip lasted a day. *"Why the left margin strip for focussing?
+nobody will notice it anyway"* — which is the whole case against it. An
+affordance that cannot be found does not deliver the thing it is justified
+by, and it still cost a hand where the pointer had just been made honest.
+**A right-click focuses the tab from any pixel of it**, page or grey margin,
+measured 2026-08-27, so the affordance exists; it is only the LEFT button
+that cannot reach us. That is a property of how a phantom takes the mouse,
+not a choice, and pretending otherwise with a secret 8 pt target was the
+wrong trade.
 
 Three more things fell out with the anchors, none of them planned:
 

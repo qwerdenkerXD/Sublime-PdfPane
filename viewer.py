@@ -143,9 +143,16 @@ BAND_PROBE_FAINT = translucent_png((90, 175, 255, 46))
 # The page therefore showed the hand pointer everywhere, which was reported
 # as the price of click-to-focus. The reason given for it was wrong twice
 # over -- `cursor` is not a minihtml property at all, and the hand is the
-# anchor rather than a choice about styling -- and the anchor covering the
-# paper is now an 8 pt strip at its left edge instead. See FOCUS_STRIP_PT.
-BAND_FOCUS = translucent_png((0, 0, 0, 0))
+# anchor rather than a choice about styling.
+#
+# It shrank to an 8 pt strip at the left margin, and then went entirely:
+# *"why the left margin strip for focussing? nobody will notice it anyway"*
+# -- which is the whole case against it. An affordance that cannot be found
+# does not deliver the thing it is justified by, and it still costs a hand
+# where the pointer had just been made honest. **A right-click focuses this
+# tab from any pixel of it, page or grey margin**, measured 2026-08-27, so
+# the affordance exists; it is only the LEFT button that cannot reach us.
+# A page now draws nothing but the document's own links.
 
 # Every anchor M8 draws carries this and nothing else. minihtml runs a
 # `subl:` href as a command, and a command with want_event() is handed the
@@ -210,16 +217,12 @@ def _link_label(link):
 # and a strip that changed width with the zoom would be a different target
 # at every scale. Eight points is about a tenth of a normal left margin --
 # wide enough to hit without aiming, narrow enough to stay out of the text.
-FOCUS_STRIP_PT = 8.0
-
 # What the strip's tooltip says. A constant because the probes have to tell
 # the strip from a row anchor, and every anchor carries the same href by
 # design -- so shape was the alternative, and shape is a rounding error
 # away from wrong: scale_rects rounds a band's height to whole pixels, and
 # "as tall as the page" was already off by one on the fixtures.
-FOCUS_TITLE = "Click to focus this pane"
 
-BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
 BAND_RANK_PROBE = 2
@@ -2858,23 +2861,6 @@ class Viewer:
                 add(per_hit[i], width_pt, BAND_CURRENT if i == current
                     else BAND_ALL, None, rank=BAND_RANK_HIT)
 
-        if self.layout and page in self.cache:
-            # A press on a phantom reaches neither a mousemap nor Sublime's
-            # own focus handling, so without an anchor of ours a click on
-            # the page does not bring the pane forward in a split window and
-            # the next key goes to whatever pane the reader came from.
-            #
-            # This used to cover the whole sheet, which is why the hand was
-            # everywhere. A strip does the same job at the margin. It sorts
-            # first and loses every tie on rank, so a row or a link over the
-            # same pixels still takes the press, and it carries a title
-            # because an invisible 8 pt target that nothing explains is a
-            # secret rather than a feature.
-            box = self.layout.boxes[page]
-            add([(0.0, 0.0, min(FOCUS_STRIP_PT, box.w_pt), box.h_pt)],
-                box.w_pt, BAND_FOCUS, CLICK_HREF, pad=0.0,
-                rank=BAND_RANK_FOCUS, title=FOCUS_TITLE)
-
         links = self.links_by_page.get(page)
         if links and self.layout:
             width_pt = self.layout.boxes[page].w_pt
@@ -2889,9 +2875,8 @@ class Viewer:
                 #
                 # Order still decides the TOOLTIP, because a title belongs
                 # to the element the pointer is over rather than to a point.
-                # The one overlap left on a page is a link crossing the
-                # focus strip at the left margin, and BAND_RANK_LINK sorts
-                # after BAND_RANK_FOCUS, so the link takes it.
+                # Two links may overlap each other; nothing else on the page
+                # is an anchor at all any more.
                 add([link.box], width_pt, BAND_LINK, CLICK_HREF,
                     rank=BAND_RANK_LINK, title=_link_label(link))
 

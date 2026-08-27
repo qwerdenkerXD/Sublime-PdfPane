@@ -284,30 +284,20 @@ w1, h1 = v.layout.page_size(1)
 
 
 def anchors_of(page, w, h):
-    """(row anchors, full-height anchors) -- the second is the focus strip.
+    """Every anchor a page draws, as (band, title).
 
-    The strip is the one anchor that runs the height of the paper, so it is
-    told apart by shape rather than by its target: every anchor carries the
-    same href, which is the point of M8.
+    Since the deletions there is only one kind -- the document's own links.
+    Nothing else on a page is an anchor, which is what makes the pointer
+    mean something: a hand is a link and nothing else is.
     """
     bands, hrefs, titles = v.page_bands(page, w, h)
-    both = [(b, t) for b, href, t in zip(bands, hrefs, titles)
+    return [(b, t) for b, href, t in zip(bands, hrefs, titles)
             if href == V.CLICK_HREF]
-    return ([x for x in both if x[0][3] < h], [x for x in both if x[0][3] >= h])
 
 
-# Inert until armed: the text is arrow-by-default, like paper.
-anchors, strip = anchors_of(1, w1, h1)
-check("the page carries no anchor over its text at all", not anchors,
-      "%d" % len(anchors))
-check("but it has the focus strip, so a press can focus the pane",
-      len(strip) == 1, "%d" % len(strip))
-check("the strip is a sliver, not the sheet",
-      strip and strip[0][0][2] < w1 / 8.0,
-      "%d px of %d" % (strip[0][0][2] if strip else -1, w1))
-check("and it says what it is for",
-      strip and strip[0][1] == V.FOCUS_TITLE,
-      str(strip[0][1]) if strip else "")
+drawn = anchors_of(1, w1, h1)
+check("a page with no links draws no anchor at all", not drawn,
+      "%d" % len(drawn))
 
 # The text is still INDEXED -- that is what a press is resolved against --
 # and the distinction is the whole of M8: the spans decide what a press
@@ -315,34 +305,32 @@ check("and it says what it is for",
 check("while the text under it is fully indexed",
       len(v.line_boxes.get(1, ())) // 4 > 1,
       "%d spans known, %d anchors drawn"
-      % (len(v.line_boxes.get(1, ())) // 4, len(anchors)))
+      % (len(v.line_boxes.get(1, ())) // 4, len(drawn)))
 
 v.links_by_page = {1: [PageLink(1, (100.0, 100.0, 200.0, 120.0), 2, None)]}
 v._html.pop(1, None)
-with_link, _strip = anchors_of(1, w1, h1)
-check("a link is the only other anchor a page gets", len(with_link) == 1,
+with_link = anchors_of(1, w1, h1)
+check("a link is the only anchor a page ever gets", len(with_link) == 1,
       "%d" % len(with_link))
+check("and it is the link's own rectangle, not the page",
+      with_link and with_link[0][0][2] < w1 and with_link[0][0][3] < h1,
+      str(with_link[0][0][:4]) if with_link else "")
 v.links_by_page = {}
 v._html.pop(1, None)
 
 # A tooltip has to be REACHABLE, which is a different question from being
 # present. Emission order is retired for presses -- the coordinates decide
 # -- but a tooltip belongs to whichever element the pointer is over, so
-# where two anchors overlap the later one still wins. The only overlap left
-# on a page is a link crossing the focus strip at the left margin, and the
-# strip is written first by rank, so the link takes it.
+# where two anchors overlap the later one wins. Only links overlap now, and
+# the rule is the same one the sort has always applied.
 row0 = (v.line_boxes[1][0], v.line_boxes[1][1],
         v.line_boxes[1][2], v.line_boxes[1][3])
-v.links_by_page = {1: [PageLink(1, (0.0, 40.0, 60.0, 54.0), 2, None)]}
+v.links_by_page = {1: [PageLink(1, (60.0, 40.0, 300.0, 60.0), 2, None),
+                       PageLink(1, (70.0, 44.0, 120.0, 56.0), 0, None)]}
 v._html.pop(1, None)
-bands, hrefs, titles = v.page_bands(1, w1, h1)
-drawn = [(b, t) for b, href, t in zip(bands, hrefs, titles)
-         if href == V.CLICK_HREF]
-link_i = [i for i, (_b, t) in enumerate(drawn) if t == "Go to page 3"]
-strip_i = [i for i, (_b, t) in enumerate(drawn) if t == V.FOCUS_TITLE]
-check("a link crossing the focus strip is written after it",
-      link_i and strip_i and link_i[0] > strip_i[0],
-      "strip at %s, link at %s of %d" % (strip_i, link_i, len(drawn)))
+labels = [t for _b, t in anchors_of(1, w1, h1)]
+check("of two overlapping links the smaller is written later",
+      labels == ["Go to page 3", "Go to page 1"], str(labels))
 v.links_by_page = {}
 v._html.pop(1, None)
 

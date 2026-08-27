@@ -161,11 +161,13 @@ line of text, so blank paper, margins and figures do nothing.
 The page itself is paper. The pointer is an arrow over the text, because a
 hand is a promise that a click will act and there it would not: nothing in
 a PDF is clickable by default, and in this editor the hand and the click
-are the same fact, so the one cannot be had without the other. Two things
-are live: the document's own **hyperlinks**, which show a hand and a
-tooltip saying where they go before you follow them, and a narrow **strip
-down the left margin**, which is how a left click brings the pane forward
-in a split window. A right-click does that from anywhere.
+are the same fact, so the one cannot be had without the other. The only
+live thing on a page is the document's own **hyperlinks**, which show a
+hand and a tooltip saying where they go before you follow them.
+
+In a split window, **right-click the PDF to bring the pane forward** — a
+left click on a page does not reach Sublime at all, which is a property of
+how a phantom takes the mouse rather than a choice.
 
 Set `"synctex": false` to turn both directions off.
 

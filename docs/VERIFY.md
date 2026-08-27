@@ -32,54 +32,30 @@ because the stub handed out a fresh input widget per call where Sublime
 reuses one, the other because nothing headless ever reloads a module. Both
 stubs now do what Sublime does, and both probes fail without the fix.
 
-## 0. The page after the deletions — what to press
+## 0. Answered: the page after the deletions
 
-**M8 is done and the arming machine is gone.** `ctrl+shift+j` no longer
-exists, nor does `synctex_click`, nor the blue wash, nor any anchor over the
-text. 767 lines out, 300 in.
+**All eight passed, 2026-08-27.** The menu item opens the source and does
+not leak into other files, `ctrl`+right-click works in one step while a
+plain right-click still raises the menu, a press between two lines of an
+equation resolves to the nearer one, blank paper says so, and the pointer
+is an arrow over the whole page.
 
-A page draws exactly two kinds of thing now:
+**And the focus strip is gone**, on your objection to it: *"why the left
+margin strip for focussing? nobody will notice it anyway"*. Correct — an
+affordance nobody can find does not deliver what it is justified by, and it
+cost a hand where the pointer had just been made honest. A right-click
+focuses the tab from any pixel of it, so the affordance exists; only the
+left button cannot reach us, which is how a phantom takes the mouse rather
+than a choice of ours.
 
-| | pointer | what a press does |
-| --- | --- | --- |
-| the document's own **links** | hand, with a tooltip saying where it goes | follows it |
-| an **8 pt strip** down the left margin | hand, tooltip *"Click to focus this pane"* | focuses the pane |
-| everything else — all the text | **arrow** | nothing |
+So **a page draws the document's own links and nothing else.** One thing
+worth a press, because it is the cost of that decision:
 
-Inverse search moved to the **right-click menu**, and to an optional mouse
-gesture.
-
-- [ ] **Right-click a line of text** in a LaTeX-built PDF. The first item
-      should be *"PdfPane: Open the source of this line"*, and choosing it
-      should open the `.tex` at that line. This is the whole gesture now.
-
-- [ ] **The entry must not leak.** Right-click in an ordinary text file, and
-      in a PDF built without synctex. The item must be absent in both —
-      `is_visible()` is a menu entry's only gate, and it asks
-      `sync_usable()`.
-
-- [ ] **The pointer, over a whole page.** Arrow everywhere except the
-      links and the left-margin strip. No blue wash anywhere, ever.
-
-- [ ] **`ctrl`+right-click** a line, with the entry from
-      `Example.sublime-mousemap` pasted in: the source opens in one step,
-      and a **plain** right-click still raises the menu.
-
-- [ ] **A press between two lines of a display equation**, by either route.
-      It should resolve to the nearer line rather than doing nothing.
-
-- [ ] **A press on blank paper**, by either route: *"PdfPane: no text there
-      — inverse search needs a line"*. It must not guess.
-
-- [ ] **`ctrl+shift+j` does nothing at all now** — the binding is gone, so
-      in a PDF tab it should fall through to Sublime, where it is
-      `join_lines` against a buffer of page numbers. If that turns out to
-      be annoying, the binding can be reclaimed as a no-op.
-
-- [ ] **PdfPane: SyncTeX status** on a LaTeX PDF: it should say inverse
-      search is ready, name the right-click gesture, and report a page as
-      *"N anchor(s) on screen, M span(s) known"* — a page with many spans
-      and one or two anchors is healthy now, not broken.
+- [ ] In a **split window**, left-click the PDF and then press a key. The
+      key goes to whatever pane you came from, because the click never
+      reached Sublime. Right-click brings the pane forward. Is that a
+      nuisance in daily use, or does the right-click become reflex? The
+      strip is one block of code to put back if you want it.
 
 ## 0b. Answered: a mousemap never sees button 1, and right-click focuses
 
@@ -124,7 +100,7 @@ that focuses without raising a menu:
 	}
 ```
 
-- [ ] **Delete the probe entries again** afterwards. They override ordinary
+- [x] **Delete the probe entries again** afterwards. They override ordinary
       clicking inside PdfPane tabs while they are there.
 
 **And the gesture it made possible, ready to try.**
@@ -132,11 +108,11 @@ that focuses without raising a menu:
 `ctrl`+right-click a line of the PDF and its source opens — one step, no
 arming, and nothing drawn on the page, because button 2 needs no anchor.
 
-- [ ] Paste that entry into your own mouse map and `ctrl`+right-click a
+- [x] Paste that entry into your own mouse map and `ctrl`+right-click a
       line. Does the source open at it? And does a **plain** right-click
       still raise the menu — it must, since a `press_command` on plain
       button 2 would take the gesture before the menu ran.
-- [ ] Try it on a page where nothing is armed and the pointer is an arrow
+- [x] Try it on a page where nothing is armed and the pointer is an arrow
       throughout. That is the point: the gesture reaches a place the page
       draws nothing for.
 
