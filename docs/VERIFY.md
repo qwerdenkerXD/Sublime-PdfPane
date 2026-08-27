@@ -66,20 +66,30 @@ own coordinates.
       arrow. That is the whole point of shaping the anchors — an `<a href>`
       is exactly where the hand appears and nothing can separate them.
 
-- [ ] **The tooltip: no tooltip appeared, and here is the likely reason.**
-      Section 16D measured a tooltip on an `<a title>` and on a bare
-      `<img title>` — and the first thing built on that put the title on an
-      `<img>` **inside** an `<a>`, which is not the same fact. It is now on
-      the anchor, where 16D saw it work.
-      - [ ] Rest the pointer on a cross-reference or a URL again. A tooltip
-            should say *Go to page 12*, or the address itself.
-      - [ ] If it still does not: run **PdfPane: Self-check**, scroll to
-            **section 16, experiment G**. Five rows, the first being
-            `overlay.band_row` itself and saying *as shipped*, the four
-            below it the same shape with the title on the anchor, on the
-            image, on both, and on neither. Hover each for two seconds and
-            say which raise a tooltip and what each says. That names the
-            placement that survives, or rules the construct out entirely.
+- [ ] **The tooltip, still open — and the first thing to check is whether
+      the page had anything to show.** 16G answered the placement question:
+      all four titled rows fire, the untitled one does not, and the shipped
+      `band_row` is among the four. So the construct works, and my
+      wrapped-title theory was wrong.
+
+      Which leaves the likeliest explanation, and it is the dull one: **only
+      link bands carry a title today.** A text row gets one only while a
+      click is armed. A PDF built without `hyperref` has no link rectangles
+      at all, so nothing on the page is labelled and there is nothing to
+      hover.
+
+      - [ ] Run **PdfPane: SyncTeX status** with that document open and read
+            the per-page line: *"… N link(s) covering X% of the page"*. If N
+            is **0**, that is the whole answer and the check was untestable
+            rather than failed.
+      - [ ] If N is not 0, hover one of those links now — a tooltip should
+            say *Go to page 12* or the address itself.
+      - [ ] And either way, the **second page of 16G** narrows what is left:
+            two rows that are **fully transparent**, which is what a link
+            band and a text row really are, and two that are **40×12 px**,
+            the size of a short cross-reference. Do the invisible ones raise
+            a tooltip? Do the small ones? The hand appears over a
+            transparent band; the tooltip may not take the same path.
 - [x] **`ctrl+shift`+click a line of text**, with nothing armed. The source
       should open at that line. This is the gesture that replaces
       `ctrl+shift+j`-then-click; the old one still works for now.

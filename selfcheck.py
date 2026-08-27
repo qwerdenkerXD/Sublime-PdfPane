@@ -1968,14 +1968,29 @@ class _Check:
             return '<div style="%s">%s</div>' % (self.ROW % (up, 20),
                                                  anchor % img)
 
-        # The first row is the SHIPPED function, not a copy of it: if
-        # band_row changes and this probe does not, the probe stops
-        # measuring the thing it is named after.
+        # ANSWERED 2026-08-27: all four titled rows raised a tooltip, the
+        # one without did not. So the placement was never the problem and
+        # the wrapped-title theory is dead -- which leaves the differences
+        # between these rows and a real page's band. Two of them, below.
+        #
+        # The band a page actually draws is FULLY TRANSPARENT: BAND_LINK
+        # and BAND_TEX are both translucent_png((0, 0, 0, 0)). Every row
+        # above is a visible blue. The hand appears over the transparent
+        # ones -- that is measured, in a real tab -- but the tooltip may
+        # not take the same path through minihtml as the cursor does.
+        clear = V.BAND_LINK
         g = (swatch
              + overlay.band_row(20, PAGE_H - 200, 200, 24, faint, PAGE_H,
                                 "pdfpane:cur/9", 0, "as shipped")
              + alt_row("a", 160) + alt_row("img", 120)
-             + alt_row("both", 80) + alt_row("none", 40))
+             + alt_row("both", 80) + alt_row("none", 40)
+             + swatch
+             + overlay.band_row(20, PAGE_H - 200, 200, 24, clear, PAGE_H,
+                                "pdfpane:cur/9", 0, "invisible band")
+             + overlay.band_row(20, PAGE_H - 160, 40, 12, clear, PAGE_H,
+                                "pdfpane:cur/9", 0, "invisible and small")
+             + overlay.band_row(20, PAGE_H - 120, 40, 12, faint, PAGE_H,
+                                "pdfpane:cur/9", 0, "visible and small"))
 
         pressed = []
 
@@ -2034,7 +2049,15 @@ class _Check:
             'neither. Rest the pointer on each for two seconds. Which raise '
             'a tooltip, and what does each say? D said a title works on an '
             'anchor and on a bare image; in a real tab, on an image inside '
-            'an anchor, nothing appeared.</div>%s'
+            'an anchor, nothing appeared.<br><br><b>Answered: all four fire, '
+            'the untitled one does not.</b> So the placement was never it. '
+            'On the SECOND page below are the two things left that differ '
+            'from a real band: the top two rows are <b>fully transparent</b> '
+            '-- which is what a link band and a text row really are, '
+            '<tt>translucent_png((0,0,0,0))</tt> -- and the bottom two are '
+            '<b>40x12 px</b>, the size of a short cross-reference rather '
+            'than a 200x24 stripe. Hover all four. Do the invisible ones '
+            'raise a tooltip? Do the small ones?</div>%s'
             '</body>' % (a, b, c, d, g),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
