@@ -31,7 +31,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       MuPdfBackend, PageBox, PasswordRequired, PopplerBackend,
-                      RendererError, WrongPassword, bounded_width,
+                      PageAnnotation, RendererError, WrongPassword,
+                      bounded_width,
                       clamp_pages, contiguous_runs, detect_backend, encode_png,
                       find_tool, normalise_rotate, page_spec, parse_color,
                       png_size, raster_height_cap, run, run_bytes, solid_png,
@@ -1049,6 +1050,127 @@ class TestAnnotations(unittest.TestCase):
                             % (name, i, a, b))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class _Nameless:
+    """Just enough of a Backend to call the base method: its constructor
+    wants a tools dict, and none of that is what this test is about."""
+    name = "stub"
+
+
+class TestWritingAnnotations(unittest.TestCase):
+    """The only thing in this package that changes a reader's file.
+
+    Every test here works on a copy, and the first one is the reason the
+    feature is defensible at all: an incremental save appends, so the
+    document that was there is still there, byte for byte, at the head of
+    the file.
+    """
+
+    def copy(self, name="inherited-box.pdf"):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        dst = os.path.join(tmp, name)
+        shutil.copy(os.path.join(HERE, "fixtures", name), dst)
+        return dst
+
+    @needs_mupdf
+    def test_the_original_bytes_survive_at_the_head_of_the_file(self):
+        pdf = self.copy()
+        with open(pdf, "rb") as fh:
+            before = fh.read()
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [(108.0, 106.0, 337.0, 128.0)], "a note")])
+        with open(pdf, "rb") as fh:
+            after = fh.read()
+        self.assertGreater(len(after), len(before), "it appended nothing")
+        self.assertEqual(after[:len(before)], before,
+                         "an incremental save must not rewrite the document")
+
+    @needs_mupdf
+    def test_what_was_written_reads_back(self):
+        pdf = self.copy()
+        rect = (108.0, 106.0, 337.0, 128.0)
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [rect], "written by the suite", (1.0, 1.0, 0.0))])
+        found = [a for a in MUPDF.annotations(pdf) if a.kind == "Highlight"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].contents, "written by the suite")
+        self.assertEqual(found[0].page, 0)
+        for got, want in zip(found[0].rects[0], rect):
+            self.assertAlmostEqual(got, want, delta=0.5)
+        self.assertEqual(tuple(round(c) for c in found[0].colour),
+                         (1, 1, 0))
+
+    @needs_mupdf
+    def test_a_markup_annotation_keeps_one_rect_per_line(self):
+        pdf = self.copy()
+        rects = [(108.0, 106.0, 337.0, 128.0),
+                 (108.0, 130.0, 300.0, 150.0)]
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", rects, "two lines")])
+        found = [a for a in MUPDF.annotations(pdf)
+                 if a.contents == "two lines"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(len(found[0].rects), 2,
+                         "a highlight over two lines is two quads, not one "
+                         "box swallowing the margin between them")
+
+    @needs_mupdf
+    def test_a_non_markup_kind_goes_in_as_a_rect(self):
+        """Highlight and friends carry QuadPoints; a Square carries a Rect,
+        and createAnnotation refuses the wrong one."""
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Square", [(100.0, 400.0, 200.0, 440.0)], "a box")])
+        found = [a for a in MUPDF.annotations(pdf) if a.contents == "a box"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].kind, "Square")
+
+    @needs_mupdf
+    def test_it_round_trips_on_a_rotated_page(self):
+        """The page that catches a coordinate mistake: /Rotate 90 with a
+        CropBox inset into A4. Written at the stext box of a line, it has to
+        read back on that line."""
+        src = os.path.join(HERE, "fixtures", "synctex", "rotated.pdf")
+        if not os.path.exists(src):
+            self.skipTest("no rotated fixture")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        pdf = os.path.join(tmp, "rotated.pdf")
+        shutil.copy(src, pdf)
+        from pdftext import parse_xml
+        box = parse_xml(MUPDF.stext(pdf, [1], "xml"))[0].lines[0].box
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [box], "on a rotated page")])
+        found = [a for a in MUPDF.annotations(pdf)
+                 if a.contents == "on a rotated page"]
+        self.assertEqual(len(found), 1)
+        for got, want in zip(found[0].rects[0], box):
+            self.assertAlmostEqual(
+                got, want, delta=1.0,
+                msg="written at %s, read back at %s"
+                    % ([round(v, 1) for v in box],
+                       [round(v, 1) for v in found[0].rects[0]]))
+
+    @needs_mupdf
+    def test_writing_nothing_touches_nothing(self):
+        pdf = self.copy()
+        with open(pdf, "rb") as fh:
+            before = fh.read()
+        self.assertEqual(MUPDF.write_annotations(pdf, []), 0)
+        self.assertEqual(MUPDF.write_annotations(
+            pdf, [PageAnnotation(0, "Highlight", [], "no rects")]), 0)
+        with open(pdf, "rb") as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_a_backend_that_cannot_write_says_so(self):
+        """Raises rather than returning 0. A write that silently does
+        nothing loses whatever the reader had pending."""
+        with self.assertRaises(RendererError):
+            Backend.write_annotations(
+                _Nameless(), "x.pdf",
+                [PageAnnotation(0, "Highlight", [(0, 0, 1, 1)], "")])
 
 
 def decode_rgb_png(raw):

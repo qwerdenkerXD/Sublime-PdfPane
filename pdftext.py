@@ -782,6 +782,83 @@ def candidate_pages(pages, query, first_page=0, flags=PLAIN):
     return out
 
 
+# What counts as the edge of a word. Not str.split(): a highlight the
+# reader asked for by pointing at "Grosse," should cover the word and not
+# the comma, and should not stop inside "co-operate" either.
+WORD_BREAK = " \t\n\u00a0\u2002\u2003\u2009"
+WORD_TRIM = ".,;:!?\u2019'\")]}\u201d\u00b7"
+
+
+def word_at(page, x, y, snap=SNAP):
+    """The word under a point, as (text, (x0, y0, x1, y1)), or None.
+
+    The point is in stext units, which is the space a press already arrives
+    in. Used to turn "the reader pointed here" into a rectangle worth
+    writing a highlight over, so it answers with the geometry of the word
+    rather than of the line: a highlight over a whole row when someone
+    pointed at one word is not what they asked for.
+
+    Character boxes are the only way to do this and they are not free --
+    `Line.chars` comes from the XML text, which the viewer reads per page
+    and drops. So this takes a parsed page and does no work of its own.
+
+    `snap` reaches the nearest line the way `span_at` does, because a press
+    lands where a reader aims and the gap between two lines belongs to
+    whichever is nearer.
+    """
+    if not page.lines:
+        return None
+    best, best_score = None, None
+    for line in page.lines:
+        x0, y0, x1, y1 = line.box
+        dy = y0 - y if y < y0 else (y - y1 if y > y1 else 0.0)
+        dx = x0 - x if x < x0 else (x - x1 if x > x1 else 0.0)
+        if dx == 0.0 and dy == 0.0:
+            best, best_score = line, 0.0
+            break
+        height = max(1e-6, y1 - y0)
+        score = (dx * dx + dy * dy) ** 0.5 / height
+        if best_score is None or score < best_score:
+            best, best_score = line, score
+    if best is None or (best_score or 0.0) > snap:
+        return None
+    if not best.chars or len(best.chars) != len(best.text):
+        # Nothing finer than the line is available; a caller that wanted a
+        # word gets the line and can say so, rather than a wrong word.
+        return (best.text, tuple(best.box))
+    # The character the point is on, or the nearest one on that line.
+    index, closest = None, None
+    for i, (cx0, _cy0, cx1, _cy1) in enumerate(best.chars):
+        if cx0 <= x <= cx1:
+            index = i
+            break
+        gap = cx0 - x if x < cx0 else x - cx1
+        if closest is None or gap < closest[0]:
+            closest = (gap, i)
+    if index is None:
+        index = closest[1] if closest else 0
+    if best.text[index] in WORD_BREAK:
+        return None                     # the space between two words
+    start = index
+    while start > 0 and best.text[start - 1] not in WORD_BREAK:
+        start -= 1
+    end = index + 1
+    while end < len(best.text) and best.text[end] not in WORD_BREAK:
+        end += 1
+    # Punctuation hanging off either side is not part of the word a reader
+    # pointed at, unless it is all they pointed at.
+    while end - 1 > index and best.text[end - 1] in WORD_TRIM:
+        end -= 1
+    while start < index and best.text[start] in WORD_TRIM:
+        start += 1
+    boxes = best.chars[start:end]
+    if not boxes:
+        return None
+    return (best.text[start:end],
+            (min(b[0] for b in boxes), min(b[1] for b in boxes),
+             max(b[2] for b in boxes), max(b[3] for b in boxes)))
+
+
 def hit_rects(page, hit):
     """Boxes covering a hit, in stext units.
 

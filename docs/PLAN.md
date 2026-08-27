@@ -1836,7 +1836,7 @@ fails if that order changes.
 along, so the read path is tested against a document nobody wrote for the
 purpose.
 
-### Phase 3 — create annotations
+### Phase 3 — create annotations  *(done 2026-08-27)*
 
 **Gesture**, which Phase 1 makes one line: click a word to highlight it,
 `shift`+click for the line or the block. Word geometry is the one thing not
@@ -1863,6 +1863,14 @@ write is still diverted to the throwaway file by `_divert`; ours is a
 separate `mutool run` that appends to the PDF. Then claim the new mtime on
 the Viewer *before* returning, so the `mtime > self.mtime` check at
 `viewer.py:3302` does not fire a full reload against our own write.
+
+**Built.** `pdftext.word_at` turns a point into the word under it, which is
+what a highlight is written over -- the line would be a different request.
+`renderer.write_annotations` appends through an incremental save, so the
+original bytes stay at the head of the file, and `tests/test_renderer.py`
+asserts exactly that. The gesture is a context-menu item beside "Open the
+source of this line"; the mark is PENDING, painted by us because mutool has
+not drawn it, and carrying no anchor because a press on it does nothing.
 
 **Four assumptions that must be rewritten with it**, not left standing:
 

@@ -109,9 +109,13 @@ check("Save As too",
 check("and File > Print, which would spool the page numbers",
       listener.on_text_command(tab, "print", {}) is not None)
 
-# save_all is deliberately not intercepted: it saves every dirty view, a
-# scratch view never reports dirty, and refusing it would refuse someone's
-# actual work because a PDF tab happened to be focused.
+# save_all is deliberately not intercepted, and the reason changed with
+# phase 3: "a scratch view never reports dirty" was true until a tab could
+# hold unsaved annotations, and such a tab is not scratch and IS what
+# save_all picks up. Wanted, now -- it commits them through on_pre_save
+# like every other route. What has not changed is why it is left alone:
+# refusing it would refuse someone's actual work because a PDF tab
+# happened to be focused.
 check("save_all is left alone",
       listener.on_text_command(tab, "save_all", {}) is None)
 

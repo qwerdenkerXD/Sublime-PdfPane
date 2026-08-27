@@ -10,6 +10,15 @@
 // gate an entry has, which is why every command named here defines one.
 [
 	{
+		"caption": "PdfPane: Highlight this word",
+		"command": "pdf_pane_highlight_here"
+	},
+	{
+		"caption": "PdfPane: Discard unsaved marks",
+		"command": "pdf_pane_drop_pending"
+	},
+	{ "caption": "-", "id": "pdfpane_annots" },
+	{
 		"caption": "PdfPane: Open the source of this line",
 		"command": "pdf_pane_source_here"
 	},

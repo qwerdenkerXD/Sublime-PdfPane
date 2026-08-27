@@ -28,6 +28,7 @@ backends past 350 ms and every render gains ~200 ms. That, plus the ~130 ms
 """
 
 import base64
+import json
 import os
 import re
 import signal
@@ -953,6 +954,12 @@ class Backend:
         """The annotations already in a file, or [] where unsupported."""
         return []
 
+    def write_annotations(self, pdf, annots, password=None):
+        """Append annotations to a file. Raises where unsupported, because
+        a write that silently does nothing loses the reader's work."""
+        raise RendererError(
+            "the %s backend cannot write annotations" % self.name)
+
 
 # The prelude every script below is built on. It puts the password at
 # scriptArgs[1] whenever there is a document at all, so a script's own
@@ -1089,6 +1096,51 @@ if (locked) {
 			}
 		}
 	}
+}
+"""
+
+
+# Writing annotations INTO a document -- the only thing in this package
+# that changes a file the reader owns.
+#
+# `doc.save(path, "incremental")` appends: measured, the original bytes are
+# byte-for-byte the first 116,140 of the resulting file. So a failed write
+# leaves a longer file whose original is intact at the head, which is what
+# makes writing to the document itself defensible rather than reckless.
+#
+# The rects go in as QuadPoints for the text-markup kinds and as a Rect for
+# the rest, and never through getBounds -- see PageAnnotation for the
+# rotated-page measurement that decides it. A quad is written in the same
+# space the structured text uses, corner order upper-left, upper-right,
+# lower-left, lower-right.
+_MARKUP_KINDS = ("Highlight", "Underline", "StrikeOut", "Squiggly")
+
+_WRITE_ANNOTS_JS = _OPEN_JS + r"""
+if (locked) {
+	reportLock();
+} else {
+	var spec = JSON.parse(scriptArgs[2]);
+	for (var i = 0; i < spec.length; i++) {
+		var s = spec[i];
+		var page = doc.loadPage(s.page);
+		var a = page.createAnnotation(s.kind);
+		if (s.quads) {
+			var quads = [];
+			for (var j = 0; j < s.rects.length; j++) {
+				var r = s.rects[j];
+				quads.push([r[0], r[1], r[2], r[1],
+				            r[0], r[3], r[2], r[3]]);
+			}
+			a.setQuadPoints(quads);
+		} else {
+			a.setRect(s.rects[0]);
+		}
+		if (s.colour) a.setColor(s.colour);
+		if (s.contents) a.setContents(s.contents);
+		a.update();
+	}
+	doc.save(scriptArgs[0], "incremental");
+	print("SAVED\t" + spec.length);
 }
 """
 
@@ -1532,6 +1584,51 @@ class MuPdfBackend(Backend):
             links.append(PageLink(page, box,
                                   target if target >= 0 else None, uri))
         return links
+
+    def write_annotations(self, pdf, annots, password=None):
+        """Append annotations to `pdf`, in place. Returns how many.
+
+        In place, and that is the point: an incremental save leaves the
+        original bytes untouched at the head of the file and adds to the
+        end, so the document a reader has open is still the document they
+        had if anything goes wrong. Nothing here rewrites a PDF.
+
+        `annots` are PageAnnotation objects whose rects are in the space
+        the structured text uses -- the same space `annotations()` reads
+        back, and the same one a press arrives in.
+        """
+        if not annots:
+            return 0
+        spec = []
+        for annot in annots:
+            if not annot.rects:
+                continue
+            spec.append({
+                "page": int(annot.page),
+                "kind": annot.kind,
+                "quads": annot.kind in _MARKUP_KINDS,
+                "rects": [[float(v) for v in r] for r in annot.rects],
+                "colour": ([float(c) for c in annot.colour]
+                           if annot.colour else None),
+                "contents": annot.contents or "",
+            })
+        if not spec:
+            return 0
+        # A LIST, because _run_js spreads its args -- handing it the JSON
+        # string bare spreads the string into one argument per character.
+        rc, out, err = self._run_js(_WRITE_ANNOTS_JS, pdf,
+                                    [json.dumps(spec)], password=password)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
+        for line in out.splitlines():
+            if line.startswith("SAVED\t"):
+                return len(spec)
+        # A write that says nothing wrote nothing, and the caller has to
+        # know that: the alternative is a tab that clears its own pending
+        # marks and a file that never received them.
+        raise RendererError(
+            "mutool did not report saving the annotations (rc=%s) %s"
+            % (rc, (err or out or "").strip()[:200]))
 
     def annotations(self, pdf, password=None):
         rc, out, err = self._run_js(_ANNOTS_JS, pdf, password=password)

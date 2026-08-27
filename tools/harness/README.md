@@ -126,6 +126,14 @@ job in flight — that is how the links race above was reproduced.
   rectangle per line — but the `/Text` note it also reads is real, and was
   sitting in `inherited-box.pdf` unnoticed the whole time.
 
+- `write_probe.py` — **making an annotation, and the save that commits it.**
+  M8 phase 3, and the first thing this package writes into a reader's file,
+  so most of what it checks is that nothing is written: a mark is pending
+  until a save, the tab goes modified, the save guard stands aside *only*
+  while there is something to write, the write is incremental with the
+  original bytes intact at the head, a failed write keeps the marks, and a
+  plugin reload does not lose them.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

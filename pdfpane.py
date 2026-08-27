@@ -282,15 +282,29 @@ def _describe(view):
 
 
 class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
-    """What `save` becomes inside a PdfPane tab.
+    """What `save` becomes inside a PdfPane tab -- when there is nothing
+    to save.
 
-    A tab that reports a filename is a tab Sublime will happily write to, and
-    what it would write is the page-number buffer behind the phantoms. There
-    is nothing to save here -- the document on disk is the document -- so the
-    command is replaced rather than allowed to fail.
+    A tab that reports a filename is a tab Sublime will happily write to,
+    and what it would write is the page-number buffer behind the phantoms.
+
+    *"The document on disk is the document"* was the reason given for this
+    until phase 3, and it is not true any more: a tab can hold annotations
+    the reader has made and not yet committed. So this command commits them
+    if there are any, and only refuses when there is genuinely nothing --
+    which is still the usual case, because a reader who has marked nothing
+    has nothing to write.
     """
 
     def run(self, edit):
+        viewer = V.for_view(self.view)
+        if viewer is not None and viewer.pending:
+            # Through Sublime's own save, not by calling the flush here:
+            # on_pre_save is the hook every route runs through, and going
+            # around it would mean one route that writes without the
+            # snapshot, the diversion and the mtime claim behind it.
+            self.view.run_command("save")
+            return
         sublime.status_message(
             "PdfPane: this tab is a view of the PDF, not its text -- there "
             "is nothing to save")
@@ -424,9 +438,14 @@ _FONT_COMMANDS = {
 # line per page, so saving it would replace the reader's PDF with a few bytes
 # of whitespace. These two never reach it.
 #
-# save_all is deliberately NOT in this list: it saves every dirty view, a
-# scratch view never reports as dirty, and intercepting it would refuse to
-# save someone's actual work because a PDF tab happened to be focused.
+# save_all is deliberately NOT in this list, and the reason changed with
+# phase 3. It used to be "a scratch view never reports as dirty, so save_all
+# cannot reach us"; a tab holding unsaved annotations is NOT scratch and is
+# exactly what save_all picks up. That is now the wanted behaviour rather
+# than an accident: save_all should commit them, and it reaches on_pre_save
+# like every other route. What has not changed is why it is not intercepted
+# -- refusing it would refuse to save someone's actual work because a PDF
+# tab happened to be focused.
 _SAVE_COMMANDS = ("save", "prompt_save_as")
 
 # Sublime's own printing, which in a PdfPane tab would spool the buffer --
@@ -540,6 +559,20 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if view is None or command_name not in _SAVE_COMMANDS:
             return None
         if self._pdf_of(view) is None:
+            return None
+        # UNLESS there is something to save. Since phase 3 a tab can hold
+        # annotations the reader has made and not yet committed, and a save
+        # is how they are committed -- so this refusal has to stand aside
+        # and let the real save run, because on_pre_save is where the write
+        # happens and a refused command never starts one.
+        #
+        # Sublime's own write still does not reach the PDF: on_pre_save
+        # diverts it to a throwaway file, which is the machinery the save
+        # guard was built out of.
+        viewer = V.for_view(view)
+        if viewer is not None and viewer.pending:
+            print("PdfPane: %s is allowed through -- %d annotation(s) to "
+                  "write" % (command_name, len(viewer.pending)))
             return None
         print("PdfPane: %s was refused on this tab -- it is a view of the "
               "PDF, not its text" % command_name)
@@ -879,6 +912,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
                       % (view.settings().get("pdf_pane_path"),
                          view.file_name()))
             return
+        # THE FLUSH, before anything else this hook does. A save is the
+        # only thing that writes annotations into the document, and it has
+        # to happen before the snapshot below -- the snapshot exists to put
+        # back the document as it should be, and once the reader has asked
+        # for their marks to be kept, that includes them.
+        viewer = V.for_view(view)
+        if viewer is not None and viewer.pending:
+            try:
+                written = viewer.flush_pending()
+                message = ("PdfPane: wrote %d annotation(s) into %s"
+                           % (written, os.path.basename(path)))
+                print(message)
+                sublime.status_message(message)
+            except Exception as e:
+                # Loud, and the marks are KEPT. A failed write that also
+                # threw the reader's work away would be two losses for one
+                # fault, and the tab stays modified so the next save tries
+                # again.
+                message = ("PdfPane: could not write the annotations into "
+                           "%s (%s) -- they are still unsaved"
+                           % (os.path.basename(path), e))
+                print(message)
+                sublime.error_message(message)
+                return
         try:
             size = os.path.getsize(path)
             if size > self.RESCUE_LIMIT:
@@ -1808,6 +1865,73 @@ class PdfPanePageClickCommand(PdfPaneBase):
             return viewer.take_focus()
         viewer.click(x, y, event.get("modifier_keys"),
                      event.get("button", 1), action)
+
+
+class PdfPaneHighlightHereCommand(PdfPaneBase):
+    """Right-click a word, choose this, and it is highlighted.
+
+    Nothing is written to the document here. The mark is PENDING: the tab
+    goes modified, the dot appears, and `ctrl+s` is what commits it. That is
+    deliberate and it is the whole reason this feature is defensible in a
+    package whose every other instinct is to keep writes off the reader's
+    file -- a mark must be an act, never a side effect of a click.
+
+    The word geometry is not cached. `Line.chars` comes from the XML text,
+    which the viewer reads per page and drops, so this fetches one page's
+    worth on a thread -- ~7.5 KB and ~0.12 s, once, for a deliberate
+    gesture.
+    """
+
+    def want_event(self):
+        return True
+
+    def is_visible(self):
+        viewer = self.viewer()
+        return (viewer is not None
+                and viewer.backend.supports_annotations
+                and viewer.backend.supports_stext)
+
+    def is_enabled(self):
+        return self.is_visible()
+
+    def run(self, edit, event=None):
+        viewer = self.loaded()
+        if viewer is None:
+            return
+        if event is None:
+            return sublime.status_message(
+                "PdfPane: that menu gave no position, so there is no word "
+                "to highlight")
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception as e:
+            return V.debug("highlight press carried no position: %s" % e)
+        viewer.highlight_at(x, y)
+
+
+class PdfPaneDropPendingCommand(PdfPaneBase):
+    """Throw away the marks that have not been saved."""
+
+    def is_visible(self):
+        viewer = self.viewer()
+        return viewer is not None and bool(viewer.pending)
+
+    def is_enabled(self):
+        return self.is_visible()
+
+    def description(self, **kwargs):
+        viewer = self.viewer()
+        n = len(viewer.pending) if viewer else 0
+        return ("PdfPane: Discard %d unsaved mark%s"
+                % (n, "" if n == 1 else "s"))
+
+    def run(self, edit):
+        viewer = self.viewer()
+        if viewer is not None and viewer.pending:
+            n = len(viewer.pending)
+            viewer.drop_pending()
+            sublime.status_message("PdfPane: discarded %d unsaved mark%s"
+                                   % (n, "" if n == 1 else "s"))
 
 
 class PdfPaneSourceHereCommand(PdfPaneBase):

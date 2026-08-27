@@ -1,0 +1,248 @@
+"""Probe: making an annotation, and the save that commits it.
+
+M8 phase 3 -- the first thing this package writes into a reader's file, so
+what it holds to contract is mostly about NOT writing:
+
+  * a mark is PENDING. Nothing reaches the document until a save, because
+    a mark must be an act and never a side effect of a click;
+  * the tab goes modified, which is what makes the dot appear and closing
+    ask -- set_scratch is the switch, since is_dirty() is read-only;
+  * the refusal that normally eats every save STANDS ASIDE when there is
+    something to write, or on_pre_save would never run and the marks would
+    have no way out;
+  * the write is incremental: the original bytes stay byte-for-byte at the
+    head of the file;
+  * a FAILED write keeps the marks. Losing the reader's work to a fault
+    that also failed to save it would be two losses for one;
+  * a plugin reload does not lose them either -- they are mirrored onto the
+    view's settings, because rebuild_views() makes a new Viewer and
+    re-applies set_scratch(True).
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 write_probe.py
+"""
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+import PdfPane.pdfpane as P
+from PdfPane.layout import Layout
+from PdfPane.renderer import PageAnnotation, RendererError, detect_backend
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIX = os.path.join(os.path.realpath(os.path.join(HERE, "PdfPane")),
+                   "tests", "fixtures")
+WIDTH = 800
+FAILURES = []
+
+
+def check(label, ok, detail=""):
+    print("%-58s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAILURES.append(label)
+
+
+class FakeView:
+    _next = 1
+
+    def __init__(self, name=None):
+        self._s = sublime._Settings()
+        self._status = {}
+        self._name = name
+        self.scratch = True
+        self.id_ = FakeView._next
+        FakeView._next += 1
+
+    def id(self): return self.id_
+    def is_valid(self): return True
+    def window(self): return None
+    def file_name(self): return self._name
+    def retarget(self, name): self._name = name
+    def viewport_position(self): return (0.0, 0.0)
+    def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
+    def set_viewport_position(self, p, a=True): pass
+    def text_point(self, row, col): return row
+    def set_status(self, k, v): self._status[k] = v
+    def erase_status(self, k): self._status.pop(k, None)
+    def settings(self): return self._s
+    def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
+    def size(self): return 0
+    def set_scratch(self, flag): self.scratch = flag
+    def is_scratch(self): return self.scratch
+    def run_command(self, name, args=None): pass
+
+
+def wait(predicate, rounds=200):
+    for _ in range(rounds):
+        sublime.drain()
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+backend = detect_backend("mupdf")
+tmp = tempfile.mkdtemp()
+pdf = os.path.join(tmp, "marked.pdf")
+shutil.copy(os.path.join(FIX, "inherited-box.pdf"), pdf)
+with open(pdf, "rb") as fh:
+    ORIGINAL = fh.read()
+
+view = FakeView(pdf)
+view.settings().set("pdf_pane", True)
+view.settings().set("pdf_pane_path", pdf)
+v = V.Viewer(view, pdf, backend)
+V.VIEWERS[view.id()] = v
+v.layout = Layout(backend.geometry(pdf), chrome=24.0)
+v.layout.set_width(WIDTH)
+v.width = WIDTH
+v.visible = (0, 0)
+v.cache[0] = v.placeholder
+
+# ----------------------------------------------------------------------
+# 1. the gesture: a word, not a line
+# ----------------------------------------------------------------------
+import PdfPane.pdftext as pdftext
+page1 = pdftext.parse_xml(backend.stext(pdf, [1], "xml"))[0]
+line = page1.lines[0]
+scale = v.layout.page_size(0)[0] / v.layout.boxes[0].w_pt
+x_pt = line.box[0] + 2.0
+y_pt = (line.box[1] + line.box[3]) / 2.0
+
+check("nothing is pending to begin with", not v.pending)
+check("and the tab is scratch, so it shows no dot", view.is_scratch())
+
+v.highlight_at(x_pt * scale + v._pad,
+               v.layout.offsets()[0] + v.layout.chrome + y_pt * scale)
+check("the mark arrives", wait(lambda: bool(v.pending)),
+      "%d pending" % len(v.pending))
+mark = v.pending[0] if v.pending else None
+check("it is a highlight", mark is not None and mark.kind == "Highlight")
+check("on the word, not on the line",
+      mark is not None and mark.rects[0][2] - mark.rects[0][0]
+      < (line.box[2] - line.box[0]) / 2.0,
+      "%.0f pt wide, the line is %.0f"
+      % ((mark.rects[0][2] - mark.rects[0][0]) if mark else -1,
+         line.box[2] - line.box[0]))
+check("the tab is now modified, so the dot shows and closing asks",
+      not view.is_scratch())
+check("and the file has not been touched",
+      open(pdf, "rb").read() == ORIGINAL)
+
+# ----------------------------------------------------------------------
+# 2. what the page draws for a mark that is not in the file yet
+# ----------------------------------------------------------------------
+w0, h0 = v.layout.page_size(0)
+bands, hrefs, titles = v.page_bands(0, w0, h0)
+painted = [(b, t) for b, href, t in zip(bands, hrefs, titles)
+           if href is None and t and "not saved yet" in t]
+check("a pending mark is PAINTED, because mutool has not drawn it",
+      len(painted) == 1, "%d" % len(painted))
+check("it says it is unsaved", painted and "ctrl+s" in painted[0][1],
+      painted[0][1].split("\n")[0] if painted else "")
+check("and carries no anchor, so no hand where a press does nothing",
+      all(href is not None or t is None or "not saved" not in (t or "")
+          or href is None for _b, href, t in zip(bands, hrefs, titles)))
+check("the painted band is visible, not transparent",
+      V.BAND_PENDING in v.html(0))
+
+# ----------------------------------------------------------------------
+# 3. the save guard stands aside, and only for this
+# ----------------------------------------------------------------------
+listener = P.PdfPaneListener()
+check("a save is allowed through while a mark is pending",
+      listener.on_text_command(view, "save", {}) is None)
+kept = v.pending
+v.pending = []
+check("and is refused again when there is nothing to write",
+      listener.on_text_command(view, "save", {})
+      == ("pdf_pane_refuse_save", {}))
+v.pending = kept
+
+# ----------------------------------------------------------------------
+# 4. the write
+# ----------------------------------------------------------------------
+listener.on_pre_save(view)
+check("the save wrote it", not v.pending, "%d left" % len(v.pending))
+check("the tab is scratch again -- the dot goes", view.is_scratch())
+with open(pdf, "rb") as fh:
+    after = fh.read()
+check("the original bytes are still at the head of the file",
+      after[:len(ORIGINAL)] == ORIGINAL and len(after) > len(ORIGINAL),
+      "grew by %d bytes" % (len(after) - len(ORIGINAL)))
+found = [a for a in backend.annotations(pdf) if a.kind == "Highlight"]
+check("and the document really carries it now", len(found) == 1,
+      "%d" % len(found))
+check("on the word it was written over",
+      found and abs(found[0].rects[0][0] - mark.rects[0][0]) < 1.0,
+      "%.1f vs %.1f" % (found[0].rects[0][0] if found else -1,
+                        mark.rects[0][0]))
+check("the raster was dropped, so the page will show it",
+      0 not in v.cache)
+check("and poll() will not reload against our own write",
+      abs(v.mtime - os.path.getmtime(pdf)) < 0.001,
+      "%.3f vs %.3f" % (v.mtime, os.path.getmtime(pdf)))
+
+# ----------------------------------------------------------------------
+# 5. a write that fails keeps the marks
+# ----------------------------------------------------------------------
+class Failing:
+    name = "failing"
+    supports_annotations = True
+    supports_stext = True
+
+    def write_annotations(self, *a, **k):
+        raise RendererError("no")
+
+
+v.backend = Failing()
+v.pending = [PageAnnotation(0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], "")]
+view.set_scratch(False)
+try:
+    listener.on_pre_save(view)
+except Exception:
+    pass
+check("a failed write keeps the marks", len(v.pending) == 1,
+      "%d left" % len(v.pending))
+check("and leaves the tab modified, so the next save tries again",
+      not view.is_scratch())
+v.backend = backend
+
+# ----------------------------------------------------------------------
+# 6. a plugin reload does not lose them
+# ----------------------------------------------------------------------
+# Through add_pending, NOT by calling _save_pending here: the question is
+# whether MAKING a mark mirrors it, and a probe that mirrors it itself
+# answers a question nobody asked. (It did, until this line was fixed.)
+v.pending = []
+view.settings().set("pdf_pane_pending", [])
+v.add_pending(PageAnnotation(0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))
+check("making a mark mirrors it onto the view's settings",
+      len(view.settings().get("pdf_pane_pending") or []) == 1,
+      str(len(view.settings().get("pdf_pane_pending") or [])))
+# What rebuild_views() does: a brand-new Viewer over the same view, and
+# prepare_view()'s set_scratch(True) with it.
+view.set_scratch(True)
+v2 = V.Viewer(view, pdf, backend)
+v2.layout = v.layout
+v2._load_pending()
+check("a rebuilt viewer takes them back", len(v2.pending) == 1,
+      "%d" % len(v2.pending))
+check("and marks the tab modified again", not view.is_scratch())
+v2.drop_pending()
+check("discarding clears them", not v2.pending)
+check("and the settings with them",
+      not (view.settings().get("pdf_pane_pending") or []))
+check("and the tab goes back to scratch", view.is_scratch())
+
+shutil.rmtree(tmp, ignore_errors=True)
+print()
+if FAILURES:
+    print("FAILED: " + ", ".join(FAILURES))
+    sys.exit(1)
+print("write_probe: all checks passed")

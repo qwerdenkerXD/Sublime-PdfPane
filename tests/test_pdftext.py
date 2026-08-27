@@ -1062,5 +1062,87 @@ class TestSpanAt(unittest.TestCase):
             self.assertGreaterEqual(gx1, (x0 + x1) / 2.0 - 1e-3)
 
 
+
+class TestWordAt(unittest.TestCase):
+    """The word under a point, which is what a highlight is written over.
+
+    Line-level geometry is not enough: someone who points at one word and
+    asks for a highlight has not asked for the row it sits in.
+    """
+
+    def page(self, text, top=100.0, height=10.0, left=100.0, advance=6.0):
+        """One line whose characters are `advance` wide, so a coordinate
+        maps to an index by arithmetic and the test says what it means."""
+        chars = [(left + i * advance, top,
+                  left + (i + 1) * advance, top + height)
+                 for i in range(len(text))]
+        box = (left, top, left + len(text) * advance, top + height)
+        return Page([Line(text, box, chars)], width=612.0, height=792.0)
+
+    def test_a_point_inside_a_word_gives_that_word(self):
+        page = self.page("alpha beta gamma")
+        # "beta" is characters 6..9, so 7.5 advances in is inside it.
+        got = pdftext.word_at(page, 100.0 + 7.5 * 6.0, 105.0)
+        self.assertEqual(got[0], "beta")
+        self.assertAlmostEqual(got[1][0], 100.0 + 6 * 6.0, places=4)
+        self.assertAlmostEqual(got[1][2], 100.0 + 10 * 6.0, places=4)
+
+    def test_the_rect_is_the_word_not_the_line(self):
+        page = self.page("alpha beta gamma")
+        word = pdftext.word_at(page, 100.0 + 1.0 * 6.0, 105.0)[1]
+        self.assertLess(word[2] - word[0], page.lines[0].box[2]
+                        - page.lines[0].box[0])
+
+    def test_the_space_between_two_words_is_neither(self):
+        page = self.page("alpha beta")
+        self.assertIsNone(pdftext.word_at(page, 100.0 + 5.5 * 6.0, 105.0))
+
+    def test_trailing_punctuation_is_not_part_of_the_word(self):
+        page = self.page("Grosse, weiter")
+        got = pdftext.word_at(page, 100.0 + 2.0 * 6.0, 105.0)
+        self.assertEqual(got[0], "Grosse")
+
+    def test_but_a_hyphenated_word_is_one_word(self):
+        page = self.page("co-operate now")
+        self.assertEqual(pdftext.word_at(page, 100.0 + 1.0 * 6.0, 105.0)[0],
+                         "co-operate")
+
+    def test_a_point_beside_the_line_snaps_onto_it(self):
+        """The same tolerance a press gets everywhere else: a reader aims,
+        and just above a line is not nothing."""
+        page = self.page("alpha beta")
+        got = pdftext.word_at(page, 100.0 + 1.0 * 6.0, 96.0)
+        self.assertEqual(got[0], "alpha")
+
+    def test_but_far_away_is_nothing(self):
+        page = self.page("alpha beta")
+        self.assertIsNone(pdftext.word_at(page, 100.0, 400.0))
+        self.assertIsNone(pdftext.word_at(page, 4000.0, 105.0))
+
+    def test_a_line_with_no_char_boxes_answers_with_the_line(self):
+        """parse_json builds lines without them, and a caller that asks
+        anyway should get the line rather than a wrong word."""
+        page = Page([Line("alpha beta", (100.0, 100.0, 200.0, 110.0), None)])
+        got = pdftext.word_at(page, 150.0, 105.0)
+        self.assertEqual(got, ("alpha beta", (100.0, 100.0, 200.0, 110.0)))
+
+    def test_an_empty_page_has_no_words(self):
+        self.assertIsNone(pdftext.word_at(Page([]), 100.0, 100.0))
+
+    @needs_mupdf
+    def test_against_a_real_page(self):
+        page = parse_xml(MUPDF.stext(INHERITED, [1], "xml"))[0]
+        line = page.lines[0]
+        self.assertTrue(line.text.startswith("Dvipdfm"))
+        left = line.box[0] + 2.0
+        middle = (line.box[1] + line.box[3]) / 2.0
+        got = pdftext.word_at(page, left, middle)
+        self.assertEqual(got[0], "Dvipdfm")
+        # And the rect really is on the word: inside the line's box, and
+        # narrower than it.
+        self.assertGreaterEqual(got[1][0], line.box[0] - 0.5)
+        self.assertLess(got[1][2], line.box[2])
+
+
 if __name__ == "__main__":
     unittest.main()

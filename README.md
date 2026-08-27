@@ -292,15 +292,25 @@ they are not going to be fixed:
   by the same mechanism; it is not built. To copy, run *PdfPane: Extract text
   of current page* (or *of whole document*), which opens the text in an
   ordinary tab you can select in.
-- **Annotations are shown, not made.** A highlight, a note or a shape
-  someone else left in the file is drawn by the renderer as part of the
-  page, and PdfPane adds what the picture cannot show: **rest the pointer on
-  one that carries a comment and the comment appears**, wrapped, beside the
-  pointer; click it and the note opens in a panel, where the text can be
-  selected — escape closes it. A note too long for a tooltip says so and is
-  cut. Creating them is not built. Reading them needs the MuPDF backend —
-  Poppler draws them and cannot be asked what they are.
-- **No forms.** PdfPane is a reader.
+- **Annotations, read and made.** A highlight, a note or a shape someone
+  else left in the file is drawn by the renderer as part of the page, and
+  PdfPane adds what the picture cannot show: **rest the pointer on one that
+  carries a comment and the comment appears**, wrapped, beside the pointer;
+  click it and the note opens in a panel, where the text can be selected —
+  escape closes it. A note too long for a tooltip says so and is cut.
+
+  To make one, **right-click a word and choose *Highlight this word***. It
+  is *not* in the file yet: the mark is painted on the page, the tab goes
+  modified, and `ctrl+s` is what puts it in the document — *Discard unsaved
+  marks* on the same menu throws it away instead. That is deliberate in a
+  package that otherwise refuses every save it can reach: a mark on
+  someone's document must be an act, never a side effect of a click. The
+  write is **incremental**, so the file you had stays byte-for-byte at the
+  head of the file you get.
+
+  Both directions need the MuPDF backend — Poppler draws annotations and
+  cannot be asked what they are.
+- **No forms.** PdfPane is a reader that can mark up what it reads.
 - **A regular expression matches the raw text, not the folded form.** The
   literal search folds ligatures, quotes and diacritics, so `Grosse` finds
   `Größe`; a pattern is written against the characters that are on the page,

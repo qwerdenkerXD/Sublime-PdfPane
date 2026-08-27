@@ -116,6 +116,15 @@ BAND_LINK = translucent_png((0, 0, 0, 0))
 # is a hit area and nothing else -- see page_bands.
 BAND_ANNOT = BAND_LINK
 
+# A PENDING annotation is a different matter: mutool has not drawn it,
+# because it is not in the file yet. So this one is painted, and it is the
+# only band on a page meant to be seen rather than felt.
+BAND_PENDING = translucent_png((255, 224, 0, 90))
+
+# What a highlight is written with. Yellow because that is what a highlight
+# is; the reader's other tools will show it the same way.
+HIGHLIGHT_COLOUR = (1.0, 1.0, 0.0)
+
 # While a click is armed, the targets are shown. "Click a line" is not a
 # usable instruction if the lines are invisible -- and a reader who clicks
 # and gets nothing cannot tell an inert page from a missed line. Light
@@ -189,6 +198,13 @@ ANNOT_PANEL = "pdfpane_note"
 
 ANNOT_TOOLTIP_COLS = 68
 ANNOT_TOOLTIP_LINES = 24
+
+
+def _pending_label(annot):
+    """What an unsaved mark says on hover. It says that it is unsaved."""
+    text = " ".join((annot.contents or "").split())
+    head = "%s -- not saved yet, ctrl+s to keep it" % annot.kind
+    return head if not text else head + "\n" + text
 
 
 def _annot_label(annot):
@@ -731,6 +747,13 @@ class Viewer:
         self.annots_by_page = {}
         self.annots_state = "absent"
 
+        # Annotations the reader has made and not yet saved. They live on
+        # the VIEW's settings as well as here, because a plugin reload
+        # rebuilds every Viewer from scratch and would otherwise drop them
+        # on the floor -- silently, which is the worst way to lose someone's
+        # work. They are small: a kind, some rects and a string.
+        self.pending = []
+
         # -- SyncTeX ---------------------------------------------------------
         # Unmerged text boxes, page -> array('f') of flat quads in rendered
         # points, filled from the same index chunks search builds and kept
@@ -854,6 +877,7 @@ class Viewer:
         # made should be on the page the first time it is drawn.
         self.start_links()
         self.start_annots()
+        self._load_pending()
         # And the text index, but only for a document that has synctex data:
         # its line boxes are the click targets for inverse search, and a
         # click cannot wait for them. An ordinary PDF still indexes lazily,
@@ -1818,6 +1842,165 @@ class Viewer:
             debug("annotations: %d on %d page(s)"
                   % (sum(len(v) for v in by_page.values()), len(by_page)))
             self.repaint_pages(set(by_page))
+
+    # -- annotations the reader makes ---------------------------------
+
+    def highlight_at(self, x, y):
+        """Highlight the word under a layout point, as a pending mark.
+
+        The word, not the line: someone who points at one word has not
+        asked for the row it sits in. Which needs character boxes, and those
+        come from the XML text the viewer reads per page and drops -- so one
+        page is re-read on a thread. A subprocess on the UI thread would be
+        a visible stall on a gesture that is supposed to feel like nothing.
+        """
+        if not self.layout:
+            return
+        hit = self.layout.point_pt(x, y, self._pad)
+        if hit is None:
+            return self._set_sync_status("PdfPane: that is not on a page")
+        page, x_pt, y_pt = hit
+        if not self.backend.supports_annotations:
+            return self._set_sync_status(
+                "PdfPane: the %s backend cannot write annotations"
+                % self.backend.name)
+        gen = self.doc_gen
+        self._set_sync_status("PdfPane: looking for the word...")
+
+        def work():
+            try:
+                raw = self.backend.stext(self.path, [page + 1], "xml",
+                                         page_count=self.n_pages(),
+                                         password=self.password)
+                parsed = pdftext.parse_xml(raw) if raw else []
+                word = (pdftext.word_at(parsed[0], x_pt, y_pt)
+                        if parsed else None)
+                error = None
+            except Exception as e:
+                word, error = None, str(e) or e.__class__.__name__
+            self._post(gen, lambda: self._highlight_done(page, word, error))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _highlight_done(self, page, word, error):
+        if error:
+            return self._set_sync_status(
+                "PdfPane: could not read that page's text -- %s" % error)
+        if word is None:
+            return self._set_sync_status(
+                "PdfPane: no word there -- a highlight needs text")
+        text, rect = word
+        self.add_pending(R.PageAnnotation(
+            page, "Highlight", [rect], "", HIGHLIGHT_COLOUR))
+        self._set_sync_status(
+            "PdfPane: highlighted %s -- ctrl+s to keep it, or "
+            "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
+
+    def add_pending(self, annot):
+        """Hold a new annotation until the reader saves.
+
+        Nothing is written here. This package refuses every save it can
+        reach and its buffer is not the file; a mark appearing in someone's
+        document because they clicked is exactly what that whole apparatus
+        exists to prevent. So a new annotation is pending, the tab goes
+        modified so the dot appears and closing asks, and `ctrl+s` is what
+        commits it.
+        """
+        self.pending.append(annot)
+        self._save_pending()
+        # set_scratch is the switch: is_dirty() is read-only and nothing
+        # clears a modified flag, but a view that is not scratch and has
+        # been touched shows the dot and prompts on close. Confirmed in the
+        # editor before any of this was built.
+        if self.view.is_valid():
+            self.view.set_scratch(False)
+        self.repaint_pages({annot.page})
+        self.update_status()
+
+    def drop_pending(self):
+        """Throw away what has not been saved. The reader asked."""
+        pages = {a.page for a in self.pending}
+        self.pending = []
+        self._save_pending()
+        if self.view.is_valid():
+            self.view.set_scratch(True)
+        if pages:
+            self.repaint_pages(pages)
+        self.update_status()
+
+    def flush_pending(self):
+        """Write what is pending into the document. Returns how many.
+
+        Called from on_pre_save, which is the one hook every save route runs
+        through -- that was measured, and it is why the refusal is a message
+        rather than a guarantee.
+        """
+        if not self.pending:
+            return 0
+        pages = {a.page for a in self.pending}
+        written = self.backend.write_annotations(self.path, self.pending,
+                                                 password=self.password)
+        self.pending = []
+        self._save_pending()
+        if self.view.is_valid():
+            self.view.set_scratch(True)
+        # The file changed, and we are the ones who changed it. Claim the
+        # mtime before returning or poll() sees a newer file and reloads the
+        # whole document against our own write.
+        try:
+            self.mtime = os.path.getmtime(self.path)
+        except OSError:
+            pass
+        # The raster is now stale: mutool draws annotations INTO the page
+        # image, so the page has to be rendered again to show what was just
+        # written. Dropping the raster is what asks for that.
+        for page in pages:
+            self.cache.pop(page, None)
+            self._html.pop(page, None)
+        self.annots_state = "absent"
+        self.start_annots()
+        self.sync_wanted()
+        self.apply_phantoms()
+        self.update_status()
+        return written
+
+    def _save_pending(self):
+        """Mirror the pending marks onto the view's settings.
+
+        rebuild_views() re-runs prepare_view() on a plugin reload, which
+        builds a new Viewer and re-applies set_scratch(True) -- so anything
+        held only here is lost without a word. Settings survive that.
+        """
+        if not self.view.is_valid():
+            return
+        self.view.settings().set("pdf_pane_pending", [
+            {"page": a.page, "kind": a.kind,
+             "rects": [list(r) for r in a.rects],
+             "contents": a.contents,
+             "colour": list(a.colour) if a.colour else None}
+            for a in self.pending])
+
+    def _load_pending(self):
+        """Take them back after a reload, and restore the modified state
+        with them: a dot that disappears is a claim that the work is
+        saved."""
+        if not self.view.is_valid():
+            return
+        raw = self.view.settings().get("pdf_pane_pending") or []
+        restored = []
+        for item in raw:
+            try:
+                restored.append(R.PageAnnotation(
+                    int(item["page"]), item["kind"],
+                    [tuple(float(v) for v in r) for r in item["rects"]],
+                    item.get("contents", ""),
+                    tuple(item["colour"]) if item.get("colour") else None))
+            except (KeyError, TypeError, ValueError) as e:
+                debug("dropping an unreadable pending annotation: %s" % e)
+        self.pending = restored
+        if restored:
+            self.view.set_scratch(False)
+            debug("restored %d pending annotation(s)" % len(restored))
 
     def annot_at(self, page, x_pt, y_pt):
         """The annotation under a point, or None.
@@ -3040,6 +3223,21 @@ class Viewer:
         # So an annotation gets a transparent hit area and a tooltip, and
         # only if it has something to say. One with no contents is already
         # completely drawn and would gain a hand pointer for nothing.
+        # Pending marks -- the reader's own, not yet in the file. These
+        # ARE painted, because mutool has not drawn them: they exist only
+        # here until a save. And they carry no anchor, so no hand: a title
+        # works on a bare <img> (16D), and a press on one does nothing, so
+        # promising otherwise would be the over-promise this milestone
+        # spent a day removing.
+        if self.pending and self.layout:
+            width_pt = self.layout.boxes[page].w_pt
+            for annot in self.pending:
+                if annot.page != page:
+                    continue
+                for rect in annot.rects:
+                    add([rect], width_pt, BAND_PENDING, None,
+                        rank=BAND_RANK_ANNOT, title=_pending_label(annot))
+
         annots = self.annots_by_page.get(page)
         if annots and self.layout:
             width_pt = self.layout.boxes[page].w_pt
