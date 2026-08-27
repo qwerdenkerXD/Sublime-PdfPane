@@ -1992,6 +1992,14 @@ than a slip.**
    that did not need one. `tests/test_wiring.py` holds the rule the first
    two broke: nothing on the way into that prompt may flatten the text.
 
+7. **An edit that changes nothing was still an edit.** Opening the prompt
+   on a note and pressing enter marked it changed, dirtied the tab and
+   struck the mark as edited, for a change nobody made. Text equal to what
+   the annotation already says is now nothing at all -- and text that goes
+   back to what the FILE says *cancels* the queued edit rather than
+   queueing a second one to undo the first, so a reader who changes their
+   mind ends with a clean tab rather than two writes that net to zero.
+
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
 (measured for File > Save). `ctrl+z` does.
