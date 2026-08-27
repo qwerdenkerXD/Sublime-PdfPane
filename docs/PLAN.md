@@ -1276,8 +1276,10 @@ read its comment is the obvious gesture. Untested in the editor; **section
 | **C** `cursor: default` and a nonsense declaration | **three hands, three clicks.** An unknown declaration does *not* cost an element its href — which every styled row here was quietly risking |
 | **D** `title` | **tooltips on all of them except the anchor with no title** — including **a bare `<img>` with no anchor at all** |
 | **G** the shipped `band_row`, and the title on the anchor / the image / both / neither *(2026-08-27)* | **all four fire; only the untitled row does not.** So the wrapped case works too, and the missing tooltip in a real tab was never about placement — it was a row anchor lying over the link and taking the pointer. See the tooltip note in M8 |
-| **E** the space beside the paper | arrow, **but a click there does not focus the pane** |
+| **E** the space beside the paper | arrow, **but a *left* click there does not focus the pane**. A right-click does — see below |
 | **F** right-click on a page | **the context menu opens.** A phantom does NOT swallow button 2 |
+| **H** a `button1` mousemap over anchor-free paper *(2026-08-27)* | **still never fires.** The M4 reading was right and the anchor was never the reason: minihtml takes button 1 over a phantom whether or not there is a link under it |
+| **I** where a right-click focuses *(2026-08-27)* | **everywhere** — on the page, and in the grey space beside it, which is not phantom at all. Button 2 focuses this tab from any pixel of it |
 
 **D is the one that changes a design decision.** A tooltip needs neither an
 anchor nor a hand, so *"which of these can I click, and what happens if I
