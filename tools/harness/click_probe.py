@@ -325,6 +325,27 @@ check("the tooltip survives into the html",
 # <img> and on an <a> both did. Section 16G holds all four placements.
 check("and it is on the anchor, where a tooltip survives being wrapped",
       '<a href="%s" title="Go to page 3">' % V.CLICK_HREF in v.html(1))
+# And the tooltip has to be REACHABLE, which is a different question from
+# being present. Emission order is retired for presses -- the coordinates
+# decide -- but a tooltip belongs to whichever element the pointer is over,
+# so where a row and a link overlap the later one still wins. A hyperref box
+# reaches a little above the text it marks, which put the link BEFORE its
+# row, the row after it, and the row's title is None: link tooltips were
+# dead on exactly the documents that have rows.
+rows_p1 = v.row_boxes[1]
+row0 = (rows_p1[0], rows_p1[1], rows_p1[2], rows_p1[3])
+import re as _re
+for dy, label in ((0.0, "level with its row"),
+                  (-2.0, "2 pt above its row"),
+                  (2.0, "2 pt below its row")):
+    v.links_by_page = {1: [PageLink(1, (row0[0] + 2.0, row0[1] + dy,
+                                        row0[0] + 30.0, row0[3]), 2, None)]}
+    v._html.pop(1, None)
+    order = [(m.group(1) or "").strip() for m in
+             _re.finditer(r'<a href="[^"]*"([^>]*)>', v.html(1))]
+    titled = [i for i, t in enumerate(order) if t]
+    check("a link %s is written after the row it covers" % label,
+          titled == [1], "titled anchors at %s of %d" % (titled, len(order)))
 v.links_by_page = {}
 v._html.pop(1, None)
 

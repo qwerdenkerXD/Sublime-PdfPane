@@ -1942,7 +1942,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                     "and %d span(s) known, %d link(s) covering %.1f%% of "
                     "the page%s"
                     % (page + 1,
-                       html.count('<a href="%s">' % V.CLICK_HREF),
+                       html.count('<a href="%s"' % V.CLICK_HREF),
                        rows, spans, len(links), 100.0 * area / page_area,
                        "" if page in viewer.cache else "  (no raster yet)"))
             if not viewer.sync_usable():

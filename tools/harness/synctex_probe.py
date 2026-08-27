@@ -149,11 +149,11 @@ check("they reach the phantom html", V.CLICK_HREF in v.html(1),
 # page-sized fallback -- and has to gain the rest, or its clicks are lost
 # for the life of the tab with no symptom at all.
 check("including a page drawn before the index arrived",
-      drawn_early.count('<a href="%s">' % V.CLICK_HREF) == 1
-      and v.html(0).count('<a href="%s">' % V.CLICK_HREF) > 1,
+      drawn_early.count('<a href="%s"' % V.CLICK_HREF) == 1
+      and v.html(0).count('<a href="%s"' % V.CLICK_HREF) > 1,
       "%d anchors before, %d after"
-      % (drawn_early.count('<a href="%s">' % V.CLICK_HREF),
-         v.html(0).count('<a href="%s">' % V.CLICK_HREF)))
+      % (drawn_early.count('<a href="%s"' % V.CLICK_HREF),
+         v.html(0).count('<a href="%s"' % V.CLICK_HREF)))
 check("and the status bar says what to do",
       "click one of the highlighted lines"
       in (view._status.get("pdfpane_sync") or ""),

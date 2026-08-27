@@ -1546,16 +1546,32 @@ elsewhere.
 seven attributes minihtml interns, and section 16D confirmed it raises
 Sublime's real tooltip after a short dwell — **including on a bare `<img>`
 with no anchor at all**. (2026-08-27: no tooltip appeared in a real
-tab, and the first theory was wrong. That theory — that a title on an
+tab. **Cause found: emission order, which is retired for presses and is not
+retired for hover** -- see below. The first theory was wrong. That theory — that a title on an
 `<img>` *inside* an `<a>` is not the case 16D measured — was checked by
 putting all four placements on one page as section 16G, the shipped
 `band_row` among them: **all four fire**, and only the untitled row does
-not. So the construct is fine and something else is missing. The likeliest
-is dull and should have been checked first: only **link** bands carry a
-title today, and a document built without `hyperref` has no link rectangles
-to label. 16G's second page isolates what else differs from a real band — a
-fully transparent image, and one 40×12 px. The title stays on the outermost
-element, which is where it belongs whether or not it was ever the cause.) So "what is this, and what happens if I click it"
+not. So the construct is fine and something else is missing. The second theory —
+that the document simply had no links — was wrong too: **a PDF *without*
+synctex showed its tooltips**, and that is the observation that named the
+cause. A document with no text index has no row anchors, so its links win
+the pointer by default. A document with rows has anchors lying over them.
+
+A tooltip belongs to the element the pointer is over, so where a row and a
+link overlap, the one minihtml hit-tests to is the later of the two — and a
+`hyperref` box reaches a little above the text it marks, so the link sorted
+*before* its row, the row was written after it, and the row's title is None.
+Reproduced headlessly at 0, −2 and +2 pt: only the link 2 pt above its row
+loses. A link now takes the **sort position of the row it lies on**, and the
+rank tiebreak puts it after that row; the band itself does not move.
+
+**So the overlap policy is not retired. It moved.** It no longer decides
+which target was hit — the coordinates do, and `_link_at` finds the link
+whatever the order — it decides which tooltip is shown. That is a smaller
+job than it had, and it is not nothing.
+
+The title stays on the outermost element, which is where it belongs whether
+or not it was ever the cause.) So "what is this, and what happens if I click it"
 is answered by resting the pointer on the thing, with nothing drawn over the
 page and no mode to arm. That was the one real objection to deleting the
 arming machine: the blue wash existed because *"click a line" is not a usable

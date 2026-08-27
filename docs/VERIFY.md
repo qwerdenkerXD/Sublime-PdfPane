@@ -66,30 +66,26 @@ own coordinates.
       arrow. That is the whole point of shaping the anchors — an `<a href>`
       is exactly where the hand appears and nothing can separate them.
 
-- [ ] **The tooltip, still open — and the first thing to check is whether
-      the page had anything to show.** 16G answered the placement question:
-      all four titled rows fire, the untitled one does not, and the shipped
-      `band_row` is among the four. So the construct works, and my
-      wrapped-title theory was wrong.
+- [ ] **The tooltip — cause found, please re-check.** Your observation
+      named it: a PDF *without* synctex showed its tooltips. Such a document
+      has no text index, so it has no row anchors, and its links win the
+      pointer by default. A document with rows has anchors lying over them.
 
-      Which leaves the likeliest explanation, and it is the dull one: **only
-      link bands carry a title today.** A text row gets one only while a
-      click is armed. A PDF built without `hyperref` has no link rectangles
-      at all, so nothing on the page is labelled and there is nothing to
-      hover.
+      A tooltip belongs to whichever element the pointer is over, and where
+      a row and a link overlap that is the later of the two. A `hyperref`
+      box reaches a little above the text it marks, so the link sorted
+      *before* its row, the row was written after it, and the row carries no
+      title. Reproduced headlessly and fixed: a link now takes the sort
+      position of the row it lies on.
 
-      - [ ] Run **PdfPane: SyncTeX status** with that document open and read
-            the per-page line: *"… N link(s) covering X% of the page"*. If N
-            is **0**, that is the whole answer and the check was untestable
-            rather than failed.
-      - [ ] If N is not 0, hover one of those links now — a tooltip should
-            say *Go to page 12* or the address itself.
-      - [ ] And either way, the **second page of 16G** narrows what is left:
-            two rows that are **fully transparent**, which is what a link
-            band and a text row really are, and two that are **40×12 px**,
-            the size of a short cross-reference. Do the invisible ones raise
-            a tooltip? Do the small ones? The hand appears over a
-            transparent band; the tooltip may not take the same path.
+      - [ ] Hover a cross-reference or a URL in the **synctex** document
+            again. *Go to page 12*, or the address itself.
+      - [ ] If it still does not appear, the second page of **16G** is the
+            next cut: two rows that are **fully transparent** — what a link
+            band and a text row really are — and two at **40×12 px**, the
+            size of a short cross-reference. Which of those four raise a
+            tooltip?
+
 - [x] **`ctrl+shift`+click a line of text**, with nothing armed. The source
       should open at that line. This is the gesture that replaces
       `ctrl+shift+j`-then-click; the old one still works for now.

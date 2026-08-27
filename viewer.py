@@ -2436,7 +2436,7 @@ class Viewer:
             if html is None:
                 debug("  page %d: no phantom built" % (page + 1))
                 continue
-            count = html.count('<a href="%s">' % CLICK_HREF)
+            count = html.count('<a href="%s"' % CLICK_HREF)
             debug("  page %d: %d anchor(s) in the phantom, %d row(s) and "
                   "%d span(s) known, raster %s"
                   % (page + 1, count,
@@ -2907,6 +2907,38 @@ class Viewer:
         # scrambled list here would only make that harder to reason about.
         return sorted(keep)
 
+    def _link_row_top(self, page, box):
+        """Where a link sorts among the anchors: with the row it sits on.
+
+        Emission order was supposed to be retired at M8. For a PRESS it is:
+        every anchor carries the same href, the press arrives with its
+        coordinates, and `_link_at` finds the link whatever order the
+        anchors were written in. **For a HOVER it is not.** A tooltip is a
+        property of the element the pointer is over, so where a row and a
+        link overlap, the one minihtml hit-tests to is the one whose title
+        is shown -- and that is still the later of the two.
+
+        Which broke link tooltips on exactly the documents that have rows.
+        Measured 2026-08-27: a `hyperref` box reaches a little above the
+        text it marks, so a link 2 pt above its row sorts BEFORE it, the row
+        is written after, the row wins the pointer, and the row's title is
+        None. A PDF with no text index has no rows, its links win by
+        default, and its tooltips worked -- which is how this was found.
+
+        So a link takes the sort position of the row it lies on, and the
+        rank tiebreak then puts it after that row where the two meet. The
+        band itself does not move; only its place in the order does.
+        """
+        rows = self.row_boxes.get(page)
+        if not rows:
+            return None
+        # snap=0.0 is "inside or nothing": the row that actually contains
+        # the link's middle, never the nearest one. A link in the gap
+        # between two rows belongs to neither and keeps its own top.
+        k = pdftext.span_at(rows, (box[0] + box[2]) / 2.0,
+                            (box[1] + box[3]) / 2.0, snap=0.0)
+        return None if k is None else rows[k * 4 + 1]
+
     def page_bands(self, page, width_px, height_px):
         """(bands, hrefs) for a page, in image pixels, already clamped.
 
@@ -2920,14 +2952,17 @@ class Viewer:
         drew_rows = False
 
         def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX,
-                title=None):
+                title=None, top=None):
             for rect in rect_list:
                 # Area is the tiebreak: where two bands share a top edge the
                 # smaller and more specific one is emitted later and takes
                 # the press.
+                #
+                # `top` overrides the sort position without moving the band.
+                # One caller needs it, and the reason is in _link_row_top.
                 area = abs((rect[2] - rect[0]) * (rect[3] - rect[1]))
-                pending.append((rect[1], rank, -area, rect, width_pt, src,
-                                href, pad, title))
+                pending.append((rect[1] if top is None else top, rank,
+                                -area, rect, width_pt, src, href, pad, title))
 
         if self.flash is not None and self.flash[0] == page and self.layout:
             add([self.flash[1]], self.layout.boxes[page].w_pt, BAND_FLASH,
@@ -3050,7 +3085,8 @@ class Viewer:
                 # reader was one press from anywhere the document's author
                 # chose, with no way to look first.
                 add([link.box], width_pt, BAND_LINK, CLICK_HREF,
-                    rank=BAND_RANK_LINK, title=_link_label(link))
+                    rank=BAND_RANK_LINK, title=_link_label(link),
+                    top=self._link_row_top(page, link.box))
 
         # EVERY band on the page, in one vertical order, whatever kind it is.
         # Rows written out of vertical order do not merely lose their own
