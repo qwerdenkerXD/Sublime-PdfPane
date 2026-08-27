@@ -29,25 +29,37 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**369 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+**377 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
 synctex 1.5, no skips). `python3 tests/run.py`; fourteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
 - **M7** the find UI. Sublime's own panel, adopted and driven, with what it
   cannot do saying so; `find_ui` also offers a bar of ours and the plain
   prompt. Built 2026-08-19 — the bar first, on four facts section 14
-  measured, then reversed on how it felt. **Not yet pressed in the
-  editor.**
+  measured, then reversed on how it felt. In the editor since; the third
+  pass found the one-input-panel-per-window bug through it.
+- **The save guard** closed 2026-08-26: every save route diverted, the
+  buffer repaired at the scroll position it was at. See "The save guard,
+  and why the buffer is not the file".
 
-**Remaining, in the order they will be done — release is last, and this
-document is ordered to match:**
+**Remaining, in the order they will be done — release is last. M6 and M5
+sit below in the order this file grew; M8 was written last and sits after
+the measurements it rests on:**
 
-1. **M6** — one document, several views. The `Viewer`/`Document` split, so
+1. **M8** — the click, and the annotations it unlocks. A click on a phantom
+   turned out to be able to report its own position, button and modifiers,
+   which both simplifies the click machinery and makes annotations
+   reachable. Three phases: content-shaped anchors and one click command,
+   with the arming machine and the per-span grid deleted behind it; then
+   showing the annotations a file already has; then creating them. A
+   table-of-contents pane follows. **Started**: `Layout.point_at()` is in,
+   tested against its inverse.
+2. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
    The *read* half of the API clears the 4107 floor (`View.clones()`,
    `Buffer.views()`, `is_primary()`); clone creation does not —
    `force_clone` is 4135/4151 — so that is the first thing to settle.
-2. **M5** — tests and release, now at the end of this file. It is smaller
+3. **M5** — tests and release, now at the end of this file. It is smaller
    than it was: the self-check it wanted already ships at fourteen sections.
 
 ## What minihtml actually does here
@@ -1156,11 +1168,15 @@ Sublime's own focus handling — is true of the press as an *event* and
 irrelevant the moment the link runs a command instead of calling
 `on_navigate`. Three consequences:
 
-- **One hotspot per page, not a grid.** The 114 KB of word-sized bands is
-  not needed: an `<a>` over the whole page reports the pixel, and
-  `view.window_to_layout((x, y))` converts. Layout units map 1:1 to image
-  pixels here (measured at M2), and `Layout` already turns a layout y into
-  a page and an offset within it.
+- **The grid of word-sized bands is not needed.** An anchor reports the
+  pixel and `view.window_to_layout((x, y))` converts; layout units map 1:1
+  to image pixels here (measured at M2), and `Layout` already turns a layout
+  y into a page and an offset within it. *This first read as "one hotspot
+  per page", covering the whole paper — and that was rejected, because an
+  anchor is exactly where the hand pointer appears and nothing else can
+  separate them. What replaces the grid is one anchor per merged text row,
+  which is a twentieth of the html and puts the hand only on things worth
+  clicking. See M8 below.*
 - **Shift-click is distinguishable**, so word / line / block granularity is
   one gesture apart rather than a mode to arm.
 - **`button` is in there too**, which is a right-click gesture for free if
@@ -1368,6 +1384,282 @@ about the native panel, not as permission to stop.
 **Sublime's own panel is a different matter** and gains much less: its dead
 buttons cannot be hidden, so controls of ours would sit beside three inert
 ones. Ours has no such problem.
+
+## M8 — the click, and the annotations it unlocks  *(planned 2026-08-26)*
+
+Approved as a plan on 2026-08-26. It lives here rather than in the plan file
+it was written in, because that file sits outside the repository under a
+generated name, and the deletion list below is an audit result nobody should
+have to reconstruct.
+
+Two measurements make this milestone possible. Both are recorded above and
+are not repeated here: **a click on a phantom can report itself** — the three
+`want_event()` dicts in "Annotations", carrying position, button and held
+modifiers — and **`mutool` can write real annotations without disturbing the
+original bytes**, the `incremental` save in the same table.
+
+The first is the larger finding, and not only for annotations. **Roughly a
+third of the click machinery in `viewer.py` exists solely because a press
+could not say where it landed.** It can now be deleted rather than worked
+around, and that is Phase 1.
+
+### Phase 0 — two measurements, in the editor, before any code
+
+- **Which space `x`/`y` are in.** Section 15 already prints
+  `window_to_layout`, `viewport_position` and `layout_extent` beside the raw
+  event, so clicking the same spot at two scroll positions says which number
+  stays put. Window coordinates are expected, with `view.window_to_layout`
+  the conversion.
+- **Whether a written annotation is visible to anyone else.** Write one into
+  a copy and open it in Acrobat, Edge or Okular. If none of them shows it,
+  what we create lacks a usable appearance stream and Phase 3 has to build
+  the `/AP` itself instead of trusting `annot.update()`. **That is the fork
+  worth knowing about before building a UI on top of it.**
+
+### Phase 1 — content-shaped anchors, one click command, and the deletions
+
+**Add:** `subl:` links shaped like the content — one per **merged text row**
+plus one per link rect — and `PdfPanePageClickCommand` in `pdfpane.py` with
+`want_event()`. The command turns the event into a page and a point in stext
+units — `window_to_layout`, then `Layout.point_at()` (already built and
+tested against its inverse), then one division by the scale factor
+`pdftext.scale_rects` uses — and dispatches on `modifier_keys`:
+
+| gesture | meaning |
+| --- | --- |
+| click | focus the pane, which is what a click does today |
+| click on a link rect | follow it, hit-tested in Python rather than by emission order |
+| `ctrl+shift`+click | inverse search to the source line, snapping to the nearest span |
+
+The hit test is the part worth getting right, and it is pure arithmetic over
+`line_boxes[page]`: inside a span wins; otherwise the nearest span within a
+tolerance; otherwise nothing happened.
+
+**Why the anchors are content-shaped rather than one page-sized rectangle.**
+Because of the hand — see "The pointer over a page" above. The hand appears
+inside an `<a href>` and nowhere else, it is confined to the anchor's own box
+in x as well as y, and the same minihtml function answers both the cursor
+callback and the mouse handler. The hand and the click are one fact, so **a
+hand is never paid for nothing** — and today's page-wide hand comes from one
+band of ours, the full-page focus anchor at `viewer.py:2758-2765`, not from
+the API.
+
+The click event removes the reason the anchors had to cover everything,
+because **identity no longer comes from which anchor was hit — it comes from
+the coordinates.** So the anchors stop being a lookup table and become purely
+a hit area and a cursor affordance, which means they can be coarse *and*
+overlapping:
+
+| | per page, measured |
+| --- | --- |
+| words — never needed; that was an error in an earlier round | 356–443 |
+| unmerged spans, what the targets use today | 76–103, ~23–31 KB of html |
+| **merged text rows, what this needs** | **32–40, ~10 KB** |
+
+Because overlap no longer steals anything, merged rows can be padded
+generously. The `pad=0.0` rule at `viewer.py:2874` exists only because a
+fatter rectangle used to eat its neighbour's clicks:
+
+> `# No padding: a hotspot grown by half a point would reach into the line
+> below it and take its clicks.`
+
+A pre-drawn target cannot be grown without stealing from its neighbour, so
+the space between spans — conspicuous in a math display, where the spans are
+small and many — has to stay dead. **A click point has no such constraint.**
+Padded rows plus nearest-span snapping, with distance resolved in Python
+instead of geometry in html, is what turns an equation from a field of holes
+into something uniformly clickable. That is a behaviour change the drawn
+version could never have.
+
+**The one regression, and the cheap escape is closed.** With no page-sized
+anchor, a click on inert paper no longer focuses the pane in a split window.
+Section 16E checked whether the space *beside* the paper could carry that
+instead: the pointer is an arrow there and a click does not focus. So the
+text has to carry it — `take_focus()` runs on every navigate, so with line
+anchors always present, clicking any text focuses the pane, and only margins,
+figures and page background are inert. Hand over text and links, arrow
+elsewhere.
+
+**Two affordances replace the arming wash, and both are better than it.**
+
+*A tooltip, per element, with no anchor and no hand.* `title` is one of the
+seven attributes minihtml interns, and section 16D confirmed it raises
+Sublime's real tooltip after a short dwell — **including on a bare `<img>`
+with no anchor at all**. So "what is this, and what happens if I click it"
+is answered by resting the pointer on the thing, with nothing drawn over the
+page and no mode to arm. That was the one real objection to deleting the
+arming machine: the blue wash existed because *"click a line" is not a usable
+instruction if the lines are invisible*. A tooltip says it on demand instead.
+
+*A right-click menu.* Section 16F: **button 2 passes straight through a
+phantom**, so the context menu opens over a page where a left click is
+swallowed. The rule stated at M4 — that a press on a phantom reaches neither
+a mousemap nor Sublime's own handling — is about button 1 only. Sublime's
+Cut/Copy/Paste is meaningless over a PDF, so a `Context.sublime-menu` gated
+by `is_visible()` turns a right-click into the package's own menu, and that
+is where the annotation commands belong: discoverable in a way a modifier
+gesture never is.
+
+**And the menu knows where it was invoked.** Measured 2026-08-26: a menu
+invocation carries `x`, `y` **and an undocumented `text_point`**, so
+"Highlight this" can act on the word that was right-clicked rather than on
+the page. See "Answered in the editor" above for the dict and the
+cross-check that `text_point` and the layout y name the same page.
+
+**Delete**, all of it justified by "a press tells you nothing":
+
+- the per-span `<a>` grid as a *lookup table*, `viewer.py:2802-2880` — 76–103
+  anchors a page, each carrying an index into `line_boxes`, with its
+  `DEFAULT_MAX_TARGETS` ceiling (`viewer.py:179`) and its two hard-won
+  emission-order rules, biggest-first and top-to-bottom. Replaced by ~32–40
+  padded merged rows that carry no identity at all
+- the whole arming state machine — `sync_armed` and `sync_arm_gen`
+  (`viewer.py:626-627`), `arm_hotspots` (`:1806`), `arm_click` (`:2198`),
+  `disarm_click` (`:2240`), `repaint_all` (`:2275`), `ARM_MS` (`:184`),
+  `BAND_TEX_ARMED` (`:120`), `PdfPaneSyncCancelCommand`, the
+  `pdfpane_sync_armed` context key (`pdfpane.py:779-783`), the escape binding
+  in all three keymaps, and the three-mode `synctex_click` setting
+- the href encoding scheme and its `'?' → '/'` workaround
+  (`viewer.py:1656`): the href becomes a bare command name
+- the overlap policy expressed as document order (`viewer.py:2793`, `:2898`).
+  The rank ladder survives as a Python sort key; the *ordering requirement*
+  does not
+- **five html-memo invalidation paths** — `viewer.py:1093` (scroll),
+  `:1542` (index delivery), `:2284` (arming), `:3136`/`:3182` (the index
+  cancel path) and `:3352` (a settings change flipping `hotspots_wanted`).
+  Each has produced a reported bug, and none needs to exist once clickability
+  is not baked into memoised html. The invariant stated at `viewer.py:1099`
+  — *anything the html depends on that changes must drop the pages it changed
+  for* — stops having anything to guard
+- the inference apparatus built to debug clicks: `_report_targets`,
+  `_span_near`, `click_test`'s `crowd` mode, and the per-page target census
+  in `PdfPaneSynctexStatusCommand`
+- the comment at `viewer.py:133-140`, which still records `cursor` as
+  *"honoured on a bare `<a>` and ignored inside this construct"*. It is not a
+  minihtml property at all; the correction is in "The pointer over a page"
+  and the code has not caught up
+
+**Keep:** `line_boxes`, but **lazily and per page**, only to answer "did this
+click land on text?" — the rule at `pdfpane.py:1902`, *"targets are the text
+itself, so blank paper, margins and figures do nothing"*. The eager
+whole-document index that `start_index` forces today for every document with
+a synctex sidecar (`viewer.py:1830`) stops being a precondition for clicking.
+`synctex.probe_point`'s midpoint rule (`synctex.py:304`) is superseded: a
+real click is already inside the glyph box.
+
+**Keep unchanged:** `MAX_HIT_BANDS` — highlights are painted, never clicked;
+`Example.sublime-mousemap`, a real buffer where modifiers always worked; and
+self-check §12, which measures a platform rather than this package.
+
+### Phase 2 — show the annotations a file already has
+
+PdfPane shows **nothing** of annotations made in other readers. Independent
+of writing, that is a gap worth closing, and it builds the model Phase 3
+writes into.
+
+- `renderer.py`: `annotations(pdf, password=None)` returning
+  `(page, kind, rects, contents, colour)`, following the `links()` idiom
+  exactly — `_ANNOTS_JS = _OPEN_JS + ...`, arguments from `scriptArgs[2]`,
+  then `_raise_for_stderr` → `_raise_for_lock` → `rc`, the sequence
+  `geometry()` uses at `renderer.py:1188`. Base class returns `[]`; add
+  `supports_annotations = False` on `Backend`, `True` on `MuPdfBackend`, and
+  leave `PopplerBackend` untouched — that is how every other capability
+  declines here.
+- `viewer.py`: one whole-document pass on load, exactly like `start_links()`
+  (`viewer.py:1626`), delivered through the existing text-worker queue;
+  store `annots_by_page`; draw as overlay bands through `page_bands` with a
+  new `BAND_RANK_ANNOT`; a click on one shows its contents.
+
+### Phase 3 — create annotations
+
+**Gesture**, which Phase 1 makes one line: click a word to highlight it,
+`shift`+click for the line or the block. Word geometry is the one thing not
+cached today — `Line.chars` (`pdftext.py:159-164`) is populated by the XML
+parse and then dropped on the floor by `_read_hits`, which returns only
+`(width, hits, rects)` (`viewer.py:1423-1450`). One XML `stext` call for the
+clicked page (~7.5 KB, ~0.117 s) gives the character quads back; word boxes
+come from the same same-baseline run logic `pdftext.hit_rects` already
+implements.
+
+**Pending state and the dirty dot.** `is_dirty()` is read-only and nothing
+clears a modified flag, but `set_scratch` is exactly the switch, confirmed in
+the editor:
+
+| state | scratch | effect |
+| --- | --- | --- |
+| nothing pending | `True` | no dot, no prompt on close — today's behaviour |
+| annotations pending | `False` | the dot appears; closing prompts |
+| flushed | `True` | the dot goes |
+
+**The write, on save.** In `on_pre_save` — the one hook every save route runs
+through, which is what the save work of 2026-08-26 established. Sublime's own
+write is still diverted to the throwaway file by `_divert`; ours is a
+separate `mutool run` that appends to the PDF. Then claim the new mtime on
+the Viewer *before* returning, so the `mtime > self.mtime` check at
+`viewer.py:3302` does not fire a full reload against our own write.
+
+**Four assumptions that must be rewritten with it**, not left standing:
+
+- the `_SAVE_COMMANDS` comment (`pdfpane.py:425-427`), `save_probe.py:112`
+  and `docs/PLAN.md:448` all justify leaving `save_all` uncovered with *"a
+  scratch view never reports as dirty"*. A tab that goes modified is exactly
+  what `save_all` picks up. The behaviour stays right — the flush is in
+  `on_pre_save` — but the reasoning becomes false, and a stale comment is how
+  the `is_enabled` round started.
+- `ctrl+s` is **hard-bound** to `pdf_pane_refuse_save` in all three keymaps,
+  so it never reaches Sublime's save. It has to become "flush if there is
+  something pending, refuse otherwise".
+- `PdfPaneRefuseSaveCommand`'s *"the document on disk is the document"* stops
+  being true.
+- `rebuild_views()` re-runs `prepare_view()`, which re-applies
+  `set_scratch(True)` — so a plugin reload would silently discard pending
+  annotations. Either persist them in the view's settings, where they are
+  small, or refuse to lose them silently.
+
+### Files
+
+| file | change |
+| --- | --- |
+| `pdfpane.py` | `PdfPanePageClickCommand` (+`want_event`); the save path; delete `PdfPaneSyncCancelCommand` and the arming commands |
+| `viewer.py` | the click dispatch and hit test; delete the per-span target emission and the arming machine; `annots_by_page`; pending-annotation state |
+| `renderer.py` | `annotations()` and `write_annotations()`, `supports_annotations`, two `_OPEN_JS`-based scripts. **Must not import `sublime`** — `tests/run.py:36` enforces it |
+| `pdftext.py` | word boxes from `Line.chars`, reusing `hit_rects`' same-baseline runs. Pure module |
+| `overlay.py` | nothing structural: annotation bands are bands |
+| 3 × `Default (*).sublime-keymap` | `ctrl+s`; drop the escape and arming bindings. Kept in lockstep |
+| `Default.sublime-commands`, `README.md`, `PdfPane.sublime-settings` | the new commands and settings; `README.md:291` says *"No annotations, no forms"* and stops being true at Phase 3 |
+
+### Verifying M8
+
+- `python3 tests/run.py` — pure-module tests for word boxes and for the
+  click-point arithmetic in both directions, which is where a subtle error
+  will live.
+- `tools/harness/` — extend `save_probe.py`, whose four assertions above will
+  change; add a click probe driving `PdfPanePageClickCommand` with synthetic
+  event dicts, and an annotation probe writing into a copied fixture and
+  reading it back. **Every probe checked by reverting the fix and watching it
+  fail**, the way this round's were.
+- In the editor: Phase 0's two measurements; then inverse search by
+  `ctrl+shift`+click on a `.tex`-built PDF; a highlight surviving a save, a
+  reload and a reopen; and the annotated file opened in another PDF reader.
+
+### Decided
+
+**Order: Phase 1 first**, then annotations on the simplified foundation, then
+a table-of-contents pane, planned carefully — it had never been taken into
+account, and the right-click menu is where it would be reached.
+
+**Affordance: the gesture alone, because the gaps close.** Two objections
+were raised to losing the blue wash and both have measured answers. *Can the
+pointer be a hand only over clickable places?* Not by asking for it — there
+is no pointer-move event and `cursor` does not exist — but yes, by shaping
+the anchors, which the click event frees from having to encode identity.
+*Can the gaps be closed?* Yes, and only this way: a drawn target cannot be
+grown without stealing its neighbour's clicks, and a click point has no such
+constraint.
+
+Seeing the targets stays available on demand rather than as a mode:
+`pdf_pane_click_test` already draws them and costs nothing when it is not
+run.
 
 ## Verification
 

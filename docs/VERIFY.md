@@ -9,8 +9,8 @@ ran on and it worked.
 Where the project is, after 2026-08-26: M0–M4b and M7 are done and the save
 guard is closed. What is next is **not M6 any more** — a click on a phantom
 turned out to be able to report its own position, button and modifiers, and
-that unlocked annotations. The approved plan is at
-`~/.claude/plans/foamy-moseying-ritchie.md`:
+that unlocked annotations. The plan is **M8** in `docs/PLAN.md`, with the
+deletion list and the measurements behind it:
 
 1. **Phase 1** — one content-shaped set of anchors (text rows and link
    rects, no page-sized band, so the pointer means something), a click
@@ -23,10 +23,9 @@ that unlocked annotations. The approved plan is at
    modified, `ctrl+s` appends to the PDF.
 4. **A table-of-contents pane**, after annotations, planned carefully.
 
-M6 and M5 (release) follow. `docs/PLAN.md` carries the measurements behind
-all of it.
+M6 and M5 (release) follow.
 
-Nothing here can be answered headlessly: 369 tests and fourteen probes cannot
+Nothing here can be answered headlessly: 377 tests and fourteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
 Both bugs your last pass found had a green probe standing over them — one
 because the stub handed out a fresh input widget per call where Sublime
@@ -463,15 +462,16 @@ apart. If it does not, the granularity has to come from somewhere else — a
 click-cycle (word, then line, then block, then clear) is the obvious
 fallback and needs no modifier at all.
 
-- [ ] Section 15: click the grid **three times** — near the top-left square,
-      near the bottom-right square, and once with **shift** held. Paste the
-      three console lines. Squares are 20 px, the band is 240x80.
-      | what comes back | what it means |
-      | --- | --- |
-      | nothing at all | `subl:` links do not run commands from a phantom; the click grid is the only way |
-      | `NO event was passed` | commands run, but a click cannot say where it landed |
-      | a dict with `x` and `y` | one hotspot per page, pixel precision — and the corner and units are in the numbers |
-      | ...and `modifier_keys` in it | shift-click is distinguishable, and your gesture works as you described it |
+- [x] Section 15: click the grid three times. **Answered — the best of the
+      four outcomes.** A dict came back with `button`, `x`, `y` **and**
+      `modifier_keys`, shift included, so a press reports where it landed
+      and how it was held. The three lines and what follows from them are
+      under "Annotations" in `docs/PLAN.md`; the design they produced is M8.
+      What is still open there is Phase 0's first question — which space
+      `x`/`y` are in. Section 15 prints the conversion, the scroll offset
+      and the layout extent beside the event, so **click the same spot at
+      two different scroll positions** and whichever number does not move is
+      the answer.
 
 ## What a right-click carries
 
@@ -485,13 +485,13 @@ Two things about that route are still unknown, and one command answers both.
 `Context.sublime-menu` now carries a single probe entry, hidden outside a
 PdfPane tab.
 
-- [ ] **Right-click a page**, choose *"PdfPane: what did this press
-      carry?"*, and paste the console line.
-      | what comes back | what it means |
-      | --- | --- |
-      | an event with `x` and `y` | a menu item can act on the **word** that was right-clicked, and the press came through the mouse path — so mousemaps see button 2 over a phantom, a second click route |
-      | an event with only `modifier_keys` | the menu knows *how* it was invoked but not *where* — items can act on the page or on a prior selection, not on a word |
-      | `NO event` | the menu is raised natively, below anything a package can read |
+- [x] **Right-click a page.** **Answered:** the menu invocation carried
+      `{'modifier_keys': {}, 'text_point': 104, 'x': 563.5, 'y': 333.5}` —
+      coordinates *and* an undocumented `text_point`, cross-checked to name
+      the same page as the layout y. So a menu item can act on the word that
+      was right-clicked, which is where the annotation commands go. Still
+      untried: whether a **mousemap** sees button 2 over a phantom, which
+      would be a second click route.
 
 - [ ] While you are there: does the entry appear **only** in a PDF tab? A
       menu item has no context key — `is_visible()` is its only gate, and
@@ -514,7 +514,7 @@ answer, smallest first.
             with no panel open. `is_visible()` is the only gate a menu entry
             has.
 
-- [ ] **Can a find input carry a phantom?** Your idea, and the better half
+- [x] **Can a find input carry a phantom?** Your idea, and the better half
       of it: never mind Sublime's panel — **our own prompt is a view too**,
       and the `Prompt` docstring records exactly what the one-line input
       cost: *"what is lost with the panel is the clickable previous/next,
@@ -524,8 +524,6 @@ answer, smallest first.
       into whichever input is up, prints the layout extent before and after,
       and asks four things: is anything drawn, did the panel grow, does a
       click reach us, and can you still type and walk matches.
-      | | |
-      | --- | --- |
       **ANSWERED, all of it.** Inline is inline and the input stays one line;
       block grows it. The click reaches us, typing is unaffected, and
       `enter` still walks. So a one-line prompt with working controls is
