@@ -454,6 +454,22 @@ _SAVE_COMMANDS = ("save", "prompt_save_as")
 # here fails silently by printing the page numbers.
 _PRINT_COMMANDS = ("print", "prompt_print")
 
+# Undo and redo, which mean the reader's own marks in a PdfPane tab.
+#
+# ALWAYS intercepted there, even with nothing to undo, and that is a guard
+# as much as a feature: the buffer behind the phantoms is written by
+# pdf_pane_replace, so Sublime's own undo would take it back to whatever it
+# was before -- and the phantoms hang off its lines. "Nothing to undo" is
+# the right answer and the safe one.
+#
+# The Edit menu will not come through here. A menu dispatch does not reach
+# on_text_command -- measured for File > Save, 2026-08-26 -- so Edit > Undo
+# is Sublime's own. That is the same limit the save refusal has, and the
+# same answer: the buffer is repaired by ensure_buffer() if it is ever
+# damaged, whatever route did it.
+_UNDO_COMMANDS = ("undo", "soft_undo")
+_REDO_COMMANDS = ("redo", "soft_redo", "redo_or_repeat")
+
 # Sublime's find panel, driven rather than replaced. Its Enter, its
 # shift+Enter and its two arrow buttons all run these, so intercepting the
 # pair is the whole of making the panel search a PDF.
@@ -502,6 +518,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
             return refuse
+        instead = self._undo_instead(view, command_name)
+        if instead is not None:
+            return instead
         instead = self._print_instead(view, command_name, "pdf_pane_print")
         if instead is not None:
             return instead
@@ -577,6 +596,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         print("PdfPane: %s was refused on this tab -- it is a view of the "
               "PDF, not its text" % command_name)
         return (replacement, {})
+
+    def _undo_instead(self, view, command_name):
+        """Undo and redo mean the reader's marks inside a PdfPane tab."""
+        if view is None or self._pdf_of(view) is None:
+            return None
+        if command_name in _UNDO_COMMANDS:
+            return ("pdf_pane_undo_mark", {})
+        if command_name in _REDO_COMMANDS:
+            return ("pdf_pane_redo_mark", {})
+        return None
 
     def _print_instead(self, view, command_name, replacement):
         """File > Print in a PdfPane tab means print the PDF.
@@ -1907,6 +1936,43 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
         except Exception as e:
             return V.debug("highlight press carried no position: %s" % e)
         viewer.highlight_at(x, y)
+
+
+class PdfPaneUndoMarkCommand(PdfPaneBase):
+    """ctrl+z in a PdfPane tab: take back the last unsaved mark.
+
+    Only the unsaved ones. A mark that has been written is in the document,
+    and removing it would mean writing again -- a real operation, and not
+    this one. Saying so is better than a key that appears to do nothing.
+    """
+
+    def run(self, edit):
+        viewer = self.viewer()
+        if viewer is None:
+            return
+        annot = viewer.undo_mark()
+        if annot is None:
+            sublime.status_message(
+                "PdfPane: nothing to undo"
+                if not viewer.annots_by_page else
+                "PdfPane: nothing to undo -- marks already saved are part "
+                "of the document")
+            return
+        sublime.status_message("PdfPane: took back one %s -- ctrl+y to "
+                               "put it back" % annot.kind.lower())
+
+
+class PdfPaneRedoMarkCommand(PdfPaneBase):
+    """ctrl+y: put back what undo took."""
+
+    def run(self, edit):
+        viewer = self.viewer()
+        if viewer is None:
+            return
+        annot = viewer.redo_mark()
+        sublime.status_message(
+            "PdfPane: nothing to redo" if annot is None else
+            "PdfPane: put back one %s" % annot.kind.lower())
 
 
 class PdfPaneDropPendingCommand(PdfPaneBase):

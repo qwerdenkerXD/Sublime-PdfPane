@@ -240,6 +240,81 @@ check("and the settings with them",
       not (view.settings().get("pdf_pane_pending") or []))
 check("and the tab goes back to scratch", view.is_scratch())
 
+# ----------------------------------------------------------------------
+# 7. undo and redo, which mean the reader's marks here
+# ----------------------------------------------------------------------
+v2.pending = []
+v2.undone = []
+view.set_scratch(True)
+first = PageAnnotation(0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], "one")
+second = PageAnnotation(0, "Highlight", [(60.0, 10.0, 90.0, 20.0)], "two")
+v2.add_pending(first)
+v2.add_pending(second)
+check("two marks are pending", len(v2.pending) == 2)
+
+check("undo takes the last one back", v2.undo_mark() is second)
+check("leaving the first", [a.contents for a in v2.pending] == ["one"],
+      str([a.contents for a in v2.pending]))
+check("and the tab is still modified, because one is left",
+      not view.is_scratch())
+check("undo again empties it", v2.undo_mark() is first)
+check("and the tab goes back to scratch -- the dot goes",
+      view.is_scratch())
+check("undo on an empty stack answers None", v2.undo_mark() is None)
+
+check("redo puts the last one taken back", v2.redo_mark() is first)
+check("and marks the tab modified again", not view.is_scratch())
+check("redo again", v2.redo_mark() is second)
+check("in the order they were made",
+      [a.contents for a in v2.pending] == ["one", "two"],
+      str([a.contents for a in v2.pending]))
+check("redo on an empty stack answers None", v2.redo_mark() is None)
+
+# A new mark ends the redo line, the way it does in every editor.
+v2.undo_mark()
+v2.add_pending(PageAnnotation(0, "Highlight", [(1.0, 1.0, 2.0, 2.0)], "new"))
+check("a new mark ends the redo line", v2.redo_mark() is None,
+      "%d still redoable" % len(v2.undone))
+
+# Discarding everything is the most destructive thing here and is one menu
+# click from making a mark, so it is undoable too.
+v2.drop_pending()
+check("discarding everything can be taken back", not v2.pending
+      and len(v2.undone) == 2, "%d undone" % len(v2.undone))
+check("and redo brings them back one at a time",
+      v2.redo_mark() is not None and len(v2.pending) == 1,
+      "%d pending" % len(v2.pending))
+
+# A save ends both stacks: a redo afterwards would append a second copy of
+# a mark the document already has.
+v2.pending = [PageAnnotation(0, "Highlight", [(108.0, 106.0, 200.0, 128.0)],
+                             "saved one")]
+v2.flush_pending()
+check("a save clears the redo line", not v2.undone and not v2.pending,
+      "%d undone, %d pending" % (len(v2.undone), len(v2.pending)))
+
+# And the key route. The tab has to be UNDIVERTED first: on_pre_save
+# retargets it to a throwaway file so Sublime's write misses the PDF, and
+# while that is true the tab does not look like a PdfPane tab to anything
+# keyed on the path -- this interception included. on_post_save is what
+# puts it back, and a real save always runs both.
+listener.on_post_save(view)
+check("the tab is itself again after the save",
+      view.file_name() == pdf, view.file_name())
+
+# ctrl+z is intercepted whatever the stacks hold, because Sublime's own
+# undo would take the page-number buffer back to whatever it was before --
+# and the phantoms hang off its lines.
+check("undo is intercepted in a PdfPane tab",
+      listener.on_text_command(view, "undo", {})
+      == ("pdf_pane_undo_mark", {}))
+check("and redo",
+      listener.on_text_command(view, "redo", {})
+      == ("pdf_pane_redo_mark", {}))
+check("but not in an ordinary file",
+      listener.on_text_command(FakeView("/tmp/notes.txt"), "undo", {})
+      is None)
+
 shutil.rmtree(tmp, ignore_errors=True)
 print()
 if FAILURES:

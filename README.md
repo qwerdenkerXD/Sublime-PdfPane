@@ -301,8 +301,9 @@ they are not going to be fixed:
 
   To make one, **right-click a word and choose *Highlight this word***. It
   is *not* in the file yet: the mark is painted on the page, the tab goes
-  modified, and `ctrl+s` is what puts it in the document — *Discard unsaved
-  marks* on the same menu throws it away instead. That is deliberate in a
+  modified, and `ctrl+s` is what puts it in the document. `ctrl+z` and
+  `ctrl+y` take marks back and put them again, and *Discard unsaved marks*
+  on the same menu clears them all — which `ctrl+z` also undoes. That is deliberate in a
   package that otherwise refuses every save it can reach: a mark on
   someone's document must be an act, never a side effect of a click. The
   write is **incremental**, so the file you had stays byte-for-byte at the

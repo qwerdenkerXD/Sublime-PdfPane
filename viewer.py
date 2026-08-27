@@ -753,6 +753,10 @@ class Viewer:
         # on the floor -- silently, which is the worst way to lose someone's
         # work. They are small: a kind, some rects and a string.
         self.pending = []
+        # And what undo has taken off it. Emptied whenever the pending list
+        # is committed, because a redo after a save would put a second copy
+        # of a mark into a document that already has it.
+        self.undone = []
 
         # -- SyncTeX ---------------------------------------------------------
         # Unmerged text boxes, page -> array('f') of flat quads in rendered
@@ -1907,6 +1911,8 @@ class Viewer:
         commits it.
         """
         self.pending.append(annot)
+        # A new mark ends the redo line, the way it does in every editor.
+        del self.undone[:]
         self._save_pending()
         # set_scratch is the switch: is_dirty() is read-only and nothing
         # clears a modified flag, but a view that is not scratch and has
@@ -1918,8 +1924,14 @@ class Viewer:
         self.update_status()
 
     def drop_pending(self):
-        """Throw away what has not been saved. The reader asked."""
+        """Throw away what has not been saved. The reader asked.
+
+        Onto the undo stack, not into the bin: "discard everything" is the
+        most destructive thing this feature offers, and it is one menu
+        click away from "highlight this word".
+        """
         pages = {a.page for a in self.pending}
+        self.undone.extend(reversed(self.pending))
         self.pending = []
         self._save_pending()
         if self.view.is_valid():
@@ -1941,6 +1953,10 @@ class Viewer:
         written = self.backend.write_annotations(self.path, self.pending,
                                                  password=self.password)
         self.pending = []
+        # Nothing written can be taken back by a redo: it would append a
+        # second copy of a mark the document already has. Deleting one that
+        # is already in the file is a different operation and is not built.
+        del self.undone[:]
         self._save_pending()
         if self.view.is_valid():
             self.view.set_scratch(True)
@@ -1963,6 +1979,37 @@ class Viewer:
         self.apply_phantoms()
         self.update_status()
         return written
+
+    def undo_mark(self):
+        """Take the last unsaved mark back off the page. Returns it, or None.
+
+        Only the unsaved ones. A mark that has been written is in the
+        document, and removing it means writing again -- a real operation,
+        and not this one.
+        """
+        if not self.pending:
+            return None
+        annot = self.pending.pop()
+        self.undone.append(annot)
+        self._save_pending()
+        if not self.pending and self.view.is_valid():
+            self.view.set_scratch(True)
+        self.repaint_pages({annot.page})
+        self.update_status()
+        return annot
+
+    def redo_mark(self):
+        """Put back what undo took. Returns the mark, or None."""
+        if not self.undone:
+            return None
+        annot = self.undone.pop()
+        self.pending.append(annot)
+        self._save_pending()
+        if self.view.is_valid():
+            self.view.set_scratch(False)
+        self.repaint_pages({annot.page})
+        self.update_status()
+        return annot
 
     def _save_pending(self):
         """Mirror the pending marks onto the view's settings.

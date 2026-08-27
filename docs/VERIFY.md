@@ -114,6 +114,18 @@ costs nothing and this has never been in an editor.
       plugin. The mark must survive: it is mirrored onto the view's settings
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
+- [ ] **`ctrl+z` and `ctrl+y`.** Mark two words, undo twice, redo twice:
+      the marks come and go in order, and the dot follows them — gone when
+      nothing is pending, back when something is.
+      - `ctrl+z` with nothing pending must say so rather than doing
+        nothing, and it must never touch the page-number buffer behind the
+        phantoms.
+      - *Discard unsaved marks* is undoable too. It is one menu click away
+        from making one.
+      - **Edit > Undo is Sublime's own** and does not come through here: a
+        menu dispatch does not reach `on_text_command`, which was measured
+        for File > Save. If it damages the buffer, `poll()` repairs it —
+        but say so, because that is the only route that can.
 - [ ] **A PDF on Poppler**: the menu entry must not be there at all.
 
 ## 0b. Answered: a mousemap never sees button 1, and right-click focuses

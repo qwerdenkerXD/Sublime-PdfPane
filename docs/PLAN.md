@@ -1872,6 +1872,22 @@ asserts exactly that. The gesture is a context-menu item beside "Open the
 source of this line"; the mark is PENDING, painted by us because mutool has
 not drawn it, and carrying no anchor because a press on it does nothing.
 
+**Undo and redo, added the same day on his ask.** `ctrl+z` and `ctrl+y`
+mean the reader's own marks in a PdfPane tab, and are intercepted there
+**whatever the stacks hold** -- that is a guard as much as a feature, since
+Sublime's own undo would take the page-number buffer back to whatever it
+was before, and the phantoms hang off its lines. "Discard unsaved marks"
+goes onto the undo stack rather than into the bin: it is the most
+destructive thing this feature offers and it is one menu click from making
+a mark. A save clears both stacks, because a redo afterwards would append a
+second copy of a mark the document already has.
+
+Two limits, both stated rather than papered over: **Edit > Undo does not
+come through** (a menu dispatch does not reach `on_text_command`, measured
+for File > Save), and **undo only reaches unsaved marks** -- one already
+written is in the document, and removing it means writing again, which is a
+different operation and is not built.
+
 **Four assumptions that must be rewritten with it**, not left standing:
 
 - the `_SAVE_COMMANDS` comment (`pdfpane.py:425-427`), `save_probe.py:112`
