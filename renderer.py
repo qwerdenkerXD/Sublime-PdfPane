@@ -966,6 +966,12 @@ class Backend:
         raise RendererError(
             "the %s backend cannot remove annotations" % self.name)
 
+    def update_annotations(self, pdf, changes, password=None):
+        """Change the text of annotations in a file. Raises where
+        unsupported, for the same reason."""
+        raise RendererError(
+            "the %s backend cannot edit annotations" % self.name)
+
 
 # The prelude every script below is built on. It puts the password at
 # scriptArgs[1] whenever there is a document at all, so a script's own
@@ -1202,6 +1208,60 @@ if (locked) {
 	}
 	doc.save(scriptArgs[0], "incremental");
 	print("REMOVED\t" + removed);
+}
+"""
+
+
+# Changing an annotation's text, which is the third append. Measured
+# 2026-08-27: setContents + update + incremental save grew the file by 690
+# bytes and read back with the new text, so an edit does not have to be a
+# removal and an addition -- which would give the annotation a new identity
+# and lose whatever else it carries.
+#
+# Matched the same way a removal is, and for the same reason: by what the
+# annotation IS, never by where it sits in a list.
+_UPDATE_ANNOTS_JS = _OPEN_JS + r"""
+function near(a, b) { return Math.abs(a - b) < 0.5; }
+if (locked) {
+	reportLock();
+} else {
+	var spec = JSON.parse(scriptArgs[2]);
+	var changed = 0;
+	for (var i = 0; i < spec.length; i++) {
+		var s = spec[i];
+		var page = doc.loadPage(s.page);
+		var annots = page.getAnnotations();
+		for (var j = 0; j < annots.length; j++) {
+			var a = annots[j];
+			if (String(a.getType()) !== s.kind) continue;
+			if (String(a.getContents()) !== s.contents) continue;
+			var box = null;
+			try {
+				var q = a.getQuadPoints();
+				if (q.length) {
+					box = [q[0][0], q[0][1], q[0][0], q[0][1]];
+					for (var k = 2; k < 8; k += 2) {
+						if (q[0][k] < box[0]) box[0] = q[0][k];
+						if (q[0][k] > box[2]) box[2] = q[0][k];
+						if (q[0][k + 1] < box[1]) box[1] = q[0][k + 1];
+						if (q[0][k + 1] > box[3]) box[3] = q[0][k + 1];
+					}
+				}
+			} catch (e) { box = null; }
+			if (box === null) {
+				try { box = a.getRect(); } catch (e) { continue; }
+			}
+			if (near(box[0], s.rect[0]) && near(box[1], s.rect[1]) &&
+			    near(box[2], s.rect[2]) && near(box[3], s.rect[3])) {
+				a.setContents(s.text);
+				a.update();
+				changed += 1;
+				break;
+			}
+		}
+	}
+	doc.save(scriptArgs[0], "incremental");
+	print("CHANGED\t" + changed);
 }
 """
 
@@ -1730,6 +1790,45 @@ class MuPdfBackend(Backend):
                     break
         raise RendererError(
             "mutool did not report removing the annotations (rc=%s) %s"
+            % (rc, (err or out or "").strip()[:200]))
+
+    def update_annotations(self, pdf, changes, password=None):
+        """Set the text of annotations already in `pdf`. Returns how many.
+
+        `changes` are (PageAnnotation, new_text) pairs, the annotation being
+        the one as it was READ -- its old contents are part of what
+        identifies it.
+
+        An edit rather than a removal and an addition, because those two
+        would give the annotation a new identity and drop whatever else it
+        carries: its author, its creation date, the appearance mupdf built
+        for it. Also an append, like everything else here.
+        """
+        spec = []
+        for annot, text in changes or ():
+            if not annot.rects:
+                continue
+            spec.append({
+                "page": int(annot.page),
+                "kind": annot.kind,
+                "contents": annot.contents or "",
+                "rect": [float(v) for v in annot.rects[0]],
+                "text": text or "",
+            })
+        if not spec:
+            return 0
+        rc, out, err = self._run_js(_UPDATE_ANNOTS_JS, pdf,
+                                    [json.dumps(spec)], password=password)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
+        for line in out.splitlines():
+            if line.startswith("CHANGED\t"):
+                try:
+                    return int(line.split("\t", 1)[1])
+                except ValueError:
+                    break
+        raise RendererError(
+            "mutool did not report changing the annotations (rc=%s) %s"
             % (rc, (err or out or "").strip()[:200]))
 
     def annotations(self, pdf, password=None):

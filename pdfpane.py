@@ -2008,6 +2008,87 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
                                    % (n, "" if n == 1 else "s"))
 
 
+class PdfPaneNoteHereCommand(PdfPaneBase):
+    """Right-click: write a note here, or edit the one that is here.
+
+    One command for both, because from the reader's side they are one
+    thing: put words on this spot. What is under the pointer decides which
+    -- an annotation gets its text changed, bare page gets a new sticky
+    note -- and the menu caption says which it will be, so the entry is
+    never a surprise.
+
+    The text arrives through an input panel, which is one line: a note
+    longer than that is possible but cannot be typed with newlines here,
+    and pretending otherwise with a bigger surface would mean building an
+    editor. `show_input_panel` is what Sublime gives, so it is what this
+    uses.
+    """
+
+    def want_event(self):
+        return True
+
+    def _target(self, event):
+        """(viewer, annotation-or-None, page, x_pt, y_pt)."""
+        viewer = self.viewer()
+        if viewer is None or event is None or viewer.layout is None:
+            return None, None, None, None, None
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception:
+            return viewer, None, None, None, None
+        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        if hit is None:
+            return viewer, None, None, None, None
+        page, x_pt, y_pt = hit
+        return viewer, viewer.annot_at(page, x_pt, y_pt), page, x_pt, y_pt
+
+    def is_visible(self, event=None):
+        viewer = self.viewer()
+        if viewer is None or not viewer.backend.supports_annotations:
+            return False
+        return self._target(event)[2] is not None
+
+    def is_enabled(self, event=None):
+        return self.is_visible(event)
+
+    def description(self, event=None):
+        annot = self._target(event)[1]
+        if annot is None:
+            return "PdfPane: Add a note here"
+        return ("PdfPane: Edit this note" if annot.contents.strip()
+                else "PdfPane: Add a note to this %s" % annot.kind.lower())
+
+    def run(self, edit, event=None):
+        viewer, annot, page, x_pt, y_pt = self._target(event)
+        if viewer is None or page is None:
+            return sublime.status_message("PdfPane: that is not on a page")
+        window = self.view.window() or sublime.active_window()
+        if window is None:
+            return
+        existing = annot.contents if annot is not None else ""
+        caption = ("Note:" if annot is None
+                   else "Note on this %s:" % annot.kind.lower())
+
+        def done(text):
+            text = text.strip()
+            if annot is not None:
+                if not text and not annot.contents.strip():
+                    return          # nothing was there, nothing was typed
+                viewer.note_annotation(annot, text)
+                sublime.status_message(
+                    "PdfPane: note %s -- ctrl+s to keep it"
+                    % ("cleared" if not text else "written"))
+                return
+            if not text:
+                return              # an empty new note is not a note
+            viewer.note_at(page, x_pt, y_pt, text)
+            sublime.status_message(
+                "PdfPane: note added -- ctrl+s to keep it")
+
+        window.show_input_panel(caption, " ".join(existing.split()),
+                                done, None, None)
+
+
 class PdfPaneRemoveHereCommand(PdfPaneBase):
     """Right-click an annotation, choose this, and it goes on the next save.
 

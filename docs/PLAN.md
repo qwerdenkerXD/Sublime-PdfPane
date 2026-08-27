@@ -1898,6 +1898,27 @@ rectangle rather than by index -- an index means nothing against a file
 that has changed since it was read, and deleting the wrong annotation is
 worse than deleting none, so a stale mark removes nothing and says so.
 
+**Notes, on his next question** -- *"what about adding/editing/removing
+notes?"*. Measured first, as with the other two: `setContents` + `update` +
+an incremental save changes an annotation's text **in place** and grows the
+file by 690 bytes. So an edit is its own operation rather than a removal
+and an addition -- those would give the annotation a new identity and drop
+its author, its date and the appearance mupdf built for it.
+
+A third action joins `add` and `remove`: `note`, carrying the new text. One
+menu entry covers both making and editing, because from the reader's side
+they are one thing -- put words on this spot -- and what is under the
+pointer decides which, with the caption saying so. Editing something still
+pending changes it where it sits rather than queueing an update against a
+document that does not have it yet; editing twice before a save amends the
+queued edit rather than stacking two.
+
+**One thing the flush has to do that is easy to miss:** after an edit
+lands, the in-memory annotation is updated to say what the file now says.
+The match is on the annotation's OLD contents, so a model left stale
+matches nothing the second time -- and a reader editing the same note twice
+is the ordinary case, not an edge one.
+
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
 (measured for File > Save). `ctrl+z` does.

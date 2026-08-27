@@ -14,6 +14,10 @@
 		"command": "pdf_pane_highlight_here"
 	},
 	{
+		"caption": "PdfPane: Add a note here",
+		"command": "pdf_pane_note_here"
+	},
+	{
 		"caption": "PdfPane: Remove this annotation",
 		"command": "pdf_pane_remove_here"
 	},

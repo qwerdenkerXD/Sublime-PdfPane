@@ -303,8 +303,10 @@ they are not going to be fixed:
   is *not* in the file yet: the mark is painted on the page, the tab goes
   modified, and `ctrl+s` is what puts it in the document.
 
-  **Removing one works the same way**: right-click an annotation and choose
-  *Remove this*, and it is struck through until a save takes it out.
+  **Notes and removal work the same way.** Right-click bare page for *Add a
+  note here*, or an existing annotation for *Edit this note* — a highlight
+  can carry a comment, and an empty note is not a note. Right-click one and
+  choose *Remove this* and it is struck through until a save takes it out.
   `ctrl+z` and `ctrl+y` walk back and forth through everything you have
   done — including marks you have already saved this session, where undo
   queues their removal rather than pretending the file never changed.

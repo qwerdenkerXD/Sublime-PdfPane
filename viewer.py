@@ -131,6 +131,11 @@ HIGHLIGHT_COLOUR = (1.0, 1.0, 0.0)
 # have no sign that a save is about to take it away.
 BAND_REMOVING = translucent_png((200, 60, 60, 70))
 
+# A sticky note is an icon rather than a region, so it needs a box of its
+# own. 18 pt is what mupdf draws one at, so the band painted while it is
+# pending sits where the icon will.
+NOTE_BOX_PT = 18.0
+
 
 class PendingMark:
     """One unsaved change to the document's annotations.
@@ -141,11 +146,12 @@ class PendingMark:
     which.
     """
 
-    __slots__ = ("op", "annot")
+    __slots__ = ("op", "annot", "text")
 
-    def __init__(self, op, annot):
-        self.op = op                # "add" or "remove"
+    def __init__(self, op, annot, text=None):
+        self.op = op                # "add", "remove" or "note"
         self.annot = annot
+        self.text = text            # "note" only: what it will say
 
     def __repr__(self):
         return "PendingMark(%s, %r)" % (self.op, self.annot)
@@ -232,8 +238,12 @@ def _pending_label(mark):
     if mark.op == "remove":
         head = ("%s -- will be REMOVED on save, ctrl+z to keep it"
                 % annot.kind)
-    else:
-        head = "%s -- not saved yet, ctrl+s to keep it" % annot.kind
+        return head if not text else head + "\n" + text
+    if mark.op == "note":
+        head = "%s -- edited note, not saved yet" % annot.kind
+        new = " ".join((mark.text or "").split())
+        return head if not new else head + "\n" + new
+    head = "%s -- not saved yet, ctrl+s to keep it" % annot.kind
     return head if not text else head + "\n" + text
 
 
@@ -1934,6 +1944,36 @@ class Viewer:
             "PdfPane: highlighted %s -- ctrl+s to keep it, or "
             "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
 
+    def note_at(self, page, x_pt, y_pt, text):
+        """Put a new sticky note at a point, as a pending mark."""
+        rect = (x_pt, y_pt, x_pt + NOTE_BOX_PT, y_pt + NOTE_BOX_PT)
+        self.add_pending(R.PageAnnotation(page, "Text", [rect], text,
+                                          HIGHLIGHT_COLOUR))
+
+    def note_annotation(self, annot, text):
+        """Set the text of an annotation, on the next save.
+
+        Three cases and only one of them is a write. A mark still pending
+        is edited where it sits -- it is not in the document, so there is
+        nothing to change there. An edit already queued is amended rather
+        than queued twice. One already saved gets a `note` action, which
+        mupdf carries out IN PLACE rather than as a removal and an
+        addition: those two would give the annotation a new identity and
+        drop its author, its date and the appearance built for it.
+        """
+        for mark in self.pending:
+            if mark.annot is annot and mark.op == "add":
+                mark.annot.contents = text
+                self._save_pending()
+                self.repaint_pages({annot.page})
+                return self.update_status()
+            if mark.annot is annot and mark.op == "note":
+                mark.text = text
+                self._save_pending()
+                self.repaint_pages({annot.page})
+                return self.update_status()
+        self._push(PendingMark("note", annot, text))
+
     def remove_annotation(self, annot):
         """Take a saved annotation out of the document, on the next save.
 
@@ -2004,6 +2044,7 @@ class Viewer:
         pages = {m.annot.page for m in self.pending}
         going = [m.annot for m in self.pending if m.op == "remove"]
         coming = [m.annot for m in self.pending if m.op == "add"]
+        edits = [(m.annot, m.text) for m in self.pending if m.op == "note"]
         # Removals FIRST. They are matched against the file as it is now,
         # and an addition made in the same save could otherwise be matched
         # by a removal meant for something already there.
@@ -2015,7 +2056,19 @@ class Viewer:
                 print("PdfPane: %d of %d marks could not be found to "
                       "remove -- the file has changed since it was read"
                       % (len(going) - gone, len(going)))
-        written = 0
+        if edits:
+            changed = self.backend.update_annotations(
+                self.path, edits, password=self.password)
+            if changed < len(edits):
+                print("PdfPane: %d of %d notes could not be matched -- the "
+                      "file has changed since it was read"
+                      % (len(edits) - changed, len(edits)))
+            else:
+                # The read model has to move with the file, or the next
+                # edit matches on text that is no longer there.
+                for annot, text in edits:
+                    annot.contents = text
+        written = len(edits)
         if coming:
             written = self.backend.write_annotations(self.path, coming,
                                                      password=self.password)
@@ -2104,7 +2157,8 @@ class Viewer:
         if not self.view.is_valid():
             return
         self.view.settings().set("pdf_pane_pending", [
-            {"op": m.op, "page": m.annot.page, "kind": m.annot.kind,
+            {"op": m.op, "text": m.text, "page": m.annot.page,
+             "kind": m.annot.kind,
              "rects": [list(r) for r in m.annot.rects],
              "contents": m.annot.contents,
              "colour": list(m.annot.colour) if m.annot.colour else None}
@@ -2126,7 +2180,8 @@ class Viewer:
                         [tuple(float(v) for v in r) for r in item["rects"]],
                         item.get("contents", ""),
                         tuple(item["colour"]) if item.get("colour")
-                        else None)))
+                        else None),
+                    item.get("text")))
             except (KeyError, TypeError, ValueError) as e:
                 debug("dropping an unreadable pending annotation: %s" % e)
         self.pending = restored

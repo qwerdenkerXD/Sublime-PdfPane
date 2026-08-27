@@ -365,6 +365,100 @@ check("but not in an ordinary file",
       listener.on_text_command(FakeView("/tmp/notes.txt"), "undo", {})
       is None)
 
+# ----------------------------------------------------------------------
+# 9. notes: written, edited, and cleared
+# ----------------------------------------------------------------------
+v2.pending = []
+v2.undone = []
+v2.made = []
+view.set_scratch(True)
+
+# A note on bare page: a new sticky note, pending like anything else.
+def notes():
+    """The sticky notes on page 1 -- NOT every annotation on it. The
+    highlight from section 4 is still there, and comparing whole-page lists
+    made three checks fail about something they were not testing."""
+    return [a for a in backend.annotations(pdf)
+            if a.page == 0 and a.kind == "Text"]
+
+
+v2.note_at(0, 300.0, 400.0, "a note on the page")
+check("a new note is pending", len(v2.pending) == 1
+      and v2.pending[0].annot.kind == "Text",
+      v2.pending[0].annot.kind if v2.pending else "none")
+check("it is a box, not a region",
+      abs((v2.pending[0].annot.rects[0][2] - v2.pending[0].annot.rects[0][0])
+          - V.NOTE_BOX_PT) < 0.01)
+check("and the file is untouched so far", not notes(),
+      "%d note(s)" % len(notes()))
+
+# Editing one that is still pending changes it where it sits -- there is
+# nothing in the document to change.
+v2.note_annotation(v2.pending[0].annot, "changed before saving")
+check("editing a pending note does not queue a second action",
+      len(v2.pending) == 1, "%d" % len(v2.pending))
+check("it just says something else",
+      v2.pending[0].annot.contents == "changed before saving",
+      v2.pending[0].annot.contents)
+v2.flush_pending()
+saved = notes()
+check("and the save writes what it says now",
+      len(saved) == 1 and saved[0].contents == "changed before saving",
+      str([a.contents for a in saved]))
+
+# Editing one that IS in the document is an update, in place.
+v2.note_annotation(saved[0], "edited after saving")
+check("editing a saved note queues a note action",
+      len(v2.pending) == 1 and v2.pending[0].op == "note",
+      v2.pending[0].op if v2.pending else "none")
+check("the tab is modified", not view.is_scratch())
+check("and the document still says the old thing",
+      [a.contents for a in notes()] == ["changed before saving"],
+      str([a.contents for a in notes()]))
+v2.flush_pending()
+check("the save changes it in place",
+      [a.contents for a in notes()] == ["edited after saving"],
+      str([a.contents for a in notes()]))
+check("one note still, not two -- an edit is not a remove and an add",
+      len(notes()) == 1, "%d" % len(notes()))
+
+# Editing twice before a save amends the queued edit rather than stacking.
+now = notes()[0]
+v2.note_annotation(now, "first go")
+v2.note_annotation(now, "second go")
+check("two edits before a save are one action", len(v2.pending) == 1,
+      "%d" % len(v2.pending))
+check("carrying the later text", v2.pending[0].text == "second go",
+      v2.pending[0].text)
+v2.flush_pending()
+check("which is what lands",
+      [a.contents for a in notes()] == ["second go"],
+      str([a.contents for a in notes()]))
+
+# The same object, edited again across a save, WITHOUT re-reading it. That
+# is what a reader does -- annots_by_page holds these objects -- and it
+# only works if the flush moves the model with the file: the match is on
+# the annotation's old contents, so a model still saying the old thing
+# matches nothing the second time.
+same = notes()[0]
+v2.note_annotation(same, "round one")
+v2.flush_pending()
+v2.note_annotation(same, "round two")
+v2.flush_pending()
+check("the same note can be edited again without re-reading it",
+      [a.contents for a in notes()] == ["round two"],
+      str([a.contents for a in notes()]))
+
+# And clearing a note is an edit to nothing, not a removal.
+final = notes()[0]
+v2.note_annotation(final, "")
+v2.flush_pending()
+left = notes()
+check("clearing a note leaves the annotation", len(left) == 1,
+      "%d" % len(left))
+check("with nothing to say", left and not left[0].contents,
+      repr(left[0].contents) if left else "")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print()
 if FAILURES:

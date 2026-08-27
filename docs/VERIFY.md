@@ -116,6 +116,18 @@ the file and the suite asserts that on every run.
       here.
 - [ ] **`ctrl+z` on a mark you saved this session.** It should queue the
       removal rather than doing nothing; `ctrl+z` again calls it off.
+- [ ] **Notes.** Right-click bare page → *Add a note here*, type something,
+      `ctrl+s`. A sticky note should appear where you clicked, in PdfPane
+      and in another reader.
+- [ ] **Right-click a highlight you made** → *Add a note to this highlight*.
+      The caption should say that rather than "Edit this note", because it
+      has none yet. After saving, hovering the highlight shows the comment.
+- [ ] **Edit it again.** The caption is *Edit this note* now, the field is
+      prefilled, and saving changes the text **in place** — the annotation
+      should not be replaced by a new one, so anything else it carries
+      (author, date) survives.
+- [ ] **Clear a note** by emptying the field: the annotation stays, with
+      nothing to say. That is an edit, not a removal.
 - [x] **Mark a word, then *Discard unsaved marks***. The band goes, the dot
       goes, the file is untouched.
 - [ ] **Mark a word, then edit a package file** so Sublime reloads the
