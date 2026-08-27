@@ -316,6 +316,41 @@ check("a backend without the capability declines quietly",
 check("and draws nothing", not v2.annots_by_page)
 
 shutil.rmtree(tmp, ignore_errors=True)
+# ----------------------------------------------------------------------
+# 5. a note's own line breaks
+# ----------------------------------------------------------------------
+# Reported from a real thesis: 69 of its 150 reviewer notes carry breaks,
+# and none of them reached the reader. The transport flattened them, so the
+# tooltip showed one river of words -- and every edit and removal of such a
+# note silently matched nothing, the text compared not being the text in
+# the file.
+from PdfPane.renderer import PageAnnotation
+tmp2 = tempfile.mkdtemp()
+broken = os.path.join(tmp2, "breaks.pdf")
+shutil.copy(os.path.join(FIX, "inherited-box.pdf"), broken)
+NOTE2 = "first line\nsecond line\n\nafter a blank one"
+backend.write_annotations(broken, [PageAnnotation(
+    0, "Text", [(120.0, 120.0, 138.0, 138.0)], NOTE2)])
+v3 = V.Viewer(FakeView(), broken, backend)
+v3.layout = Layout(backend.geometry(broken), chrome=24.0)
+v3.layout.set_width(WIDTH)
+v3.width = WIDTH
+v3.start_annots()
+settle(v3)
+kept = [a for a in v3.annots_by_page.get(0, ()) if a.kind == "Text"]
+check("a note arrives with its breaks intact",
+      kept and kept[0].contents == NOTE2,
+      repr(kept[0].contents[:40]) if kept else "none")
+label = V._annot_label(kept[0]) if kept else ""
+check("the tooltip keeps them rather than running the words together",
+      label.count("\n") >= 3, "%d line(s)" % (label.count("\n") + 1))
+check("including the blank line between two remarks",
+      "" in label.split("\n")[1:], repr(label.split("\n")[1:4]))
+check("and a long paragraph is still wrapped inside them",
+      all(len(part) <= V.ANNOT_TOOLTIP_COLS + 12
+          for part in label.split("\n")))
+shutil.rmtree(tmp2, ignore_errors=True)
+
 print()
 if FAILURES:
     print("FAILED: " + ", ".join(FAILURES))

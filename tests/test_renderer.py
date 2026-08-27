@@ -981,6 +981,47 @@ class TestAnnotations(unittest.TestCase):
         self.assertEqual(len(note.rects), 1)
         self.assertTrue(note.contents, "it carries text")
 
+    def copy(self, name="inherited-box.pdf"):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        dst = os.path.join(tmp, name)
+        shutil.copy(os.path.join(HERE, "fixtures", name), dst)
+        return dst
+
+    @needs_mupdf
+    def test_a_note_keeps_its_line_breaks(self):
+        """The transport is tab-separated lines, so the contents travel as
+        JSON. The first version flattened [\\r\\n\\t]+ to spaces, which
+        destroyed the breaks of every note in every document -- and then
+        made every edit and removal of such a note fail to match, because
+        what was compared was not what was in the file. Found on a thesis
+        whose reviewer notes carry three, six and eleven breaks."""
+        pdf = self.copy()
+        note = "first line\nsecond line\n\nafter a blank one\twith a tab"
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Text", [(100.0, 100.0, 118.0, 118.0)], note)])
+        found = [a for a in MUPDF.annotations(pdf)
+                 if a.kind == "Text" and "first line" in a.contents]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].contents, note)
+        self.assertEqual(found[0].contents.count("\n"), 3)
+
+    @needs_mupdf
+    def test_a_note_with_breaks_can_still_be_matched(self):
+        """Which is the half that was silently broken: edit and remove
+        identify an annotation by its contents, so a flattened read made
+        both no-ops on exactly the notes people write."""
+        pdf = self.copy()
+        note = "line one\nline two"
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Text", [(200.0, 200.0, 218.0, 218.0)], note)])
+        mark = [a for a in MUPDF.annotations(pdf)
+                if a.contents == note][0]
+        self.assertEqual(MUPDF.update_annotations(pdf, [(mark, "changed")]),
+                         1, "a note with a break could not be matched")
+        mark.contents = "changed"
+        self.assertEqual(MUPDF.delete_annotations(pdf, [mark]), 1)
+
     @needs_mupdf
     def test_a_document_with_none_says_so(self):
         self.assertEqual(MUPDF.annotations(OUTLINE), [])

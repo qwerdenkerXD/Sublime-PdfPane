@@ -261,21 +261,46 @@ def _annot_label(annot, text=None):
 
     So the hover carries the note and the click opens what will not fit.
     """
-    text = " ".join((annot.contents if text is None else text).split())
-    if not text:
+    body = annot.contents if text is None else text
+    if not body.strip():
         return annot.kind
-    lines, line = [], annot.kind + ": "
-    for word in text.split(" "):
-        if len(line) + len(word) > ANNOT_TOOLTIP_COLS and line.strip():
-            lines.append(line.rstrip())
-            line = ""
-        line += word + " "
-    if line.strip():
-        lines.append(line.rstrip())
+    lines = _wrap(body, ANNOT_TOOLTIP_COLS, first=annot.kind + ": ")
     if len(lines) > ANNOT_TOOLTIP_LINES:
         lines = lines[:ANNOT_TOOLTIP_LINES]
         lines.append("... click to read the rest")
     return "\n".join(lines)
+
+
+def _wrap(text, cols, first=""):
+    """Wrap to `cols`, KEEPING the line breaks the text already has.
+
+    A note written as three paragraphs is three paragraphs, and collapsing
+    them into one river of words is a different note. That is what this did
+    at first -- `" ".join(text.split())` -- and it went unnoticed because
+    the reader that fetched the text had already flattened it: 69 of the
+    150 notes in the document that found this carry breaks, and none of
+    them survived as far as here.
+    """
+    out = []
+    prefix = first
+    for paragraph in text.split("\n"):
+        words = paragraph.split()
+        if not words:
+            # A blank line is a paragraph break and worth keeping: it is
+            # how a reviewer separates two remarks.
+            if out and out[-1]:
+                out.append("")
+            continue
+        line = prefix
+        prefix = ""
+        for word in words:
+            if line.strip() and len(line) + len(word) > cols:
+                out.append(line.rstrip())
+                line = ""
+            line += word + " "
+        if line.strip():
+            out.append(line.rstrip())
+    return out or [first.rstrip()]
 
 
 def _annot_fits(annot):

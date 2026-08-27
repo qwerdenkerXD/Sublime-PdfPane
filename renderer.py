@@ -1104,7 +1104,7 @@ if (locked) {
 				print("N\t" + i + "\t" + j + "\t" + r[0] + "\t" + r[1] +
 				      "\t" + r[2] + "\t" + r[3] + "\t" +
 				      kind.replace(/[\r\n\t]+/g, " ") + "\t" + colour +
-				      "\t" + contents.replace(/[\r\n\t]+/g, " "));
+				      "\t" + JSON.stringify(contents));
 			}
 		}
 	}
@@ -1858,9 +1858,25 @@ class MuPdfBackend(Backend):
                     colour = None
             key = (page, index)
             if key not in found:
+                try:
+                    # JSON on the wire, so a note keeps its line breaks --
+                    # see _ANNOTS_JS for what flattening them cost.
+                    contents = json.loads(fields[9])
+                except ValueError:
+                    contents = fields[9]
+                if not isinstance(contents, str):
+                    contents = str(contents)
+                # \r\n and a bare \r both mean a line break in a PDF
+                # string; the rest of this package only knows \n.
+                # UNTESTED: every producer met so far writes \n, and mupdf
+                # hands those straight through, so nothing here has ever
+                # exercised this line. It stays because the format allows
+                # \r and a note arriving as one long line would look like
+                # the bug this replaced.
+                contents = contents.replace("\r\n", "\n").replace("\r", "\n")
                 # The rects arrive in the order mupdf reports the quads,
                 # which is reading order within the annotation.
-                found[key] = PageAnnotation(page, fields[7], [], fields[9],
+                found[key] = PageAnnotation(page, fields[7], [], contents,
                                             colour)
                 order.append(key)
             found[key].rects.append(rect)

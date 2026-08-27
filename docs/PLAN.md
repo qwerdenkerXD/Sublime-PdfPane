@@ -1963,11 +1963,24 @@ than a slip.**
    its way out. Removing a pending mark **drops the action** rather than
    queueing a write: there is nothing in the document to take out, and
    `ctrl+z` brings it back.
-6. **A note's line breaks did not survive the prompt.** `show_input_panel`
-   is one line and the prefill collapsed whitespace, so editing a
-   multi-line note silently rewrote it as one line. Breaks travel as `\n`
-   now and come back as breaks, the caption says so when there are any, and
-   a backslash the reader typed survives as one.
+6. **A note's line breaks never arrived at all, and the prompt was the
+   least of it.** The first fix escaped them for the one-line input panel,
+   which was right and irrelevant: `_ANNOTS_JS` flattened `[\r\n\t]+` to
+   spaces on the way out of mutool, because the transport is
+   tab-separated lines. So **every note in every document lost its breaks
+   at read time** — and worse, every edit and every removal of such a note
+   silently matched nothing, since both identify an annotation by its
+   contents and the text being compared was not the text in the file.
+
+   Found by opening a real thesis: **69 of its 150 reviewer notes carry
+   breaks.** The contents travel as JSON now. The tooltip keeps the note's
+   own paragraphs and wraps only inside them, and a blank line between two
+   remarks survives, because that is how a reviewer separates them.
+
+   *And the measurement that hid it is worth naming: the first count of
+   "notes with line breaks" was taken with our own reader, which is the
+   thing that destroys them. It said zero. `mutool` said three, six and
+   eleven.*
 
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
