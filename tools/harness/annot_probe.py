@@ -226,15 +226,18 @@ def press_annot():
             v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale)
 
 
-# A note the hover shows completely: clicking must NOT open a tab, or the
-# reader is punished for pressing something that said it was pressable.
+# EVERY annotation with a comment opens on a press, including one the
+# hover showed completely. It carries an anchor, an anchor is where the
+# hand appears, and a hand is a promise that a press will act -- so a note
+# that can be hovered and not pressed is the page-sized focus band's
+# over-promise in miniature.
 del window.opened[:]
 press_annot()
-check("a press on a note the hover already showed opens nothing",
-      not window.opened, "%d tab(s)" % len(window.opened))
-check("and says so in the status bar",
-      "hover to read it" in (view._status.get("pdfpane_sync") or ""),
-      view._status.get("pdfpane_sync"))
+check("a press opens the note even when the hover showed all of it",
+      len(window.opened) == 1, "%d tab(s)" % len(window.opened))
+check("carrying the note it was hovering",
+      window.opened and NOTE.split(",")[0] in window.opened[0].text,
+      (window.opened[0].text[-30:] if window.opened else ""))
 
 # A note too long for the hover: the click is the way to read the rest, and
 # a TAB rather than a popup, because a tab is placed nowhere and is
@@ -247,7 +250,7 @@ check("a long note is cut in the tooltip",
       _label_of(v, 0)[-40:].replace("\n", "|"))
 del window.opened[:]
 press_annot()
-check("and a press on it opens a tab", len(window.opened) == 1,
+check("and a press on it opens a tab too", len(window.opened) == 1,
       "%d tab(s)" % len(window.opened))
 check("carrying the whole note",
       window.opened and window.opened[0].text.endswith("word399"),

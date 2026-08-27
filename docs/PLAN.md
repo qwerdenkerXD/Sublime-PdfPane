@@ -1796,10 +1796,23 @@ carries the whole note, wrapped here because Sublime splits a title on
 newlines and wraps nothing itself.
 
 A note too long for the tooltip is cut with *"click to read the rest"*, and
-the click opens it in a tab — placed nowhere, therefore always visible, and
-the route "PdfPane: Extract text" already uses. A note the hover showed
-completely does **not** open a tab: repeating it would punish the reader for
-pressing something that advertised itself as pressable.
+**every** annotation carrying a comment opens in a tab on a press — placed
+nowhere, therefore always visible, and the route "PdfPane: Extract text"
+already uses.
+
+*Every*, including one the hover showed completely, and that is the
+hand-keeps-its-promise rule applied to itself. The first version opened a
+tab only for notes that did not fit, on the reasoning that repeating one
+would punish the reader for pressing — which left a hand pointer over
+something a press did nothing with, the page-sized focus band's
+over-promise in miniature. It is not a repetition either: a tab's text can
+be selected and copied, and a tooltip's cannot.
+
+**The road not taken, recorded because it is real:** a `title` works on a
+bare `<img>` with no anchor (16D), so a short note could have a tooltip and
+*no* hand, leaving only long ones clickable. Rejected because a reader
+cannot see how long a note is before hovering it, so the pointer would be
+unpredictable rather than honest.
 
 **And the coordinate rule is the opposite of the convenient one.**
 `getRect()` throws on a Highlight -- *"Highlight annotations have no Rect

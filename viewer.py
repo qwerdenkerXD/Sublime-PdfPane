@@ -219,9 +219,19 @@ def _annot_label(annot):
 
 
 def _annot_fits(annot):
-    """Does the tooltip show the whole note? Then a click has nothing to
-    add, and opening a tab for it would be a nuisance rather than a
-    feature."""
+    """Does the tooltip show the whole note?
+
+    Only the label uses this now, to decide whether to end with "click to
+    read the rest". The CLICK does not: every annotation carrying a comment
+    opens, because it carries an anchor, and an anchor shows the hand.
+
+    (The road not taken, recorded because it is real: a `title` works on a
+    bare `<img>` with no anchor at all -- 16D measured exactly that -- so a
+    short note could have a tooltip and NO hand, with only long ones
+    clickable. Rejected because a reader cannot see how long a note is
+    before hovering it, so the pointer would be unpredictable rather than
+    honest.)
+    """
     return not _annot_label(annot).endswith("click to read the rest")
 
 
@@ -1921,12 +1931,13 @@ class Viewer:
             return self._follow_link(page, index)
         annot = self.annot_at(page, x_pt, y_pt)
         if annot is not None and annot.contents.strip():
-            if _annot_fits(annot):
-                # The hover already showed all of it. Opening a tab to
-                # repeat it would punish the reader for clicking.
-                return self._set_sync_status(
-                    "PdfPane: %s annotation -- hover to read it"
-                    % annot.kind)
+            # ALWAYS, even for a note the hover showed completely. An
+            # anchor is where the hand pointer appears, and a hand is a
+            # promise that a press will act -- so a note that can be
+            # hovered and not pressed is the same over-promise the
+            # page-sized focus band used to make, in miniature. The tab is
+            # not a repetition either: its text can be selected and copied,
+            # which a tooltip's cannot.
             return self._show_annot(annot)
 
     def _link_at(self, page, x_pt, y_pt):

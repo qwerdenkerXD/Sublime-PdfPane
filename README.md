@@ -296,8 +296,8 @@ they are not going to be fixed:
   someone else left in the file is drawn by the renderer as part of the
   page, and PdfPane adds what the picture cannot show: **rest the pointer on
   one that carries a comment and the comment appears**, wrapped, beside the
-  pointer. A note too long for a tooltip says so, and clicking opens it in a
-  tab. Creating them is not built. Reading them needs the MuPDF backend —
+  pointer; click it and the note opens in a tab, where the text can be
+  selected. A note too long for a tooltip says so and is cut. Creating them is not built. Reading them needs the MuPDF backend —
   Poppler draws them and cannot be asked what they are.
 - **No forms.** PdfPane is a reader.
 - **A regular expression matches the raw text, not the folded form.** The
