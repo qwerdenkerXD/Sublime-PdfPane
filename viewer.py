@@ -179,18 +179,50 @@ BAND_PROBE_FAINT = translucent_png((90, 175, 255, 46))
 CLICK_HREF = "subl:pdf_pane_page_click"
 
 
-def _annot_label(annot):
-    """What an annotation's tooltip says: its kind, then what it says.
+# How much of a note the tooltip carries, and how wide it lets it get.
+# Sublime's tooltip splits a title on newlines into one label per line and
+# does no wrapping of its own, so an unwrapped paragraph would be one
+# enormously wide line.
+ANNOT_TOOLTIP_COLS = 68
+ANNOT_TOOLTIP_LINES = 24
 
-    Sublime's tooltip splits a title on newlines, so a note written as a
-    paragraph arrives as one long line -- which the tooltip wraps itself.
-    Cut it, because a whole page of text in a hover is worse than a hint
-    that there is more; the click shows all of it.
+
+def _annot_label(annot):
+    """What an annotation's tooltip says: its kind, then all of its text.
+
+    All of it, wrapped here, because **the tooltip is the only thing this
+    package can put NEAR THE POINTER.** A popup is placed at a text point,
+    and this buffer holds one line per page -- so the only anchor available
+    is the page's top line, which is precisely what is off screen when the
+    reader is at the bottom of a page. That was reported from the editor:
+    *"the popup appears in the top-left corner of the page, invisible if
+    I'm at the bottom"*, and it is not a placement bug, it is the whole of
+    what `show_popup` can be told.
+
+    So the hover carries the note and the click opens what will not fit.
     """
     text = " ".join(annot.contents.split())
-    if len(text) > 160:
-        text = text[:157] + "..."
-    return "%s: %s" % (annot.kind, text) if text else annot.kind
+    if not text:
+        return annot.kind
+    lines, line = [], annot.kind + ": "
+    for word in text.split(" "):
+        if len(line) + len(word) > ANNOT_TOOLTIP_COLS and line.strip():
+            lines.append(line.rstrip())
+            line = ""
+        line += word + " "
+    if line.strip():
+        lines.append(line.rstrip())
+    if len(lines) > ANNOT_TOOLTIP_LINES:
+        lines = lines[:ANNOT_TOOLTIP_LINES]
+        lines.append("... click to read the rest")
+    return "\n".join(lines)
+
+
+def _annot_fits(annot):
+    """Does the tooltip show the whole note? Then a click has nothing to
+    add, and opening a tab for it would be a nuisance rather than a
+    feature."""
+    return not _annot_label(annot).endswith("click to read the rest")
 
 
 def _link_label(link):
@@ -1789,39 +1821,28 @@ class Viewer:
         return found
 
     def _show_annot(self, annot):
-        """Put an annotation's text where it can be read.
+        """Open an annotation's full text, for the notes a hover cannot hold.
 
-        A popup rather than the status bar: a note is prose and can run to a
-        paragraph, and the status bar truncates it silently. minihtml is the
-        only surface here that wraps.
+        Not a popup. `show_popup` is placed at a TEXT POINT, and this buffer
+        is one line per page, so the only anchor it can be given is the top
+        of the page -- off screen exactly when the reader is deep in a long
+        page, which is how it was reported. A tab is placed nowhere and is
+        therefore always visible, and it is the same route
+        "PdfPane: Extract text" already uses to get words out of an image.
         """
-        style = self.view.style() if self.view.is_valid() else {}
-        html = ('<body id="pdfpane-annot" style="margin:0; padding:0.6rem;">'
-                '<div style="color:%s;"><b>%s</b></div>'
-                '<div style="color:%s; padding-top:0.4rem;">%s</div>'
-                '</body>'
-                % (overlay.attr(style.get("bluish", "#6699cc")),
-                   overlay.attr(annot.kind),
-                   overlay.attr(style.get("foreground", "#d8dee9")),
-                   overlay.attr(" ".join(annot.contents.split()))))
-        point = 0
-        if self.view.is_valid():
-            # The page's own line, so the popup opens beside the page it
-            # belongs to rather than wherever the caret happens to be.
-            try:
-                point = self.view.text_point(annot.page, 0)
-            except Exception:
-                point = 0
-        # The flag is read OUTSIDE the guard on purpose. A missing constant
-        # is a bug in this file, not a failure of the call, and putting it
-        # inside meant the guard swallowed an AttributeError and reported
-        # "no popup" about code that was right.
-        flags = sublime.HIDE_ON_MOUSE_MOVE_AWAY
-        try:
-            self.view.show_popup(html, flags, point, 600, 400)
-        except Exception as e:
-            debug("could not show the annotation popup: %s" % e)
-        self._set_sync_status("PdfPane: %s annotation" % annot.kind)
+        window = self.view.window() or sublime.active_window()
+        if window is None:
+            return
+        body = "%s annotation, page %d\n%s\n\n%s" % (
+            annot.kind, annot.page + 1,
+            "-" * (len(annot.kind) + 18), annot.contents.strip())
+        out = window.new_file()
+        out.set_name("%s (%s)" % (os.path.basename(self.path), annot.kind))
+        out.set_scratch(True)
+        out.run_command("pdf_pane_replace", {"text": body})
+        out.set_read_only(True)
+        self._set_sync_status("PdfPane: %s annotation opened in a tab"
+                              % annot.kind)
 
     def _deliver_links(self, links, error):
         if error or links is None:
@@ -1900,6 +1921,12 @@ class Viewer:
             return self._follow_link(page, index)
         annot = self.annot_at(page, x_pt, y_pt)
         if annot is not None and annot.contents.strip():
+            if _annot_fits(annot):
+                # The hover already showed all of it. Opening a tab to
+                # repeat it would punish the reader for clicking.
+                return self._set_sync_status(
+                    "PdfPane: %s annotation -- hover to read it"
+                    % annot.kind)
             return self._show_annot(annot)
 
     def _link_at(self, page, x_pt, y_pt):

@@ -294,9 +294,10 @@ they are not going to be fixed:
   ordinary tab you can select in.
 - **Annotations are shown, not made.** A highlight, a note or a shape
   someone else left in the file is drawn by the renderer as part of the
-  page, and PdfPane adds what the picture cannot show: rest the pointer on
-  one that carries a comment and a tooltip names it, click it and the text
-  opens. Creating them is not built. Reading them needs the MuPDF backend —
+  page, and PdfPane adds what the picture cannot show: **rest the pointer on
+  one that carries a comment and the comment appears**, wrapped, beside the
+  pointer. A note too long for a tooltip says so, and clicking opens it in a
+  tab. Creating them is not built. Reading them needs the MuPDF backend —
   Poppler draws them and cannot be asked what they are.
 - **No forms.** PdfPane is a reader.
 - **A regular expression matches the raw text, not the folded form.** The

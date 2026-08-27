@@ -57,7 +57,8 @@ class FakeView:
 
     def id(self): return 1
     def is_valid(self): return True
-    def window(self): return None
+    text = ""
+    name = ""
     def viewport_position(self): return (0.0, 0.0)
     def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
     def set_viewport_position(self, p, a=True): pass
@@ -69,6 +70,23 @@ class FakeView:
     def size(self): return 0
     def show_popup(self, html, flags=0, location=0, w=0, h=0):
         self.popups.append((html, location))
+    def window(self): return self.window_
+    def set_name(self, n): self.name = n
+    def set_scratch(self, b): pass
+    def set_read_only(self, b): pass
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_replace":
+            self.text = (args or {}).get("text", "")
+
+
+class FakeWindow:
+    def __init__(self): self.opened = []
+    def new_file(self):
+        v = FakeView()
+        self.opened.append(v)
+        return v
+    def focus_view(self, v): pass
+    def views(self): return []
 
 
 def settle(v, rounds=80):
@@ -78,6 +96,13 @@ def settle(v, rounds=80):
             v.text_cond.notify()
         time.sleep(0.01)
         sublime.drain()
+
+
+def _label_of(viewer, page):
+    for annot in viewer.annots_by_page.get(page, ()):
+        if annot.kind == "Highlight":
+            return V._annot_label(annot)
+    return ""
 
 
 backend = detect_backend("mupdf")
@@ -118,6 +143,8 @@ subprocess.run(
     capture_output=True)
 
 view = FakeView()
+window = FakeWindow()
+view.window_ = window
 v = V.Viewer(view, pdf, backend)
 v.layout = Layout(backend.geometry(pdf), chrome=24.0)
 v.layout.set_width(WIDTH)
@@ -159,10 +186,24 @@ hot = [(b, t) for b, href, t in zip(bands, hrefs, titles)
 check("the annotation with a note gets one hit area per rect",
       len(hot) == 3, "%d" % len(hot))
 check("each carries its text as a tooltip",
-      all(t and NOTE[:20] in t for _b, t in hot),
-      str(hot[0][1])[:60] if hot else "")
+      all(t and NOTE.split(",")[0] in " ".join(t.split()) for _b, t in hot),
+      str(hot[0][1])[:60].replace("\n", "|") if hot else "")
 check("and names the kind first",
       all(t.startswith("Highlight:") for _b, t in hot))
+# The tooltip is the only thing this package can put near the pointer -- a
+# popup is placed at a text point and this buffer is one line per PAGE, so
+# its only anchor is the page top, which is off screen exactly when the
+# reader is at the bottom of a long page. So the hover carries the note,
+# wrapped here, because Sublime splits a title on newlines and wraps
+# nothing itself.
+check("the tooltip is wrapped, not one enormous line",
+      hot and all(len(part) <= V.ANNOT_TOOLTIP_COLS + 12
+                  for part in hot[0][1].split("\n")),
+      "longest %d cols"
+      % max(len(p) for p in hot[0][1].split("\n")) if hot else "")
+check("and carries the whole note when it fits",
+      hot and hot[0][1].rstrip().endswith("wrapping."),
+      hot[0][1].split("\n")[-1] if hot else "")
 # The Square has no contents. The page image already shows it completely,
 # so an anchor would buy a hand pointer and nothing else.
 check("the one with nothing to say gets no anchor at all", len(hot) == 3,
@@ -178,14 +219,43 @@ check("a point outside finds nothing",
       v.annot_at(0, rect[0] - 40.0, mid[1]) is None)
 
 scale = w0 / v.layout.boxes[0].w_pt
-del view.popups[:]
-v.click(mid[0] * scale + v._pad,
-        v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale)
-check("a press on it opens its text", len(view.popups) == 1,
-      "%d popup(s)" % len(view.popups))
-check("and the popup carries the note",
-      view.popups and NOTE.split(",")[0] in view.popups[0][0],
-      view.popups[0][0][-80:] if view.popups else "")
+
+
+def press_annot():
+    v.click(mid[0] * scale + v._pad,
+            v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale)
+
+
+# A note the hover shows completely: clicking must NOT open a tab, or the
+# reader is punished for pressing something that said it was pressable.
+del window.opened[:]
+press_annot()
+check("a press on a note the hover already showed opens nothing",
+      not window.opened, "%d tab(s)" % len(window.opened))
+check("and says so in the status bar",
+      "hover to read it" in (view._status.get("pdfpane_sync") or ""),
+      view._status.get("pdfpane_sync"))
+
+# A note too long for the hover: the click is the way to read the rest, and
+# a TAB rather than a popup, because a tab is placed nowhere and is
+# therefore always on screen.
+long_note = " ".join("word%d" % i for i in range(400))
+marked[0].contents = long_note
+v._html.pop(0, None)
+check("a long note is cut in the tooltip",
+      _label_of(v, 0).endswith("click to read the rest"),
+      _label_of(v, 0)[-40:].replace("\n", "|"))
+del window.opened[:]
+press_annot()
+check("and a press on it opens a tab", len(window.opened) == 1,
+      "%d tab(s)" % len(window.opened))
+check("carrying the whole note",
+      window.opened and window.opened[0].text.endswith("word399"),
+      (window.opened[0].text[-20:] if window.opened else ""))
+check("named after the document and the kind",
+      window.opened and "Highlight" in window.opened[0].name,
+      window.opened[0].name if window.opened else "")
+marked[0].contents = NOTE
 
 # ----------------------------------------------------------------------
 # 4. a backend that cannot read them

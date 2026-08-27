@@ -1781,8 +1781,21 @@ attached to it. So an annotation gets a hit area and a `title`, and **only
 if it has contents**: one with nothing to say is completely drawn already
 and an anchor would cost a hand pointer for nothing.
 
-A press on one opens a popup, because a note is prose and the status bar
-truncates silently.
+**The note is shown on HOVER, and that is forced.** A popup was the obvious
+place for it and was built first; from the editor: *"the popup appears in
+the top-left corner of the page, invisible if I'm at the bottom."* That is
+not a placement bug. `show_popup` is given a TEXT POINT, and this buffer is
+one line per page, so the only anchor it can ever be handed is the page's
+top line — off screen exactly when the reader is deep in a long page. The
+tooltip is the one thing this package can put near the pointer, so it
+carries the whole note, wrapped here because Sublime splits a title on
+newlines and wraps nothing itself.
+
+A note too long for the tooltip is cut with *"click to read the rest"*, and
+the click opens it in a tab — placed nowhere, therefore always visible, and
+the route "PdfPane: Extract text" already uses. A note the hover showed
+completely does **not** open a tab: repeating it would punish the reader for
+pressing something that advertised itself as pressable.
 
 **And the coordinate rule is the opposite of the convenient one.**
 `getRect()` throws on a Highlight -- *"Highlight annotations have no Rect
