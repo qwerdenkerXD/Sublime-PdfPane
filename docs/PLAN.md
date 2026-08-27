@@ -29,8 +29,8 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**397 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
-synctex 1.5, no skips). `python3 tests/run.py`; fifteen probes in
+**428 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+synctex 1.5, no skips). `python3 tests/run.py`; seventeen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
 - **M7** the find UI. Sublime's own panel, adopted and driven, with what it
@@ -46,14 +46,18 @@ synctex 1.5, no skips). `python3 tests/run.py`; fifteen probes in
 sit below in the order this file grew; M8 was written last and sits after
 the measurements it rests on:**
 
-1. **M8** — the click, and the annotations it unlocks. A click on a phantom
-   turned out to be able to report its own position, button and modifiers,
-   which both simplifies the click machinery and makes annotations
-   reachable. Three phases: content-shaped anchors and one click command,
-   with the arming machine and the per-span grid deleted behind it; then
-   showing the annotations a file already has; then creating them. A
-   table-of-contents pane follows. **Started**: `Layout.point_at()` is in,
-   tested against its inverse.
+0. **A table-of-contents pane** — the next thing, and the first PdfPane
+   feature that is a second view rather than a change to the page. The
+   outline is already read (`renderer.outline()`, MuPDF-only) and shown in
+   a quick panel; a pane is about where it lives, not about getting it.
+
+1. **M8 — done, 2026-08-27.** A press on a phantom can report its own
+   position, which deleted the arming machine (767 lines) and unlocked
+   annotations: a page draws the document's own links and nothing else,
+   inverse search is a right-click, and a reader can highlight a word,
+   write and edit notes, remove any of it, and undo the lot. Confirmed in
+   the editor across five rounds; see the M8 section and `docs/VERIFY.md`
+   §0–§0d.
 2. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
    The *read* half of the API clears the 4107 floor (`View.clones()`,
