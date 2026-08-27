@@ -141,6 +141,51 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # editor, 2026-08-18.
 BAND_FOCUS = translucent_png((0, 0, 0, 0))
 
+# Every anchor M8 draws carries this and nothing else. minihtml runs a
+# `subl:` href as a command, and a command with want_event() is handed the
+# press -- so the anchor no longer has to encode which thing was clicked,
+# which is what lets the anchors overlap, be padded, and be drawn in
+# whatever order the platform likes.
+#
+# UNMEASURED, and the reason _navigate still recognises it: section 15's
+# subl: link was on a phantom with NO on_navigate. Ours has one. Whether
+# minihtml gives such an href to the command, to on_navigate, or to both is
+# not known, so both layers answer and the worse of the two answers is
+# today's behaviour -- the pane focuses -- rather than a page that has gone
+# quietly dead.
+CLICK_HREF = "subl:pdf_pane_page_click"
+
+
+def _link_label(link):
+    """What a link's tooltip says: where it goes.
+
+    Sublime's tooltip splits on newlines, so the label is one line. An
+    external address is shown whole up to a point and then cut, because the
+    reason to show it at all is to let a reader see the HOST before pressing
+    -- and a host is at the front.
+    """
+    if link.target is not None:
+        return "Go to page %d" % (link.target + 1)
+    uri = (link.uri or "").strip()
+    if not uri:
+        # resolveLink could not place it: a dangling \ref, which every draft
+        # has. Saying so is more use than an empty tooltip.
+        return "This cross-reference does not resolve"
+    return uri if len(uri) <= 80 else uri[:77] + "..."
+
+# How much a row anchor is grown, as a fraction of its own height. The
+# hit test can snap a press onto the nearest span (pdftext.span_at), but
+# only for a press that ARRIVES: a press in the gap between two rows, where
+# no anchor is, is not delivered at all. So the anchors have to close the
+# gaps that the snapping then resolves.
+#
+# A quarter of a row's height is a little over half the leading on the
+# fixtures, so consecutive rows meet. This is the rule the old per-span
+# targets could not have: they carried identity, so a fatter rectangle
+# stole its neighbour's presses. These carry none, and two of them meeting
+# means the press is delivered twice as often and answered the same way.
+ROW_PAD = 0.25
+
 BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
@@ -602,6 +647,14 @@ class Viewer:
         # inverse search: one per span, because a merged row can span two
         # source lines and the horizontal position is what tells them apart.
         self.line_boxes = {}
+        # Merged rows, for the ANCHORS. line_boxes above is the unmerged
+        # spans, which is what a press is resolved against: merging is
+        # deliberately over-inclusive, and on a SyncTeX document horizontal
+        # position is what decides which source line a row came from. An
+        # anchor has no such duty -- it is a hit area and a cursor
+        # affordance and carries no identity at all -- so it is drawn on the
+        # rows a reader sees, about half as many. See pdftext.row_boxes.
+        self.row_boxes = {}
         # The synctex file beside the document, if it has one. Looked up at
         # load and after a reload rather than per repaint.
         self.sync_sidecar = None
@@ -969,10 +1022,11 @@ class Viewer:
         # section 11 of the self-check measured <div><img></div> at the same
         # width and height as the bare <img> this used to emit, so the shape
         # never changes underneath layout.py's offsets.
-        bands, hrefs = self.page_bands(i, w, h)
+        bands, hrefs, titles = self.page_bands(i, w, h)
         built = overlay.page_body(
             src, w, h, bands=bands, pad_left=self._pad,
-            href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None)
+            href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None,
+            title_of=(lambda k, band: titles[k]) if any(titles) else None)
         self._html[i] = built
         return built
 
@@ -1090,7 +1144,7 @@ class Viewer:
         first, last = self.layout.visible_range(y, h)
         was = self.visible
         self.visible = (first, last)
-        if was != self.visible and self.hotspots_wanted():
+        if was != self.visible and self.row_boxes:
             # A page's click targets depend on whether it is on screen, and
             # html() is memoised per page -- so without this the memo made
             # before the scroll survives it, and every page scrolled ONTO
@@ -1530,6 +1584,7 @@ class Viewer:
                 # dropped with the rest of the Page object. Packed, it costs
                 # about a tenth of what the probe strings do.
                 self.line_boxes[lo + offset] = pdftext.span_boxes(page)
+                self.row_boxes[lo + offset] = pdftext.row_boxes(page)
         self.index_probes.update(chunk)
         if hotspots:
             # Every page that gained boxes has to lose its memoised html, not
@@ -1692,6 +1747,14 @@ class Viewer:
         index = self._link_at(page, x_pt, y_pt)
         if index is not None:
             return self._follow_link(page, index)
+        if self.sync_armed:
+            # The bridge, and it goes when the arming machine does: while a
+            # click can still be ARMED, a plain press on text has to keep
+            # meaning what it has meant since M4, or the gesture the reader
+            # just invoked would silently do nothing. After the deletion,
+            # ctrl+shift is the whole of it and this branch has no subject.
+            self.disarm_click(message="PdfPane: looking up the source...")
+            return self.inverse_search_at(page, x_pt, y_pt)
 
     def _link_at(self, page, x_pt, y_pt):
         """Index of the document's own link under a point, or None.
@@ -1755,6 +1818,16 @@ class Viewer:
         # from the outside, "the click never arrived" and "the click arrived
         # and was dropped" look identical, and they have opposite fixes.
         debug("click -> %s" % href)
+        if href == CLICK_HREF:
+            # on_navigate got the press instead of the command, which means
+            # minihtml hands a subl: href to the callback when a phantom has
+            # one. There are no coordinates here, so this is the floor: the
+            # pane focuses, exactly as the page-sized band used to make it.
+            # Whether this line is ever reached is the open question at
+            # CLICK_HREF -- if it is, PdfPanePageClickCommand never runs and
+            # the whole point of M8 needs another route.
+            debug("...through on_navigate, so the press carried no position")
+            return self.take_focus()
         parts = href.split("/")
         if len(parts) != 3:
             return debug("ignored, not a 3-part target")
@@ -2354,10 +2427,12 @@ class Viewer:
             if html is None:
                 debug("  page %d: no phantom built" % (page + 1))
                 continue
-            count = html.count('<a href="pdfpane:tex/')
-            debug("  page %d: %d target(s) in the phantom, %d span(s) known, "
-                  "raster %s"
-                  % (page + 1, count, len(self.line_boxes.get(page, ())) // 4,
+            count = html.count('<a href="%s">' % CLICK_HREF)
+            debug("  page %d: %d anchor(s) in the phantom, %d row(s) and "
+                  "%d span(s) known, raster %s"
+                  % (page + 1, count,
+                     len(self.row_boxes.get(page, ())) // 4,
+                     len(self.line_boxes.get(page, ())) // 4,
                      "yes" if page in self.cache else "NO"))
 
     def repaint_all(self):
@@ -2831,26 +2906,19 @@ class Viewer:
         dropped band would otherwise shift every later href onto the wrong
         rectangle.
         """
-        bands, hrefs = [], []
+        bands, hrefs, titles = [], [], []
         pending = []
+        drew_rows = False
 
-        def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX):
+        def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX,
+                title=None):
             for rect in rect_list:
                 # Area is the tiebreak: where two bands share a top edge the
                 # smaller and more specific one is emitted later and takes
                 # the press.
                 area = abs((rect[2] - rect[0]) * (rect[3] - rect[1]))
                 pending.append((rect[1], rank, -area, rect, width_pt, src,
-                                href, pad))
-
-        if self.layout and page in self.cache:
-            # Covers the page, sorts first, and loses every tie on rank, so
-            # a line target or a link on the same pixels still takes the
-            # press.
-            box = self.layout.boxes[page]
-            add([(0.0, 0.0, box.w_pt, box.h_pt)], box.w_pt, BAND_FOCUS,
-                "pdfpane:focus/%d/0" % page, pad=0.0,
-                rank=BAND_RANK_FOCUS)
+                                href, pad, title))
 
         if self.flash is not None and self.flash[0] == page and self.layout:
             add([self.flash[1]], self.layout.boxes[page].w_pt, BAND_FLASH,
@@ -2878,100 +2946,102 @@ class Viewer:
                 add(per_hit[i], width_pt, BAND_CURRENT if i == current
                     else BAND_ALL, None, rank=BAND_RANK_HIT)
 
-        # SyncTeX line targets go on BEFORE the links, and that order is the
-        # whole of the overlap policy. Measured in the editor (self-check
-        # section 12): of two <a> rows on the same pixels, the one emitted
-        # LATER receives the press. So the document's own links are emitted
-        # last and always win where the two meet, and every line of text --
-        # including the ones carrying a \ref or a \cite, which is all 385
-        # link rectangles in the fixture corpus -- can still be a target
-        # everywhere else. Before this was measured, a span touching a link
-        # was given no target at all, which cost those lines entirely.
-        boxes = self.line_boxes.get(page)
+        # The anchors. One per merged row a reader sees -- not one per
+        # unmerged span, and not one covering the page -- and none of them
+        # carries an identity. A press reports its own coordinates, so
+        # WHICH anchor received it does not matter, and everything the old
+        # grid had to get right stops being a requirement: the biggest-first
+        # tiebreak, the "links last so they win" rule, and the emission
+        # order as an overlap policy.
+        #
+        # What still matters is that a press arrives at all. Rows are still
+        # emitted top to bottom, because that was measured and it is about
+        # the hit REGION rather than about identity: a crowd whose painted
+        # positions run backwards answered three presses of eighty.
+        rows = self.row_boxes.get(page)
         # `page in self.cache` is the gate that keeps this affordable: the
-        # index covers the whole document, and building a click target for
-        # every span of every page turned a zoom step on a 338-page document
-        # into 145 ms of blocked UI thread and 10 MB of retained html. A page
-        # showing the placeholder has no glyphs under the cursor and needs no
-        # targets; the gate is self-invalidating, because deliver() and
+        # index covers the whole document, and building anchors for every
+        # row of every page turned a zoom step on a 338-page document into
+        # 145 ms of blocked UI thread and 10 MB of retained html. A page
+        # showing the placeholder has no glyphs under the cursor and needs
+        # no anchors; the gate is self-invalidating, because deliver() and
         # evict() already drop the memo exactly when a raster arrives or
         # goes.
         first_visible, last_visible = self.visible
         on_screen = first_visible <= page <= last_visible
-        if boxes and page in self.cache and self.layout \
-                and self.hotspots_wanted() and on_screen:
+        # Not gated on arming any more, and that is the behaviour change.
+        # Always-on targets were rejected at M4 for one measured reason --
+        # "an ordinary click on the page teleports the editor" -- and a
+        # press that reports its own modifiers dissolves it: a plain press
+        # focuses the pane, and only ctrl+shift asks synctex. So the anchors
+        # can simply follow the text, which is what puts the hand on the
+        # words and an arrow everywhere else.
+        if rows and page in self.cache and self.layout and on_screen:
             width_pt = self.layout.boxes[page].w_pt
-            # Biggest first, for the same measured reason: spans do overlap
-            # each other -- a tall math glyph, an accent, a superscript --
-            # and on the fixtures ~350 of 33,000 sit entirely inside
-            # another. Emitting the large box first means the small, more
-            # specific one is emitted later and takes the press.
-            keep = list(range(len(boxes) // 4))
+            armed = self.sync_armed
+            # The tooltip is what the blue wash was for, and it is better in
+            # the one way that matters: it is asked for. "Click a line" is
+            # not a usable instruction if the lines are invisible, which is
+            # why the wash exists -- but a wash is a mode, and a mode has to
+            # be entered, held, and cancelled.
+            title = ("Click to open the source line this came from"
+                     if armed else None)
+            keep = list(range(len(rows) // 4))
             middle = self.layout.boxes[page].h_pt / 2.0
-            # THE WHOLE PAGE, not the part of it on screen. Narrowing to the
-            # visible slice was the cause of "many lines are not highlighted
-            # when I scroll": this html is memoised per page, and the memo is
-            # only dropped for pages that ENTER or LEAVE the visible range --
-            # scrolling *within* a page changes neither, so the slice frozen
-            # into the phantom when the page first appeared is the slice it
-            # keeps. Half a page of dead lines is indistinguishable from the
-            # feature being broken, which is what it was reported as.
-            #
-            # What made the narrowing look necessary was a fallback firing
-            # for 300 resident pages (32,715 rows, 180 ms of blocked UI
-            # thread). The `on_screen` gate above is what actually fixed
-            # that, and it still holds: at most the two or three pages the
-            # reader can see reach here at all, so the cost of covering
-            # every one of them completely is bounded by the viewport, not
-            # by the document.
             cap = _int_setting("synctex_max_targets", DEFAULT_MAX_TARGETS)
             if 0 < cap < len(keep):
-                # The cap still aims where the reader is looking, which is
-                # the one thing the visible slice was genuinely good for. It
-                # only decides WHICH targets survive a ceiling nobody sets by
-                # default (synctex_max_targets ships 0, meaning none), so a
-                # stale midpoint costs a choice rather than a page.
+                # Aimed where the reader is looking, which is the one thing
+                # the old visible-slice narrowing was genuinely good for.
                 window = self.visible_slice(page)
                 if window is not None:
                     middle = (window[0] + window[1]) / 2.0
-                # Nearest the middle of what is on screen, because that is
-                # where the aim is.
                 keep = sorted(keep,
-                              key=lambda k: abs((boxes[k * 4 + 1] +
-                                                 boxes[k * 4 + 3]) / 2.0
+                              key=lambda k: abs((rows[k * 4 + 1] +
+                                                 rows[k * 4 + 3]) / 2.0
                                                 - middle))[:cap]
-            # TOP TO BOTTOM, and this is not cosmetic. Every crowd of rows
-            # that answered its presses was emitted in vertical order -- the
-            # click-test crowd, and self-check section 13 -- and the
-            # one crowd that answered only its first row was emitted in
-            # order of decreasing area, which puts the lifts in no order at
-            # all. minihtml appears to resolve a row's hit region against
-            # its neighbours in document order, so rows whose painted
-            # positions run backwards get regions that describe nothing.
-            #
-            # Ties break by decreasing area, so where two spans share a top
-            # the smaller and more specific one is emitted later and takes
-            # the press.
-            order = sorted(
-                keep,
-                key=lambda k: (boxes[k * 4 + 1],
-                               -abs((boxes[k * 4 + 2] - boxes[k * 4]) *
-                                    (boxes[k * 4 + 3] - boxes[k * 4 + 1]))))
-            for i in (k * 4 for k in order):
-                rect = (boxes[i], boxes[i + 1], boxes[i + 2], boxes[i + 3])
-                # No padding: a hotspot grown by half a point would reach
-                # into the line below it and take its clicks.
+            # No sort here: every band on the page goes through one
+            # vertical sort at the end of this function, whatever order
+            # add() was called in. That sort is what the top-to-bottom rule
+            # actually rests on.
+            for k in keep:
+                rect = (rows[k * 4], rows[k * 4 + 1],
+                        rows[k * 4 + 2], rows[k * 4 + 3])
                 add([rect], width_pt,
-                    BAND_TEX_ARMED if self.sync_armed else BAND_TEX,
-                    "pdfpane:tex/%d/%d" % (page, i // 4), pad=0.0,
-                    rank=BAND_RANK_TEX)
+                    BAND_TEX_ARMED if armed else BAND_TEX, CLICK_HREF,
+                    pad=max(0.5, ROW_PAD * (rect[3] - rect[1])),
+                    rank=BAND_RANK_TEX, title=title)
+            drew_rows = bool(keep)
+
+        if self.layout and page in self.cache and not drew_rows:
+            # A page with no rows to anchor -- not indexed yet, or a scan
+            # with no text in it at all -- still has to answer a press, or
+            # clicking it in a split window does not bring the pane forward
+            # and the next key goes to whatever pane the reader came from.
+            #
+            # This is the band that puts the hand over the whole page, and
+            # it is what M8 is removing: an anchor is exactly where the hand
+            # is, so covering the paper with one asks the reader to believe
+            # the entire page is a link. It stays only where there is
+            # nothing better, and every row that arrives takes some of it
+            # away. Sorts first and loses every tie on rank, so a row or a
+            # link on the same pixels still takes the press.
+            box = self.layout.boxes[page]
+            add([(0.0, 0.0, box.w_pt, box.h_pt)], box.w_pt, BAND_FOCUS,
+                CLICK_HREF, pad=0.0, rank=BAND_RANK_FOCUS)
 
         links = self.links_by_page.get(page)
         if links and self.layout:
             width_pt = self.layout.boxes[page].w_pt
-            for i, link in enumerate(links):
-                add([link.box], width_pt, BAND_LINK,
-                    "pdfpane:link/%d/%d" % (page, i), rank=BAND_RANK_LINK)
+            for link in links:
+                # The same href as every other anchor: which link was
+                # pressed is decided by _link_at, against the point, so a
+                # link no longer has to be emitted after the text it lies on
+                # in order to win. It is a hit area and a tooltip -- and the
+                # tooltip is new. A phantom has no hover, so until now a
+                # reader was one press from anywhere the document's author
+                # chose, with no way to look first.
+                add([link.box], width_pt, BAND_LINK, CLICK_HREF,
+                    rank=BAND_RANK_LINK, title=_link_label(link))
 
         # EVERY band on the page, in one vertical order, whatever kind it is.
         # Rows written out of vertical order do not merely lose their own
@@ -2983,8 +3053,8 @@ class Viewer:
         # Rank breaks a tie at the same top edge, and is the overlap policy:
         # a link is emitted after a line target on the same line, so the
         # link takes the press.
-        for _top, _rank, _area, rect, width_pt, src, href, pad in sorted(
-                pending, key=lambda entry: entry[:3]):
+        for (_top, _rank, _area, rect, width_pt, src, href, pad,
+             title) in sorted(pending, key=lambda entry: entry[:3]):
             for scaled in pdftext.scale_rects([rect], width_pt, width_px,
                                               pad=pad):
                 kept = overlay.clamp_bands([scaled + (src,)], width_px,
@@ -2992,7 +3062,8 @@ class Viewer:
                 if kept:
                     bands.append(kept[0])
                     hrefs.append(href)
-        return bands, hrefs
+                    titles.append(title)
+        return bands, hrefs, titles
 
     # -- state changes -----------------------------------------------------
 
@@ -3252,6 +3323,7 @@ class Viewer:
         self.links_by_page = {}
         self.links_state = "absent"
         self.line_boxes = {}
+        self.row_boxes = {}
         self.flash = None
         self._set_sync_status("")
         pages = set(self.text_rects)

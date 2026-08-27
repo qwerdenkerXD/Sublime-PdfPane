@@ -68,15 +68,37 @@ def clamp_bands(bands, width, height):
     return out
 
 
-def band_row(x, y, w, h, src, page_height, href=None, pad_left=0):
+def attr(value):
+    """One attribute value, quoted for minihtml.
+
+    Band sources are generated and hrefs are built from integers, but a
+    `title` carries the document's own text, and a PDF is allowed to contain
+    a quotation mark.
+    """
+    return (str(value).replace("&", "&amp;").replace('"', "&quot;")
+            .replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def band_row(x, y, w, h, src, page_height, href=None, pad_left=0, title=None):
     """One band, as a row that costs no layout width and no layout height.
 
-    A clickable band shows the hand pointer and there is no way around it:
-    `cursor` IS honoured by minihtml on a bare `<a>`, and is ignored inside
-    this construct -- measured on the row, on the anchor, on the image, and
-    on all three at once. So a page that is clickable looks clickable.
+    An `<a href>` is where the hand pointer appears, and there is no way to
+    separate the two: minihtml has one function that hit-tests a point,
+    walks up for an `<a>` and looks for an `href`, and the mouse handler and
+    the cursor callback are its only two callers. So the hand and the click
+    are one fact -- which means a hand is never paid for nothing, and the
+    only way to control where it appears is to control where an anchor is.
+    (`cursor` is not a minihtml property at all. An earlier note here said
+    it was honoured on a bare `<a>` and ignored inside this construct;
+    neither half was true, and the arrow it explained was the pointer being
+    off the band.)
+
+    `title` is one of the seven attributes minihtml interns, and it raises
+    Sublime's own tooltip after a short dwell on ANY element -- anchor or
+    not, so an affordance costs neither a hand nor a hit area.
     """
-    img = '<img src="%s" width="%d" height="%d">' % (src, w, h)
+    img = '<img src="%s" width="%d" height="%d"%s>' % (
+        src, w, h, ' title="%s"' % attr(title) if title else "")
     if href:
         # '?' is rewritten to '/' in transit, so a caller must already have
         # built a path-shaped target. Nothing is escaped here beyond what
@@ -86,7 +108,8 @@ def band_row(x, y, w, h, src, page_height, href=None, pad_left=0):
             % (_ROW % (page_height - y, h, pad_left + x), img))
 
 
-def page_body(src, width, height, bands=(), pad_left=0, href_of=None):
+def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
+              title_of=None):
     """The complete phantom body for one page.
 
     `bands` are (x, y, w, h, src) in image pixels, already scaled and
@@ -94,9 +117,10 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None):
     which is how a narrow page is centred -- `text-align:center` is a
     measured no-op here, because LAYOUT_BLOCK shrink-wraps to the image.
 
-    `href_of(index, band)` returns a link target for a band, or None. It is
-    a callback rather than a sixth tuple field so that the common case --
-    search highlights, which are not clickable -- costs nothing.
+    `href_of(index, band)` returns a link target for a band, or None, and
+    `title_of(index, band)` a tooltip. Callbacks rather than further tuple
+    fields so that the common case -- search highlights, which are neither
+    clickable nor labelled -- costs nothing.
     """
     pad_left = max(0, int(pad_left))
     parts = [BODY_OPEN]
@@ -106,8 +130,9 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None):
     for i, band in enumerate(bands):
         x, y, w, h, band_src = band
         href = href_of(i, band) if href_of is not None else None
+        title = title_of(i, band) if title_of is not None else None
         parts.append(band_row(x, y, w, h, band_src, int(height), href,
-                              pad_left))
+                              pad_left, title))
     parts.append("</body>")
     return "".join(parts)
 

@@ -410,6 +410,35 @@ def span_boxes(page):
     return flat
 
 
+def row_boxes(page):
+    """The MERGED rows of a page, packed flat the way span_boxes packs spans.
+
+    What span_boxes is for and what this is for are opposite ends of one
+    click. The spans are what a press is resolved against, because merging
+    is deliberately over-inclusive and every point it gains costs horizontal
+    resolution -- and on a SyncTeX document the horizontal position is what
+    decides which source line a typeset row came from. The rows are what an
+    ANCHOR is drawn as, where the only questions are "is the pointer over
+    something worth pressing" and "does the press arrive at all".
+
+    Measured on the fixtures, on the JSON index path this actually runs on
+    -- which is the one that retains `spans`; the XML parse leaves it None
+    and its `lines` are already merged:
+
+        inherited-box.pdf      76 spans -> 40 rows
+        rotated-and-large.pdf 100 spans -> 56 rows
+        outline.pdf            12 spans ->  8 rows
+
+    About half the anchors, for a hit area that is strictly larger. Half
+    rather than the third an earlier note claimed: that number came from
+    counting words, which were never the alternative.
+    """
+    flat = array.array("f")
+    for line in page.lines:
+        flat.extend(line.box)
+    return flat
+
+
 # How far outside a span a press may land and still be taken as that span,
 # in units of the span's own height. Relative rather than absolute because
 # the spans of a math display are a fraction of the height of body text and

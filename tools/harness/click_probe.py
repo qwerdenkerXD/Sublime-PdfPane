@@ -264,6 +264,65 @@ sublime.drain()
 check("a plain press does not teleport the editor", not view.window_.opened,
       str(view.window_.opened))
 
+# ----------------------------------------------------------------------
+# 5. the anchors themselves: shaped like the content, carrying no identity
+# ----------------------------------------------------------------------
+# A page showing the placeholder has no glyphs under the pointer and gets
+# no anchors, which is the gate that keeps this affordable -- so the page
+# has to have a raster before there is anything to look at.
+v.cache[1] = v.placeholder
+v._html.pop(1, None)
+w1, h1 = v.layout.page_size(1)
+bands1, hrefs1, titles1 = v.page_bands(1, w1, h1)
+anchors = [(b, t) for b, href, t in zip(bands1, hrefs1, titles1)
+           if href == V.CLICK_HREF]
+page_sized = [b for b, _t in anchors if b[2] >= w1 and b[3] >= h1]
+rows_known = len(v.row_boxes.get(1, ())) // 4
+spans_known = len(v.line_boxes.get(1, ())) // 4
+check("every anchor carries the same href", len(anchors) == rows_known,
+      "%d anchors, %d rows known" % (len(anchors), rows_known))
+check("and none of them covers the page", not page_sized,
+      "%d page-sized" % len(page_sized))
+# One per ROW, not one per span: the spans are what a press is resolved
+# against, the rows are what it is drawn on. Equality above and inequality
+# here is the whole distinction -- if the anchors were built from the spans
+# the first check would count spans_known instead.
+check("which is one per row a reader sees, not one per span",
+      rows_known < spans_known, "%d rows, %d spans"
+      % (rows_known, spans_known))
+tops = [b[1] for b in (a for a, _t in anchors)]
+check("and they are emitted top to bottom", tops == sorted(tops),
+      "%s..." % tops[:5])
+
+# Padded, which the per-span targets could not be: a fatter rectangle used
+# to eat its neighbour's clicks, because the anchor WAS the answer. These
+# carry no answer, so two of them meeting costs nothing and closes the gap
+# a press would otherwise fall into.
+scale_px = w1 / v.layout.boxes[1].w_pt
+rows = v.row_boxes[1]
+row_h = [(rows[k * 4 + 3] - rows[k * 4 + 1]) for k in range(rows_known)]
+drawn_h = sorted(b[3] for b, _t in anchors)
+check("the anchors are padded past the rows they follow",
+      drawn_h and min(drawn_h) > min(row_h) * scale_px,
+      "smallest row %.1f px, smallest anchor %d px"
+      % (min(row_h) * scale_px, min(drawn_h)))
+
+# A link's tooltip: a phantom has no hover, so this is the only preview a
+# reader gets before following one.
+v.links_by_page = {1: [PageLink(1, (100.0, 100.0, 200.0, 120.0), 2, None),
+                       PageLink(1, (100.0, 140.0, 200.0, 160.0), None,
+                                "https://example.org/a")]}
+v._html.pop(1, None)
+_b, hrefs2, titles2 = v.page_bands(1, w1, h1)
+labels = [t for t in titles2 if t]
+check("a link says where it goes", "Go to page 3" in labels, str(labels[:3]))
+check("and an external one says the address",
+      "https://example.org/a" in labels, str(labels[:3]))
+check("the tooltip survives into the html",
+      'title="Go to page 3"' in v.html(1))
+v.links_by_page = {}
+v._html.pop(1, None)
+
 print()
 if FAILURES:
     print("FAILED: " + ", ".join(FAILURES))

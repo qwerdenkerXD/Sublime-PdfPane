@@ -61,7 +61,19 @@ for p in range(v.n_pages()):
     v.cache[p] = v.placeholder
 
 def targets(page):
-    return v.html(page).count('<a href="pdfpane:tex/%d/' % page)
+    """Row anchors on a page.
+
+    Every anchor carries the same href now -- that is the point of M8 -- so
+    they cannot be told apart by their target and are counted instead. The
+    page-sized fallback band is excluded by its SIZE: it is the one anchor
+    that covers the whole paper, and it exists only where there are no rows
+    to anchor.
+    """
+    w, h = v.layout.page_size(page)
+    bands, hrefs, _titles = v.page_bands(page, w, h)
+    return sum(1 for band, href in zip(bands, hrefs)
+               if href == V.CLICK_HREF and not (band[2] >= w and
+                                                band[3] >= h))
 
 # armed on page 1, then the reader scrolls to page 3 to find the line
 v.sync_wanted()
@@ -80,7 +92,7 @@ check("armed: the page left behind loses them", targets(0) == 0)
 # to narrow its targets to the part of the page on screen when it built
 # them. The frozen slice was then the only clickable part of the page for
 # the life of the phantom, which is "not all lines are highlighted".
-full = len(v.line_boxes.get(2, ())) // 4
+full = len(v.row_boxes.get(2, ())) // 4
 check("armed: a visible page carries EVERY line, not the visible slice",
       full > 0 and targets(2) == full, "%d of %d" % (targets(2), full))
 view.y = v.layout.offsets()[2] + 400.0     # same page, further down it

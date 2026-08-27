@@ -120,9 +120,16 @@ check("index retained line boxes", bool(v.line_boxes),
 
 
 def tex_hrefs_of(page):
+    """The row anchors on a page.
+
+    Every anchor carries the same href since M8 -- identity comes from the
+    coordinates -- so they are counted rather than matched, and the
+    page-sized fallback band is excluded by its size.
+    """
     w, h = v.layout.page_size(page)
-    _bands, hrefs = v.page_bands(page, w, h)
-    return [href for href in hrefs if href and href.startswith("pdfpane:tex")]
+    bands, hrefs, _titles = v.page_bands(page, w, h)
+    return [href for band, href in zip(bands, hrefs)
+            if href == V.CLICK_HREF and not (band[2] >= w and band[3] >= h)]
 
 
 v.cache[1] = v.placeholder
@@ -133,13 +140,20 @@ view.scroll = v.layout.offsets()[1]
 v.arm_click()
 check("arming puts targets on the page", len(tex_hrefs_of(1)) >= 3,
       "%d spans" % len(tex_hrefs_of(1)))
-check("they reach the phantom html", "pdfpane:tex/1/" in v.html(1),
+check("they reach the phantom html", V.CLICK_HREF in v.html(1),
       "%d bytes" % len(v.html(1)))
 # The memo is what the phantom is built from, so a page drawn before its
 # boxes arrived must have lost it -- otherwise its clicks vanish for the
 # life of the tab, with no symptom at all.
+# The page drawn before its rows arrived had exactly one anchor -- the
+# page-sized fallback -- and has to gain the rest, or its clicks are lost
+# for the life of the tab with no symptom at all.
 check("including a page drawn before the index arrived",
-      "pdfpane:tex/0/" not in drawn_early and "pdfpane:tex/0/" in v.html(0))
+      drawn_early.count('<a href="%s">' % V.CLICK_HREF) == 1
+      and v.html(0).count('<a href="%s">' % V.CLICK_HREF) > 1,
+      "%d anchors before, %d after"
+      % (drawn_early.count('<a href="%s">' % V.CLICK_HREF),
+         v.html(0).count('<a href="%s">' % V.CLICK_HREF)))
 check("and the status bar says what to do",
       "click one of the highlighted lines"
       in (view._status.get("pdfpane_sync") or ""),
@@ -152,14 +166,28 @@ check("armed targets are visible, not transparent",
 # The page is a click target only while the tab is unfocused, and it asks
 # the pointer to stay an arrow -- a page that reports itself as a hyperlink
 # is a lie about the document.
-focus_html = v.html(1)
-check("the page is a focus target",
-      focus_html.count('"pdfpane:focus/1/0"') == 1)
-check("it comes before every other target",
-      focus_html.index('pdfpane:focus/1/0')
-      < focus_html.index('pdfpane:tex/1/'))
-check("it is plain markup -- cursor is ignored in this construct",
-      'href="pdfpane:focus/1/0">' in focus_html)
+# ... and where there ARE rows, the page-sized band is gone. That band is
+# what put the hand pointer over the whole sheet, and an anchor is exactly
+# where the hand appears -- one minihtml function hit-tests the point for
+# both -- so removing it is the difference between "this page is a link"
+# and "these words are".
+w1, h1 = v.layout.page_size(1)
+bands1, hrefs1, _t1 = v.page_bands(1, w1, h1)
+page_sized = [b for b, href in zip(bands1, hrefs1)
+              if href == V.CLICK_HREF and b[2] >= w1 and b[3] >= h1]
+check("a page with rows carries no page-sized anchor", not page_sized,
+      "%d" % len(page_sized))
+# A rendered page with no rows to anchor -- not indexed yet, or a scan with
+# no text at all -- keeps the page-sized band, or clicking it in a split
+# window would not bring the pane forward.
+kept_rows = v.row_boxes.pop(1)
+v._html.pop(1, None)
+bare, bare_hrefs, _bt = v.page_bands(1, w1, h1)
+check("but a page with no rows still does, so a press still focuses",
+      any(href == V.CLICK_HREF and b[2] >= w1 and b[3] >= h1
+          for b, href in zip(bare, bare_hrefs)))
+v.row_boxes[1] = kept_rows
+v._html.pop(1, None)
 # A page whose raster is not resident shows a placeholder: no glyphs under
 # the cursor, so no click targets. Building them for the whole document is
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.
@@ -180,63 +208,64 @@ v._html.pop(0, None)
 # them fire in the editor and 199 do not, so the cap is what stands between
 # "click a line" and a page that responds to nothing.
 import array as _array
-v.line_boxes[1] = _array.array("f")
+page2_rows = v.row_boxes[1]
+v.row_boxes[1] = _array.array("f")
 for k in range(400):
     top = 40.0 + k * 2.0
-    v.line_boxes[1].extend((70.0, top, 300.0, top + 1.5))
+    v.row_boxes[1].extend((70.0, top, 300.0, top + 1.5))
 v._html.pop(1, None)
 count = len(tex_hrefs_of(1))
-check("every visible span gets a target by default", count > 200,
-      "%d targets" % count)
+check("every visible row gets an anchor by default", count > 200,
+      "%d anchors" % count)
 sublime.load_settings("PdfPane.sublime-settings")["synctex_max_targets"] = 40
 v._html.pop(1, None)
 check("and the ceiling is there for anyone who needs it",
-      len(tex_hrefs_of(1)) == 40, "%d targets" % len(tex_hrefs_of(1)))
+      len(tex_hrefs_of(1)) == 40, "%d anchors" % len(tex_hrefs_of(1)))
 sublime.load_settings("PdfPane.sublime-settings")["synctex_max_targets"] = 0
 v._html.pop(1, None)
 # Emission order is load-bearing: a crowd of rows whose painted positions
 # run backwards answers only its first press.
 tops = [int(chunk.split("top:-")[1].split("px")[0])
         for chunk in v.html(1).split("<div style=\"line-height")[1:]]
-check("targets are emitted top to bottom",
+check("anchors are emitted top to bottom",
       tops == sorted(tops, reverse=True), "%s..." % tops[:6])
-v.line_boxes[1] = page2_spans
+v.row_boxes[1] = page2_rows
 v._html.pop(1, None)
 
-# Emission order IS the overlap policy, now that the editor has answered
-# which of two <a> rows on the same pixels takes a press: the later one.
-# So a link -- the document's own -- must be emitted after every line
-# target, or a cross-reference stops working the moment inverse search is
-# armed over it.
+# Overlap USED to be expressed as emission order: of two <a> rows on the
+# same pixels the later one takes the press, so a link had to be emitted
+# after every line target or a cross-reference stopped working the moment
+# inverse search was armed over it. That rule is retired. Both anchors now
+# carry the same href, the press arrives with its coordinates, and _link_at
+# decides -- so whichever anchor minihtml picks, the answer is the same.
 from PdfPane.renderer import PageLink
 
 span = tuple(v.line_boxes[1][8:12])
 v.links_by_page[1] = [PageLink(1, span, 2, None)]
 v._html.pop(1, None)
-_bands, hrefs = v.page_bands(1, *v.layout.page_size(1))
-# Not "after every line target" -- every band on the page is in one
-# vertical order now -- but after THE line it covers, which is what decides
-# the press.
-covered = hrefs.index("pdfpane:tex/1/2")
-link_at = hrefs.index("pdfpane:link/1/0")
-check("a link over a line is emitted after that line, so it wins the press",
-      link_at > covered, "line at %d, link at %d" % (covered, link_at))
-check("and the line under it still has its own target",
-      any(h and h.startswith("pdfpane:tex") for h in hrefs))
+mid = ((span[0] + span[2]) / 2.0, (span[1] + span[3]) / 2.0)
+check("a link over a line is found by the point, not by the order",
+      v._link_at(1, *mid) == 0)
+check("and the line under it is still anchored",
+      len(tex_hrefs_of(1)) > 1, "%d anchors" % len(tex_hrefs_of(1)))
+check("a point off the link finds no link at all",
+      v._link_at(1, span[0] - 40.0, mid[1]) is None)
+check("and the link's tooltip says where it goes",
+      "Go to page 3" == V._link_label(v.links_by_page[1][0]),
+      V._link_label(v.links_by_page[1][0]))
 v.links_by_page.pop(1, None)
 v._html.pop(1, None)
 
+# Cancelling no longer takes the anchors away, and that is the change: they
+# are not inverse-search targets any more, they are where the text is. A
+# plain press focuses the pane, ctrl+shift asks synctex, and neither needs a
+# mode -- which is what always-on targets were rejected for at M4.
 v.disarm_click()
-check("cancelling takes them away again", not tex_hrefs_of(1))
-check("and the html goes back to a plain page",
-      "pdfpane:tex/1/" not in v.html(1))
-
-# "always" is the other half of the setting: no arming, every line live.
-sublime.load_settings("PdfPane.sublime-settings")["synctex_click"] = "always"
-v.repaint_all()
-check("\"always\" needs no arming", len(tex_hrefs_of(1)) >= 3,
-      "%d spans" % len(tex_hrefs_of(1)))
-sublime.load_settings("PdfPane.sublime-settings")["synctex_click"] = "armed"
+check("cancelling leaves the anchors where the text is",
+      len(tex_hrefs_of(1)) >= 2, "%d anchors" % len(tex_hrefs_of(1)))
+check("and the page still carries no page-sized one",
+      not [b for b, href in zip(*v.page_bands(1, w1, h1)[:2])
+           if href == V.CLICK_HREF and b[2] >= w1 and b[3] >= h1])
 v.arm_click()
 
 # -- forward search ---------------------------------------------------------
@@ -251,7 +280,7 @@ check("forward search reported it",
       "page 2" in (view._status.get("pdfpane_sync") or ""),
       view._status.get("pdfpane_sync"))
 page_w, page_h = v.layout.page_size(1)
-bands, _hrefs = v.page_bands(1, page_w, page_h)
+bands, _hrefs, _titles = v.page_bands(1, page_w, page_h)
 check("the flash is drawn as a band", len(bands) > len(tex_hrefs_of(1)),
       "%d bands" % len(bands))
 

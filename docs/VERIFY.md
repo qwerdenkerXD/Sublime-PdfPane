@@ -32,6 +32,59 @@ because the stub handed out a fresh input widget per call where Sublime
 reuses one, the other because nothing headless ever reloads a module. Both
 stubs now do what Sublime does, and both probes fail without the fix.
 
+## 0. The new one: a page that knows where it was pressed
+
+**This is the first thing in M8 you can actually press, and one question
+below decides whether the rest of it works at all.** Open a **LaTeX-built
+PDF** (one with a `.synctex.gz` beside it) — the anchors are drawn from the
+text index, and today that index is only built for those.
+
+What changed on the page: the single anchor covering the whole sheet is
+gone wherever there is text to anchor instead, replaced by one per **row a
+reader sees** — about half as many as the old per-span targets, padded so
+consecutive rows meet. They carry no identity at all; the press reports its
+own coordinates.
+
+- [ ] **The question that decides M8.** Turn `"debug": true` on in
+      *Preferences > Package Settings > PdfPane > Settings*, click a line of
+      text, and read the console. Exactly one of two lines appears:
+      | console | meaning |
+      | --- | --- |
+      | `click -> page N at (x, y) pt` | **the command ran and the press carried its position.** Everything in M8 rests on this |
+      | `click -> subl:pdf_pane_page_click` followed by `...through on_navigate, so the press carried no position` | minihtml gave the href to the phantom's `on_navigate` callback instead, which gets no event. The pane still focuses, so nothing is broken — but the coordinates never arrive, and the click design needs another route |
+      Section 15 measured a `subl:` link on a phantom with **no**
+      `on_navigate`; the page phantoms have one, and which layer wins was
+      never measured. Both answer, so the page works either way; only this
+      line says which.
+
+- [ ] **The pointer.** Over a line of text: a hand. In the margin beside it,
+      between paragraphs, over a figure, in the gap under the last line: an
+      arrow. That is the whole point of shaping the anchors — an `<a href>`
+      is exactly where the hand appears and nothing can separate them.
+
+- [ ] **Rest the pointer on a cross-reference or a URL** for about a second.
+      A tooltip should say where it goes — *Go to page 12*, or the address
+      itself. A phantom has no hover, so this is the first preview PdfPane
+      has ever been able to give before following a link.
+
+- [ ] **`ctrl+shift`+click a line of text**, with nothing armed. The source
+      should open at that line. This is the gesture that replaces
+      `ctrl+shift+j`-then-click; the old one still works for now.
+
+- [ ] **A plain click on a line of text must NOT teleport the editor.** It
+      focuses the pane and nothing else. That is what always-on targets were
+      rejected for at M4, and what a press carrying its own modifiers
+      dissolves.
+
+- [ ] **A click in a display equation.** The old targets could not be
+      padded — a fatter rectangle ate its neighbour's clicks — so the gaps
+      between the small spans of a formula were dead. Press *between* two
+      lines of an equation with `ctrl+shift`: it should still find a line.
+
+- [ ] **The old gesture, once, so it is not silently broken:**
+      `ctrl+shift+j`, then click a line. The lines wash blue as before and
+      the click opens the source.
+
 ## Settings, before anything else
 
 `report_file_name` ships **false**. Your `${file}` bindings — open with the

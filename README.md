@@ -101,6 +101,7 @@ Inside a PdfPane tab:
 | `f3` / `shift+f3` | Find next / previous, anywhere |
 | `escape` | Close the find bar, or clear the highlights |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
+| `ctrl+shift`+click | Open the source line that produced this text |
 | `ctrl+shift+j` | Arm inverse search, then click a line |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
@@ -151,13 +152,15 @@ work. If none of that fits, name it per project: `"pdf_pane_pdf":
 "build/thesis.pdf"` in a `.sublime-project`'s `settings` block, relative to
 the `.tex`.
 
-**Inverse search** is `ctrl+shift+j` in the PDF, then a click on a line: the
-`.tex` that produced it opens at that line, in the right file of a
-multi-file project. While it is armed, every line you can click is
-highlighted, so "click a line" names something you can see. The page is inert the rest of the time, so an ordinary
-click — one meant to focus the pane — cannot jump your editor somewhere.
-Hyperlinks keep working either way: where a link and a line target share
-pixels, the link is drawn last and takes the press.
+**Inverse search** is `ctrl+shift`+click on a line of text: the `.tex` that
+produced it opens at that line, in the right file of a multi-file project.
+A plain click focuses the pane and nothing else, so an ordinary click cannot
+jump your editor somewhere — which is what the modifier is for. Rest the
+pointer on a hyperlink and a tooltip says where it goes before you follow
+it.
+
+`ctrl+shift+j` still arms a single click for the same thing, and while it is
+armed every clickable line is highlighted.
 
 Set `"synctex_click": "always"` if you would rather have every line live,
 or `"off"` for forward search only.

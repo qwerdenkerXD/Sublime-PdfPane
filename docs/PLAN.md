@@ -1438,9 +1438,7 @@ The hit test is the part worth getting right, and it is pure arithmetic over
 `line_boxes[page]`: inside a span wins; otherwise the nearest span within a
 tolerance; otherwise nothing happened.
 
-**Built, 2026-08-27** -- everything above except the anchors themselves, so
-nothing on a page has changed yet and the command is not reachable by a
-press. `Layout.point_pt` is the one division into stext units, checked
+**Built, 2026-08-27, and the anchors with it.** `Layout.point_pt` is the one division into stext units, checked
 against `pdftext.scale_rects` which does the multiplication on the way out.
 `pdftext.span_at` is the hit test, with `SNAP` at 0.6 of a span's own height
 -- normalised per candidate, so a subscript beside a fraction competes with
@@ -1453,6 +1451,28 @@ window coordinates because only a command has a view. `click_probe.py`
 drives the whole chain headlessly and lands on `chapter.tex:3:1` from a
 synthetic ctrl+shift press; every rule above was checked by breaking it and
 watching a named test or check fail.
+
+The anchors themselves are `pdftext.row_boxes` -- the merged rows, kept
+beside the unmerged spans that the hit test resolves against -- emitted with
+`CLICK_HREF` and padded by a quarter of each row's height, which is what
+makes consecutive rows meet. The page-sized band survives only where there
+are no rows to anchor: a page not indexed yet, or a scan with no text in it.
+
+**And the gating changed, which is the behaviour half.** The anchors no
+longer wait for a click to be armed. Always-on targets were rejected at M4
+for one measured reason -- *"an ordinary click on the page teleports the
+editor"* -- and a press that reports its own modifiers dissolves it: a plain
+press focuses the pane, `ctrl+shift` asks synctex, and neither needs a mode.
+The arming machine still works, and `Viewer.click` has one branch that
+keeps its gesture alive until the deletion; that branch is the only thing
+in the new path that reads `sync_armed`.
+
+**One thing is untested and both layers answer it.** Section 15's `subl:`
+link was on a phantom with no `on_navigate`; the page phantoms have one, and
+whether minihtml hands such an href to the command, to the callback, or to
+both was never measured. So `_navigate` recognises `CLICK_HREF` and focuses
+the pane, which is the floor -- exactly what the page-sized band used to do
+-- and the console says which layer answered. `docs/VERIFY.md` §0 asks it.
 
 **Why the anchors are content-shaped rather than one page-sized rectangle.**
 Because of the hand — see "The pointer over a page" above. The hand appears
@@ -1473,7 +1493,13 @@ overlapping:
 | --- | --- |
 | words — never needed; that was an error in an earlier round | 356–443 |
 | unmerged spans, what the targets use today | 76–103, ~23–31 KB of html |
-| **merged text rows, what this needs** | **32–40, ~10 KB** |
+| **merged text rows, what this needs** | **40–56, about half** |
+
+(Re-measured 2026-08-27 on the JSON index path, which is the one that
+retains the unmerged spans: `inherited-box.pdf` 76 → 40, `rotated-and-large`
+100 → 56, `outline.pdf` 12 → 8. About half, not the third an earlier note
+claimed — that figure came from counting words, which were never the
+alternative.)
 
 Because overlap no longer steals anything, merged rows can be padded
 generously. The `pad=0.0` rule at `viewer.py:2874` exists only because a
