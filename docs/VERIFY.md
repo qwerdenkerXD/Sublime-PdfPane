@@ -65,7 +65,28 @@ worth a press, because it is the cost of that decision:
       the margin strip is one block to put back, and the page gap is one
       view setting.
 
-## 0e. The one measurement the TOC design waits on
+## 0e. Withdrawn: the popup probe is no longer decisive
+
+**Do not spend time on this.** It was written to decide whether a full-size
+popup could be the table of contents. The answer stopped mattering on
+2026-08-27, when three things were verified in the API rather than guessed:
+
+- `update_popup(content)` takes **content only** — no location, no size
+  (`sublime.py:3651`). So the first jump moves the anchor and a popup can
+  never be re-aimed.
+- The only focus-loss preservation in the whole API is
+  `preserve_auto_complete_on_focus_lost()` (`sublime.py:3675`), which is
+  auto-complete-only. The first click into the `.tex` takes the TOC away.
+- The placement fix — *"Fixed plugin popups sometimes having the wrong
+  placement"* — is `changelog.txt:580`, under **Build 4121**. This package
+  declares `>=4107`, so a measurement on 4200 would not transfer anyway.
+
+Even a perfect "yes" on clamping leaves a mouse-only, unfilterable,
+one-shot menu — which `PdfPane: Outline` already is, and better. The three
+probe commands stay in the self-check because they measure a platform
+behaviour nobody has recorded, but nothing waits on them.
+
+## 0e (was). The measurement the TOC design waited on
 
 **Can a popup be placed usefully in a PdfPane tab?** It decides how the
 table of contents is built, and it is one press.
