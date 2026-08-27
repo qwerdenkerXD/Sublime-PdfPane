@@ -1545,11 +1545,17 @@ elsewhere.
 *A tooltip, per element, with no anchor and no hand.* `title` is one of the
 seven attributes minihtml interns, and section 16D confirmed it raises
 Sublime's real tooltip after a short dwell — **including on a bare `<img>`
-with no anchor at all**. (Corrected 2026-08-27: a title on an `<img>`
-*inside* an `<a>` raised nothing in a real tab. 16D's two working cases were
-an `<a title>` and a standalone `<img title>`; the wrapped case is neither,
-and was assumed rather than measured. The band now carries its title on its
-outermost element, and section 16G puts all four placements on one page.) So "what is this, and what happens if I click it"
+with no anchor at all**. (2026-08-27: no tooltip appeared in a real
+tab, and the first theory was wrong. That theory — that a title on an
+`<img>` *inside* an `<a>` is not the case 16D measured — was checked by
+putting all four placements on one page as section 16G, the shipped
+`band_row` among them: **all four fire**, and only the untitled row does
+not. So the construct is fine and something else is missing. The likeliest
+is dull and should have been checked first: only **link** bands carry a
+title today, and a document built without `hyperref` has no link rectangles
+to label. 16G's second page isolates what else differs from a real band — a
+fully transparent image, and one 40×12 px. The title stays on the outermost
+element, which is where it belongs whether or not it was ever the cause.) So "what is this, and what happens if I click it"
 is answered by resting the pointer on the thing, with nothing drawn over the
 page and no mode to arm. That was the one real objection to deleting the
 arming machine: the blue wash existed because *"click a line" is not a usable
