@@ -190,38 +190,51 @@ class TestMenuCaptions(unittest.TestCase):
 
 
 class TestNoteBreaks(unittest.TestCase):
-    """A note can have line breaks; `show_input_panel` is one line.
+    """A note's line breaks must survive the edit prompt.
 
-    So they travel as \\n and come back as breaks. The first version
-    collapsed whitespace for display, which silently rewrote a multi-line
-    note as one line the moment it was edited -- and the reader would not
-    have seen it happen.
+    Three answers were tried. Collapsing the whitespace for display
+    rewrote a multi-line note as one line the moment it was edited --
+    silently, which is the worst kind. Escaping the breaks as \\n worked
+    and taught the reader a notation for no reason. What the editor found
+    is that the input panel's widget takes a REAL newline: shift+enter puts
+    one in and it shows as a break.
+
+    So the prompt is prefilled with the note as it is. This test holds the
+    rule that made the first two versions wrong: nothing on the way in may
+    flatten it.
     """
 
-    def helpers(self):
+    def note_command(self):
+        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "pdfpane.py")
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) \
+                    and node.name == "PdfPaneNoteHereCommand":
+                return ast.unparse(node)
+        return ""
+
+    def test_the_prompt_is_not_prefilled_with_flattened_text(self):
+        source = self.note_command()
+        self.assertTrue(source, "the note command is gone")
+        self.assertNotIn("' '.join(existing.split())", source)
+        self.assertNotIn('" ".join(existing.split())', source)
+        self.assertIn("show_input_panel(caption, existing", source,
+                      "the note goes into the prompt as it is")
+
+    def test_and_the_caption_says_how_to_type_one(self):
+        source = self.note_command()
+        self.assertIn("shift+enter", source,
+                      "a reader cannot guess that the one-line panel takes "
+                      "a newline at all")
+
+    def test_the_escaping_experiment_is_gone(self):
+        """It worked, and it was a notation invented for a widget that did
+        not need one. Left in beside the real answer it would be two ways
+        to do the same thing, one of them wrong."""
         with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
             source = fh.read()
-        start = source.index("def _escape_breaks")
-        end = source.index("class PdfPaneNoteHereCommand")
-        namespace = {}
-        exec(compile(source[start:end], "pdfpane.py", "exec"), namespace)
-        return namespace["_escape_breaks"], namespace["_unescape_breaks"]
-
-    def test_a_note_survives_the_round_trip(self):
-        escape, unescape = self.helpers()
-        for text in ("one line",
-                     "two\nlines",
-                     "three\nlines\nhere",
-                     "a path C:\\Users and\na break",
-                     "the two characters \\n, typed",
-                     ""):
-            self.assertEqual(unescape(escape(text)), text, repr(text))
-
-    def test_a_break_is_visible_in_the_prompt(self):
-        escape, _ = self.helpers()
-        self.assertEqual(escape("a\nb"), "a\\nb")
-        self.assertNotIn("\n", escape("a\nb"),
-                         "a real break in a one-line panel is invisible")
+        self.assertNotIn("_escape_breaks", source)
+        self.assertNotIn("_unescape_breaks", source)
 
 
 class TestExceptionsSurviveAReload(unittest.TestCase):

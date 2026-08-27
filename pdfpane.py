@@ -2060,31 +2060,6 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
 _MENU_TARGET = {}
 
 
-def _escape_breaks(text):
-    """Line breaks as \\n, for a one-line input panel."""
-    return (text or "").replace("\\", "\\\\").replace("\n", "\\n")
-
-
-def _unescape_breaks(text):
-    """And back again. A literal backslash the reader typed survives as
-    one, which is why the escaping is not a bare replace."""
-    out, i = [], 0
-    while i < len(text):
-        if text[i] == "\\" and i + 1 < len(text):
-            nxt = text[i + 1]
-            if nxt == "n":
-                out.append("\n")
-                i += 2
-                continue
-            if nxt == "\\":
-                out.append("\\")
-                i += 2
-                continue
-        out.append(text[i])
-        i += 1
-    return "".join(out)
-
-
 class PdfPaneNoteHereCommand(PdfPaneBase):
     """Right-click: write a note here, or edit the one that is here.
 
@@ -2154,18 +2129,23 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         if window is None:
             return
         existing = viewer.text_of(annot) if annot is not None else ""
-        # A note can have line breaks and show_input_panel is ONE LINE, so
-        # they travel as \n and come back as line breaks. Collapsing them
-        # for display -- which this did at first -- silently rewrote a
-        # multi-line note as one line the moment it was edited.
-        multi = "\n" in existing
-        caption = ("Note:" if annot is None
-                   else "Note on this %s:" % annot.kind.lower())
-        if multi:
-            caption = caption[:-1] + " (\\n is a line break):"
+        # RAW, with its line breaks in it. The input panel's widget takes a
+        # real newline -- shift+enter puts one in and it shows as a break,
+        # reported from the editor 2026-08-27 -- so a note goes in as it is
+        # and comes back as it is.
+        #
+        # Two worse answers were tried first: collapsing the whitespace for
+        # display, which silently rewrote a multi-line note as one line the
+        # moment it was edited; and escaping the breaks as \n, which is a
+        # notation the reader has to be taught and would have made a literal
+        # backslash-n impossible to type.
+        caption = ("Note (shift+enter for a line break):" if annot is None
+                   else "Note on this %s (shift+enter for a line break):"
+                        % annot.kind.lower())
 
         def done(text):
-            text = _unescape_breaks(text).strip()
+            # .strip() only: the breaks INSIDE are the note's own.
+            text = text.strip()
             if annot is not None:
                 if not text and not viewer.text_of(annot).strip():
                     return          # nothing was there, nothing was typed
@@ -2180,8 +2160,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             sublime.status_message(
                 "PdfPane: note added -- ctrl+s to keep it")
 
-        window.show_input_panel(caption, _escape_breaks(existing),
-                                done, None, None)
+        window.show_input_panel(caption, existing, done, None, None)
 
 
 class PdfPaneRemoveHereCommand(PdfPaneBase):

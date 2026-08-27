@@ -1982,6 +1982,16 @@ than a slip.**
    thing that destroys them. It said zero. `mutool` said three, six and
    eleven.*
 
+   **The prompt has a real answer too, and it is his:** *"shift+enter
+   appears as a linebreak in the prompt."* The input panel's widget takes a
+   genuine newline, so the note goes in as it is and comes back as it is —
+   no notation, nothing to teach, and a literal backslash-n stays typable.
+   Two worse versions preceded it: collapsing the whitespace for display,
+   which rewrote a multi-line note the moment it was edited, and escaping
+   the breaks as `\n`, which worked and invented a notation for a widget
+   that did not need one. `tests/test_wiring.py` holds the rule the first
+   two broke: nothing on the way into that prompt may flatten the text.
+
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
 (measured for File > Save). `ctrl+z` does.

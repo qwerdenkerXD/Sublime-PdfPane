@@ -306,9 +306,8 @@ they are not going to be fixed:
   **Notes and removal work the same way**, and the menu names what is under
   the pointer: *Highlight this word* over bare text and *Remove this
   highlight* over one you have made, *Add a note here* over the page and
-  *Edit this note* over one that has text. A note's line breaks are typed
-  as `\n` in the one-line prompt, and shown that way when you edit it
-  again.
+  *Edit this note* over one that has text. The prompt holds a note as it is
+  written, line breaks and all — **shift+enter** puts a new one in.
   `ctrl+z` and `ctrl+y` walk back and forth through everything you have
   done — including marks you have already saved this session, where undo
   queues their removal rather than pretending the file never changed.

@@ -128,6 +128,14 @@ the file and the suite asserts that on every run.
       (author, date) survives.
 - [ ] **Clear a note** by emptying the field: the annotation stays, with
       nothing to say. That is an edit, not a removal.
+- [ ] **A note with line breaks**, on a document somebody else annotated —
+      your thesis has 69 of them. Hovering shows the paragraphs as written,
+      the panel too, and *Edit this note* opens the prompt with the breaks
+      in it. **shift+enter** adds one.
+      - Removing or editing one of those was silently a no-op until
+        2026-08-27: the reader flattened the breaks, so the text being
+        matched was not the text in the file. Worth trying both on a note
+        that has several.
 - [x] **Mark a word, then *Discard unsaved marks***. The band goes, the dot
       goes, the file is untouched.
 - [ ] **Mark a word, then edit a package file** so Sublime reloads the
