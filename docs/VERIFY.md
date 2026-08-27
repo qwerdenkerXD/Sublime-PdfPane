@@ -637,3 +637,9 @@ click targets takes the press, and forty rows on one page all answer when
 they are written top to bottom. They stay in the report because they are
 facts about minihtml on one build, not about PdfPane. Section 14 is the third
 of that kind.
+
+*(What PdfPane does with the first of those changed in M8: a press carries
+its own coordinates, so which target it hits no longer decides anything.
+The rule still decides which TOOLTIP is shown, because a title belongs to an
+element rather than to a point — and it is still a fact about the platform,
+which is why it stays here.)*

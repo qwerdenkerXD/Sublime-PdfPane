@@ -245,24 +245,6 @@ PROBE_COLOURS = ["GREEN", "ORANGE", "MAGENTA", "BLUE"]
 BAND_FLASH = translucent_png((90, 190, 255, 110))
 FLASH_MS = 1400
 
-# A ceiling on the click targets one page will carry, and OFF by default.
-#
-# It was added when a page of 199 targets answered nothing while a crowd of
-# 70 answered everything, which looked like a density limit. It was not: the
-# 199 were emitted in order of decreasing area, and a crowd of rows whose
-# painted positions run backwards answers only its first press. Emitting
-# them top to bottom fixed it, and a cap that survives its reason is just a
-# feature silently missing lines.
-#
-# It stays as a setting because the measurement that would prove there is no
-# limit at all -- a crowd of several hundred, in reading order, in the
-# editor -- has not been made. "synctex_max_targets": 0 means no ceiling.
-DEFAULT_MAX_TARGETS = 0
-
-# How long "click a line" waits before giving the page back. Fifteen seconds
-# was too short in practice -- long enough to aim, not long enough to find
-# the line you meant in a document you are still reading.
-
 VIEWERS = {}                    # view id -> Viewer
 _ticking = False
 

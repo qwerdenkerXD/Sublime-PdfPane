@@ -76,8 +76,9 @@ clickable links.
 
 If you write LaTeX, build with -synctex=1 and the two directions work:
 "PdfPane: Forward search" from the .tex jumps the PDF to the line your caret
-is on and flashes it, and ctrl+shift+j in the PDF, then a click on a line,
-opens the source that produced it -- the right file of a multi-file project.
+is on and flashes it, and a right-click on any line of the PDF offers
+"Open the source of this line", which opens the .tex that produced it --
+the right file of a multi-file project.
 Needs the synctex program, which TeX Live and MiKTeX both ship.
 
 Documentation and issues: https://github.com/qwerdenkerXD/sublime-pdfpane

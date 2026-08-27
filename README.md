@@ -245,11 +245,6 @@ there. The ones worth knowing:
 
 ## If something does not work
 
-- **A page stops responding to clicks on a dense document.** Set
-  `"synctex_max_targets": 60` — it caps how many click targets one page
-  carries. It defaults to 0, meaning no cap, because the limit it guards
-  against turned out to be a different bug entirely; it survives only so
-  that a bug report can carry a number.
 - **Search finds nothing on a PDF that plainly contains the words.** Run
   *PdfPane: Self-check* and say which backend it found: on Poppler there is
   no text at all to search.
