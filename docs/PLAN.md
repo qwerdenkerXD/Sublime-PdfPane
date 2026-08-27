@@ -1919,6 +1919,28 @@ The match is on the annotation's OLD contents, so a model left stale
 matches nothing the second time -- and a reader editing the same note twice
 is the ordinary case, not an edge one.
 
+**Three faults from the editor, 2026-08-27, all of the same family: the
+package knowing something the reader could not see.**
+
+1. **A word could be highlighted twice**, writing two annotations on the
+   same quad — indistinguishable from one until something removed it.
+   `_already_highlighted` now refuses, counting marks queued but not saved,
+   and *not* counting ones queued for removal: a reader who has just asked
+   for a highlight to go must be able to put it back.
+2. **An edited note showed the old text everywhere until a save** — in the
+   tooltip, in the panel, and in the prompt that came back prefilled. The
+   text was in the queued action and everything that displays an annotation
+   read `contents` instead. `Viewer.text_of` is the one answer to "what
+   does this say", and the display now asks it. Which also means an
+   annotation whose *only* text is an unsaved edit becomes hoverable, where
+   before it was silent.
+3. **The menu said "Add a note here" over an annotation that had one.** A
+   caption comes from `description()`, and `description()` is handed the
+   mouse event only if the menu build passes one — it does not.
+   `is_visible()` *is* given it (the entry appears at all, and its gate
+   needs a page), and Sublime asks `is_visible` before `description` for
+   the same item, so the target is remembered there and read here.
+
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
 (measured for File > Save). `ctrl+z` does.

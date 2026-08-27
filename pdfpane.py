@@ -2008,6 +2008,20 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
                                    % (n, "" if n == 1 else "s"))
 
 
+# What the last right-click was over, per view.
+#
+# A menu caption is built by description(), and description() is handed the
+# event only if the menu build passes one -- it did not, so the caption said
+# "Add a note here" over an annotation that plainly had a note. is_visible()
+# IS given the event (the entry appeared at all, and its gate needs a page),
+# and Sublime asks is_visible before description for the same item. So the
+# target is remembered there and read here.
+#
+# Keyed by view id rather than held on the command, because Sublime's
+# command instances are not something to make assumptions about.
+_MENU_TARGET = {}
+
+
 class PdfPaneNoteHereCommand(PdfPaneBase):
     """Right-click: write a note here, or edit the one that is here.
 
@@ -2046,16 +2060,27 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         viewer = self.viewer()
         if viewer is None or not viewer.backend.supports_annotations:
             return False
-        return self._target(event)[2] is not None
+        target = self._target(event)
+        # Remembered for description(), which is called next and may not be
+        # given the event -- see _MENU_TARGET.
+        if target[2] is not None:
+            _MENU_TARGET[self.view.id()] = target
+        return target[2] is not None
 
     def is_enabled(self, event=None):
         return self.is_visible(event)
 
     def description(self, event=None):
-        annot = self._target(event)[1]
+        target = self._target(event)
+        if target[2] is None:
+            target = _MENU_TARGET.get(self.view.id()) or target
+        viewer, annot = target[0], target[1]
         if annot is None:
             return "PdfPane: Add a note here"
-        return ("PdfPane: Edit this note" if annot.contents.strip()
+        # text_of, not contents: an edit not yet saved is what the reader
+        # last typed, and offering "Add a note" over one is a lie.
+        has = bool(viewer.text_of(annot).strip()) if viewer else False
+        return ("PdfPane: Edit this note" if has
                 else "PdfPane: Add a note to this %s" % annot.kind.lower())
 
     def run(self, edit, event=None):
@@ -2065,14 +2090,14 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         window = self.view.window() or sublime.active_window()
         if window is None:
             return
-        existing = annot.contents if annot is not None else ""
+        existing = viewer.text_of(annot) if annot is not None else ""
         caption = ("Note:" if annot is None
                    else "Note on this %s:" % annot.kind.lower())
 
         def done(text):
             text = text.strip()
             if annot is not None:
-                if not text and not annot.contents.strip():
+                if not text and not viewer.text_of(annot).strip():
                     return          # nothing was there, nothing was typed
                 viewer.note_annotation(annot, text)
                 sublime.status_message(

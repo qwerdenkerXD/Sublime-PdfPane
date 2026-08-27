@@ -247,7 +247,7 @@ def _pending_label(mark):
     return head if not text else head + "\n" + text
 
 
-def _annot_label(annot):
+def _annot_label(annot, text=None):
     """What an annotation's tooltip says: its kind, then all of its text.
 
     All of it, wrapped here, because **the tooltip is the only thing this
@@ -261,7 +261,7 @@ def _annot_label(annot):
 
     So the hover carries the note and the click opens what will not fit.
     """
-    text = " ".join(annot.contents.split())
+    text = " ".join((annot.contents if text is None else text).split())
     if not text:
         return annot.kind
     lines, line = [], annot.kind + ": "
@@ -1938,11 +1938,37 @@ class Viewer:
             return self._set_sync_status(
                 "PdfPane: no word there -- a highlight needs text")
         text, rect = word
+        if self._already_highlighted(page, rect):
+            return self._set_sync_status(
+                "PdfPane: that is already highlighted")
         self.add_pending(R.PageAnnotation(
             page, "Highlight", [rect], "", HIGHLIGHT_COLOUR))
         self._set_sync_status(
             "PdfPane: highlighted %s -- ctrl+s to keep it, or "
             "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
+
+    def _already_highlighted(self, page, rect):
+        """Is this word already under a highlight?
+
+        Counting the ones queued but not saved, and NOT counting the ones
+        queued for removal -- a reader who has just asked for a highlight
+        to go should be able to put it back. Reported from the editor: a
+        word could be highlighted twice, which writes two annotations on
+        the same quad and looks like one until something removes it.
+        """
+        middle = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
+
+        def covers(annot):
+            return (annot.kind == "Highlight"
+                    and any(r[0] <= middle[0] <= r[2]
+                            and r[1] <= middle[1] <= r[3]
+                            for r in annot.rects))
+
+        for annot in self.annots_by_page.get(page) or ():
+            if covers(annot) and not self.marked_for_removal(annot):
+                return True
+        return any(m.op == "add" and m.annot.page == page
+                   and covers(m.annot) for m in self.pending)
 
     def note_at(self, page, x_pt, y_pt, text):
         """Put a new sticky note at a point, as a pending mark."""
@@ -2189,6 +2215,25 @@ class Viewer:
             self.view.set_scratch(False)
             debug("restored %d pending annotation(s)" % len(restored))
 
+    def text_of(self, annot):
+        """What an annotation says, counting an edit not yet saved.
+
+        Everything that shows an annotation's text has to ask this rather
+        than read `contents`: the tooltip, the panel, the prompt that comes
+        back prefilled, and the test for whether it has anything to say at
+        all. Reported from the editor -- an edited note went on showing the
+        old text everywhere until a save, which is the package telling the
+        reader their edit did not happen.
+        """
+        for mark in self.pending:
+            if mark.annot is annot and mark.op == "note":
+                return mark.text or ""
+        return annot.contents or ""
+
+    def marked_for_removal(self, annot):
+        return any(m.op == "remove" and m.annot is annot
+                   for m in self.pending)
+
     def annot_at(self, page, x_pt, y_pt):
         """The annotation under a point, or None.
 
@@ -2224,7 +2269,7 @@ class Viewer:
             return
         body = "%s annotation, page %d\n%s\n\n%s\n" % (
             annot.kind, annot.page + 1,
-            "-" * (len(annot.kind) + 18), annot.contents.strip())
+            "-" * (len(annot.kind) + 18), self.text_of(annot).strip())
         panel = window.create_output_panel(ANNOT_PANEL, unlisted=True)
         panel.set_read_only(False)
         panel.run_command("pdf_pane_replace", {"text": body})
@@ -2311,7 +2356,7 @@ class Viewer:
         if index is not None:
             return self._follow_link(page, index)
         annot = self.annot_at(page, x_pt, y_pt)
-        if annot is not None and annot.contents.strip():
+        if annot is not None and self.text_of(annot).strip():
             # ALWAYS, even for a note the hover showed completely. An
             # anchor is where the hand pointer appears, and a hand is a
             # promise that a press will act -- so a note that can be
@@ -3430,11 +3475,13 @@ class Viewer:
         if annots and self.layout:
             width_pt = self.layout.boxes[page].w_pt
             for annot in annots:
-                if not annot.contents.strip():
+                text = self.text_of(annot)
+                if not text.strip():
                     continue
                 for rect in annot.rects:
                     add([rect], width_pt, BAND_ANNOT, CLICK_HREF,
-                        rank=BAND_RANK_ANNOT, title=_annot_label(annot))
+                        rank=BAND_RANK_ANNOT,
+                        title=_annot_label(annot, text))
 
         links = self.links_by_page.get(page)
         if links and self.layout:

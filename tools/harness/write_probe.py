@@ -55,12 +55,14 @@ class FakeView:
         self._status = {}
         self._name = name
         self.scratch = True
+        self.text = ""
+        self.window_ = None
         self.id_ = FakeView._next
         FakeView._next += 1
 
     def id(self): return self.id_
     def is_valid(self): return True
-    def window(self): return None
+    def window(self): return self.window_
     def file_name(self): return self._name
     def retarget(self, name): self._name = name
     def viewport_position(self): return (0.0, 0.0)
@@ -74,7 +76,36 @@ class FakeView:
     def size(self): return 0
     def set_scratch(self, flag): self.scratch = flag
     def is_scratch(self): return self.scratch
-    def run_command(self, name, args=None): pass
+    def set_read_only(self, flag): pass
+
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_replace":
+            self.text = (args or {}).get("text", "")
+
+
+class FakeWindow:
+    """Enough for the note panel: a named output panel, reused."""
+
+    def __init__(self):
+        self.panels = {}
+        self.shown = []
+
+    def id(self): return 1
+    def active_view(self): return None
+
+    def create_output_panel(self, name, unlisted=False):
+        panel = self.panels.get(name)
+        if panel is None:
+            panel = FakeView()
+            self.panels[name] = panel
+        return panel
+
+    def run_command(self, name, args=None):
+        if name == "show_panel":
+            self.shown.append((args or {}).get("panel"))
+
+    def focus_view(self, v): pass
+    def views(self): return []
 
 
 def wait(predicate, rounds=200):
@@ -94,6 +125,8 @@ with open(pdf, "rb") as fh:
     ORIGINAL = fh.read()
 
 view = FakeView(pdf)
+window = FakeWindow()
+view.window_ = window
 view.settings().set("pdf_pane", True)
 view.settings().set("pdf_pane_path", pdf)
 v = V.Viewer(view, pdf, backend)
@@ -458,6 +491,86 @@ check("clearing a note leaves the annotation", len(left) == 1,
       "%d" % len(left))
 check("with nothing to say", left and not left[0].contents,
       repr(left[0].contents) if left else "")
+
+# ----------------------------------------------------------------------
+# 10. the three things the editor found
+# ----------------------------------------------------------------------
+v2.pending = []
+v2.undone = []
+v2.made = []
+view.set_scratch(True)
+v2.annots_state = "absent"
+v2.start_annots()
+for _ in range(80):
+    with v2.text_cond:
+        v2._text_wake = True
+        v2.text_cond.notify()
+    time.sleep(0.01)
+    sublime.drain()
+
+# (1) a word already highlighted is not highlighted again.
+existing = [a for a in v2.annots_by_page.get(0, ()) if a.kind == "Highlight"]
+check("the page has a saved highlight to test against", bool(existing),
+      "%d" % len(existing))
+rect = existing[0].rects[0]
+check("it is already highlighted", v2._already_highlighted(0, rect))
+check("and a word beside it is not",
+      not v2._already_highlighted(0, (rect[2] + 50.0, rect[1],
+                                      rect[2] + 90.0, rect[3])))
+# And the GESTURE refuses, not just the predicate: the first version of
+# this check asked _already_highlighted directly, which passes with the
+# refusal removed. _highlight_done is what a press ends in.
+v2.pending = []
+word = ("Dvipdfm", (400.0, 500.0, 460.0, 512.0))
+v2._highlight_done(0, word, None)
+check("the gesture makes a mark", len(v2.pending) == 1,
+      "%d" % len(v2.pending))
+v2._highlight_done(0, word, None)
+check("and the same word again makes no second one", len(v2.pending) == 1,
+      "%d" % len(v2.pending))
+check("saying so rather than doing nothing",
+      "already highlighted" in (view._status.get("pdfpane_sync") or ""),
+      view._status.get("pdfpane_sync"))
+check("a mark queued but not saved counts too",
+      v2._already_highlighted(0, (410.0, 502.0, 450.0, 510.0)))
+# But one queued for REMOVAL does not: the reader asked for it to go, and
+# putting it back has to be possible.
+v2.pending = []
+v2.remove_annotation(existing[0])
+check("one queued for removal does not count",
+      not v2._already_highlighted(0, rect))
+v2.pending = []
+
+# (2) an edit shows everywhere at once, not only after a save.
+note = None
+for annots in v2.annots_by_page.values():
+    for a in annots:
+        if a.contents.strip():
+            note = a
+            break
+if note is None:
+    v2.pending = []
+    v2.add_pending(PageAnnotation(0, "Text", [(300.0, 300.0, 318.0, 318.0)],
+                                  "before", V.HIGHLIGHT_COLOUR))
+    v2.flush_pending()
+    note = [a for a in v2.annots_by_page.get(0, ())
+            if a.contents == "before"][0]
+was = note.contents
+v2.note_annotation(note, "the edited text")
+check("text_of answers with the unsaved edit",
+      v2.text_of(note) == "the edited text", v2.text_of(note))
+check("and the annotation itself still says the old thing until a save",
+      note.contents == was, note.contents)
+check("the tooltip shows the edit",
+      "the edited text" in V._annot_label(note, v2.text_of(note)))
+v2._show_annot(note)
+panel = window.panels.get(V.ANNOT_PANEL)
+check("the panel shows the edit",
+      panel is not None and "the edited text" in panel.text,
+      (panel.text[-40:] if panel is not None else "no panel"))
+check("and an annotation whose only text is an unsaved edit is still shown",
+      bool(v2.text_of(note).strip()))
+v2.pending = []
 
 shutil.rmtree(tmp, ignore_errors=True)
 print()
