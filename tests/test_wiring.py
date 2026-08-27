@@ -143,7 +143,7 @@ class TestMenuCaptions(unittest.TestCase):
 
     #: Commands whose caption depends on what was right-clicked.
     DYNAMIC = ("pdf_pane_note_here", "pdf_pane_remove_here",
-               "pdf_pane_drop_pending")
+               "pdf_pane_drop_pending", "pdf_pane_highlight_here")
 
     def entries(self):
         path = os.path.join(ROOT, "Context.sublime-menu")
@@ -187,6 +187,41 @@ class TestMenuCaptions(unittest.TestCase):
         self.assertTrue(fixed)
         for entry in fixed:
             self.assertIn("caption", entry, entry["command"])
+
+
+class TestNoteBreaks(unittest.TestCase):
+    """A note can have line breaks; `show_input_panel` is one line.
+
+    So they travel as \\n and come back as breaks. The first version
+    collapsed whitespace for display, which silently rewrote a multi-line
+    note as one line the moment it was edited -- and the reader would not
+    have seen it happen.
+    """
+
+    def helpers(self):
+        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+            source = fh.read()
+        start = source.index("def _escape_breaks")
+        end = source.index("class PdfPaneNoteHereCommand")
+        namespace = {}
+        exec(compile(source[start:end], "pdfpane.py", "exec"), namespace)
+        return namespace["_escape_breaks"], namespace["_unescape_breaks"]
+
+    def test_a_note_survives_the_round_trip(self):
+        escape, unescape = self.helpers()
+        for text in ("one line",
+                     "two\nlines",
+                     "three\nlines\nhere",
+                     "a path C:\\Users and\na break",
+                     "the two characters \\n, typed",
+                     ""):
+            self.assertEqual(unescape(escape(text)), text, repr(text))
+
+    def test_a_break_is_visible_in_the_prompt(self):
+        escape, _ = self.helpers()
+        self.assertEqual(escape("a\nb"), "a\\nb")
+        self.assertNotIn("\n", escape("a\nb"),
+                         "a real break in a one-line panel is invisible")
 
 
 class TestExceptionsSurviveAReload(unittest.TestCase):

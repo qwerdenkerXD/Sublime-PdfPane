@@ -1914,14 +1914,45 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
     def want_event(self):
         return True
 
-    def is_visible(self):
+    def _under(self, event):
+        """(viewer, the highlight under the pointer or None)."""
         viewer = self.viewer()
-        return (viewer is not None
-                and viewer.backend.supports_annotations
-                and viewer.backend.supports_stext)
+        if viewer is None or event is None or viewer.layout is None:
+            return viewer, None
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception:
+            return viewer, None
+        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        if hit is None:
+            return viewer, None
+        annot = viewer.annot_at(hit[0], hit[1], hit[2])
+        return viewer, annot if annot is not None \
+            and annot.kind == "Highlight" else None
 
-    def is_enabled(self):
-        return self.is_visible()
+    def is_visible(self, event=None):
+        viewer = self.viewer()
+        if viewer is None or not viewer.backend.supports_annotations \
+                or not viewer.backend.supports_stext:
+            return False
+        _v, annot = self._under(event)
+        _MENU_TARGET[("highlight", self.view.id())] = annot
+        return True
+
+    def is_enabled(self, event=None):
+        return self.is_visible(event)
+
+    def description(self, event=None):
+        viewer, annot = self._under(event)
+        if annot is None:
+            annot = _MENU_TARGET.get(("highlight", self.view.id()))
+        if annot is None:
+            return "PdfPane: Highlight this word"
+        # A word already highlighted cannot be highlighted again, so the
+        # entry that would refuse offers the opposite instead.
+        return ("PdfPane: Remove this highlight" if viewer is None
+                or not viewer.is_pending(annot) else
+                "PdfPane: Take this highlight back")
 
     def run(self, edit, event=None):
         viewer = self.loaded()
@@ -1931,6 +1962,9 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
             return sublime.status_message(
                 "PdfPane: that menu gave no position, so there is no word "
                 "to highlight")
+        _v, annot = self._under(event)
+        if annot is not None:
+            return viewer.remove_annotation(annot)
         try:
             x, y = self.view.window_to_layout((event["x"], event["y"]))
         except Exception as e:
@@ -2026,6 +2060,31 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
 _MENU_TARGET = {}
 
 
+def _escape_breaks(text):
+    """Line breaks as \\n, for a one-line input panel."""
+    return (text or "").replace("\\", "\\\\").replace("\n", "\\n")
+
+
+def _unescape_breaks(text):
+    """And back again. A literal backslash the reader typed survives as
+    one, which is why the escaping is not a bare replace."""
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text):
+            nxt = text[i + 1]
+            if nxt == "n":
+                out.append("\n")
+                i += 2
+                continue
+            if nxt == "\\":
+                out.append("\\")
+                i += 2
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 class PdfPaneNoteHereCommand(PdfPaneBase):
     """Right-click: write a note here, or edit the one that is here.
 
@@ -2068,7 +2127,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         # Remembered for description(), which is called next and may not be
         # given the event -- see _MENU_TARGET.
         if target[2] is not None:
-            _MENU_TARGET[self.view.id()] = target
+            _MENU_TARGET[("note", self.view.id())] = target
         return target[2] is not None
 
     def is_enabled(self, event=None):
@@ -2077,7 +2136,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
     def description(self, event=None):
         target = self._target(event)
         if target[2] is None:
-            target = _MENU_TARGET.get(self.view.id()) or target
+            target = _MENU_TARGET.get(("note", self.view.id())) or target
         viewer, annot = target[0], target[1]
         if annot is None:
             return "PdfPane: Add a note here"
@@ -2095,11 +2154,18 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         if window is None:
             return
         existing = viewer.text_of(annot) if annot is not None else ""
+        # A note can have line breaks and show_input_panel is ONE LINE, so
+        # they travel as \n and come back as line breaks. Collapsing them
+        # for display -- which this did at first -- silently rewrote a
+        # multi-line note as one line the moment it was edited.
+        multi = "\n" in existing
         caption = ("Note:" if annot is None
                    else "Note on this %s:" % annot.kind.lower())
+        if multi:
+            caption = caption[:-1] + " (\\n is a line break):"
 
         def done(text):
-            text = text.strip()
+            text = _unescape_breaks(text).strip()
             if annot is not None:
                 if not text and not viewer.text_of(annot).strip():
                     return          # nothing was there, nothing was typed
@@ -2114,7 +2180,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             sublime.status_message(
                 "PdfPane: note added -- ctrl+s to keep it")
 
-        window.show_input_panel(caption, " ".join(existing.split()),
+        window.show_input_panel(caption, _escape_breaks(existing),
                                 done, None, None)
 
 
@@ -2148,7 +2214,7 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
             return False
         found = self._annot_under(event)
         if found[1] is not None:
-            _MENU_TARGET[self.view.id()] = found
+            _MENU_TARGET[("remove", self.view.id())] = found
         return found[1] is not None
 
     def is_enabled(self, event=None):
@@ -2157,7 +2223,8 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
     def description(self, event=None):
         annot = self._annot_under(event)[1]
         if annot is None:
-            annot = (_MENU_TARGET.get(self.view.id()) or (None, None))[1]
+            annot = (_MENU_TARGET.get(("remove", self.view.id()))
+                     or (None, None))[1]
         return ("PdfPane: Remove this %s"
                 % (annot.kind.lower() if annot else "annotation"))
 

@@ -572,6 +572,48 @@ check("and an annotation whose only text is an unsaved edit is still shown",
       bool(v2.text_of(note).strip()))
 v2.pending = []
 
+# ----------------------------------------------------------------------
+# 11. a mark that is not saved yet is still a mark
+# ----------------------------------------------------------------------
+# Reported from the editor: the menu offered "Add a note here" over a note
+# the reader had just made, and no way to remove it -- because annot_at
+# searched only what was in the FILE.
+v2.pending = []
+v2.undone = []
+view.set_scratch(True)
+v2.note_at(0, 500.0, 300.0, "brand new")
+fresh = v2.pending[0].annot
+check("a pending note is found under its own point",
+      v2.annot_at(0, 505.0, 305.0) is fresh)
+check("and is known to be pending", v2.is_pending(fresh))
+check("its text comes back for the prompt to prefill",
+      v2.text_of(fresh) == "brand new", v2.text_of(fresh))
+
+# Removing one that was never saved is dropping the action, not queueing a
+# write: there is nothing in the document to take out.
+check("removing it drops the action", v2.remove_annotation(fresh) == "dropped")
+check("so nothing is pending", not v2.pending, "%d" % len(v2.pending))
+check("the tab is clean again", view.is_scratch())
+check("and it can be brought back", v2.redo_mark() is not None
+      and len(v2.pending) == 1)
+v2.pending = []
+
+# A saved one is the other case: queued, struck through, undoable.
+saved_marks = [a for a in v2.annots_by_page.get(0, ())
+               if a.kind == "Highlight"]
+if saved_marks:
+    check("removing a saved one queues it",
+          v2.remove_annotation(saved_marks[0]) == "queued")
+    check("asking twice does not queue it twice",
+          v2.remove_annotation(saved_marks[0]) == "already"
+          and len(v2.pending) == 1, "%d pending" % len(v2.pending))
+    check("and it is no longer found under its own point -- it is going",
+          v2.annot_at(0, (saved_marks[0].rects[0][0]
+                          + saved_marks[0].rects[0][2]) / 2.0,
+                      (saved_marks[0].rects[0][1]
+                       + saved_marks[0].rects[0][3]) / 2.0) is None)
+    v2.pending = []
+
 shutil.rmtree(tmp, ignore_errors=True)
 print()
 if FAILURES:

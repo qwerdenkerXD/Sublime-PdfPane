@@ -2001,18 +2001,34 @@ class Viewer:
         self._push(PendingMark("note", annot, text))
 
     def remove_annotation(self, annot):
-        """Take a saved annotation out of the document, on the next save.
+        """Take an annotation away. Returns what it did.
 
-        Not now. Removing is a write like any other and this package makes
-        writes at save time, so the mark is struck through until then and
-        `ctrl+z` can call it off.
+        Two cases and they are not the same act. A mark still PENDING has
+        never reached the document, so removing it is dropping the action
+        -- nothing is written and nothing needs to be. One already saved is
+        in the file, so it gets a removal queued: struck through until a
+        save carries it out, and `ctrl+z` can call it off.
         """
-        if any(m.op == "remove" and m.annot is annot for m in self.pending):
-            return
+        for i, mark in enumerate(self.pending):
+            if mark.op == "add" and mark.annot is annot:
+                del self.pending[i]
+                self.undone.append(mark)
+                self._save_pending()
+                if not self.pending and self.view.is_valid():
+                    self.view.set_scratch(True)
+                self.repaint_pages({annot.page})
+                self.update_status()
+                self._set_sync_status(
+                    "PdfPane: took the %s back -- it was never saved"
+                    % annot.kind.lower())
+                return "dropped"
+        if self.marked_for_removal(annot):
+            return "already"
         self._push(PendingMark("remove", annot))
         self._set_sync_status(
             "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
             "keep it" % annot.kind.lower())
+        return "queued"
 
     def add_pending(self, annot):
         """Hold a new annotation until the reader saves.
@@ -2237,17 +2253,36 @@ class Viewer:
     def annot_at(self, page, x_pt, y_pt):
         """The annotation under a point, or None.
 
+        **Including one the reader has just made and not yet saved.** A mark
+        that exists only in the pending list is still a mark they can see,
+        and leaving it out meant the menu offered to "add a note here" over
+        a note that was plainly there, and offered no way to remove it.
+        Reported from the editor, 2026-08-27.
+
         Last wins, as with links: the later of two overlapping ones is the
         more specific, and a note left on top of a highlight is the thing
-        the reader is pointing at.
+        the reader is pointing at. Pending marks are searched after the
+        saved ones for the same reason -- they are the newer.
         """
-        found = None
-        for annot in self.annots_by_page.get(page) or ():
+        def under(annot):
             for x0, y0, x1, y1 in annot.rects:
                 if x0 <= x_pt <= x1 and y0 <= y_pt <= y1:
-                    found = annot
-                    break
+                    return True
+            return False
+
+        found = None
+        for annot in self.annots_by_page.get(page) or ():
+            if under(annot) and not self.marked_for_removal(annot):
+                found = annot
+        for mark in self.pending:
+            if mark.op == "add" and mark.annot.page == page \
+                    and under(mark.annot):
+                found = mark.annot
         return found
+
+    def is_pending(self, annot):
+        """Is this a mark that has not been written yet?"""
+        return any(m.op == "add" and m.annot is annot for m in self.pending)
 
     def _show_annot(self, annot):
         """Show an annotation's full text, in a panel.

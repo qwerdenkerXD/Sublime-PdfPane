@@ -17,10 +17,7 @@
 // Reported from the editor 2026-08-27: with a caption present, "Add a note
 // here" was shown over an annotation that plainly had one.
 [
-	{
-		"caption": "PdfPane: Highlight this word",
-		"command": "pdf_pane_highlight_here"
-	},
+	{ "command": "pdf_pane_highlight_here" },
 	{ "command": "pdf_pane_note_here" },
 	{ "command": "pdf_pane_remove_here" },
 	{ "command": "pdf_pane_drop_pending" },

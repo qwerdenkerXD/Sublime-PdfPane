@@ -1947,6 +1947,28 @@ package knowing something the reader could not see.**
    `description()`. The remembered target from the first attempt stays as
    the belt to that braces.
 
+**Three more from the editor, and the second is a hole in the model rather
+than a slip.**
+
+4. **The highlight entry now toggles.** Over a word already highlighted it
+   said "Highlight this word" and then refused, which is a menu offering
+   something it will not do. It reads *"Remove this highlight"* there — or
+   *"Take this highlight back"* when the mark has never been saved, because
+   those are different acts and the wording should say which.
+5. **A mark not yet saved was invisible to the menu.** `annot_at` searched
+   only what was in the FILE, so over a note the reader had just made the
+   menu offered to add one and gave no way to remove it. Pending marks are
+   searched too now — and searched *after* the saved ones, being the newer
+   — while a mark queued for removal is no longer found, because it is on
+   its way out. Removing a pending mark **drops the action** rather than
+   queueing a write: there is nothing in the document to take out, and
+   `ctrl+z` brings it back.
+6. **A note's line breaks did not survive the prompt.** `show_input_panel`
+   is one line and the prefill collapsed whitespace, so editing a
+   multi-line note silently rewrote it as one line. Breaks travel as `\n`
+   now and come back as breaks, the caption says so when there are any, and
+   a backslash the reader typed survives as one.
+
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
 (measured for File > Save). `ctrl+z` does.
