@@ -147,12 +147,18 @@ BAND_FOCUS = translucent_png((0, 0, 0, 0))
 # which is what lets the anchors overlap, be padded, and be drawn in
 # whatever order the platform likes.
 #
-# UNMEASURED, and the reason _navigate still recognises it: section 15's
-# subl: link was on a phantom with NO on_navigate. Ours has one. Whether
-# minihtml gives such an href to the command, to on_navigate, or to both is
-# not known, so both layers answer and the worse of the two answers is
-# today's behaviour -- the pane focuses -- rather than a page that has gone
-# quietly dead.
+# MEASURED IN THE EDITOR, 2026-08-27, and the answer is BOTH. Section 15's
+# subl: link was on a phantom with no on_navigate; the page phantoms have
+# one, and a single press printed both lines:
+#
+#     click -> page 13 at (298.7, 191.5) pt        <- the command, with the event
+#     click -> subl:pdf_pane_page_click            <- and then on_navigate
+#
+# So minihtml runs the command AND calls the callback, in that order. The
+# command is where the work happens, because only it is handed the press;
+# the callback gets an href and nothing else. _navigate therefore has to
+# recognise this href and do nothing that the command has not already
+# done, or every press would be dispatched twice.
 CLICK_HREF = "subl:pdf_pane_page_click"
 
 
@@ -1819,14 +1825,17 @@ class Viewer:
         # and was dropped" look identical, and they have opposite fixes.
         debug("click -> %s" % href)
         if href == CLICK_HREF:
-            # on_navigate got the press instead of the command, which means
-            # minihtml hands a subl: href to the callback when a phantom has
-            # one. There are no coordinates here, so this is the floor: the
-            # pane focuses, exactly as the page-sized band used to make it.
-            # Whether this line is ever reached is the open question at
-            # CLICK_HREF -- if it is, PdfPanePageClickCommand never runs and
-            # the whole point of M8 needs another route.
-            debug("...through on_navigate, so the press carried no position")
+            # The second half of one press: minihtml has already run
+            # PdfPanePageClickCommand with the event, and is now calling the
+            # callback with the href alone. Measured -- see CLICK_HREF.
+            #
+            # take_focus() and nothing else, deliberately. It is idempotent
+            # and the command has already done it, so this costs nothing;
+            # it is here for the build where the command does NOT run, where
+            # it is the difference between a page that focuses and a page
+            # that is quietly dead. Anything more would happen twice.
+            debug("...and again through on_navigate, which carries no "
+                  "position -- the command above is the one that acted")
             return self.take_focus()
         parts = href.split("/")
         if len(parts) != 3:

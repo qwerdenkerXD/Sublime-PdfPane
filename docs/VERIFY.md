@@ -45,17 +45,21 @@ reader sees** — about half as many as the old per-span targets, padded so
 consecutive rows meet. They carry no identity at all; the press reports its
 own coordinates.
 
-- [ ] **The question that decides M8.** Turn `"debug": true` on in
-      *Preferences > Package Settings > PdfPane > Settings*, click a line of
-      text, and read the console. Exactly one of two lines appears:
-      | console | meaning |
-      | --- | --- |
-      | `click -> page N at (x, y) pt` | **the command ran and the press carried its position.** Everything in M8 rests on this |
-      | `click -> subl:pdf_pane_page_click` followed by `...through on_navigate, so the press carried no position` | minihtml gave the href to the phantom's `on_navigate` callback instead, which gets no event. The pane still focuses, so nothing is broken — but the coordinates never arrive, and the click design needs another route |
-      Section 15 measured a `subl:` link on a phantom with **no**
-      `on_navigate`; the page phantoms have one, and which layer wins was
-      never measured. Both answer, so the page works either way; only this
-      line says which.
+- [x] **The question that decided M8. Answered: BOTH layers fire.** One
+      press printed all three lines —
+
+      ```
+      PdfPane: click -> page 13 at (298.7, 191.5) pt
+      PdfPane: click -> subl:pdf_pane_page_click
+      PdfPane: ...through on_navigate, so the press carried no position
+      ```
+
+      — so minihtml runs the `subl:` command **and** calls the phantom's
+      `on_navigate`, command first. The design stands: the command is handed
+      the press, and the conversion from window coordinates to a point on
+      page 13 works in the editor, not only in the probe. Every press is
+      dispatched twice, which is why the callback's branch now does
+      `take_focus()` and nothing else.
 
 - [ ] **The pointer.** Over a line of text: a hand. In the margin beside it,
       between paragraphs, over a figure, in the gap under the last line: an

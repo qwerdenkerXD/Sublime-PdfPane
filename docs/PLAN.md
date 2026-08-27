@@ -1467,12 +1467,27 @@ The arming machine still works, and `Viewer.click` has one branch that
 keeps its gesture alive until the deletion; that branch is the only thing
 in the new path that reads `sync_armed`.
 
-**One thing is untested and both layers answer it.** Section 15's `subl:`
-link was on a phantom with no `on_navigate`; the page phantoms have one, and
-whether minihtml hands such an href to the command, to the callback, or to
-both was never measured. So `_navigate` recognises `CLICK_HREF` and focuses
-the pane, which is the floor -- exactly what the page-sized band used to do
--- and the console says which layer answered. `docs/VERIFY.md` §0 asks it.
+**And the one thing it rested on is measured.** Section 15's `subl:` link
+was on a phantom with no `on_navigate`; the page phantoms have one, and
+whether minihtml would hand such an href to the command, to the callback, or
+to both was unknown. From the editor, 2026-08-27, one press on page 13:
+
+    PdfPane: click -> page 13 at (298.7, 191.5) pt
+    PdfPane: click -> subl:pdf_pane_page_click
+    PdfPane: ...through on_navigate, so the press carried no position
+
+**Both, in that order.** minihtml runs the command *and* calls the callback.
+So the design stands -- the command is handed the press, with the position,
+the button and the modifiers, and the whole conversion from window
+coordinates to a point on page 13 works in the editor rather than only in
+the probe. What it costs is that every press is dispatched twice, which is
+why `_navigate`'s branch for this href does `take_focus()` and nothing
+else: idempotent, already done by the command, and the difference between a
+focusing page and a dead one on any build where the command does not run.
+
+**A phantom with an `on_navigate` therefore has two dispatch routes at
+once**, and only one of them can carry an event. Worth remembering before
+putting a `subl:` link anywhere else in this package.
 
 **Why the anchors are content-shaped rather than one page-sized rectangle.**
 Because of the hand — see "The pointer over a page" above. The hand appears
