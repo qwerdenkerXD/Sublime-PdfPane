@@ -192,6 +192,30 @@ def _link_label(link):
 # means the press is delivered twice as often and answered the same way.
 ROW_PAD = 0.25
 
+# The focus strip: one narrow anchor down the left edge of the paper, on
+# every rendered page, always.
+#
+# It exists because a hit area and a hand pointer are the same fact -- one
+# minihtml function answers both -- so a page that can be clicked to focus
+# shows the hand wherever it can be clicked. Covering the paper with a
+# focus anchor therefore told the reader the whole sheet was a link, which
+# is what this strip replaces: the hand appears on a sliver at the margin
+# and the other 98% of the page is an honest arrow.
+#
+# In points rather than pixels, because the band pipeline works in points
+# and a strip that changed width with the zoom would be a different target
+# at every scale. Eight points is about a tenth of a normal left margin --
+# wide enough to hit without aiming, narrow enough to stay out of the text.
+FOCUS_STRIP_PT = 8.0
+
+# What the strip's tooltip says. A constant because the probes have to tell
+# the strip from a row anchor, and every anchor carries the same href by
+# design -- so shape was the alternative, and shape is a rounding error
+# away from wrong: scale_rects rounds a band's height to whole pixels, and
+# "as tall as the page" was already off by one on the fixtures.
+FOCUS_TITLE = "Click to focus this pane"
+ROW_TITLE = "Click to open the source line this came from"
+
 BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
@@ -1150,7 +1174,7 @@ class Viewer:
         first, last = self.layout.visible_range(y, h)
         was = self.visible
         self.visible = (first, last)
-        if was != self.visible and self.row_boxes:
+        if was != self.visible and self.hotspots_wanted():
             # A page's click targets depend on whether it is on screen, and
             # html() is memoised per page -- so without this the memo made
             # before the scroll survives it, and every page scrolled ONTO
@@ -2949,7 +2973,6 @@ class Viewer:
         """
         bands, hrefs, titles = [], [], []
         pending = []
-        drew_rows = False
 
         def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX,
                 title=None, top=None):
@@ -3013,14 +3036,15 @@ class Viewer:
         # goes.
         first_visible, last_visible = self.visible
         on_screen = first_visible <= page <= last_visible
-        # Not gated on arming any more, and that is the behaviour change.
-        # Always-on targets were rejected at M4 for one measured reason --
-        # "an ordinary click on the page teleports the editor" -- and a
-        # press that reports its own modifiers dissolves it: a plain press
-        # focuses the pane, and only ctrl+shift asks synctex. So the anchors
-        # can simply follow the text, which is what puts the hand on the
-        # words and an arrow everywhere else.
-        if rows and page in self.cache and self.layout and on_screen:
+        # Gated on arming, and that is a decision about what a page should
+        # FEEL like rather than about what it can do. A hand is a promise
+        # that a press will act, and on a line of body text that promise is
+        # mostly false: a plain press only focuses. So the text is inert by
+        # default -- arrow, like paper -- and ctrl+shift+j puts the anchors
+        # on deliberately. The document's own links are emitted below,
+        # outside this gate, because there the promise is true.
+        if rows and page in self.cache and self.layout and on_screen \
+                and self.hotspots_wanted():
             width_pt = self.layout.boxes[page].w_pt
             armed = self.sync_armed
             # The tooltip is what the blue wash was for, and it is better in
@@ -3028,8 +3052,7 @@ class Viewer:
             # not a usable instruction if the lines are invisible, which is
             # why the wash exists -- but a wash is a mode, and a mode has to
             # be entered, held, and cancelled.
-            title = ("Click to open the source line this came from"
-                     if armed else None)
+            title = ROW_TITLE if armed else None
             keep = list(range(len(rows) // 4))
             middle = self.layout.boxes[page].h_pt / 2.0
             cap = _int_setting("synctex_max_targets", DEFAULT_MAX_TARGETS)
@@ -3054,24 +3077,23 @@ class Viewer:
                     BAND_TEX_ARMED if armed else BAND_TEX, CLICK_HREF,
                     pad=max(0.5, ROW_PAD * (rect[3] - rect[1])),
                     rank=BAND_RANK_TEX, title=title)
-            drew_rows = bool(keep)
 
-        if self.layout and page in self.cache and not drew_rows:
-            # A page with no rows to anchor -- not indexed yet, or a scan
-            # with no text in it at all -- still has to answer a press, or
-            # clicking it in a split window does not bring the pane forward
-            # and the next key goes to whatever pane the reader came from.
+        if self.layout and page in self.cache:
+            # A press on a phantom reaches neither a mousemap nor Sublime's
+            # own focus handling, so without an anchor of ours a click on
+            # the page does not bring the pane forward in a split window and
+            # the next key goes to whatever pane the reader came from.
             #
-            # This is the band that puts the hand over the whole page, and
-            # it is what M8 is removing: an anchor is exactly where the hand
-            # is, so covering the paper with one asks the reader to believe
-            # the entire page is a link. It stays only where there is
-            # nothing better, and every row that arrives takes some of it
-            # away. Sorts first and loses every tie on rank, so a row or a
-            # link on the same pixels still takes the press.
+            # This used to cover the whole sheet, which is why the hand was
+            # everywhere. A strip does the same job at the margin. It sorts
+            # first and loses every tie on rank, so a row or a link over the
+            # same pixels still takes the press, and it carries a title
+            # because an invisible 8 pt target that nothing explains is a
+            # secret rather than a feature.
             box = self.layout.boxes[page]
-            add([(0.0, 0.0, box.w_pt, box.h_pt)], box.w_pt, BAND_FOCUS,
-                CLICK_HREF, pad=0.0, rank=BAND_RANK_FOCUS)
+            add([(0.0, 0.0, min(FOCUS_STRIP_PT, box.w_pt), box.h_pt)],
+                box.w_pt, BAND_FOCUS, CLICK_HREF, pad=0.0,
+                rank=BAND_RANK_FOCUS, title=FOCUS_TITLE)
 
         links = self.links_by_page.get(page)
         if links and self.layout:

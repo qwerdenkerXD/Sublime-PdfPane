@@ -1459,14 +1459,35 @@ beside the unmerged spans that the hit test resolves against -- emitted with
 makes consecutive rows meet. The page-sized band survives only where there
 are no rows to anchor: a page not indexed yet, or a scan with no text in it.
 
-**And the gating changed, which is the behaviour half.** The anchors no
-longer wait for a click to be armed. Always-on targets were rejected at M4
-for one measured reason -- *"an ordinary click on the page teleports the
-editor"* -- and a press that reports its own modifiers dissolves it: a plain
-press focuses the pane, `ctrl+shift` asks synctex, and neither needs a mode.
-The arming machine still works, and `Viewer.click` has one branch that
-keeps its gesture alive until the deletion; that branch is the only thing
-in the new path that reads `sync_armed`.
+**And then the gating was decided, twice.** The first answer was to drop it
+-- anchors on every line, always, on the reasoning that always-on targets
+were only ever rejected because *"an ordinary click on the page teleports
+the editor"*, which a press carrying its own modifiers dissolves. It shipped
+that way for a day.
+
+**His answer is better and it is the one that stands: the text is inert
+until asked.** A hand is a promise that a press will act, and on a line of
+body text that promise is mostly false -- a plain press only focuses. So the
+page reads like paper, `ctrl+shift+j` puts the anchors on deliberately, and
+the hand appears over the text only while they are there. The document's own
+links are emitted outside the gate, always, because there the promise is
+true: a link has a hand, a tooltip and a click whether or not anything is
+armed. That is the part the old arrangement could not do -- arming used to
+be all or nothing.
+
+What it costs is that `ctrl+shift`+click cannot work on unarmed text: with
+no anchor there, the press never arrives at all. The gesture is therefore
+arm-then-click, as it was before M8. **What the coordinates buy is not a new
+gesture -- it is the accuracy and the deletions**: merged rows instead of a
+per-span grid, snapping instead of dead gaps, no identity in the href, no
+ceiling on targets, and links unaffected by the mode.
+
+**The page-sized focus band is replaced by a strip.** A hit area and a hand
+are one fact, so a focus anchor covering the paper told the reader the whole
+sheet was a link. `FOCUS_STRIP_PT` is 8 pt down the left edge, on every
+rendered page, armed or not -- the hand on a sliver at the margin, an honest
+arrow everywhere else, and a `title` on it because an invisible 8 pt target
+that nothing explains is a secret rather than a feature.
 
 **And the one thing it rested on is measured.** Section 15's `subl:` link
 was on a phantom with no `on_navigate`; the page phantoms have one, and

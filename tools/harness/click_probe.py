@@ -273,16 +273,45 @@ check("a plain press does not teleport the editor", not view.window_.opened,
 v.cache[1] = v.placeholder
 v._html.pop(1, None)
 w1, h1 = v.layout.page_size(1)
-bands1, hrefs1, titles1 = v.page_bands(1, w1, h1)
-anchors = [(b, t) for b, href, t in zip(bands1, hrefs1, titles1)
-           if href == V.CLICK_HREF]
-page_sized = [b for b, _t in anchors if b[2] >= w1 and b[3] >= h1]
+
+
+def anchors_of(page, w, h):
+    """(row anchors, full-height anchors) -- the second is the focus strip.
+
+    The strip is the one anchor that runs the height of the paper, so it is
+    told apart by shape rather than by its target: every anchor carries the
+    same href, which is the point of M8.
+    """
+    bands, hrefs, titles = v.page_bands(page, w, h)
+    both = [(b, t) for b, href, t in zip(bands, hrefs, titles)
+            if href == V.CLICK_HREF]
+    return ([x for x in both if x[0][3] < h], [x for x in both if x[0][3] >= h])
+
+
+# Inert until armed: the text is arrow-by-default, like paper.
+rows_before, strip_before = anchors_of(1, w1, h1)
+check("an unarmed page has no anchors over its text", not rows_before,
+      "%d" % len(rows_before))
+check("but it has the focus strip, so a press still focuses the pane",
+      len(strip_before) == 1, "%d full-height anchors" % len(strip_before))
+check("the strip is a sliver, not the sheet",
+      strip_before and strip_before[0][0][2] < w1 / 8.0,
+      "%d px of %d" % (strip_before[0][0][2] if strip_before else -1, w1))
+check("and it says what it is for",
+      strip_before and strip_before[0][1] == "Click to focus this pane",
+      str(strip_before[0][1]) if strip_before else "")
+
+v.arm_click()
+v._html.pop(1, None)
+anchors, page_sized = anchors_of(1, w1, h1)
+check("arming puts anchors on the text", bool(anchors), "%d" % len(anchors))
 rows_known = len(v.row_boxes.get(1, ())) // 4
 spans_known = len(v.line_boxes.get(1, ())) // 4
-check("every anchor carries the same href", len(anchors) == rows_known,
+check("one per row, and every one carries the same href",
+      len(anchors) == rows_known,
       "%d anchors, %d rows known" % (len(anchors), rows_known))
-check("and none of them covers the page", not page_sized,
-      "%d page-sized" % len(page_sized))
+check("and the only full-height anchor is still the strip",
+      len(page_sized) == 1, "%d" % len(page_sized))
 # One per ROW, not one per span: the spans are what a press is resolved
 # against, the rows are what it is drawn on. Equality above and inequality
 # here is the whole distinction -- if the anchors were built from the spans
@@ -290,7 +319,7 @@ check("and none of them covers the page", not page_sized,
 check("which is one per row a reader sees, not one per span",
       rows_known < spans_known, "%d rows, %d spans"
       % (rows_known, spans_known))
-tops = [b[1] for b in (a for a, _t in anchors)]
+tops = [b[1] for b, _t in anchors]
 check("and they are emitted top to bottom", tops == sorted(tops),
       "%s..." % tops[:5])
 
@@ -301,7 +330,7 @@ check("and they are emitted top to bottom", tops == sorted(tops),
 scale_px = w1 / v.layout.boxes[1].w_pt
 rows = v.row_boxes[1]
 row_h = [(rows[k * 4 + 3] - rows[k * 4 + 1]) for k in range(rows_known)]
-drawn_h = sorted(b[3] for b, _t in anchors)
+drawn_h = sorted(b[3] for b, _t in anchors)  # rows only; the strip is out
 check("the anchors are padded past the rows they follow",
       drawn_h and min(drawn_h) > min(row_h) * scale_px,
       "smallest row %.1f px, smallest anchor %d px"
@@ -315,9 +344,11 @@ v.links_by_page = {1: [PageLink(1, (100.0, 100.0, 200.0, 120.0), 2, None),
 v._html.pop(1, None)
 _b, hrefs2, titles2 = v.page_bands(1, w1, h1)
 labels = [t for t in titles2 if t]
-check("a link says where it goes", "Go to page 3" in labels, str(labels[:3]))
+check("a link says where it goes", "Go to page 3" in labels,
+      str([t for t in labels if t.startswith(("Go to", "http"))]))
 check("and an external one says the address",
-      "https://example.org/a" in labels, str(labels[:3]))
+      "https://example.org/a" in labels,
+      str([t for t in labels if t.startswith(("Go to", "http"))]))
 check("the tooltip survives into the html",
       'title="Go to page 3"' in v.html(1))
 # On the ANCHOR, not on the image it wraps. Measured in a real tab: a title
@@ -334,18 +365,27 @@ check("and it is on the anchor, where a tooltip survives being wrapped",
 # dead on exactly the documents that have rows.
 rows_p1 = v.row_boxes[1]
 row0 = (rows_p1[0], rows_p1[1], rows_p1[2], rows_p1[3])
-import re as _re
 for dy, label in ((0.0, "level with its row"),
                   (-2.0, "2 pt above its row"),
                   (2.0, "2 pt below its row")):
     v.links_by_page = {1: [PageLink(1, (row0[0] + 2.0, row0[1] + dy,
                                         row0[0] + 30.0, row0[3]), 2, None)]}
     v._html.pop(1, None)
-    order = [(m.group(1) or "").strip() for m in
-             _re.finditer(r'<a href="[^"]*"([^>]*)>', v.html(1))]
-    titled = [i for i, t in enumerate(order) if t]
-    check("a link %s is written after the row it covers" % label,
-          titled == [1], "titled anchors at %s of %d" % (titled, len(order)))
+    bands, hrefs, titles = v.page_bands(1, w1, h1)
+    drawn = [(b, t) for b, href, t in zip(bands, hrefs, titles)
+             if href == V.CLICK_HREF]
+    # Every anchor carries the same href, so the link is found by its
+    # label -- and what matters is that it is written AFTER every anchor
+    # covering the same pixels, because the later one takes the pointer.
+    link_i = [i for i, (_b, t) in enumerate(drawn) if t == "Go to page 3"]
+    cx = sum(b[0] + b[2] / 2.0 for b, t in drawn if t == "Go to page 3")
+    cy = sum(b[1] + b[3] / 2.0 for b, t in drawn if t == "Go to page 3")
+    covering = [i for i, (b, t) in enumerate(drawn)
+                if t != "Go to page 3"
+                and b[0] <= cx <= b[0] + b[2] and b[1] <= cy <= b[1] + b[3]]
+    check("a link %s is written after every anchor over it" % label,
+          len(link_i) == 1 and all(link_i[0] > i for i in covering),
+          "link at %s, covered by %s of %d" % (link_i, covering, len(drawn)))
 v.links_by_page = {}
 v._html.pop(1, None)
 

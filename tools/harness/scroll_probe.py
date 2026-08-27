@@ -65,15 +65,15 @@ def targets(page):
 
     Every anchor carries the same href now -- that is the point of M8 -- so
     they cannot be told apart by their target and are counted instead. The
-    page-sized fallback band is excluded by its SIZE: it is the one anchor
-    that covers the whole paper, and it exists only where there are no rows
-    to anchor.
+    focus strip is excluded by its LABEL: it is on every rendered page
+    whether or not anything is armed, and shape will not tell it apart,
+    because scale_rects rounds a band to whole pixels and "as tall as the
+    page" is a rounding error away from wrong.
     """
     w, h = v.layout.page_size(page)
-    bands, hrefs, _titles = v.page_bands(page, w, h)
-    return sum(1 for band, href in zip(bands, hrefs)
-               if href == V.CLICK_HREF and not (band[2] >= w and
-                                                band[3] >= h))
+    _bands, hrefs, titles = v.page_bands(page, w, h)
+    return sum(1 for href, t in zip(hrefs, titles)
+               if href == V.CLICK_HREF and t != V.FOCUS_TITLE)
 
 # armed on page 1, then the reader scrolls to page 3 to find the line
 v.sync_wanted()

@@ -123,13 +123,14 @@ def tex_hrefs_of(page):
     """The row anchors on a page.
 
     Every anchor carries the same href since M8 -- identity comes from the
-    coordinates -- so they are counted rather than matched, and the
-    page-sized fallback band is excluded by its size.
+    coordinates -- so they are counted rather than matched, and the focus
+    strip is excluded by its label: it is on every rendered page whether or
+    not anything is armed.
     """
     w, h = v.layout.page_size(page)
-    bands, hrefs, _titles = v.page_bands(page, w, h)
-    return [href for band, href in zip(bands, hrefs)
-            if href == V.CLICK_HREF and not (band[2] >= w and band[3] >= h)]
+    _bands, hrefs, titles = v.page_bands(page, w, h)
+    return [href for href, t in zip(hrefs, titles)
+            if href == V.CLICK_HREF and t != V.FOCUS_TITLE]
 
 
 v.cache[1] = v.placeholder
@@ -166,28 +167,22 @@ check("armed targets are visible, not transparent",
 # The page is a click target only while the tab is unfocused, and it asks
 # the pointer to stay an arrow -- a page that reports itself as a hyperlink
 # is a lie about the document.
-# ... and where there ARE rows, the page-sized band is gone. That band is
-# what put the hand pointer over the whole sheet, and an anchor is exactly
-# where the hand appears -- one minihtml function hit-tests the point for
-# both -- so removing it is the difference between "this page is a link"
-# and "these words are".
+# ... and nothing covers the sheet. The band that used to put the hand over
+# the whole page is a strip at the margin now: an anchor is exactly where
+# the hand appears -- one minihtml function hit-tests the point for both --
+# so the difference is "this page is a link" against "this margin focuses
+# the pane, and these words open their source".
 w1, h1 = v.layout.page_size(1)
-bands1, hrefs1, _t1 = v.page_bands(1, w1, h1)
-page_sized = [b for b, href in zip(bands1, hrefs1)
-              if href == V.CLICK_HREF and b[2] >= w1 and b[3] >= h1]
-check("a page with rows carries no page-sized anchor", not page_sized,
-      "%d" % len(page_sized))
-# A rendered page with no rows to anchor -- not indexed yet, or a scan with
-# no text at all -- keeps the page-sized band, or clicking it in a split
-# window would not bring the pane forward.
-kept_rows = v.row_boxes.pop(1)
-v._html.pop(1, None)
-bare, bare_hrefs, _bt = v.page_bands(1, w1, h1)
-check("but a page with no rows still does, so a press still focuses",
-      any(href == V.CLICK_HREF and b[2] >= w1 and b[3] >= h1
-          for b, href in zip(bare, bare_hrefs)))
-v.row_boxes[1] = kept_rows
-v._html.pop(1, None)
+bands1, hrefs1, titles1 = v.page_bands(1, w1, h1)
+covering = [b for b, href in zip(bands1, hrefs1)
+            if href == V.CLICK_HREF and b[2] >= w1 and b[3] >= h1]
+check("no anchor covers the sheet", not covering, "%d" % len(covering))
+strip = [(b, t) for b, href, t in zip(bands1, hrefs1, titles1)
+         if href == V.CLICK_HREF and t == V.FOCUS_TITLE]
+check("the focus strip is there, and is a sliver",
+      len(strip) == 1 and strip[0][0][2] < w1 / 8.0,
+      "%d anchor(s), %d px wide of %d"
+      % (len(strip), strip[0][0][2] if strip else -1, w1))
 # A page whose raster is not resident shows a placeholder: no glyphs under
 # the cursor, so no click targets. Building them for the whole document is
 # what turned a zoom step on a 338-page file into 145 ms of blocked UI.
@@ -256,16 +251,16 @@ check("and the link's tooltip says where it goes",
 v.links_by_page.pop(1, None)
 v._html.pop(1, None)
 
-# Cancelling no longer takes the anchors away, and that is the change: they
-# are not inverse-search targets any more, they are where the text is. A
-# plain press focuses the pane, ctrl+shift asks synctex, and neither needs a
-# mode -- which is what always-on targets were rejected for at M4.
+# Cancelling takes the anchors off the text again -- the page reads like
+# paper -- but the focus strip stays, because a press has to be able to
+# bring the pane forward whatever mode the page is in.
 v.disarm_click()
-check("cancelling leaves the anchors where the text is",
-      len(tex_hrefs_of(1)) >= 2, "%d anchors" % len(tex_hrefs_of(1)))
-check("and the page still carries no page-sized one",
-      not [b for b, href in zip(*v.page_bands(1, w1, h1)[:2])
-           if href == V.CLICK_HREF and b[2] >= w1 and b[3] >= h1])
+check("cancelling takes the anchors off the text", not tex_hrefs_of(1),
+      "%d anchors" % len(tex_hrefs_of(1)))
+kept = v.page_bands(1, w1, h1)
+check("but the focus strip stays",
+      sum(1 for href, t in zip(kept[1], kept[2])
+          if href == V.CLICK_HREF and t == V.FOCUS_TITLE) == 1)
 v.arm_click()
 
 # -- forward search ---------------------------------------------------------

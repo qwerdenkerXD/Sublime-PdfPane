@@ -32,70 +32,47 @@ because the stub handed out a fresh input widget per call where Sublime
 reuses one, the other because nothing headless ever reloads a module. Both
 stubs now do what Sublime does, and both probes fail without the fix.
 
-## 0. The new one: a page that knows where it was pressed
+## 0. A page that knows where it was pressed
 
-**This is the first thing in M8 you can actually press, and one question
-below decides whether the rest of it works at all.** Open a **LaTeX-built
-PDF** (one with a `.synctex.gz` beside it) — the anchors are drawn from the
-text index, and today that index is only built for those.
+**Mostly answered on 2026-08-27** — the press carries its position, both
+dispatch layers fire, the pointer follows the anchors, and link tooltips
+work. What is below is what changed *after* that pass, on your call that
+the text should be inert until asked.
 
-What changed on the page: the single anchor covering the whole sheet is
-gone wherever there is text to anchor instead, replaced by one per **row a
-reader sees** — about half as many as the old per-span targets, padded so
-consecutive rows meet. They carry no identity at all; the press reports its
-own coordinates.
+The page now reads like paper. Three things are live on it:
 
-- [x] **The question that decided M8. Answered: BOTH layers fire.** One
-      press printed all three lines —
+| | pointer | what a press does |
+| --- | --- | --- |
+| the document's own **links**, always | hand, with a tooltip saying where it goes | follows the link |
+| a **strip** 8 pt wide down the left margin, always | hand, tooltip *"Click to focus this pane"* | focuses the pane |
+| every **line of text**, only while armed | hand, tooltip *"Click to open the source line this came from"* | opens the source |
 
-      ```
-      PdfPane: click -> page 13 at (298.7, 191.5) pt
-      PdfPane: click -> subl:pdf_pane_page_click
-      PdfPane: ...through on_navigate, so the press carried no position
-      ```
+- [ ] **Unarmed, the text is an arrow.** Move the pointer across a
+      paragraph: arrow throughout. Over a cross-reference or a URL: hand,
+      and a tooltip after a second.
 
-      — so minihtml runs the `subl:` command **and** calls the phantom's
-      `on_navigate`, command first. The design stands: the command is handed
-      the press, and the conversion from window coordinates to a point on
-      page 13 works in the editor, not only in the probe. Every press is
-      dispatched twice, which is why the callback's branch now does
-      `take_focus()` and nothing else.
+- [ ] **The strip.** Move the pointer to the very left edge of the paper —
+      about a tenth of the left margin's width, inside the page. The hand
+      should appear there and the tooltip should say what it is for. In a
+      **split window**, a click there brings the PDF pane forward.
+      - This replaces the anchor that used to cover the whole sheet, which
+        is where the hand-everywhere came from. If the strip is too narrow
+        to find, say so — the width is one constant.
 
-- [x] **The pointer.** Over a line of text: a hand. In the margin beside it,
-      between paragraphs, over a figure, in the gap under the last line: an
-      arrow. That is the whole point of shaping the anchors — an `<a href>`
-      is exactly where the hand appears and nothing can separate them.
+- [ ] **`ctrl+shift+j`, then click a line.** The lines wash blue, the
+      pointer is a hand over them, the click opens the source and the page
+      goes back to paper. Unchanged in gesture, but the targets are merged
+      rows now rather than a per-span grid.
 
-- [x] **The tooltip. Works.** Your observation named the cause: a PDF
-      *without* synctex showed its tooltips, because such a document has no
-      text index, so no row anchors, so its links win the pointer by
-      default. With rows present, a `hyperref` box reaching a little above
-      the text it marks sorted the link *before* its row — and the row,
-      written after it, took the pointer and carries no title. A link now
-      takes the sort position of the row it lies on.
+- [ ] **A click in a display equation, armed.** Press *between* two lines of
+      a formula. The old targets could not be padded — a fatter rectangle
+      ate its neighbour's clicks — so those gaps were dead. They should
+      answer now.
 
-      Two things were wrong on the way, both recorded: the placement theory
-      (16G says all four placements fire, the shipped one among them), and
-      "the document has no links". The second was disproved by the same
-      observation that solved it.
-
-- [x] **`ctrl+shift`+click a line of text**, with nothing armed. The source
-      should open at that line. This is the gesture that replaces
-      `ctrl+shift+j`-then-click; the old one still works for now.
-
-- [x] **A plain click on a line of text must NOT teleport the editor.** It
-      focuses the pane and nothing else. That is what always-on targets were
-      rejected for at M4, and what a press carrying its own modifiers
-      dissolves.
-
-- [x] **A click in a display equation.** The old targets could not be
-      padded — a fatter rectangle ate its neighbour's clicks — so the gaps
-      between the small spans of a formula were dead. Press *between* two
-      lines of an equation with `ctrl+shift`: it should still find a line.
-
-- [x] **The old gesture, once, so it is not silently broken:**
-      `ctrl+shift+j`, then click a line. The lines wash blue as before and
-      the click opens the source.
+- [ ] **A plain click on text, unarmed, does nothing at all** — not even
+      focus. That is the cost of an inert page, and the strip is the
+      replacement. If it turns out to be the wrong trade in daily use, the
+      gate is one condition and can go back.
 
 ## Settings, before anything else
 

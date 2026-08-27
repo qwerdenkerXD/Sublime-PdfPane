@@ -101,7 +101,6 @@ Inside a PdfPane tab:
 | `f3` / `shift+f3` | Find next / previous, anywhere |
 | `escape` | Close the find bar, or clear the highlights |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
-| `ctrl+shift`+click | Open the source line that produced this text |
 | `ctrl+shift+j` | Arm inverse search, then click a line |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
@@ -152,18 +151,22 @@ work. If none of that fits, name it per project: `"pdf_pane_pdf":
 "build/thesis.pdf"` in a `.sublime-project`'s `settings` block, relative to
 the `.tex`.
 
-**Inverse search** is `ctrl+shift`+click on a line of text: the `.tex` that
-produced it opens at that line, in the right file of a multi-file project.
-A plain click focuses the pane and nothing else, so an ordinary click cannot
-jump your editor somewhere — which is what the modifier is for. Rest the
-pointer on a hyperlink and a tooltip says where it goes before you follow
-it.
+**Inverse search** is `ctrl+shift+j` in the PDF, then a click on a line: the
+`.tex` that produced it opens at that line, in the right file of a
+multi-file project. While it is armed every clickable line is highlighted,
+so "click a line" names something you can see.
 
-`ctrl+shift+j` still arms a single click for the same thing, and while it is
-armed every clickable line is highlighted.
+The rest of the time the page is paper. The pointer is an arrow over the
+text, because a hand is a promise that a click will do something and there
+it would not — nothing in a PDF is clickable by default. Two things stay
+live: the document's own **hyperlinks**, which show a hand and a tooltip
+saying where they go before you follow them, and a narrow **strip down the
+left margin**, which is how a click brings the pane forward in a split
+window.
 
-Set `"synctex_click": "always"` if you would rather have every line live,
-or `"off"` for forward search only.
+Set `"synctex_click": "always"` if you would rather every line stayed live.
+
+Set `"synctex_click": "off"` for forward search only.
 
 If nothing happens, run **PdfPane: SyncTeX status**. It reports the binary,
 the `.synctex.gz`, which PDF a `.tex` resolves to, and the raw answer
