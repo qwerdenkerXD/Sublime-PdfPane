@@ -91,13 +91,13 @@ class FakeWindow:
     def focus_view(self, view): self.focused.append(view)
 
 
-def press(x_layout, y_layout, modifiers=None, button=1):
+def press(x_layout, y_layout, modifiers=None, button=1, **kw):
     """Run the real command over a synthetic event, in window coordinates."""
     event = {"button": button,
              "modifier_keys": modifiers or {},
              "x": float(x_layout),
              "y": float(y_layout) + HEADER - view.scroll}
-    P.PdfPanePageClickCommand(view).run(None, event)
+    P.PdfPanePageClickCommand(view).run(None, event, **kw)
 
 
 def wait_for(predicate, rounds=200):
@@ -126,9 +126,9 @@ seen = []
 real_click = v.click
 
 
-def spy(x, y, modifiers=None, button=1):
+def spy(x, y, modifiers=None, button=1, action="auto"):
     seen.append((x, y, dict(modifiers or {}), button))
-    return real_click(x, y, modifiers, button)
+    return real_click(x, y, modifiers, button, action)
 
 
 v.click = spy
@@ -186,10 +186,10 @@ check("and neither does one a whole line away",
 went = []
 v.goto = lambda page: went.append(page)
 scale = v.layout.page_size(1)[0] / v.layout.boxes[1].w_pt
-press(110.0 * scale, top_of_page_2 + 110.0 * scale)
+press(110.0 * scale + v._pad, top_of_page_2 + 110.0 * scale)
 check("a press on a link follows it", went == [3], str(went))
 del went[:]
-press(210.0 * scale, top_of_page_2 + 110.0 * scale)
+press(210.0 * scale + v._pad, top_of_page_2 + 110.0 * scale)
 check("a press beside it does not", went == [], str(went))
 v.links_by_page = {}
 
@@ -215,9 +215,17 @@ x0, y0, x1, y1 = boxes[0:4]
 CTRL_SHIFT = {"ctrl": True, "shift": True}
 
 
-def press_pt(x_pt, y_pt, modifiers=None):
-    """Press a point given in stext units on page 2."""
-    press(x_pt * scale, top_of_page_2 + y_pt * scale, modifiers)
+def press_pt(x_pt, y_pt, modifiers=None, **kw):
+    """Press a point given in stext units on page 2.
+
+    The centring pad has to go back ON here -- the viewer shifts the page
+    image and every band by it, and point_pt takes it off again. Without it
+    every press in this probe landed a few points to the left of where it
+    said it did, and the inverse-search checks passed anyway because
+    span_at snapped them back onto the line.
+    """
+    press(x_pt * scale + v._pad, top_of_page_2 + y_pt * scale,
+          modifiers, **kw)
 
 
 del view.window_.opened[:]
@@ -388,6 +396,68 @@ for dy, label in ((0.0, "level with its row"),
           "link at %s, covered by %s of %d" % (link_i, covering, len(drawn)))
 v.links_by_page = {}
 v._html.pop(1, None)
+
+# ----------------------------------------------------------------------
+# 6. what a MOUSE BINDING asks for, which is not read off the modifiers
+# ----------------------------------------------------------------------
+# A mousemap is the one caller that reaches the viewer without an anchor:
+# button 2 over a phantom fires one, with coordinates, where button 1 is
+# taken by minihtml whether or not a link is under the pointer. So a bound
+# gesture can act on a point the page draws nothing for -- no anchor, and
+# therefore no hand.
+mid_x = (x0 + x1) / 2.0
+mid_y = (y0 + y1) / 2.0
+
+# While armed, a plain press still means what it has meant since M4 -- the
+# bridge that keeps that gesture alive until the arming machine goes.
+del view.window_.opened[:]
+press_pt(mid_x, mid_y)
+check("a plain press on an ARMED page opens the source",
+      wait_for(lambda: bool(view.window_.opened)),
+      str(view.window_.opened[:1]))
+check("and one press disarms the page", not v.sync_armed)
+
+del view.window_.opened[:]
+press_pt(mid_x, mid_y)                       # no modifiers, no action
+sublime.drain()
+time.sleep(0.2)
+sublime.drain()
+check("a plain press on paper asks synctex nothing", not view.window_.opened,
+      str(view.window_.opened))
+
+del view.window_.opened[:]
+press_pt(mid_x, mid_y, button=2, action="source")
+check("but action=source does, with no modifier held",
+      wait_for(lambda: bool(view.window_.opened)),
+      str(view.window_.opened[:1]))
+
+# On a LINK, where "focus" and "auto" visibly differ: auto follows it.
+# Anywhere else the two agree, and a check that cannot tell them apart
+# passes with the parameter removed -- which is what the first version of
+# this one did.
+v.links_by_page = {1: [PageLink(1, (row0[0], row0[1], row0[2], row0[3]),
+                                2, None)]}
+v._html.pop(1, None)
+del went[:]
+del view.window_.focused[:]
+press_pt(mid_x, mid_y, button=2, action="focus")
+sublime.drain()
+check("action=focus focuses and stops, even on a link",
+      view.window_.focused == [view] and not went,
+      "focused=%d, followed=%s" % (len(view.window_.focused), went))
+del went[:]
+press_pt(mid_x, mid_y, button=2)
+check("where the same press on auto follows it", went == [3], str(went))
+v.links_by_page = {}
+v._html.pop(1, None)
+
+# A typo in someone's mousemap is otherwise silent: the gesture would
+# quietly do the default thing for the life of the binding.
+view._status.pop("pdfpane_err", None)
+press_pt(mid_x, mid_y, button=2, action="sauce")
+check("an unknown action says so instead of guessing",
+      "unknown click action" in (view._status.get("pdfpane_err") or ""),
+      view._status.get("pdfpane_err"))
 
 print()
 if FAILURES:

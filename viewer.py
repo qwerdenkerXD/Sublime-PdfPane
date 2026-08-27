@@ -1745,7 +1745,7 @@ class Viewer:
         if by_page:
             self.repaint_pages(set(by_page))
 
-    def click(self, x, y, modifiers=None, button=1):
+    def click(self, x, y, modifiers=None, button=1, action="auto"):
         """A press landed on the page, at layout point (x, y).
 
         The successor to _navigate, and the difference is the whole of M8:
@@ -1759,6 +1759,20 @@ class Viewer:
         Coordinates are LAYOUT units, the caller having converted from the
         window (`view.window_to_layout`), because only the caller has a view.
         Everything from here is arithmetic the pure modules already do.
+
+        `action` is for a caller that already knows what the press means --
+        a mouse binding, where the gesture IS the instruction and reading
+        modifiers off it would be reading the binding back to itself:
+
+            "auto"    dispatch on the modifiers, which is what a press on
+                      an anchor does
+            "focus"   focus the pane and stop
+            "source"  inverse search at this point, whatever is held
+
+        A mousemap is the one caller that reaches here without an anchor:
+        measured 2026-08-27, button 2 over a phantom does fire a mousemap,
+        with coordinates. So a gesture bound there can act on a point the
+        page draws nothing for -- no anchor, and therefore no hand.
         """
         modifiers = modifiers or {}
         # Any press on the page means the reader is looking at this tab, and
@@ -1766,6 +1780,8 @@ class Viewer:
         # left, the text is what carries click-to-focus, so a press that
         # turns out to land on nothing must still focus the pane.
         self.take_focus()
+        if action == "focus":
+            return                          # focusing was the whole point
         if self.layout is None:
             return debug("click before the geometry landed")
         hit = self.layout.point_pt(x, y, self._pad)
@@ -1779,7 +1795,8 @@ class Viewer:
               % (page + 1, x_pt, y_pt,
                  (" " + "+".join(sorted(k for k, v in modifiers.items() if v)))
                  if any(modifiers.values()) else ""))
-        if modifiers.get("ctrl") and modifiers.get("shift"):
+        if action == "source" or (modifiers.get("ctrl")
+                                  and modifiers.get("shift")):
             return self.inverse_search_at(page, x_pt, y_pt)
         index = self._link_at(page, x_pt, y_pt)
         if index is not None:

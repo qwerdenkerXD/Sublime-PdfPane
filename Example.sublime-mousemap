@@ -23,6 +23,29 @@
 // command named jump_to_pdf, which PdfPane deliberately does not define --
 // LaTeXTools defines one of its own, and two packages cannot own a name.
 // Use the binding below instead.
+//
+// ---------------------------------------------------------------------
+// AND THE OTHER DIRECTION: ctrl+right-click a line of the PDF and its
+// source opens. One step -- no arming, nothing drawn on the page.
+//
+// This works where a left click cannot, and the difference is worth
+// knowing. minihtml takes button 1 over a phantom whether or not there is
+// a link under the pointer, so a left click only reaches PdfPane where the
+// page has drawn an anchor -- and an anchor is exactly where the hand
+// pointer appears. Button 2 is not taken: a mousemap sees it, with
+// coordinates, anywhere on the page. So this gesture costs no anchor and
+// therefore no hand: the page stays paper.
+//
+// PLAIN right-click is left alone deliberately -- it is Sublime's context
+// menu, which is where PdfPane's own actions live. A press_command here
+// would take the gesture before the menu ran, because Sublime binds
+// button2 as a "command" rather than a "press_command". Hence ctrl, which
+// Sublime's own mousemap leaves free (it takes shift, shift+ctrl and
+// shift+alt); alt+button2 is free too if ctrl is spoken for.
+//
+// "action" says what the gesture means instead of leaving it to be read
+// off the modifiers -- with a binding, the gesture IS the instruction.
+// "focus" and "auto" are the other two.
 [
 	{
 		"button": "button1", "count": 1, "modifiers": ["ctrl", "shift"],
@@ -31,6 +54,14 @@
 		"context": [
 			{"key": "selector", "operator": "equal",
 			 "operand": "text.tex.latex"}
+		]
+	},
+	{
+		"button": "button2", "count": 1, "modifiers": ["ctrl"],
+		"press_command": "pdf_pane_page_click",
+		"press_args": {"action": "source"},
+		"context": [
+			{"key": "setting.pdf_pane", "operand": true}
 		]
 	}
 ]

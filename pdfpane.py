@@ -1778,17 +1778,30 @@ class PdfPanePageClickCommand(PdfPaneBase):
         before run() is ever called -- see sublime_plugin.py."""
         return True
 
-    def run(self, edit, event=None):
+    #: What a binding may ask for. "auto" reads the modifiers, the others
+    #: say what the gesture means and ignore them.
+    ACTIONS = ("auto", "focus", "source")
+
+    def run(self, edit, event=None, action="auto"):
         viewer = self.viewer()
         if viewer is None:
             return
+        if action not in self.ACTIONS:
+            # A typo in someone's mousemap, which is otherwise silent: the
+            # gesture would quietly do the default thing forever.
+            self.view.set_status(
+                "pdfpane_err",
+                "PdfPane: unknown click action %r -- expected one of %s"
+                % (action, ", ".join(self.ACTIONS)))
+            action = "auto"
         if event is None:
             # Loud, because this is the one failure the reader would
             # otherwise experience as "clicking the page does nothing", and
             # from the outside that is indistinguishable from a hotspot that
             # was never drawn. The two have opposite fixes.
             V.debug("page click arrived with NO event -- want_event() is not "
-                  "being honoured on this build; the press cannot be placed")
+                    "being honoured on this build; the press cannot be "
+                    "placed")
             return viewer.take_focus()
         try:
             x, y = self.view.window_to_layout((event["x"], event["y"]))
@@ -1797,7 +1810,7 @@ class PdfPanePageClickCommand(PdfPaneBase):
                   % (event, e))
             return viewer.take_focus()
         viewer.click(x, y, event.get("modifier_keys"),
-                     event.get("button", 1))
+                     event.get("button", 1), action)
 
 
 class PdfPaneSyncSourceCommand(PdfPaneBase):

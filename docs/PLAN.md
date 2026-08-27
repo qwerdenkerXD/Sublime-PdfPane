@@ -1294,6 +1294,17 @@ The cost of using **plain** button 2 is the context menu, which is where the
 actions are meant to live — so the plain gesture stays Sublime's, and
 anything of ours takes a modifier.
 
+**Built, 2026-08-27.** `pdf_pane_page_click` takes an `action` argument —
+`"auto"` (dispatch on the modifiers, which is what a press on an anchor
+does), `"focus"`, `"source"` — because with a binding the gesture *is* the
+instruction, and reading modifiers off it would be reading the binding back
+to itself. An unknown value says so in the status bar rather than quietly
+doing the default thing for the life of the binding.
+`Example.sublime-mousemap` carries `ctrl`+button2 → `{"action": "source"}`,
+opt-in like the forward-search gesture beside it and for the same reason:
+mousemaps have no `context` key before 4151 and this package declares
+`>=4107`.
+
 **D is the one that changes a design decision.** A tooltip needs neither an
 anchor nor a hand, so *"which of these can I click, and what happens if I
 do"* can be answered by resting the pointer on the thing — per element,

@@ -117,8 +117,21 @@ that focuses without raising a menu:
 	}
 ```
 
-- [ ] **Delete the entries again** afterwards. They override ordinary
+- [ ] **Delete the probe entries again** afterwards. They override ordinary
       clicking inside PdfPane tabs while they are there.
+
+**And the gesture it made possible, ready to try.**
+`Example.sublime-mousemap` now carries a second entry:
+`ctrl`+right-click a line of the PDF and its source opens — one step, no
+arming, and nothing drawn on the page, because button 2 needs no anchor.
+
+- [ ] Paste that entry into your own mouse map and `ctrl`+right-click a
+      line. Does the source open at it? And does a **plain** right-click
+      still raise the menu — it must, since a `press_command` on plain
+      button 2 would take the gesture before the menu ran.
+- [ ] Try it on a page where nothing is armed and the pointer is an arrow
+      throughout. That is the point: the gesture reaches a place the page
+      draws nothing for.
 
 ## Settings, before anything else
 
