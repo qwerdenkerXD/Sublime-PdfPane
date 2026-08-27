@@ -292,7 +292,13 @@ they are not going to be fixed:
   by the same mechanism; it is not built. To copy, run *PdfPane: Extract text
   of current page* (or *of whole document*), which opens the text in an
   ordinary tab you can select in.
-- **No annotations, no forms.** PdfPane is a reader.
+- **Annotations are shown, not made.** A highlight, a note or a shape
+  someone else left in the file is drawn by the renderer as part of the
+  page, and PdfPane adds what the picture cannot show: rest the pointer on
+  one that carries a comment and a tooltip names it, click it and the text
+  opens. Creating them is not built. Reading them needs the MuPDF backend —
+  Poppler draws them and cannot be asked what they are.
+- **No forms.** PdfPane is a reader.
 - **A regular expression matches the raw text, not the folded form.** The
   literal search folds ligatures, quotes and diacritics, so `Grosse` finds
   `Größe`; a pattern is written against the characters that are on the page,

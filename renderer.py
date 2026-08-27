@@ -120,6 +120,52 @@ class PageLink:
             self.page, self.box, self.target, self.uri)
 
 
+class PageAnnotation:
+    """One annotation already in a document.
+
+    `rects` is a LIST, because a text-markup annotation has one rectangle
+    per line of text it covers: a highlight running over three lines is
+    three rects, not one box with the margins swallowed.
+
+    They are in the same space as the structured text and the link boxes --
+    PDF points, /Rotate applied, y down from the top -- but that is true of
+    the quads and the rect, and **not** of `getBounds()`. Measured
+    2026-08-27 on `synctex/rotated.pdf` (CropBox inset into A4, /Rotate 90):
+    a highlight written at the stext box of its first line read back with
+    `getQuadPoints()` exactly, and with `getBounds()` at
+    `[118.7, 32.6, 196.7, 195.0]` for a quad union of
+    `[152.7, 41.6, 162.7, 186.0]`. On an unrotated page the two agree to
+    within mupdf's own padding, so a reader who reached for the uniform
+    accessor -- `getBounds()` answers for every kind, where `getRect()`
+    throws on a Highlight -- would see it work everywhere but on rotated
+    pages, which is the shape of every bug this package keeps writing rules
+    about.
+
+    `colour` is (r, g, b) in 0..1, or None where the annotation has none.
+    """
+
+    __slots__ = ("page", "kind", "rects", "contents", "colour")
+
+    def __init__(self, page, kind, rects, contents="", colour=None):
+        self.page = page            # 0-based
+        self.kind = kind            # "Highlight", "Text", "Square", ...
+        self.rects = list(rects)    # [(x0, y0, x1, y1), ...]
+        self.contents = contents
+        self.colour = colour
+
+    def box(self):
+        """The enclosing rectangle, computed here rather than read from
+        mupdf -- see the note above about getBounds()."""
+        if not self.rects:
+            return None
+        return (min(r[0] for r in self.rects), min(r[1] for r in self.rects),
+                max(r[2] for r in self.rects), max(r[3] for r in self.rects))
+
+    def __repr__(self):
+        return "PageAnnotation(p%d, %s, %d rect(s), %r)" % (
+            self.page, self.kind, len(self.rects), self.contents[:40])
+
+
 class PageBox:
     """The geometry of one page.
 
@@ -836,6 +882,12 @@ class Backend:
     # clickable there -- and that is a gap to announce rather than a failure
     # to log.
     supports_links = False
+
+    # Reading the annotations a file already carries. Poppler renders them
+    # into the page image but has no dumper, so the bands and the contents
+    # are MuPDF-only -- the page still LOOKS right on Poppler, it just
+    # cannot be asked what is on it.
+    supports_annotations = False
     speed_factor = 1.0
 
     def __init__(self, tools):
@@ -895,6 +947,10 @@ class Backend:
 
     def links(self, pdf, password=None):
         """Clickable rectangles, as PageLink, or [] where unsupported."""
+        return []
+
+    def annotations(self, pdf, password=None):
+        """The annotations already in a file, or [] where unsupported."""
         return []
 
 
@@ -978,6 +1034,65 @@ if (locked) {
 #
 #   getLinks() bounds are in the rendered box's space, the same one the
 #   structured text uses, so no separate transform is needed.
+# The annotations a file already carries. One line per RECT rather than per
+# annotation, with the annotation's index on it, because a text-markup
+# annotation has one quad per line of text it covers and joining them here
+# would mean inventing a separator that the contents could contain.
+#
+# Quads first, rect second, and getBounds() nowhere: see PageAnnotation for
+# what that ordering is protecting against.
+_ANNOTS_JS = _OPEN_JS + r"""
+function boxOfQuad(q) {
+	var x0 = q[0], y0 = q[1], x1 = q[0], y1 = q[1];
+	for (var i = 2; i < 8; i += 2) {
+		if (q[i] < x0) x0 = q[i];
+		if (q[i] > x1) x1 = q[i];
+		if (q[i + 1] < y0) y0 = q[i + 1];
+		if (q[i + 1] > y1) y1 = q[i + 1];
+	}
+	return [x0, y0, x1, y1];
+}
+if (locked) {
+	reportLock();
+} else {
+	var n = doc.countPages();
+	for (var i = 0; i < n; i++) {
+		var page = doc.loadPage(i);
+		var annots = [];
+		try { annots = page.getAnnotations(); } catch (e) { annots = []; }
+		for (var j = 0; j < annots.length; j++) {
+			var a = annots[j];
+			var kind = "Unknown";
+			try { kind = String(a.getType()); } catch (e) { }
+			var contents = "";
+			try { contents = String(a.getContents()); } catch (e) { }
+			var colour = "";
+			try {
+				var c = a.getColor();
+				if (c && c.length) colour = c.join(",");
+			} catch (e) { }
+			var rects = [];
+			try {
+				var q = a.getQuadPoints();
+				for (var k = 0; k < q.length; k++)
+					rects.push(boxOfQuad(q[k]));
+			} catch (e) { }
+			if (rects.length === 0) {
+				try { rects.push(a.getRect()); } catch (e) { }
+			}
+			for (var k = 0; k < rects.length; k++) {
+				var r = rects[k];
+				print("N\t" + i + "\t" + j + "\t" + r[0] + "\t" + r[1] +
+				      "\t" + r[2] + "\t" + r[3] + "\t" +
+				      kind.replace(/[\r\n\t]+/g, " ") + "\t" + colour +
+				      "\t" + contents.replace(/[\r\n\t]+/g, " "));
+			}
+		}
+	}
+}
+"""
+
+
 _LINKS_JS = _OPEN_JS + r"""
 if (locked) {
 	reportLock();
@@ -1127,6 +1242,7 @@ class MuPdfBackend(Backend):
     supports_outline = True
     supports_invert = True
     supports_links = True
+    supports_annotations = True
     supports_stext = True
     supports_tint = True
     speed_factor = 1.0
@@ -1416,6 +1532,41 @@ class MuPdfBackend(Backend):
             links.append(PageLink(page, box,
                                   target if target >= 0 else None, uri))
         return links
+
+    def annotations(self, pdf, password=None):
+        rc, out, err = self._run_js(_ANNOTS_JS, pdf, password=password)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
+        found = {}
+        order = []
+        for line in out.splitlines():
+            if not line.startswith("N\t"):
+                continue
+            fields = line.split("\t", 9)
+            if len(fields) < 10:
+                continue
+            try:
+                page = int(fields[1])
+                index = int(fields[2])
+                rect = tuple(float(v) for v in fields[3:7])
+            except ValueError:
+                continue
+            colour = None
+            if fields[8]:
+                try:
+                    parts = tuple(float(v) for v in fields[8].split(","))
+                    colour = parts if len(parts) == 3 else None
+                except ValueError:
+                    colour = None
+            key = (page, index)
+            if key not in found:
+                # The rects arrive in the order mupdf reports the quads,
+                # which is reading order within the annotation.
+                found[key] = PageAnnotation(page, fields[7], [], fields[9],
+                                            colour)
+                order.append(key)
+            found[key].rects.append(rect)
+        return [found[key] for key in order]
 
 
 class PopplerBackend(Backend):

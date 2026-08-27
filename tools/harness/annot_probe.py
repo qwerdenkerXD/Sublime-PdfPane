@@ -1,0 +1,212 @@
+"""Probe: the annotations a file already has, end to end.
+
+M8 phase 2. PdfPane showed nothing of them until now on any backend --
+mutool draws them INTO the page image, so a highlight was visible while its
+comment was not, and a sticky note was a small icon that could not be
+opened. What this holds to contract:
+
+  * the whole-document pass runs on load, off the text worker, like the
+    link pass beside it, and is not gated by a search stamp;
+  * an annotation with something to say gets a transparent hit area and a
+    tooltip -- and one with nothing to say gets NEITHER, because the page
+    image already shows it completely and an anchor would cost a hand
+    pointer for nothing;
+  * a press inside it opens its text;
+  * a backend that cannot read them declines quietly, the way every other
+    capability declines here.
+
+The fixture is `inherited-box.pdf`, which turned out to carry a real /Text
+note on page 6 all along. The multi-rect case is built here, because no
+shipped fixture has a text-markup annotation and that is the kind with one
+rectangle per line of text it covers.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 annot_probe.py
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+from PdfPane.layout import Layout
+from PdfPane.renderer import detect_backend
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIX = os.path.join(os.path.realpath(os.path.join(HERE, "PdfPane")),
+                   "tests", "fixtures")
+WIDTH = 800
+FAILURES = []
+
+
+def check(label, ok, detail=""):
+    print("%-58s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAILURES.append(label)
+
+
+class FakeView:
+    def __init__(self):
+        self._s = sublime._Settings()
+        self._status = {}
+        self.popups = []
+
+    def id(self): return 1
+    def is_valid(self): return True
+    def window(self): return None
+    def viewport_position(self): return (0.0, 0.0)
+    def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
+    def set_viewport_position(self, p, a=True): pass
+    def text_point(self, row, col): return row
+    def set_status(self, k, v): self._status[k] = v
+    def erase_status(self, k): self._status.pop(k, None)
+    def settings(self): return self._s
+    def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
+    def size(self): return 0
+    def show_popup(self, html, flags=0, location=0, w=0, h=0):
+        self.popups.append((html, location))
+
+
+def settle(v, rounds=80):
+    for _ in range(rounds):
+        with v.text_cond:
+            v._text_wake = True
+            v.text_cond.notify()
+        time.sleep(0.01)
+        sublime.drain()
+
+
+backend = detect_backend("mupdf")
+tmp = tempfile.mkdtemp()
+pdf = os.path.join(tmp, "annotated.pdf")
+shutil.copy(os.path.join(FIX, "inherited-box.pdf"), pdf)
+
+# A Highlight over three consecutive lines of page 1, so the multi-rect
+# case is real: one quad per line, which is what a reader dragging over a
+# paragraph in another editor produces.
+import PdfPane.pdftext as pdftext
+page1 = pdftext.parse_xml(backend.stext(pdf, [1], "xml"))[0]
+rows = [line.box for line in page1.lines[:3]]
+script = os.path.join(tmp, "w.js")
+with open(script, "w") as fh:
+    fh.write("""
+var d = Document.openDocument(scriptArgs[0]);
+var p = d.loadPage(0);
+var a = p.createAnnotation('Highlight');
+var quads = [];
+var parts = scriptArgs[1].split(';');
+for (var i = 0; i < parts.length; i++) {
+	var b = parts[i].split(' ').map(Number);
+	quads.push([b[0], b[1], b[2], b[1], b[0], b[3], b[2], b[3]]);
+}
+a.setQuadPoints(quads);
+a.setContents(scriptArgs[2]);
+a.update();
+var q = p.createAnnotation('Square');
+q.setRect([40, 600, 200, 640]);
+q.update();                      /* no contents: nothing to say */
+d.save(scriptArgs[0], 'incremental');
+""")
+NOTE = "Three lines of it, and a comment long enough to need wrapping."
+subprocess.run(
+    backend.argv("mutool", "run", backend.path(script), backend.path(pdf),
+                 ";".join(" ".join(str(v) for v in r) for r in rows), NOTE),
+    capture_output=True)
+
+view = FakeView()
+v = V.Viewer(view, pdf, backend)
+v.layout = Layout(backend.geometry(pdf), chrome=24.0)
+v.layout.set_width(WIDTH)
+v.width = WIDTH
+v.visible = (0, 2)
+
+# ----------------------------------------------------------------------
+# 1. the pass
+# ----------------------------------------------------------------------
+check("nothing is read before it is asked for", v.annots_state == "absent",
+      v.annots_state)
+v.start_annots()
+settle(v)
+check("the pass completes", v.annots_state == "ready", v.annots_state)
+check("and finds both pages", sorted(v.annots_by_page) == [0, 5],
+      str(sorted(v.annots_by_page)))
+check("it is idempotent", (v.start_annots() or v.annots_state) == "ready")
+
+marked = [a for a in v.annots_by_page[0] if a.kind == "Highlight"]
+check("a highlight over three lines keeps three rects",
+      marked and len(marked[0].rects) == 3,
+      "%d rect(s)" % (len(marked[0].rects) if marked else 0))
+check("in the space the text is in",
+      marked and all(abs(r[1] - row[1]) < 1.5
+                     for r, row in zip(marked[0].rects, rows)),
+      str([round(r[1], 1) for r in marked[0].rects]) + " vs "
+      + str([round(r[1], 1) for r in rows]))
+check("and the fixture's own note is read too",
+      any(a.kind == "Text" and a.contents for a in v.annots_by_page[5]))
+
+# ----------------------------------------------------------------------
+# 2. what the page draws for them
+# ----------------------------------------------------------------------
+v.cache[0] = v.placeholder
+w0, h0 = v.layout.page_size(0)
+bands, hrefs, titles = v.page_bands(0, w0, h0)
+hot = [(b, t) for b, href, t in zip(bands, hrefs, titles)
+       if href == V.CLICK_HREF]
+check("the annotation with a note gets one hit area per rect",
+      len(hot) == 3, "%d" % len(hot))
+check("each carries its text as a tooltip",
+      all(t and NOTE[:20] in t for _b, t in hot),
+      str(hot[0][1])[:60] if hot else "")
+check("and names the kind first",
+      all(t.startswith("Highlight:") for _b, t in hot))
+# The Square has no contents. The page image already shows it completely,
+# so an anchor would buy a hand pointer and nothing else.
+check("the one with nothing to say gets no anchor at all", len(hot) == 3,
+      "%d anchors for 2 annotations" % len(hot))
+
+# ----------------------------------------------------------------------
+# 3. the press
+# ----------------------------------------------------------------------
+rect = marked[0].rects[1]
+mid = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
+check("a point inside it finds it", v.annot_at(0, *mid) is marked[0])
+check("a point outside finds nothing",
+      v.annot_at(0, rect[0] - 40.0, mid[1]) is None)
+
+scale = w0 / v.layout.boxes[0].w_pt
+del view.popups[:]
+v.click(mid[0] * scale + v._pad,
+        v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale)
+check("a press on it opens its text", len(view.popups) == 1,
+      "%d popup(s)" % len(view.popups))
+check("and the popup carries the note",
+      view.popups and NOTE.split(",")[0] in view.popups[0][0],
+      view.popups[0][0][-80:] if view.popups else "")
+
+# ----------------------------------------------------------------------
+# 4. a backend that cannot read them
+# ----------------------------------------------------------------------
+class NoAnnots:
+    name = "poppler-ish"
+    supports_annotations = False
+    supports_links = False
+    supports_stext = False
+
+
+v2 = V.Viewer(FakeView(), pdf, NoAnnots())
+v2.layout = v.layout
+v2.start_annots()
+check("a backend without the capability declines quietly",
+      v2.annots_state == "unsupported", v2.annots_state)
+check("and draws nothing", not v2.annots_by_page)
+
+shutil.rmtree(tmp, ignore_errors=True)
+print()
+if FAILURES:
+    print("FAILED: " + ", ".join(FAILURES))
+    sys.exit(1)
+print("annot_probe: all checks passed")

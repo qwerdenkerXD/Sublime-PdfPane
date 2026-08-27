@@ -1752,7 +1752,7 @@ in one line: *"and indexes nothing — FAIL: complete"*.
 
 **Net: 767 lines out, 300 in.**
 
-### Phase 2 — show the annotations a file already has
+### Phase 2 — show the annotations a file already has  *(done 2026-08-27)*
 
 PdfPane shows **nothing** of annotations made in other readers. Independent
 of writing, that is a gap worth closing, and it builds the model Phase 3
@@ -1770,6 +1770,36 @@ writes into.
   (`viewer.py:1626`), delivered through the existing text-worker queue;
   store `annots_by_page`; draw as overlay bands through `page_bands` with a
   new `BAND_RANK_ANNOT`; a click on one shows its contents.
+
+**Built, and one thing about it is different from the plan.** The plan said
+"draw as overlay bands", and the bands are **transparent**: mutool renders
+annotations into the page image already, so painting them again would double
+the ink and shift the colour of every highlight in the document. What is
+missing is not the picture, it is the words — a sticky note is a small icon
+whose text is unreachable, and a highlight says nothing about the comment
+attached to it. So an annotation gets a hit area and a `title`, and **only
+if it has contents**: one with nothing to say is completely drawn already
+and an anchor would cost a hand pointer for nothing.
+
+A press on one opens a popup, because a note is prose and the status bar
+truncates silently.
+
+**And the coordinate rule is the opposite of the convenient one.**
+`getRect()` throws on a Highlight -- *"Highlight annotations have no Rect
+property"* -- while **`getBounds()` answers for every kind**, which makes it
+the obvious uniform accessor. It is wrong. Measured on
+`synctex/rotated.pdf` (CropBox inset into A4, /Rotate 90): a highlight
+written at the stext box of its first line, `[152.7, 41.6, 162.7, 186.0]`,
+read back from `getQuadPoints()` **exactly** and from `getBounds()` as
+`[118.7, 32.6, 196.7, 195.0]`. On an unrotated page the two agree to within
+mupdf's own padding, so the wrong accessor works everywhere except rotated
+pages — and `cropped.pdf` is 2.3 pt out, which nothing would notice. The
+parser reads quads, then rect, and never bounds; `tests/test_renderer.py`
+fails if that order changes.
+
+`inherited-box.pdf` turned out to carry a real `/Text` note on page 6 all
+along, so the read path is tested against a document nobody wrote for the
+purpose.
 
 ### Phase 3 — create annotations
 

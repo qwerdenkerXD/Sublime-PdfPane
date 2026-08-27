@@ -960,6 +960,97 @@ class TestLinks(unittest.TestCase):
         self.assertEqual(POPPLER.links(INHERITED), [])
 
 
+class TestAnnotations(unittest.TestCase):
+    """The annotations a file already carries.
+
+    `inherited-box.pdf` turned out to have one all along -- a `/Text` note
+    on page 6, put there by whoever built the DVI manual -- so this reads a
+    real document's real annotation rather than one the suite wrote for
+    itself. The write side is fixture-built, because no shipped fixture has
+    a text-markup annotation and that is the kind with more than one rect.
+    """
+
+    @needs_mupdf
+    def test_a_real_document_reports_its_annotation(self):
+        found = MUPDF.annotations(INHERITED)
+        self.assertEqual(len(found), 1, "the DVI manual has one /Text note")
+        note = found[0]
+        self.assertEqual(note.page, 5)
+        self.assertEqual(note.kind, "Text")
+        self.assertEqual(len(note.rects), 1)
+        self.assertTrue(note.contents, "it carries text")
+
+    @needs_mupdf
+    def test_a_document_with_none_says_so(self):
+        self.assertEqual(MUPDF.annotations(OUTLINE), [])
+
+    def test_the_base_backend_has_no_annotations(self):
+        self.assertEqual(Backend.annotations(None, "x.pdf"), [])
+
+    @needs_poppler
+    def test_poppler_has_none_either(self):
+        """It renders them into the page image and cannot be asked what
+        they are, which is how every other capability declines here."""
+        self.assertEqual(POPPLER.annotations(INHERITED), [])
+
+    def test_the_capability_flags_agree_with_the_methods(self):
+        self.assertFalse(Backend.supports_annotations)
+        self.assertTrue(MuPdfBackend.supports_annotations)
+        self.assertFalse(PopplerBackend.supports_annotations)
+
+    @needs_mupdf
+    def test_the_rects_are_in_the_space_the_text_is_in(self):
+        """The one that would have shipped wrong.
+
+        `getBounds()` answers for every kind where `getRect()` throws on a
+        Highlight, so it is the obvious uniform accessor -- and on a page
+        with /Rotate it reports a box the annotation is not in. Measured
+        2026-08-27: a highlight written at [152.7, 41.6, 162.7, 186.0] read
+        back from getBounds() as [118.7, 32.6, 196.7, 195.0], while its
+        quads round-tripped exactly. So the parser must read quads, then
+        rect, and never bounds.
+        """
+        import subprocess
+        from pdftext import parse_xml
+        tmp = tempfile.mkdtemp()
+        try:
+            for name in ("cropped", "rotated"):
+                src = os.path.join(HERE, "fixtures", "synctex", name + ".pdf")
+                if not os.path.exists(src):
+                    continue
+                pdf = os.path.join(tmp, name + ".pdf")
+                shutil.copy(src, pdf)
+                page = parse_xml(MUPDF.stext(pdf, [1], "xml"))[0]
+                box = page.lines[0].box
+                script = os.path.join(tmp, "w.js")
+                with open(script, "w") as fh:
+                    fh.write(
+                        "var d = Document.openDocument(scriptArgs[0]);\n"
+                        "var p = d.loadPage(0);\n"
+                        "var b = scriptArgs[1].split(' ').map(Number);\n"
+                        "var a = p.createAnnotation('Highlight');\n"
+                        "a.setQuadPoints([[b[0],b[1],b[2],b[1],"
+                        "b[0],b[3],b[2],b[3]]]);\n"
+                        "a.update();\n"
+                        "d.save(scriptArgs[0], 'incremental');\n")
+                subprocess.run(
+                    MUPDF.argv("mutool", "run", MUPDF.path(script),
+                               MUPDF.path(pdf),
+                               " ".join(str(v) for v in box)),
+                    capture_output=True)
+                found = [a for a in MUPDF.annotations(pdf)
+                         if a.kind == "Highlight"]
+                self.assertEqual(len(found), 1, name)
+                got = found[0].rects[0]
+                for i, (a, b) in enumerate(zip(got, box)):
+                    self.assertAlmostEqual(
+                        a, b, delta=1.0,
+                        msg="%s: rect %d is %.1f, the text is at %.1f"
+                            % (name, i, a, b))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 def decode_rgb_png(raw):
     """Minimal 8-bit RGB PNG decoder: (width, height, rows of (r,g,b)).
 

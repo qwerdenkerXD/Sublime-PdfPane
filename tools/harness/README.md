@@ -118,6 +118,14 @@ job in flight — that is how the links race above was reproduced.
   still finds a line, a press on blank paper finds nothing and says so, and
   a press focuses the pane whatever else it does.
 
+- `annot_probe.py` — **the annotations a file already has.** M8 phase 2:
+  the whole-document pass off the text worker, the hit area and tooltip an
+  annotation with a comment gets, the press that opens its text, and the
+  backend that declines. It builds its own three-line highlight, because no
+  shipped fixture has a text-markup annotation and that is the kind with one
+  rectangle per line — but the `/Text` note it also reads is real, and was
+  sitting in `inherited-box.pdf` unnoticed the whole time.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

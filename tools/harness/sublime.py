@@ -2,6 +2,16 @@ import os
 import tempfile
 
 LAYOUT_BLOCK = 2
+LAYOUT_INLINE = 0
+# Popup flags, same values as the real module: a stub that is missing a
+# constant turns a working call into an AttributeError, and a caller that
+# guards its API calls swallows it -- which is how the annotation popup
+# came back "0 popups" while the code was right.
+COOPERATE_WITH_AUTO_COMPLETE = 2
+HIDE_ON_MOUSE_MOVE = 4
+HIDE_ON_MOUSE_MOVE_AWAY = 8
+KEEP_ON_SELECTION_MODIFIED = 16
+HIDE_ON_CHARACTER_EVENT = 32
 OP_EQUAL = 0
 OP_NOT_EQUAL = 1
 _pending = []

@@ -112,6 +112,10 @@ MAX_HIT_BANDS = 500
 # text, and any tint at all would repaint the whole document.
 BAND_LINK = translucent_png((0, 0, 0, 0))
 
+# Annotations are drawn into the page image by mutool itself, so this band
+# is a hit area and nothing else -- see page_bands.
+BAND_ANNOT = BAND_LINK
+
 # While a click is armed, the targets are shown. "Click a line" is not a
 # usable instruction if the lines are invisible -- and a reader who clicks
 # and gets nothing cannot tell an inert page from a missed line. Light
@@ -175,6 +179,20 @@ BAND_PROBE_FAINT = translucent_png((90, 175, 255, 46))
 CLICK_HREF = "subl:pdf_pane_page_click"
 
 
+def _annot_label(annot):
+    """What an annotation's tooltip says: its kind, then what it says.
+
+    Sublime's tooltip splits a title on newlines, so a note written as a
+    paragraph arrives as one long line -- which the tooltip wraps itself.
+    Cut it, because a whole page of text in a hover is worse than a hint
+    that there is more; the click shows all of it.
+    """
+    text = " ".join(annot.contents.split())
+    if len(text) > 160:
+        text = text[:157] + "..."
+    return "%s: %s" % (annot.kind, text) if text else annot.kind
+
+
 def _link_label(link):
     """What a link's tooltip says: where it goes.
 
@@ -227,7 +245,8 @@ BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
 BAND_RANK_PROBE = 2
 BAND_RANK_TEX = 3
-BAND_RANK_LINK = 4
+BAND_RANK_ANNOT = 4
+BAND_RANK_LINK = 5
 
 # One colour per probe band, so a press can be reported by what was pressed
 # rather than by where the reader thinks they pressed.
@@ -624,6 +643,7 @@ class Viewer:
         self._text_wake = False
         self._index_want = None     # (lo, hi) chunk the worker should read
         self._links_want = False    # one whole-document link pass
+        self._annots_want = False   # and one for the annotations
         self._repairing = False     # a buffer repair is queued on the UI thread
         self.last_anchor = None     # where the reader was, while the buffer
                                     # still described the pages
@@ -656,6 +676,14 @@ class Viewer:
         # cross-reference without searching first must not get nothing.
         self.links_by_page = {}
         self.links_state = "absent"
+
+        # The annotations already in the file, page -> [PageAnnotation].
+        # Read on the same pass and for the same reason: they describe the
+        # document rather than a query, and mutool draws them into the page
+        # image, so what is missing without this is their TEXT, not their
+        # picture.
+        self.annots_by_page = {}
+        self.annots_state = "absent"
 
         # -- SyncTeX ---------------------------------------------------------
         # Unmerged text boxes, page -> array('f') of flat quads in rendered
@@ -774,8 +802,12 @@ class Viewer:
         self._ensure_worker()
         self.sync_wanted()
         # Links are read now, not on the first search: a reader who clicks a
-        # cross-reference without searching first must not get nothing.
+        # cross-reference without searching first must not get nothing. The
+        # annotations go with them: both describe the document rather than
+        # a query, both are one cheap pass, and a highlight someone else
+        # made should be on the page the first time it is drawn.
         self.start_links()
+        self.start_annots()
         # And the text index, but only for a document that has synctex data:
         # its line boxes are the click targets for inverse search, and a
         # click cannot wait for them. An ordinary PDF still indexes lazily,
@@ -1416,6 +1448,9 @@ class Viewer:
         if self._links_want:
             self._links_want = False
             return ("links",)
+        if self._annots_want:
+            self._annots_want = False
+            return ("annots",)
         if self._index_want is not None:
             lo, hi = self._index_want
             self._index_want = None
@@ -1456,6 +1491,9 @@ class Viewer:
                 elif job[0] == "links":
                     payload = self.backend.links(self.path,
                                                  password=self.password)
+                elif job[0] == "annots":
+                    payload = self.backend.annotations(
+                        self.path, password=self.password)
                 else:
                     payload = self._read_hits(job[1], query, flags)
             except Exception as e:
@@ -1515,6 +1553,8 @@ class Viewer:
             # forever, having already moved off "absent".
             if job[0] == "links":
                 self.links_state = "absent"
+            elif job[0] == "annots":
+                self.annots_state = "absent"
             return
 
         # Links carry no query, so the search stamp must not gate them.
@@ -1524,6 +1564,12 @@ class Viewer:
         # retried, and silently cost the tab every hotspot until a reload.
         if job[0] == "links":
             self._deliver_links(payload, error)
+            return
+
+        # Same reasoning: an annotation belongs to the document, not to a
+        # query, so the search stamp must not gate it either.
+        if job[0] == "annots":
+            self._deliver_annots(payload, error)
             return
 
         # Neither does an index chunk: it describes the DOCUMENT, which is
@@ -1688,6 +1734,95 @@ class Viewer:
             self._text_wake = True
             self.text_cond.notify()
 
+    def start_annots(self):
+        """Read the document's annotations once. Cheap and idempotent.
+
+        PdfPane showed nothing of them until now, on any backend. mutool
+        draws them into the page image, so a highlight was visible and its
+        note was not, and a sticky note was a small icon that could not be
+        opened.
+        """
+        if self.annots_state != "absent" or not self.layout:
+            return
+        if not self.backend.supports_annotations:
+            # Not a failure, and not worth a message: Poppler renders them
+            # and has no dumper, so the page still looks right.
+            self.annots_state = "unsupported"
+            return
+        self.annots_state = "reading"
+        self._ensure_text_worker()
+        with self.text_cond:
+            self._annots_want = True
+            self._text_wake = True
+            self.text_cond.notify()
+
+    def _deliver_annots(self, annots, error):
+        if error or annots is None:
+            self.annots_state = "failed"
+            print("PdfPane: could not read annotations: %s"
+                  % (error or "no data"))
+            return
+        by_page = {}
+        for annot in annots:
+            if annot.rects:
+                by_page.setdefault(annot.page, []).append(annot)
+        self.annots_by_page = by_page
+        self.annots_state = "ready"
+        if by_page:
+            debug("annotations: %d on %d page(s)"
+                  % (sum(len(v) for v in by_page.values()), len(by_page)))
+            self.repaint_pages(set(by_page))
+
+    def annot_at(self, page, x_pt, y_pt):
+        """The annotation under a point, or None.
+
+        Last wins, as with links: the later of two overlapping ones is the
+        more specific, and a note left on top of a highlight is the thing
+        the reader is pointing at.
+        """
+        found = None
+        for annot in self.annots_by_page.get(page) or ():
+            for x0, y0, x1, y1 in annot.rects:
+                if x0 <= x_pt <= x1 and y0 <= y_pt <= y1:
+                    found = annot
+                    break
+        return found
+
+    def _show_annot(self, annot):
+        """Put an annotation's text where it can be read.
+
+        A popup rather than the status bar: a note is prose and can run to a
+        paragraph, and the status bar truncates it silently. minihtml is the
+        only surface here that wraps.
+        """
+        style = self.view.style() if self.view.is_valid() else {}
+        html = ('<body id="pdfpane-annot" style="margin:0; padding:0.6rem;">'
+                '<div style="color:%s;"><b>%s</b></div>'
+                '<div style="color:%s; padding-top:0.4rem;">%s</div>'
+                '</body>'
+                % (overlay.attr(style.get("bluish", "#6699cc")),
+                   overlay.attr(annot.kind),
+                   overlay.attr(style.get("foreground", "#d8dee9")),
+                   overlay.attr(" ".join(annot.contents.split()))))
+        point = 0
+        if self.view.is_valid():
+            # The page's own line, so the popup opens beside the page it
+            # belongs to rather than wherever the caret happens to be.
+            try:
+                point = self.view.text_point(annot.page, 0)
+            except Exception:
+                point = 0
+        # The flag is read OUTSIDE the guard on purpose. A missing constant
+        # is a bug in this file, not a failure of the call, and putting it
+        # inside meant the guard swallowed an AttributeError and reported
+        # "no popup" about code that was right.
+        flags = sublime.HIDE_ON_MOUSE_MOVE_AWAY
+        try:
+            self.view.show_popup(html, flags, point, 600, 400)
+        except Exception as e:
+            debug("could not show the annotation popup: %s" % e)
+        self._set_sync_status("PdfPane: %s annotation" % annot.kind)
+
     def _deliver_links(self, links, error):
         if error or links is None:
             self.links_state = "failed"
@@ -1763,6 +1898,9 @@ class Viewer:
         index = self._link_at(page, x_pt, y_pt)
         if index is not None:
             return self._follow_link(page, index)
+        annot = self.annot_at(page, x_pt, y_pt)
+        if annot is not None and annot.contents.strip():
+            return self._show_annot(annot)
 
     def _link_at(self, page, x_pt, y_pt):
         """Index of the document's own link under a point, or None.
@@ -2843,6 +2981,26 @@ class Viewer:
                 add(per_hit[i], width_pt, BAND_CURRENT if i == current
                     else BAND_ALL, None, rank=BAND_RANK_HIT)
 
+        # Annotations. NOT painted -- mutool draws them into the page
+        # image already, so a band of ours would double the ink and shift
+        # the colour of every highlight in the document. What is missing is
+        # not the picture, it is the words: a sticky note renders as a small
+        # icon and its text is unreachable, and a highlight someone left a
+        # comment on says nothing about the comment.
+        #
+        # So an annotation gets a transparent hit area and a tooltip, and
+        # only if it has something to say. One with no contents is already
+        # completely drawn and would gain a hand pointer for nothing.
+        annots = self.annots_by_page.get(page)
+        if annots and self.layout:
+            width_pt = self.layout.boxes[page].w_pt
+            for annot in annots:
+                if not annot.contents.strip():
+                    continue
+                for rect in annot.rects:
+                    add([rect], width_pt, BAND_ANNOT, CLICK_HREF,
+                        rank=BAND_RANK_ANNOT, title=_annot_label(annot))
+
         links = self.links_by_page.get(page)
         if links and self.layout:
             width_pt = self.layout.boxes[page].w_pt
@@ -3106,6 +3264,7 @@ class Viewer:
         self.update_status()
         self.sync_wanted()
         self.start_links()
+        self.start_annots()
         # A recompile is exactly when a document gains synctex data, or loses
         # it because the build stopped passing -synctex=1, so this is looked
         # up again rather than assumed to be what it was at load.
@@ -3139,6 +3298,8 @@ class Viewer:
         self.has_text = False
         self.links_by_page = {}
         self.links_state = "absent"
+        self.annots_by_page = {}
+        self.annots_state = "absent"
         self.line_boxes = {}
         self.flash = None
         self._set_sync_status("")
