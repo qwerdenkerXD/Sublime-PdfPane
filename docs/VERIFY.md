@@ -66,25 +66,18 @@ own coordinates.
       arrow. That is the whole point of shaping the anchors — an `<a href>`
       is exactly where the hand appears and nothing can separate them.
 
-- [ ] **The tooltip — cause found, please re-check.** Your observation
-      named it: a PDF *without* synctex showed its tooltips. Such a document
-      has no text index, so it has no row anchors, and its links win the
-      pointer by default. A document with rows has anchors lying over them.
+- [x] **The tooltip. Works.** Your observation named the cause: a PDF
+      *without* synctex showed its tooltips, because such a document has no
+      text index, so no row anchors, so its links win the pointer by
+      default. With rows present, a `hyperref` box reaching a little above
+      the text it marks sorted the link *before* its row — and the row,
+      written after it, took the pointer and carries no title. A link now
+      takes the sort position of the row it lies on.
 
-      A tooltip belongs to whichever element the pointer is over, and where
-      a row and a link overlap that is the later of the two. A `hyperref`
-      box reaches a little above the text it marks, so the link sorted
-      *before* its row, the row was written after it, and the row carries no
-      title. Reproduced headlessly and fixed: a link now takes the sort
-      position of the row it lies on.
-
-      - [ ] Hover a cross-reference or a URL in the **synctex** document
-            again. *Go to page 12*, or the address itself.
-      - [ ] If it still does not appear, the second page of **16G** is the
-            next cut: two rows that are **fully transparent** — what a link
-            band and a text row really are — and two at **40×12 px**, the
-            size of a short cross-reference. Which of those four raise a
-            tooltip?
+      Two things were wrong on the way, both recorded: the placement theory
+      (16G says all four placements fire, the shipped one among them), and
+      "the document has no links". The second was disproved by the same
+      observation that solved it.
 
 - [x] **`ctrl+shift`+click a line of text**, with nothing armed. The source
       should open at that line. This is the gesture that replaces
