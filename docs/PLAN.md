@@ -1283,6 +1283,7 @@ read its comment is the obvious gesture. Untested in the editor; **section
 | **F** right-click on a page | **the context menu opens.** A phantom does NOT swallow button 2 |
 | **H** a `button1` mousemap over anchor-free paper *(2026-08-27)* | **still never fires.** The M4 reading was right and the anchor was never the reason: minihtml takes button 1 over a phantom whether or not there is a link under it |
 | **I** where a right-click focuses *(2026-08-27)* | **everywhere** — on the page, and in the grey space beside it, which is not phantom at all. Button 2 focuses this tab from any pixel of it |
+| **K** a left click in the CHROME between two pages *(2026-08-27)* | **it focuses the pane.** That band is the buffer line each phantom hangs off, and it is real buffer space — the one place in a PdfPane tab where button 1 reaches Sublime at all. Small, though: one line height, ~24 px |
 | **J** a `button2` mousemap over a page *(2026-08-27)* | **it fires, with coordinates — and the context menu does not open.** So mousemaps DO see button 2 over a phantom, and a `press_command` on it pre-empts the menu: Sublime binds `{"button": "button2", "modifiers": [], "command": "context_menu"}`, a `command` rather than a `press_command`, so ours takes the gesture first |
 
 **J is a second click route, and it needs no anchor.** Everything M8 does
@@ -1705,6 +1706,20 @@ to be drawn for it at all.
 
 What a page draws now: **the document's own links. Nothing else at all.**
 The text is arrow throughout.
+
+**And the gap between pages is where a left click still lands.** The chrome
+above each page image is the buffer line its phantom hangs off — real
+buffer space, and the only place in the tab button 1 reaches Sublime, which
+is why a click there focuses the pane natively with no anchor and no hand.
+
+It is one line height, so it takes aiming. `line_padding_top` on the view
+would widen it into a comfortable target and `calibrate()` would follow the
+new measurement without any other change — **and it is not being done**:
+*"we want a pdf view, not a gap view"*. The band is a consequence of the
+layout, not a control surface, and growing the space between pages to make
+a click target out of it would cost every reader margin they did not ask
+for to serve the one who left-clicks in a split window. Right-click focuses
+from anywhere; that is the answer.
 
 The focus strip lasted a day. *"Why the left margin strip for focussing?
 nobody will notice it anyway"* — which is the whole case against it. An

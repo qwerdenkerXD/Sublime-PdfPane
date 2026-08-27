@@ -51,11 +51,19 @@ than a choice of ours.
 So **a page draws the document's own links and nothing else.** One thing
 worth a press, because it is the cost of that decision:
 
-- [ ] In a **split window**, left-click the PDF and then press a key. The
-      key goes to whatever pane you came from, because the click never
-      reached Sublime. Right-click brings the pane forward. Is that a
-      nuisance in daily use, or does the right-click become reflex? The
-      strip is one block of code to put back if you want it.
+- [x] **Where a left click still lands: the gap between two pages.** That
+      band is the buffer line each phantom hangs off — real buffer space,
+      and the only place in the tab where button 1 reaches Sublime. A click
+      there focuses the pane natively, with no anchor and no hand.
+
+      It takes aiming, and widening it was considered and **rejected**:
+      *"we want a pdf view, not a gap view"*. So the answer to focus in a
+      split window is the right-click, which works from any pixel.
+
+- [ ] Live with it for a few days. If the right-click does not become
+      reflex, the options are all still open and none of them is expensive:
+      the margin strip is one block to put back, and the page gap is one
+      view setting.
 
 ## 0b. Answered: a mousemap never sees button 1, and right-click focuses
 
