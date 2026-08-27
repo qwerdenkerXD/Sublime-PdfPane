@@ -242,6 +242,32 @@ class Layout:
             return None                     # beside the paper
         return page, x_px, y_px
 
+    def point_pt(self, x, y, pad_left=0.0):
+        """Which page a layout point is on, and where inside it in STEXT
+        units -- the space `pdftext` works in, and the one mupdf's annotation
+        API turned out to take unchanged.
+
+        `point_at` answers in image pixels; everything that knows about the
+        content of a page -- spans, hits, links, annotations -- is in points.
+        This is that one division, in one place, so no caller has to know the
+        factor: `page_size(page)[0] / boxes[page].w_pt`, which is exactly
+        what `pdftext.scale_rects` multiplies by on the way out.
+
+        Returns None wherever `point_at` does, plus the degenerate page whose
+        width is zero in one space or the other -- there is no factor then,
+        and inventing one would place a click on a coordinate no glyph has.
+        """
+        hit = self.point_at(x, y, pad_left)
+        if hit is None:
+            return None
+        page, x_px, y_px = hit
+        w_px = float(self.page_size(page)[0])
+        w_pt = float(self.boxes[page].w_pt)
+        if w_px <= 0.0 or w_pt <= 0.0:
+            return None
+        scale = w_px / w_pt
+        return page, x_px / scale, y_px / scale
+
     def position_from_anchor(self, page, fraction):
         """Inverse of anchor_from(). Clamps only the page index, which can be
         out of range after a recompile drops pages."""

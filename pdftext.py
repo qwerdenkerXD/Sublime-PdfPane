@@ -410,6 +410,60 @@ def span_boxes(page):
     return flat
 
 
+# How far outside a span a press may land and still be taken as that span,
+# in units of the span's own height. Relative rather than absolute because
+# the spans of a math display are a fraction of the height of body text and
+# the gaps between them scale with them: one absolute tolerance would either
+# swallow a neighbouring row of 9pt text or leave a display equation as
+# unclickable as it is today.
+#
+# 0.6 is a little over half a line: it closes the gap between two spans that
+# a reader sees as touching, and stops short of the next row of a paragraph,
+# whose baselines are a whole leading apart -- 0.41 char-heights and up, the
+# same separation _same_baseline is built on.
+SNAP = 0.6
+
+
+def span_at(boxes, x, y, snap=SNAP):
+    """Which span of a page a point in stext units landed on, or None.
+
+    `boxes` is one flat array from span_boxes(). Inside a span wins
+    outright; otherwise the nearest span within `snap` of its own height is
+    taken; otherwise nothing was pressed, which is an answer -- blank paper,
+    a margin and a figure are not text and must not be snapped onto one.
+
+    This is what a click point can do and a drawn target never could. A
+    hotspot is a rectangle that must not touch its neighbour --
+
+        # No padding: a hotspot grown by half a point would reach into the
+        # line below it and take its clicks.      -- viewer.page_bands
+
+    -- so the space between two spans has to stay dead, which in a display
+    equation is most of the area. Distance is resolved here, in Python,
+    against a point that is already exact, so nothing has to be grown and
+    nothing is stolen: overlapping candidates are ranked, not fought over.
+
+    Normalised by each candidate's own height rather than compared raw, so a
+    subscript beside a fraction competes with the fraction on equal terms
+    instead of losing to it for being small.
+    """
+    best = None
+    best_score = None
+    for k in range(len(boxes) // 4):
+        x0, y0, x1, y1 = boxes[k * 4:k * 4 + 4]
+        dx = x0 - x if x < x0 else (x - x1 if x > x1 else 0.0)
+        dy = y0 - y if y < y0 else (y - y1 if y > y1 else 0.0)
+        if dx == 0.0 and dy == 0.0:
+            return k                        # inside; nothing beats it
+        height = max(1e-6, y1 - y0)
+        score = (dx * dx + dy * dy) ** 0.5 / height
+        if best_score is None or score < best_score:
+            best, best_score = k, score
+    if best_score is not None and best_score <= snap:
+        return best
+    return None
+
+
 # Anchored to the attribute, not to the string "page<digits>" anywhere in the
 # blob. mutool's XML opens with <document name="..."> carrying the file's own
 # path, so the loose form matched the DOCUMENT before it matched any page:

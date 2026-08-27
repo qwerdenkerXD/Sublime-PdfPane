@@ -1653,6 +1653,94 @@ class Viewer:
         if by_page:
             self.repaint_pages(set(by_page))
 
+    def click(self, x, y, modifiers=None, button=1):
+        """A press landed on the page, at layout point (x, y).
+
+        The successor to _navigate, and the difference is the whole of M8:
+        **identity comes from the coordinates, not from which anchor was
+        hit.** An anchor here is a hit area and a cursor affordance and
+        carries nothing else, so it no longer has to be one of a grid of 76
+        to 103 per page, each encoding an index -- and it no longer has to
+        avoid its neighbours, because overlap is resolved by distance in
+        Python instead of by emission order in html.
+
+        Coordinates are LAYOUT units, the caller having converted from the
+        window (`view.window_to_layout`), because only the caller has a view.
+        Everything from here is arithmetic the pure modules already do.
+        """
+        modifiers = modifiers or {}
+        # Any press on the page means the reader is looking at this tab, and
+        # it happens before anything can decline: with no page-sized anchor
+        # left, the text is what carries click-to-focus, so a press that
+        # turns out to land on nothing must still focus the pane.
+        self.take_focus()
+        if self.layout is None:
+            return debug("click before the geometry landed")
+        hit = self.layout.point_pt(x, y, self._pad)
+        if hit is None:
+            # Not a failure: above the first page, past the last, in the
+            # chrome between two, or beside the paper.
+            return debug("click at (%.1f, %.1f) landed off the pages"
+                         % (x, y))
+        page, x_pt, y_pt = hit
+        debug("click -> page %d at (%.1f, %.1f) pt%s"
+              % (page + 1, x_pt, y_pt,
+                 (" " + "+".join(sorted(k for k, v in modifiers.items() if v)))
+                 if any(modifiers.values()) else ""))
+        if modifiers.get("ctrl") and modifiers.get("shift"):
+            return self.inverse_search_at(page, x_pt, y_pt)
+        index = self._link_at(page, x_pt, y_pt)
+        if index is not None:
+            return self._follow_link(page, index)
+
+    def _link_at(self, page, x_pt, y_pt):
+        """Index of the document's own link under a point, or None.
+
+        No snapping, deliberately, where a text span gets it: a link's
+        rectangle is the author's, not ours, and following a link the reader
+        pressed *beside* would send them somewhere they did not choose.
+        Text has no such cost -- the worst a snapped span does is open the
+        source one line off.
+
+        The last link wins where two overlap, which keeps the rule the
+        emission order used to express: the more specific rectangle is
+        written later.
+        """
+        found = None
+        for i, link in enumerate(self.links_by_page.get(page) or ()):
+            x0, y0, x1, y1 = link.box
+            if x0 <= x_pt <= x1 and y0 <= y_pt <= y1:
+                found = i
+        return found
+
+    def inverse_search_at(self, page, x_pt, y_pt):
+        """A press at a point in stext units: open the .tex that made it.
+
+        The point is snapped onto the nearest span first, which is what
+        closes the gaps a drawn target could never close -- see
+        `pdftext.span_at`. A press that snaps onto nothing is blank paper,
+        a margin or a figure, and says so rather than asking synctex about
+        a coordinate no glyph has.
+        """
+        if not self.sync_usable():
+            return self._set_sync_status(
+                "PdfPane: SyncTeX is not available for this document")
+        boxes = self.line_boxes.get(page)
+        index = pdftext.span_at(boxes, x_pt, y_pt) if boxes else None
+        if index is None:
+            return self._set_sync_status(
+                "PdfPane: no text there -- inverse search needs a line"
+                if boxes else
+                "PdfPane: that page is not indexed yet")
+        rect = boxes[index * 4:index * 4 + 4]
+        box = self.layout.boxes[page]
+        sx, sy = synctex.probe_point_at(box, rect, x_pt, y_pt)
+        debug("asking synctex about page %d at (%.1f, %.1f) pt "
+              "(span %d of %d)" % (page + 1, sx, sy, index, len(boxes) // 4))
+        self._set_sync_status("PdfPane: looking up the source...")
+        threading.Thread(target=self._run_inverse, daemon=True,
+                         args=(self.doc_gen, page, sx, sy)).start()
+
     def _navigate(self, href):
         """A hotspot was clicked.
 

@@ -13,6 +13,7 @@ mutool ever stops guaranteeing that, every highlight silently moves to the
 wrong line while the count stays right.
 """
 
+import array
 import os
 import sys
 import unittest
@@ -379,9 +380,6 @@ class TestAgainstFixtures(unittest.TestCase):
         from renderer import Backend
         self.assertIsNone(Backend.stext(None, "x.pdf", [1]))
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestSearchSession(unittest.TestCase):
@@ -966,3 +964,103 @@ class TestTextFreeDocument(unittest.TestCase):
         data = MUPDF.stext(SCANNED, [1, 2], "xml")
         self.assertEqual(page_numbers(data), [1, 2])
         self.assertEqual(len(parse_xml(data)), 2)
+
+
+class TestSpanAt(unittest.TestCase):
+    """The hit test a click point makes possible.
+
+    A drawn hotspot is a rectangle that must not touch its neighbour, so the
+    space between two spans has to stay dead -- which in a display equation
+    is most of the area. A point has no such constraint: overlap and
+    proximity are resolved here, in arithmetic, against coordinates that are
+    already exact.
+    """
+
+    def flat(self, *rects):
+        out = array.array("f")
+        for rect in rects:
+            out.extend(rect)
+        return out
+
+    def test_inside_a_span_is_that_span(self):
+        boxes = self.flat((10, 10, 50, 20), (10, 25, 50, 35))
+        self.assertEqual(pdftext.span_at(boxes, 30, 15), 0)
+        self.assertEqual(pdftext.span_at(boxes, 30, 30), 1)
+
+    def test_the_corners_and_edges_are_inside(self):
+        boxes = self.flat((10, 10, 50, 20))
+        for x, y in ((10, 10), (50, 10), (10, 20), (50, 20), (10, 15)):
+            self.assertEqual(pdftext.span_at(boxes, x, y), 0, (x, y))
+
+    def test_the_gap_between_two_rows_snaps_to_the_nearer(self):
+        """The bug this closes: two spans of an equation a point apart, with
+        the point between them belonging to neither."""
+        boxes = self.flat((10, 10, 50, 20), (10, 25, 50, 35))
+        self.assertEqual(pdftext.span_at(boxes, 30, 21), 0)
+        self.assertEqual(pdftext.span_at(boxes, 30, 24), 1)
+
+    def test_far_from_everything_is_nothing_at_all(self):
+        """Blank paper, a margin and a figure are not text. Snapping them
+        onto the nearest line would make every press somewhere, which is
+        worse than a press that does nothing: the reader cannot tell a
+        wrong answer from a right one."""
+        boxes = self.flat((10, 10, 50, 20))
+        self.assertIsNone(pdftext.span_at(boxes, 30, 400))
+        self.assertIsNone(pdftext.span_at(boxes, 400, 15))
+        self.assertIsNone(pdftext.span_at(self.flat(), 30, 15))
+
+    def test_the_tolerance_is_the_span_own_height(self):
+        boxes = self.flat((10, 100, 50, 110))          # 10 pt tall
+        # 0.6 of 10 pt = 6 pt of reach, in any direction.
+        self.assertEqual(pdftext.span_at(boxes, 30, 115), 0)
+        self.assertEqual(pdftext.span_at(boxes, 30, 115.9), 0)
+        self.assertIsNone(pdftext.span_at(boxes, 30, 116.5))
+        self.assertEqual(pdftext.span_at(boxes, 55, 105), 0)
+        self.assertIsNone(pdftext.span_at(boxes, 57, 105))
+
+    def test_a_small_span_is_not_beaten_for_being_small(self):
+        """A subscript beside a fraction: raw distance would hand every
+        near-miss to the taller neighbour, because a big box is a shorter
+        walk from more places. Each candidate is scored in units of its own
+        height instead."""
+        big = (10.0, 100.0, 50.0, 130.0)               # 30 pt tall
+        small = (52.0, 118.0, 58.0, 124.0)             # 6 pt, to its right
+        boxes = self.flat(big, small)
+        # 1.5 pt to the right of the small one: a quarter of its height, and
+        # well within reach of the big one in raw points.
+        self.assertEqual(pdftext.span_at(boxes, 59.5, 121.0), 1)
+
+    def test_two_wrapped_lines_do_not_steal_each_other(self):
+        """Consecutive lines of a paragraph are a whole leading apart --
+        0.41 char-heights and up, the separation _same_baseline is built on
+        -- so a press well inside one must never resolve to the other."""
+        boxes = self.flat((72, 100, 500, 110), (72, 114, 500, 124))
+        self.assertEqual(pdftext.span_at(boxes, 200, 101), 0)
+        self.assertEqual(pdftext.span_at(boxes, 200, 123), 1)
+
+    def test_a_degenerate_span_does_not_divide_by_zero(self):
+        boxes = self.flat((10, 10, 50, 10))            # zero height
+        self.assertEqual(pdftext.span_at(boxes, 30, 10), 0)
+        self.assertIsNone(pdftext.span_at(boxes, 30, 12))
+
+    @needs_mupdf
+    def test_it_reads_a_real_page_the_way_the_bands_do(self):
+        """Against span_boxes() itself rather than hand-packed rectangles:
+        every span of a fixture page must be found at its own centre, by the
+        index the bands would use."""
+        page = parse_xml(MUPDF.stext(INHERITED, [1], "xml"))[0]
+        boxes = pdftext.span_boxes(page)
+        self.assertGreater(len(boxes) // 4, 3)
+        for k in range(len(boxes) // 4):
+            x0, y0, x1, y1 = boxes[k * 4:k * 4 + 4]
+            got = pdftext.span_at(boxes, (x0 + x1) / 2.0, (y0 + y1) / 2.0)
+            self.assertIsNotNone(got, "span %d" % k)
+            # Not necessarily k: spans overlap, and the answer is "a span
+            # covering this point", which is what a press means.
+            gx0, gy0, gx1, gy1 = boxes[got * 4:got * 4 + 4]
+            self.assertLessEqual(gx0, (x0 + x1) / 2.0 + 1e-3)
+            self.assertGreaterEqual(gx1, (x0 + x1) / 2.0 - 1e-3)
+
+
+if __name__ == "__main__":
+    unittest.main()

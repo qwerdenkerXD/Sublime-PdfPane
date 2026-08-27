@@ -25,7 +25,7 @@ deletion list and the measurements behind it:
 
 M6 and M5 (release) follow.
 
-Nothing here can be answered headlessly: 377 tests and fourteen probes cannot
+Nothing here can be answered headlessly: 397 tests and fifteen probes cannot
 open a tab, and every bug in this file so far was found by opening one.
 Both bugs your last pass found had a green probe standing over them — one
 because the stub handed out a fresh input widget per call where Sublime

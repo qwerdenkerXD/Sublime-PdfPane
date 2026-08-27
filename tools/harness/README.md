@@ -108,6 +108,16 @@ job in flight — that is how the links race above was reproduced.
   upgrade — exactly when a session is being restored and a Save All is
   likeliest — a save walked straight past it.
 
+- `click_probe.py` — **a press on a page, told where it landed.** Drives
+  `pdf_pane_page_click` with synthetic event dicts and follows the whole
+  chain: window coordinates → layout → page → stext points → a span, a link
+  or nothing. It is the first piece of M8, whose point is that identity now
+  comes from the coordinates rather than from which of 76–103 anchors was
+  hit — so what this holds to contract is the arithmetic and the three
+  rules that replace emission order: a press in the gap between two spans
+  still finds a line, a press on blank paper finds nothing and says so, and
+  a press focuses the pane whatever else it does.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

@@ -851,9 +851,6 @@ class TestFixturesArePresent(unittest.TestCase):
         self.assertLess(len(head), os.path.getsize(SLIDES))
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
 
 class TestTranslucentPng(unittest.TestCase):
     """A band that loads but paints nothing is the failure this guards.
@@ -1678,3 +1675,6 @@ class ReloadedClassIdentity(unittest.TestCase):
         with self.assertRaises(module.PasswordRequired):
             module._raise_for_stderr("incorrect password", "x.pdf",
                                      password="nope")
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

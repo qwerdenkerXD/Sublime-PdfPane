@@ -1751,6 +1751,55 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
         return self.is_enabled()
 
 
+class PdfPanePageClickCommand(PdfPaneBase):
+    """A press on a page, told where it landed.
+
+    Reached from a phantom's `subl:` href, which minihtml runs as a command
+    -- and a command that opts in with want_event() is handed
+    `{'button', 'modifier_keys', 'x', 'y'}`. That is the finding M8 rests
+    on: before it, an anchor could only say *that* it had been pressed, so
+    every distinguishable place needed an anchor of its own carrying an
+    index, and a page needed 76 to 103 of them.
+
+    x/y are WINDOW coordinates. Measured, not assumed: a press at (563.5,
+    333.5) converted to layout (220.5, 18999.5) against a viewport at y
+    18700.0, and 18999.5 - 18700.0 + the tab chrome is 333.5. So the
+    conversion is `view.window_to_layout` and it is exact -- see the
+    self-check's section 15, which prints all three numbers beside the raw
+    event so one press can say so again on another machine.
+
+    The view is why this lives here rather than in `viewer.py`: the
+    conversion needs one, and everything after it is arithmetic the pure
+    modules do.
+    """
+
+    def want_event(self):
+        """Opt in. Without this, Command.filter_args deletes the event
+        before run() is ever called -- see sublime_plugin.py."""
+        return True
+
+    def run(self, edit, event=None):
+        viewer = self.viewer()
+        if viewer is None:
+            return
+        if event is None:
+            # Loud, because this is the one failure the reader would
+            # otherwise experience as "clicking the page does nothing", and
+            # from the outside that is indistinguishable from a hotspot that
+            # was never drawn. The two have opposite fixes.
+            V.debug("page click arrived with NO event -- want_event() is not "
+                  "being honoured on this build; the press cannot be placed")
+            return viewer.take_focus()
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception as e:
+            V.debug("page click carried no usable position (%r): %s"
+                  % (event, e))
+            return viewer.take_focus()
+        viewer.click(x, y, event.get("modifier_keys"),
+                     event.get("button", 1))
+
+
 class PdfPaneSyncSourceCommand(PdfPaneBase):
     """Arm one click: press, click a line, the source opens.
 

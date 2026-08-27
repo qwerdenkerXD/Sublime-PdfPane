@@ -248,6 +248,57 @@ class TestTransform(unittest.TestCase):
         self.assertEqual(synctex.probe_point(box, 10.0, 20.0, 50.0, 40.0),
                          (60.0, 70.0))
 
+    def test_probe_point_at_keeps_the_x_the_reader_pressed(self):
+        """The whole gain of a click over a target: which word was meant.
+        A merged row is a line of text wide, so taking its middle would
+        throw away the one axis the press is informative on."""
+        box = PageBox(500.0, 700.0, ox_pt=0.0, oy_pt=0.0)
+        rect = (10.0, 20.0, 210.0, 40.0)
+        self.assertEqual(synctex.probe_point_at(box, rect, 180.0, 22.0),
+                         (180.0, 30.0))
+
+    def test_probe_point_at_takes_the_row_middle_in_y(self):
+        """Where in the line's height the press landed says nothing, and the
+        middle is the value measured 9 of 9 on the fixtures."""
+        box = PageBox(500.0, 700.0)
+        rect = (10.0, 20.0, 210.0, 40.0)
+        for y in (20.0, 25.0, 33.3, 40.0):
+            self.assertEqual(
+                synctex.probe_point_at(box, rect, 100.0, y)[1], 30.0)
+
+    def test_probe_point_at_is_kept_off_the_left_edge(self):
+        """Probing at the left edge resolved 2 of 9 fixture rows to the
+        wrong FILE -- the margin there belongs to an enclosing box. A reader
+        clicking the first letter of a line must not reopen that."""
+        box = PageBox(500.0, 700.0)
+        rect = (10.0, 20.0, 210.0, 40.0)
+        self.assertEqual(synctex.probe_point_at(box, rect, 10.0, 30.0)[0],
+                         11.0)
+        self.assertEqual(synctex.probe_point_at(box, rect, -50.0, 30.0)[0],
+                         11.0)
+        self.assertEqual(synctex.probe_point_at(box, rect, 210.0, 30.0)[0],
+                         209.0)
+
+    def test_probe_point_at_cannot_invert_on_a_hairline_span(self):
+        """A one-point-wide span -- a lone punctuation mark -- would have
+        the two insets cross if the inset were fixed at 1 pt."""
+        box = PageBox(500.0, 700.0)
+        rect = (100.0, 20.0, 101.0, 40.0)
+        x, y = synctex.probe_point_at(box, rect, 100.5, 30.0)
+        self.assertGreaterEqual(x, 100.0)
+        self.assertLessEqual(x, 101.0)
+        self.assertEqual(y, 30.0)
+
+    def test_probe_point_at_agrees_with_probe_point_in_the_middle(self):
+        """The two must not disagree about the same press: a click in the
+        centre of a span is the case the old rectangle-only path assumed for
+        every press."""
+        box = PageBox(500.0, 700.0, ox_pt=30.0, oy_pt=40.0)
+        rect = (10.0, 20.0, 210.0, 40.0)
+        middle = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
+        self.assertEqual(synctex.probe_point_at(box, rect, *middle),
+                         synctex.probe_point(box, *rect))
+
 
 class TestArguments(unittest.TestCase):
 

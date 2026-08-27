@@ -314,6 +314,30 @@ def probe_point(box, x0, y0, x1, y1):
                       (float(y0) + float(y1)) / 2.0)
 
 
+def probe_point_at(box, rect, x, y):
+    """Where to ask `synctex edit` about a POINT the reader pressed.
+
+    probe_point takes the middle of a box because a target *was* a
+    rectangle: which pixel of it had been pressed was unknowable, so the
+    safest point in it was the only choice. A press reports itself now, and
+    x is the axis where that buys something -- it says which of a row's
+    words was meant, and a merged row is a whole line of text wide.
+
+    Two rules, both out of the measurement that put probe_point at the
+    middle in the first place. The LEFT EDGE resolved 2 of 9 fixture rows to
+    the wrong \\input, because the margin there belongs to an enclosing box,
+    so the point is kept off both edges. And y is the row's middle
+    regardless of where in the line the press landed: a press's y within one
+    line of text distinguishes nothing, while the middle is the value that
+    was 9 of 9.
+    """
+    x0, y0, x1, y1 = (float(v) for v in rect)
+    # Never past the middle, so a hairline span cannot invert the clamp.
+    inset = min(1.0, (x1 - x0) / 4.0)
+    x = min(max(float(x), x0 + inset), x1 - inset)
+    return to_synctex(box, x, (y0 + y1) / 2.0)
+
+
 # ------------------------------------------------- finding the synctex data
 
 def sidecars(pdf_path):

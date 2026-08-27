@@ -213,3 +213,7 @@ class TestPhotographicPolarity(unittest.TestCase):
         self.assertGreater(first * second, 0.5,
                            "expected the same polarity for both exposures, "
                            "got %+.3f and %+.3f" % (first, second))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

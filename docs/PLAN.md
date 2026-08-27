@@ -29,8 +29,8 @@ questions the first version of this plan could only list.*
 - **M4b** the tab reports the PDF as its file name, behind
   `report_file_name`, which ships `false`.
 
-**377 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
-synctex 1.5, no skips). `python3 tests/run.py`; fourteen probes in
+**397 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
+synctex 1.5, no skips). `python3 tests/run.py`; fifteen probes in
 `tools/harness/`; see `docs/TESTING.md` for the other two layers.
 
 - **M7** the find UI. Sublime's own panel, adopted and driven, with what it
@@ -1405,11 +1405,14 @@ around, and that is Phase 1.
 
 ### Phase 0 — two measurements, in the editor, before any code
 
-- **Which space `x`/`y` are in.** Section 15 already prints
-  `window_to_layout`, `viewport_position` and `layout_extent` beside the raw
-  event, so clicking the same spot at two scroll positions says which number
-  stays put. Window coordinates are expected, with `view.window_to_layout`
-  the conversion.
+- **Which space `x`/`y` are in.** **Answered by the right-click probe, for
+  the menu route at least:** a press at (563.5, 333.5) converted to layout
+  (220.5, 18999.5) against a viewport at y 18700.0, and 18999.5 − 18700.0
+  plus the chrome above the buffer is 333.5. So they are WINDOW coordinates
+  and `view.window_to_layout` is exact. Section 15 prints all three numbers
+  beside the raw event, so one press on a phantom's own link confirms the
+  same for that route -- click the same spot at two scroll positions and
+  whichever number stays put is the answer.
 - **Whether a written annotation is visible to anyone else.** Write one into
   a copy and open it in Acrobat, Edge or Okular. If none of them shows it,
   what we create lacks a usable appearance stream and Phase 3 has to build
@@ -1434,6 +1437,22 @@ tested against its inverse), then one division by the scale factor
 The hit test is the part worth getting right, and it is pure arithmetic over
 `line_boxes[page]`: inside a span wins; otherwise the nearest span within a
 tolerance; otherwise nothing happened.
+
+**Built, 2026-08-27** -- everything above except the anchors themselves, so
+nothing on a page has changed yet and the command is not reachable by a
+press. `Layout.point_pt` is the one division into stext units, checked
+against `pdftext.scale_rects` which does the multiplication on the way out.
+`pdftext.span_at` is the hit test, with `SNAP` at 0.6 of a span's own height
+-- normalised per candidate, so a subscript beside a fraction competes with
+the fraction instead of losing to it for being small. `synctex.probe_point_at`
+places the synctex query: the reader's x, kept off both edges because the
+left one resolved 2 of 9 fixture rows to the wrong `\input`, and the row's
+middle in y, which was the 9-of-9 value. `Viewer.click`, `_link_at` and
+`inverse_search_at` dispatch it, and `PdfPanePageClickCommand` converts the
+window coordinates because only a command has a view. `click_probe.py`
+drives the whole chain headlessly and lands on `chapter.tex:3:1` from a
+synthetic ctrl+shift press; every rule above was checked by breaking it and
+watching a named test or check fail.
 
 **Why the anchors are content-shaped rather than one page-sized rectangle.**
 Because of the hand — see "The pointer over a page" above. The hand appears

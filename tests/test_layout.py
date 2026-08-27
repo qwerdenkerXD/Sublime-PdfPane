@@ -443,10 +443,6 @@ class TestLargeDocument(unittest.TestCase):
                                places=6)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class TestPointAt(unittest.TestCase):
     """The arithmetic a click lands on.
 
@@ -541,3 +537,88 @@ class TestPointAt(unittest.TestCase):
                 self.assertEqual(page, lay.anchor_from(y)[0])
             y += step
         self.assertEqual(seen, set(range(lay.n_pages())))
+
+
+class TestPointPt(unittest.TestCase):
+    """The same click, in the units the content is in.
+
+    point_at answers in image pixels; spans, hits, links and annotations are
+    all in stext points. point_pt is that one division, and it is checked
+    against pdftext.scale_rects -- the function that does the multiplication
+    on the way out -- rather than against arithmetic written twice. If the
+    two ever disagree, a highlight is drawn somewhere other than where the
+    click that asked for it landed, and nothing else in the package would
+    say so.
+    """
+
+    def layout(self, width=900):
+        lay = Layout(boxes((612, 792), (612, 792), (306, 792)), chrome=24.0)
+        lay.set_width(width)
+        return lay
+
+    def test_a_rect_drawn_from_a_point_contains_that_point(self):
+        import pdftext
+        lay = self.layout()
+        for page in range(lay.n_pages()):
+            top = lay.offsets()[page] + lay.chrome
+            for dx, dy in ((0.0, 0.0), (3.0, 11.0), (250.0, 400.0)):
+                x_px = min(dx, lay.page_size(page)[0] - 1)
+                y_px = min(dy, lay._page_heights()[page] - 1)
+                got = lay.point_pt(x_px, top + y_px)
+                self.assertIsNotNone(got, "page %d" % page)
+                p, x_pt, y_pt = got
+                self.assertEqual(p, page)
+                # Round-trip through the exporting side, as a 1x1 rect.
+                back = pdftext.scale_rects(
+                    [(x_pt, y_pt, x_pt + 1.0, y_pt + 1.0)],
+                    lay.boxes[page].w_pt, lay.page_size(page)[0])[0]
+                self.assertAlmostEqual(back[0], round(x_px), delta=1)
+                self.assertAlmostEqual(back[1], round(y_px), delta=1)
+
+    def test_it_is_points_not_pixels_when_the_two_differ(self):
+        """The width is deliberately not the page's own, which is the case
+        that would pass unnoticed if the division were dropped: at 612 px
+        the factor is 1.0 and a missing scale looks correct."""
+        lay = self.layout(width=1224)                 # exactly 2x
+        top = lay.offsets()[0] + lay.chrome
+        page, x_pt, y_pt = lay.point_pt(400.0, top + 200.0)
+        self.assertEqual(page, 0)
+        self.assertAlmostEqual(x_pt, 200.0, places=4)
+        self.assertAlmostEqual(y_pt, 100.0, places=4)
+
+    def test_the_bottom_right_of_a_page_is_the_page_box(self):
+        lay = self.layout()
+        for page in range(lay.n_pages()):
+            w_px, h_px = lay.page_size(page)
+            top = lay.offsets()[page] + lay.chrome
+            _p, x_pt, y_pt = lay.point_pt(w_px - 0.001, top + h_px - 0.001)
+            self.assertAlmostEqual(x_pt, lay.boxes[page].w_pt, delta=0.05)
+            self.assertAlmostEqual(y_pt, lay.boxes[page].h_pt, delta=0.5)
+
+    def test_it_declines_everywhere_point_at_declines(self):
+        lay = self.layout()
+        self.assertIsNone(lay.point_pt(0, -1.0))
+        self.assertIsNone(lay.point_pt(0, lay.total_height()))
+        self.assertIsNone(lay.point_pt(0, lay.offsets()[1]))       # chrome
+        self.assertIsNone(lay.point_pt(-1, lay.offsets()[1] + lay.chrome + 5))
+
+    def test_a_degenerate_page_has_no_factor_and_says_so(self):
+        """Rather than dividing by zero or inventing a coordinate no glyph
+        has. A zero-width box reaches here from a malformed PDF, which the
+        fixtures already carry one of."""
+        lay = Layout(boxes((0, 792), (612, 792)), chrome=24.0)
+        lay.set_width(600)
+        self.assertIsNone(lay.point_pt(0, lay.offsets()[0] + lay.chrome + 5))
+        self.assertIsNotNone(
+            lay.point_pt(0, lay.offsets()[1] + lay.chrome + 5))
+
+    def test_the_centring_pad_still_comes_off_first(self):
+        lay = self.layout(width=1224)
+        top = lay.offsets()[0] + lay.chrome
+        self.assertAlmostEqual(
+            lay.point_pt(500.0, top + 10.0, pad_left=100.0)[1],
+            200.0, places=4)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
