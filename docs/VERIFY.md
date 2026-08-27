@@ -86,35 +86,37 @@ into the page image, so a highlight was visible and its comment was not.
 - [ ] **A PDF with no annotations** must be exactly as it was — no extra
       hands, no tooltips, nothing read.
 
-## 0d. Making a highlight  *(new, M8 phase 3 — the first write)*
+## 0d. Making a highlight  *(M8 phase 3 — mostly answered)*
 
-**This is the first time PdfPane writes to your file.** Use a copy for the
-first few. The write is incremental, so the original stays byte-for-byte at
-the head of the file and the suite asserts that on every run — but a copy
-costs nothing and this has never been in an editor.
+**Confirmed in the editor, 2026-08-27: it works, undo and redo included.**
+What is left below is the one check that could still change the design, and
+it is the one only another program can answer.
 
-- [ ] **Right-click a word → *PdfPane: Highlight this word*.** A yellow band
+The write is incremental, so the original stays byte-for-byte at the head of
+the file and the suite asserts that on every run.
+
+- [x] **Right-click a word → *PdfPane: Highlight this word*.** A yellow band
       appears over **that word**, not over the line it is in.
-- [ ] **The tab goes modified**: the dot appears, and closing it now asks.
-- [ ] **Hover the new mark.** It says it is not saved yet, and the pointer
+- [x] **The tab goes modified**: the dot appears, and closing it now asks.
+- [x] **Hover the new mark.** It says it is not saved yet, and the pointer
       stays an **arrow** over it — a press does nothing there, so there is
       no hand.
-- [ ] **`ctrl+s`.** The console says what was written, the mark stays where
+- [x] **`ctrl+s`.** The console says what was written, the mark stays where
       it was, the dot goes. The page is re-rendered, so what you see now is
       mutool drawing the annotation out of the file rather than our band.
-- [ ] **Close the tab and reopen it.** The highlight is in the document, and
+- [x] **Close the tab and reopen it.** The highlight is in the document, and
       hovering it goes through phase 2's reader.
 - [ ] **Open the file in another reader** — Acrobat, Edge, Okular. The
       highlight must be there too. If it is not, what we write lacks a
       usable appearance stream, and that is the one thing that would have to
       be built differently.
-- [ ] **Mark a word, then *Discard unsaved marks***. The band goes, the dot
+- [x] **Mark a word, then *Discard unsaved marks***. The band goes, the dot
       goes, the file is untouched.
 - [ ] **Mark a word, then edit a package file** so Sublime reloads the
       plugin. The mark must survive: it is mirrored onto the view's settings
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
-- [ ] **`ctrl+z` and `ctrl+y`.** Mark two words, undo twice, redo twice:
+- [x] **`ctrl+z` and `ctrl+y`.** Mark two words, undo twice, redo twice:
       the marks come and go in order, and the dot follows them — gone when
       nothing is pending, back when something is.
       - `ctrl+z` with nothing pending must say so rather than doing
