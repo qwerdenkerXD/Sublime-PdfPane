@@ -74,6 +74,63 @@ The page now reads like paper. Three things are live on it:
       replacement. If it turns out to be the wrong trade in daily use, the
       gate is one condition and can go back.
 
+## 0b. Does a mousemap see a press over a page?
+
+**Your observation started this: a right-click focuses the tab in any
+case.** So a phantom does not swallow mouse input as such — it swallows what
+minihtml handles, and minihtml handles button 1. The record since M4 says a
+`button1` mousemap "never fired: the phantom takes the press before any
+mousemap sees it", but that test was run when the page carried a transparent
+anchor over **every pixel**, so minihtml always had a link under the pointer
+to activate. The text has no anchor now.
+
+**If button 1 fires on bare paper, click-to-focus needs no anchor at all** —
+the strip goes, and the hand is left only where a link really is. That is
+the best outcome M8 still has available.
+
+Paste both into *Preferences > Browse Packages*,
+`User/Default (Windows).sublime-mousemap` (needs build 4151+ for the
+`context`; you are on 4200):
+
+```json
+[
+	{
+		"button": "button1", "count": 1,
+		"press_command": "pdf_pane_mouse_probe",
+		"press_args": {"label": "button1"},
+		"context": [{"key": "setting.pdf_pane", "operand": true}]
+	},
+	{
+		"button": "button2", "count": 1,
+		"press_command": "pdf_pane_mouse_probe",
+		"press_args": {"label": "button2"},
+		"context": [{"key": "setting.pdf_pane", "operand": true}]
+	}
+]
+```
+
+Each press prints one console line, or prints nothing at all, which is
+equally an answer.
+
+- [ ] **Click bare paper** — a margin, the gap between paragraphs, blank
+      space under the last line. Unarmed, so there is no anchor there.
+      Does `MOUSEMAP FIRED button1` appear?
+- [ ] **Click a line of text while ARMED**, where there *is* an anchor. If
+      button 1 fires on paper but not here, that names the rule exactly:
+      minihtml consumes the press only where it has a link.
+- [ ] **Right-click a page.** Does `button2` fire, and does the context menu
+      still open, or did the binding take it? Both halves matter — we want
+      the menu.
+- [ ] **Delete the two entries again** when you are done. They override
+      ordinary clicking inside PdfPane tabs while they are there.
+
+| what fires | what it means |
+| --- | --- |
+| **button1 on paper** | focus needs no anchor. Delete the strip, and the hand appears only on links |
+| button1 only while unarmed | minihtml consumes a press only where a link is — which is the same conclusion, and a sharper rule |
+| **button2 only** | we own the right-click: our command can focus and then raise the menu itself, or focus without it |
+| **neither** | the M4 record stands, the strip stays, and this is settled for good |
+
 ## Settings, before anything else
 
 `report_file_name` ships **false**. Your `${file}` bindings — open with the

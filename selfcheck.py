@@ -509,6 +509,53 @@ class PdfPaneContextProbeCommand(sublime_plugin.TextCommand):
         sublime.status_message("PdfPane self-check: see the console")
 
 
+class PdfPaneMouseProbeCommand(sublime_plugin.TextCommand):
+    """Does a MOUSEMAP see a press over a phantom? Bound by hand; see VERIFY.
+
+    The record since M4 is that it does not -- *"a mouse binding (button1 in
+    the setting.pdf_pane context) was tried and never fired: the phantom
+    takes the press before any mousemap sees it"* -- and that is the whole
+    reason the page carried a transparent anchor over every pixel, and
+    therefore the whole reason the hand was everywhere.
+
+    Two things now make it worth re-asking.
+
+    1. A right-click over a page opens the context menu AND focuses the tab
+       (16F, plus the editor 2026-08-27). So a phantom does not swallow
+       mouse input as such; it swallows what minihtml handles, and minihtml
+       handles button 1.
+    2. When that test was run the page carried a full-page anchor, so
+       minihtml always had a link under the pointer to activate. The text
+       has no anchor now. A press on bare paper may fall through exactly as
+       button 2 does.
+
+    If button 1 fires here, click-to-focus needs no anchor at all: the strip
+    goes, and the hand is left only where a link really is. If only button 2
+    fires, we own the right-click and can focus without the menu -- or focus
+    and then raise the menu ourselves.
+    """
+
+    def want_event(self):
+        return True
+
+    def run(self, edit, event=None, label=""):
+        where = ""
+        if event is not None:
+            try:
+                x, y = self.view.window_to_layout((event["x"], event["y"]))
+                where = " at layout (%.1f, %.1f)" % (x, y)
+            except Exception:
+                where = " with no usable position"
+        print("PdfPane self-check: MOUSEMAP FIRED %s%s -- event %r"
+              % (label or "?", where, event))
+        sublime.status_message(
+            "PdfPane self-check: the mousemap fired (%s)" % (label or "?"))
+        # The thing the whole question is about.
+        window = self.view.window()
+        if window is not None:
+            window.focus_view(self.view)
+
+
 class PdfPaneSelfcheckEventCommand(sublime_plugin.TextCommand):
     """What a phantom's subl: link hands to the command it runs.
 

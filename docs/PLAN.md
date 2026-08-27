@@ -371,13 +371,18 @@ from the line boxes the index was already parsing and discarding, packed as
   `ctrl+shift+j` went to the `.tex`, where it is `join_lines` and silently
   edits their source.
   A **mouse binding** (`button1` in the `setting.pdf_pane` context) was
-  tried and never fired: the phantom takes the press before any mousemap
-  sees it. So the page is a transparent `<a>` covering itself, always, and
-  and the page therefore shows the **hand** pointer, which was chosen in the
-  editor over the alternatives. `cursor` is honoured by minihtml on a bare
-  `<a>` — `default` gives an arrow, `text` is ignored — but inside this
-  construct it does nothing at all: measured on the row, the anchor, the
-  image, and all three at once (section 14). So the choice was a hand over
+  tried and never fired, which was read as "the phantom takes the press
+  before any mousemap sees it". *(Doubtful since 2026-08-27: a right-click
+  over a page opens the menu and focuses the tab, so a phantom does not
+  swallow mouse input as such — and that test ran with a transparent anchor
+  over every pixel, so minihtml always had a link to activate. VERIFY 0b
+  asks it again.)* So the page was a transparent `<a>` covering itself,
+  always, and therefore showed the **hand** pointer, which was chosen in the
+  editor over the alternatives. The reason recorded for that choice —
+  `cursor` is honoured by minihtml on a bare `<a>` but ignored inside this
+  construct — *is wrong in both halves: `cursor` is not a minihtml property
+  at all, and the hand is the anchor rather than anything CSS could style.
+  See "The pointer over a page".* So the choice was a hand over
   the page, no click-to-focus, or a focus strip confined to the paper
   margins. Clicking a pane to focus it is what every other tab in
   the editor already does and needs no visual hint; the line targets keep

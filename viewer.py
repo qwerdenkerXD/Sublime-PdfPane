@@ -131,14 +131,21 @@ BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
 # lands on a phantom -- and a PdfPane tab is almost entirely phantom, so in
 # a split window a click on the page left the editor focused and the next
 # key went to the wrong pane. A mouse binding was tried first and never
-# fired: the phantom takes the press before any mousemap sees it.
+# fired, and the reading at the time was that a phantom takes the press
+# before any mousemap sees it.
 #
-# The page therefore shows the hand pointer, and that was a deliberate
-# choice rather than a defeat: `cursor` is honoured on a bare <a> and
-# ignored inside this construct -- on the row, the anchor, the image, and
-# all three at once -- so the alternatives were no click-to-focus at all, or
-# a focus strip confined to the paper margins. Reported and chosen in the
-# editor, 2026-08-18.
+# That reading is doubtful now: a right-click over a page opens the context
+# menu and focuses the tab, so a phantom does not swallow mouse input as
+# such -- it swallows what minihtml handles, which is button 1. And when
+# the mousemap was tried, the page carried a transparent anchor over every
+# pixel, so minihtml always had a link to activate. docs/VERIFY.md 0b asks
+# it again now that the text has no anchor.
+#
+# The page therefore showed the hand pointer everywhere, which was reported
+# as the price of click-to-focus. The reason given for it was wrong twice
+# over -- `cursor` is not a minihtml property at all, and the hand is the
+# anchor rather than a choice about styling -- and the anchor covering the
+# paper is now an 8 pt strip at its left edge instead. See FOCUS_STRIP_PT.
 BAND_FOCUS = translucent_png((0, 0, 0, 0))
 
 # Every anchor M8 draws carries this and nothing else. minihtml runs a
