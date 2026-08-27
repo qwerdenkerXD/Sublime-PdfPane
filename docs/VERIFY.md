@@ -99,11 +99,14 @@ So the two gestures cover the tab between them and nothing needs building:
 *own* the right-click later — for a menu that focuses first, or a gesture
 that focuses without raising a menu:
 
-- [ ] With the `button2` entry from the bindings below still in place, right-click
-      a page. Does `MOUSEMAP FIRED button2` print, and does the menu still
-      open? If it prints, the gesture is ours to redefine. If it does not,
-      the focus you saw is Sublime's own, below anything a package can
-      reach — which is fine, it just means there is nothing to bind.
+- [x] **Answered: it fires, with coordinates, and the menu does NOT open** —
+      not even once the tab is already focused. So mousemaps see button 2
+      over a phantom, and a `press_command` on it pre-empts the menu:
+      Sublime binds button 2 as a `command`, which runs later. **That is a
+      second click route needing no anchor at all** — see J in
+      `docs/PLAN.md`. The plain gesture has to stay Sublime's, because the
+      menu is where the actions are going; anything of ours takes a
+      modifier, and `ctrl+button2` / `alt+button2` are free.
 
 ```json
 	{

@@ -1280,6 +1280,19 @@ read its comment is the obvious gesture. Untested in the editor; **section
 | **F** right-click on a page | **the context menu opens.** A phantom does NOT swallow button 2 |
 | **H** a `button1` mousemap over anchor-free paper *(2026-08-27)* | **still never fires.** The M4 reading was right and the anchor was never the reason: minihtml takes button 1 over a phantom whether or not there is a link under it |
 | **I** where a right-click focuses *(2026-08-27)* | **everywhere** — on the page, and in the grey space beside it, which is not phantom at all. Button 2 focuses this tab from any pixel of it |
+| **J** a `button2` mousemap over a page *(2026-08-27)* | **it fires, with coordinates — and the context menu does not open.** So mousemaps DO see button 2 over a phantom, and a `press_command` on it pre-empts the menu: Sublime binds `{"button": "button2", "modifiers": [], "command": "context_menu"}`, a `command` rather than a `press_command`, so ours takes the gesture first |
+
+**J is a second click route, and it needs no anchor.** Everything M8 does
+with a press — page, point, snap to a span, act — is reachable from a
+mousemap without drawing anything on the page at all. Which means a
+point-based action does not have to pay for a hand: `ctrl+button2` and
+`alt+button2` are unbound in Sublime's own mousemap (`shift`, `shift+ctrl`
+and `shift+alt` variants are taken), and `pdf_pane_page_click` already takes
+exactly the event shape a mousemap delivers.
+
+The cost of using **plain** button 2 is the context menu, which is where the
+actions are meant to live — so the plain gesture stays Sublime's, and
+anything of ours takes a modifier.
 
 **D is the one that changes a design decision.** A tooltip needs neither an
 anchor nor a hand, so *"which of these can I click, and what happens if I
