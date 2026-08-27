@@ -1269,7 +1269,7 @@ read its comment is the obvious gesture. Untested in the editor; **section
 | **A** hand on three identical-looking bands | **hand on the `<a href>` only.** Arrow on the href-less `<a>`, on the bare `<img>`, on the page itself and beside it. The predicate is confirmed |
 | **B** a 40 px link | **the hand stops at the anchor's own width.** Confinement holds in x as well as y, so a strip is possible |
 | **C** `cursor: default` and a nonsense declaration | **three hands, three clicks.** An unknown declaration does *not* cost an element its href — which every styled row here was quietly risking |
-| **D** `title` | **tooltips on all of them except the anchor with no title** — including **a bare `<img>` with no anchor at all** |
+| **D** `title` | **tooltips on all of them except the anchor with no title** — including **a bare `<img>` with no anchor at all**. Note what this does *not* say: an `<img title>` wrapped in an `<a>` was not among the four, and in a real tab it raised nothing. See 16G |
 | **E** the space beside the paper | arrow, **but a click there does not focus the pane** |
 | **F** right-click on a page | **the context menu opens.** A phantom does NOT swallow button 2 |
 
@@ -1545,7 +1545,11 @@ elsewhere.
 *A tooltip, per element, with no anchor and no hand.* `title` is one of the
 seven attributes minihtml interns, and section 16D confirmed it raises
 Sublime's real tooltip after a short dwell — **including on a bare `<img>`
-with no anchor at all**. So "what is this, and what happens if I click it"
+with no anchor at all**. (Corrected 2026-08-27: a title on an `<img>`
+*inside* an `<a>` raised nothing in a real tab. 16D's two working cases were
+an `<a title>` and a standalone `<img title>`; the wrapped case is neither,
+and was assumed rather than measured. The band now carries its title on its
+outermost element, and section 16G puts all four placements on one page.) So "what is this, and what happens if I click it"
 is answered by resting the pointer on the thing, with nothing drawn over the
 page and no mode to arm. That was the one real objection to deleting the
 arming machine: the blue wash existed because *"click a line" is not a usable
