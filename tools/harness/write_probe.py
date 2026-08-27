@@ -614,6 +614,60 @@ if saved_marks:
                        + saved_marks[0].rects[0][3]) / 2.0) is None)
     v2.pending = []
 
+# ----------------------------------------------------------------------
+# 12. an edit that changes nothing is nothing
+# ----------------------------------------------------------------------
+# Reported from the editor: opening the prompt on a note and pressing enter
+# marked it edited. The tab went modified and the mark showed as changed,
+# for a change nobody made.
+v2.pending = []
+v2.undone = []
+view.set_scratch(True)
+v2.note_at(0, 520.0, 320.0, "as written")
+fresh2 = v2.pending[0].annot
+v2.flush_pending()
+saved_note = [a for a in v2.annots_by_page.get(0, ())
+              if a.contents == "as written"]
+if not saved_note:
+    v2.annots_state = "absent"
+    v2.start_annots()
+    for _ in range(80):
+        with v2.text_cond:
+            v2._text_wake = True
+            v2.text_cond.notify()
+        time.sleep(0.01)
+        sublime.drain()
+    saved_note = [a for a in v2.annots_by_page.get(0, ())
+                  if a.contents == "as written"]
+check("there is a saved note to re-open", bool(saved_note),
+      "%d" % len(saved_note))
+target = saved_note[0]
+view.set_scratch(True)
+check("re-typing the same text is not an edit",
+      v2.note_annotation(target, "as written") == "unchanged")
+check("so nothing is queued", not v2.pending, "%d" % len(v2.pending))
+check("and the tab stays clean", view.is_scratch())
+
+# A real change queues one; typing it back cancels that rather than
+# queueing a second edit that undoes the first.
+check("a real change queues an edit",
+      v2.note_annotation(target, "something else") == "queued")
+check("the tab is modified", not view.is_scratch())
+check("typing the old text back cancels it",
+      v2.note_annotation(target, "as written") == "reverted")
+check("leaving nothing to write", not v2.pending, "%d" % len(v2.pending))
+check("and the tab clean again", view.is_scratch())
+
+# And editing a mark that is still pending is amended in place, not queued
+# a second time.
+v2.pending = []
+v2.add_pending(PageAnnotation(0, "Text", [(1.0, 1.0, 19.0, 19.0)], "draft"))
+check("editing a pending mark says so",
+      v2.note_annotation(v2.pending[0].annot, "draft two") == "edited")
+check("and the same text again is nothing",
+      v2.note_annotation(v2.pending[0].annot, "draft two") == "unchanged")
+v2.pending = []
+
 shutil.rmtree(tmp, ignore_errors=True)
 print()
 if FAILURES:

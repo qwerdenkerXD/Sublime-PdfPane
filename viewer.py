@@ -2002,28 +2002,50 @@ class Viewer:
                                           HIGHLIGHT_COLOUR))
 
     def note_annotation(self, annot, text):
-        """Set the text of an annotation, on the next save.
+        """Set the text of an annotation, on the next save. Says what it did.
 
-        Three cases and only one of them is a write. A mark still pending
-        is edited where it sits -- it is not in the document, so there is
-        nothing to change there. An edit already queued is amended rather
-        than queued twice. One already saved gets a `note` action, which
-        mupdf carries out IN PLACE rather than as a removal and an
-        addition: those two would give the annotation a new identity and
-        drop its author, its date and the appearance built for it.
+        Cases, and only one of them is a write. Text that has not changed
+        is nothing at all -- opening the prompt and pressing enter must not
+        make the tab modified, which it did until this was reported. Text
+        that goes back to what the FILE says cancels the queued edit rather
+        than queueing a second one that undoes the first. A mark still
+        pending is edited where it sits, having nothing in the document to
+        change. Only a saved annotation with genuinely different text gets
+        a `note` action -- which mupdf carries out IN PLACE, where a
+        removal and an addition would give it a new identity and drop its
+        author, its date and the appearance built for it.
         """
-        for mark in self.pending:
-            if mark.annot is annot and mark.op == "add":
+        if text == self.text_of(annot):
+            return "unchanged"
+        for i, mark in enumerate(self.pending):
+            if mark.annot is not annot:
+                continue
+            if mark.op == "add":
                 mark.annot.contents = text
                 self._save_pending()
                 self.repaint_pages({annot.page})
-                return self.update_status()
-            if mark.annot is annot and mark.op == "note":
+                self.update_status()
+                return "edited"
+            if mark.op == "note":
+                if text == (annot.contents or ""):
+                    # Back to what the document says: there is nothing to
+                    # write, so the action goes rather than being amended
+                    # into a no-op that still shows as an edit.
+                    del self.pending[i]
+                    self.undone.append(mark)
+                    self._save_pending()
+                    if not self.pending and self.view.is_valid():
+                        self.view.set_scratch(True)
+                    self.repaint_pages({annot.page})
+                    self.update_status()
+                    return "reverted"
                 mark.text = text
                 self._save_pending()
                 self.repaint_pages({annot.page})
-                return self.update_status()
+                self.update_status()
+                return "amended"
         self._push(PendingMark("note", annot, text))
+        return "queued"
 
     def remove_annotation(self, annot):
         """Take an annotation away. Returns what it did.

@@ -2149,7 +2149,17 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             if annot is not None:
                 if not text and not viewer.text_of(annot).strip():
                     return          # nothing was there, nothing was typed
-                viewer.note_annotation(annot, text)
+                did = viewer.note_annotation(annot, text)
+                if did == "unchanged":
+                    # Opening the prompt and pressing enter is not an edit,
+                    # and saying nothing at all about it would look like
+                    # the command failing.
+                    return sublime.status_message(
+                        "PdfPane: the note is unchanged")
+                if did == "reverted":
+                    return sublime.status_message(
+                        "PdfPane: the note is back to what is saved -- "
+                        "nothing left to write")
                 sublime.status_message(
                     "PdfPane: note %s -- ctrl+s to keep it"
                     % ("cleared" if not text else "written"))
