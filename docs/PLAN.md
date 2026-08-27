@@ -1796,9 +1796,14 @@ carries the whole note, wrapped here because Sublime splits a title on
 newlines and wraps nothing itself.
 
 A note too long for the tooltip is cut with *"click to read the rest"*, and
-**every** annotation carrying a comment opens in a tab on a press — placed
-nowhere, therefore always visible, and the route "PdfPane: Extract text"
-already uses.
+**every** annotation carrying a comment opens on a press — **in a panel**.
+Three surfaces were tried and the order is the argument:
+
+| | why not |
+| --- | --- |
+| a popup | placed at a TEXT POINT, and this buffer is one line per page, so its only anchor is the page top — off screen exactly when the reader is deep in a page |
+| a tab | placed nowhere, so always visible — but a note is transient, and twenty annotations leave twenty tabs to close |
+| **a panel** | placed nowhere either, dismissed with escape, **reused by name** so twenty notes leave one, and its text can be selected, which a tooltip's cannot |
 
 *Every*, including one the hover showed completely, and that is the
 hand-keeps-its-promise rule applied to itself. The first version opened a

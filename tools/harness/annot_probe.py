@@ -80,11 +80,29 @@ class FakeView:
 
 
 class FakeWindow:
-    def __init__(self): self.opened = []
+    def __init__(self):
+        self.opened = []
+        self.panels = {}
+        self.shown = []
+
     def new_file(self):
         v = FakeView()
         self.opened.append(v)
         return v
+
+    def create_output_panel(self, name, unlisted=False):
+        # Named panels are reused, which is the whole reason a panel was
+        # chosen over a tab: twenty notes must not leave twenty of anything.
+        panel = self.panels.get(name)
+        if panel is None:
+            panel = FakeView()
+            self.panels[name] = panel
+        return panel
+
+    def run_command(self, name, args=None):
+        if name == "show_panel":
+            self.shown.append((args or {}).get("panel"))
+
     def focus_view(self, v): pass
     def views(self): return []
 
@@ -221,6 +239,17 @@ check("a point outside finds nothing",
 scale = w0 / v.layout.boxes[0].w_pt
 
 
+def note_text():
+    """What is in the note panel, or "" if there is no such panel.
+
+    Through .get, so that a change which makes a differently-named panel
+    per note reports as a named check failing rather than as a KeyError
+    three lines earlier -- a crash says something broke, a check says what.
+    """
+    panel = window.panels.get(V.ANNOT_PANEL)
+    return panel.text if panel is not None else ""
+
+
 def press_annot():
     v.click(mid[0] * scale + v._pad,
             v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale)
@@ -231,13 +260,15 @@ def press_annot():
 # hand appears, and a hand is a promise that a press will act -- so a note
 # that can be hovered and not pressed is the page-sized focus band's
 # over-promise in miniature.
-del window.opened[:]
+del window.shown[:]
 press_annot()
 check("a press opens the note even when the hover showed all of it",
-      len(window.opened) == 1, "%d tab(s)" % len(window.opened))
+      window.shown == ["output." + V.ANNOT_PANEL], str(window.shown))
 check("carrying the note it was hovering",
-      window.opened and NOTE.split(",")[0] in window.opened[0].text,
-      (window.opened[0].text[-30:] if window.opened else ""))
+      NOTE.split(",")[0] in note_text(),
+      note_text()[-30:])
+check("in a PANEL, not a tab -- a note is transient and a tab is not",
+      not window.opened, "%d tab(s)" % len(window.opened))
 
 # A note too long for the hover: the click is the way to read the rest, and
 # a TAB rather than a popup, because a tab is placed nowhere and is
@@ -248,16 +279,23 @@ v._html.pop(0, None)
 check("a long note is cut in the tooltip",
       _label_of(v, 0).endswith("click to read the rest"),
       _label_of(v, 0)[-40:].replace("\n", "|"))
-del window.opened[:]
+del window.shown[:]
 press_annot()
-check("and a press on it opens a tab too", len(window.opened) == 1,
-      "%d tab(s)" % len(window.opened))
+press_annot()
+check("and a press on it opens the panel too",
+      window.shown == ["output." + V.ANNOT_PANEL] * 2, str(window.shown))
 check("carrying the whole note",
-      window.opened and window.opened[0].text.endswith("word399"),
-      (window.opened[0].text[-20:] if window.opened else ""))
-check("named after the document and the kind",
-      window.opened and "Highlight" in window.opened[0].name,
-      window.opened[0].name if window.opened else "")
+      note_text().strip().endswith("word399"),
+      note_text().strip()[-20:])
+check("naming the kind and the page",
+      note_text().startswith("Highlight annotation, "
+                                                   "page 1"),
+      note_text().split("\n")[0])
+# Three presses in this probe, one panel: a named output panel is reused,
+# which is the whole reason a panel beats a tab here. Twenty annotations
+# must not leave twenty of anything.
+check("and reusing the one panel rather than making another",
+      list(window.panels) == [V.ANNOT_PANEL], str(list(window.panels)))
 marked[0].contents = NOTE
 
 # ----------------------------------------------------------------------

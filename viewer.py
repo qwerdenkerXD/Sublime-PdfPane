@@ -183,6 +183,10 @@ CLICK_HREF = "subl:pdf_pane_page_click"
 # Sublime's tooltip splits a title on newlines into one label per line and
 # does no wrapping of its own, so an unwrapped paragraph would be one
 # enormously wide line.
+# The panel a note is shown in. Named, so it reuses itself: reading twenty
+# annotations must not leave twenty of anything.
+ANNOT_PANEL = "pdfpane_note"
+
 ANNOT_TOOLTIP_COLS = 68
 ANNOT_TOOLTIP_LINES = 24
 
@@ -1831,27 +1835,34 @@ class Viewer:
         return found
 
     def _show_annot(self, annot):
-        """Open an annotation's full text, for the notes a hover cannot hold.
+        """Show an annotation's full text, in a panel.
 
-        Not a popup. `show_popup` is placed at a TEXT POINT, and this buffer
-        is one line per page, so the only anchor it can be given is the top
-        of the page -- off screen exactly when the reader is deep in a long
-        page, which is how it was reported. A tab is placed nowhere and is
-        therefore always visible, and it is the same route
-        "PdfPane: Extract text" already uses to get words out of an image.
+        **Not a popup**: `show_popup` is placed at a TEXT POINT, and this
+        buffer is one line per page, so the only anchor it can be given is
+        the top of the page -- off screen exactly when the reader is deep in
+        a long page, which is how it was reported from the editor.
+
+        **And not a tab**, which was the first fix. A note is transient: you
+        glance at it and carry on reading. A tab has to be closed, it takes
+        a slot in the tab bar, and reading twenty annotations leaves twenty
+        of them. A panel is dismissed with escape, reuses itself by name, and
+        holds selectable text like any other view -- which is the one thing
+        the tooltip cannot do.
         """
         window = self.view.window() or sublime.active_window()
         if window is None:
             return
-        body = "%s annotation, page %d\n%s\n\n%s" % (
+        body = "%s annotation, page %d\n%s\n\n%s\n" % (
             annot.kind, annot.page + 1,
             "-" * (len(annot.kind) + 18), annot.contents.strip())
-        out = window.new_file()
-        out.set_name("%s (%s)" % (os.path.basename(self.path), annot.kind))
-        out.set_scratch(True)
-        out.run_command("pdf_pane_replace", {"text": body})
-        out.set_read_only(True)
-        self._set_sync_status("PdfPane: %s annotation opened in a tab"
+        panel = window.create_output_panel(ANNOT_PANEL, unlisted=True)
+        panel.set_read_only(False)
+        panel.run_command("pdf_pane_replace", {"text": body})
+        panel.set_read_only(True)
+        panel.settings().set("word_wrap", True)
+        panel.settings().set("gutter", False)
+        window.run_command("show_panel", {"panel": "output." + ANNOT_PANEL})
+        self._set_sync_status("PdfPane: %s annotation -- escape to close"
                               % annot.kind)
 
     def _deliver_links(self, links, error):

@@ -65,6 +65,27 @@ worth a press, because it is the cost of that decision:
       the margin strip is one block to put back, and the page gap is one
       view setting.
 
+## 0c. Annotations a file already has  *(new, M8 phase 2)*
+
+Open a PDF someone has annotated — a review copy, anything out of Acrobat
+or Okular. PdfPane showed nothing of these until now: mutool draws them
+into the page image, so a highlight was visible and its comment was not.
+
+- [ ] **Hover a highlight or a note that carries a comment.** The comment
+      appears beside the pointer, wrapped. The pointer is a hand there, and
+      an arrow over an annotation with no comment — one of those is fully
+      drawn already and there is nothing to open.
+- [ ] **Click it.** The note opens in a **panel** at the bottom; escape
+      closes it. Read a second one: it must reuse the same panel rather
+      than stacking.
+      - A popup was tried first and cannot be aimed (it is anchored to a
+        text point, and this buffer has one line per page). A tab was tried
+        second and leaves one per note. Say if the panel is wrong too.
+- [ ] **A long note** should end with *"click to read the rest"* in the
+      tooltip and open in full in the panel.
+- [ ] **A PDF with no annotations** must be exactly as it was — no extra
+      hands, no tooltips, nothing read.
+
 ## 0b. Answered: a mousemap never sees button 1, and right-click focuses
 
 **Both halves settled, 2026-08-27.**
