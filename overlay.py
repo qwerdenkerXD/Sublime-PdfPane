@@ -94,16 +94,22 @@ def band_row(x, y, w, h, src, page_height, href=None, pad_left=0, title=None):
     off the band.)
 
     `title` is one of the seven attributes minihtml interns, and it raises
-    Sublime's own tooltip after a short dwell on ANY element -- anchor or
-    not, so an affordance costs neither a hand nor a hit area.
+    Sublime's own tooltip after a short dwell. **On the outermost element,
+    which is the anchor when there is one.** Section 16D measured a tooltip
+    on an `<a title>` and on a bare `<img title>`; the first thing built on
+    that put the title on an `<img>` INSIDE an `<a>`, and no tooltip
+    appeared in a real tab -- so a title on an element the anchor wraps is
+    not the same fact as a title on an element that stands alone. Section
+    16G puts all four placements on one page, the shipped row first.
     """
+    label = ' title="%s"' % attr(title) if title else ""
     img = '<img src="%s" width="%d" height="%d"%s>' % (
-        src, w, h, ' title="%s"' % attr(title) if title else "")
+        src, w, h, "" if href else label)
     if href:
         # '?' is rewritten to '/' in transit, so a caller must already have
         # built a path-shaped target. Nothing is escaped here beyond what
         # minihtml needs, because the caller owns the scheme.
-        img = '<a href="%s">%s</a>' % (href, img)
+        img = '<a href="%s"%s>%s</a>' % (href, label, img)
     return ('<div style="%s">%s</div>'
             % (_ROW % (page_height - y, h, pad_left + x), img))
 

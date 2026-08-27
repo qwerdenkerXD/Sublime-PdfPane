@@ -320,6 +320,11 @@ check("and an external one says the address",
       "https://example.org/a" in labels, str(labels[:3]))
 check("the tooltip survives into the html",
       'title="Go to page 3"' in v.html(1))
+# On the ANCHOR, not on the image it wraps. Measured in a real tab: a title
+# on an <img> inside an <a> raised no tooltip, where 16D's title on a bare
+# <img> and on an <a> both did. Section 16G holds all four placements.
+check("and it is on the anchor, where a tooltip survives being wrapped",
+      '<a href="%s" title="Go to page 3">' % V.CLICK_HREF in v.html(1))
 v.links_by_page = {}
 v._html.pop(1, None)
 

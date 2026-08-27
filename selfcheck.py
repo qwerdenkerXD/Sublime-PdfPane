@@ -34,6 +34,7 @@ import sublime
 import sublime_plugin
 
 from . import findui
+from . import overlay
 from . import viewer as V
 from .renderer import encode_png, png_size, solid_png
 
@@ -1946,6 +1947,36 @@ class _Check:
              + '<div><a href="pdfpane:cur/8" title="line one&#10;line two">'
                '%s</a></div>' % band(200))
 
+        # G: the SAME construct the pages actually draw -- overlay.band_row,
+        #    negative top and all -- with the title in three places. D put
+        #    it on the <a> and on a bare <img> and both raised a tooltip;
+        #    the first thing built on that finding put it on an <img> INSIDE
+        #    an <a>, and no tooltip appeared in a real tab. So the question
+        #    is not whether `title` works but where it survives, and only
+        #    the real construct can answer it.
+        PAGE_H = 220
+        faint = _translucent((90, 175, 255, 46))
+
+        def alt_row(title_on, up):
+            """The shape overlay.band_row builds, with the title moved."""
+            img = '<img src="%s" width="200" height="24"%s>' % (
+                faint, ' title="on the image"' if title_on in ("img", "both")
+                else "")
+            anchor = ('<a href="pdfpane:cur/9" title="on the anchor">%s</a>'
+                      if title_on in ("a", "both")
+                      else '<a href="pdfpane:cur/9">%s</a>')
+            return '<div style="%s">%s</div>' % (self.ROW % (up, 20),
+                                                 anchor % img)
+
+        # The first row is the SHIPPED function, not a copy of it: if
+        # band_row changes and this probe does not, the probe stops
+        # measuring the thing it is named after.
+        g = (swatch
+             + overlay.band_row(20, PAGE_H - 200, 200, 24, faint, PAGE_H,
+                                "pdfpane:cur/9", 0, "as shipped")
+             + alt_row("a", 160) + alt_row("img", 120)
+             + alt_row("both", 80) + alt_row("none", 40))
+
         pressed = []
 
         def clicked(href):
@@ -1994,7 +2025,17 @@ class _Check:
             'the PDF?<br>'
             '<b>F.</b> Right-click anywhere on a page. Does Sublime\'s own '
             'Cut/Copy/Paste menu open?</div>'
-            '</body>' % (a, b, c, d),
+            '<div style="padding:6px;"><b>G.</b> The construct a page really '
+            'draws -- the same negative-top row, the same transparent band '
+            'inside an anchor. Five of them, top to bottom: the first is '
+            '<b>overlay.band_row itself</b> and says <tt>as shipped</tt>; '
+            'the four below it are the same shape with <tt>title</tt> on '
+            'the <b>anchor</b>, on the <b>image</b>, on <b>both</b>, and on '
+            'neither. Rest the pointer on each for two seconds. Which raise '
+            'a tooltip, and what does each say? D said a title works on an '
+            'anchor and on a bare image; in a real tab, on an image inside '
+            'an anchor, nothing appeared.</div>%s'
+            '</body>' % (a, b, c, d, g),
             sublime.LAYOUT_BLOCK, clicked)])
         _keep.append(ps)
 

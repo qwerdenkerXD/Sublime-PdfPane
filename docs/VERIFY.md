@@ -61,31 +61,40 @@ own coordinates.
       dispatched twice, which is why the callback's branch now does
       `take_focus()` and nothing else.
 
-- [ ] **The pointer.** Over a line of text: a hand. In the margin beside it,
+- [x] **The pointer.** Over a line of text: a hand. In the margin beside it,
       between paragraphs, over a figure, in the gap under the last line: an
       arrow. That is the whole point of shaping the anchors — an `<a href>`
       is exactly where the hand appears and nothing can separate them.
 
-- [ ] **Rest the pointer on a cross-reference or a URL** for about a second.
-      A tooltip should say where it goes — *Go to page 12*, or the address
-      itself. A phantom has no hover, so this is the first preview PdfPane
-      has ever been able to give before following a link.
-
-- [ ] **`ctrl+shift`+click a line of text**, with nothing armed. The source
+- [ ] **The tooltip: no tooltip appeared, and here is the likely reason.**
+      Section 16D measured a tooltip on an `<a title>` and on a bare
+      `<img title>` — and the first thing built on that put the title on an
+      `<img>` **inside** an `<a>`, which is not the same fact. It is now on
+      the anchor, where 16D saw it work.
+      - [ ] Rest the pointer on a cross-reference or a URL again. A tooltip
+            should say *Go to page 12*, or the address itself.
+      - [ ] If it still does not: run **PdfPane: Self-check**, scroll to
+            **section 16, experiment G**. Five rows, the first being
+            `overlay.band_row` itself and saying *as shipped*, the four
+            below it the same shape with the title on the anchor, on the
+            image, on both, and on neither. Hover each for two seconds and
+            say which raise a tooltip and what each says. That names the
+            placement that survives, or rules the construct out entirely.
+- [x] **`ctrl+shift`+click a line of text**, with nothing armed. The source
       should open at that line. This is the gesture that replaces
       `ctrl+shift+j`-then-click; the old one still works for now.
 
-- [ ] **A plain click on a line of text must NOT teleport the editor.** It
+- [x] **A plain click on a line of text must NOT teleport the editor.** It
       focuses the pane and nothing else. That is what always-on targets were
       rejected for at M4, and what a press carrying its own modifiers
       dissolves.
 
-- [ ] **A click in a display equation.** The old targets could not be
+- [x] **A click in a display equation.** The old targets could not be
       padded — a fatter rectangle ate its neighbour's clicks — so the gaps
       between the small spans of a formula were dead. Press *between* two
       lines of an equation with `ctrl+shift`: it should still find a line.
 
-- [ ] **The old gesture, once, so it is not silently broken:**
+- [x] **The old gesture, once, so it is not silently broken:**
       `ctrl+shift+j`, then click a line. The lines wash blue as before and
       the click opens the source.
 
