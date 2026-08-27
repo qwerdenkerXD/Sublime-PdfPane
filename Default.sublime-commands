@@ -132,7 +132,22 @@
     // machine. Ask for its output in a bug report.
     {"caption": "PdfPane: Self-check (takes about a minute)",
      "command": "pdf_pane_selfcheck"},
+		{
+		"caption": "PdfPane: Probe a popup (anchored where Sublime thinks you are)",
+		"command": "pdf_pane_probe_popup",
+		"args": {"anchor": "visible"}
+	},
 	{
+		"caption": "PdfPane: Probe a popup (anchored at the page top)",
+		"command": "pdf_pane_probe_popup",
+		"args": {"anchor": "page"}
+	},
+	{
+		"caption": "PdfPane: Probe a popup (anchored at the caret)",
+		"command": "pdf_pane_probe_popup",
+		"args": {"anchor": "caret"}
+	},
+{
 		"caption": "PdfPane: Probe the find input with an inline control",
 		"command": "pdf_pane_probe_input_phantom",
 		"args": {"layout": "inline"}

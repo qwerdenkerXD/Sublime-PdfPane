@@ -336,6 +336,68 @@ class PdfPaneSelfcheckCommand(sublime_plugin.WindowCommand):
         _Check(self.window).start()
 
 
+class PdfPaneProbePopupCommand(sublime_plugin.TextCommand):
+    """Can a popup be placed usefully in a PdfPane tab?
+
+    It decides the table-of-contents design. A popup is placed at a TEXT
+    POINT, and in a PdfPane tab the buffer and the picture are decoupled --
+    one line per page, the picture made of phantoms -- so the only anchors
+    available sit at PAGE TOPS. That is precisely what is off screen when
+    the reader is in the middle of a long page, and it is why the
+    annotation popup was reported invisible.
+
+    What is not known is whether a LARGE popup behaves differently: Sublime
+    may clamp one into the window rather than placing it off the edge. If
+    it does, a full-size popup is the cheapest table of contents available
+    -- no layout model changes, no buffer changes, no group rearrangement.
+
+    Three anchors, one press, so the answer names which to use:
+
+        text_point(first visible page)  what the note popup used
+        visible_region().begin()        what Sublime believes is on screen
+        -1                              the caret, wherever it is
+
+    Run it while scrolled INTO a page, not at a page boundary -- that is the
+    case that fails.
+    """
+
+    def is_enabled(self):
+        return bool(self.view.settings().get("pdf_pane"))
+
+    def run(self, edit, anchor="visible"):
+        view = self.view
+        viewer = V.for_view(view)
+        width, height = view.viewport_extent()
+        top = view.viewport_position()[1]
+        if anchor == "page" and viewer is not None:
+            point = view.text_point(viewer.visible[0], 0)
+            where = "text_point(page %d)" % (viewer.visible[0] + 1)
+        elif anchor == "caret":
+            point = -1
+            where = "the caret (-1)"
+        else:
+            point = view.visible_region().begin()
+            where = "visible_region().begin()"
+        rows = "".join(
+            '<div style="padding:2px 0;">%s entry %d of a table of '
+            'contents</div>' % ("&nbsp;" * (4 * (i % 3)), i)
+            for i in range(60))
+        html = ('<body id="pdfpane-popup-probe" '
+                'style="margin:0; padding:0.5rem;">'
+                '<div style="padding-bottom:0.4rem;"><b>Popup probe</b> -- '
+                'anchored at %s. Is this visible, and how much of it? '
+                'Requested %d x %d px.</div>%s</body>'
+                % (where, int(width) - 40, int(height) - 40, rows))
+        view.show_popup(html, sublime.HIDE_ON_MOUSE_MOVE_AWAY, point,
+                        max(200, int(width) - 40), max(200, int(height) - 40))
+        line = ("PdfPane self-check: popup at %s (point %d), viewport top "
+                "%.0f, extent %.0f x %.0f -- say whether it appeared, "
+                "whether it was cut off, and where on the screen"
+                % (where, point, top, width, height))
+        print(line)
+        sublime.status_message("PdfPane self-check: see the console")
+
+
 class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
     """Can a find input carry a phantom -- ours, or Sublime's own?
 

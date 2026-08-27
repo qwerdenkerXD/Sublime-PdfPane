@@ -65,6 +65,37 @@ worth a press, because it is the cost of that decision:
       the margin strip is one block to put back, and the page gap is one
       view setting.
 
+## 0e. The one measurement the TOC design waits on
+
+**Can a popup be placed usefully in a PdfPane tab?** It decides how the
+table of contents is built, and it is one press.
+
+A popup is placed at a TEXT POINT, and in this tab the buffer and the
+picture are decoupled — one line per page, the picture made of phantoms —
+so every anchor available sits at a PAGE TOP. That is exactly what is off
+screen when you are in the middle of a long page, and it is why the
+annotation note popup was invisible. What is *not* known is whether a
+**large** popup behaves differently: Sublime may clamp one into the window
+rather than placing it off the edge.
+
+If it clamps, a full-size popup is the cheapest TOC available — no changes
+to the layout model, no extra buffer line, no group rearrangement. If it
+does not, the TOC has to live in the document as a phantom, which costs
+`Layout` a `prologue` field and a line of its own.
+
+**Scroll well INTO a page first** — not to a page boundary. That is the
+case that fails.
+
+- [ ] **PdfPane: Probe a popup (anchored where Sublime thinks you are)** —
+      `visible_region().begin()`.
+- [ ] **PdfPane: Probe a popup (anchored at the page top)** — what the note
+      popup used, and the one expected to fail.
+- [ ] **PdfPane: Probe a popup (anchored at the caret)**.
+
+For each: did it appear at all, was it cut off, and where on the screen?
+Sixty entries are drawn, so "how much of it fits" is part of the answer.
+The console line records the anchor, the viewport and the size asked for.
+
 ## 0c. Annotations a file already has  *(new, M8 phase 2)*
 
 Open a PDF someone has annotated — a review copy, anything out of Acrobat
