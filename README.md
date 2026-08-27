@@ -101,7 +101,6 @@ Inside a PdfPane tab:
 | `f3` / `shift+f3` | Find next / previous, anywhere |
 | `escape` | Close the find bar, or clear the highlights |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
-| `ctrl+shift+j` | Arm inverse search, then click a line |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
 `ctrl+super+left` / `ctrl+super+right` there. Every binding is gated on being
@@ -151,22 +150,24 @@ work. If none of that fits, name it per project: `"pdf_pane_pdf":
 "build/thesis.pdf"` in a `.sublime-project`'s `settings` block, relative to
 the `.tex`.
 
-**Inverse search** is `ctrl+shift+j` in the PDF, then a click on a line: the
-`.tex` that produced it opens at that line, in the right file of a
-multi-file project. While it is armed every clickable line is highlighted,
-so "click a line" names something you can see.
+**Inverse search** is a right-click on the line you want, then *"PdfPane:
+Open the source of this line"*: the `.tex` that produced it opens at that
+line, in the right file of a multi-file project. It resolves to the nearest
+line of text, so blank paper, margins and figures do nothing.
 
-The rest of the time the page is paper. The pointer is an arrow over the
-text, because a hand is a promise that a click will do something and there
-it would not — nothing in a PDF is clickable by default. Two things stay
-live: the document's own **hyperlinks**, which show a hand and a tooltip
-saying where they go before you follow them, and a narrow **strip down the
-left margin**, which is how a click brings the pane forward in a split
-window.
+`Example.sublime-mousemap` has the same thing in one step —
+`ctrl`+right-click — ready to copy.
 
-Set `"synctex_click": "always"` if you would rather every line stayed live.
+The page itself is paper. The pointer is an arrow over the text, because a
+hand is a promise that a click will act and there it would not: nothing in
+a PDF is clickable by default, and in this editor the hand and the click
+are the same fact, so the one cannot be had without the other. Two things
+are live: the document's own **hyperlinks**, which show a hand and a
+tooltip saying where they go before you follow them, and a narrow **strip
+down the left margin**, which is how a left click brings the pane forward
+in a split window. A right-click does that from anywhere.
 
-Set `"synctex_click": "off"` for forward search only.
+Set `"synctex": false` to turn both directions off.
 
 If nothing happens, run **PdfPane: SyncTeX status**. It reports the binary,
 the `.synctex.gz`, which PDF a `.tex` resolves to, and the raw answer
@@ -234,8 +235,8 @@ there. The ones worth knowing:
   the modes. `"native"` is Sublime's find panel, whose keys work and whose
   buttons cannot be made to
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
-- `synctex` / `synctex_click` / `synctex_path` — LaTeX synchronisation, the
-  click gesture that drives inverse search, and where the binary is
+- `synctex` / `synctex_path` — LaTeX synchronisation, and where the binary
+  is
 - `centre_pages` — centre a page narrower than the window. minihtml's
   `text-align:center` does nothing to a block phantom, so this is a computed
   left padding; it drops to zero once the page is wider than the window
@@ -288,9 +289,9 @@ they are not going to be fixed:
   whichever window it lives. Making it a second *view* of one document is a
   real change to how the viewer is put together, not a setting.
 - **No text selection by dragging.** The page is an image, and minihtml
-  gives a phantom no mouse position and no drag event — only a click, which
-  is why arming inverse search and then clicking a line works while
-  sweeping a selection across one cannot. Per-line click-to-copy is possible
+  gives a phantom no mouse position and no drag event — only a press, which
+  is why a click can open the source of the line under it while sweeping a
+  selection across one cannot. Per-line click-to-copy is possible
   by the same mechanism; it is not built. To copy, run *PdfPane: Extract text
   of current page* (or *of whole document*), which opens the text in an
   ordinary tab you can select in.

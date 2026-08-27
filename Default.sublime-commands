@@ -86,9 +86,6 @@
     {"caption": "PdfPane: Forward search (LaTeX)",
      "command": "pdf_pane_forward_search"},
 
-    {"caption": "PdfPane: Jump to source (then click a line)",
-     "command": "pdf_pane_sync_source"},
-
     // Run this when forward or inverse search does nothing: it reports the
     // binary, the .synctex.gz, which PDF a .tex resolves to, and the raw
     // answer synctex gave.

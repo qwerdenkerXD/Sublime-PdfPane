@@ -122,7 +122,7 @@ class TestWiring(unittest.TestCase):
     def test_the_commands_this_package_advertises_are_all_there(self):
         # The four that went missing, named so the failure says which.
         defined = defined_commands()
-        for command in ("pdf_pane_sync_source", "pdf_pane_sync_cancel",
+        for command in ("pdf_pane_source_here", "pdf_pane_page_click",
                         "pdf_pane_click_test", "pdf_pane_synctex_status"):
             self.assertIn(command, defined)
 

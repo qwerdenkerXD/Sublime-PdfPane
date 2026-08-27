@@ -420,7 +420,10 @@ from the line boxes the index was already parsing and discarding, packed as
   re-entering through the front door. Armed, the page is inert until asked,
   so links keep every press that lands on them and the overlap never
   arises. `"synctex_click"` takes `"armed"` (default), `"always"` or
-  `"off"`.
+  `"off"`. *(All of that is gone as of M8, 2026-08-27: a press reports its
+  own position, so a right-click can act on the line under it and the page
+  needs no targets at all. The setting, the modes and the arming are
+  deleted; see the M8 section.)*
 - The index therefore starts at **load** for a document that has synctex
   data: a phantom has to exist before it can be clicked. A PDF without
   synctex data still indexes lazily, on its first search.
@@ -1652,12 +1655,12 @@ cross-check that `text_point` and the layout y name the same page.
   `DEFAULT_MAX_TARGETS` ceiling (`viewer.py:179`) and its two hard-won
   emission-order rules, biggest-first and top-to-bottom. Replaced by ~32–40
   padded merged rows that carry no identity at all
-- the whole arming state machine — `sync_armed` and `sync_arm_gen`
-  (`viewer.py:626-627`), `arm_hotspots` (`:1806`), `arm_click` (`:2198`),
-  `disarm_click` (`:2240`), `repaint_all` (`:2275`), `ARM_MS` (`:184`),
-  `BAND_TEX_ARMED` (`:120`), `PdfPaneSyncCancelCommand`, the
-  `pdfpane_sync_armed` context key (`pdfpane.py:779-783`), the escape binding
-  in all three keymaps, and the three-mode `synctex_click` setting
+- the whole arming state machine — `sync_armed` and `sync_arm_gen`,
+  `arm_hotspots`, `arm_click`, `disarm_click`, `repaint_all`, `ARM_MS`,
+  `BAND_TEX_ARMED`, `PdfPaneSyncCancelCommand`, `PdfPaneSyncSourceCommand`,
+  the `pdfpane_sync_armed` context key, the `ctrl+shift+j` and escape
+  bindings in all three keymaps, the palette entry, and the three-mode
+  `synctex_click` setting
 - the href encoding scheme and its `'?' → '/'` workaround
   (`viewer.py:1656`): the href becomes a bare command name
 - the overlap policy expressed as document order (`viewer.py:2793`, `:2898`).
@@ -1689,6 +1692,40 @@ real click is already inside the glyph box.
 **Keep unchanged:** `MAX_HIT_BANDS` — highlights are painted, never clicked;
 `Example.sublime-mousemap`, a real buffer where modifiers always worked; and
 self-check §12, which measures a platform rather than this package.
+
+### Done, 2026-08-27 — and the row anchors went with it
+
+All of the above, and more than the plan asked for: **the row anchors are
+gone too.** The plan had them permanent, on the reasoning that a press needs
+one to arrive. A right-click does not — measured in the editor, button 2
+reaches Sublime *and* a mousemap over a phantom, where button 1 is taken by
+minihtml whether or not a link is under it — so inverse search became a
+context-menu item acting on the line that was right-clicked, and nothing has
+to be drawn for it at all.
+
+What a page draws now: **the document's own links, and an 8 pt focus strip
+at the left margin.** Nothing else. The text is arrow throughout.
+
+Three more things fell out with the anchors, none of them planned:
+
+- **`hotspots_wanted()`**, and with it the last reason a page's html
+  depended on the visible range. `poll()` dropped memos on every scroll for
+  that and does not any more. `scroll_probe` was inverted to guard the
+  invariant from the other side: it fails if any cached page's html moves as
+  the reader scrolls.
+- **`synctex_max_targets`**, whose whole job was a ceiling on a crowd of
+  targets. There is no crowd.
+- **`inverse_search(page, index)`**, superseded by `inverse_search_at`, and
+  with it `synctex.probe_point`'s midpoint rule — a press is already inside
+  the glyph box, and `probe_point_at` keeps the reader's x.
+
+`arm_hotspots` survives under an honest name, **`prepare_sync`** — it never
+armed anything, it readies the geometry a press is resolved against — and
+its two gates turned out to be load-bearing. Deleting it outright made every
+ordinary PDF pay a whole-document text index, which `synctex_probe` caught
+in one line: *"and indexes nothing — FAIL: complete"*.
+
+**Net: 767 lines out, 300 in.**
 
 ### Phase 2 — show the annotations a file already has
 

@@ -32,47 +32,54 @@ because the stub handed out a fresh input widget per call where Sublime
 reuses one, the other because nothing headless ever reloads a module. Both
 stubs now do what Sublime does, and both probes fail without the fix.
 
-## 0. A page that knows where it was pressed
+## 0. The page after the deletions — what to press
 
-**Mostly answered on 2026-08-27** — the press carries its position, both
-dispatch layers fire, the pointer follows the anchors, and link tooltips
-work. What is below is what changed *after* that pass, on your call that
-the text should be inert until asked.
+**M8 is done and the arming machine is gone.** `ctrl+shift+j` no longer
+exists, nor does `synctex_click`, nor the blue wash, nor any anchor over the
+text. 767 lines out, 300 in.
 
-The page now reads like paper. Three things are live on it:
+A page draws exactly two kinds of thing now:
 
 | | pointer | what a press does |
 | --- | --- | --- |
-| the document's own **links**, always | hand, with a tooltip saying where it goes | follows the link |
-| a **strip** 8 pt wide down the left margin, always | hand, tooltip *"Click to focus this pane"* | focuses the pane |
-| every **line of text**, only while armed | hand, tooltip *"Click to open the source line this came from"* | opens the source |
+| the document's own **links** | hand, with a tooltip saying where it goes | follows it |
+| an **8 pt strip** down the left margin | hand, tooltip *"Click to focus this pane"* | focuses the pane |
+| everything else — all the text | **arrow** | nothing |
 
-- [ ] **Unarmed, the text is an arrow.** Move the pointer across a
-      paragraph: arrow throughout. Over a cross-reference or a URL: hand,
-      and a tooltip after a second.
+Inverse search moved to the **right-click menu**, and to an optional mouse
+gesture.
 
-- [ ] **The strip.** Move the pointer to the very left edge of the paper —
-      about a tenth of the left margin's width, inside the page. The hand
-      should appear there and the tooltip should say what it is for. In a
-      **split window**, a click there brings the PDF pane forward.
-      - This replaces the anchor that used to cover the whole sheet, which
-        is where the hand-everywhere came from. If the strip is too narrow
-        to find, say so — the width is one constant.
+- [ ] **Right-click a line of text** in a LaTeX-built PDF. The first item
+      should be *"PdfPane: Open the source of this line"*, and choosing it
+      should open the `.tex` at that line. This is the whole gesture now.
 
-- [ ] **`ctrl+shift+j`, then click a line.** The lines wash blue, the
-      pointer is a hand over them, the click opens the source and the page
-      goes back to paper. Unchanged in gesture, but the targets are merged
-      rows now rather than a per-span grid.
+- [ ] **The entry must not leak.** Right-click in an ordinary text file, and
+      in a PDF built without synctex. The item must be absent in both —
+      `is_visible()` is a menu entry's only gate, and it asks
+      `sync_usable()`.
 
-- [ ] **A click in a display equation, armed.** Press *between* two lines of
-      a formula. The old targets could not be padded — a fatter rectangle
-      ate its neighbour's clicks — so those gaps were dead. They should
-      answer now.
+- [ ] **The pointer, over a whole page.** Arrow everywhere except the
+      links and the left-margin strip. No blue wash anywhere, ever.
 
-- [ ] **A plain click on text, unarmed, does nothing at all** — not even
-      focus. That is the cost of an inert page, and the strip is the
-      replacement. If it turns out to be the wrong trade in daily use, the
-      gate is one condition and can go back.
+- [ ] **`ctrl`+right-click** a line, with the entry from
+      `Example.sublime-mousemap` pasted in: the source opens in one step,
+      and a **plain** right-click still raises the menu.
+
+- [ ] **A press between two lines of a display equation**, by either route.
+      It should resolve to the nearer line rather than doing nothing.
+
+- [ ] **A press on blank paper**, by either route: *"PdfPane: no text there
+      — inverse search needs a line"*. It must not guess.
+
+- [ ] **`ctrl+shift+j` does nothing at all now** — the binding is gone, so
+      in a PDF tab it should fall through to Sublime, where it is
+      `join_lines` against a buffer of page numbers. If that turns out to
+      be annoying, the binding can be reclaimed as a no-op.
+
+- [ ] **PdfPane: SyncTeX status** on a LaTeX PDF: it should say inverse
+      search is ready, name the right-click gesture, and report a page as
+      *"N anchor(s) on screen, M span(s) known"* — a page with many spans
+      and one or two anchors is healthy now, not broken.
 
 ## 0b. Answered: a mousemap never sees button 1, and right-click focuses
 

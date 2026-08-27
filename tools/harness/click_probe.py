@@ -196,10 +196,10 @@ v.links_by_page = {}
 # ----------------------------------------------------------------------
 # 4. ctrl+shift: inverse search, at a point, with snapping
 # ----------------------------------------------------------------------
-# start_index() directly, not arm_hotspots(): the arming machine is what M8
-# deletes, and a probe for the new path must not be propped up by it.
+# The index is what a press is resolved against, and nothing is drawn for
+# it: no anchors over the text, no mode to enter.
 v.find_sidecar()
-v.start_index()
+v.prepare_sync()
 wait_for(lambda: v.index_state != "absent")
 for _ in range(120):
     with v.text_cond:
@@ -297,103 +297,52 @@ def anchors_of(page, w, h):
 
 
 # Inert until armed: the text is arrow-by-default, like paper.
-rows_before, strip_before = anchors_of(1, w1, h1)
-check("an unarmed page has no anchors over its text", not rows_before,
-      "%d" % len(rows_before))
-check("but it has the focus strip, so a press still focuses the pane",
-      len(strip_before) == 1, "%d full-height anchors" % len(strip_before))
+anchors, strip = anchors_of(1, w1, h1)
+check("the page carries no anchor over its text at all", not anchors,
+      "%d" % len(anchors))
+check("but it has the focus strip, so a press can focus the pane",
+      len(strip) == 1, "%d" % len(strip))
 check("the strip is a sliver, not the sheet",
-      strip_before and strip_before[0][0][2] < w1 / 8.0,
-      "%d px of %d" % (strip_before[0][0][2] if strip_before else -1, w1))
+      strip and strip[0][0][2] < w1 / 8.0,
+      "%d px of %d" % (strip[0][0][2] if strip else -1, w1))
 check("and it says what it is for",
-      strip_before and strip_before[0][1] == "Click to focus this pane",
-      str(strip_before[0][1]) if strip_before else "")
+      strip and strip[0][1] == V.FOCUS_TITLE,
+      str(strip[0][1]) if strip else "")
 
-v.arm_click()
+# The text is still INDEXED -- that is what a press is resolved against --
+# and the distinction is the whole of M8: the spans decide what a press
+# means, and nothing has to be drawn for them.
+check("while the text under it is fully indexed",
+      len(v.line_boxes.get(1, ())) // 4 > 1,
+      "%d spans known, %d anchors drawn"
+      % (len(v.line_boxes.get(1, ())) // 4, len(anchors)))
+
+v.links_by_page = {1: [PageLink(1, (100.0, 100.0, 200.0, 120.0), 2, None)]}
 v._html.pop(1, None)
-anchors, page_sized = anchors_of(1, w1, h1)
-check("arming puts anchors on the text", bool(anchors), "%d" % len(anchors))
-rows_known = len(v.row_boxes.get(1, ())) // 4
-spans_known = len(v.line_boxes.get(1, ())) // 4
-check("one per row, and every one carries the same href",
-      len(anchors) == rows_known,
-      "%d anchors, %d rows known" % (len(anchors), rows_known))
-check("and the only full-height anchor is still the strip",
-      len(page_sized) == 1, "%d" % len(page_sized))
-# One per ROW, not one per span: the spans are what a press is resolved
-# against, the rows are what it is drawn on. Equality above and inequality
-# here is the whole distinction -- if the anchors were built from the spans
-# the first check would count spans_known instead.
-check("which is one per row a reader sees, not one per span",
-      rows_known < spans_known, "%d rows, %d spans"
-      % (rows_known, spans_known))
-tops = [b[1] for b, _t in anchors]
-check("and they are emitted top to bottom", tops == sorted(tops),
-      "%s..." % tops[:5])
-
-# Padded, which the per-span targets could not be: a fatter rectangle used
-# to eat its neighbour's clicks, because the anchor WAS the answer. These
-# carry no answer, so two of them meeting costs nothing and closes the gap
-# a press would otherwise fall into.
-scale_px = w1 / v.layout.boxes[1].w_pt
-rows = v.row_boxes[1]
-row_h = [(rows[k * 4 + 3] - rows[k * 4 + 1]) for k in range(rows_known)]
-drawn_h = sorted(b[3] for b, _t in anchors)  # rows only; the strip is out
-check("the anchors are padded past the rows they follow",
-      drawn_h and min(drawn_h) > min(row_h) * scale_px,
-      "smallest row %.1f px, smallest anchor %d px"
-      % (min(row_h) * scale_px, min(drawn_h)))
-
-# A link's tooltip: a phantom has no hover, so this is the only preview a
-# reader gets before following one.
-v.links_by_page = {1: [PageLink(1, (100.0, 100.0, 200.0, 120.0), 2, None),
-                       PageLink(1, (100.0, 140.0, 200.0, 160.0), None,
-                                "https://example.org/a")]}
+with_link, _strip = anchors_of(1, w1, h1)
+check("a link is the only other anchor a page gets", len(with_link) == 1,
+      "%d" % len(with_link))
+v.links_by_page = {}
 v._html.pop(1, None)
-_b, hrefs2, titles2 = v.page_bands(1, w1, h1)
-labels = [t for t in titles2 if t]
-check("a link says where it goes", "Go to page 3" in labels,
-      str([t for t in labels if t.startswith(("Go to", "http"))]))
-check("and an external one says the address",
-      "https://example.org/a" in labels,
-      str([t for t in labels if t.startswith(("Go to", "http"))]))
-check("the tooltip survives into the html",
-      'title="Go to page 3"' in v.html(1))
-# On the ANCHOR, not on the image it wraps. Measured in a real tab: a title
-# on an <img> inside an <a> raised no tooltip, where 16D's title on a bare
-# <img> and on an <a> both did. Section 16G holds all four placements.
-check("and it is on the anchor, where a tooltip survives being wrapped",
-      '<a href="%s" title="Go to page 3">' % V.CLICK_HREF in v.html(1))
-# And the tooltip has to be REACHABLE, which is a different question from
-# being present. Emission order is retired for presses -- the coordinates
-# decide -- but a tooltip belongs to whichever element the pointer is over,
-# so where a row and a link overlap the later one still wins. A hyperref box
-# reaches a little above the text it marks, which put the link BEFORE its
-# row, the row after it, and the row's title is None: link tooltips were
-# dead on exactly the documents that have rows.
-rows_p1 = v.row_boxes[1]
-row0 = (rows_p1[0], rows_p1[1], rows_p1[2], rows_p1[3])
-for dy, label in ((0.0, "level with its row"),
-                  (-2.0, "2 pt above its row"),
-                  (2.0, "2 pt below its row")):
-    v.links_by_page = {1: [PageLink(1, (row0[0] + 2.0, row0[1] + dy,
-                                        row0[0] + 30.0, row0[3]), 2, None)]}
-    v._html.pop(1, None)
-    bands, hrefs, titles = v.page_bands(1, w1, h1)
-    drawn = [(b, t) for b, href, t in zip(bands, hrefs, titles)
-             if href == V.CLICK_HREF]
-    # Every anchor carries the same href, so the link is found by its
-    # label -- and what matters is that it is written AFTER every anchor
-    # covering the same pixels, because the later one takes the pointer.
-    link_i = [i for i, (_b, t) in enumerate(drawn) if t == "Go to page 3"]
-    cx = sum(b[0] + b[2] / 2.0 for b, t in drawn if t == "Go to page 3")
-    cy = sum(b[1] + b[3] / 2.0 for b, t in drawn if t == "Go to page 3")
-    covering = [i for i, (b, t) in enumerate(drawn)
-                if t != "Go to page 3"
-                and b[0] <= cx <= b[0] + b[2] and b[1] <= cy <= b[1] + b[3]]
-    check("a link %s is written after every anchor over it" % label,
-          len(link_i) == 1 and all(link_i[0] > i for i in covering),
-          "link at %s, covered by %s of %d" % (link_i, covering, len(drawn)))
+
+# A tooltip has to be REACHABLE, which is a different question from being
+# present. Emission order is retired for presses -- the coordinates decide
+# -- but a tooltip belongs to whichever element the pointer is over, so
+# where two anchors overlap the later one still wins. The only overlap left
+# on a page is a link crossing the focus strip at the left margin, and the
+# strip is written first by rank, so the link takes it.
+row0 = (v.line_boxes[1][0], v.line_boxes[1][1],
+        v.line_boxes[1][2], v.line_boxes[1][3])
+v.links_by_page = {1: [PageLink(1, (0.0, 40.0, 60.0, 54.0), 2, None)]}
+v._html.pop(1, None)
+bands, hrefs, titles = v.page_bands(1, w1, h1)
+drawn = [(b, t) for b, href, t in zip(bands, hrefs, titles)
+         if href == V.CLICK_HREF]
+link_i = [i for i, (_b, t) in enumerate(drawn) if t == "Go to page 3"]
+strip_i = [i for i, (_b, t) in enumerate(drawn) if t == V.FOCUS_TITLE]
+check("a link crossing the focus strip is written after it",
+      link_i and strip_i and link_i[0] > strip_i[0],
+      "strip at %s, link at %s of %d" % (strip_i, link_i, len(drawn)))
 v.links_by_page = {}
 v._html.pop(1, None)
 
@@ -407,15 +356,6 @@ v._html.pop(1, None)
 # therefore no hand.
 mid_x = (x0 + x1) / 2.0
 mid_y = (y0 + y1) / 2.0
-
-# While armed, a plain press still means what it has meant since M4 -- the
-# bridge that keeps that gesture alive until the arming machine goes.
-del view.window_.opened[:]
-press_pt(mid_x, mid_y)
-check("a plain press on an ARMED page opens the source",
-      wait_for(lambda: bool(view.window_.opened)),
-      str(view.window_.opened[:1]))
-check("and one press disarms the page", not v.sync_armed)
 
 del view.window_.opened[:]
 press_pt(mid_x, mid_y)                       # no modifiers, no action

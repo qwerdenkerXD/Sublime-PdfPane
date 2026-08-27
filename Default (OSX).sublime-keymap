@@ -37,27 +37,6 @@
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
 
-    // -- jump to source ----------------------------------------------------
-    // Arms one click: press this, click a line of the page, and the .tex
-    // that produced it opens at that line. The page is inert the rest of
-    // the time, so the document's own links keep every press that lands on
-    // them. Set "synctex_click": "always" if you would rather every line
-    // stayed clickable.
-    //
-    // join_lines is what this key does elsewhere, and it means nothing in a
-    // buffer of page numbers -- the context keeps it ours only here.
-    {
-        "keys": ["super+shift+j"], "command": "pdf_pane_sync_source",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
-    },
-    {
-        "keys": ["escape"], "command": "pdf_pane_sync_cancel",
-        "context": [
-            {"key": "setting.pdf_pane", "operand": true},
-            {"key": "pdfpane_sync_armed", "operand": true}
-        ]
-    },
-
     // -- back and forward, after a jump -------------------------------------
     // A link, an outline entry, a forward search and "go to page" all move
     // you somewhere you did not scroll to. Scrolling itself does not stack.

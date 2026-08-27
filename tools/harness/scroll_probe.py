@@ -1,15 +1,24 @@
-"""Do a page's click targets survive a scroll?
+"""Does any page's html depend on where the reader has scrolled?
 
-They did not. page_bands() builds SyncTeX line targets only for pages on
-screen -- which is what keeps arming affordable -- and html() is memoised
-per page, so the memo made before a scroll survived it and every page
-scrolled ONTO kept a target-free phantom. In "armed" mode that is the whole
-gesture broken for anyone who scrolls to find their line; in "always" mode
-it is silent, because those targets are invisible.
+**It must not, and this probe exists because it once did.** page_bands()
+built SyncTeX line targets only for pages on screen, html() is memoised per
+page, and the memo made before a scroll survived it -- so every page
+scrolled ONTO kept a target-free phantom. Half a page of dead lines, which
+is what "not all lines are highlighted" turned out to mean. The index
+delivery already guarded the same bug through a different door; one entry
+point had been patched and the invariant was never stated.
 
-It is the same bug the index delivery already guarded against, arriving
-through the other door: one entry point was patched, the invariant was
-never stated.
+M8 deleted the thing that broke it: no anchor is gated on the visible range
+any more, so poll() drops no memo on scroll and there is nothing left to get
+wrong. The invariant outlives the code:
+
+    anything the html depends on that changes must drop the pages it
+    changed for
+
+so this probe now guards it from the other side. It scrolls a document from
+end to end and asserts that no cached page's html moves. If a band is ever
+gated on the visible range again -- a lazy per-page index is exactly the
+shape that would do it -- this fails and names the page.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 scroll_probe.py
@@ -52,7 +61,7 @@ view = FakeView()
 v = V.Viewer(view, PDF, backend)
 v.layout = Layout(backend.geometry(PDF), chrome=24.0)
 v.layout.set_width(800); v.width = 800
-v.find_sidecar(); v.arm_hotspots()
+v.find_sidecar(); v.prepare_sync()
 for _ in range(60):
     with v.text_cond:
         v._text_wake = True; v.text_cond.notify()
@@ -60,55 +69,52 @@ for _ in range(60):
 for p in range(v.n_pages()):
     v.cache[p] = v.placeholder
 
-def targets(page):
-    """Row anchors on a page.
+def html_of_cached():
+    """Every cached page's html, as it stands right now."""
+    return {p: v.html(p) for p in range(v.n_pages()) if p in v.cache}
 
-    Every anchor carries the same href now -- that is the point of M8 -- so
-    they cannot be told apart by their target and are counted instead. The
-    focus strip is excluded by its LABEL: it is on every rendered page
-    whether or not anything is armed, and shape will not tell it apart,
-    because scale_rects rounds a band to whole pixels and "as tall as the
-    page" is a rounding error away from wrong.
-    """
-    w, h = v.layout.page_size(page)
-    _bands, hrefs, titles = v.page_bands(page, w, h)
-    return sum(1 for href, t in zip(hrefs, titles)
-               if href == V.CLICK_HREF and t != V.FOCUS_TITLE)
 
-# armed on page 1, then the reader scrolls to page 3 to find the line
-v.sync_wanted()
-v.arm_click()
-check("armed: the page in view has targets", targets(0) > 0, "%d" % targets(0))
-view.y = v.layout.offsets()[2]
+# A link on page 2, because links are the one thing a page draws besides the
+# focus strip -- and a probe that only ever sees the strip would pass for a
+# document with nothing on it.
+from PdfPane.renderer import PageLink
+v.links_by_page[1] = [PageLink(1, (70.0, 90.0, 300.0, 104.0), 2, None)]
+v._html.clear()
+
+view.y = 0.0
 v.sync_wanted()
 sublime.drain()
-check("armed: the page scrolled onto has them too", targets(2) > 0,
-      "%d targets on page 3" % targets(2))
-check("armed: the page left behind loses them", targets(0) == 0)
+before = html_of_cached()
+check("every page is drawn", len(before) == v.n_pages(),
+      "%d of %d" % (len(before), v.n_pages()))
+check("and carries at least the focus strip",
+      all(V.CLICK_HREF in h for h in before.values()))
+check("page 2 carries its link too",
+      before[1].count('<a href="%s"' % V.CLICK_HREF) == 2,
+      "%d anchors" % before[1].count('<a href="%s"' % V.CLICK_HREF))
 
-# And the other half of the same bug, which the first version of this probe
-# did not state: a scroll WITHIN a page changes neither the first nor the
-# last visible page, so sync_wanted() drops no memo -- and page_bands() used
-# to narrow its targets to the part of the page on screen when it built
-# them. The frozen slice was then the only clickable part of the page for
-# the life of the phantom, which is "not all lines are highlighted".
-full = len(v.row_boxes.get(2, ())) // 4
-check("armed: a visible page carries EVERY line, not the visible slice",
-      full > 0 and targets(2) == full, "%d of %d" % (targets(2), full))
-view.y = v.layout.offsets()[2] + 400.0     # same page, further down it
-v.sync_wanted()
-sublime.drain()
-check("armed: scrolling inside a page does not shrink its targets",
-      targets(2) == full, "%d of %d" % (targets(2), full))
+moved = []
+for page in range(v.n_pages()):
+    view.y = v.layout.offsets()[page] + 40.0
+    v.sync_wanted()
+    sublime.drain()
+    after = html_of_cached()
+    for p, html in after.items():
+        if p in before and html != before[p]:
+            moved.append((page, p))
+check("no page's html changes as the reader scrolls", not moved,
+      "changed at %s" % moved[:4])
 
-# "always" mode: every rendered page on screen is clickable, whenever
-sublime.load_settings("PdfPane.sublime-settings")["synctex_click"] = "always"
-v.disarm_click(); v.repaint_all()
-view.y = v.layout.offsets()[1]
-v.sync_wanted(); sublime.drain()
-check("always: a page scrolled onto is clickable", targets(1) > 0,
-      "%d targets on page 2" % targets(1))
-sublime.load_settings("PdfPane.sublime-settings")["synctex_click"] = "armed"
+# The other half of the same rule: something the html DOES depend on must
+# still drop the memo. Links are that something.
+v.links_by_page[1] = [PageLink(1, (70.0, 90.0, 300.0, 104.0), 2, None),
+                      PageLink(1, (70.0, 120.0, 300.0, 134.0), 0, None)]
+check("a memo that is not dropped keeps the old page",
+      v.html(1) == before[1], "the memo is the point")
+v.repaint_pages({1})
+check("and dropping it picks the new link up",
+      v.html(1).count('<a href="%s"' % V.CLICK_HREF) == 3,
+      "%d anchors" % v.html(1).count('<a href="%s"' % V.CLICK_HREF))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

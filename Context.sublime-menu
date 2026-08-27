@@ -10,6 +10,11 @@
 // gate an entry has, which is why every command named here defines one.
 [
 	{
+		"caption": "PdfPane: Open the source of this line",
+		"command": "pdf_pane_source_here"
+	},
+	{ "caption": "-", "id": "pdfpane_source" },
+	{
 		"caption": "PdfPane: Find next",
 		"command": "pdf_pane_menu_find", "args": {"do": "next"}
 	},

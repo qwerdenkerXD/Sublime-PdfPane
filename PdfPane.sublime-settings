@@ -146,27 +146,13 @@
     // data: the click targets are only built for a document that does.
     "synctex": true,
 
-    // How a click on the page reaches inverse search.
-    //   "armed"  -- ctrl+shift+j, then click a line (the default)
-    //   "always" -- every line of every rendered page is clickable
-    //   "off"    -- forward search only
-    // "armed" is the default because an ordinary click -- one meant to
-    // focus the pane, or just to put the mouse somewhere -- should not jump
-    // your editor to another file. Armed, the page is inert until you ask,
-    // and one click is the whole gesture.
-    //
-    // Hyperlinks are safe either way: measured in the editor, of two click
-    // targets on the same pixels the one drawn later takes the press, so
-    // the document's own links are drawn last and always win where they
-    // meet a line target.
-    "synctex_click": "armed",
 
     // Narrate what the package is doing in the console: which hotspot a
     // press reached, what SyncTeX was asked, what a page was built with.
     // Off unless you are chasing something.
     "debug": false,
 
-// Path to the synctex binary, when it is not on PATH. Same translation
+    // Path to the synctex binary, when it is not on PATH. Same translation
     // rules as the renderer paths above: a Windows path is accepted and
     // translated for WSL, and vice versa.
     "synctex_path": "",

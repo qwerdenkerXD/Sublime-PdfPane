@@ -758,8 +758,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_query_context(self, view, key, operator, operand, match_all):
         """Context keys, so escape is only ours when it means something.
 
-        `pdfpane_searching` while highlights are up, `pdfpane_sync_armed`
-        while a click is waiting to become a jump.
+        `pdfpane_searching` while highlights are up, which is the only
+        one left: `pdfpane_sync_armed` went with the arming machine.
 
         Context is how a binding says WHEN it applies, and it is the right
         place for "only while a search is up": without this, binding escape
@@ -776,13 +776,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         ignored. So a command reached by a key binding has TWO gates, the
         context and is_enabled, and the second one is easy to forget.
         """
-        if key not in ("pdfpane_searching", "pdfpane_sync_armed"):
+        if key != "pdfpane_searching":
             return None
         viewer = V.for_view(view)
-        if key == "pdfpane_sync_armed":
-            value = viewer is not None and viewer.sync_armed
-        else:
-            value = viewer is not None and viewer.search is not None
+        value = viewer is not None and viewer.search is not None
         if operator == sublime.OP_EQUAL:
             return value == bool(operand)
         if operator == sublime.OP_NOT_EQUAL:
@@ -1813,20 +1810,52 @@ class PdfPanePageClickCommand(PdfPaneBase):
                      event.get("button", 1), action)
 
 
-class PdfPaneSyncSourceCommand(PdfPaneBase):
-    """Arm one click: press, click a line, the source opens.
+class PdfPaneSourceHereCommand(PdfPaneBase):
+    """Right-click a line, choose this, and its source opens.
 
-    The alternative -- every line of every page permanently clickable -- was
-    what M4 shipped first, and it is wrong twice over: a click meant to
-    focus the pane teleports the editor, and the targets lie over the
-    document's own hyperlinks with no measured answer for which one a press
-    reaches. Armed, the page is inert until asked.
+    The discoverable half of inverse search, and the reason the arming
+    machine could go. A menu invocation carries the press's coordinates --
+    measured 2026-08-26, `{'modifier_keys': {}, 'text_point': 104,
+    'x': 563.5, 'y': 333.5}`, cross-checked against `Layout` and against
+    `text_point`, which named the same page -- so an item can act on the
+    line that was right-clicked rather than on the page.
+
+    It needs no anchor, which is the whole point: a right-click reaches
+    Sublime over a phantom where a left click does not, so the page can stay
+    paper and this still works on every pixel of it.
+
+    A menu entry has no context key. `is_visible()` is its only gate, and an
+    entry that leaked into every right-click in the editor would be worse
+    than the binding it replaces.
     """
 
-    def run(self, edit):
+    def want_event(self):
+        return True
+
+    def is_visible(self):
+        viewer = self.viewer()
+        return viewer is not None and viewer.sync_usable()
+
+    def is_enabled(self):
+        return self.is_visible()
+
+    def description(self, event=None):
+        return "PdfPane: Open the source of this line"
+
+    def run(self, edit, event=None):
         viewer = self.loaded()
-        if viewer:
-            viewer.arm_click()
+        if viewer is None:
+            return
+        if event is None:
+            return viewer._set_sync_status(
+                "PdfPane: that menu gave no position -- "
+                "this build cannot say which line was clicked")
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception as e:
+            return V.debug("menu press carried no usable position (%r): %s"
+                           % (event, e))
+        viewer.click(x, y, event.get("modifier_keys"), 2, action="source")
 
 
 class PdfPaneClickTestCommand(PdfPaneBase):
@@ -1840,18 +1869,6 @@ class PdfPaneClickTestCommand(PdfPaneBase):
         viewer = self.loaded()
         if viewer:
             viewer.click_test(on_a_line=on_a_line, crowd=crowd)
-
-
-class PdfPaneSyncCancelCommand(PdfPaneBase):
-
-    def run(self, edit):
-        viewer = self.viewer()
-        if viewer:
-            viewer.disarm_click()
-
-    def is_enabled(self):
-        viewer = self.viewer()
-        return viewer is not None and viewer.sync_armed
 
 
 class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
@@ -1883,7 +1900,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         say("")
         settings = V.settings()
         say("Settings")
-        for key in ("synctex", "synctex_click", "synctex_path",
+        for key in ("synctex", "synctex_path",
                     "report_file_name"):
             say("  %-18s %r" % (key, settings.get(key)))
         say("")
@@ -1923,9 +1940,6 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 % len(getattr(viewer.ps, "phantoms", ())))
             for phantom in getattr(viewer.ps, "phantoms", ())[:1]:
                 say("  on_navigate    %r" % (phantom.on_navigate,))
-            say("  click mode     %s%s"
-                % (viewer.sync_mode(),
-                   "  (armed right now)" if viewer.sync_armed else ""))
             say("  usable here    %s" % viewer.sync_usable())
             # What is actually in the phantoms on screen, rather than what
             # the code thinks it would build. The two came apart once
@@ -1936,12 +1950,11 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 html = viewer._html.get(page)
                 if html is None:
                     continue
-                # Both numbers, because they answer different questions: the
-                # first is what the reader can click right now, the second is
-                # what arming would put there. Reporting only the first says
-                # "0 targets" about a perfectly healthy inert page.
+                # The spans are what a press is RESOLVED against, not what
+                # is drawn: the page draws anchors only for the document's
+                # own links and the focus strip. A page with many spans and
+                # two anchors is healthy.
                 spans = len(viewer.line_boxes.get(page, ())) // 4
-                rows = len(viewer.row_boxes.get(page, ())) // 4
                 # A link over a line is no longer a worry about which was
                 # emitted last -- both anchors carry the same href and the
                 # point decides -- but how much of the page the document's
@@ -1951,30 +1964,25 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 area = sum(abs((b[2] - b[0]) * (b[3] - b[1]))
                            for b in (l.box for l in links))
                 page_area = box.w_pt * box.h_pt or 1.0
-                say("  page %-4d      %d anchor(s) on screen, %d row(s) "
-                    "and %d span(s) known, %d link(s) covering %.1f%% of "
-                    "the page%s"
+                say("  page %-4d      %d anchor(s) on screen, %d span(s) "
+                    "known, %d link(s) covering %.1f%% of the page%s"
                     % (page + 1,
                        html.count('<a href="%s"' % V.CLICK_HREF),
-                       rows, spans, len(links), 100.0 * area / page_area,
+                       spans, len(links), 100.0 * area / page_area,
                        "" if page in viewer.cache else "  (no raster yet)"))
             if not viewer.sync_usable():
                 say("    because: %s" % self._why_not(viewer, settings))
             elif viewer.index_state == "complete" and viewer.line_boxes:
                 say("")
-                if viewer.sync_mode() == "armed":
-                    say("  Inverse search is ready: press ctrl+shift+j IN THIS")
-                    say("  TAB, then click directly ON a line of text. The")
-                    say("  targets are the text itself, so blank paper,")
-                    say("  margins and figures do nothing.")
-                    say("  (After a jump the editor takes the focus, so click")
-                    say("  back into the PDF before pressing it again.)")
-                else:
-                    say("  Inverse search is live: click directly ON a line of")
-                    say("  text. No key, no modifier.")
+                say("  Inverse search is ready: RIGHT-CLICK a line of")
+                say("  text and choose \"Open the source of this line\".")
+                say("  It resolves to the nearest line of text, so blank")
+                say("  paper, margins and figures do nothing.")
+                say("  (Example.sublime-mousemap has ctrl+right-click for")
+                say("  the same thing in one step.)")
             elif viewer.index_state in ("building", "absent"):
-                say("    the text index is %s -- click targets appear as it "
-                    "finishes" % viewer.index_state)
+                say("    the text index is %s -- inverse search can answer "
+                    "once it finishes" % viewer.index_state)
         elif path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
                                     ".dtx")):
             say("This tab is a LaTeX source file")
@@ -2064,8 +2072,6 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
     def _why_not(self, viewer, settings):
         if not settings.get("synctex", True):
             return "\"synctex\" is false"
-        if viewer.sync_mode() == "off":
-            return "\"synctex_click\" is off"
         if not viewer.backend.supports_stext:
             return ("the %s backend has no structured text -- inverse search "
                     "needs MuPDF" % viewer.backend.name)

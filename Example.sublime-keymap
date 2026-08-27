@@ -37,10 +37,6 @@
     //     "context": [{"key": "setting.pdf_pane", "operand": true}]
     // },
     // {
-    //     "keys": ["s"], "command": "pdf_pane_sync_source",
-    //     "context": [{"key": "setting.pdf_pane", "operand": true}]
-    // },
-    // {
     //     "keys": ["j"], "command": "pdf_pane_scroll",
     //     "args": {"by": "viewport", "amount": 0.15},
     //     "context": [{"key": "setting.pdf_pane", "operand": true}]

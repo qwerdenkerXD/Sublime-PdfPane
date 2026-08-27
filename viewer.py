@@ -111,13 +111,12 @@ MAX_HIT_BANDS = 500
 # line hotspot is the same thing for the same reason -- it is one per line of
 # text, and any tint at all would repaint the whole document.
 BAND_LINK = translucent_png((0, 0, 0, 0))
-BAND_TEX = BAND_LINK
 
 # While a click is armed, the targets are shown. "Click a line" is not a
 # usable instruction if the lines are invisible -- and a reader who clicks
 # and gets nothing cannot tell an inert page from a missed line. Light
 # enough to read the text through, solid enough to see where a line ends.
-BAND_TEX_ARMED = translucent_png((90, 175, 255, 46))
+BAND_PROBE_FAINT = translucent_png((90, 175, 255, 46))
 
 # The click test: one unmissable band, in the real tab, on the real
 # document. Everything else about hotspots has been measured in a scratch
@@ -197,8 +196,6 @@ def _link_label(link):
 # targets could not have: they carried identity, so a fatter rectangle
 # stole its neighbour's presses. These carry none, and two of them meeting
 # means the press is delivered twice as often and answered the same way.
-ROW_PAD = 0.25
-
 # The focus strip: one narrow anchor down the left edge of the paper, on
 # every rendered page, always.
 #
@@ -221,7 +218,6 @@ FOCUS_STRIP_PT = 8.0
 # away from wrong: scale_rects rounds a band's height to whole pixels, and
 # "as tall as the page" was already off by one on the fixtures.
 FOCUS_TITLE = "Click to focus this pane"
-ROW_TITLE = "Click to open the source line this came from"
 
 BAND_RANK_FOCUS = -1
 BAND_RANK_FLASH = 0
@@ -263,7 +259,6 @@ DEFAULT_MAX_TARGETS = 0
 # How long "click a line" waits before giving the page back. Fifteen seconds
 # was too short in practice -- long enough to aim, not long enough to find
 # the line you meant in a document you are still reading.
-ARM_MS = 60000
 
 VIEWERS = {}                    # view id -> Viewer
 _ticking = False
@@ -684,14 +679,6 @@ class Viewer:
         # inverse search: one per span, because a merged row can span two
         # source lines and the horizontal position is what tells them apart.
         self.line_boxes = {}
-        # Merged rows, for the ANCHORS. line_boxes above is the unmerged
-        # spans, which is what a press is resolved against: merging is
-        # deliberately over-inclusive, and on a SyncTeX document horizontal
-        # position is what decides which source line a row came from. An
-        # anchor has no such duty -- it is a hit area and a cursor
-        # affordance and carries no identity at all -- so it is drawn on the
-        # rows a reader sees, about half as many. See pdftext.row_boxes.
-        self.row_boxes = {}
         # The synctex file beside the document, if it has one. Looked up at
         # load and after a reload rather than per repaint.
         self.sync_sidecar = None
@@ -713,8 +700,6 @@ class Viewer:
         # True between "jump to source" and the click that answers it. In
         # "always" mode it is irrelevant; in the default "armed" mode it is
         # what puts the click targets on the page at all.
-        self.sync_armed = False
-        self.sync_arm_gen = 0
         # Reasons already reported in a dialog, so a second attempt is quiet.
         self._sync_told = set()
         # Where the search status goes besides the status bar. The find bar
@@ -725,7 +710,6 @@ class Viewer:
         self.status_sink = None
         # What the pages on screen were last built with, so a settings change
         # that flips it can redraw them and nothing else has to.
-        self.hotspots_drawn = False
 
     # -- loading -----------------------------------------------------------
 
@@ -812,7 +796,7 @@ class Viewer:
         # click cannot wait for them. An ordinary PDF still indexes lazily,
         # on its first search.
         self.find_sidecar()
-        self.arm_hotspots()
+        self.prepare_sync()
         self.update_status()
         ensure_ticking()
         if on_ready:
@@ -1179,22 +1163,19 @@ class Viewer:
         y = self.view.viewport_position()[1]
         h = self.view.viewport_extent()[1]
         first, last = self.layout.visible_range(y, h)
-        was = self.visible
         self.visible = (first, last)
-        if was != self.visible and self.hotspots_wanted():
-            # A page's click targets depend on whether it is on screen, and
-            # html() is memoised per page -- so without this the memo made
-            # before the scroll survives it, and every page scrolled ONTO
-            # keeps a target-free phantom. That is the same bug the index
-            # delivery already guards against, arriving through the other
-            # door: one entry point was patched and the invariant was never
-            # stated. It is stated here -- anything the html depends on that
-            # changes must drop the pages it changed for.
-            changed = (set(range(was[0], was[1] + 1)) ^
-                       set(range(first, last + 1)))
-            if changed:
-                sublime.set_timeout(
-                    lambda pages=changed: self.repaint_pages(pages), 0)
+        # NOTHING a page's html contains depends on whether it is on screen
+        # any more, so there is no memo to drop here. There was: the click
+        # targets were built only for visible pages, and the memo made
+        # before a scroll survived it, so every page scrolled ONTO kept a
+        # target-free phantom -- half a page of dead lines, reported as the
+        # feature being broken.
+        #
+        # The invariant that fixed it outlives the code that needed it, and
+        # scroll_probe now guards it from the other side: **anything the
+        # html depends on that changes must drop the pages it changed for.**
+        # If a band is ever gated on the visible range again, that probe
+        # fails and says so.
         window = self.layout.window(first, last, self.prefetch())
 
         def priority(page):
@@ -1621,7 +1602,6 @@ class Viewer:
                 # dropped with the rest of the Page object. Packed, it costs
                 # about a tenth of what the probe strings do.
                 self.line_boxes[lo + offset] = pdftext.span_boxes(page)
-                self.row_boxes[lo + offset] = pdftext.row_boxes(page)
         self.index_probes.update(chunk)
         if hotspots:
             # Every page that gained boxes has to lose its memoised html, not
@@ -1644,11 +1624,8 @@ class Viewer:
                 # Nothing about the window says this became available, so
                 # one line, once, when it actually does.
                 self._set_sync_status(
-                    "PdfPane: SyncTeX ready -- %s"
-                    % ("click a line of text to open its source"
-                       if self.sync_mode() == "always" else
-                       "ctrl+shift+j, then click a line, to open its "
-                       "source"))
+                    "PdfPane: SyncTeX ready -- right-click a line and "
+                    "choose \"Open the source of this line\"")
         else:
             self._queue_index_chunk()
         self._resume_step()
@@ -1801,14 +1778,6 @@ class Viewer:
         index = self._link_at(page, x_pt, y_pt)
         if index is not None:
             return self._follow_link(page, index)
-        if self.sync_armed:
-            # The bridge, and it goes when the arming machine does: while a
-            # click can still be ARMED, a plain press on text has to keep
-            # meaning what it has meant since M4, or the gesture the reader
-            # just invoked would silently do nothing. After the deletion,
-            # ctrl+shift is the whole of it and this branch has no subject.
-            self.disarm_click(message="PdfPane: looking up the source...")
-            return self.inverse_search_at(page, x_pt, y_pt)
 
     def _link_at(self, page, x_pt, y_pt):
         """Index of the document's own link under a point, or None.
@@ -1907,15 +1876,6 @@ class Viewer:
             return self._set_sync_status(message)
         if parts[0] == "pdfpane:link":
             self._follow_link(page, index)
-        elif parts[0] == "pdfpane:tex":
-            # Gated here as well as in page_bands: a page drawn before the
-            # setting was turned off keeps its rows until something repaints
-            # it, and a click on one of those must do nothing.
-            if not self.hotspots_wanted():
-                return debug("ignored, inverse search is not armed "
-                             "(mode=%s armed=%s)"
-                             % (self.sync_mode(), self.sync_armed))
-            self.inverse_search(page, index)
         else:
             debug("ignored, unknown target scheme %r" % parts[0])
 
@@ -1968,25 +1928,6 @@ class Viewer:
     def sync_enabled(self):
         return bool(settings().get("synctex", True))
 
-    def sync_mode(self):
-        """How a click reaches inverse search: "armed", "always" or "off".
-
-        Defaults to "armed", and that is a considered default rather than a
-        cautious one. Always-on click targets have two costs a reader pays
-        without asking for them: an ordinary click on the page teleports the
-        editor somewhere, and every line of text is a second clickable thing
-        lying over the document's own links. Armed, the page is inert until
-        it is asked -- so links behave exactly as they did, and nothing
-        happens by accident.
-        """
-        value = settings().get("synctex_click", "armed")
-        if value is True:
-            return "armed"
-        if value is False:
-            return "off"
-        value = str(value).lower()
-        return value if value in ("armed", "always", "off") else "armed"
-
     def sync_usable(self):
         """Could inverse search work here at all?
 
@@ -1996,15 +1937,9 @@ class Viewer:
         repaint -- page_bands runs for every page of every rebuild.
         """
         return (self.sync_enabled() and
-                self.sync_mode() != "off" and
                 self.backend.supports_stext and
                 not self.sync_absent and
                 self.sync_sidecar is not None)
-
-    def hotspots_wanted(self):
-        """Should the pages carry click targets *right now*?"""
-        return self.sync_usable() and (self.sync_mode() == "always"
-                                       or self.sync_armed)
 
     def find_sidecar(self):
         """Remember whether this document has synctex data. Cheap; two stats."""
@@ -2021,13 +1956,18 @@ class Viewer:
             self.view.erase_status("pdfpane_sync")
         return text
 
-    def arm_hotspots(self):
+    def prepare_sync(self):
         """Index the document for inverse search, if it can be used at all.
 
-        The tool probe is a subprocess, so it happens on a thread and the
-        index only starts if synctex is actually there. Otherwise a machine
-        with no TeX installation pays a full-document text index for a PDF it
-        can do nothing with.
+        Two gates, and both matter. The document has to have synctex data
+        beside it, or an ordinary PDF pays a whole-document text index it
+        can do nothing with. And `synctex` has to be on the machine, which
+        is a subprocess to find out -- so it happens on a thread, and the
+        index starts only if the tool is really there.
+
+        Was `arm_hotspots`, and the name was the misleading part: nothing is
+        armed and nothing is drawn. What this readies is the geometry a
+        press is resolved against.
         """
         if not self.sync_usable() or self.index_state != "absent":
             return
@@ -2035,14 +1975,13 @@ class Viewer:
 
         def probe():
             found = synctex_tool()
-            self._post(gen, lambda: self._armed(found is not None))
+            self._post(gen, lambda: self._sync_ready(found is not None))
 
         threading.Thread(target=probe, daemon=True).start()
 
-    def _armed(self, found):
+    def _sync_ready(self, found):
         self.sync_absent = not found
         if found:
-            self.hotspots_drawn = True
             self.start_index()
 
     def start_index(self):
@@ -2413,59 +2352,6 @@ class Viewer:
                    key=lambda k: abs((boxes[k * 4 + 1] +
                                       boxes[k * 4 + 3]) / 2.0 - y_pt))
 
-    def arm_click(self):
-        """Put the click targets on the page and wait for one click.
-
-        The whole gesture: press the key, click the line, the source opens
-        and the page is inert again. It exists because always-on hotspots
-        are two problems at once -- an ordinary click on the page jumps the
-        editor somewhere, and every line of text is a second clickable
-        thing lying over the document's own hyperlinks, with no measured
-        answer for which of them wins.
-        """
-        if not self.sync_usable():
-            if not self.sync_enabled() or self.sync_mode() == "off":
-                return self._set_sync_status(
-                    "PdfPane: SyncTeX click is off -- see \"synctex_click\"")
-            if self.sync_absent:
-                return self._sync_missing_tool(loud=True)
-            if self.sync_sidecar is None:
-                return self._sync_no_data(loud=True)
-            return self._set_sync_status(
-                "PdfPane: inverse search needs the MuPDF backend")
-        if self.sync_mode() == "always":
-            return self._set_sync_status(
-                "PdfPane: click any line of text to open its source")
-        if self.index_state != "complete":
-            # Arming with half an index would make half the page dead, which
-            # is indistinguishable from the feature being broken.
-            self.start_index()
-            return self._set_sync_status(
-                "PdfPane: reading the text -- try again in a moment")
-        self.sync_armed = True
-        self.sync_arm_gen += 1
-        gen = self.sync_arm_gen
-        # A leftover click test would sit under the line targets and confuse
-        # a report of which band answered.
-        self.probe = None
-        self.repaint_all()
-        self._report_targets("armed")
-        self._set_sync_status(
-            "PdfPane: click one of the highlighted lines to open its source "
-            " (escape to cancel)")
-        sublime.set_timeout(lambda: self.disarm_click(gen), ARM_MS)
-
-    def disarm_click(self, gen=None, message=None):
-        """Take the click targets away again. Idempotent."""
-        if gen is not None and gen != self.sync_arm_gen:
-            return
-        if not self.sync_armed:
-            return
-        self.sync_armed = False
-        self.repaint_all()
-        debug("disarmed (%s)" % (message or "cancelled or timed out"))
-        self._set_sync_status(message or "")
-
     def _report_targets(self, what):
         """Say, in the console, what is actually on the visible pages.
 
@@ -2477,52 +2363,18 @@ class Viewer:
         if not settings().get("debug", False):
             return
         first, last = self.visible
-        debug("%s -- pages %d-%d, mode %s"
-              % (what, first + 1, last + 1, self.sync_mode()))
+        debug("%s -- pages %d-%d" % (what, first + 1, last + 1))
         for page in range(first, last + 1):
             html = self._html.get(page)
             if html is None:
                 debug("  page %d: no phantom built" % (page + 1))
                 continue
             count = html.count('<a href="%s"' % CLICK_HREF)
-            debug("  page %d: %d anchor(s) in the phantom, %d row(s) and "
-                  "%d span(s) known, raster %s"
+            debug("  page %d: %d anchor(s) in the phantom, %d span(s) "
+                  "known, raster %s"
                   % (page + 1, count,
-                     len(self.row_boxes.get(page, ())) // 4,
                      len(self.line_boxes.get(page, ())) // 4,
                      "yes" if page in self.cache else "NO"))
-
-    def repaint_all(self):
-        """Drop every memoised phantom and redraw.
-
-        Arming changes what a page is made of, and a page memoised before
-        the change keeps its old html until something else repaints it --
-        which for a page the reader has already scrolled past is never.
-        Only resident pages carry hotspots, so this costs what it costs to
-        rebuild the handful of pages that have a raster.
-        """
-        self._html.clear()
-        if self.view.is_valid():
-            self.apply_phantoms()
-
-    def inverse_search(self, page, index):
-        """A line hotspot was clicked: open the .tex that produced it."""
-        boxes = self.line_boxes.get(page)
-        if (not boxes or not self.layout or index < 0
-                or (index + 1) * 4 > len(boxes)):
-            return debug("no box for target %d/%d (%d spans known on that "
-                         "page)" % (page, index, len(boxes or ()) // 4))
-        box = self.layout.boxes[page]
-        rect = boxes[index * 4:index * 4 + 4]
-        x_pt, y_pt = synctex.probe_point(box, *rect)
-        debug("asking synctex about page %d at (%.1f, %.1f) pt"
-              % (page + 1, x_pt, y_pt))
-        # One click is the whole gesture: take the targets away again before
-        # the answer comes back, so a second click cannot land on a page
-        # that is about to change under it.
-        self.disarm_click(message="PdfPane: looking up the source...")
-        threading.Thread(target=self._run_inverse, daemon=True,
-                         args=(self.doc_gen, page, x_pt, y_pt)).start()
 
     def _run_inverse(self, gen, page, x_pt, y_pt):
         # Guarded for the same reason as _run_forward, and more urgently:
@@ -2955,38 +2807,6 @@ class Viewer:
         # scrambled list here would only make that harder to reason about.
         return sorted(keep)
 
-    def _link_row_top(self, page, box):
-        """Where a link sorts among the anchors: with the row it sits on.
-
-        Emission order was supposed to be retired at M8. For a PRESS it is:
-        every anchor carries the same href, the press arrives with its
-        coordinates, and `_link_at` finds the link whatever order the
-        anchors were written in. **For a HOVER it is not.** A tooltip is a
-        property of the element the pointer is over, so where a row and a
-        link overlap, the one minihtml hit-tests to is the one whose title
-        is shown -- and that is still the later of the two.
-
-        Which broke link tooltips on exactly the documents that have rows.
-        Measured 2026-08-27: a `hyperref` box reaches a little above the
-        text it marks, so a link 2 pt above its row sorts BEFORE it, the row
-        is written after, the row wins the pointer, and the row's title is
-        None. A PDF with no text index has no rows, its links win by
-        default, and its tooltips worked -- which is how this was found.
-
-        So a link takes the sort position of the row it lies on, and the
-        rank tiebreak then puts it after that row where the two meet. The
-        band itself does not move; only its place in the order does.
-        """
-        rows = self.row_boxes.get(page)
-        if not rows:
-            return None
-        # snap=0.0 is "inside or nothing": the row that actually contains
-        # the link's middle, never the nearest one. A link in the gap
-        # between two rows belongs to neither and keeps its own top.
-        k = pdftext.span_at(rows, (box[0] + box[2]) / 2.0,
-                            (box[1] + box[3]) / 2.0, snap=0.0)
-        return None if k is None else rows[k * 4 + 1]
-
     def page_bands(self, page, width_px, height_px):
         """(bands, hrefs) for a page, in image pixels, already clamped.
 
@@ -3022,7 +2842,8 @@ class Viewer:
                 # A handful of bands get a colour each; a crowd gets one
                 # colour, because 137 rainbow stripes name nothing.
                 src = (PROBE_BANDS[i % len(PROBE_BANDS)] if len(probes) <= 4
-                       else PROBE_BANDS[0] if i % 10 == 0 else BAND_TEX_ARMED)
+                       else PROBE_BANDS[0] if i % 10 == 0
+                       else BAND_PROBE_FAINT)
                 add([rect], width_pt, src,
                     "pdfpane:probe/%d/%d" % (page, i),
                     rank=BAND_RANK_PROBE)
@@ -3036,71 +2857,6 @@ class Viewer:
             for i in shown:
                 add(per_hit[i], width_pt, BAND_CURRENT if i == current
                     else BAND_ALL, None, rank=BAND_RANK_HIT)
-
-        # The anchors. One per merged row a reader sees -- not one per
-        # unmerged span, and not one covering the page -- and none of them
-        # carries an identity. A press reports its own coordinates, so
-        # WHICH anchor received it does not matter, and everything the old
-        # grid had to get right stops being a requirement: the biggest-first
-        # tiebreak, the "links last so they win" rule, and the emission
-        # order as an overlap policy.
-        #
-        # What still matters is that a press arrives at all. Rows are still
-        # emitted top to bottom, because that was measured and it is about
-        # the hit REGION rather than about identity: a crowd whose painted
-        # positions run backwards answered three presses of eighty.
-        rows = self.row_boxes.get(page)
-        # `page in self.cache` is the gate that keeps this affordable: the
-        # index covers the whole document, and building anchors for every
-        # row of every page turned a zoom step on a 338-page document into
-        # 145 ms of blocked UI thread and 10 MB of retained html. A page
-        # showing the placeholder has no glyphs under the cursor and needs
-        # no anchors; the gate is self-invalidating, because deliver() and
-        # evict() already drop the memo exactly when a raster arrives or
-        # goes.
-        first_visible, last_visible = self.visible
-        on_screen = first_visible <= page <= last_visible
-        # Gated on arming, and that is a decision about what a page should
-        # FEEL like rather than about what it can do. A hand is a promise
-        # that a press will act, and on a line of body text that promise is
-        # mostly false: a plain press only focuses. So the text is inert by
-        # default -- arrow, like paper -- and ctrl+shift+j puts the anchors
-        # on deliberately. The document's own links are emitted below,
-        # outside this gate, because there the promise is true.
-        if rows and page in self.cache and self.layout and on_screen \
-                and self.hotspots_wanted():
-            width_pt = self.layout.boxes[page].w_pt
-            armed = self.sync_armed
-            # The tooltip is what the blue wash was for, and it is better in
-            # the one way that matters: it is asked for. "Click a line" is
-            # not a usable instruction if the lines are invisible, which is
-            # why the wash exists -- but a wash is a mode, and a mode has to
-            # be entered, held, and cancelled.
-            title = ROW_TITLE if armed else None
-            keep = list(range(len(rows) // 4))
-            middle = self.layout.boxes[page].h_pt / 2.0
-            cap = _int_setting("synctex_max_targets", DEFAULT_MAX_TARGETS)
-            if 0 < cap < len(keep):
-                # Aimed where the reader is looking, which is the one thing
-                # the old visible-slice narrowing was genuinely good for.
-                window = self.visible_slice(page)
-                if window is not None:
-                    middle = (window[0] + window[1]) / 2.0
-                keep = sorted(keep,
-                              key=lambda k: abs((rows[k * 4 + 1] +
-                                                 rows[k * 4 + 3]) / 2.0
-                                                - middle))[:cap]
-            # No sort here: every band on the page goes through one
-            # vertical sort at the end of this function, whatever order
-            # add() was called in. That sort is what the top-to-bottom rule
-            # actually rests on.
-            for k in keep:
-                rect = (rows[k * 4], rows[k * 4 + 1],
-                        rows[k * 4 + 2], rows[k * 4 + 3])
-                add([rect], width_pt,
-                    BAND_TEX_ARMED if armed else BAND_TEX, CLICK_HREF,
-                    pad=max(0.5, ROW_PAD * (rect[3] - rect[1])),
-                    rank=BAND_RANK_TEX, title=title)
 
         if self.layout and page in self.cache:
             # A press on a phantom reaches neither a mousemap nor Sublime's
@@ -3125,14 +2881,19 @@ class Viewer:
             for link in links:
                 # The same href as every other anchor: which link was
                 # pressed is decided by _link_at, against the point, so a
-                # link no longer has to be emitted after the text it lies on
-                # in order to win. It is a hit area and a tooltip -- and the
+                # link does not have to be emitted after anything in order
+                # to win a press. It is a hit area and a tooltip -- and the
                 # tooltip is new. A phantom has no hover, so until now a
                 # reader was one press from anywhere the document's author
                 # chose, with no way to look first.
+                #
+                # Order still decides the TOOLTIP, because a title belongs
+                # to the element the pointer is over rather than to a point.
+                # The one overlap left on a page is a link crossing the
+                # focus strip at the left margin, and BAND_RANK_LINK sorts
+                # after BAND_RANK_FOCUS, so the link takes it.
                 add([link.box], width_pt, BAND_LINK, CLICK_HREF,
-                    rank=BAND_RANK_LINK, title=_link_label(link),
-                    top=self._link_row_top(page, link.box))
+                    rank=BAND_RANK_LINK, title=_link_label(link))
 
         # EVERY band on the page, in one vertical order, whatever kind it is.
         # Rows written out of vertical order do not merely lose their own
@@ -3383,12 +3144,10 @@ class Viewer:
         # up again rather than assumed to be what it was at load.
         self.find_sidecar()
         self.sync_absent = False        # a rebuild can install the tool too
-        # sync_usable(), NOT hotspots_wanted(): in the default armed mode
-        # nothing is armed at the moment a rebuild lands, so asking whether
-        # targets are on the page right now answers "no" and the index is
-        # never rebuilt. _drop_text has just emptied line_boxes, so inverse
-        # search then does nothing at all until the tab is reopened -- and a
-        # LaTeX rebuild is precisely when a reader reaches for it.
+        # _drop_text has just emptied line_boxes, which is what a press
+        # is resolved against, so without this inverse search does nothing
+        # at all until the tab is reopened -- and a LaTeX rebuild is
+        # precisely when a reader reaches for it.
         if self.search is not None or self.sync_usable():
             # The document changed underneath the search, so the old hits
             # describe text that may not be there any more -- and so do the
@@ -3414,7 +3173,6 @@ class Viewer:
         self.links_by_page = {}
         self.links_state = "absent"
         self.line_boxes = {}
-        self.row_boxes = {}
         self.flash = None
         self._set_sync_status("")
         pages = set(self.text_rects)
@@ -3588,10 +3346,9 @@ def restyle_all():
     raster made the other way is as stale as one made at the wrong width.
     Only viewers whose colours actually moved are re-rendered.
 
-    The hotspot setting is handled here too, and only by redrawing: turning
-    "synctex_click" off leaves every page already drawn carrying its click
-    targets, so the change would appear to do nothing until each page was
-    repainted for some other reason.
+    A document that gained synctex data since it was opened is picked up
+    here too: prepare_sync() is idempotent and declines for a document with
+    no synctex data beside it, or a machine with no synctex binary.
     """
     for viewer in list(VIEWERS.values()):
         if not viewer.view.is_valid() or viewer.layout is None:
@@ -3600,13 +3357,7 @@ def restyle_all():
         viewer.refresh_placeholder()
         if viewer.tint != before:
             viewer.invalidate()
-        wanted = viewer.hotspots_wanted()
-        if wanted != viewer.hotspots_drawn:
-            viewer.hotspots_drawn = wanted
-            viewer._html.clear()
-            viewer.apply_phantoms()
-            if wanted:
-                viewer.arm_hotspots()
+        viewer.prepare_sync()
 
 
 def prepare_view(view, path):
