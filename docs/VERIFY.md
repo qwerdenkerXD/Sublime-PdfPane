@@ -623,9 +623,11 @@ answer, smallest first.
       Caveat for Sublime's own panel: its dead buttons cannot be hidden, so
       controls of ours would sit next to three inert ones. Our prompt has no
       such problem.
-- [ ] **A `title` with a newline** — does the tooltip render two lines?
-      Section 16D left it unanswered. Only affects how much a tooltip can
-      say.
+- [x] **A `title` with a newline renders one label per line.** Confirmed
+      2026-08-27 by the annotation tooltips, which are wrapped at 68
+      columns and arrive wrapped. It stopped being minor: it is what lets a
+      tooltip hold a whole note, and the tooltip is the only text this
+      package can place near the pointer.
 - [ ] **The five from earlier rounds**: a table on one page, rebuild then
       forward-search, a path containing `page12`, deleting `places.json`
       while a tab is open, and a document over the save-rescue limit.

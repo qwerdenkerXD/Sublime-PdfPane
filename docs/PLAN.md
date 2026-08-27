@@ -1277,7 +1277,7 @@ read its comment is the obvious gesture. Untested in the editor; **section
 | **A** hand on three identical-looking bands | **hand on the `<a href>` only.** Arrow on the href-less `<a>`, on the bare `<img>`, on the page itself and beside it. The predicate is confirmed |
 | **B** a 40 px link | **the hand stops at the anchor's own width.** Confinement holds in x as well as y, so a strip is possible |
 | **C** `cursor: default` and a nonsense declaration | **three hands, three clicks.** An unknown declaration does *not* cost an element its href — which every styled row here was quietly risking |
-| **D** `title` | **tooltips on all of them except the anchor with no title** — including **a bare `<img>` with no anchor at all** |
+| **D** `title` | **tooltips on all of them except the anchor with no title** — including **a bare `<img>` with no anchor at all**, and a title carrying newlines renders **one label per line** (2026-08-27) |
 | **G** the shipped `band_row`, and the title on the anchor / the image / both / neither *(2026-08-27)* | **all four fire; only the untitled row does not.** So the wrapped case works too, and the missing tooltip in a real tab was never about placement — it was a row anchor lying over the link and taking the pointer. See the tooltip note in M8 |
 | **E** the space beside the paper | arrow, **but a *left* click there does not focus the pane**. A right-click does — see below |
 | **F** right-click on a page | **the context menu opens.** A phantom does NOT swallow button 2 |
@@ -1375,8 +1375,12 @@ coordinates came through the mouse path, so **mousemaps very likely do see
 button 2 over a phantom** — a second click route, with modifiers. Evidence,
 not proof; one mousemap binding of our own would settle it.
 
-Still unanswered from D: whether a `title` containing `&#10;` renders as
-two lines. Minor, and only affects how much a tooltip can say.
+**Answered 2026-08-27, and it stopped being minor.** A `title` carrying
+newlines renders as one label per line, exactly as the disassembly said.
+That is what lets a tooltip hold a whole annotation: Sublime wraps nothing
+itself, so without the split a note would be one enormously wide line. It
+is also the only text this package can place near the pointer — see
+"The note goes to the tooltip" under phase 2 for why a popup cannot be.
 
 ### An input widget is a surface  *(2026-08-26)*
 
