@@ -221,11 +221,20 @@ class TestNoteBreaks(unittest.TestCase):
         self.assertIn("show_input_panel(caption, existing", source,
                       "the note goes into the prompt as it is")
 
-    def test_and_the_caption_says_how_to_type_one(self):
+    def test_and_every_caption_says_how_to_type_one(self):
+        """EVERY one. The prompt has two captions -- a new note and a note
+        on something -- and the first version of this test looked for the
+        phrase anywhere in the command, so it passed with one of them
+        stripped."""
         source = self.note_command()
-        self.assertIn("shift+enter", source,
-                      "a reader cannot guess that the one-line panel takes "
-                      "a newline at all")
+        captions = [line for line in source.splitlines()
+                    if "caption = " in line or "% annot.kind.lower()" in line
+                    or "Note" in line and ":" in line]
+        mentions = source.count("shift+enter")
+        self.assertGreaterEqual(
+            mentions, 2,
+            "both captions have to say it -- found %d mention(s) in:\n%s"
+            % (mentions, "\n".join(captions[:6])))
 
     def test_the_escaping_experiment_is_gone(self):
         """It worked, and it was a notation invented for a widget that did
