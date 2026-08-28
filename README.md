@@ -47,6 +47,35 @@ position.
   PDF viewer. *File > Print* in a PdfPane tab prints the PDF, not the buffer
   behind it
 - Asks for the password an encrypted PDF needs, instead of refusing it
+- **Read and make annotations.** A highlight, a note or a shape someone else
+  left in the file is drawn by the renderer as part of the page, and PdfPane
+  adds what the picture cannot show: rest the pointer on one that carries a
+  comment and the comment appears, wrapped, beside the pointer, with who
+  wrote it and when. Click it and the note opens in a panel, where the text
+  can be selected — escape closes it.
+
+  **A highlight can carry a comment of its own.** That is a PDF feature
+  rather than one of ours, and it is easy to have never met: most readers
+  show a comment only as a separate sticky-note icon, so a highlighted
+  passage with a remark attached looks like plain highlighting until
+  something offers to open it. Right-click one and the menu says *Add a note
+  to this Highlight*, or *Edit this note* if it already has one — and a
+  reviewer's comments arrive that way whether or not the tool they used
+  showed them so.
+
+  To make a mark, **right-click a word and choose *Highlight this word***.
+  It is *not* in the file yet: the mark is painted green on the page, the
+  tab goes modified, and `ctrl+s` is what puts it in the document — at which
+  point it is drawn from the file and turns yellow. `ctrl+z` and `ctrl+y`
+  walk back and forth through everything you have done, including marks
+  saved this session, where undo queues their removal rather than pretending
+  the file never changed. Every write is an append, so the document you had
+  is still at the head of the document you get.
+
+  Set `annotation_author` and the marks you make carry your name, the way
+  every other reader writes it. It ships empty, and empty means the mark
+  carries no author at all: a name in a file you hand to someone else should
+  be one you typed.
 
 ## Requirements
 
@@ -296,38 +325,13 @@ they are not going to be fixed:
 - **No text selection by dragging.** The page is an image, and minihtml
   gives a phantom no mouse position and no drag event — only a press, which
   is why a click can open the source of the line under it while sweeping a
-  selection across one cannot. Per-line click-to-copy is possible
-  by the same mechanism; it is not built. To copy, run *PdfPane: Extract text
-  of current page* (or *of whole document*), which opens the text in an
-  ordinary tab you can select in.
-- **Annotations, read and made.** A highlight, a note or a shape someone
-  else left in the file is drawn by the renderer as part of the page, and
-  PdfPane adds what the picture cannot show: **rest the pointer on one that
-  carries a comment and the comment appears**, wrapped, beside the pointer;
-  click it and the note opens in a panel, where the text can be selected —
-  escape closes it. A note too long for a tooltip says so and is cut.
+  selection across one cannot.
 
-  To make one, **right-click a word and choose *Highlight this word***. It
-  is *not* in the file yet: the mark is painted on the page, the tab goes
-  modified, and `ctrl+s` is what puts it in the document.
-
-  **Notes and removal work the same way**, and the menu names what is under
-  the pointer: *Highlight this word* over bare text and *Remove this
-  highlight* over one you have made, *Add a note here* over the page and
-  *Edit this note* over one that has text. The prompt holds a note as it is
-  written, line breaks and all — **shift+enter** puts a new one in.
-  `ctrl+z` and `ctrl+y` walk back and forth through everything you have
-  done — including marks you have already saved this session, where undo
-  queues their removal rather than pretending the file never changed.
-  Removing is an append too, so the document you had is still at the head
-  of the document you get. That is deliberate in a
-  package that otherwise refuses every save it can reach: a mark on
-  someone's document must be an act, never a side effect of a click. The
-  write is **incremental**, so the file you had stays byte-for-byte at the
-  head of the file you get.
-
-  Both directions need the MuPDF backend — Poppler draws annotations and
-  cannot be asked what they are.
+  What a press *can* do is built: right-click and **Copy** takes the word or
+  the line under the pointer, a link's address, an annotation's text, or the
+  whole page. For a passage longer than that, *PdfPane: Extract text of
+  current page* (or *of whole document*) opens the text in an ordinary tab
+  you can select in.
 - **No forms.** PdfPane is a reader that can mark up what it reads.
 - **A regular expression matches the raw text, not the folded form.** The
   literal search folds ligatures, quotes and diacritics, so `Grosse` finds
@@ -350,6 +354,7 @@ they are not going to be fixed:
   snaps a comment or preamble line to the nearest thing it knows and reports
   success, so a forward search from one lands somewhere plausible and wrong.
   Nothing in the tool distinguishes the two cases.
+
 
 ## How it works, and why
 

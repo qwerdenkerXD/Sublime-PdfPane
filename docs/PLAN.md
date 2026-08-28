@@ -125,7 +125,35 @@ the measurements it rests on:**
      a throwaway and `_undivert` puts the document's name back, so a Save As
      does nothing rather than the wrong thing until this item is built.
 
-3. **Signing, revisited** *(works, 2026-08-28; added mid-flight and wants a
+3. **Say what the format can do, not only what we can** *(README fixed
+   2026-08-28; the lesson is the item)*. He built the annotation feature,
+   used it for a week, and then said: *"I've learned something new:
+   Highlights can get notes. I didn't know that"* -- and, asked, *"It's just
+   that I didn't know it's possible in PDFs in general. I've only ever seen
+   the note boxes."*
+
+   Which is a sharper finding than a documentation gap. It is not that our
+   README hid our feature; it is that **the capability is unfamiliar in the
+   format**, because most readers surface a comment only as a separate
+   sticky-note icon. A highlighted passage with a remark attached looks like
+   plain highlighting until something offers to open it. So a reader meeting
+   his own reviewer's comments would not know to look, and neither did the
+   person who wrote the code to show them.
+
+   Two consequences worth keeping:
+
+   - **Where a feature exposes something the format can do but its usual
+     tools do not show, say so explicitly.** Listing our commands is not
+     enough -- the reader has to be told the thing exists at all. The
+     annotations section says it now.
+   - The README had annotations under **"What it cannot do"**, whose
+     preamble reads *"These are limits of Sublime's minihtml engine... not
+     going to be fixed"*. Twenty-seven lines describing a working feature,
+     filed as a limitation, because the section was written before it was
+     built and nobody moved it. Worth a pass over the other headings before
+     release: `M5` is where that belongs.
+
+4. **Signing, revisited** *(works, 2026-08-28; added mid-flight and wants a
    second look)*. `annotation_author` and `annotation_edit` ship, marks
    carry `/T` and `/M`, and an edit either claims a note or leaves a
    `Edited by: … On: …` line in it. It works and it is not finished being
@@ -148,12 +176,12 @@ the measurements it rests on:**
      and it is the sort of implicit rule that wants saying in the UI rather
      than only in a comment.
 
-4. **M6** — one document, several views. The `Viewer`/`Document` split, so
+5. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
    The *read* half of the API clears the 4107 floor (`View.clones()`,
    `Buffer.views()`, `is_primary()`); clone creation does not —
    `force_clone` is 4135/4151 — so that is the first thing to settle.
-5. **M5** — tests and release, now at the end of this file. It is smaller
+6. **M5** — tests and release, now at the end of this file. It is smaller
    than it was: the self-check it wanted already ships at fourteen sections.
 
 ## What minihtml actually does here
