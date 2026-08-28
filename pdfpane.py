@@ -1246,6 +1246,31 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # here -- so the thing that actually catches it is poll(), which
         # checks the buffer's shape eight times a second. Guessing at delays
         # is what this used to do, and it missed.
+        #
+        # AND THE READ IS ASKED FOR HERE, rather than left pending. Measured
+        # in the editor 2026-08-29: the load Sublime starts at the retarget
+        # above sits queued, and the next command DISPATCHED IN THE MEANTIME
+        # IS SWALLOWED --
+        #
+        #     command: prompt_save_as
+        #     reloading /C/Users/.../2111111.pdf
+        #     unable to auto detect encoding ... using fallback encoding
+        #
+        # -- a Save As pressed inside that second did nothing at all, and
+        # the next press worked. Every save opens that window, so anything
+        # can fall into it, not just a Save As.
+        #
+        # `revert` is that same read, asked for while the reader is not
+        # pressing anything: the buffer gets the PDF's bytes and on_revert
+        # puts the page numbers back, exactly as poll() does when the load
+        # arrives by itself. NOT a delay -- the opposite of one. Reading the
+        # buffer does not do it: ensure_buffer() runs on the line below and
+        # the load stayed pending anyway.
+        try:
+            view.run_command("revert")
+        except Exception as e:
+            print("PdfPane: could not ask for the reload early (%s) -- the "
+                  "next command may be swallowed by it" % e)
         self._repair(view)
         sublime.set_timeout(lambda: self._repair(view), 0)
         if quiet:

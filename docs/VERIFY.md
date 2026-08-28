@@ -52,6 +52,17 @@ The route itself is confirmed: the dialog opens, the copy is written with
 the mark in it, the original is untouched, and nothing errors. What is left
 here are the edges nobody has been through yet.
 
+- [ ] **`ctrl+s`, then `ctrl+shift+s` IMMEDIATELY.** The Save As must open
+      first time. It did nothing before: `retarget` starts a file load that
+      Sublime leaves queued, and the command dispatched while it is pending
+      is swallowed — confirmed by waiting three seconds, which worked.
+      `_undivert` now asks for that read outright instead of leaving it
+      pending. **This is the experiment, not a settled fix** — if the first
+      press still does nothing, `revert` is not what flushes the queue and
+      it needs another trigger.
+- [ ] **And the same for any other keystroke after a save** — a highlight,
+      `ctrl+r`, a scroll. Every save opened that window, so a Save As was
+      only where it was noticed.
 - [ ] **Open the original afterwards** and check it really has no mark. The
       console says it is unchanged; nobody has looked at it in a reader.
 - [ ] **Save As to a path you cannot write** (a read-only folder). Sublime's

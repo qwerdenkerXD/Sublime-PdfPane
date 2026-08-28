@@ -89,6 +89,8 @@ listener = P.PdfPaneListener()
 window = FakeWindow()
 
 tab = FakeView(pdf)
+tab.ran = []
+tab.run_command = lambda name, args=None: tab.ran.append(name)
 tab.settings().set("pdf_pane", True)
 tab.settings().set("pdf_pane_path", pdf)
 window.active = tab
@@ -162,6 +164,14 @@ check("the document is untouched and the tab has its name back",
 check("and the snapshot is not left behind",
       tab.id() not in listener._rescue
       and tab.id() not in listener._diverted)
+# The retarget above starts a file load that Sublime leaves PENDING, and
+# the next command dispatched while it is queued is swallowed -- measured
+# in the editor 2026-08-29, where a Save As pressed within a second of a
+# save did nothing and the next press worked. Asking for the read here is
+# what closes that window; reading the buffer does not do it, so this
+# cannot be folded into the repair below.
+check("and the reload is asked for, not left pending to eat a keystroke",
+      "revert" in tab.ran, repr(tab.ran))
 
 # And the backstop, for a build where the retarget is ignored and the write
 # reaches the document anyway. Whether Sublime resolves the destination
