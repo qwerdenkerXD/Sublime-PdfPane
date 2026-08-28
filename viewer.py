@@ -39,6 +39,7 @@ flight.
 
 import json
 import os
+import re
 import threading
 import time
 
@@ -285,6 +286,43 @@ def _annot_label(annot, text=None):
 _LONG_MONTHS = ("January", "February", "March", "April", "May", "June",
                 "July", "August", "September", "October", "November",
                 "December")
+
+# The line `annotation_edit: "keep"` leaves in a note it did not write.
+EDITED_BY = "Edited by: %s On: %s"
+_EDITED_RE = re.compile(r"^Edited by: .* On: .*$")
+
+
+def _edited_by(text, author, today=None):
+    """`text` with a line saying who last edited it, and when.
+
+    REWRITTEN rather than appended when one is already there. Five edits
+    must not leave five lines: the note is the reader's document, and a
+    package that grows it by a line every time somebody fixes a typo is
+    worse than one that says nothing.
+
+    A line is taken for one of ours only when it is the LAST one AND has a
+    blank line above it, which is how this writes them. The trailing-line
+    test alone was not enough, caught by the probe: a note whose whole text
+    reads "Edited by: ... On: ..." -- somebody quoting the convention, or a
+    reviewer writing it by hand -- is its own last line, and was being
+    overwritten. There is no way to tell that apart from our own marker by
+    its words, so the structure has to carry it.
+
+    The provenance this protects is the /T and /M of the annotation itself,
+    which "keep" does not touch -- so a reviewer's comment stays theirs in
+    every other reader, and this line is what says it was since edited.
+    """
+    stamp = today or time.strftime("%d %b %Y")
+    lines = (text or "").rstrip().split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if (len(lines) >= 2 and not lines[-2].strip()
+            and _EDITED_RE.match(lines[-1].strip())):
+        lines[-1] = EDITED_BY % (author, stamp)
+    else:
+        lines.append("")
+        lines.append(EDITED_BY % (author, stamp))
+    return "\n".join(lines)
 
 
 def _annot_byline_long(annot):
@@ -2195,8 +2233,19 @@ class Viewer:
                       "remove -- the file has changed since it was read"
                       % (len(going) - gone, len(going)))
         if edits:
+            author = (settings().get("annotation_author") or "").strip()
+            # "keep" without a name behaves as "claim": an edit note signed
+            # by nobody says nothing, and leaving the date untouched as
+            # well would make an edited note indistinguishable from an
+            # untouched one.
+            claim = (settings().get("annotation_edit", "keep") == "claim"
+                     or not author)
+            if not claim:
+                edits = [(annot, _edited_by(text, author)) for annot, text
+                         in edits]
             changed = self.backend.update_annotations(
-                self.path, edits, password=self.password)
+                self.path, edits, password=self.password,
+                author=author, claim=claim)
             if changed < len(edits):
                 print("PdfPane: %d of %d notes could not be matched -- the "
                       "file has changed since it was read"
@@ -2208,8 +2257,9 @@ class Viewer:
                     annot.contents = text
         written = len(edits)
         if coming:
-            written = self.backend.write_annotations(self.path, coming,
-                                                     password=self.password)
+            written = self.backend.write_annotations(
+                self.path, coming, password=self.password,
+                author=(settings().get("annotation_author") or "").strip())
         written += gone
         # What was written can be taken back again, which is what makes
         # ctrl+z reach a mark that has already been saved.

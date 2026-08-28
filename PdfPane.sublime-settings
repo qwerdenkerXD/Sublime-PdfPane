@@ -83,6 +83,34 @@
     //               reader usually does. No extra cost.
     "invert_style": "scheme",
 
+    // Your name on the marks you make, written as the PDF's /T entry the
+    // way every other reader writes it -- so a comment you send back is
+    // attributable instead of anonymous.
+    //
+    // EMPTY by default, and empty means the mark carries no author key at
+    // all. Not the word "anonymous": other readers would show that as if
+    // it were somebody's name. Taking your system user name automatically
+    // was the alternative, and it would put a name you never typed into a
+    // file you hand to someone else -- the same reason "invert" is off by
+    // default. The date is always written; it is a fact, not an identity.
+    "annotation_author": "",
+
+    // What editing somebody else's note does to their name and date.
+    //
+    //   "keep"   theirs stay theirs. A reviewer's comment keeps its author
+    //            and its date after you fix a typo in it, and the fact
+    //            that you edited it is added to the note as a line reading
+    //            "Edited by: <you> On: <date>". Editing again rewrites
+    //            that line rather than stacking another one. Needs
+    //            annotation_author to be set -- an edit note signed by
+    //            nobody says nothing -- and behaves as "claim" without it.
+    //   "claim"  the annotation becomes yours: author and date both move,
+    //            which is what a modification date literally means.
+    //
+    // "keep" is the default because provenance is the thing you cannot get
+    // back: a claimed note has silently lost who raised the point.
+    "annotation_edit": "keep",
+
     // Which search interface ctrl+f opens.
     //
     //   "prompt"  one native input line (the default)

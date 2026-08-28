@@ -985,7 +985,7 @@ class Backend:
         """The annotations already in a file, or [] where unsupported."""
         return []
 
-    def write_annotations(self, pdf, annots, password=None):
+    def write_annotations(self, pdf, annots, password=None, author=""):
         """Append annotations to a file. Raises where unsupported, because
         a write that silently does nothing loses the reader's work."""
         raise RendererError(
@@ -997,7 +997,8 @@ class Backend:
         raise RendererError(
             "the %s backend cannot remove annotations" % self.name)
 
-    def update_annotations(self, pdf, changes, password=None):
+    def update_annotations(self, pdf, changes, password=None,
+                           author="", claim=False):
         """Change the text of annotations in a file. Raises where
         unsupported, for the same reason."""
         raise RendererError(
@@ -1199,6 +1200,16 @@ if (locked) {
 		}
 		if (s.colour) a.setColor(s.colour);
 		if (s.contents) a.setContents(s.contents);
+		/* MEASURED 2026-08-28: mutool sets NEITHER on its own -- an
+		 * annotation PdfPane wrote came back with no /T and no /M at all,
+		 * so the reader's own marks were the only ones in their own panel
+		 * with a blank byline. The date always, because it is a fact and
+		 * every other producer writes one. The name only when the reader
+		 * has given one: an empty author omits the key entirely rather
+		 * than writing "anonymous", which other readers would show as if
+		 * it were somebody's name. */
+		if (s.author) a.setAuthor(s.author);
+		a.setModificationDate(new Date());
 		a.update();
 	}
 	doc.save(scriptArgs[0], "incremental");
@@ -1304,6 +1315,17 @@ if (locked) {
 			if (near(box[0], s.rect[0]) && near(box[1], s.rect[1]) &&
 			    near(box[2], s.rect[2]) && near(box[3], s.rect[3])) {
 				a.setContents(s.text);
+				/* `claim` makes the annotation the editor's: author and
+				 * date both move. `keep` leaves the provenance alone --
+				 * a reviewer's comment stays theirs, with their date,
+				 * after you fix a typo in it -- and the fact that it was
+				 * edited is carried in the text instead, composed on the
+				 * Python side where the previous such line can be found
+				 * and rewritten rather than stacked. */
+				if (s.claim) {
+					if (s.author) a.setAuthor(s.author);
+					a.setModificationDate(new Date());
+				}
 				a.update();
 				changed += 1;
 				break;
@@ -1756,7 +1778,7 @@ class MuPdfBackend(Backend):
                                   target if target >= 0 else None, uri))
         return links
 
-    def write_annotations(self, pdf, annots, password=None):
+    def write_annotations(self, pdf, annots, password=None, author=""):
         """Append annotations to `pdf`, in place. Returns how many.
 
         In place, and that is the point: an incremental save leaves the
@@ -1767,6 +1789,12 @@ class MuPdfBackend(Backend):
         `annots` are PageAnnotation objects whose rects are in the space
         the structured text uses -- the same space `annotations()` reads
         back, and the same one a press arrives in.
+
+        `author` goes in as /T, and "" means the mark carries no author
+        key at all -- not the word "anonymous", which every other reader
+        would display as somebody's name. The modification date is always
+        written: it is a fact rather than an identity, and mutool sets
+        neither on its own.
         """
         if not annots:
             return 0
@@ -1782,6 +1810,7 @@ class MuPdfBackend(Backend):
                 "colour": ([float(c) for c in annot.colour]
                            if annot.colour else None),
                 "contents": annot.contents or "",
+                "author": author or "",
             })
         if not spec:
             return 0
@@ -1842,7 +1871,8 @@ class MuPdfBackend(Backend):
             "mutool did not report removing the annotations (rc=%s) %s"
             % (rc, (err or out or "").strip()[:200]))
 
-    def update_annotations(self, pdf, changes, password=None):
+    def update_annotations(self, pdf, changes, password=None,
+                           author="", claim=False):
         """Set the text of annotations already in `pdf`. Returns how many.
 
         `changes` are (PageAnnotation, new_text) pairs, the annotation being
@@ -1853,6 +1883,13 @@ class MuPdfBackend(Backend):
         would give the annotation a new identity and drop whatever else it
         carries: its author, its creation date, the appearance mupdf built
         for it. Also an append, like everything else here.
+
+        `claim` decides what an edit does to the provenance. False leaves
+        /T and /M exactly as they were, so a reviewer's comment stays
+        theirs after a typo is fixed in it; True makes the annotation the
+        editor's, which is what a modification date literally means. The
+        setting that chooses is `annotation_edit`, and the "who edited it"
+        line the False path leaves in the text is composed by the caller.
         """
         spec = []
         for annot, text in changes or ():
@@ -1864,6 +1901,8 @@ class MuPdfBackend(Backend):
                 "contents": annot.contents or "",
                 "rect": [float(v) for v in annot.rects[0]],
                 "text": text or "",
+                "author": author or "",
+                "claim": bool(claim),
             })
         if not spec:
             return 0

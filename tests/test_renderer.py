@@ -1045,6 +1045,80 @@ doc.save(scriptArgs[0], 'incremental');
         self.assertEqual(found[0].byline(), "R. Marginal, 20 Aug 2024")
 
     @needs_mupdf
+    def test_a_mark_we_make_is_dated_and_optionally_signed(self):
+        """mutool sets NEITHER on its own -- measured 2026-08-28, a mark
+        PdfPane wrote came back with no /T and no /M at all, so the reader's
+        own notes were the only ones in their own panel with no byline.
+
+        The date always: it is a fact, and every other producer writes one.
+        The name only when asked for, and an empty author writes no key
+        rather than the word "anonymous", which other readers would show as
+        if it were somebody's name.
+        """
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Text", [(100.0, 100.0, 118.0, 118.0)], "signed")],
+            author="R. Marginal")
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Text", [(140.0, 140.0, 158.0, 158.0)], "unsigned")])
+        by = {a.contents: a for a in MUPDF.annotations(pdf)}
+        self.assertEqual(by["signed"].author, "R. Marginal")
+        self.assertEqual(by["unsigned"].author, "",
+                         "an unset author writes no name at all")
+        for contents in ("signed", "unsigned"):
+            self.assertTrue(by[contents].when,
+                            "%s carries no date" % contents)
+
+    @needs_mupdf
+    def test_editing_can_keep_or_claim_the_provenance(self):
+        """Whose the note is after somebody else edits its text.
+
+        `claim` False is the default and the reason is that provenance is
+        the thing you cannot get back: a claimed note has silently lost who
+        raised the point. The "Edited by" line the keep path leaves in the
+        text is the viewer's business, not this module's.
+        """
+        pdf = self.copy()
+        # Dated 2020 on purpose. Writing it now and claiming it a
+        # millisecond later lands both in the same second -- /M has
+        # one-second resolution -- and the test would pass whether or not
+        # the date moved at all.
+        script = os.path.join(os.path.dirname(pdf), "old.js")
+        with open(script, "w") as fh:
+            fh.write("""
+var doc = Document.openDocument(scriptArgs[0]);
+var a = doc.loadPage(0).createAnnotation('Text');
+a.setRect([100, 100, 118, 118]);
+a.setContents("theirs");
+a.setAuthor("R. Marginal");
+a.setModificationDate(new Date(Date.UTC(2020, 0, 2, 3, 4, 5)));
+a.update();
+doc.save(scriptArgs[0], 'incremental');
+""")
+        subprocess.run(MUPDF.argv("mutool", "run", MUPDF.path(script),
+                                  MUPDF.path(pdf)), capture_output=True)
+        original = [a for a in MUPDF.annotations(pdf)
+                    if a.contents == "theirs"][0]
+        self.assertTrue(original.when.startswith("2020-01-02"),
+                        "fixture date did not take: %r" % original.when)
+
+        MUPDF.update_annotations(pdf, [(original, "theirs, fixed")],
+                                 author="Someone Else", claim=False)
+        kept = [a for a in MUPDF.annotations(pdf)
+                if a.contents == "theirs, fixed"][0]
+        self.assertEqual(kept.author, "R. Marginal",
+                         "keep must not take the note from its author")
+        self.assertEqual(kept.when, original.when, "nor re-date it")
+
+        MUPDF.update_annotations(pdf, [(kept, "now mine")],
+                                 author="Someone Else", claim=True)
+        claimed = [a for a in MUPDF.annotations(pdf)
+                   if a.contents == "now mine"][0]
+        self.assertEqual(claimed.author, "Someone Else")
+        self.assertNotEqual(claimed.when, original.when,
+                            "claim means the date moves too")
+
+    @needs_mupdf
     def test_an_annotation_without_a_date_says_nothing(self):
         """A missing /M reads back at the epoch, so the guard is a real
         one: without it every unsigned note in every document would claim

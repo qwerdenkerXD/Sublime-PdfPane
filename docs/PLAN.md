@@ -125,12 +125,35 @@ the measurements it rests on:**
      a throwaway and `_undivert` puts the document's name back, so a Save As
      does nothing rather than the wrong thing until this item is built.
 
-3. **M6** — one document, several views. The `Viewer`/`Document` split, so
+3. **Signing, revisited** *(works, 2026-08-28; added mid-flight and wants a
+   second look)*. `annotation_author` and `annotation_edit` ship, marks
+   carry `/T` and `/M`, and an edit either claims a note or leaves a
+   `Edited by: … On: …` line in it. It works and it is not finished being
+   designed, which is the cost of building it on the way past rather than
+   planning it — his words: *"exactly why adding features on the go is
+   bad"*. What to weigh when it is looked at again:
+
+   - **The edit line changes the reader's own text**, which is a heavier
+     intervention than metadata. It is the only place this package writes
+     words of its own into somebody's document. Worth asking whether the
+     information belongs in `/T`/`/M` after all, or in a Popup, or nowhere.
+   - **The author is only reachable through a settings file.** No command,
+     no prompt on first mark, no way to see whose marks are whose beyond
+     hovering them one at a time. The review's *annotation index* would
+     want exactly that, and the two should be designed together.
+   - **Two byline formats** exist — `PageAnnotation.byline()` for the
+     tooltip and `_annot_byline_long()` for the panel. Fine while there are
+     two surfaces; a third would make it a formatter.
+   - `"keep"` silently behaves as `"claim"` when no author is set. Correct,
+     and it is the sort of implicit rule that wants saying in the UI rather
+     than only in a comment.
+
+4. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
    The *read* half of the API clears the 4107 floor (`View.clones()`,
    `Buffer.views()`, `is_primary()`); clone creation does not —
    `force_clone` is 4135/4151 — so that is the first thing to settle.
-4. **M5** — tests and release, now at the end of this file. It is smaller
+5. **M5** — tests and release, now at the end of this file. It is smaller
    than it was: the self-check it wanted already ships at fourteen sections.
 
 ## What minihtml actually does here

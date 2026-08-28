@@ -272,6 +272,29 @@ marked[0].when = ""
 v._html.clear()
 
 # ----------------------------------------------------------------------
+# 2c. the line an edit leaves behind, when it keeps somebody's provenance
+# ----------------------------------------------------------------------
+# The note is the reader's document. A package that grows it by a line
+# every time a typo is fixed is worse than one that says nothing, so the
+# trailing line is REWRITTEN rather than added to.
+once = V._edited_by("their remark", "R. Marginal", today="28 Aug 2026")
+check("an edit adds a line naming who and when",
+      once == "their remark\n\nEdited by: R. Marginal On: 28 Aug 2026",
+      repr(once))
+twice = V._edited_by(once, "R. Marginal", today="29 Aug 2026")
+check("editing again rewrites that line rather than stacking another",
+      twice.count("Edited by:") == 1 and "29 Aug 2026" in twice,
+      repr(twice))
+third = V._edited_by(twice, "Someone Else", today="30 Aug 2026")
+check("and a different editor replaces it too, not appends",
+      third.count("Edited by:") == 1 and "Someone Else" in third,
+      repr(third))
+own = V._edited_by("Edited by: me, in my own words On: nothing",
+                   "R. Marginal", today="28 Aug 2026")
+check("a note whose own text merely starts that way is left alone",
+      own.count("Edited by:") == 2, repr(own))
+
+# ----------------------------------------------------------------------
 # 3. the press
 # ----------------------------------------------------------------------
 rect = marked[0].rects[1]
