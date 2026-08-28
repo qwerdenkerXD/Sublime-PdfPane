@@ -1265,6 +1265,9 @@ class Viewer:
         self.view.set_read_only(False)
         self.view.run_command("pdf_pane_replace", {"text": "\n".join(lines)})
         self.view.set_read_only(True)
+        # Regions hang off buffer positions, and this just replaced every
+        # one of them.
+        self.refresh_map()
         # AND COLLAPSE THE SELECTION. Sublime's `replace` leaves it over
         # what it wrote, so writing the buffer selects the whole buffer --
         # and Sublime describes the selection in the status bar, which read
@@ -2254,6 +2257,7 @@ class Viewer:
                 by_page.setdefault(annot.page, []).append(annot)
         self.annots_by_page = by_page
         self.annots_state = "ready"
+        self.refresh_map()
         if by_page:
             debug("annotations: %d on %d page(s)"
                   % (sum(len(v) for v in by_page.values()), len(by_page)))
@@ -2714,13 +2718,63 @@ class Viewer:
         self.update_status()
         return mark
 
+    # The minimap sets. Two, because a saved mark and an unsaved one mean
+    # different things and the page already draws them differently.
+    #
+    # MEASURED 2026-08-28, and the second half is what shapes this: regions
+    # do draw on the minimap (a control carrying HIDE_ON_MINIMAP stayed
+    # invisible while three ordinary sets showed), and the minimap DOES NOT
+    # NAVIGATE -- a click steps the view, a drag scrolls, and neither goes
+    # to what was clicked. So these are indicators the reader scrolls to,
+    # never targets, and nothing here should promise otherwise.
+    #
+    # `region.*` scopes rather than colours of ours: Sublime ships them in
+    # every ST4 colour scheme, which makes this the one surface in the
+    # package that is theme-correct without any work at all.
+    MAP_SAVED = ("pdfpane_map_annots", "region.yellowish")
+    MAP_PENDING = ("pdfpane_map_pending", "region.greenish")
+
+    def refresh_map(self):
+        """Mark the pages that carry annotations, for the minimap.
+
+        One buffer line is one page, so line N of M sits at the same
+        fraction of the minimap as page N of M does of the document: a mark
+        on a page's line needs no arithmetic and no layout of ours. What it
+        answers is "where are my comments in this document", which nothing
+        else in the package does -- the outline says where the SECTIONS are,
+        and the panel shows one note at a time.
+        """
+        if not self.view.is_valid() or not self.layout:
+            return
+        pending = {m.annot.page for m in self.pending}
+        saved = {p for p, marks in self.annots_by_page.items()
+                 if any(self.text_of(a).strip() for a in marks)}
+        for key, scope, pages in ((self.MAP_SAVED[0], self.MAP_SAVED[1],
+                                   saved - pending),
+                                  (self.MAP_PENDING[0], self.MAP_PENDING[1],
+                                   pending)):
+            try:
+                if not pages:
+                    self.view.erase_regions(key)
+                    continue
+                n = self.n_pages()
+                lines = [self.view.line(self.view.text_point(p, 0))
+                         for p in sorted(pages) if 0 <= p < n]
+                self.view.add_regions(key, lines, scope, "", 0)
+            except Exception:
+                return              # a view is a view, but not always ours
+
     def _save_pending(self):
         """Mirror the pending marks onto the view's settings.
 
         rebuild_views() re-runs prepare_view() on a plugin reload, which
         builds a new Viewer and re-applies set_scratch(True) -- so anything
         held only here is lost without a word. Settings survive that.
+
+        Nine call sites, every one a change to the pending set, which makes
+        this the one place the minimap map has to be rebuilt from.
         """
+        self.refresh_map()
         if not self.view.is_valid():
             return
         self.view.settings().set("pdf_pane_pending", [

@@ -68,6 +68,7 @@ class FakeView:
         self._status = {}
         self.popups = []
         self.selection = []
+        self.regions = {}
 
     def id(self): return 1
     def is_valid(self): return True
@@ -99,6 +100,19 @@ class FakeView:
 
     def sel(self):
         return _FakeSel(self)
+
+    # Regions, because refresh_map draws the minimap map with them -- and
+    # because it wraps the calls in a try/except, a fake without these
+    # swallows the whole feature and every check below passes having run
+    # none of it.
+    def line(self, point):
+        return sublime.Region(point, point)
+
+    def add_regions(self, key, regions, scope="", icon="", flags=0):
+        self.regions[key] = (list(regions), scope, flags)
+
+    def erase_regions(self, key):
+        self.regions.pop(key, None)
 
 
 class FakeWindow:
@@ -248,6 +262,35 @@ check("and carries the whole note when it fits",
 # so an anchor would buy a hand pointer and nothing else.
 check("the one with nothing to say gets no anchor at all", len(hot) == 3,
       "%d anchors for 2 annotations" % len(hot))
+
+# ----------------------------------------------------------------------
+# 2a. the pages that carry marks, for the minimap
+# ----------------------------------------------------------------------
+# MEASURED 2026-08-28 before any of this was built: regions DO draw on the
+# minimap -- a control set carrying HIDE_ON_MINIMAP stayed invisible while
+# three ordinary sets showed -- and the minimap does NOT navigate, a click
+# steps the view and a drag scrolls. So these marks are indicators the
+# reader scrolls to, never targets.
+saved_key, saved_scope = V.Viewer.MAP_SAVED
+pending_key, pending_scope = V.Viewer.MAP_PENDING
+
+drawn = view.regions.get(saved_key)
+check("the pages carrying annotations are marked", drawn is not None,
+      repr(sorted(view.regions)))
+check("on the page the fixture's marks are on",
+      drawn and sorted(r.begin() for r in drawn[0]) == [0, 5],
+      repr(sorted(r.begin() for r in drawn[0])) if drawn else "none")
+check("in a scope the reader's colour scheme owns",
+      drawn and drawn[1].startswith("region."), repr(drawn and drawn[1]))
+check("and NOT hidden from the minimap, which is the whole point",
+      drawn and not (drawn[2] & getattr(sublime, "HIDE_ON_MINIMAP", 2)),
+      "flags %r" % (drawn and drawn[2]))
+
+# An annotation with nothing to say is not a comment, and the page image
+# already shows it completely -- the same gate the tooltip and the hit area
+# use. Page 1 of the fixture also carries a Square with no contents.
+check("an annotation with nothing to say does not put a page on the map",
+      drawn and len(drawn[0]) == 2, "%d page(s)" % len(drawn[0] if drawn else []))
 
 # ----------------------------------------------------------------------
 # 2b. the heading line: who made the mark, and when
