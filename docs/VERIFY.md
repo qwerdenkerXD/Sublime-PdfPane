@@ -46,36 +46,31 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. The minimap — blocking a document map
+## 2. The minimap — one thing still unproven
 
-`docs/PLAN.md` says regions are drawn on the minimap, and the reasoning is
-that `HIDE_ON_MINIMAP` exists as an opt-OUT so the default must be to show.
-That is an inference from an API constant, not a sighting — the same kind
-that produced a "fix" earlier today whose output was byte-identical either
-way. Nothing should be built on it until somebody has looked.
+**Partly answered 2026-08-28, and the missing part is the one that matters.**
+Regions DO draw on the minimap: two blue marks and one red outline appeared
+there, so `DRAW_NO_FILL` leaves an outline and a second scope reads as a
+different colour. His other observation is worth as much: *"it is tiny
+(minimap, imagine)"* — which bears on what the feature is worth, not just
+whether it is possible.
 
-If it holds, a PdfPane tab gets a document map for nothing: the buffer is one
-line per page, so line N of M sits where page N of M does, and a mark on a
-page's line needs no arithmetic and no layout of ours.
+But the sets were at fixed page numbers, so on a short document the last two
+were SKIPPED rather than hidden — **including the control**. A probe whose
+control silently does not run is worse than no probe: "they show on the
+minimap" is not an answer to "are these marks these regions". The sets are
+fractions of the document now and none can be skipped.
 
-- [ ] **Open a document of 70 pages or more with the minimap on** (View >
-      Show Minimap) and run **PdfPane: Probe the minimap**. Four sets go on,
-      and the fourth is a control:
-
-      | pages | scope | flags | expected |
-      | --- | --- | --- | --- |
-      | 5, 10, 15 | `region.bluish` | default | visible |
-      | 25, 30 | `region.redish` | `DRAW_NO_FILL` | outline only? |
-      | 40, 45 | `region.greenish` | default | a second colour |
-      | 60, 65 | `region.purplish` | `HIDE_ON_MINIMAP` | **must NOT show** |
-
-      Say for each whether marks appear **on the minimap**, and whether they
-      carry the colour. **The control is what decides it**: if the purple set
-      appears too, nothing on screen is being governed by the flag and the
-      rest means nothing. *PdfPane: Probe the minimap (clear)* takes them off.
-- [ ] While there: does clicking a mark in the minimap scroll to it, and does
-      the viewport rectangle track the page you are on? That is the half that
-      makes it navigation rather than decoration.
+- [ ] **Run PdfPane: Probe the minimap again, on the thesis.** Four sets at
+      10/18%, 35/42%, 60/68% and 85/93% of the document. The console prints
+      the page numbers it used. The question is only this: **does the purple
+      set appear?** It carries `HIDE_ON_MINIMAP` and must not. If it does,
+      nothing on screen is governed by that flag and the rest proves
+      nothing. *PdfPane: Probe the minimap (clear)* takes them off.
+- [ ] Does clicking a mark in the minimap scroll to it, and does the
+      viewport rectangle track the page you are on? That is what makes it
+      navigation rather than decoration — and given how small the marks are,
+      it may be the whole of the feature's value.
 
 ## 3. Annotations — one design problem left
 

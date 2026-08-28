@@ -434,13 +434,20 @@ class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
 
     #: Sublime ships these scopes in every ST4 colour scheme, so a mark
     #: takes the reader's own theme rather than a colour of ours.
-    SETS = [("pdfpane_probe_a", "region.bluish", [5, 10, 15], 0,
+    #:
+    #: Positions are FRACTIONS of the document, not page numbers. They were
+    #: page numbers, and on a document shorter than 70 pages the last two
+    #: sets were skipped -- including the control -- so the first run of
+    #: this came back "all show on the minimap" with the one set that could
+    #: have disproved it never drawn. A probe whose control silently does
+    #: not run is worse than no probe.
+    SETS = [("pdfpane_probe_a", "region.bluish", (0.10, 0.18), 0,
              "default flags"),
-            ("pdfpane_probe_b", "region.redish", [25, 30],
+            ("pdfpane_probe_b", "region.redish", (0.35, 0.42),
              sublime.DRAW_NO_FILL, "DRAW_NO_FILL"),
-            ("pdfpane_probe_c", "region.greenish", [40, 45], 0,
+            ("pdfpane_probe_c", "region.greenish", (0.60, 0.68), 0,
              "a second colour"),
-            ("pdfpane_probe_d", "region.purplish", [60, 65],
+            ("pdfpane_probe_d", "region.purplish", (0.85, 0.93),
              sublime.HIDE_ON_MINIMAP, "HIDE_ON_MINIMAP -- the control")]
 
     def is_enabled(self):
@@ -456,19 +463,21 @@ class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
 
         viewer = V.for_view(view)
         pages = viewer.n_pages() if viewer else 0
+        if pages < 8:
+            return sublime.status_message(
+                "PdfPane self-check: %d pages is too few to tell four sets "
+                "apart on a minimap -- open a longer document" % pages)
         report = ["PdfPane self-check: minimap probe -- %d pages, %d buffer "
                   "lines" % (pages, view.rowcol(view.size())[0] + 1)]
-        for key, scope, wanted, flags, note in self.SETS:
-            regions = [view.line(view.text_point(p - 1, 0))
-                       for p in wanted if p <= pages]
-            if not regions:
-                report.append("  %-16s SKIPPED -- document has only %d pages"
-                              % (scope, pages))
-                continue
+        for key, scope, fractions, flags, note in self.SETS:
+            wanted = sorted({max(1, min(pages, int(round(f * pages))))
+                             for f in fractions})
+            regions = [view.line(view.text_point(p - 1, 0)) for p in wanted]
             view.add_regions(key, regions, scope, "", flags)
             report.append("  %-16s pages %s  (%s)"
-                          % (scope, ", ".join(str(p) for p in wanted
-                                              if p <= pages), note))
+                          % (scope, ", ".join(str(p) for p in wanted), note))
+        report.append("Every set is drawn -- none can be skipped now, which "
+                      "is what made the first run of this inconclusive.")
         report.append("Look at the MINIMAP, not the page. Which sets appear,"
                       " and in colour? The HIDE_ON_MINIMAP set must NOT.")
         print("\n".join(report))
