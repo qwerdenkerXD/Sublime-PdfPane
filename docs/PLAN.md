@@ -153,7 +153,36 @@ the measurements it rests on:**
      built and nobody moved it. Worth a pass over the other headings before
      release: `M5` is where that belongs.
 
-4. **Signing, revisited** *(works, 2026-08-28; added mid-flight and wants a
+4. **PyMuPDF: checked and refused** *(2026-08-28, and the reason is worth
+   keeping)*. Asked before release, because the README implied WSL was
+   required on Windows and a Python binding would remove the subprocess
+   entirely. It cannot be used, on two independent grounds:
+
+   - **Licence.** PyPI gives PyMuPDF as *"Dual Licensed - GNU AFFERO GPL
+     3.0 or Artifex Commercial License"*. PdfPane is MIT. Importing it makes
+     a combined work and takes the whole package AGPL.
+   - **Python.** `requires_python: ">=3.10"`, no cp38 wheels. Sublime's
+     plugin host is 3.8 -- `.python-version` says so -- so it cannot be
+     imported at all.
+
+   **The licence point is why the present design is right rather than a
+   workaround.** mutool is AGPL too; PdfPane stays MIT only because it runs
+   it as a separate program, and invoking is not linking. The subprocess
+   boundary is a licence boundary as much as an engineering one, and any
+   future proposal to bind a renderer in-process runs into the same wall.
+   Worth stating before somebody reads "we shell out to a binary" as a thing
+   to clean up.
+
+   And the premise was soft anyway: **WSL was never required.** A native
+   `mutool.exe` on PATH has always worked, and there is a one-line route to
+   one -- `winget install ArtifexSoftware.mutool`, winget being part of
+   Windows, or `scoop install mupdf`. README corrected. Note the versions:
+   winget carries 1.23.0, scoop 1.28.0, and the suite is measured against
+   1.23.10 -- so winget's is a patch BELOW what the annotation API
+   (`setAuthor`, `setModificationDate`) was measured on. Not verified there.
+   One thing for M5 to check on a real Windows box.
+
+5. **Signing, revisited** *(works, 2026-08-28; added mid-flight and wants a
    second look)*. `annotation_author` and `annotation_edit` ship, marks
    carry `/T` and `/M`, and an edit either claims a note or leaves a
    `Edited by: … On: …` line in it. It works and it is not finished being
@@ -176,12 +205,12 @@ the measurements it rests on:**
      and it is the sort of implicit rule that wants saying in the UI rather
      than only in a comment.
 
-5. **M6** — one document, several views. The `Viewer`/`Document` split, so
+6. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
    The *read* half of the API clears the 4107 floor (`View.clones()`,
    `Buffer.views()`, `is_primary()`); clone creation does not —
    `force_clone` is 4135/4151 — so that is the first thing to settle.
-6. **M5** — tests and release, now at the end of this file. It is smaller
+7. **M5** — tests and release, now at the end of this file. It is smaller
    than it was: the self-check it wanted already ships at fourteen sections.
 
 ## What minihtml actually does here
