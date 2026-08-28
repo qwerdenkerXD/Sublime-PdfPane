@@ -61,6 +61,12 @@ save refusal. Two consequences reach ordinary reading:
       should still be pending.
 - [ ] **Then `ctrl+s` on the copy**: it is an ordinary document now, so a
       further mark commits into it in place.
+- [ ] **And Save As a SECOND time**, from the copy. The dialog must offer
+      the copy's name, not the original's — it offered the original before,
+      proposing to overwrite the very file the reader had just chosen not
+      to write to. The tab's caption is set explicitly when a document is
+      opened and does not follow a `retarget`, so adopting the copy has to
+      rename it too.
 
 ## 3. Annotations — one design problem left
 

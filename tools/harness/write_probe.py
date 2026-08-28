@@ -78,6 +78,13 @@ class FakeView:
     def is_scratch(self): return self.scratch
     def set_read_only(self, flag): pass
 
+    # The tab's caption. Recorded rather than ignored: the adopt step calls
+    # set_name inside a try/except, so a fake without it swallows the call
+    # and the check for it cannot fail.
+    name = ""
+
+    def set_name(self, n): self.name = n
+
     def run_command(self, name, args=None):
         if name == "pdf_pane_replace":
             self.text = (args or {}).get("text", "")
@@ -734,6 +741,12 @@ check("the original still has none",
 check("the viewer now reads the copy", cw.path == target, cw.path)
 check("and so does the setting the restore sweep finds tabs by",
       cv.settings().get("pdf_pane_path") == target)
+# The tab's caption is set explicitly at open and does not follow a
+# retarget, so it kept the original's name after the copy -- and Sublime
+# offers that name in the NEXT Save As dialog, proposing the very file the
+# reader had just chosen not to write to.
+check("and the tab is captioned with the copy, not the original",
+      cv.name == os.path.basename(target), repr(cv.name))
 check("nothing is left pending", not cw.pending)
 listener.on_post_save(cv)
 check("and the tab carries the copy's name afterwards",

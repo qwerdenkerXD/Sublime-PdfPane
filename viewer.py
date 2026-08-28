@@ -2678,6 +2678,16 @@ class Viewer:
             self.path = into
             if self.view.is_valid():
                 self.view.settings().set("pdf_pane_path", into)
+                # The TAB'S NAME as well, which is set explicitly when a
+                # document is opened and so does not follow a retarget.
+                # Without this the tab kept the original's caption after
+                # the copy -- and Sublime's own Save As dialog offers that
+                # name next time, so a second Save As proposed overwriting
+                # the file the reader had just chosen not to write to.
+                try:
+                    self.view.set_name(os.path.basename(into))
+                except Exception:
+                    pass            # a view is a view, but not always ours
         # The file changed, and we are the ones who changed it. Claim the
         # mtime before returning or poll() sees a newer file and reloads the
         # whole document against our own write.
