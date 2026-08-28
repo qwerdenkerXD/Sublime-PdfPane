@@ -526,6 +526,13 @@ PROBE_COLOURS = ["GREEN", "ORANGE", "MAGENTA", "BLUE"]
 BAND_FLASH = translucent_png((90, 190, 255, 110))
 FLASH_MS = 1400
 
+# How long a transient message stays in the status bar. Longer than the
+# flash, because a band is seen out of the corner of the eye and a sentence
+# has to be read -- and the reader may not be looking at the bar when it
+# appears. Short enough that the bar is empty again by the time they do
+# something else.
+SYNC_STATUS_MS = 6000
+
 # The light-paper palette, which is what every one of these has always been.
 # Named here so the two sets are declared side by side and neither can drift
 # without the other being looked at.
@@ -872,6 +879,7 @@ class Viewer:
         self.bands = LIGHT_PAPER_BANDS
         self.tint = None            # (ink, paper) for scheme-matched dark mode
         self.h_anchor = None        # where the viewport sat ACROSS the page
+        self.sync_status_gen = 0    # stamps a transient message's expiry
         self.cond = threading.Condition()
         self._wake = False
         self._stopped = False
@@ -2159,7 +2167,7 @@ class Viewer:
                 "PdfPane: the %s backend cannot write annotations"
                 % self.backend.name)
         gen = self.doc_gen
-        self._set_sync_status("PdfPane: looking for the word...")
+        self._set_sync_status("PdfPane: looking for the word...", hold=True)
 
         def work():
             try:
@@ -2220,7 +2228,7 @@ class Viewer:
                 "PdfPane: the %s backend cannot read a page's text"
                 % self.backend.name)
         gen = self.doc_gen
-        self._set_sync_status("PdfPane: reading the text...")
+        self._set_sync_status("PdfPane: reading the text...", hold=True)
 
         def work():
             try:
@@ -2254,7 +2262,7 @@ class Viewer:
         child that is always right is a better answer than a placeholder.
         """
         page = self.current_page()
-        self._set_sync_status("PdfPane: reading page %d..." % (page + 1))
+        self._set_sync_status("PdfPane: reading page %d..." % (page + 1), hold=True)
         gen = self.doc_gen
 
         def work():
@@ -2838,7 +2846,7 @@ class Viewer:
         sx, sy = synctex.probe_point_at(box, rect, x_pt, y_pt)
         debug("asking synctex about page %d at (%.1f, %.1f) pt "
               "(span %d of %d)" % (page + 1, sx, sy, index, len(boxes) // 4))
-        self._set_sync_status("PdfPane: looking up the source...")
+        self._set_sync_status("PdfPane: looking up the source...", hold=True)
         threading.Thread(target=self._run_inverse, daemon=True,
                          args=(self.doc_gen, page, sx, sy)).start()
 
@@ -2961,15 +2969,44 @@ class Viewer:
         self.sync_sidecar = synctex.newest_sidecar(self.path)
         return self.sync_sidecar
 
-    def _set_sync_status(self, text):
-        """Its own status key, so it composes with the page/zoom line."""
+    def _set_sync_status(self, text, hold=False):
+        """Its own status key, so it composes with the page/zoom line.
+
+        AND IT GOES AWAY. Forty-one call sites write this key and exactly
+        one of them passes "" -- `_drop_text`, reached only from `reload()`
+        -- so *"that is not on a page"* or *"copied 34 characters"* sat in
+        the bar until the document was rewritten on disk, which for a PDF
+        nobody is building is never. A status line that never clears stops
+        being read, which costs the messages that matter.
+
+        The generation stamp is `flash_at`'s, which solves the same problem
+        for the SyncTeX band: capture a number before the timeout, compare
+        it when the timeout fires, and a later message cancels an earlier
+        expiry without any timer bookkeeping.
+
+        `hold` is for the few that describe a STATE rather than an event --
+        "reading the text...", a warning that is still true -- which must
+        stay until something replaces them.
+        """
         if not self.view.is_valid():
             return text
         if text:
             self.view.set_status("pdfpane_sync", text)
         else:
             self.view.erase_status("pdfpane_sync")
+        self.sync_status_gen += 1
+        if text and not hold:
+            gen = self.sync_status_gen
+            sublime.set_timeout(
+                lambda: self.clear_sync_status(gen), SYNC_STATUS_MS)
         return text
+
+    def clear_sync_status(self, gen=None):
+        """Take the message down, unless a newer one has replaced it."""
+        if gen is not None and gen != self.sync_status_gen:
+            return
+        if self.view.is_valid():
+            self.view.erase_status("pdfpane_sync")
 
     def prepare_sync(self):
         """Index the document for inverse search, if it can be used at all.

@@ -288,6 +288,50 @@ check("a tab told what to do is not overruled by the scheme",
       auto.invert is True)
 V.settings().set("invert", "off")
 
+# ----------------------------------------------------------------------
+# a transient message stops being permanent
+# ----------------------------------------------------------------------
+# Forty-one call sites write pdfpane_sync and exactly one passes "" --
+# _drop_text, reached only from reload() -- so "that is not on a page" sat
+# in the bar until the document was rewritten on disk, which for a PDF
+# nobody is building is never.
+said = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+said.layout = Layout([Box() for _ in range(4)], chrome=24.0)
+said.layout.set_width(800)
+said.width = 800
+
+said._set_sync_status("PdfPane: that is not on a page")
+check("a message is in the bar when it is said",
+      said.view._st.get("pdfpane_sync") == "PdfPane: that is not on a page")
+sublime.drain()
+check("and drain alone does not take it -- that is what the reader sees",
+      said.view._st.get("pdfpane_sync") is not None)
+sublime.drain_delayed()
+check("but it goes when its time is up",
+      said.view._st.get("pdfpane_sync") is None,
+      repr(said.view._st.get("pdfpane_sync")))
+
+# Work in progress is not an event: an expiry would take it down mid
+# subprocess and leave the bar claiming nothing is happening.
+said._set_sync_status("PdfPane: reading the text...", hold=True)
+sublime.drain_delayed()
+check("a message that describes work in progress stays",
+      said.view._st.get("pdfpane_sync") == "PdfPane: reading the text...")
+
+# The generation stamp, which is flash_at's. A stale timer firing after a
+# newer message must clear nothing -- without it the second message
+# inherits the first one's timer and vanishes early.
+said._set_sync_status("first")
+stale = said.sync_status_gen
+said._set_sync_status("second")
+said.clear_sync_status(gen=stale)
+check("an older message's timer does not take a newer one down",
+      said.view._st.get("pdfpane_sync") == "second",
+      repr(said.view._st.get("pdfpane_sync")))
+said.clear_sync_status(gen=said.sync_status_gen)
+check("and its own timer does",
+      said.view._st.get("pdfpane_sync") is None)
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
