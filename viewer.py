@@ -4491,15 +4491,24 @@ class Viewer:
             return
         parts = ["Page %d / %d" % (self.current_page() + 1, self.n_pages()),
                  "%d%%" % round(self.zoom * 100)]
-        if self.invert:
-            parts.append("inverted")
-        # Which section the reader is IN, which is the one thing a quick
-        # panel structurally cannot say: it is modal and one-shot, and this
-        # has to be true while they read. A bisect over a list already in
-        # document order, on a line that only gets written when it changes.
+        # WHERE the reader is comes first, then what MODE the tab is in.
+        # They were interleaved, and "100%  inverted  Selection-Method" reads
+        # as though `inverted` belonged to the section rather than to the
+        # page -- reported from the editor 2026-08-28. Grouping them is half
+        # the fix; the section sign is the other half, because a title is
+        # the one part of this line that is the document's words rather than
+        # ours, and it needs to look like it.
+        #
+        # Which section the reader is IN is the one thing a quick panel
+        # structurally cannot say: it is modal and one-shot, and this has to
+        # be true while they read. A bisect over a list already in document
+        # order, on a line that only gets written when it changes.
         section = self.section_at(self.current_page())
         if section is not None and section[1].strip():
-            parts.append(_shorten(section[1].strip(), SECTION_COLS))
+            parts.append(u"\u00a7 "
+                         + _shorten(section[1].strip(), SECTION_COLS))
+        if self.invert:
+            parts.append("inverted")
         parts.extend(self.backend_note())
         if self.warning:
             parts.append(self.warning)

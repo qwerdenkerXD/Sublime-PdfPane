@@ -426,6 +426,17 @@ toc.update_status()
 line = toc.view._st.get("pdfpane", "")
 check("so the bar says which section the reader is in",
       "Convergence" in line, repr(line))
+check("marked as a section, so it does not read as another mode flag",
+      "\u00a7 Convergence" in line, repr(line))
+toc.invert = True
+toc._status_line = None
+toc.update_status()
+both = toc.view._st.get("pdfpane", "")
+check("and where-you-are comes before what-mode-it-is-in",
+      both.index("\u00a7") < both.index("inverted"), repr(both))
+toc.invert = False
+toc._status_line = None
+toc.update_status()
 check("and cuts a long title rather than filling the bar",
       len(line) < 90 and line.rstrip().endswith("\u2026"), repr(line))
 
