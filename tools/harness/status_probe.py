@@ -490,13 +490,13 @@ check("the two that ARE booleans are booleans",
       V.VIEW_SETTINGS["show_syntax"] is False
       and V.VIEW_SETTINGS["show_indentation"] is False)
 
-# prepare_view CLEARS the selection, and the reason is not the caret. A
-# selection that survives in this buffer is one Sublime reports the size of:
-# a tab left alone came back reading "279 characters selected", permanently,
-# because the session restores whatever the reader last had over a buffer of
-# page numbers. An empty one reports "0 selection regions" instead, which is
-# shorter and lasts only until prepare_view runs. Both were tried in the
-# editor; this is the smaller.
+# prepare_view replaces the selection with ONE EMPTY REGION. Sublime
+# describes the selection in the status bar, and all three states were tried
+# in the editor: a restored non-empty selection reads "279 characters
+# selected" permanently; no regions at all reads "0 selection regions"
+# permanently, because zero is a count and show_line_column does not govern
+# it; one empty region reads as line and column, which show_line_column
+# "disabled" does suppress. Only the third leaves the bar alone.
 import ast as _ast
 _src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          "PdfPane", "viewer.py"), encoding="utf-8").read()
@@ -504,8 +504,12 @@ _prep = [n for n in _ast.walk(_ast.parse(_src))
          if isinstance(n, _ast.FunctionDef) and n.name == "prepare_view"]
 _clears = [n for n in _ast.walk(_prep[0])
            if isinstance(n, _ast.Attribute) and n.attr == "clear"] if _prep else []
+_adds = [n for n in _ast.walk(_prep[0])
+         if isinstance(n, _ast.Attribute) and n.attr == "add"] if _prep else []
 check("prepare_view clears the selection", bool(_prep and _clears),
       "%d clear() call(s)" % len(_clears))
+check("and puts ONE empty region back, which is the whole point",
+      bool(_adds), "%d add() call(s)" % len(_adds))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

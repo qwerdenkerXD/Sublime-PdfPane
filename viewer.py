@@ -4759,22 +4759,30 @@ def prepare_view(view, path):
         s.set(key, value)
     view.set_scratch(True)
     view.assign_syntax("Packages/Text/Plain text.tmLanguage")
-    # CLEARED, and the reason is not the caret. A selection that survives in
-    # this buffer is one Sublime reports the size of: a tab left alone came
-    # back reading "279 characters selected", permanently, because the
-    # session restores whatever selection the reader last had over a buffer
-    # of page numbers they never meant to select. Measured from the editor
-    # 2026-08-28, by trying it both ways.
+    # ONE EMPTY REGION, which is neither of the two obvious answers and is
+    # the only one that leaves the status bar alone. Sublime describes the
+    # selection there, and all three states were tried in the editor:
     #
-    # An empty selection reports "0 selection regions" instead, which is
-    # shorter and appears only until this runs. Neither is good; this one is
-    # smaller and it takes the caret off the strip above page 1 as well.
+    #   restored, non-empty  ->  "279 characters selected", permanently.
+    #                            The session restores whatever the reader
+    #                            last had over a buffer of page numbers.
+    #   cleared, no regions  ->  "0 selection regions", permanently. Zero
+    #                            is a count like any other, and
+    #                            show_line_column does not govern it.
+    #   one empty region     ->  Line and column, which show_line_column
+    #                            "disabled" DOES suppress. Nothing.
+    #
+    # The cost is a caret in the chrome strip above page 1, which is what
+    # clearing the selection was for. A caret in 24 pixels of gap is quieter
+    # than a sentence in a bar shared with every other package, and quieter
+    # than either of the alternatives above.
     #
     # NOT permanent, and must not be: `_find_afterwards` in pdfpane.py puts
     # a saved selection back deliberately, after Sublime's own find has run
     # over this buffer. This only decides what a tab starts with.
     try:
         view.sel().clear()
+        view.sel().add(sublime.Region(0))
     except Exception:
         pass                        # a view is a view, but not always ours
     try:
