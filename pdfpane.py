@@ -1170,9 +1170,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
                       os.path.basename(ours)))
         print(message)
         sublime.status_message(message)
-        # Sublime's write went into the buffer as well as onto the disk, and
-        # the buffer has to be one line per page again.
+        # Sublime's write went into the buffer as well as onto the disk,
+        # and the adopt step retargets -- which makes Sublime read the file
+        # into the buffer too, without reporting it as a reload. Twice, as
+        # in _undivert, for whichever tick that read lands on; poll() is
+        # what actually catches it either way.
         self._repair(view)
+        sublime.set_timeout(lambda: self._repair(view), 0)
 
     def _divert(self, view, path):
         """Point the tab at a temp file for the length of this save.

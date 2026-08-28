@@ -81,9 +81,22 @@ class FakeView:
     # The tab's caption. Recorded rather than ignored: the adopt step calls
     # set_name inside a try/except, so a fake without it swallows the call
     # and the check for it cannot fail.
+    #
+    # AND IT DROPS THE FILE NAME, which is the hostile part and the whole
+    # reason this fake earns its keep. In the editor 2026-08-29 a Save As
+    # left the view answering file_name() with None, and SublimeLinter's
+    # on_post_save_async -- which runs only when a save really completes --
+    # died on open(None) reaching for it. The only naming call in that path
+    # is set_name, and _open_pdf has always followed it with a retarget
+    # (new_file, set_name, retarget), which is why nothing else ever showed
+    # this. A fake that kept _name through a set_name would let the missing
+    # retarget pass unnoticed, exactly as an over-kind fake has done twice
+    # before in this file.
     name = ""
 
-    def set_name(self, n): self.name = n
+    def set_name(self, n):
+        self.name = n
+        self._name = None
 
     def run_command(self, name, args=None):
         if name == "pdf_pane_replace":
@@ -804,6 +817,11 @@ check("and the tab is captioned with the copy, not the original",
 check("nothing is left pending", not cw.pending)
 check("and the tab carries the copy's name afterwards",
       cv.file_name() == target, cv.file_name())
+# Named separately because this is what OTHER packages read, and what one
+# of them crashed on: SublimeLinter's on_post_save_async does
+# `open(view.file_name())` and got None.
+check("and file_name() is not None -- other packages read it on save",
+      cv.file_name() is not None, repr(cv.file_name()))
 
 # The page-number buffer Sublime put there is gone: the copy went over it.
 check("the copy overwrote what Sublime wrote, so it is a PDF",

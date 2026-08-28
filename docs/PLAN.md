@@ -39,6 +39,23 @@ unusable:
 > plan does not name. **"It works" is not the finish line. "It works, and it
 > is still the thing we set out to build" is.**
 
+### To measure in the editor: does `set_name` clear `file_name()`?
+
+Inferred, not measured, 2026-08-29. After a Save As the view answered
+`file_name()` with `None`; the only naming call in that path is `set_name`,
+and `_open_pdf` has always run `new_file` → `set_name` → `retarget`, which
+would hide it everywhere else. The adopt step now retargets after naming,
+which is correct either way — but the mechanism is an inference from one
+traceback. Two lines in the Sublime console, on any ORDINARY file, settle it:
+
+    v = sublime.active_window().active_view()
+    print(repr(v.file_name()), repr(v.name()))
+    v.set_name("zzz"); print(repr(v.file_name()), repr(v.name()))
+
+If `file_name()` survives, something else nulls it and this is not finished.
+Belongs in `sublime-phantom-facts` once measured.
+
+
 ## Status
 
 **Built and committed** (`348916e` … `21ad8e5`, no remote yet):

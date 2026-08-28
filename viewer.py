@@ -2701,10 +2701,28 @@ class Viewer:
                 # the copy -- and Sublime's own Save As dialog offers that
                 # name next time, so a second Save As proposed overwriting
                 # the file the reader had just chosen not to write to.
+                #
+                # AND A RETARGET AFTER IT, which is not decoration.
+                # set_name on its own leaves the view answering
+                # file_name() with None -- measured 2026-08-29, when
+                # SublimeLinter's on_post_save_async died on open(None)
+                # immediately after a Save As, in the one hook that runs
+                # only when a save actually completes. _open_pdf has always
+                # done exactly these two in exactly this order
+                # (new_file, set_name, retarget), which is why naming a tab
+                # has never broken anything anywhere else in the package.
+                #
+                # Separate try blocks on purpose: a set_name that succeeds
+                # and a retarget that does not would leave the tab with no
+                # file at all, which is the very state this repairs.
                 try:
                     self.view.set_name(os.path.basename(into))
                 except Exception:
                     pass            # a view is a view, but not always ours
+                try:
+                    self.view.retarget(into)
+                except Exception:
+                    pass
         try:
             # The file changed, and we are the ones who changed it. Claim
             # the mtime before returning or poll() sees a newer file and

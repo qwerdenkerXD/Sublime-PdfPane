@@ -68,6 +68,15 @@ save refusal. Two consequences reach ordinary reading:
       already committed to one by then. Sublime's write now lands on the
       chosen path and the copy goes over it in `on_post_save`. **Check the
       console too: the only PdfPane line should be `wrote <name>`.**
+- [ ] **No traceback from ANOTHER package after the save.** A Save As left
+      the view answering `file_name()` with `None`, and SublimeLinter's
+      `on_post_save_async` died on `open(None)` reaching for it — the one
+      hook that runs only when a save really completes, which is why it
+      appeared the moment the save stopped being abandoned. `set_name` is
+      the only naming call in that path and `_open_pdf` has always followed
+      it with a `retarget`; the adopt step now does the same. **Still to
+      measure directly** (see PLAN.md): whether `set_name` alone is what
+      clears `file_name()`.
 - [ ] **The brief page-number buffer.** The inverted order means the file
       you named holds 223 bytes of ` 1 / 28` between Sublime's write and
       ours. It should never be visible — but if a Save As is interrupted,
