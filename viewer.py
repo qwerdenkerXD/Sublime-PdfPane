@@ -2383,14 +2383,17 @@ class Viewer:
                                          page_count=self.n_pages(),
                                          password=self.password)
                 parsed = pdftext.parse_xml(raw) if raw else []
-                found = (pdftext.word_at(parsed[0], x_pt, y_pt)
-                         if parsed else None)
-                if parsed and unit == "line":
-                    # Not word_at's box widened: `line_at` is the same
-                    # nearest-row rule without the character step, so it
-                    # answers on a page whose glyph boxes mupdf could not
-                    # give -- where word_at falls back to the line anyway.
-                    found = pdftext.line_at(parsed[0], x_pt, y_pt)
+                # One nearest-row rule, four depths of it. `line_at` is
+                # not word_at's box widened: it is the same rule without
+                # the character step, so it answers on a page whose glyph
+                # boxes mupdf could not give -- where word_at falls back to
+                # the line anyway. Sentence and paragraph go the other way
+                # and rejoin the block the row sits in.
+                reader = {"line": pdftext.line_at,
+                          "sentence": pdftext.sentence_at,
+                          "paragraph": pdftext.paragraph_at}.get(
+                              unit, pdftext.word_at)
+                found = reader(parsed[0], x_pt, y_pt) if parsed else None
                 error = None
             except Exception as e:
                 found, error = None, str(e) or e.__class__.__name__

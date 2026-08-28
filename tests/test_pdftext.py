@@ -1146,3 +1146,226 @@ class TestWordAt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJoinRows(unittest.TestCase):
+    """Rows back into flowing text. A PDF stores neither sentences nor
+    paragraphs, so everything longer than a row is rebuilt here."""
+
+    def rows(self, *texts):
+        return [Line(t, (0.0, 10.0 * i, 100.0, 10.0 * i + 8.0), None)
+                for i, t in enumerate(texts)]
+
+    def test_rows_are_joined_with_one_space(self):
+        text, _ = pdftext.join_rows(self.rows("the first row", "the second"))
+        self.assertEqual(text, "the first row the second")
+
+    def test_a_typeset_hyphen_goes(self):
+        """Lower case after the break means the typesetter put it there."""
+        text, _ = pdftext.join_rows(self.rows("Zusammen-", "setzung folgt"))
+        self.assertEqual(text, "Zusammensetzung folgt")
+
+    def test_a_real_hyphen_stays(self):
+        """A capital after it means the hyphen belongs to the word -- which
+        in German is most of them, every compound noun included."""
+        text, _ = pdftext.join_rows(self.rows("E-", "Mail kam"))
+        self.assertEqual(text, "E-Mail kam")
+
+    def test_a_soft_hyphen_counts_too(self):
+        text, _ = pdftext.join_rows(self.rows("Silben­", "trennung"))
+        self.assertEqual(text, "Silbentrennung")
+
+    def test_the_offsets_locate_each_row_in_the_joined_text(self):
+        rows = self.rows("alpha", "beta", "gamma")
+        text, offsets = pdftext.join_rows(rows)
+        for row, offset in zip(rows, offsets):
+            self.assertEqual(text[offset:offset + len(row.text)], row.text)
+
+    def test_the_offsets_survive_a_dropped_hyphen(self):
+        """The character removed has to come off every later offset, or a
+        press lands one sentence away from where it was made."""
+        rows = self.rows("Zusammen-", "setzung", "endet hier")
+        text, offsets = pdftext.join_rows(rows)
+        self.assertEqual(text[offsets[2]:], "endet hier")
+
+    def test_no_rows_is_empty(self):
+        self.assertEqual(pdftext.join_rows([]), ("", []))
+
+
+class TestSentences(unittest.TestCase):
+    """Where one sentence ends, which is a heuristic and says so."""
+
+    def split(self, text):
+        return [text[a:b] for a, b in pdftext.sentences(text)]
+
+    def test_the_ordinary_case(self):
+        self.assertEqual(self.split("One thing. Then another."),
+                         ["One thing.", "Then another."])
+
+    def test_question_and_exclamation_end_one_too(self):
+        self.assertEqual(self.split("Really? Yes! Good."),
+                         ["Really?", "Yes!", "Good."])
+
+    def test_a_closing_quote_stays_with_its_sentence(self):
+        self.assertEqual(self.split('He said "no." Then he left.'),
+                         ['He said "no."', "Then he left."])
+
+    def test_a_lower_case_start_is_not_a_new_sentence(self):
+        """Which is what makes an abbreviation mid-sentence harmless."""
+        self.assertEqual(self.split("siehe z.B. den Anhang."),
+                         ["siehe z.B. den Anhang."])
+
+    def test_an_ordinal_does_not_end_a_sentence(self):
+        """German numbers its chapters this way and so do numbered lists."""
+        self.assertEqual(self.split("Siehe 3. Kapitel dort."),
+                         ["Siehe 3. Kapitel dort."])
+
+    def test_nor_does_an_initial(self):
+        self.assertEqual(self.split("Von F. Sill geschrieben."),
+                         ["Von F. Sill geschrieben."])
+
+    def test_nor_a_known_abbreviation(self):
+        self.assertEqual(self.split("Wie Abb. Drei zeigt."),
+                         ["Wie Abb. Drei zeigt."])
+        self.assertEqual(self.split("Von Dr. Meier geprueft."),
+                         ["Von Dr. Meier geprueft."])
+
+    def test_a_sentence_with_no_terminator_is_still_a_sentence(self):
+        self.assertEqual(self.split("no full stop here"),
+                         ["no full stop here"])
+
+    def test_empty_text_has_no_sentences(self):
+        self.assertEqual(pdftext.sentences(""), [])
+
+    def test_every_character_belongs_to_exactly_one_sentence(self):
+        """No overlaps and no holes except the whitespace between them --
+        `sentence_at` looks the press up by offset, so a hole is a press
+        that finds nothing."""
+        text = "One. Two! Three? Four"
+        spans = pdftext.sentences(text)
+        for (_a, b), (c, _d) in zip(spans, spans[1:]):
+            self.assertLessEqual(b, c)
+            self.assertEqual(text[b:c].strip(), "")
+        self.assertEqual(spans[0][0], 0)
+        self.assertEqual(spans[-1][1], len(text))
+
+
+class TestSentenceAndParagraphAt(unittest.TestCase):
+    """A press turned into a sentence or a block, which needs the block
+    ranges both parsers now keep."""
+
+    def block(self, *texts, **kw):
+        """One block of rows, `advance` wide per character, stacked."""
+        advance = kw.get("advance", 6.0)
+        # `top` because two blocks must not be stacked on the same rows:
+        # the first version of this fixture put both at y=100 and the
+        # nearest-row rule quite correctly answered with the first one.
+        left, top, height = 100.0, kw.get("top", 100.0), 10.0
+        rows = []
+        for index, text in enumerate(texts):
+            y = top + index * (height + 2.0)
+            chars = [(left + i * advance, y, left + (i + 1) * advance,
+                      y + height) for i in range(len(text))]
+            rows.append(Line(text, (left, y, left + len(text) * advance,
+                                    y + height), chars))
+        return rows
+
+    def page(self, *blocks):
+        lines, ranges = [], []
+        for rows in blocks:
+            ranges.append((len(lines), len(lines) + len(rows)))
+            lines.extend(rows)
+        return Page(lines, width=612.0, height=792.0, blocks=ranges)
+
+    def at(self, page, row, column, advance=6.0):
+        """A point on the given row, at the given character."""
+        line = page.lines[row]
+        return (100.0 + (column + 0.5) * advance,
+                (line.box[1] + line.box[3]) / 2.0)
+
+    def test_a_paragraph_is_the_whole_block(self):
+        page = self.page(self.block("The first row of it,",
+                                    "and the second row."))
+        x, y = self.at(page, 0, 2)
+        self.assertEqual(pdftext.paragraph_at(page, x, y)[0],
+                         "The first row of it, and the second row.")
+
+    def test_a_paragraph_stops_at_the_block_it_was_pressed_in(self):
+        page = self.page(self.block("Block one here."),
+                         self.block("Block two here.", top=300.0))
+        x, y = self.at(page, 1, 2)
+        self.assertEqual(pdftext.paragraph_at(page, x, y)[0],
+                         "Block two here.")
+
+    def test_a_sentence_spans_the_rows_it_needs(self):
+        page = self.page(self.block("One short. A longer one that",
+                                    "runs onto the next row."))
+        x, y = self.at(page, 0, 14)         # inside "longer"
+        self.assertEqual(pdftext.sentence_at(page, x, y)[0],
+                         "A longer one that runs onto the next row.")
+
+    def test_and_the_press_decides_which_sentence(self):
+        page = self.page(self.block("One short. A longer one that",
+                                    "runs onto the next row."))
+        x, y = self.at(page, 0, 2)          # inside "One"
+        self.assertEqual(pdftext.sentence_at(page, x, y)[0], "One short.")
+
+    def test_a_press_on_the_second_row_finds_its_sentence(self):
+        """The offset has to carry across the join, or the answer is
+        whichever sentence the block happens to start with."""
+        page = self.page(self.block("One short. A longer one that",
+                                    "runs onto the next row. Then this."))
+        x, y = self.at(page, 1, 26)         # inside "Then"
+        self.assertEqual(pdftext.sentence_at(page, x, y)[0], "Then this.")
+
+    def test_a_sentence_box_covers_only_the_rows_it_touches(self):
+        page = self.page(self.block("One short.",
+                                    "A second row.",
+                                    "A third row."))
+        x, y = self.at(page, 0, 2)
+        box = pdftext.sentence_at(page, x, y)[1]
+        self.assertLess(box[3], page.lines[2].box[1])
+
+    def test_a_paragraph_box_covers_the_block(self):
+        page = self.page(self.block("One short.", "A second row."))
+        x, y = self.at(page, 0, 2)
+        box = pdftext.paragraph_at(page, x, y)[1]
+        self.assertGreaterEqual(box[3], page.lines[1].box[3])
+
+    def test_off_the_text_is_nothing(self):
+        page = self.page(self.block("Anything at all."))
+        self.assertIsNone(pdftext.sentence_at(page, 100.0, 700.0))
+        self.assertIsNone(pdftext.paragraph_at(page, 100.0, 700.0))
+
+    def test_a_page_without_block_ranges_falls_back_to_the_row(self):
+        """Smaller than the truth, never different from it."""
+        rows = self.block("One row here.", "Another row here.")
+        page = Page(rows, width=612.0, height=792.0)     # no blocks
+        x, y = self.at(page, 0, 2)
+        self.assertEqual(pdftext.paragraph_at(page, x, y)[0], "One row here.")
+
+    @needs_mupdf
+    def test_the_parsers_agree_on_where_the_blocks_are(self):
+        """Both keep the boundary; a page's ranges must cover every row
+        exactly once or a paragraph silently loses text."""
+        for page in (parse_xml(MUPDF.stext(INHERITED, [1], "xml"))[0],
+                     pdftext.parse_json(
+                         MUPDF.stext(INHERITED, [1], "json"))[0]):
+            self.assertTrue(page.blocks)
+            covered = []
+            for start, end in page.blocks:
+                self.assertLess(start, end)
+                covered.extend(range(start, end))
+            self.assertEqual(covered, list(range(len(page.lines))))
+
+    @needs_mupdf
+    def test_against_a_real_page(self):
+        page = parse_xml(MUPDF.stext(INHERITED, [1], "xml"))[0]
+        line = page.lines[0]
+        x = line.box[0] + 2.0
+        y = (line.box[1] + line.box[3]) / 2.0
+        word = pdftext.word_at(page, x, y)[0]
+        for reader in (pdftext.sentence_at, pdftext.paragraph_at):
+            got = reader(page, x, y)[0]
+            self.assertIn(word, got)
+            self.assertGreaterEqual(len(got), len(word))

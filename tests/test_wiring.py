@@ -176,6 +176,26 @@ class TestMenuCaptions(unittest.TestCase):
             out.extend(self._flatten(entry.get("children") or []))
         return out
 
+    def test_every_copy_unit_is_reachable_and_every_entry_is_a_unit(self):
+        """UNITS and the Copy submenu have to agree, in both directions.
+
+        They are edited in two files and nothing else pairs them: a unit
+        with no entry is a feature nobody can reach, and an entry naming a
+        unit that was renamed is a menu item that does nothing. Both were
+        one hand-edit away when sentence and paragraph were added.
+        """
+        source = open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8").read()
+        block = re.search(r"UNITS = \((.*?)\)", source, re.S).group(1)
+        units = set(re.findall(r'"([a-z]+)"', block))
+        wired = set()
+        for entry in self.entries():
+            if entry.get("command") == "pdf_pane_copy":
+                unit = (entry.get("args") or {}).get("unit")
+                self.assertIsNotNone(unit, "a Copy entry with no unit")
+                wired.add(unit)
+        self.assertEqual(units - wired, set(), "units with no menu entry")
+        self.assertEqual(wired - units, set(), "menu entries with no unit")
+
     def test_the_dynamic_entries_are_actually_in_a_menu(self):
         """The guard on the three below. Each of them iterates the entries
         it finds, so a menu file that stopped naming these commands would

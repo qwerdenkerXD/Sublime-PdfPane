@@ -170,10 +170,10 @@ class Line:
 class Page:
     """The lines of one page, and the page box they are positioned in."""
 
-    __slots__ = ("lines", "width", "height", "probes", "spans")
+    __slots__ = ("lines", "width", "height", "probes", "spans", "blocks")
 
     def __init__(self, lines, width=None, height=None, probes=None,
-                 spans=None):
+                 spans=None, blocks=None):
         self.lines = lines
         self.width = width              # None from the JSON form
         self.height = height
@@ -185,6 +185,19 @@ class Page:
         # SyncTeX document the horizontal position is what decides which
         # source line a typeset row came from.
         self.spans = spans
+        # (start, end) index ranges into `lines`, one per stext block --
+        # which is as close to a paragraph as a PDF has. Both parsers walk
+        # blocks already, for reasons that have nothing to do with this:
+        # the JSON one because merging rows across blocks broke twenty-two
+        # searches to fix one, the XML one because joining across a block
+        # would match text the JSON index can never propose. Keeping the
+        # boundary they were both being careful about costs one list.
+        #
+        # None means the page was built without them -- older callers and
+        # the odd hand-made Page in a test. `paragraph_at` then answers
+        # with the single row, which is the same text "Line" would give:
+        # smaller than the truth, never different from it.
+        self.blocks = blocks
 
     def text(self):
         return "\n".join(line.text for line in self.lines)
@@ -358,6 +371,7 @@ def parse_json(data):
         lines = []
         probes = []
         page_spans = []
+        blocks = []
         for block in page.get("blocks", []):
             if block.get("type") != "text":
                 continue                # an image block has no text to match
@@ -370,6 +384,7 @@ def parse_json(data):
                 continue
             page_spans.extend(spans)
             rows = _merge_spans(spans)
+            blocks.append((len(lines), len(lines) + len(rows)))
             lines.extend(rows)
             probes.extend(squash(row.text) for row in rows)
             # Two supersets, because row grouping cannot be made to agree
@@ -386,7 +401,7 @@ def parse_json(data):
             # in a German document that is most rows.
             probes.extend(probe_forms(_in_reading_order(page_spans)))
         out.append(Page(lines, probes=[p for p in probes if p],
-                        spans=[s.box for s in page_spans]))
+                        spans=[s.box for s in page_spans], blocks=blocks))
     return out
 
 
@@ -585,6 +600,7 @@ def parse_xml(data):
     pages = []
     for page_el in root.iter("page"):
         merged = []
+        blocks = []
         # PER BLOCK, and that boundary is load-bearing. mutool's <line> is a
         # run rather than a line, so a phrase spanning two of them was
         # unfindable even though a reader sees one line -- but the JSON index
@@ -608,11 +624,15 @@ def parse_xml(data):
                 box = (min(c[0] for c in chars), min(c[1] for c in chars),
                        max(c[2] for c in chars), max(c[3] for c in chars))
                 lines.append(Line("".join(text), box, chars))
+            start = len(merged)
             for row in _rows_of(lines):
                 merged.extend(_merge_row(row))
+            if len(merged) > start:
+                blocks.append((start, len(merged)))
         pages.append(Page(merged,
                           float(page_el.get("width", 0.0) or 0.0),
-                          float(page_el.get("height", 0.0) or 0.0)))
+                          float(page_el.get("height", 0.0) or 0.0),
+                          blocks=blocks))
     return pages
 
 
@@ -804,28 +824,232 @@ def line_at(page, x, y, snap=SNAP):
 
 
 def _nearest_line(page, x, y, snap):
-    """The line a point belongs to: inside wins, else nearest within snap.
+    """The line a point belongs to: inside wins, else nearest within snap."""
+    index = _nearest_index(page, x, y, snap)
+    return page.lines[index] if index is not None else None
+
+
+def _nearest_index(page, x, y, snap):
+    """Which line a point belongs to, by index, or None.
 
     Distance is normalised by the line's OWN height, the way `span_at`
     does it, so a caption in small type does not lose a press to a heading
     twice its size sitting further away.
+
+    By index rather than by object because a sentence and a paragraph both
+    need to know WHERE in the page the row sits, to find the block around
+    it. Searching the list for the row again would work and would also be
+    the one place a duplicate line could send the answer elsewhere.
     """
     if not page.lines:
         return None
     best, best_score = None, None
-    for line in page.lines:
+    for index, line in enumerate(page.lines):
         x0, y0, x1, y1 = line.box
         dy = y0 - y if y < y0 else (y - y1 if y > y1 else 0.0)
         dx = x0 - x if x < x0 else (x - x1 if x > x1 else 0.0)
         if dx == 0.0 and dy == 0.0:
-            return line
+            return index
         height = max(1e-6, y1 - y0)
         score = (dx * dx + dy * dy) ** 0.5 / height
         if best_score is None or score < best_score:
-            best, best_score = line, score
+            best, best_score = index, score
     if best is None or (best_score or 0.0) > snap:
         return None
     return best
+
+
+# A line ending in one of these, with the next row starting in lower case,
+# was broken by the typesetter rather than written that way.
+HYPHENS = "-\u00ad\u2010\u2011"
+
+
+def join_rows(rows):
+    """Rows -> (flowing text, where each row's text starts in it).
+
+    A PDF has no paragraphs, only rows that happen to sit under each other,
+    so anything longer than a line has to be put back together here.
+
+    THE HYPHEN RULE, and why it is this one: a row ending in a hyphen runs
+    straight into the next with no space, and the hyphen itself goes only if
+    the next row starts in LOWER CASE -- which means the typesetter put it
+    there. In German that is close to exact in both directions:
+    "Zusammen-/setzung" rejoins as one word because `setzung` is lower case,
+    and "E-/Mail" keeps its hyphen because `Mail` is a noun and so
+    capitalised. It is his language and his documents, so it is the case
+    worth being right about.
+
+    The offsets are what make a sentence findable: a press lands on a
+    character of one row, and the sentence around it is a span of the joined
+    string.
+    """
+    out = []
+    offsets = []
+    total = 0
+    for row in rows:
+        text = row.text
+        if out:
+            previous = out[-1]
+            if previous and previous[-1] in HYPHENS:
+                # NO SPACE either way -- a row ending in a hyphen continues
+                # into the next one, and only the hyphen itself is in
+                # question. Joining with a space gave "E- Mail", which the
+                # suite caught the first time this ran.
+                if text[:1].islower():
+                    out[-1] = previous[:-1]
+                    total -= 1
+            else:
+                out.append(" ")
+                total += 1
+        offsets.append(total)
+        out.append(text)
+        total += len(text)
+    return "".join(out), offsets
+
+
+# Enough of a sentence end to be useful, and no attempt at more. Everything
+# about this is a heuristic; the tests say what it does and does not do.
+TERMINATORS = ".!?\u2026"
+_CLOSERS = "\"'\u201d\u2019)]\u00bb"
+# Abbreviations that end in a full stop and are routinely followed by a
+# capital, which is otherwise exactly what a sentence boundary looks like.
+# Short on purpose: a longer list is a bigger thing to be wrong about, and
+# a missed boundary costs one sentence too many, never a wrong one.
+ABBREVIATIONS = frozenset((
+    "dr", "prof", "mr", "mrs", "ms", "st", "nr", "bd", "hrsg", "vgl",
+    "ca", "bzw", "ggf", "usw", "etc", "abb", "tab", "kap", "jh", "sog",
+))
+
+
+def _starts_sentence(text, stop, nxt):
+    """Is the terminator at `stop` a real end, with `nxt` the next word?"""
+    if not text[nxt:nxt + 1].isupper():
+        # A new sentence starts with a capital. Requiring one costs the
+        # rare sentence opening with a numeral and saves every "Abb. 3",
+        # "S. 12" and "Kapitel 2." in a German thesis.
+        return False
+    if stop and text[stop - 1].isdigit():
+        return False                    # "3." -- an ordinal or a list item
+    word = []
+    index = stop - 1
+    while index >= 0 and (text[index].isalpha() or text[index] in HYPHENS):
+        word.append(text[index])
+        index -= 1
+    word = "".join(reversed(word))
+    if len(word) == 1:
+        # An initial, and in German also half of "z. B." and "u. a.".
+        return False
+    return word.lower() not in ABBREVIATIONS
+
+
+def sentences(text):
+    """(start, end) for each sentence in `text`. Never empty for non-empty."""
+    out = []
+    start = 0
+    index = 0
+    size = len(text)
+    while index < size:
+        if text[index] in TERMINATORS:
+            stop = index + 1
+            while stop < size and text[stop] in _CLOSERS:
+                stop += 1
+            nxt = stop
+            while nxt < size and text[nxt].isspace():
+                nxt += 1
+            if nxt > stop and _starts_sentence(text, index, nxt):
+                out.append((start, stop))
+                start = nxt
+                index = nxt
+                continue
+        index += 1
+    if start < size:
+        out.append((start, size))
+    return out
+
+
+def _block_range(page, index):
+    """The (start, end) of the block holding line `index`.
+
+    Falls back to the row itself when a page carries no block ranges, which
+    is smaller than the truth and never different from it -- see Page.
+    """
+    for start, end in (page.blocks or ()):
+        if start <= index < end:
+            return start, end
+    return index, index + 1
+
+
+def _union(rows):
+    return (min(r.box[0] for r in rows), min(r.box[1] for r in rows),
+            max(r.box[2] for r in rows), max(r.box[3] for r in rows))
+
+
+def _char_index(line, x):
+    """Which character of a row a press landed on. 0 without glyph boxes."""
+    chars = line.chars
+    if not chars:
+        return 0
+    best, best_gap = 0, None
+    for index, box in enumerate(chars):
+        if box[0] <= x <= box[2]:
+            return index
+        gap = box[0] - x if x < box[0] else x - box[2]
+        if best_gap is None or gap < best_gap:
+            best, best_gap = index, gap
+    return best
+
+
+def paragraph_at(page, x, y, snap=SNAP):
+    """The whole block under a point, as (text, box), or None.
+
+    A block is what a PDF has instead of a paragraph: mutool's own grouping,
+    which both parsers were already careful to keep intact for reasons of
+    their own. It is not always what a reader would call a paragraph -- a
+    two-column page can put a whole column in one block, and a heading is
+    usually its own -- but it is a real structure in the file rather than a
+    guess made from whitespace.
+    """
+    index = _nearest_index(page, x, y, snap)
+    if index is None:
+        return None
+    start, end = _block_range(page, index)
+    rows = page.lines[start:end]
+    text, _offsets = join_rows(rows)
+    return (text, _union(rows)) if text.strip() else None
+
+
+def sentence_at(page, x, y, snap=SNAP):
+    """The sentence under a point, as (text, box), or None.
+
+    The block around the row is rejoined, the press is turned into an offset
+    in that string, and the sentence containing the offset is the answer --
+    so a sentence that runs over three rows, or over a hyphen the typesetter
+    inserted, comes back whole. The box covers only the rows the sentence
+    actually touches.
+
+    Where a page carries no glyph boxes the press resolves to the START of
+    its row, which puts it in the sentence that row begins in. That is the
+    same degradation `word_at` already has, and for the same reason.
+    """
+    index = _nearest_index(page, x, y, snap)
+    if index is None:
+        return None
+    start, end = _block_range(page, index)
+    rows = page.lines[start:end]
+    text, offsets = join_rows(rows)
+    if not text.strip():
+        return None
+    at = offsets[index - start] + _char_index(page.lines[index], x)
+    for first, last in sentences(text):
+        if first <= at < last:
+            touched = [row for row_index, row in enumerate(rows)
+                       if offsets[row_index] < last
+                       and (offsets[row_index + 1]
+                            if row_index + 1 < len(offsets)
+                            else len(text)) > first]
+            body = text[first:last].strip()
+            return (body, _union(touched or rows)) if body else None
+    return None
 
 
 def word_at(page, x, y, snap=SNAP):

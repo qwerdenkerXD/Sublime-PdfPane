@@ -63,6 +63,18 @@
 				"caption": "Line",
 				"command": "pdf_pane_copy", "args": {"unit": "line"}
 			},
+			// Longer than a row, and both put the rows back together:
+			// a PDF stores neither. Sentence is the one a reader
+			// quoting a source actually wants, which is why it sits
+			// next to Line rather than at the end.
+			{
+				"caption": "Sentence",
+				"command": "pdf_pane_copy", "args": {"unit": "sentence"}
+			},
+			{
+				"caption": "Paragraph",
+				"command": "pdf_pane_copy", "args": {"unit": "paragraph"}
+			},
 			// Over an annotation that has something to say. The panel
 			// already shows that text selectably, which is why a panel was
 			// chosen over a tooltip -- but a reader who came to this menu

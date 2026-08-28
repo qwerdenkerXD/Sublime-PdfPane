@@ -103,6 +103,50 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+### Copy: sentence and paragraph — built 2026-08-29
+
+The last two units of the Copy submenu, and the two that need text a PDF
+does not store. A PDF has rows; it has no sentences and no paragraphs.
+
+**Where a paragraph comes from.** mutool's stext BLOCK, which both parsers
+were already careful to keep intact for reasons that have nothing to do with
+copying — the JSON one because merging rows across blocks fixed one search
+and broke twenty-two, the XML one because joining across a block would match
+text the JSON index can never propose. Both walked the boundary and threw it
+away; `Page.blocks` keeps it, as index ranges into `lines`. A block is not
+always a reader's paragraph (a heading is usually its own, a column can be
+one whole block) but it is a real structure in the file rather than a guess
+made from whitespace.
+
+**Rejoining rows.** `join_rows` returns the text and where each row starts
+in it. A row ending in a hyphen runs into the next with NO space, and the
+hyphen itself goes only when the next row starts in lower case — the
+typesetter put it there. In German that is close to exact both ways:
+`Zusammen-/setzung` rejoins as one word, `E-/Mail` keeps its hyphen because
+`Mail` is a noun and capitalised. The suite caught the first version giving
+`E- Mail`.
+
+**Sentences are a heuristic and the tests say which one.** A terminator ends
+a sentence when the next word starts with a CAPITAL, and not when the
+terminator follows a digit (`3. Kapitel`, a numbered list), a single letter
+(`F. Sill`, and half of `z. B.`), or one of fifteen abbreviations. Requiring
+a capital costs the rare sentence opening with a numeral and saves every
+`Abb. 3` and `S. 12` in a German thesis. The abbreviation list is short on
+purpose: a longer one is a bigger thing to be wrong about, and a missed
+boundary gives one sentence too many, never a wrong one.
+
+**A press becomes an offset.** `_nearest_index` gives the row, `_char_index`
+the character within it, `join_rows`'s offsets the position in the block —
+so the sentence containing the press is a span of the joined string, and it
+comes back whole across rows. Without glyph boxes the press resolves to the
+start of its row, the same degradation `word_at` already has.
+
+**And the menu is tied to the code now.** `UNITS` and the Copy submenu are
+edited in two files and nothing paired them: a unit with no entry is a
+feature nobody can reach, an entry naming a renamed unit is a menu item that
+does nothing. Both were one hand-edit away while this was being written, so
+`test_wiring` asserts the two sets are equal in both directions.
+
 ### How it got there  *(kept for the API facts, which are reusable)*
 
 Asked for directly: use the editor's own search UI instead of an input panel.

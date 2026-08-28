@@ -2224,7 +2224,7 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
 
 
 class PdfPaneCopyCommand(PdfPaneBase):
-    """Copy what is under the pointer: a word, its line, a link, a page.
+    """Copy what is under the pointer: a word, a sentence, a link, a page.
 
     The page image cannot be selected -- it is an image, and minihtml
     delivers a press and never a drag -- so this is how text leaves a PDF
@@ -2240,7 +2240,8 @@ class PdfPaneCopyCommand(PdfPaneBase):
     placeholder would have been the worse answer.
     """
 
-    UNITS = ("word", "line", "note", "link", "page")
+    UNITS = ("word", "line", "sentence", "paragraph", "note", "link",
+             "page")
 
     def want_event(self):
         return True
@@ -2301,9 +2302,9 @@ class PdfPaneCopyCommand(PdfPaneBase):
             return self._note_under(event) is not None
         if not viewer.backend.supports_stext:
             return False
-        # Word and line need a page under the pointer. Off the paper there
-        # is no text to take, and an entry that would refuse must not be
-        # offered.
+        # The text units all need a page under the pointer. Off the paper
+        # there is no text to take, and an entry that would refuse must not
+        # be offered.
         _v, page, _x, _y = self._point(event)
         return page is not None
 

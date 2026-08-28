@@ -46,7 +46,30 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. Annotations — one design problem left
+## 2. Copy: sentence and paragraph — new, 2026-08-29
+
+Nothing here can be checked headlessly: the segmentation is a heuristic and
+only a real document says whether it is the right one. Your thesis is the
+document to try it on.
+
+- [ ] **Right-click mid-sentence, Copy ▸ Sentence.** It should come back
+      whole even when it runs over two or three rows, with the row breaks
+      gone and any hyphen the typesetter inserted rejoined.
+- [ ] **The same on a sentence containing `z. B.`, `Abb. 3`, `Dr. Müller`
+      or a numbered item like `3. Kapitel`.** None of those should cut the
+      sentence short. The list of abbreviations is deliberately short —
+      tell me any that break it and it grows.
+- [ ] **A hyphen that belongs to the word**, split across rows: `E-Mail`,
+      or any compound. It must keep its hyphen; only a typesetter's break
+      (lower case after it) is rejoined.
+- [ ] **Copy ▸ Paragraph in a two-column page**, and on a heading. A block
+      is mutool's grouping, not a reader's idea of a paragraph — I expect a
+      heading to come back alone and a column to sometimes come back whole.
+      Tell me if it is wrong often enough to matter.
+- [ ] **Both over a figure or a table.** These are the places a block is
+      least like a paragraph.
+
+## 3. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -72,7 +95,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 3. Reading, navigation and the odd cases
+## 4. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -97,7 +120,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 4. Before release (M5), and only then
+## 5. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
