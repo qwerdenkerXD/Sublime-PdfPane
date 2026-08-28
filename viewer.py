@@ -1265,6 +1265,28 @@ class Viewer:
         self.view.set_read_only(False)
         self.view.run_command("pdf_pane_replace", {"text": "\n".join(lines)})
         self.view.set_read_only(True)
+        # AND COLLAPSE THE SELECTION. Sublime's `replace` leaves it over
+        # what it wrote, so writing the buffer selects the whole buffer --
+        # and Sublime describes the selection in the status bar, which read
+        # "279 characters selected" for the life of the tab. The same fact
+        # was found this morning for the annotation panel, one `replace`
+        # away, and fixed there; this is where it actually mattered.
+        #
+        # It has to be HERE, not in prepare_view. write_buffer runs after
+        # it, and on every reload and repair besides, so anything
+        # prepare_view does to the selection is written over the next time
+        # the buffer is.
+        #
+        # One empty region rather than none: no regions at all reports "0
+        # selection regions", because zero is a count, and
+        # show_line_column="disabled" governs the line and column but
+        # neither of those. One empty region reports the line and column,
+        # which it does govern -- so the bar says nothing.
+        try:
+            self.view.sel().clear()
+            self.view.sel().add(sublime.Region(0))
+        except Exception:
+            pass                    # a view is a view, but not always ours
         # Every text point apply_phantoms cached describes the buffer that
         # was just replaced, and the phantoms already up have to be
         # re-established against the new one whatever their content says.

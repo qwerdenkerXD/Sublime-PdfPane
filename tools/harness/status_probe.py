@@ -504,12 +504,15 @@ _prep = [n for n in _ast.walk(_ast.parse(_src))
          if isinstance(n, _ast.FunctionDef) and n.name == "prepare_view"]
 _clears = [n for n in _ast.walk(_prep[0])
            if isinstance(n, _ast.Attribute) and n.attr == "clear"] if _prep else []
-_adds = [n for n in _ast.walk(_prep[0])
-         if isinstance(n, _ast.Attribute) and n.attr == "add"] if _prep else []
-check("prepare_view clears the selection", bool(_prep and _clears),
-      "%d clear() call(s)" % len(_clears))
-check("and puts ONE empty region back, which is the whole point",
-      bool(_adds), "%d add() call(s)" % len(_adds))
+_wb = [n for n in _ast.walk(_ast.parse(_src))
+       if isinstance(n, _ast.FunctionDef) and n.name == "write_buffer"]
+_wb_sel = [n for n in _ast.walk(_wb[0])
+           if isinstance(n, _ast.Attribute) and n.attr in ("clear", "add")] \
+    if _wb else []
+check("write_buffer collapses the selection its own replace created",
+      len(_wb_sel) >= 2, "%d sel call(s)" % len(_wb_sel))
+check("prepare_view sets one too, for a tab that has not been written yet",
+      bool(_prep and _clears), "%d clear() call(s)" % len(_clears))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
