@@ -49,11 +49,25 @@ def check(label, ok, detail=""):
         FAILURES.append(label)
 
 
+class _FakeSel:
+    """view.sel(), enough of it: what a reading surface needs is clear()."""
+
+    def __init__(self, view):
+        self._view = view
+
+    def clear(self):
+        self._view.selection = []
+
+    def __len__(self):
+        return len(self._view.selection)
+
+
 class FakeView:
     def __init__(self):
         self._s = sublime._Settings()
         self._status = {}
         self.popups = []
+        self.selection = []
 
     def id(self): return 1
     def is_valid(self): return True
@@ -77,6 +91,14 @@ class FakeView:
     def run_command(self, name, args=None):
         if name == "pdf_pane_replace":
             self.text = (args or {}).get("text", "")
+            # Sublime's own `replace` leaves the selection over what it
+            # wrote, which is why the note panel arrived looking
+            # highlighted. The fake has to do that too, or the fix for it
+            # is measured against a panel that could not have the bug.
+            self.selection = [(0, len(self.text))]
+
+    def sel(self):
+        return _FakeSel(self)
 
 
 class FakeWindow:
@@ -228,6 +250,28 @@ check("the one with nothing to say gets no anchor at all", len(hot) == 3,
       "%d anchors for 2 annotations" % len(hot))
 
 # ----------------------------------------------------------------------
+# 2b. the heading line: who made the mark, and when
+# ----------------------------------------------------------------------
+# The fixture signs nothing, so the byline is set on the object here. A
+# probe that only read the fixture would pass whether or not either field
+# was carried at all -- the round trip through mutool is asserted in
+# tests/test_renderer.py, which writes a real name with setAuthor().
+marked[0].author = "R. Marginal"
+marked[0].when = "2024-08-20T19:06:55Z"
+signed = V._annot_label(marked[0])
+head, rest = signed.split("\n", 1)
+check("the tooltip names who made the mark, and when",
+      head == "Highlight -- R. Marginal, 20 Aug 2024:", repr(head))
+check("and the note starts on its own line, not after the colon",
+      rest.startswith(NOTE[:12]), repr(rest[:40]))
+unsigned = V._annot_label(V.R.PageAnnotation(0, "Text", [(0, 0, 1, 1)], "hi"))
+check("an unsigned mark heads with just its kind",
+      unsigned.split("\n")[0] == "Text:", repr(unsigned))
+marked[0].author = ""
+marked[0].when = ""
+v._html.clear()
+
+# ----------------------------------------------------------------------
 # 3. the press
 # ----------------------------------------------------------------------
 rect = marked[0].rects[1]
@@ -269,6 +313,48 @@ check("carrying the note it was hovering",
       note_text()[-30:])
 check("in a PANEL, not a tab -- a note is transient and a tab is not",
       not window.opened, "%d tab(s)" % len(window.opened))
+check("and nothing in it is selected -- it is a reading surface",
+      len(window.panels[V.ANNOT_PANEL].selection) == 0,
+      repr(window.panels[V.ANNOT_PANEL].selection))
+
+# ----------------------------------------------------------------------
+# an annotation lying on top of one of the document's own links
+# ----------------------------------------------------------------------
+# Reported from the editor 2026-08-28: *"if the note is located on top of a
+# link, I get the link's tooltip and context. On click I follow the link."*
+# Both halves were ordering and both were ours: the press by the order the
+# lookups run in click(), the tooltip by the rank the band is emitted at.
+from PdfPane.renderer import PageLink
+
+over = marked[0].rects[1]
+v.links_by_page = {0: [PageLink(0, (over[0] - 2.0, over[1] - 2.0,
+                                    over[2] + 2.0, over[3] + 2.0),
+                                None, "https://example.invalid/no-open")]}
+v.links_state = "ready"
+v._html.clear()
+
+check("the link really does cover the note", v._link_at(0, *mid) == 0)
+followed = []
+v._follow_link = lambda page, index: followed.append(index)
+del window.shown[:]
+press_annot()
+check("a press there opens the note and does NOT follow the link",
+      window.shown == ["output." + V.ANNOT_PANEL] and not followed,
+      "shown %s, followed %s" % (window.shown, followed))
+
+# NO CHECK HERE on which of the two owns the TOOLTIP, and the absence is
+# the finding. Emission order is sorted by (top, rank, area), so top
+# dominates: swapping BAND_RANK_ANNOT and BAND_RANK_LINK produced byte-
+# identical html both ways, measured 2026-08-28. A tooltip check written
+# against this fixture passes whichever way the ranks are set, which is a
+# check that tests nothing. Giving an annotation the tooltip over a link it
+# covers needs the band emitted after the link regardless of vertical
+# order, and that is the rule the top-to-bottom sort exists to keep.
+
+del v._follow_link
+v.links_by_page = {}
+v.links_state = "absent"
+v._html.clear()
 
 # A note too long for the hover: the click is the way to read the rest, and
 # a TAB rather than a popup, because a tab is placed nowhere and is

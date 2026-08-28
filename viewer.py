@@ -262,13 +262,50 @@ def _annot_label(annot, text=None):
     So the hover carries the note and the click opens what will not fit.
     """
     body = annot.contents if text is None else text
+    # Who made it and when, on the heading: "who and when" is a caption on
+    # the kind, not a second thing to read. Empty for a mark of the
+    # reader's own, which PdfPane does not sign.
+    byline = annot.byline() if hasattr(annot, "byline") else ""
+    head = annot.kind + (" -- " + byline if byline else "")
     if not body.strip():
-        return annot.kind
-    lines = _wrap(body, ANNOT_TOOLTIP_COLS, first=annot.kind + ": ")
+        return head
+    # The heading gets a LINE OF ITS OWN, rather than running the note on
+    # after a colon. Reported from the editor 2026-08-28, once the byline
+    # made the heading long: *"the tooltip should have a line break after
+    # the colon of the author info. The first line might be missed
+    # otherwise."* A note's first line is the one that decides whether the
+    # reader clicks, and it was arriving as the tail of a caption.
+    lines = [head + ":"] + _wrap(body, ANNOT_TOOLTIP_COLS)
     if len(lines) > ANNOT_TOOLTIP_LINES:
         lines = lines[:ANNOT_TOOLTIP_LINES]
         lines.append("... click to read the rest")
     return "\n".join(lines)
+
+
+_LONG_MONTHS = ("January", "February", "March", "April", "May", "June",
+                "July", "August", "September", "October", "November",
+                "December")
+
+
+def _annot_byline_long(annot):
+    """"R. Marginal / 20 August 2024, 19:06" for the panel, or "".
+
+    The tooltip gets `PageAnnotation.byline()`, which is the same facts
+    abbreviated; this is the version for a surface with a line to spare.
+    Either half may be missing -- plenty of producers write /T and no /M --
+    so the parts are joined rather than formatted into a fixed shape.
+    """
+    author = getattr(annot, "author", "") or ""
+    when = getattr(annot, "when", "") or ""
+    stamp = ""
+    if when:
+        try:
+            stamp = "%d %s %d, %s:%s" % (
+                int(when[8:10]), _LONG_MONTHS[int(when[5:7]) - 1],
+                int(when[0:4]), when[11:13], when[14:16])
+        except (ValueError, IndexError):
+            stamp = ""
+    return "  ·  ".join(part for part in (author, stamp) if part)
 
 
 def _wrap(text, cols, first=""):
@@ -368,6 +405,18 @@ def _link_label(link):
 # away from wrong: scale_rects rounds a band's height to whole pixels, and
 # "as tall as the page" was already off by one on the fixtures.
 
+# Ascending: a band with a higher rank is emitted LATER, and the later of
+# two overlapping elements owns the pointer. Since M8 that decides only the
+# TOOLTIP -- which band takes a PRESS is decided against the point, in
+# Python, by the order the lookups run in click().
+#
+# MEASURED 2026-08-28, and worth knowing before reaching for these: the
+# sort key is (top, rank, area), so **top dominates and rank only breaks a
+# tie between two bands starting at the same y**. Swapping ANNOT and LINK
+# to give an annotation the tooltip over a link it lies on was tried and
+# changes nothing -- annot_probe emitted the identical html both ways,
+# because a link box and an annotation rect are never at exactly the same
+# top. See docs/VERIFY.md for the open bug that needs.
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
 BAND_RANK_PROBE = 2
@@ -2349,13 +2398,27 @@ class Viewer:
         window = self.view.window() or sublime.active_window()
         if window is None:
             return
-        body = "%s annotation, page %d\n%s\n\n%s\n" % (
-            annot.kind, annot.page + 1,
-            "-" * (len(annot.kind) + 18), self.text_of(annot).strip())
+        head = "%s annotation, page %d" % (annot.kind, annot.page + 1)
+        # The panel has room the tooltip does not, so the byline is spelled
+        # out here -- full month and the time of day, which is what tells
+        # two remarks from the same reviewer apart.
+        byline = _annot_byline_long(annot)
+        heading = [head] + ([byline] if byline else [])
+        # As long as the longest line above it. It used to be
+        # len(kind) + 18, which was shorter than its own heading for every
+        # kind and page number -- a rule that stops before the words do
+        # reads as a rendering fault.
+        heading.append("-" * max(len(line) for line in heading))
+        body = "%s\n\n%s\n" % ("\n".join(heading), self.text_of(annot).strip())
         panel = window.create_output_panel(ANNOT_PANEL, unlisted=True)
         panel.set_read_only(False)
         panel.run_command("pdf_pane_replace", {"text": body})
         panel.set_read_only(True)
+        # `replace` leaves the selection over what it wrote, so the note
+        # arrived looking highlighted -- reported 2026-08-28, and the same
+        # shape as the note prompt arriving fully selected. This is a
+        # reading surface: nothing is selected until the reader selects it.
+        panel.sel().clear()
         panel.settings().set("word_wrap", True)
         panel.settings().set("gutter", False)
         window.run_command("show_panel", {"panel": "output." + ANNOT_PANEL})
@@ -2434,9 +2497,13 @@ class Viewer:
         if action == "source" or (modifiers.get("ctrl")
                                   and modifiers.get("shift")):
             return self.inverse_search_at(page, x_pt, y_pt)
-        index = self._link_at(page, x_pt, y_pt)
-        if index is not None:
-            return self._follow_link(page, index)
+        # The annotation is asked FIRST, and the order is the whole of the
+        # overlap policy. A note sitting on top of a link used to lose both
+        # the tooltip and the press to it, so pointing at a comment opened
+        # a browser -- reported 2026-08-28. Following a link by accident is
+        # the expensive mistake of the two; reading a note by accident
+        # costs a panel. Only annotations carrying text get this far, so a
+        # bare highlight over linked text still follows the link.
         annot = self.annot_at(page, x_pt, y_pt)
         if annot is not None and self.text_of(annot).strip():
             # ALWAYS, even for a note the hover showed completely. An
@@ -2447,6 +2514,9 @@ class Viewer:
             # not a repetition either: its text can be selected and copied,
             # which a tooltip's cannot.
             return self._show_annot(annot)
+        index = self._link_at(page, x_pt, y_pt)
+        if index is not None:
+            return self._follow_link(page, index)
 
     def _link_at(self, page, x_pt, y_pt):
         """Index of the document's own link under a point, or None.
@@ -4064,6 +4134,15 @@ def prepare_view(view, path):
     the way it works on any other. The buffer holds one line per page, so a
     save would truncate the document: pdfpane.py refuses `save` and
     `prompt_save_as` in our tabs, and that refusal is the price of this line.
+
+    Unconditional since 2026-08-28. It was behind a `report_file_name`
+    setting, off by default, from M4b -- when the guards named above were
+    written but unproven. They are proven now, and the setting was not
+    paying for itself: `_pdf_of` in pdfpane.py answers None for a tab with
+    no file name, and it gates the annotation flush, the mark undo and the
+    listener-level save refusal. So the shipped default quietly meant that
+    annotations could be made and never written, and ctrl+s over a pending
+    mark opened a Save As dialog.
     """
     s = view.settings()
     s.set("pdf_pane", True)
@@ -4072,11 +4151,10 @@ def prepare_view(view, path):
         s.set(key, value)
     view.set_scratch(True)
     view.assign_syntax("Packages/Text/Plain text.tmLanguage")
-    if settings().get("report_file_name", True):
-        try:
-            view.retarget(path)
-        except Exception as e:              # an API that grew a guard
-            print("PdfPane: could not retarget the tab to %s (%s)" % (path, e))
+    try:
+        view.retarget(path)
+    except Exception as e:                  # an API that grew a guard
+        print("PdfPane: could not retarget the tab to %s (%s)" % (path, e))
 
 
 def find_view(window, path):

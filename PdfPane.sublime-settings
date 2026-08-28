@@ -83,22 +83,6 @@
     //               reader usually does. No extra cost.
     "invert_style": "scheme",
 
-    // Report the PDF's path as the tab's file name, so a key binding or a
-    // build system that uses ${file} or ${file_path} -- open with the system
-    // application, reveal the containing folder, copy the path -- sees the
-    // document rather than an unsaved buffer.
-    //
-    // OFF by default, and the reason is worth reading before turning it on.
-    // The buffer behind the phantoms holds one line per page. With this on,
-    // Sublime believes that buffer IS your PDF, and a save would replace the
-    // document with a few bytes of whitespace. Three separate guards stand
-    // in the way -- ctrl+s and ctrl+shift+s are bound to a refusal, the save
-    // commands are intercepted, and the file's bytes are kept across a save
-    // so they can be put back -- and they hold, but a reader who only wants
-    // to look at a datasheet gets all of that risk for a feature they will
-    // never use. Turn it on if you want ${file} to work; it is one line.
-    "report_file_name": false,
-
     // Which search interface ctrl+f opens.
     //
     //   "prompt"  one native input line (the default)

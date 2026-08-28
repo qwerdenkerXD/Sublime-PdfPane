@@ -294,11 +294,33 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     if there are any, and only refuses when there is genuinely nothing --
     which is still the usual case, because a reader who has marked nothing
     has nothing to write.
+
+    `as` is what separates ctrl+s from ctrl+shift+s. Both keys were bound
+    to this command with the same arguments until 2026-08-28, and run()
+    could not tell them apart -- so Save As, the one gesture in the editor
+    that means *do not touch the original*, performed a silent in-place
+    append to the original PDF. The Save As route now never writes.
     """
 
-    def run(self, edit):
+    def run(self, edit, **kwargs):
         viewer = V.for_view(self.view)
-        if viewer is not None and viewer.pending:
+        pending = len(viewer.pending) if viewer is not None else 0
+        if kwargs.get("as"):
+            # Deliberately not "there is nothing to save": there may well
+            # be something, and saying so is what stops the reader pressing
+            # this key again expecting it to work.
+            if pending:
+                sublime.status_message(
+                    "PdfPane: Save As would write the page-number buffer, "
+                    "not the PDF -- ctrl+s commits the %d unsaved mark%s to "
+                    "the document itself"
+                    % (pending, "" if pending == 1 else "s"))
+            else:
+                sublime.status_message(
+                    "PdfPane: this tab is a view of the PDF, not its text "
+                    "-- there is nothing to save under another name")
+            return
+        if pending:
             # Through Sublime's own save, not by calling the flush here:
             # on_pre_save is the hook every route runs through, and going
             # around it would mean one route that writes without the
@@ -313,7 +335,16 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
 class PdfPaneRefuseSaveWindowCommand(sublime_plugin.WindowCommand):
     """The same refusal, for the window-command route."""
 
-    def run(self):
+    def run(self, **kwargs):
+        view = self.window.active_view()
+        viewer = V.for_view(view) if view is not None else None
+        pending = len(viewer.pending) if viewer is not None else 0
+        if kwargs.get("as") and pending:
+            sublime.status_message(
+                "PdfPane: Save As would write the page-number buffer, not "
+                "the PDF -- ctrl+s commits the %d unsaved mark%s to the "
+                "document itself" % (pending, "" if pending == 1 else "s"))
+            return
         sublime.status_message(
             "PdfPane: this tab is a view of the PDF, not its text -- there "
             "is nothing to save")
@@ -579,11 +610,23 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return None
         if self._pdf_of(view) is None:
             return None
-        # UNLESS there is something to save. Since phase 3 a tab can hold
-        # annotations the reader has made and not yet committed, and a save
-        # is how they are committed -- so this refusal has to stand aside
-        # and let the real save run, because on_pre_save is where the write
-        # happens and a refused command never starts one.
+        # `prompt_save_as` never stands aside, whatever is pending. It is
+        # the File > Save As route, and the keyboard route beside it -- the
+        # two were treated as one command until 2026-08-28, so a reader with
+        # an unsaved mark who asked to write the document somewhere ELSE got
+        # an in-place append to the original instead. "Save under a new
+        # name" over a PdfPane tab can only ever mean the page-number
+        # buffer, so there is nothing here for it to do.
+        if command_name == "prompt_save_as":
+            print("PdfPane: %s was refused on this tab -- Save As would "
+                  "write the page-number buffer, not the PDF" % command_name)
+            return (replacement, {"as": True})
+        # A plain save, UNLESS there is something to save. Since phase 3 a
+        # tab can hold annotations the reader has made and not yet
+        # committed, and a save is how they are committed -- so this
+        # refusal has to stand aside and let the real save run, because
+        # on_pre_save is where the write happens and a refused command
+        # never starts one.
         #
         # Sublime's own write still does not reach the PDF: on_pre_save
         # diverts it to a throwaway file, which is the machinery the save
@@ -932,14 +975,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_pre_save(self, view):
         path = self._pdf_of(view)
         if path is None:
-            if view.settings().get("pdf_pane_path"):
+            ours = view.settings().get("pdf_pane_path")
+            if ours and self._is_save_as(view, ours):
+                return self._refuse_save_as(view, ours)
+            if ours:
                 # A save is reaching a PdfPane tab that the net does not
                 # recognise as one. Silence here reads as "the net held".
                 print("PdfPane: a save is reaching this tab and the rescue "
                       "net does not cover it -- pdf_pane_path is %r but the "
-                      "tab reports %r"
-                      % (view.settings().get("pdf_pane_path"),
-                         view.file_name()))
+                      "tab reports %r" % (ours, view.file_name()))
             return
         # THE FLUSH, before anything else this hook does. A save is the
         # only thing that writes annotations into the document, and it has
@@ -994,6 +1038,57 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except OSError as e:
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
+
+    def _is_save_as(self, view, ours):
+        """Is this save headed somewhere other than our document?
+
+        MEASURED, 2026-08-28, with `log_commands` on File > Save As:
+
+            command: prompt_save_as
+            PdfPane: a save is reaching this tab ... pdf_pane_path is
+            '...\\misc\\Fortran_Coding_Guides.pdf' but the tab reports
+            '...\\Downloads\\Fortran_Coding_Guides.pdf'
+
+        Two things at once. `prompt_save_as` is dispatched as a command and
+        still does NOT reach on_text_command or on_window_command -- the
+        refusal never sees it, exactly as with `save`. And Sublime renames
+        the view BEFORE on_pre_save, which is what the two differing paths
+        say. That ordering was undocumented and is the whole reason a Save
+        As could not be told from a Save; it can, and this is the test.
+
+        What used to happen: nothing at all. `_pdf_of` returned None, so the
+        net declined, and Sublime wrote the page-number buffer to the file
+        the reader had just named -- 223 bytes of " 1 / 28" in something
+        called .pdf, over whatever was there before.
+        """
+        name = view.file_name()
+        if not name:
+            return False
+        try:
+            return os.path.normcase(os.path.abspath(name)) != \
+                os.path.normcase(os.path.abspath(ours))
+        except (OSError, ValueError):
+            return False
+
+    def _refuse_save_as(self, view, ours):
+        """Let a Save As write nothing, until it can write a real PDF.
+
+        Interim: PLAN.md item 2 makes this write an annotated COPY to the
+        chosen path and retargets the tab to it, which is what Save As
+        means for every other file type. Until then the honest behaviour is
+        to do nothing rather than the wrong thing -- so the write is
+        diverted to a throwaway and _undivert puts the document's name back
+        on the tab, the same machinery a plain save uses.
+        """
+        target = view.file_name()
+        self._divert(view, ours)
+        message = ("PdfPane: Save As cannot write a PDF yet -- nothing was "
+                   "written to %s, and %s is unchanged. ctrl+s keeps your "
+                   "marks in the document itself."
+                   % (os.path.basename(target or "that file"),
+                      os.path.basename(ours)))
+        print(message)
+        sublime.status_message(message)
 
     def _divert(self, view, path):
         """Point the tab at a temp file for the length of this save.
@@ -2170,7 +2265,21 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             sublime.status_message(
                 "PdfPane: note added -- ctrl+s to keep it")
 
-        window.show_input_panel(caption, existing, done, None, None)
+        widget = window.show_input_panel(caption, existing, done, None, None)
+        # Sublime hands back an input panel with its initial text SELECTED.
+        # For the find query that is right, and findui.py relies on it: the
+        # next thing typed replaces the query, which is what re-opening a
+        # search is for. For a note it is a trap -- the reader right-clicks
+        # meaning to add a sentence, types one character, and the body the
+        # README advertises as multi-line is gone, with enter committing it.
+        # So the caret goes to the end instead, which is what every other
+        # note editor does. Reported from the editor 2026-08-28.
+        if existing:
+            try:
+                widget.sel().clear()
+                widget.sel().add(sublime.Region(widget.size()))
+            except Exception:
+                pass                # a widget is a view, but not our view
 
 
 class PdfPaneRemoveHereCommand(PdfPaneBase):
@@ -2315,8 +2424,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         say("")
         settings = V.settings()
         say("Settings")
-        for key in ("synctex", "synctex_path",
-                    "report_file_name"):
+        for key in ("synctex", "synctex_path"):
             say("  %-18s %r" % (key, settings.get(key)))
         say("")
 

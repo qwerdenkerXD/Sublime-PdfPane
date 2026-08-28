@@ -81,6 +81,22 @@ class FakeView:
     def run_command(self, name, args=None):
         if name == "pdf_pane_replace":
             self.text = (args or {}).get("text", "")
+            # Sublime's `replace` leaves the selection over what it wrote.
+            self.selection = [(0, len(self.text))]
+
+    selection = []
+
+    def sel(self):
+        # The note panel is a reading surface and clears its selection, so
+        # a fake that cannot be asked for one turns a working call into an
+        # AttributeError on a worker thread.
+        view = self
+
+        class _Sel:
+            def clear(self): view.selection = []
+            def __len__(self): return len(view.selection)
+
+        return _Sel()
 
 
 class FakeWindow:

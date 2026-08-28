@@ -20,6 +20,7 @@ import base64
 import os
 import re
 import shutil
+import subprocess
 import struct
 import sys
 import tempfile
@@ -1005,6 +1006,54 @@ class TestAnnotations(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0].contents, note)
         self.assertEqual(found[0].contents.count("\n"), 3)
+
+    @needs_mupdf
+    def test_an_annotation_carries_its_author_and_date(self):
+        """Who made a mark, and when -- the /T and /M entries.
+
+        Not read at all until 2026-08-28, which is why a thesis carrying a
+        reviewer's name under all 69 of its notes showed none of them. The
+        fixture's own note has an empty /T, so a test that only read that
+        one would pass whether or not the field was transported: this puts
+        a real name and a real date in and reads them back.
+
+        MEASURED against mutool 1.23.10: getAuthor() answers with a string
+        and getModificationDate() with a Date OBJECT, not the
+        "D:20240820190655-06'00'" the file stores.
+        """
+        pdf = self.copy()
+        script = os.path.join(os.path.dirname(pdf), "sign.js")
+        with open(script, "w") as fh:
+            fh.write("""
+var doc = Document.openDocument(scriptArgs[0]);
+var a = doc.loadPage(0).createAnnotation('Text');
+a.setRect([50, 50, 74, 74]);
+a.setContents("a note with a name on it");
+a.setAuthor("R. Marginal");
+a.setModificationDate(new Date(Date.UTC(2024, 7, 20, 19, 6, 55)));
+a.update();
+doc.save(scriptArgs[0], 'incremental');
+""")
+        subprocess.run(MUPDF.argv("mutool", "run", MUPDF.path(script),
+                                  MUPDF.path(pdf)), capture_output=True)
+        found = [a for a in MUPDF.annotations(pdf)
+                 if "a name on it" in a.contents]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].author, "R. Marginal")
+        self.assertTrue(found[0].when.startswith("2024-08-20"),
+                        "date came back as %r" % found[0].when)
+        self.assertEqual(found[0].byline(), "R. Marginal, 20 Aug 2024")
+
+    @needs_mupdf
+    def test_an_annotation_without_a_date_says_nothing(self):
+        """A missing /M reads back at the epoch, so the guard is a real
+        one: without it every unsigned note in every document would claim
+        to have been written in 1970."""
+        found = [a for a in MUPDF.annotations(INHERITED)]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].author, "", "the fixture signs nothing")
+        self.assertEqual(found[0].when, "", "the epoch is not a date")
+        self.assertEqual(found[0].byline(), "")
 
     @needs_mupdf
     def test_a_note_with_breaks_can_still_be_matched(self):

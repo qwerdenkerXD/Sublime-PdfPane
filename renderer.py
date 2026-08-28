@@ -121,6 +121,10 @@ class PageLink:
             self.page, self.box, self.target, self.uri)
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 class PageAnnotation:
     """One annotation already in a document.
 
@@ -143,16 +147,43 @@ class PageAnnotation:
     about.
 
     `colour` is (r, g, b) in 0..1, or None where the annotation has none.
+
+    `author` is the /T entry -- the name of whoever made the mark -- and
+    `when` its /M modification date as an ISO 8601 string, or "" for either
+    where the file does not say. Both are read but never written: PdfPane
+    does not sign the marks it makes, because a reader annotating their own
+    document has nobody to tell apart, and inventing a name for them would
+    put a stranger's word into their file.
     """
 
-    __slots__ = ("page", "kind", "rects", "contents", "colour")
+    __slots__ = ("page", "kind", "rects", "contents", "colour",
+                 "author", "when")
 
-    def __init__(self, page, kind, rects, contents="", colour=None):
+    def __init__(self, page, kind, rects, contents="", colour=None,
+                 author="", when=""):
         self.page = page            # 0-based
         self.kind = kind            # "Highlight", "Text", "Square", ...
         self.rects = list(rects)    # [(x0, y0, x1, y1), ...]
         self.contents = contents
         self.colour = colour
+        self.author = author        # /T, or ""
+        self.when = when            # /M as ISO 8601, or ""
+
+    def byline(self):
+        """"R. Marginal, 20 Aug 2024", or as much of it as the file says.
+
+        Empty when it says neither, so a caller can put it in a heading
+        without testing three things first.
+        """
+        day = ""
+        if self.when:
+            try:
+                y, m, d = (int(self.when[0:4]), int(self.when[5:7]),
+                           int(self.when[8:10]))
+                day = "%d %s %d" % (d, _MONTHS[m - 1], y)
+            except (ValueError, IndexError):
+                day = ""
+        return ", ".join(part for part in (self.author, day) if part)
 
     def box(self):
         """The enclosing rectangle, computed here rather than read from
@@ -1090,6 +1121,20 @@ if (locked) {
 				var c = a.getColor();
 				if (c && c.length) colour = c.join(",");
 			} catch (e) { }
+			/* MEASURED 2026-08-28 against mutool 1.23.10: getAuthor()
+			 * returns a STRING, and getModificationDate() a Date OBJECT --
+			 * not the "D:20240820190655-06'00'" the file stores. An
+			 * annotation with no date reads back at the epoch, so the
+			 * Python side treats anything before 1990 as absent rather
+			 * than printing 1970 under every note. */
+			var author = "";
+			try { author = String(a.getAuthor()); } catch (e) { }
+			var when = "";
+			try {
+				var d = a.getModificationDate();
+				if (d && typeof d.toISOString === "function")
+					when = d.toISOString();
+			} catch (e) { }
 			var rects = [];
 			try {
 				var q = a.getQuadPoints();
@@ -1101,9 +1146,14 @@ if (locked) {
 			}
 			for (var k = 0; k < rects.length; k++) {
 				var r = rects[k];
+				/* The JSON stays LAST, because the Python side splits with
+				 * a maxsplit and a note's text is the one field that can
+				 * hold anything. Author goes through JSON too -- a name is
+				 * as free-form as a note. */
 				print("N\t" + i + "\t" + j + "\t" + r[0] + "\t" + r[1] +
 				      "\t" + r[2] + "\t" + r[3] + "\t" +
 				      kind.replace(/[\r\n\t]+/g, " ") + "\t" + colour +
+				      "\t" + JSON.stringify(author) + "\t" + when +
 				      "\t" + JSON.stringify(contents));
 			}
 		}
@@ -1840,8 +1890,8 @@ class MuPdfBackend(Backend):
         for line in out.splitlines():
             if not line.startswith("N\t"):
                 continue
-            fields = line.split("\t", 9)
-            if len(fields) < 10:
+            fields = line.split("\t", 11)
+            if len(fields) < 12:
                 continue
             try:
                 page = int(fields[1])
@@ -1859,11 +1909,24 @@ class MuPdfBackend(Backend):
             key = (page, index)
             if key not in found:
                 try:
+                    author = json.loads(fields[9])
+                except ValueError:
+                    author = fields[9]
+                if not isinstance(author, str):
+                    author = ""
+                # An annotation with no date reads back at the epoch, so
+                # anything before 1990 means "the file does not say" rather
+                # than "written in 1970". Measured against mutool 1.23.10:
+                # the fixture with no /M came back 1969-12-31T23:59:59Z.
+                when = fields[10].strip()
+                if not when or when < "1990":
+                    when = ""
+                try:
                     # JSON on the wire, so a note keeps its line breaks --
                     # see _ANNOTS_JS for what flattening them cost.
-                    contents = json.loads(fields[9])
+                    contents = json.loads(fields[11])
                 except ValueError:
-                    contents = fields[9]
+                    contents = fields[11]
                 if not isinstance(contents, str):
                     contents = str(contents)
                 # \r\n and a bare \r both mean a line break in a PDF
@@ -1877,7 +1940,7 @@ class MuPdfBackend(Backend):
                 # The rects arrive in the order mupdf reports the quads,
                 # which is reading order within the annotation.
                 found[key] = PageAnnotation(page, fields[7], [], contents,
-                                            colour)
+                                            colour, author, when)
                 order.append(key)
             found[key].rects.append(rect)
         return [found[key] for key in order]

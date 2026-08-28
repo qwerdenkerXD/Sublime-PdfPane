@@ -103,9 +103,9 @@ check("save is refused on a PdfPane tab with no Viewer",
 check("and through the window route",
       listener.on_window_command(window, "save", {"async": True})
       == ("pdf_pane_refuse_save_window", {}))
-check("Save As too",
+check("Save As too, and it says so as Save As",
       listener.on_text_command(tab, "prompt_save_as", {})
-      == ("pdf_pane_refuse_save", {}))
+      == ("pdf_pane_refuse_save", {"as": True}))
 check("and File > Print, which would spool the page numbers",
       listener.on_text_command(tab, "print", {}) is not None)
 
@@ -197,6 +197,117 @@ listener.on_post_save(tab)
 check("Save As does not get the PDF's bytes written into it",
       open(elsewhere, "rb").read() == b"1\n2\n3\n4\n")
 tab._name = pdf
+
+# ----------------------------------------------------------------------
+# 4. a tab with UNSAVED MARKS -- the configuration nothing covered
+# ----------------------------------------------------------------------
+# Until 2026-08-28 this was unreachable on a stock install: the tab had no
+# file name, so _pdf_of answered None and the flush below was dead code
+# with no production caller at all. And ctrl+s and ctrl+shift+s ran the
+# same command with the same arguments, so Save As -- the one gesture that
+# means "do not touch the original" -- appended to the original.
+
+
+class FakeViewer:
+    """Only what the save path asks of a Viewer."""
+
+    def __init__(self):
+        self.pending = ["a mark", "another"]
+        self.flushed = 0
+        self.repaired = 0
+
+    def flush_pending(self):
+        self.flushed += 1
+        n = len(self.pending)
+        self.pending = []
+        return n
+
+    def ensure_buffer(self):
+        # _repair calls this after the diversion puts the name back: the
+        # retarget makes Sublime read the file into the buffer, and that is
+        # not reported as a reload.
+        self.repaired += 1
+
+
+class SavingView(FakeView):
+    """A FakeView that records the commands run on it."""
+
+    def __init__(self, name=None):
+        FakeView.__init__(self, name)
+        self.ran = []
+
+    def run_command(self, name, args=None):
+        self.ran.append(name)
+
+
+marked = SavingView(pdf)
+marked.settings().set("pdf_pane", True)
+marked.settings().set("pdf_pane_path", pdf)
+viewer = FakeViewer()
+V.VIEWERS[marked.id()] = viewer
+
+MESSAGES = []
+sublime.status_message = lambda m: MESSAGES.append(m)
+
+check("with marks pending, a plain save is let through",
+      listener.on_text_command(marked, "save", {}) is None)
+check("but Save As still is not, marks or no marks",
+      listener.on_text_command(marked, "prompt_save_as", {})
+      == ("pdf_pane_refuse_save", {"as": True}))
+
+P.PdfPaneRefuseSaveCommand(marked).run(None)
+check("ctrl+s over a pending mark starts Sublime's save",
+      marked.ran == ["save"], repr(marked.ran))
+
+marked.ran = []
+MESSAGES[:] = []
+P.PdfPaneRefuseSaveCommand(marked).run(None, **{"as": True})
+check("ctrl+shift+s starts nothing at all",
+      marked.ran == [], repr(marked.ran))
+check("and says how many marks are waiting, and on which key",
+      bool(MESSAGES) and "2 unsaved marks" in MESSAGES[-1]
+      and "ctrl+s" in MESSAGES[-1], repr(MESSAGES[-1:]))
+
+# The flush itself, reached the way a save reaches it. This is the whole
+# of the write path's production wiring: on_pre_save is the only caller of
+# flush_pending() anywhere in the package.
+before = open(pdf, "rb").read()
+listener.on_pre_save(marked)
+check("on_pre_save reaches the flush on a named tab",
+      viewer.flushed == 1, "flushed %d time(s)" % viewer.flushed)
+check("and the document itself is untouched by the flush's fakery",
+      open(pdf, "rb").read() == before)
+listener.on_post_save(marked)
+
+# Save As, with the rename already done -- which is the order Sublime uses,
+# measured 2026-08-28. Nothing may land on the file the reader just named.
+chosen = os.path.join(tmp, "a copy.pdf")
+marked._name = chosen
+MESSAGES[:] = []
+listener.on_pre_save(marked)
+# NOT "check that `chosen` does not exist": Sublime does the writing, so
+# nothing here would create it either way and the check passes with the
+# guard reverted. What stops the write is the diversion, so that is what
+# is asserted -- it fails when the guard is taken out.
+check("a Save As is diverted, so nothing lands on the file you named",
+      bool(MESSAGES) and "a copy.pdf" in MESSAGES[-1]
+      and "slides.pdf" in MESSAGES[-1], repr(MESSAGES[-1:]))
+check("and the tab is pointed away from it while the save runs",
+      marked.file_name() not in (chosen, pdf), marked.file_name())
+listener.on_post_save(marked)
+check("then the document's own name comes back",
+      marked.file_name() == pdf, marked.file_name())
+
+# And the revert-check: with no file name, the whole path goes dead. This
+# is what the shipped default used to do to every reader.
+nameless = SavingView(None)
+nameless.settings().set("pdf_pane", True)
+nameless.settings().set("pdf_pane_path", pdf)
+starved = FakeViewer()
+V.VIEWERS[nameless.id()] = starved
+listener.on_pre_save(nameless)
+check("a tab with no file name reaches no flush -- the old default",
+      starved.flushed == 0)
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
