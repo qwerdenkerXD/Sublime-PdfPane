@@ -685,6 +685,81 @@ check("and the same text again is nothing",
 v2.pending = []
 
 shutil.rmtree(tmp, ignore_errors=True)
+# ----------------------------------------------------------------------
+# Save As: an annotated COPY, and the original left alone
+# ----------------------------------------------------------------------
+# Reachable at all because of one measurement: Sublime renames the view
+# BEFORE on_pre_save, so file_name() differing from pdf_pane_path is the
+# signal. What it must not do is touch the document the reader was on.
+# Its own directory: the one above is removed partway through this probe.
+as_tmp = tempfile.mkdtemp()
+copy_src = os.path.join(as_tmp, "as-copy-src.pdf")
+shutil.copy(os.path.join(FIX, "inherited-box.pdf"), copy_src)
+before_bytes = open(copy_src, "rb").read()
+
+cv = FakeView(copy_src)
+cv.window_ = FakeWindow()
+cv.settings().set("pdf_pane", True)
+cv.settings().set("pdf_pane_path", copy_src)
+cw = V.Viewer(cv, copy_src, backend)
+V.VIEWERS[cv.id()] = cw
+cw.layout = Layout(backend.geometry(copy_src), chrome=24.0)
+cw.layout.set_width(WIDTH)
+cw.width = WIDTH
+cw.add_pending(PageAnnotation(0, "Highlight", [(60.0, 60.0, 140.0, 74.0)],
+                              "", V.HIGHLIGHT_COLOUR))
+check("a mark is pending on the original", len(cw.pending) == 1)
+
+# Sublime has already asked for the path and renamed the view by now.
+target = os.path.join(as_tmp, "a copy with marks.pdf")
+cv._name = target
+listener = P.PdfPaneListener()
+check("and that rename is what says this is a Save As",
+      listener._is_save_as(cv, copy_src))
+listener.on_pre_save(cv)
+
+check("the copy exists at the path the reader named",
+      os.path.isfile(target))
+check("THE ORIGINAL IS UNTOUCHED, which is the whole point",
+      open(copy_src, "rb").read() == before_bytes)
+check("the copy is longer -- the mark was appended to it",
+      os.path.getsize(target) > len(before_bytes),
+      "%d vs %d" % (os.path.getsize(target), len(before_bytes)))
+check("and it opens as a PDF with the mark in it",
+      any(a.kind == "Highlight" for a in backend.annotations(target)))
+check("the original still has none",
+      not [a for a in backend.annotations(copy_src) if a.kind == "Highlight"])
+
+# The tab moves onto the copy: everything keyed by path has to follow.
+check("the viewer now reads the copy", cw.path == target, cw.path)
+check("and so does the setting the restore sweep finds tabs by",
+      cv.settings().get("pdf_pane_path") == target)
+check("nothing is left pending", not cw.pending)
+listener.on_post_save(cv)
+check("and the tab carries the copy's name afterwards",
+      cv.file_name() == target, cv.file_name())
+
+# Sublime's own write must never reach the chosen path: what it would put
+# there is the page-number buffer.
+check("Sublime's write was diverted off the copy",
+      open(target, "rb").read(4) == b"%PDF",
+      repr(open(target, "rb").read(4)))
+
+# A divert in flight means the name on the tab is OURS. Without this guard a
+# second on_pre_save during a save reads the throwaway as a Save As target
+# and moves the tab onto it -- which is what broke three checks above the
+# first time this was written.
+dv = FakeView(copy_src)
+dv.settings().set("pdf_pane", True)
+dv.settings().set("pdf_pane_path", copy_src)
+listener._divert(dv, copy_src)
+check("a tab wearing our own throwaway is not a Save As",
+      not listener._is_save_as(dv, copy_src), dv.file_name())
+listener._undivert(dv, quiet=True)
+check("and is one again once the divert is done",
+      listener._is_save_as(dv, copy_src) is False
+      or dv.file_name() == copy_src, dv.file_name())
+
 print()
 if FAILURES:
     print("FAILED: " + ", ".join(FAILURES))

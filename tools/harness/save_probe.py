@@ -215,11 +215,20 @@ class FakeViewer:
         self.pending = ["a mark", "another"]
         self.flushed = 0
         self.repaired = 0
+        self.wrote_into = None
 
-    def flush_pending(self):
+    def flush_pending(self, into=None):
+        # `into` is a Save As. The fake could not take it at first, so the
+        # write failed for real and the checks below were measuring the
+        # failure path while claiming to measure the success one -- which is
+        # how the tab came to follow a copy that was never written.
         self.flushed += 1
         n = len(self.pending)
         self.pending = []
+        self.wrote_into = into
+        if into:
+            with open(into, "wb") as fh:
+                fh.write(b"%PDF-1.4\n% a copy\n")
         return n
 
     def ensure_buffer(self):
@@ -280,23 +289,56 @@ check("and the document itself is untouched by the flush's fakery",
 listener.on_post_save(marked)
 
 # Save As, with the rename already done -- which is the order Sublime uses,
-# measured 2026-08-28. Nothing may land on the file the reader just named.
+# measured 2026-08-28, and the reason a Save As can be told from a Save at
+# all. SUBLIME's write must still never land on the file the reader named:
+# what it would put there is the page-number buffer. Ours does, and the tab
+# follows it -- write_probe holds that end, against a real document.
 chosen = os.path.join(tmp, "a copy.pdf")
 marked._name = chosen
 MESSAGES[:] = []
 listener.on_pre_save(marked)
 # NOT "check that `chosen` does not exist": Sublime does the writing, so
-# nothing here would create it either way and the check passes with the
-# guard reverted. What stops the write is the diversion, so that is what
-# is asserted -- it fails when the guard is taken out.
-check("a Save As is diverted, so nothing lands on the file you named",
+# nothing here would create it either way and the check would pass with the
+# diversion removed. What stops that write is the diversion, so that is
+# what is asserted -- it fails when the guard is taken out.
+check("Sublime's own write is pointed away from the file you named",
+      marked.file_name() not in (chosen, pdf), marked.file_name())
+check("and the tab is told what happened, naming both files",
       bool(MESSAGES) and "a copy.pdf" in MESSAGES[-1]
       and "slides.pdf" in MESSAGES[-1], repr(MESSAGES[-1:]))
-check("and the tab is pointed away from it while the save runs",
-      marked.file_name() not in (chosen, pdf), marked.file_name())
 listener.on_post_save(marked)
-check("then the document's own name comes back",
-      marked.file_name() == pdf, marked.file_name())
+check("and afterwards the tab wears the COPY, not the original -- a Save "
+      "As moves you onto what you saved",
+      marked.file_name() == chosen, marked.file_name())
+
+# AND IF THE COPY CANNOT BE WRITTEN, the tab stays where it was. This is
+# what the first version got wrong: it diverted onto the target before the
+# write, so _undivert put the reader on a file that was never created. The
+# check passed anyway, because the fake could not take the argument and so
+# failed the write -- measuring the failure path while reading as the
+# success one.
+broken = SavingView(pdf)
+broken.settings().set("pdf_pane", True)
+broken.settings().set("pdf_pane_path", pdf)
+
+
+class RefusingViewer(FakeViewer):
+    def flush_pending(self, into=None):
+        raise IOError("no room on device")
+
+
+V.VIEWERS[broken.id()] = RefusingViewer()
+broken._name = os.path.join(tmp, "nowhere.pdf")
+MESSAGES[:] = []
+listener.on_pre_save(broken)
+listener.on_post_save(broken)
+check("a failed Save As leaves the tab on the document it was on",
+      broken.file_name() == pdf, broken.file_name())
+check("and says so, rather than reporting a copy nobody has",
+      bool(MESSAGES) and "could not write" in MESSAGES[-1],
+      repr(MESSAGES[-1:]))
+check("and writes nothing at the path that was named",
+      not os.path.exists(os.path.join(tmp, "nowhere.pdf")))
 
 # And the revert-check: with no file name, the whole path goes dead. This
 # is what the shipped default used to do to every reader.

@@ -984,7 +984,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if path is None:
             ours = view.settings().get("pdf_pane_path")
             if ours and self._is_save_as(view, ours):
-                return self._refuse_save_as(view, ours)
+                return self._save_as_copy(view, ours)
             if ours:
                 # A save is reaching a PdfPane tab that the net does not
                 # recognise as one. Silence here reads as "the net held".
@@ -1071,28 +1071,70 @@ class PdfPaneListener(sublime_plugin.EventListener):
         name = view.file_name()
         if not name:
             return False
+        if view.id() in self._diverted:
+            # A divert is in flight, so the name on this tab is OURS -- the
+            # throwaway `_divert` retargeted to, not a path the reader
+            # chose. Without this, a second on_pre_save during a save reads
+            # the temp file as a Save As target: it would copy the document
+            # onto the throwaway and move the tab there. Caught by
+            # write_probe, which does exactly that sequence.
+            return False
         try:
             return os.path.normcase(os.path.abspath(name)) != \
                 os.path.normcase(os.path.abspath(ours))
         except (OSError, ValueError):
             return False
 
-    def _refuse_save_as(self, view, ours):
-        """Let a Save As write nothing, until it can write a real PDF.
+    def _save_as_copy(self, view, ours):
+        """Save As: write an annotated COPY, and move the tab onto it.
 
-        Interim: PLAN.md item 2 makes this write an annotated COPY to the
-        chosen path and retargets the tab to it, which is what Save As
-        means for every other file type. Until then the honest behaviour is
-        to do nothing rather than the wrong thing -- so the write is
-        diverted to a throwaway and _undivert puts the document's name back
-        on the tab, the same machinery a plain save uses.
+        Which is what Save As means for every other file type in the
+        editor, and it is reachable at all because of one measurement: the
+        view is renamed BEFORE on_pre_save, so `file_name()` differing from
+        `pdf_pane_path` is the signal that this save is headed somewhere
+        else. See `_is_save_as`.
+
+        The copy is written first and everything else follows it, so a
+        failure leaves the original untouched, the marks still pending and
+        the tab where it was. And Sublime's own write is diverted whatever
+        happens: what it would put at that path is the page-number buffer,
+        which is the thing this package exists to keep out of a PDF.
+
+        `_divert` is handed the TARGET rather than the original, so
+        `_undivert` puts the new name on the tab afterwards -- the tab ends
+        up on the copy, holding its page and its zoom, because nothing
+        about the layout changed.
         """
         target = view.file_name()
+        viewer = V.for_view(view)
+        if viewer is None or not target:
+            return self._divert(view, ours)
+        # Diverted BEFORE the write, and diverted back onto the ORIGINAL:
+        # Sublime's own save must not land on the chosen path whatever
+        # happens, and if the copy cannot be written the tab has to stay on
+        # the document it was on. The stored name is moved to the copy below,
+        # once there is a copy. Getting this the other way round left the tab
+        # sitting on a file that was never written -- caught by save_probe,
+        # whose fake viewer could not take the argument and so failed the
+        # write for real.
         self._divert(view, ours)
-        message = ("PdfPane: Save As cannot write a PDF yet -- nothing was "
-                   "written to %s, and %s is unchanged. ctrl+s keeps your "
-                   "marks in the document itself."
-                   % (os.path.basename(target or "that file"),
+        try:
+            written = viewer.flush_pending(into=target)
+        except Exception as e:
+            message = ("PdfPane: could not write %s (%s) -- %s is unchanged "
+                       "and your marks are still unsaved"
+                       % (os.path.basename(target), e,
+                          os.path.basename(ours)))
+            print(message)
+            return sublime.status_message(message)
+        # There is a copy now, so this is where the tab is going.
+        held = self._diverted.get(view.id())
+        if held is not None:
+            self._diverted[view.id()] = (target, held[1])
+        message = ("PdfPane: wrote %s%s -- this tab now shows the copy, and "
+                   "%s is unchanged"
+                   % (os.path.basename(target),
+                      (" with %d mark(s)" % written) if written else "",
                       os.path.basename(ours)))
         print(message)
         sublime.status_message(message)

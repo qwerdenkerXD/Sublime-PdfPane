@@ -46,7 +46,19 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. Annotations — one design problem left
+## 2. Save As writes a copy — new, 2026-08-29
+
+- [ ] **Mark a word, then File ▸ Save As**, to a new name. The copy should
+      appear at the path you chose WITH the mark in it, the original should
+      be unchanged, and the tab should now be showing the copy — same page,
+      same zoom. Open the original afterwards and check it has no mark.
+- [ ] **Save As to a path you cannot write** (a read-only folder). Nothing
+      should be created, the tab should stay on the original, and the marks
+      should still be pending.
+- [ ] **Then `ctrl+s` on the copy**: it is an ordinary document now, so a
+      further mark commits into it in place.
+
+## 3. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -72,7 +84,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 3. Reading, navigation and the odd cases
+## 4. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -97,7 +109,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 4. Before release (M5), and only then
+## 5. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own

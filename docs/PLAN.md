@@ -94,36 +94,31 @@ the measurements it rests on:**
    write and edit notes, remove any of it, and undo the lot. Confirmed in
    the editor across five rounds; see the M8 section and `docs/VERIFY.md`
    §0–§0d.
-2. **Save As writes an annotated copy** *(decided 2026-08-28, not built)*.
-   The File menu's save entries should not be refused — the tab reports the
-   PDF as its file name, so the gestures mean something. **File ▸ Save**
-   commits pending marks into the document, as `ctrl+s` does. **File ▸ Save
-   As** writes a *copy* of the PDF with the marks appended to the chosen
-   path, and the tab retargets to that copy, keeping page and zoom — which
-   is what Save As does for every other file type, so it needs no
-   explaining. His words: *"both should just use our own save logic."*
+2. **Save As writes an annotated copy** *(built 2026-08-29)*. File > Save
+   commits pending marks into the document, as `ctrl+s` does. File > Save As
+   copies the document to the chosen path, writes the marks into the COPY,
+   and moves the tab onto it -- which is what Save As means for every other
+   file type, so it needs no explaining. The original keeps whatever it had.
 
-   What it costs, and why it is a plan of its own rather than a fix:
+   `flush_pending(into=...)` does the work: the copy happens first and
+   everything follows it, so a failure leaves the original untouched, the
+   marks still pending and the tab where it was. Sublime's own write is
+   diverted throughout, because what it would put at that path is the
+   page-number buffer.
 
-   - It changes the **contract of the save guard**, whose whole job is that
-     Sublime never opens a PDF path for writing. Save As deliberately wants
-     a write to a new PDF path, so the diversion has to learn a legitimate
-     exception instead of being switched off.
-   - `flush_pending` writes to `self.path`. A copy means copy-first, then an
-     incremental save into the copy — a new path through `renderer.py`.
-   - **Measured 2026-08-28, and it is unblocked.** `log_commands` on File >
-     Save As printed `command: prompt_save_as` and then our own line naming
-     two different paths — so `prompt_save_as` reaches neither hook (as
-     `save` does not), **and Sublime renames the view BEFORE `on_pre_save`**.
-     That ordering was the undocumented thing everything waited on: a Save
-     As is now distinguishable from a Save by the comparison `_pdf_of`
-     already makes, which is `_is_save_as()`.
-   - What it used to do was nothing, and then damage: `_pdf_of` returned
-     `None`, so no flush, no snapshot, no diversion, and Sublime wrote 223
-     bytes of ` 1 / 28` into a file named `.pdf` over whatever was there.
-     **Guarded since 2026-08-28** — `_refuse_save_as()` diverts the write to
-     a throwaway and `_undivert` puts the document's name back, so a Save As
-     does nothing rather than the wrong thing until this item is built.
+   Two faults found while building it, both by probes and neither obvious:
+
+   - **A divert in flight is not a Save As.** `_is_save_as` compares
+     `file_name()` to `pdf_pane_path`, and during a save the name on the tab
+     is the throwaway `_divert` retargeted to -- ours, not the reader's. A
+     second `on_pre_save` would have read that as a target and copied the
+     document onto our own temp file.
+   - **The tab must follow the copy only once there is one.** The first
+     version diverted onto the target before writing, so `_undivert` put the
+     reader on a file that was never created. It passed anyway: the fake
+     viewer could not take the new argument, so the write failed for real
+     and the check measured the failure path while reading as the success
+     one. Both paths are asserted now.
 
 3. **Say what the format can do, not only what we can** *(README fixed
    2026-08-28; the lesson is the item)*. He built the annotation feature,

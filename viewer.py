@@ -40,6 +40,7 @@ flight.
 import json
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -2587,15 +2588,31 @@ class Viewer:
             self.repaint_pages(pages)
         self.update_status()
 
-    def flush_pending(self):
+    def flush_pending(self, into=None):
         """Write what is pending into the document. Returns how many.
 
         Called from on_pre_save, which is the one hook every save route runs
         through -- that was measured, and it is why the refusal is a message
         rather than a guarantee.
+
+        `into` makes it a SAVE AS: the document is copied to that path
+        first, the marks are written into the copy, and the tab adopts it --
+        so the original keeps whatever it had and the reader ends up looking
+        at the file they named, which is what Save As means for every other
+        file type in the editor.
+
+        The copy comes first and everything else follows it, so a failure to
+        copy leaves the original untouched, the marks still pending, and the
+        tab still on the file it was on. Nothing half-done.
         """
-        if not self.pending:
+        if not self.pending and into is None:
             return 0
+        if into:
+            # copy2, for the mtime as well as the bytes: poll() compares
+            # against it, and a copy that arrives looking newer than the
+            # document would reload the tab against its own write.
+            shutil.copy2(self.path, into)
+        target = into or self.path
         pages = {m.annot.page for m in self.pending}
         going = [m.annot for m in self.pending if m.op == "remove"]
         coming = [m.annot for m in self.pending if m.op == "add"]
@@ -2605,7 +2622,7 @@ class Viewer:
         # by a removal meant for something already there.
         gone = 0
         if going:
-            gone = self.backend.delete_annotations(self.path, going,
+            gone = self.backend.delete_annotations(target, going,
                                                    password=self.password)
             if gone < len(going):
                 print("PdfPane: %d of %d marks could not be found to "
@@ -2623,7 +2640,7 @@ class Viewer:
                 edits = [(annot, _edited_by(text, author)) for annot, text
                          in edits]
             changed = self.backend.update_annotations(
-                self.path, edits, password=self.password,
+                target, edits, password=self.password,
                 author=author, claim=claim)
             if changed < len(edits):
                 print("PdfPane: %d of %d notes could not be matched -- the "
@@ -2637,7 +2654,7 @@ class Viewer:
         written = len(edits)
         if coming:
             written = self.backend.write_annotations(
-                self.path, coming, password=self.password,
+                target, coming, password=self.password,
                 author=(settings().get("annotation_author") or "").strip())
         written += gone
         # What was written can be taken back again, which is what makes
@@ -2653,6 +2670,14 @@ class Viewer:
         self._save_pending()
         if self.view.is_valid():
             self.view.set_scratch(True)
+        if into:
+            # The tab belongs to the copy from here. Everything keyed by
+            # path follows: poll()'s mtime, the remembered reading place,
+            # the sweep that finds our tabs after a restart. The VIEW's own
+            # name is put back by _undivert, which was handed this path.
+            self.path = into
+            if self.view.is_valid():
+                self.view.settings().set("pdf_pane_path", into)
         # The file changed, and we are the ones who changed it. Claim the
         # mtime before returning or poll() sees a newer file and reloads the
         # whole document against our own write.
