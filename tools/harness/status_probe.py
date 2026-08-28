@@ -74,13 +74,25 @@ class FakeView:
 class FakeBackend:
     name = "mupdf"
     supports_invert = supports_tint = supports_links = supports_stext = True
+    supports_outline = True
     speed_factor = 1.0
+
+    #: (depth, title, page) with page 1-based, as renderer.outline returns.
+    OUTLINE = [(0, "Introduction", 1),
+               (1, "Related work", 3),
+               (0, "Method", 5),
+               (1, "Convergence of the estimator, and what it costs", 6),
+               (0, "Results", 9)]
+
+    def outline(self, pdf, password=None):
+        return list(self.OUTLINE)
 
 
 class DrawOnlyBackend(FakeBackend):
     """What Poppler is: it renders pages and answers no to everything else."""
     name = "poppler"
     supports_invert = supports_tint = supports_links = supports_stext = False
+    supports_outline = False
 
 
 def make():
@@ -370,6 +382,84 @@ edged.view.style = lambda: {"background": "#fdfdfd"}
 edged.refresh_placeholder()
 check("and light paper takes a dark one",
       edged.edge == V.translucent_png((0, 0, 0, 70)))
+
+# ----------------------------------------------------------------------
+# the outline: read once, and the status line says where you are
+# ----------------------------------------------------------------------
+# It used to spawn a thread and a `mutool run` on every invocation, and pass
+# no password, so an encrypted document's outline simply failed. It is a
+# whole-document read that belongs to the DOCUMENT, like the links and the
+# annotations, so it goes through the same worker.
+toc = make()
+check("nothing is read before it is asked for",
+      toc.outline_state == "absent", toc.outline_state)
+toc.start_outline()
+for _ in range(60):
+    with toc.text_cond:
+        toc._text_wake = True
+        toc.text_cond.notify()
+    import time as _t
+    _t.sleep(0.005)
+    sublime.drain()
+    if toc.outline_state == "ready":
+        break
+check("the pass completes", toc.outline_state == "ready", toc.outline_state)
+check("and the entries are kept", len(toc.outline) == 5, str(len(toc.outline)))
+check("it is idempotent",
+      (toc.start_outline() or toc.outline_state) == "ready")
+
+# The bisect the status line runs eight times a second.
+check("a page before the first entry is in no section",
+      toc.section_at(0) is not None and toc.section_at(0)[1] == "Introduction",
+      repr(toc.section_at(0)))
+check("page 6 is inside the subsection that starts there",
+      toc.section_at(5)[1].startswith("Convergence"),
+      repr(toc.section_at(5)))
+check("page 7 is still in it -- the last entry AT OR BEFORE",
+      toc.section_at(6)[1].startswith("Convergence"))
+check("and page 9 has moved on", toc.section_at(8)[1] == "Results")
+
+toc.view.y = toc.layout.page_top(5)
+toc.poll()                  # current_page() reads the range poll() caches
+sublime.drain()
+toc.update_status()
+line = toc.view._st.get("pdfpane", "")
+check("so the bar says which section the reader is in",
+      "Convergence" in line, repr(line))
+check("and cuts a long title rather than filling the bar",
+      len(line) < 90 and line.rstrip().endswith("\u2026"), repr(line))
+
+# A backend that cannot read one declines quietly, the way every other
+# capability declines here.
+none = V.Viewer(FakeView(), "/tmp/x.pdf", DrawOnlyBackend())
+none.layout = toc.layout
+none.width = 800
+none.start_outline()
+check("a backend without outlines says so and reads nothing",
+      none.outline_state == "unsupported" and none.outline == [],
+      none.outline_state)
+
+# THE PREVIEW TRAP. goto() ends in update_status(), whose first line is
+# remember_place() -- which writes pdf_pane_page AND calls remember_page(),
+# persisting OUTSIDE the session. So arrowing through forty outline entries
+# and pressing escape would record the last previewed page as where the
+# reader left off, across restarts, having navigated nowhere.
+toc.view.y = toc.layout.page_top(0)
+toc.poll()
+sublime.drain()
+toc.update_status()
+was = toc.view.settings().get("pdf_pane_page")
+toc.goto(9, remember=False, keep_place=False)
+check("a preview scrolls the page",
+      abs(toc.view.y - toc.layout.page_top(8)) < 1,
+      "y=%.0f" % toc.view.y)
+check("but does NOT record where the reader left off",
+      toc.view.settings().get("pdf_pane_page") == was,
+      "was %r, now %r" % (was, toc.view.settings().get("pdf_pane_page")))
+toc.goto(9)
+check("while a real jump does",
+      toc.view.settings().get("pdf_pane_page") == 9,
+      repr(toc.view.settings().get("pdf_pane_page")))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

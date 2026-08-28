@@ -84,6 +84,15 @@
 		]
 	},
 
+	{ "caption": "-", "id": "pdfpane_contents" },
+	// First of the navigation entries, and the one a reader finds by
+	// accident -- which is the whole reason the annotation commands live in
+	// this menu too. It is ctrl+r as well, but nobody guesses that.
+	{
+		"caption": "Contents",
+		"command": "pdf_pane_outline"
+	},
+
 	{ "caption": "-", "id": "pdfpane_source" },
 	{
 		"caption": "Open the source of this line",

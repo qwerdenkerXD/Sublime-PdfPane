@@ -2817,47 +2817,114 @@ class PdfPaneToggleInvertCommand(PdfPaneBase):
 
 
 class PdfPaneOutlineCommand(PdfPaneBase):
+    """The document's own table of contents, in the quick panel.
+
+    Read once at load and kept on the Viewer, like the links and the
+    annotations: this used to spawn a thread and a `mutool run` on every
+    invocation, and pass no password, so an encrypted document's outline
+    simply failed.
+
+    A quick panel rather than a pane, and that was decided rather than
+    defaulted to. A pane costs a full re-rasterise of the document, because
+    pages are laid out to the viewport width; a phantom inside the buffer is
+    worse, because `Layout.calibrate()` divides the chrome it cannot account
+    for across every page and would absorb a table of contents silently. The
+    quick panel is filterable by typing, which neither of those is, and the
+    thing it cannot do -- say where you are while you read -- is the status
+    line's job and is done there.
+    """
 
     def run(self, edit):
         viewer = self.loaded()
         if not viewer:
             return
         if not viewer.backend.supports_outline:
-            sublime.status_message(
-                "PdfPane: the %s backend cannot read outlines; "
-                "install mutool for that" % viewer.backend.name)
-            return
+            return sublime.status_message(
+                "PdfPane: the %s backend cannot read outlines; install "
+                "mutool for that" % viewer.backend.name)
         window = self.view.window()
+        if viewer.outline_state == "ready":
+            return self._show(window, viewer)
+        if viewer.outline_state in ("failed", "unsupported"):
+            return sublime.status_message(
+                "PdfPane: the outline could not be read")
+        # Still in flight, or never asked for -- which happens for a tab
+        # restored before the worker ran. Ask, and come back.
+        viewer.start_outline()
         sublime.status_message("PdfPane: reading the outline...")
+        self._wait(window, viewer, tries=40)
 
-        def work():
-            try:
-                entries = viewer.backend.outline(viewer.path)
-                error = None
-            except Exception as e:
-                entries, error = [], str(e)
-            sublime.set_timeout(
-                lambda: self._show(window, viewer, entries, error), 0)
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _show(self, window, viewer, entries, error):
-        if error:
-            sublime.status_message("PdfPane: outline failed: %s" % error)
+    def _wait(self, window, viewer, tries):
+        if not viewer.view.is_valid():
             return
+        if viewer.outline_state == "ready":
+            return self._show(window, viewer)
+        if tries <= 0 or viewer.outline_state in ("failed", "unsupported"):
+            return sublime.status_message(
+                "PdfPane: the outline is not ready yet -- try again")
+        sublime.set_timeout(
+            lambda: self._wait(window, viewer, tries - 1), 50)
+
+    def _show(self, window, viewer):
+        entries = viewer.outline
         if not entries:
-            sublime.status_message("PdfPane: this PDF has no outline")
-            return
-        items = [["%s%s" % ("    " * depth, title), "page %d" % page]
+            return sublime.status_message("PdfPane: this PDF has no outline")
+
+        # QuickPanelItem, not the two-line [title, "page N"] rows this had.
+        # The page number is an ANNOTATION -- right-aligned on the same line,
+        # the way Goto Symbol shows a line number -- so a row is half as tall
+        # and twice as many entries fit on screen. Depth was four leading
+        # spaces, which collapse in the panel's proportional font and made a
+        # four-level outline look flat.
+        items = [_outline_item(depth, title, page)
                  for depth, title, page in entries]
+        here = viewer.current_page()
         start = min(range(len(entries)),
-                    key=lambda i: abs(entries[i][2] - 1 - viewer.current_page()))
+                    key=lambda i: abs(entries[i][2] - 1 - here))
+
+        # Where to come back to if the reader presses escape. Sublime does
+        # not undo a plugin's scrolling, so the preview below has to.
+        was = viewer.view.viewport_position()
 
         def chosen(index):
             if index >= 0:
-                viewer.goto(entries[index][2])
+                return viewer.goto(entries[index][2])
+            # Cancelled: put the reader back, exactly.
+            viewer.view.set_viewport_position(was, False)
+            viewer.update_status()
 
-        window.show_quick_panel(items, chosen, 0, start)
+        def previewed(index):
+            if 0 <= index < len(entries):
+                # keep_place=False, or arrowing through forty entries
+                # records the last one as where the reader left off --
+                # across restarts, having navigated nowhere. See goto().
+                viewer.goto(entries[index][2], remember=False,
+                            keep_place=False)
+
+        window.show_quick_panel(items, chosen, 0, start, previewed)
+
+
+def _outline_item(depth, title, page):
+    """One outline row, as a QuickPanelItem where the build allows it.
+
+    `sublime.QuickPanelItem` is build 4083 and `annotation` came with it,
+    both inside the >=4107 floor. `KindId` is 4132 and is NOT -- the
+    floor-safe spelling of a kind is the plain `KIND_ID_*` integer, which
+    has been there since 4050. Falling back to the old two-string row keeps
+    an older build working rather than showing it a traceback.
+    """
+    label = ("\u2003" * max(0, int(depth))) + title
+    try:
+        return sublime.QuickPanelItem(label, annotation="p. %d" % page,
+                                      kind=_OUTLINE_KIND)
+    except Exception:
+        return [label, "page %d" % page]
+
+
+# Depth is shown by indent; the kind tile is what gives every row the same
+# left edge to indent FROM, so a nested entry reads as nested rather than as
+# a differently-worded one.
+_OUTLINE_KIND = (getattr(sublime, "KIND_ID_NAVIGATION", 6), "\u25b8", "Section")
 
 
 class PdfPaneExtractTextCommand(PdfPaneBase):

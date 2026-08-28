@@ -104,6 +104,15 @@
     },
 
     // -- navigation ---------------------------------------------------------
+    // super+r is Sublime's Goto Symbol, and that is the argument for taking
+    // it here rather than against it: a PDF has no symbols, and jumping to a
+    // structural place in the document is the same gesture. Gated on
+    // setting.pdf_pane like every other binding, so it is still Goto Symbol
+    // everywhere else.
+    {
+        "keys": ["super+r"], "command": "pdf_pane_outline",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
     {
         "keys": ["super+g"], "command": "pdf_pane_goto_page",
         "context": [{"key": "setting.pdf_pane", "operand": true}]

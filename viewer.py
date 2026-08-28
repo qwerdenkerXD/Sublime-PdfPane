@@ -533,6 +533,18 @@ FLASH_MS = 1400
 # something else.
 SYNC_STATUS_MS = 6000
 
+# How much of a section title the status bar will carry. A LaTeX section can
+# be a sentence long, and the bar is shared with every other package.
+SECTION_COLS = 44
+
+
+def _shorten(text, cols):
+    """`text`, cut at a word boundary if it is longer than `cols`."""
+    if len(text) <= cols:
+        return text
+    cut = text[:cols].rsplit(" ", 1)[0]
+    return (cut if len(cut) >= cols // 2 else text[:cols]) + "\u2026"
+
 # The light-paper palette, which is what every one of these has always been.
 # Named here so the two sets are declared side by side and neither can drift
 # without the other being looked at.
@@ -960,6 +972,7 @@ class Viewer:
         self._index_want = None     # (lo, hi) chunk the worker should read
         self._links_want = False    # one whole-document link pass
         self._annots_want = False   # and one for the annotations
+        self._outline_want = False  # and one for the outline
         self._repairing = False     # a buffer repair is queued on the UI thread
         self.last_anchor = None     # where the reader was, while the buffer
                                     # still described the pages
@@ -1000,6 +1013,11 @@ class Viewer:
         # picture.
         self.annots_by_page = {}
         self.annots_state = "absent"
+
+        # The document's own table of contents: (depth, title, page),
+        # page 1-based, in the order the file lists them.
+        self.outline = []
+        self.outline_state = "absent"
 
         # Annotations the reader has made and not yet saved. They live on
         # the VIEW's settings as well as here, because a plugin reload
@@ -1140,6 +1158,10 @@ class Viewer:
         # made should be on the page the first time it is drawn.
         self.start_links()
         self.start_annots()
+        # And the outline, which the status line wants on every tick
+        # and the quick panel wants without a subprocess in front of
+        # it. One pass, like the two above.
+        self.start_outline()
         self._load_pending()
         # And the text index, but only for a document that has synctex data:
         # its line boxes are the click targets for inverse search, and a
@@ -1858,6 +1880,9 @@ class Viewer:
         if self._annots_want:
             self._annots_want = False
             return ("annots",)
+        if self._outline_want:
+            self._outline_want = False
+            return ("outline",)
         if self._index_want is not None:
             lo, hi = self._index_want
             self._index_want = None
@@ -1900,6 +1925,9 @@ class Viewer:
                                                  password=self.password)
                 elif job[0] == "annots":
                     payload = self.backend.annotations(
+                        self.path, password=self.password)
+                elif job[0] == "outline":
+                    payload = self.backend.outline(
                         self.path, password=self.password)
                 else:
                     payload = self._read_hits(job[1], query, flags)
@@ -1962,6 +1990,8 @@ class Viewer:
                 self.links_state = "absent"
             elif job[0] == "annots":
                 self.annots_state = "absent"
+            elif job[0] == "outline":
+                self.outline_state = "absent"
             return
 
         # Links carry no query, so the search stamp must not gate them.
@@ -1977,6 +2007,11 @@ class Viewer:
         # query, so the search stamp must not gate it either.
         if job[0] == "annots":
             self._deliver_annots(payload, error)
+            return
+
+        # And an outline belongs to the document too.
+        if job[0] == "outline":
+            self._deliver_outline(payload, error)
             return
 
         # Neither does an index chunk: it describes the DOCUMENT, which is
@@ -2130,6 +2165,28 @@ class Viewer:
             self.repaint_pages(touched)
         self._resume_step()
 
+    def start_outline(self):
+        """Read the document's outline once. Cheap and idempotent.
+
+        Through the text worker, like the links and the annotations beside
+        it, and for the reasons they are: it is one whole-document read that
+        belongs to the DOCUMENT rather than to a gesture. It used to spawn a
+        thread and a `mutool run` per invocation -- so opening the outline
+        five times read the file five times -- and it passed no password, so
+        on an encrypted document it simply failed.
+        """
+        if self.outline_state != "absent" or not self.layout:
+            return
+        if not self.backend.supports_outline:
+            self.outline_state = "unsupported"
+            return
+        self.outline_state = "reading"
+        self._ensure_text_worker()
+        with self.text_cond:
+            self._outline_want = True
+            self._text_wake = True
+            self.text_cond.notify()
+
     def start_links(self):
         """Read the document's link rectangles once. Cheap and idempotent."""
         if self.links_state != "absent" or not self.layout:
@@ -2179,6 +2236,37 @@ class Viewer:
             debug("annotations: %d on %d page(s)"
                   % (sum(len(v) for v in by_page.values()), len(by_page)))
             self.repaint_pages(set(by_page))
+
+    def _deliver_outline(self, entries, error):
+        if error or entries is None:
+            self.outline_state = "failed"
+            print("PdfPane: could not read the outline: %s"
+                  % (error or "no data"))
+            return
+        self.outline = entries
+        self.outline_state = "ready"
+        if entries:
+            debug("outline: %d entries" % len(entries))
+
+    def section_at(self, page):
+        """The last outline entry at or before a 0-based page, or None.
+
+        A bisect over a list that is already in document order, so the
+        status line can say which section the reader is in without walking
+        the outline eight times a second. Returns the (depth, title, page)
+        tuple as it was read.
+        """
+        if not self.outline:
+            return None
+        want = page + 1
+        lo, hi = 0, len(self.outline)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self.outline[mid][2] <= want:
+                lo = mid + 1
+            else:
+                hi = mid
+        return self.outline[lo - 1] if lo else None
 
     # -- annotations the reader makes ---------------------------------
 
@@ -4100,13 +4188,24 @@ class Viewer:
         self.refresh_placeholder()
         self.invalidate()
 
-    def goto(self, page, remember=True):
+    def goto(self, page, remember=True, keep_place=True):
         """Scroll to a 1-based page number.
 
         `remember` pushes where the reader was onto the back stack. It is on
         for the jumps that come out of nowhere -- a link, an outline entry, a
         forward search, "go to page" -- and off for the ones that are just
         scrolling, because a back button that undoes a keypress is noise.
+
+        `keep_place` is for a PREVIEW, and False is the whole of what makes
+        one safe. Arrowing through an outline scrolls the page behind the
+        panel; every one of those is a `goto`, and a goto ends in
+        update_status(), whose first line is remember_place() -- which
+        writes `pdf_pane_page` AND calls remember_page(), the one that
+        persists to places.json OUTSIDE the session. So a reader who opened
+        the outline, arrowed past forty entries and pressed escape would
+        have the last previewed page recorded as where they left off, across
+        restarts, having navigated nowhere. `remember=False` does not cover
+        it: that is the back stack, a different thing.
         """
         if not self.layout:
             return
@@ -4116,7 +4215,10 @@ class Viewer:
         x = self.view.viewport_position()[0]
         self.view.set_viewport_position((x, self.layout.page_top(i)), False)
         self.sync_wanted()
-        self.update_status()
+        if keep_place:
+            self.update_status()
+        else:
+            self._status_line = None    # so the next real tick rewrites it
 
     # Where the reader was before a jump, and where they were before going
     # back. Bounded because a session can be long and a page position is
@@ -4283,6 +4385,7 @@ class Viewer:
         self.sync_wanted()
         self.start_links()
         self.start_annots()
+        self.start_outline()
         # A recompile is exactly when a document gains synctex data, or loses
         # it because the build stopped passing -synctex=1, so this is looked
         # up again rather than assumed to be what it was at load.
@@ -4318,6 +4421,8 @@ class Viewer:
         self.links_state = "absent"
         self.annots_by_page = {}
         self.annots_state = "absent"
+        self.outline = []
+        self.outline_state = "absent"
         self.line_boxes = {}
         self.flash = None
         self._set_sync_status("")
@@ -4388,6 +4493,13 @@ class Viewer:
                  "%d%%" % round(self.zoom * 100)]
         if self.invert:
             parts.append("inverted")
+        # Which section the reader is IN, which is the one thing a quick
+        # panel structurally cannot say: it is modal and one-shot, and this
+        # has to be true while they read. A bisect over a list already in
+        # document order, on a line that only gets written when it changes.
+        section = self.section_at(self.current_page())
+        if section is not None and section[1].strip():
+            parts.append(_shorten(section[1].strip(), SECTION_COLS))
         parts.extend(self.backend_note())
         if self.warning:
             parts.append(self.warning)
