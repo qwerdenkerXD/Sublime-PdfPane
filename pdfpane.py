@@ -3149,8 +3149,16 @@ def plugin_loaded():
     # start the VM -- and running it at every Sublime start for someone who
     # never opens a PDF is a cost they did not ask for. A PdfPane tab from
     # the last session is the one thing that needs it before the user acts.
-    if any(view.settings().get("pdf_pane_path")
-           for window in sublime.windows() for view in window.views()):
+    restored = [view for window in sublime.windows()
+                for view in window.views()
+                if view.settings().get("pdf_pane_path")]
+    if restored:
+        # Quiet them FIRST. rebuild_views waits on renderer discovery, and
+        # for those seconds a restored tab wears Sublime's own furniture --
+        # the settings that take it off are not persisted with the session,
+        # only our own pdf_pane_path is. None of this needs the renderer.
+        for view in restored:
+            V.quiet_view(view)
         V.with_backend(V.rebuild_views)
 
     # A changed backend preference or tool path should not need a restart.

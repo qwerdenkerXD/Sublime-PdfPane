@@ -490,6 +490,25 @@ check("the two that ARE booleans are booleans",
       V.VIEW_SETTINGS["show_syntax"] is False
       and V.VIEW_SETTINGS["show_indentation"] is False)
 
+# A RESTORED tab wears Sublime's furniture until prepare_view runs, and
+# prepare_view waits on renderer discovery -- seconds. Sublime does not
+# persist these settings with the session (the session file here held five
+# pdf_pane_path entries and not one show_line_column), so the tab reverts to
+# the defaults and shows the selection count over an empty selection: "0
+# selection regions". quiet_view is the same settings without the wait.
+restored = FakeView()
+restored.settings().set("pdf_pane_path", "/tmp/x.pdf")
+check("a restored tab starts with none of them",
+      restored.settings().get("show_line_column") is None)
+V.quiet_view(restored)
+for key in ("show_line_column", "show_syntax", "gutter", "context_menu"):
+    check("quiet_view sets %s with no renderer" % key,
+          restored.settings().get(key) == V.VIEW_SETTINGS[key],
+          repr(restored.settings().get(key)))
+check("and every key it sets is one VIEW_SETTINGS has",
+      all(k in V.VIEW_SETTINGS for k in V.DISPLAY_SETTINGS),
+      repr([k for k in V.DISPLAY_SETTINGS if k not in V.VIEW_SETTINGS]))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

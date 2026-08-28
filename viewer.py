@@ -4712,6 +4712,39 @@ def restyle_all():
         viewer.prepare_sync()
 
 
+#: The subset of VIEW_SETTINGS that only affects what is DRAWN. Applying
+#: these needs no renderer, no Viewer and no geometry -- see quiet_view.
+DISPLAY_SETTINGS = ("context_menu", "show_line_column", "show_syntax",
+                    "show_indentation", "gutter", "line_numbers",
+                    "highlight_line", "draw_indent_guides",
+                    "draw_white_space", "rulers", "word_wrap")
+
+
+def quiet_view(view):
+    """Strip the editor furniture off a restored tab, at once.
+
+    A tab restored from the session comes back with `pdf_pane_path` -- which
+    is how the sweep finds it -- and WITHOUT the display settings, because
+    Sublime does not persist those: the session file here held five
+    pdf_pane_path entries and not one show_line_column. So a restored tab
+    reverts to the defaults until prepare_view runs, and prepare_view waits
+    on renderer discovery, which is seconds.
+
+    For those seconds the tab showed "0 selection regions" -- the count,
+    because show_line_column is back to "enabled" and the selection is the
+    empty one we left it. Reported from the editor 2026-08-28, after the
+    fix for the same string in the steady state.
+
+    None of it needs the renderer. Identifying the tab is a settings read
+    the sweep has already done, so this runs first and the wait becomes
+    invisible.
+    """
+    s = view.settings()
+    for key in DISPLAY_SETTINGS:
+        if key in VIEW_SETTINGS:
+            s.set(key, VIEW_SETTINGS[key])
+
+
 def prepare_view(view, path):
     """Mark a view as ours and strip the editor furniture off it.
 
