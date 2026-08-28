@@ -3,6 +3,42 @@
 *Revised 2026-08-17, after M0–M2 shipped and the self-check answered the
 questions the first version of this plan could only list.*
 
+## The goal
+
+**Features, every one of them correct and seamless.** Features are wanted —
+that is what the package is for. What is not wanted is a feature that does
+not integrate, and the reason is an asymmetry worth stating exactly, because
+it decides what ships:
+
+| the reader wants something | what happens | what it costs |
+| --- | --- | --- |
+| the feature is **missing** | he opens a program built for PDFs | nothing. This is a text editor; nobody judges it for not being Acrobat |
+| the feature is **there but ugly or out of place** | he opens the program built for PDFs *anyway* | **the package's reputation.** He judges it for the bad feature |
+
+Both roads end at the external viewer. Only one of them damages PdfPane. So a
+feature that cannot be made to look like it belongs is **worse than its own
+absence**, and the honest move is to say so and not ship it — not because
+features are unwelcome, but because that one is not ready to be one.
+
+Seamless means a page that belongs to the window rather than sitting in a
+hole in it: no editor furniture over the paper, nothing that ignores the
+colour scheme, nothing that reads as "a plugin drew this". Correct means the
+document is never damaged and never lied about — including when the reader is
+doing something nobody tried during development.
+
+**Never underestimate UX.** It is not the finish on top of the work; it is
+the thing that decides whether the work gets used.
+
+The rule that keeps it, written down 2026-08-28 at the owner's instruction
+after a UX review found a shipped default that made the flagship feature
+unusable:
+
+> When a fix starts growing beyond what the current plan names: stop, finish
+> only what is safely finishable, and say so explicitly — naming what the
+> goal was and how the overrun threatens it — before building anything the
+> plan does not name. **"It works" is not the finish line. "It works, and it
+> is still the thing we set out to build" is.**
+
 ## Status
 
 **Built and committed** (`348916e` … `21ad8e5`, no remote yet):
@@ -26,8 +62,8 @@ questions the first version of this plan could only list.*
   clicking a line. See the M4 section below for what the measurements
   changed. Confirmed in the editor 2026-08-19, which found five bugs; see
   "The first editor pass".
-- **M4b** the tab reports the PDF as its file name, behind
-  `report_file_name`, which ships `false`.
+- **M4b** the tab reports the PDF as its file name. Behind
+  `report_file_name` until 2026-08-28; unconditional since.
 
 **428 headless tests**, both backends live (mutool 1.23.10, poppler 24.02.0,
 synctex 1.5, no skips). `python3 tests/run.py`; seventeen probes in
@@ -58,12 +94,43 @@ the measurements it rests on:**
    write and edit notes, remove any of it, and undo the lot. Confirmed in
    the editor across five rounds; see the M8 section and `docs/VERIFY.md`
    §0–§0d.
-2. **M6** — one document, several views. The `Viewer`/`Document` split, so
+2. **Save As writes an annotated copy** *(decided 2026-08-28, not built)*.
+   The File menu's save entries should not be refused — the tab reports the
+   PDF as its file name, so the gestures mean something. **File ▸ Save**
+   commits pending marks into the document, as `ctrl+s` does. **File ▸ Save
+   As** writes a *copy* of the PDF with the marks appended to the chosen
+   path, and the tab retargets to that copy, keeping page and zoom — which
+   is what Save As does for every other file type, so it needs no
+   explaining. His words: *"both should just use our own save logic."*
+
+   What it costs, and why it is a plan of its own rather than a fix:
+
+   - It changes the **contract of the save guard**, whose whole job is that
+     Sublime never opens a PDF path for writing. Save As deliberately wants
+     a write to a new PDF path, so the diversion has to learn a legitimate
+     exception instead of being switched off.
+   - `flush_pending` writes to `self.path`. A copy means copy-first, then an
+     incremental save into the copy — a new path through `renderer.py`.
+   - **Measured 2026-08-28, and it is unblocked.** `log_commands` on File >
+     Save As printed `command: prompt_save_as` and then our own line naming
+     two different paths — so `prompt_save_as` reaches neither hook (as
+     `save` does not), **and Sublime renames the view BEFORE `on_pre_save`**.
+     That ordering was the undocumented thing everything waited on: a Save
+     As is now distinguishable from a Save by the comparison `_pdf_of`
+     already makes, which is `_is_save_as()`.
+   - What it used to do was nothing, and then damage: `_pdf_of` returned
+     `None`, so no flush, no snapshot, no diversion, and Sublime wrote 223
+     bytes of ` 1 / 28` into a file named `.pdf` over whatever was there.
+     **Guarded since 2026-08-28** — `_refuse_save_as()` diverts the write to
+     a throwaway and `_undivert` puts the document's name back, so a Save As
+     does nothing rather than the wrong thing until this item is built.
+
+3. **M6** — one document, several views. The `Viewer`/`Document` split, so
    opening a PDF in a second window mirrors the tab instead of refusing.
    The *read* half of the API clears the 4107 floor (`View.clones()`,
    `Buffer.views()`, `is_primary()`); clone creation does not —
    `force_clone` is 4135/4151 — so that is the first thing to settle.
-3. **M5** — tests and release, now at the end of this file. It is smaller
+4. **M5** — tests and release, now at the end of this file. It is smaller
    than it was: the self-check it wanted already ships at fourteen sections.
 
 ## What minihtml actually does here
@@ -461,6 +528,18 @@ setting, so `view.file_name()` was `None` and every key binding built on
 `${file}` / `${file_path}` — open with the default application, reveal the
 parent directory — silently did nothing. `prepare_view` now calls
 `View.retarget(path)`, behind `"report_file_name"` (on).
+
+**The setting was deleted on 2026-08-28, and the retarget is unconditional.**
+Shipping it `false` did not buy the caution it was meant to. `_pdf_of`
+answers `None` for a tab with no file name, and it gates the annotation
+flush (`on_pre_save` holds the only production call of `flush_pending`), the
+mark undo, and the listener-level save refusal — so the shipped default
+meant annotations could be made and never written, and `ctrl+s` over a
+pending mark opened a Save As dialog. The guards below were written with
+this milestone and proven in the editor on 2026-08-18 and again on
+2026-08-26; they were simply not being reached. Every harness probe already
+built its `FakeView` with a file name, so the probes had always tested this
+world and the shipped default was the one configuration nothing covered.
 
 That is one line. The rest is the two hazards it opens, and **neither is
 verified outside the editor**:
