@@ -415,6 +415,25 @@ check("nor is Word, off the paper",
 check("but the whole page always is -- it is what keeps Copy from "
       "opening onto nothing",
       copy.is_visible("page", off_page))
+# An entry must never offer what it will refuse -- and "Highlight this
+# word" answered True for every press anywhere, including the grey margin
+# beside the paper. Reported from the editor 2026-08-28: *"On right-click I
+# always get 'Highlight this word', in any context, even on blank."*
+hi = P.PdfPaneHighlightHereCommand(view)
+check("Highlight is offered over a page",
+      hi.is_visible(window_event))
+check("and NOT off the paper", not hi.is_visible(off_page))
+check("nor when the menu gave no position at all",
+      not hi.is_visible(None))
+
+# The same fault, milder: Open the source of this line asked only whether
+# SyncTeX was usable at all, so it showed in the margin too.
+src = P.PdfPaneSourceHereCommand(view)
+v.sync_usable = lambda: True
+check("the source entry is offered over a page", src.is_visible(window_event))
+check("and not beside it", not src.is_visible(off_page))
+del v.sync_usable
+
 del view.window_to_layout
 
 # A note too long for the hover: the click is the way to read the rest, and

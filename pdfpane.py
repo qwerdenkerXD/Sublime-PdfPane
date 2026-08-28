@@ -1260,6 +1260,25 @@ class PdfPaneBase(sublime_plugin.TextCommand):
     def is_visible(self):
         return self.is_enabled()
 
+    def point_under(self, event):
+        """(page, x_pt, y_pt) for a menu press, or None off the paper.
+
+        The gate an entry needs before it offers to do something to a page.
+        A menu item has no context key, so is_visible() is the only thing
+        deciding whether it appears, and **an entry must never offer what
+        it will refuse** -- reported from the editor 2026-08-28, where
+        "Highlight this word" was shown over the grey margin beside the
+        paper and everywhere else besides.
+        """
+        viewer = self.viewer()
+        if viewer is None or event is None or viewer.layout is None:
+            return None
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception:
+            return None
+        return viewer.layout.point_pt(x, y, viewer._pad)
+
     def loaded(self):
         """The viewer, once it has geometry. Commands that need pages call
         this instead of viewer(), because a tab exists for a moment before
@@ -2057,7 +2076,12 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
             return False
         _v, annot = self._under(event)
         _MENU_TARGET[("highlight", self.view.id())] = annot
-        return True
+        # There has to be a PAGE under the pointer. Whether there is a WORD
+        # cannot be known here -- it needs the page's character boxes, which
+        # is a subprocess, and a menu must open now -- so blank paper still
+        # offers this and answers "no word there". Off the paper there is
+        # nothing to be wrong about, and that was the report.
+        return self.point_under(event) is not None
 
     def is_enabled(self, event=None):
         return self.is_visible(event)
@@ -2517,12 +2541,14 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
     def want_event(self):
         return True
 
-    def is_visible(self):
+    def is_visible(self, event=None):
         viewer = self.viewer()
-        return viewer is not None and viewer.sync_usable()
+        if viewer is None or not viewer.sync_usable():
+            return False
+        return self.point_under(event) is not None
 
-    def is_enabled(self):
-        return self.is_visible()
+    def is_enabled(self, event=None):
+        return self.is_visible(event)
 
     def description(self, event=None):
         return "Open the source of this line"
