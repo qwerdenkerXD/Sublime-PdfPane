@@ -966,13 +966,29 @@ class PdfPaneListener(sublime_plugin.EventListener):
                       "net does not cover it -- pdf_pane_path is %r but the "
                       "tab reports %r" % (ours, view.file_name()))
             return
-        # THE FLUSH, before anything else this hook does. A save is the
-        # only thing that writes annotations into the document, and it has
-        # to happen before the snapshot below -- the snapshot exists to put
-        # back the document as it should be, and once the reader has asked
-        # for their marks to be kept, that includes them.
+        # THE DIVERT FIRST, which is not where it used to be. The flush
+        # below changes the PDF on disk, and Sublime WATCHES the file a view
+        # is pointed at: doing that while this tab still named the document
+        # made the watcher reload it about a second later, and the command
+        # dispatched in the meantime was swallowed. Measured in the editor
+        # 2026-08-29 --
+        #
+        #     command: prompt_save_as
+        #     reloading /C/Users/.../212111111.pdf
+        #     unable to auto detect encoding ... using fallback encoding
+        #
+        # -- a Save As pressed inside that second did nothing at all, and
+        # the same press three seconds later worked. It is the WATCHER and
+        # not the retarget: the load a retarget starts does not report as a
+        # reload and on_reload never fires for it, measured 2026-08-26, and
+        # this one logs "reloading" and clobbers the buffer.
+        #
+        # So the write happens while the tab names the throwaway instead.
+        # Nothing else moves: the flush writes to viewer.path, which is the
+        # document either way, and the snapshot below still comes after it.
         viewer = V.for_view(view)
         if viewer is not None and viewer.pending:
+            self._divert(view, path)
             try:
                 written = viewer.flush_pending()
                 message = ("PdfPane: wrote %d annotation(s) into %s"
@@ -1003,7 +1019,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return
             with open(path, "rb") as f:
                 self._rescue[view.id()] = (path, f.read())
-            self._divert(view, path)
+            if view.id() not in self._diverted:
+                # Already done above when there was something to write.
+                self._divert(view, path)
             # Reaching here at all means the refusal did NOT take this save:
             # a refused command never starts one, so on_pre_save never runs
             # for it. So this line is not chatter -- it is the only report
@@ -1246,31 +1264,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # here -- so the thing that actually catches it is poll(), which
         # checks the buffer's shape eight times a second. Guessing at delays
         # is what this used to do, and it missed.
-        #
-        # AND THE READ IS ASKED FOR HERE, rather than left pending. Measured
-        # in the editor 2026-08-29: the load Sublime starts at the retarget
-        # above sits queued, and the next command DISPATCHED IN THE MEANTIME
-        # IS SWALLOWED --
-        #
-        #     command: prompt_save_as
-        #     reloading /C/Users/.../2111111.pdf
-        #     unable to auto detect encoding ... using fallback encoding
-        #
-        # -- a Save As pressed inside that second did nothing at all, and
-        # the next press worked. Every save opens that window, so anything
-        # can fall into it, not just a Save As.
-        #
-        # `revert` is that same read, asked for while the reader is not
-        # pressing anything: the buffer gets the PDF's bytes and on_revert
-        # puts the page numbers back, exactly as poll() does when the load
-        # arrives by itself. NOT a delay -- the opposite of one. Reading the
-        # buffer does not do it: ensure_buffer() runs on the line below and
-        # the load stayed pending anyway.
-        try:
-            view.run_command("revert")
-        except Exception as e:
-            print("PdfPane: could not ask for the reload early (%s) -- the "
-                  "next command may be swallowed by it" % e)
         self._repair(view)
         sublime.set_timeout(lambda: self._repair(view), 0)
         if quiet:

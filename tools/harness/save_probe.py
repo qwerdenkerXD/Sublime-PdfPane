@@ -164,14 +164,7 @@ check("the document is untouched and the tab has its name back",
 check("and the snapshot is not left behind",
       tab.id() not in listener._rescue
       and tab.id() not in listener._diverted)
-# The retarget above starts a file load that Sublime leaves PENDING, and
-# the next command dispatched while it is queued is swallowed -- measured
-# in the editor 2026-08-29, where a Save As pressed within a second of a
-# save did nothing and the next press worked. Asking for the read here is
-# what closes that window; reading the buffer does not do it, so this
-# cannot be folded into the repair below.
-check("and the reload is asked for, not left pending to eat a keystroke",
-      "revert" in tab.ran, repr(tab.ran))
+
 
 # And the backstop, for a build where the retarget is ignored and the write
 # reaches the document anyway. Whether Sublime resolves the destination
@@ -229,8 +222,16 @@ class FakeViewer:
         self.flushed = 0
         self.repaired = 0
         self.wrote_into = None
+        # What the TAB was pointed at while the write happened. Sublime
+        # watches the file a view names, so a write under a tab still naming
+        # the document makes the watcher reload it a second later and eat
+        # whatever the reader pressed. See the ordering check below.
+        self.named_during_write = "never called"
+        self.view = None
 
     def flush_pending(self, into=None):
+        if self.view is not None:
+            self.named_during_write = self.view.file_name()
         # `into` is a Save As. The fake could not take it at first, so the
         # write failed for real and the checks below were measuring the
         # failure path while claiming to measure the success one -- which is
@@ -285,7 +286,16 @@ check("ctrl+s over a pending mark starts Sublime's save",
 # of the write path's production wiring: on_pre_save is the only caller of
 # flush_pending() anywhere in the package.
 before = open(pdf, "rb").read()
+viewer.view = marked
 listener.on_pre_save(marked)
+# THE ORDERING, and the whole reason it matters: Sublime watches the file a
+# view is pointed at, so the marks must not go into the document while this
+# tab still names it. They did, and the watcher's reload a second later ate
+# the reader's next keystroke -- a Save As that "did nothing", measured in
+# the editor 2026-08-29.
+check("the write happens with the tab pointed AWAY from the document",
+      viewer.named_during_write not in (pdf, "never called"),
+      repr(viewer.named_during_write))
 check("on_pre_save reaches the flush on a named tab",
       viewer.flushed == 1, "flushed %d time(s)" % viewer.flushed)
 check("and the document itself is untouched by the flush's fakery",

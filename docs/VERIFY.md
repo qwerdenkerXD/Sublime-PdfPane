@@ -56,10 +56,14 @@ here are the edges nobody has been through yet.
       first time. It did nothing before: `retarget` starts a file load that
       Sublime leaves queued, and the command dispatched while it is pending
       is swallowed — confirmed by waiting three seconds, which worked.
-      `_undivert` now asks for that read outright instead of leaving it
-      pending. **This is the experiment, not a settled fix** — if the first
-      press still does nothing, `revert` is not what flushes the queue and
-      it needs another trigger.
+      The `revert` tried first did NOT close it. The reload logs
+      `reloading <path>`, and a retarget's load is measured not to report as
+      one — so it is Sublime's file-change WATCHER, reacting to our own
+      annotation write under a tab still naming the document. The divert now
+      happens before the write instead. **Second experiment, still not a
+      settled fix** — if the first press still does nothing, the watcher
+      follows the file rather than the view and this line of attack is
+      finished.
 - [ ] **And the same for any other keystroke after a save** — a highlight,
       `ctrl+r`, a scroll. Every save opened that window, so a Save As was
       only where it was noticed.
