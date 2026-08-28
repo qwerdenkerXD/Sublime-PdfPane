@@ -1002,6 +1002,7 @@ class Viewer:
         self.warning = warning
         if warning:
             print("PdfPane: %s" % warning)
+        self.announce_backend()
         self.layout = Layout(boxes)
         # Clamped like set_zoom does: a corrupted or hand-edited session value
         # of 0 would collapse target_width() to its 120 px floor with no way
@@ -4094,6 +4095,50 @@ class Viewer:
         for page in pages:
             self._html.pop(page, None)
 
+    # What a reduced backend costs, in the order a reader would miss it.
+    # `supports_stext` is the one everything is built on: no structured
+    # text means no search index, no word to highlight, no line to snap a
+    # SyncTeX click to. A backend without it can draw pages and nothing
+    # else.
+    POPPLER_LOST = ("searching", "links", "annotations", "the outline",
+                    "dark mode", "SyncTeX")
+
+    @staticmethod
+    def _and_list(items):
+        """"a, b and c". Joining with ", no " gave "no the outline"."""
+        items = list(items)
+        if len(items) < 2:
+            return "".join(items)
+        return "%s and %s" % (", ".join(items[:-1]), items[-1])
+
+    def backend_note(self):
+        """The status-bar note for a backend that can only draw, or ().
+
+        Reported from the editor 2026-08-28, opening a document on Poppler:
+        *"the context menu shows exactly one entry"*. Which was correct --
+        every hidden entry would have refused, and an entry must never
+        offer what it will refuse -- but correct and unexplained looks
+        exactly like broken. Nothing anywhere named the backend: every
+        mention of it was inside a failure message for a feature that is
+        not in the menu to fail.
+
+        The name alone would not have helped. *"Who knows Poppler,
+        right?"* -- so the bar says what it MEANS, and the name second, for
+        the reader who does know and wants to fix it.
+        """
+        if self.backend.supports_stext:
+            return ()
+        return ("view only (%s)" % self.backend.name,)
+
+    def announce_backend(self):
+        """Say once, per document, what this backend cannot do."""
+        if self.backend.supports_stext:
+            return
+        print("PdfPane: %s is drawn by %s, which can only render pages. No "
+              "%s. Install mutool for those."
+              % (os.path.basename(self.path), self.backend.name,
+                 self._and_list(self.POPPLER_LOST)))
+
     def update_status(self):
         self.remember_place()
         if not self.layout:
@@ -4102,6 +4147,7 @@ class Viewer:
                  "%d%%" % round(self.zoom * 100)]
         if self.invert:
             parts.append("inverted")
+        parts.extend(self.backend_note())
         if self.warning:
             parts.append(self.warning)
         line = "  ".join(parts)

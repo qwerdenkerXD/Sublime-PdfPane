@@ -77,6 +77,12 @@ class FakeBackend:
     speed_factor = 1.0
 
 
+class DrawOnlyBackend(FakeBackend):
+    """What Poppler is: it renders pages and answers no to everything else."""
+    name = "poppler"
+    supports_invert = supports_tint = supports_links = supports_stext = False
+
+
 def make():
     v = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
     v.layout = Layout([Box() for _ in range(338)], chrome=24.0)
@@ -141,6 +147,44 @@ v.update_status()
 check("a zoom change gets through the guard",
       COUNT["status"] == 1 and "150%" in v.view._st.get("pdfpane", ""),
       repr(v.view._st.get("pdfpane")))
+
+# ----------------------------------------------------------------------
+# a backend that can only draw says so, and says what it MEANS
+# ----------------------------------------------------------------------
+# Reported from the editor 2026-08-28: a document opened on Poppler had
+# exactly one entry in its right-click menu. The gating was correct -- every
+# hidden entry would have refused -- but nothing anywhere named the backend,
+# so correct-and-unexplained looked like broken.
+check("a full backend says nothing extra", v.backend_note() == (),
+      repr(v.backend_note()))
+
+poor = V.Viewer(FakeView(), "/tmp/x.pdf", DrawOnlyBackend())
+poor.layout = v.layout
+poor.width = 800
+note = poor.backend_note()
+check("a draw-only backend does", len(note) == 1, repr(note))
+check("and leads with what it means, not with its name",
+      note and note[0].startswith("view only") and "poppler" in note[0],
+      repr(note))
+poor.update_status()
+check("so the bar carries it beside the page and the zoom",
+      "view only" in poor.view._st.get("pdfpane", ""),
+      repr(poor.view._st.get("pdfpane")))
+# Joining the lost features with ", no " read "no the outline". A console
+# line nobody proofreads is still a line the reader is asked to act on.
+listed = V.Viewer._and_list(["searching", "links", "the outline"])
+check("the list of what is missing reads as a sentence",
+      listed == "searching, links and the outline", repr(listed))
+check("and one missing feature needs no comma",
+      V.Viewer._and_list(["links"]) == "links")
+
+# It must not cost a write per tick: the note is constant, so the guard
+# still sees the same string until the page or the zoom moves.
+COUNT["status"] = 0
+for _ in range(20):
+    poor.update_status()
+check("and does not defeat the change-guard", COUNT["status"] == 0,
+      "%d writes over 20 ticks" % COUNT["status"])
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

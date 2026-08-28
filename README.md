@@ -56,6 +56,13 @@ bundles no binaries.
 MuPDF is the fast path — roughly 40 ms per batched page against Poppler's
 several hundred — and is what `"backend": "auto"` prefers.
 
+**Install MuPDF if you want anything beyond looking at the page.** Poppler
+renders perfectly well and can do nothing else: no searching, no links, no
+annotations, no outline, no dark mode, no SyncTeX. A tab drawn that way says
+`view only (poppler)` in the status bar and names what is missing in the
+console when it opens, because otherwise the right-click menu is one entry
+long with nothing to explain why.
+
 | Platform | MuPDF | Poppler |
 | --- | --- | --- |
 | Linux | `sudo apt install mupdf-tools` | `sudo apt install poppler-utils` |
