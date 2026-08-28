@@ -1317,13 +1317,27 @@ view only" can only be done by toggling it as focus enters and leaves a
 PdfPane tab, and the honest cost is that a window showing a `.tex` beside a
 PDF loses its minimap for the `.tex` too while the PDF has focus.
 
-**But the minimap is not necessarily useless.** Regions ARE drawn on it —
-`sublime.RegionFlags.HIDE_ON_MINIMAP` exists precisely to opt out, so the
-default is to show. One buffer line is one page, and pages are near enough
-equal height that line N of M sits at the same fraction of the minimap as
-page N of M does of the document. So `add_regions` over the page lines that
-hold search hits turns the minimap into a where-are-my-matches strip, for
-nothing.
+**Regions ARE drawn on it — MEASURED 2026-08-28, not inferred.** The
+paragraph that stood here reasoned from `HIDE_ON_MINIMAP` existing as an
+opt-out, which is an inference from an API constant. `PdfPane: Probe the
+minimap` draws four sets, one of them carrying that flag as a control. All
+three ordinary sets appeared; the flagged one did not. `DRAW_NO_FILL` leaves
+an outline, and a second scope reads as a different colour.
+
+One buffer line is one page, and pages are near enough equal height that
+line N of M sits at the same fraction of the minimap as page N of M does of
+the document. So `add_regions` over page lines is a document map for
+nothing, and `region.*` scopes make it theme-correct for nothing too.
+
+**And it cannot be navigation, which is the finding that decides what to
+build.** Measured in the same pass: *"Clicking on the marks on the minimap
+doesn't move me there. The minimap works more as a slider of the current
+view. Clicking somewhere moves the view a step into the direction. Dragging
+like a scroll bar is the other way."* So a mark is an INDICATOR and never a
+target — the reader sees where something is and scrolls to it themselves.
+Anything designed as "click your comment to reach it" is designed against
+the platform. His other note bounds it further: *"it is tiny (minimap,
+imagine)"*.
 
 ### Annotations — comments, notes, highlights, drawings
 

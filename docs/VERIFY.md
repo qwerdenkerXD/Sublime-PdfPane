@@ -46,33 +46,7 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. The minimap — one thing still unproven
-
-**Partly answered 2026-08-28, and the missing part is the one that matters.**
-Regions DO draw on the minimap: two blue marks and one red outline appeared
-there, so `DRAW_NO_FILL` leaves an outline and a second scope reads as a
-different colour. His other observation is worth as much: *"it is tiny
-(minimap, imagine)"* — which bears on what the feature is worth, not just
-whether it is possible.
-
-But the sets were at fixed page numbers, so on a short document the last two
-were SKIPPED rather than hidden — **including the control**. A probe whose
-control silently does not run is worse than no probe: "they show on the
-minimap" is not an answer to "are these marks these regions". The sets are
-fractions of the document now and none can be skipped.
-
-- [ ] **Run PdfPane: Probe the minimap again, on the thesis.** Four sets at
-      10/18%, 35/42%, 60/68% and 85/93% of the document. The console prints
-      the page numbers it used. The question is only this: **does the purple
-      set appear?** It carries `HIDE_ON_MINIMAP` and must not. If it does,
-      nothing on screen is governed by that flag and the rest proves
-      nothing. *PdfPane: Probe the minimap (clear)* takes them off.
-- [ ] Does clicking a mark in the minimap scroll to it, and does the
-      viewport rectangle track the page you are on? That is what makes it
-      navigation rather than decoration — and given how small the marks are,
-      it may be the whole of the feature's value.
-
-## 3. Annotations — one design problem left
+## 2. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -98,7 +72,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 4. Reading, navigation and the odd cases
+## 3. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -123,7 +97,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. Before release (M5), and only then
+## 4. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
@@ -145,6 +119,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Does a note on top of a link steal the press? | It did, and no longer does — `click()` asks `annot_at` first. Only annotations carrying text get that far, so a bare highlight over linked text still follows the link. The tooltip half is open, above. |
 | Does PdfPane show who made a mark, and when? | It does now. `/T` and `/M` were never read — the script asked for kind, rects, contents and colour and stopped. Both surfaces carry a byline, the panel spelled out with the time of day, and an edit still changes the annotation in place. Confirmed in the editor 2026-08-28. |
 | Why was the note's first line easy to miss? | The heading ran on after a colon, so with a byline the note began mid-caption. The heading takes its own line now, byline or not. |
+| Do regions draw on the minimap? | **Yes, measured** — the claim had only ever been inferred from `HIDE_ON_MINIMAP` existing as an opt-out. Four sets, one carrying that flag as a control: the three ordinary sets appeared, the flagged one did not. `DRAW_NO_FILL` leaves an outline; a second scope is a different colour. |
+| Can a minimap mark be clicked to reach it? | **No.** The minimap is a slider: a click steps the view in that direction, a drag scrolls. So a mark is an indicator the reader scrolls to, never a target — and they are small. That decides what a document map can be, not whether it is possible. |
 | Do annotations made elsewhere read correctly? | Yes, all five checks, 2026-08-28: the tooltip wraps near the pointer, a click opens the panel and reuses it, a removal strikes through and commits on `ctrl+s`, an edit changes the text in place, and a note's own line breaks survive into tooltip, panel and prompt. |
 | Why did the note panel look highlighted? | Sublime's `replace` leaves the selection over what it wrote. Cleared now — a reading surface selects nothing until the reader does. Same shape as the note prompt arriving fully selected. |
 | Does the interim Save As guard hold? | Yes, confirmed in the editor 2026-08-28. Nothing is written to the chosen path, the status bar says why, the tab comes back on the original document at the page you were reading, and `ctrl+s` afterwards still commits marks normally. |
