@@ -120,11 +120,33 @@ BAND_ANNOT = BAND_LINK
 # A PENDING annotation is a different matter: mutool has not drawn it,
 # because it is not in the file yet. So this one is painted, and it is the
 # only band on a page meant to be seen rather than felt.
-BAND_PENDING = translucent_png((255, 224, 0, 90))
+#
+# GREEN, and not the yellow it will become. It was (255, 224, 0, 90) --
+# byte for byte BAND_ALL, so translucent_png returned the same data URL and
+# an unsaved mark was pixel-identical to a search hit. The two mean opposite
+# things: a search hit is transient and costs nothing to lose, an unsaved
+# mark is work that a discard would take. Green also survives the moment it
+# matters most, which is a search running over a page you have just marked.
+#
+# The colour is a promise rather than a preview: what lands in the file is
+# HIGHLIGHT_COLOUR below, and the page is re-rendered on save, so the band
+# turning yellow IS the confirmation that the write happened.
+BAND_PENDING = translucent_png((110, 210, 90, 105))
 
 # What a highlight is written with. Yellow because that is what a highlight
 # is; the reader's other tools will show it the same way.
 HIGHLIGHT_COLOUR = (1.0, 1.0, 0.0)
+
+# What a page is made of, where nothing better is known.
+#
+# ASSUMED, and stated here rather than hidden in the one place it is used.
+# Nothing tells us a document's real paper colour: geometry() does not
+# report it, and the raster is a PNG this package encodes and never decodes.
+# White is right for effectively every document, and a dark-paper PDF trades
+# one flash for another -- no worse than painting the editor background,
+# which is what it did before. If that ever bites, the cheap refinement is a
+# one-pixel render of page 1: its single averaged pixel IS the paper.
+PAPER = (255, 255, 255)
 
 # A mark on its way OUT. It has to be painted too, and differently: the
 # annotation is still in the file, so mutool is still drawing it, and
@@ -801,7 +823,10 @@ class Viewer:
         self.last_stat = 0.0
         self.last_refit = 0.0
         self.ps = sublime.PhantomSet(view, "pdfpane")
-        self.placeholder = solid_png((48, 56, 65))
+        # Paper until refresh_placeholder has read the scheme, which is one
+        # tick away. It was a hardcoded Mariana grey, which meant the very
+        # first paint of a document was the one colour it would never be.
+        self.placeholder = solid_png(PAPER)
         self.tint = None            # (ink, paper) for scheme-matched dark mode
         self.cond = threading.Condition()
         self._wake = False
@@ -1236,6 +1261,15 @@ class Viewer:
         white page comes back black; a theme-coloured placeholder would then
         flash a light rectangle into a black document every time a page is
         evicted. Hence: rebuilt on every toggle, not set once at load.
+
+        The rule is one sentence: **a page arriving should change its
+        content, never its colour.** So the placeholder is whatever the
+        page will be when it lands, which is a different answer in each of
+        the three modes -- and getting it wrong is not a subtle defect. On
+        a dark scheme with the shipped `invert: "off"` this used to paint
+        the editor background, so every page flashed dark-to-white as it
+        arrived and collapsed back into a dark hole when it was evicted
+        behind the reader.
         """
         style = self.view.style() if hasattr(self.view, "style") else {}
         background = parse_color(style.get("background"))
@@ -1248,9 +1282,54 @@ class Viewer:
         elif self.invert:
             rgb = (0, 0, 0)
         else:
-            rgb = background
+            rgb = PAPER
         self.placeholder = solid_png(rgb)
         self._html.clear()          # placeholders are baked into the html
+
+    def restyle(self):
+        """Pick up a colour change, and put it on the screen. True if so.
+
+        One viewer's half of `restyle_all`, and also what
+        `on_activated_async` calls -- a scheme can change while a tab is not
+        focused, and there is no event for it that reaches a view.
+
+        Cheap when nothing moved, which is the common case and the reason
+        this can sit on an activation: two `view.style()` reads and a
+        comparison of two short strings.
+        """
+        if not self.view.is_valid() or self.layout is None:
+            return False
+        self._refresh_auto_invert()
+        before_tint, before_paper = self.tint, self.placeholder
+        self.refresh_placeholder()
+        if self.tint != before_tint:
+            self.invalidate()       # the rasters are stale too
+            return True
+        if self.placeholder != before_paper:
+            self.apply_phantoms()   # only the gaps between pages moved
+            return True
+        return False
+
+    def _refresh_auto_invert(self):
+        """Follow the scheme, for a tab that has not been told otherwise.
+
+        `invert: "auto"` was a load-time decision only: `_initial_invert`
+        runs once from `_loaded`, so a reader who set it and then switched
+        to a light scheme kept a document remapped for a dark one.
+
+        Only where `pdf_pane_invert` is unset. `set_invert` writes that key,
+        so a reader who has toggled inversion on this tab has CHOSEN, and a
+        scheme change must not overrule them.
+        """
+        if settings().get("invert", "off") != "auto":
+            return
+        if self.view.settings().get("pdf_pane_invert") is not None:
+            return
+        if not self.backend.supports_invert:
+            return
+        style = self.view.style() if hasattr(self.view, "style") else {}
+        r, g, b = parse_color(style.get("background"))
+        self.invert = (r + g + b) / 3.0 < 110
 
     def _tint_colours(self, style):
         """(ink, paper) for the scheme-matched dark mode, or None.
@@ -4280,6 +4359,14 @@ VIEW_SETTINGS = {
     # which was the open question. It is how Sublime does its widgets. See
     # `PdfPane Context.sublime-menu` for what that buys.
     "context_menu": "PdfPane Context.sublime-menu",
+    # What the status bar would otherwise say about a PDF. The buffer is
+    # one line per page and the syntax is Plain Text -- both are what makes
+    # everything else work, and both are lies when reported: a reader saw
+    # "Plain Text  Spaces: 4  Line 1, Column 1" sitting beside our own
+    # "Page 3 / 338". Three claims about a document that has no lines.
+    "show_line_column": False,
+    "show_syntax": False,
+    "show_indentation": False,
     "word_wrap": False,
     "gutter": False,
     "line_numbers": False,
@@ -4299,7 +4386,28 @@ def restyle_all():
     Called when the settings file changes, because invert_style decides
     whether a page is rendered through the tinted path at all -- and a
     raster made the other way is as stale as one made at the wrong width.
-    Only viewers whose colours actually moved are re-rendered.
+    Also when the COLOUR SCHEME changes, which until 2026-08-28 reached no
+    code path in this package at all.
+
+    Three things had to be right before a re-theme could be seen, and only
+    the first was:
+
+      * something has to notice. Only `PdfPane.sublime-settings` was
+        subscribed; `Preferences.sublime-settings` now is too;
+      * the guard has to test the right thing. It asked whether `tint` had
+        moved, and `_tint_colours` returns None whenever `invert` is off --
+        the shipped default -- so `tint` was None on both sides and the
+        guard never fired;
+      * something has to reach the SCREEN. `refresh_placeholder` rebuilds
+        the placeholder and drops the html memo, and neither pushes a
+        phantom, so every page already on screen kept the old colour until
+        an unrelated render happened to re-push it.
+
+    So: guard on the placeholder, which is what actually changed, and push.
+    `invalidate()` when the tint moved, because the RASTERS are stale then
+    too; `apply_phantoms()` when only the placeholder moved, because the
+    rasters are fine and re-rendering a document to recolour the gaps
+    between its pages would be a visible stall for nothing.
 
     A document that gained synctex data since it was opened is picked up
     here too: prepare_sync() is idempotent and declines for a document with
@@ -4308,10 +4416,7 @@ def restyle_all():
     for viewer in list(VIEWERS.values()):
         if not viewer.view.is_valid() or viewer.layout is None:
             continue
-        before = viewer.tint
-        viewer.refresh_placeholder()
-        if viewer.tint != before:
-            viewer.invalidate()
+        viewer.restyle()
         viewer.prepare_sync()
 
 
@@ -4344,6 +4449,20 @@ def prepare_view(view, path):
         s.set(key, value)
     view.set_scratch(True)
     view.assign_syntax("Packages/Text/Plain text.tmLanguage")
+    # A new view carries one empty selection at offset 0, and with
+    # `caret_style: "solid"` that is a solid caret parked in the chrome
+    # strip above page 1 -- editor furniture over the paper, in a tab whose
+    # buffer the reader is never meant to see. Cleared here rather than
+    # suppressed by a setting, because there is no setting: the caret is
+    # drawn for a selection, so the selection is the thing to remove.
+    #
+    # NOT permanent, and must not be: `_find_afterwards` in pdfpane.py puts
+    # a saved selection back deliberately, after Sublime's own find has run
+    # over this buffer. This only decides what a tab starts with.
+    try:
+        view.sel().clear()
+    except Exception:
+        pass                        # a view is a view, but not always ours
     try:
         view.retarget(path)
     except Exception as e:                  # an API that grew a guard

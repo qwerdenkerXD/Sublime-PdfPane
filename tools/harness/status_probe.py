@@ -186,6 +186,86 @@ for _ in range(20):
 check("and does not defeat the change-guard", COUNT["status"] == 0,
       "%d writes over 20 ticks" % COUNT["status"])
 
+# ----------------------------------------------------------------------
+# a colour-scheme change reaches the screen
+# ----------------------------------------------------------------------
+# Three things had to be right and only the first was. Nothing subscribed to
+# Preferences; the guard asked whether `tint` had moved, which is None on
+# both sides whenever invert is off (the shipped default); and even when it
+# fired, refresh_placeholder pushes no phantom, so the pages already on
+# screen kept the old colour. Each of the three checks below fails on its
+# own if that part is put back.
+themed = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+themed.layout = Layout([Box() for _ in range(4)], chrome=24.0)
+themed.layout.set_width(800)
+themed.width = 800
+themed.visible = (0, 2)
+PUSHED = []
+themed.apply_phantoms = lambda: PUSHED.append("phantoms")
+themed.invalidate = lambda: PUSHED.append("invalidate")
+
+themed.refresh_placeholder()
+check("nothing to do when the scheme has not moved",
+      themed.restyle() is False and PUSHED == [], repr(PUSHED))
+
+# A page that is not resident is PAPER, not the editor background: on a dark
+# scheme the old answer flashed dark-to-white as each page landed.
+check("an unloaded page is paper, not the editor background",
+      themed.placeholder == V.solid_png(V.PAPER),
+      "background is #303841 here")
+
+# Now the reader switches to a light scheme, with invert OFF.
+#
+# NOTHING should happen, and that is the finding rather than a gap: once the
+# placeholder is paper, an untinted page has no scheme-dependent part left.
+# The rasters are the document's own colours and the gaps are paper, so a
+# re-theme cannot make either stale. Painting the placeholder the editor
+# background is what used to couple them.
+themed.view.style = lambda: {"background": "#ffffff"}
+check("a re-theme moves nothing when the page is not tinted",
+      themed.restyle() is False and PUSHED == [], repr(PUSHED))
+
+# Tinted dark mode is the case that does move: there the paper IS the
+# editor background, so a new scheme means new rasters. This is what the
+# old `tint` guard got right and it must keep working.
+themed.invert = True
+themed.refresh_placeholder()
+del PUSHED[:]
+themed.view.style = lambda: {"background": "#101820"}
+check("a re-theme in tinted dark mode is noticed",
+      themed.restyle() is True, "restyle() said False")
+check("and re-rasterises, because the pages themselves are stale",
+      PUSHED == ["invalidate"], repr(PUSHED))
+del PUSHED[:]
+check("once, not on every look", themed.restyle() is False and PUSHED == [],
+      repr(PUSHED))
+
+# `invert: "auto"` was a load-time decision only: a reader who set it and
+# then switched to a light scheme kept a document remapped for a dark one.
+auto = V.Viewer(FakeView(), "/tmp/a.pdf", FakeBackend())
+auto.layout = Layout([Box() for _ in range(4)], chrome=24.0)
+auto.layout.set_width(800)
+auto.width = 800
+auto.apply_phantoms = lambda: None
+auto.invalidate = lambda: None
+V.settings().set("invert", "auto")
+auto.view.style = lambda: {"background": "#101820"}
+auto.invert = auto._initial_invert()
+check("auto follows a dark scheme at load", auto.invert is True)
+auto.view.style = lambda: {"background": "#fdf6e3"}
+auto.restyle()
+check("and follows the scheme when it changes", auto.invert is False)
+
+# But not over the reader. set_invert writes pdf_pane_invert, and a tab
+# whose inversion was chosen by hand must keep it.
+auto.view.settings().set("pdf_pane_invert", True)
+auto.invert = True
+auto.view.style = lambda: {"background": "#fdf6e3"}
+auto.restyle()
+check("a tab told what to do is not overruled by the scheme",
+      auto.invert is True)
+V.settings().set("invert", "off")
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

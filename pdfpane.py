@@ -930,6 +930,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # bytes, the tab repairs itself instead of staying broken until
             # it is closed. Two API calls when nothing is wrong.
             viewer.ensure_buffer()
+            # The same shape, for colour. The Preferences hook catches a
+            # scheme changed through the settings file, but not one that
+            # arrives another way -- an OS light/dark switch driving `auto`,
+            # or a per-project `color_scheme` that takes effect when a
+            # window is focused. Two style() reads and a string compare when
+            # nothing moved, which is every activation but the rare one.
+            viewer.restyle()
 
     # The command interception above is the guard; this is what happens if it
     # ever fails. Sublime is being told the buffer belongs to the PDF, and the
@@ -3056,6 +3063,15 @@ def plugin_loaded():
     # A changed backend preference or tool path should not need a restart.
     # Existing tabs keep the backend they opened with; reload one to move it.
     V.settings().add_on_change("pdfpane", _settings_changed)
+    # And the reader's COLOUR SCHEME, which until 2026-08-28 reached no code
+    # path in this package at all: a re-theme left every page sitting on the
+    # old scheme's colour until something unrelated redrew it. There is no
+    # event for a scheme change -- it is a Preferences key like any other,
+    # so this is the only way to hear about it.
+    sublime.load_settings(PREFERENCES).add_on_change("pdfpane", V.restyle_all)
+
+
+PREFERENCES = "Preferences.sublime-settings"
 
 
 def _settings_changed():
@@ -3069,6 +3085,7 @@ def _settings_changed():
 
 def plugin_unloaded():
     V.settings().clear_on_change("pdfpane")
+    sublime.load_settings(PREFERENCES).clear_on_change("pdfpane")
     V.shutdown()
     # The self-check's own probe phantoms, which outlive the report tab.
     try:
