@@ -490,32 +490,13 @@ check("the two that ARE booleans are booleans",
       V.VIEW_SETTINGS["show_syntax"] is False
       and V.VIEW_SETTINGS["show_indentation"] is False)
 
-# A RESTORED tab wears Sublime's furniture until prepare_view runs, and
-# prepare_view waits on renderer discovery -- seconds. Sublime does not
-# persist these settings with the session (the session file here held five
-# pdf_pane_path entries and not one show_line_column), so the tab reverts to
-# the defaults and shows the selection count over an empty selection: "0
-# selection regions". quiet_view is the same settings without the wait.
-restored = FakeView()
-restored.settings().set("pdf_pane_path", "/tmp/x.pdf")
-check("a restored tab starts with none of them",
-      restored.settings().get("show_line_column") is None)
-V.quiet_view(restored)
-for key in ("show_line_column", "show_syntax", "gutter", "context_menu"):
-    check("quiet_view sets %s with no renderer" % key,
-          restored.settings().get(key) == V.VIEW_SETTINGS[key],
-          repr(restored.settings().get(key)))
-check("and every key it sets is one VIEW_SETTINGS has",
-      all(k in V.VIEW_SETTINGS for k in V.DISPLAY_SETTINGS),
-      repr([k for k in V.DISPLAY_SETTINGS if k not in V.VIEW_SETTINGS]))
-
-# prepare_view MUST NOT clear the selection, and this is the check that says
-# why, because the reason is not visible from the code. Clearing it takes the
-# caret off the strip above page 1 -- which reads like an improvement, and
-# was tried -- and makes the status bar say "0 selection regions" for the
-# life of the tab, because that indicator counts the selection and zero is a
-# count. show_line_column does not govern it. A caret in a 24-pixel strip is
-# quieter than a sentence about a selection nobody can make.
+# prepare_view CLEARS the selection, and the reason is not the caret. A
+# selection that survives in this buffer is one Sublime reports the size of:
+# a tab left alone came back reading "279 characters selected", permanently,
+# because the session restores whatever the reader last had over a buffer of
+# page numbers. An empty one reports "0 selection regions" instead, which is
+# shorter and lasts only until prepare_view runs. Both were tried in the
+# editor; this is the smaller.
 import ast as _ast
 _src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          "PdfPane", "viewer.py"), encoding="utf-8").read()
@@ -523,7 +504,7 @@ _prep = [n for n in _ast.walk(_ast.parse(_src))
          if isinstance(n, _ast.FunctionDef) and n.name == "prepare_view"]
 _clears = [n for n in _ast.walk(_prep[0])
            if isinstance(n, _ast.Attribute) and n.attr == "clear"] if _prep else []
-check("prepare_view does not clear the selection", _prep and not _clears,
+check("prepare_view clears the selection", bool(_prep and _clears),
       "%d clear() call(s)" % len(_clears))
 
 print()

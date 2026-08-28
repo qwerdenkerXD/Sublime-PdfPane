@@ -4712,38 +4712,23 @@ def restyle_all():
         viewer.prepare_sync()
 
 
-#: The subset of VIEW_SETTINGS that only affects what is DRAWN. Applying
-#: these needs no renderer, no Viewer and no geometry -- see quiet_view.
-DISPLAY_SETTINGS = ("context_menu", "show_line_column", "show_syntax",
-                    "show_indentation", "gutter", "line_numbers",
-                    "highlight_line", "draw_indent_guides",
-                    "draw_white_space", "rulers", "word_wrap")
-
-
-def quiet_view(view):
-    """Strip the editor furniture off a restored tab, at once.
-
-    A tab restored from the session comes back with `pdf_pane_path` -- which
-    is how the sweep finds it -- and WITHOUT the display settings, because
-    Sublime does not persist those: the session file here held five
-    pdf_pane_path entries and not one show_line_column. So a restored tab
-    reverts to the defaults until prepare_view runs, and prepare_view waits
-    on renderer discovery, which is seconds.
-
-    For those seconds the tab showed "0 selection regions" -- the count,
-    because show_line_column is back to "enabled" and the selection is the
-    empty one we left it. Reported from the editor 2026-08-28, after the
-    fix for the same string in the steady state.
-
-    None of it needs the renderer. Identifying the tab is a settings read
-    the sweep has already done, so this runs first and the wait becomes
-    invisible.
-    """
-    s = view.settings()
-    for key in DISPLAY_SETTINGS:
-        if key in VIEW_SETTINGS:
-            s.set(key, VIEW_SETTINGS[key])
-
+# NO quiet_view, and the absence is a finding rather than an oversight.
+#
+# A tab restored from the session shows "0 selection regions" until
+# prepare_view runs, because Sublime persists our own `pdf_pane_path` and
+# not its display settings -- five of the former in the session file here,
+# none of the latter -- and prepare_view waits on renderer discovery. So the
+# display half was split out and applied on the plugin_loaded sweep, ahead
+# of that wait.
+#
+# It made the count PERMANENT instead of transient. Measured from the
+# editor: "now it appears all the time." The likeliest reading is that the
+# sweep runs before Sublime has finished restoring the view's own settings,
+# so the early write is clobbered by the restore and the later one lands on
+# a view whose state has already been decided -- i.e. the wait was not the
+# problem, and moving work in front of it lost a race that was not visible.
+#
+# Left as it was: the window is a second or two on a restored tab, once.
 
 def prepare_view(view, path):
     """Mark a view as ours and strip the editor furniture off it.
@@ -4774,22 +4759,24 @@ def prepare_view(view, path):
         s.set(key, value)
     view.set_scratch(True)
     view.assign_syntax("Packages/Text/Plain text.tmLanguage")
-    # THE SELECTION IS LEFT ALONE, and that is a decision rather than an
-    # omission. A new view carries one empty selection at offset 0, and with
-    # `caret_style: "solid"` that is a caret parked in the chrome strip
-    # above page 1 -- which the UX review flagged as editor furniture over
-    # the paper, and which clearing the selection does remove.
+    # CLEARED, and the reason is not the caret. A selection that survives in
+    # this buffer is one Sublime reports the size of: a tab left alone came
+    # back reading "279 characters selected", permanently, because the
+    # session restores whatever selection the reader last had over a buffer
+    # of page numbers they never meant to select. Measured from the editor
+    # 2026-08-28, by trying it both ways.
     #
-    # It also makes the status bar read "0 selection regions", permanently:
-    # that indicator counts the selection, and zero is a count like any
-    # other. `show_line_column: "disabled"` does not govern it. Reported
-    # twice from the editor 2026-08-28 -- first as a transient on a restored
-    # tab, then, after that was fixed, as the steady state.
+    # An empty selection reports "0 selection regions" instead, which is
+    # shorter and appears only until this runs. Neither is good; this one is
+    # smaller and it takes the caret off the strip above page 1 as well.
     #
-    # So the cure was worse than the complaint, and the complaint was mine
-    # rather than the reader's: nobody had mentioned the caret. A caret in a
-    # 24-pixel strip between pages is quieter than a sentence in the status
-    # bar claiming something about a selection that cannot be made.
+    # NOT permanent, and must not be: `_find_afterwards` in pdfpane.py puts
+    # a saved selection back deliberately, after Sublime's own find has run
+    # over this buffer. This only decides what a tab starts with.
+    try:
+        view.sel().clear()
+    except Exception:
+        pass                        # a view is a view, but not always ours
     try:
         view.retarget(path)
     except Exception as e:                  # an API that grew a guard
