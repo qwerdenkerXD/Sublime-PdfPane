@@ -46,42 +46,18 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. Save As writes a copy — confirmed working 2026-08-29
+## 2. Save As — confirmed working 2026-08-29
 
-The route itself is confirmed: the dialog opens, the copy is written with
-the mark in it, the original is untouched, and nothing errors. What is left
-here are the edges nobody has been through yet.
+The whole route is confirmed: the dialog opens first time, the copy is
+written with the mark in it, the original is untouched and reads clean, a
+second Save As offers the COPY's name, `ctrl+s` on the copy commits in
+place, and a read-only target is refused by Sublime before it reaches us.
+One thing is still owed:
 
-- [ ] **`ctrl+s`, then `ctrl+shift+s` IMMEDIATELY.** The Save As must open
-      first time. It did nothing before: `retarget` starts a file load that
-      Sublime leaves queued, and the command dispatched while it is pending
-      is swallowed — confirmed by waiting three seconds, which worked.
-      The `revert` tried first did NOT close it. The reload logs
-      `reloading <path>`, and a retarget's load is measured not to report as
-      one — so it is Sublime's file-change WATCHER, reacting to our own
-      annotation write under a tab still naming the document. The divert now
-      happens before the write instead. **Second experiment, still not a
-      settled fix** — if the first press still does nothing, the watcher
-      follows the file rather than the view and this line of attack is
-      finished.
-- [ ] **And the same for any other keystroke after a save** — a highlight,
-      `ctrl+r`, a scroll. Every save opened that window, so a Save As was
-      only where it was noticed.
-- [ ] **Open the original afterwards** and check it really has no mark. The
-      console says it is unchanged; nobody has looked at it in a reader.
-- [ ] **Save As to a path you cannot write** (a read-only folder). Sublime's
-      own write fails, so `on_post_save` never comes and a 5-second timer is
-      what puts the tab back. Nothing should be created, the tab should end
-      up on the original, and the marks should still be pending.
-- [ ] **Then `ctrl+s` on the copy**: it is an ordinary document now, so a
-      further mark commits into it in place — the ordinary save path, with
-      the divert, which is untouched by any of this.
-- [ ] **And Save As a SECOND time**, from the copy. The dialog must offer
-      the copy's name, not the original's.
 - [ ] **Does `set_name` alone clear `file_name()`?** Two lines in the
       console, on any ordinary file — `docs/PLAN.md` carries them. The fix
-      is right either way; the mechanism is an inference from one traceback
-      and belongs in the measured facts only once it is measured.
+      shipped is right either way; the mechanism is an inference from one
+      traceback and belongs in the measured facts only once measured.
 
 ## 3. Annotations — one design problem left
 

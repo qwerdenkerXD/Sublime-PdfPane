@@ -64,6 +64,30 @@ The trade this design accepts, stated once: the file the reader names holds
 ORIGINAL is never opened for writing at any point, which is the guarantee
 the package exists for.
 
+### The swallowed keystroke after a save — fixed 2026-08-29
+
+A command pressed within about a second of a `ctrl+s` did nothing at all.
+Found on Save As, but it was never specific to it: an outline press went the
+same way. Sublime WATCHES the file a view is pointed at, and `on_pre_save`
+wrote the marks into the PDF while the tab still named it, so the watcher
+reloaded about a second later and took the command with it.
+
+The discriminator, which is worth keeping: **a retarget's load does not
+report as a reload** (`on_reload` never fires, measured 2026-08-26) and the
+watcher's load **logs `reloading <path>`**. That is how the two were told
+apart after a `revert` failed to close the window.
+
+The divert now happens BEFORE the write. The reload still comes — the
+watcher follows the file, not the view — but it no longer swallows
+anything: `pdf_pane_outline` and `prompt_save_as` both dispatched inside
+the window and both ran.
+
+**Left as-is, on purpose:** every save is still followed by a full re-read
+of the document and a buffer rebuild (`poll()` catches it, one line per
+page again). On a 2.8 MB file that is real work for nothing. Not a defect
+and nothing depends on it, but if saves ever feel heavy, this is where it
+is going.
+
 ### To measure in the editor: does `set_name` clear `file_name()`?
 
 Inferred, not measured, 2026-08-29. After a Save As the view answered
