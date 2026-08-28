@@ -472,6 +472,24 @@ check("while a real jump does",
       toc.view.settings().get("pdf_pane_page") == 9,
       repr(toc.view.settings().get("pdf_pane_page")))
 
+# ----------------------------------------------------------------------
+# the view settings that quiet Sublime's own half of the status bar
+# ----------------------------------------------------------------------
+# `show_line_column` is NOT a boolean. Sublime's own
+# Preferences.sublime-settings documents "enabled", "compact", "disabled",
+# and passing False fell through to the selection count -- so a PdfPane tab
+# read "0 selection regions", which is worse than the "Line 1, Column 1" it
+# was meant to remove. The other two are booleans in the same file.
+check("show_line_column is one of the values Sublime documents",
+      V.VIEW_SETTINGS["show_line_column"] in ("enabled", "compact",
+                                              "disabled"),
+      repr(V.VIEW_SETTINGS["show_line_column"]))
+check("and it is the one that hides it",
+      V.VIEW_SETTINGS["show_line_column"] == "disabled")
+check("the two that ARE booleans are booleans",
+      V.VIEW_SETTINGS["show_syntax"] is False
+      and V.VIEW_SETTINGS["show_indentation"] is False)
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

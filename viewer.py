@@ -4647,7 +4647,16 @@ VIEW_SETTINGS = {
     # everything else work, and both are lies when reported: a reader saw
     # "Plain Text  Spaces: 4  Line 1, Column 1" sitting beside our own
     # "Page 3 / 338". Three claims about a document that has no lines.
-    "show_line_column": False,
+    #
+    # `show_line_column` IS NOT A BOOLEAN. Sublime documents it in its own
+    # Preferences.sublime-settings as "enabled", "compact" or "disabled",
+    # and False is none of those -- it fell through to the count, so the bar
+    # read "0 selection regions" instead, which is worse than what it
+    # replaced: reported from the editor 2026-08-28, and a direct
+    # consequence of clearing the selection below to take the caret off the
+    # page. The other two really are booleans; Sublime says so in the same
+    # file. Read there rather than assumed, this time.
+    "show_line_column": "disabled",
     "show_syntax": False,
     "show_indentation": False,
     "word_wrap": False,
