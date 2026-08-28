@@ -61,15 +61,18 @@ save refusal. Two consequences reach ordinary reading:
       should still be pending.
 - [ ] **Then `ctrl+s` on the copy**: it is an ordinary document now, so a
       further mark commits into it in place.
-- [ ] **The error that fired over a document that HAD saved.** Reported
-      2026-08-29. Everything after the backend write in `flush_pending` is
-      bookkeeping and repaint, and `on_pre_save` reported an exception from
-      any of it as *"could not write the annotations ... they are still
-      unsaved"* — in a modal. The two halves are split now and the tail
-      prints its traceback to the console. **If it fires again, open the
-      console (ctrl+`) and send the line:** a `PdfPane: ... was written,
-      but refreshing the tab afterwards failed` names the repaint, anything
-      else means the write really did fail and the wording was right.
+- [ ] **No "Unable to save" dialog.** The copy was written correctly and
+      Sublime then said it could not be — with an empty error string,
+      because nothing failed at the OS. `_divert` retargeted the view off
+      the destination during `on_pre_save`, and `prompt_save_as` has
+      already committed to one by then. Sublime's write now lands on the
+      chosen path and the copy goes over it in `on_post_save`. **Check the
+      console too: the only PdfPane line should be `wrote <name>`.**
+- [ ] **The brief page-number buffer.** The inverted order means the file
+      you named holds 223 bytes of ` 1 / 28` between Sublime's write and
+      ours. It should never be visible — but if a Save As is interrupted,
+      that is what is at the new path. The ORIGINAL is untouched either
+      way, which is the guarantee that matters.
 - [ ] **And Save As a SECOND time**, from the copy. The dialog must offer
       the copy's name, not the original's — it offered the original before,
       proposing to overwrite the very file the reader had just chosen not

@@ -760,6 +760,25 @@ check("and that rename is what says this is a Save As",
       listener._is_save_as(cv, copy_src))
 listener.on_pre_save(cv)
 
+# NOTHING is written yet, and that is the fix. on_pre_save used to write
+# the copy here and retarget the view off the destination so Sublime's own
+# write would miss it -- which made Sublime abandon the save with "Unable
+# to save <target>" and an EMPTY error string, over a copy that was on the
+# disk and correct. Measured in the editor 2026-08-29. So the tab must be
+# left pointing exactly where Sublime put it.
+check("the tab is NOT moved off the destination mid-save",
+      cv.file_name() == target, cv.file_name())
+check("and nothing is written until Sublime has finished",
+      not os.path.exists(target))
+check("so the marks are still pending", len(cw.pending) == 1)
+
+# Sublime writes the page-number buffer to the chosen path and reports
+# success. That is the window this design accepts: the reader's NEW file
+# holds " 1 / 28" for the length of one write.
+with open(target, "wb") as fh:
+    fh.write(b" 1 / 28\n")
+listener.on_post_save(cv)
+
 check("the copy exists at the path the reader named",
       os.path.isfile(target))
 check("THE ORIGINAL IS UNTOUCHED, which is the whole point",
@@ -783,15 +802,36 @@ check("and so does the setting the restore sweep finds tabs by",
 check("and the tab is captioned with the copy, not the original",
       cv.name == os.path.basename(target), repr(cv.name))
 check("nothing is left pending", not cw.pending)
-listener.on_post_save(cv)
 check("and the tab carries the copy's name afterwards",
       cv.file_name() == target, cv.file_name())
 
-# Sublime's own write must never reach the chosen path: what it would put
-# there is the page-number buffer.
-check("Sublime's write was diverted off the copy",
+# The page-number buffer Sublime put there is gone: the copy went over it.
+check("the copy overwrote what Sublime wrote, so it is a PDF",
       open(target, "rb").read(4) == b"%PDF",
       repr(open(target, "rb").read(4)))
+
+# A Save As of ours in flight must not register a second one -- that would
+# queue two writes and two abandon-timers for one gesture.
+listener._saving_as[cv.id()] = (target, copy_src)
+check("a Save As already in flight is not a new one",
+      not listener._is_save_as(cv, copy_src))
+listener._saving_as.pop(cv.id(), None)
+
+# And when Sublime's own write never lands -- a read-only folder -- nothing
+# of ours may land either, and the tab goes back to the document it was on.
+gone = os.path.join(as_tmp, "never written.pdf")
+cw.add_pending(PageAnnotation(0, "Highlight", [(60.0, 60.0, 140.0, 74.0)],
+                              "", V.HIGHLIGHT_COLOUR))
+cv._name = gone
+listener.on_pre_save(cv)
+listener._save_as_abandoned(cv, target)
+check("an abandoned Save As writes nothing", not os.path.exists(gone))
+check("and puts the tab back on the document it was on",
+      cv.file_name() == target, cv.file_name())
+check("and keeps the marks, so the next save tries again",
+      len(cw.pending) == 1, "%d" % len(cw.pending))
+cw.pending = []
+cv._name = target
 
 # A divert in flight means the name on the tab is OURS. Without this guard a
 # second on_pre_save during a save reads the throwaway as a Save As target

@@ -284,23 +284,24 @@ listener.on_post_save(marked)
 
 # Save As, with the rename already done -- which is the order Sublime uses,
 # measured 2026-08-28, and the reason a Save As can be told from a Save at
-# all. SUBLIME's write must still never land on the file the reader named:
-# what it would put there is the page-number buffer. Ours does, and the tab
-# follows it -- write_probe holds that end, against a real document.
+# all. Sublime's write DOES land on the file the reader named now, and ours
+# goes over it in on_post_save; write_probe holds that end against a real
+# document. This used to divert the view off the destination so Sublime's
+# write would miss it, and Sublime cannot finish a save whose destination
+# moves under it -- measured 2026-08-29, "Unable to save <target>" with an
+# empty error string, over a copy that was written and correct.
 chosen = os.path.join(tmp, "a copy.pdf")
 marked._name = chosen
 MESSAGES[:] = []
 listener.on_pre_save(marked)
-# NOT "check that `chosen` does not exist": Sublime does the writing, so
-# nothing here would create it either way and the check would pass with the
-# diversion removed. What stops that write is the diversion, so that is
-# what is asserted -- it fails when the guard is taken out.
-check("Sublime's own write is pointed away from the file you named",
-      marked.file_name() not in (chosen, pdf), marked.file_name())
-check("and the tab is told what happened, naming both files",
+check("the tab is left where Sublime put it, so the save can finish",
+      marked.file_name() == chosen, marked.file_name())
+check("and nothing of ours is written before Sublime is done",
+      not MESSAGES, repr(MESSAGES[-1:]))
+listener.on_post_save(marked)
+check("the copy is written once Sublime has finished, naming both files",
       bool(MESSAGES) and "a copy.pdf" in MESSAGES[-1]
       and "slides.pdf" in MESSAGES[-1], repr(MESSAGES[-1:]))
-listener.on_post_save(marked)
 check("and afterwards the tab wears the COPY, not the original -- a Save "
       "As moves you onto what you saved",
       marked.file_name() == chosen, marked.file_name())
