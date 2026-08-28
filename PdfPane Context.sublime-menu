@@ -1,0 +1,48 @@
+// PHASE 0 PROBE, 2026-08-28. Three unmeasured things, one right-click.
+//
+// M1  Does the `context_menu` VIEW SETTING accept a package-local file by
+//     bare name? Sublime's own Widget.sublime-settings carries
+//     "context_menu": "Widget Context.sublime-menu", and every known use
+//     names a file inside Packages/Default. If this menu REPLACES the one
+//     you normally get -- no Cut/Copy/Paste, no annotation entries, only
+//     the three rows below -- the answer is yes and PdfPane can own the
+//     whole menu over a page.
+//
+// M2  Does the click event reach a command nested inside "children"?
+//     Press the nested probe, then the flat one, and compare what the
+//     console prints. If the nested press carries no x/y, a Copy submenu
+//     cannot be context-sensitive and the menu falls back to flat entries.
+//
+// M3  Does Sublime hide a submenu parent whose children are all invisible?
+//     The third entry's only child is a find command, whose is_visible()
+//     is false over a page. If "PdfPane: nothing should be here" still
+//     appears, a parent cannot gate itself and `Copy` would show over
+//     blank paper with an empty submenu.
+//
+// Delete this file, or grow it into the real menu, once the answers are in.
+[
+	{
+		"caption": "PdfPane: nested probe",
+		"children":
+		[
+			{
+				"caption": "What did this press carry?",
+				"command": "pdf_pane_context_probe"
+			}
+		]
+	},
+	{
+		"caption": "PdfPane: flat probe",
+		"command": "pdf_pane_context_probe"
+	},
+	{
+		"caption": "PdfPane: nothing should be here",
+		"children":
+		[
+			{
+				"caption": "Find next",
+				"command": "pdf_pane_menu_find", "args": {"do": "next"}
+			}
+		]
+	}
+]
