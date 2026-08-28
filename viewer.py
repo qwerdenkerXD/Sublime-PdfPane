@@ -154,6 +154,32 @@ PAPER = (255, 255, 255)
 # have no sign that a save is about to take it away.
 BAND_REMOVING = translucent_png((200, 60, 60, 70))
 
+# THE SAME MARKS, over a page that is dark.
+#
+# Reported from the editor 2026-08-28: *"the color is not scheme-specific if
+# I have inverted pages"*. The argument for leaving bands alone was that
+# they sit on PAPER rather than on the editor background, so the reader's
+# theme is none of their business -- which is true, and is exactly why this
+# is needed. With `invert` on, the paper IS derived from the scheme, so the
+# bands inherit the dependency the argument claimed they did not have. A
+# translucent wash tuned for white paper is a different colour over a dark
+# page: the hue survives and the contrast does not.
+#
+# Lifted rather than re-hued: the same marks mean the same things, so a
+# highlight stays yellow and a removal stays red. What changes is that they
+# are mixed toward white instead of toward black, and carry a little more
+# alpha, because a wash that reads on white paper disappears into a dark one.
+#
+# `invert` is the whole question -- both inversion styles produce a dark
+# page, and with it off the paper is PAPER.
+DARK_PAPER_BANDS = {
+    "all": translucent_png((255, 238, 130, 115)),
+    "current": translucent_png((255, 176, 74, 165)),
+    "pending": translucent_png((150, 240, 130, 130)),
+    "removing": translucent_png((255, 120, 120, 100)),
+    "flash": translucent_png((130, 210, 255, 135)),
+}
+
 # A sticky note is an icon rather than a region, so it needs a box of its
 # own. 18 pt is what mupdf draws one at, so the band painted while it is
 # pending sits where the icon will.
@@ -500,6 +526,22 @@ PROBE_COLOURS = ["GREEN", "ORANGE", "MAGENTA", "BLUE"]
 BAND_FLASH = translucent_png((90, 190, 255, 110))
 FLASH_MS = 1400
 
+# The light-paper palette, which is what every one of these has always been.
+# Named here so the two sets are declared side by side and neither can drift
+# without the other being looked at.
+LIGHT_PAPER_BANDS = {
+    "all": BAND_ALL,
+    "current": BAND_CURRENT,
+    "pending": BAND_PENDING,
+    "removing": BAND_REMOVING,
+    "flash": BAND_FLASH,
+}
+
+
+def band_palette(dark_paper):
+    """The painted bands, tuned for the paper they will lie on."""
+    return DARK_PAPER_BANDS if dark_paper else LIGHT_PAPER_BANDS
+
 VIEWERS = {}                    # view id -> Viewer
 _ticking = False
 
@@ -827,6 +869,7 @@ class Viewer:
         # tick away. It was a hardcoded Mariana grey, which meant the very
         # first paint of a document was the one colour it would never be.
         self.placeholder = solid_png(PAPER)
+        self.bands = LIGHT_PAPER_BANDS
         self.tint = None            # (ink, paper) for scheme-matched dark mode
         self.cond = threading.Condition()
         self._wake = False
@@ -1284,6 +1327,12 @@ class Viewer:
         else:
             rgb = PAPER
         self.placeholder = solid_png(rgb)
+        # The marks go with it: `invert` decides whether the page they lie
+        # on is dark, and a wash tuned for white paper disappears into one
+        # that is not. Rebuilt here because this is already the one place
+        # that knows, and it already drops the memo the bands are baked
+        # into.
+        self.bands = band_palette(self.invert)
         self._html.clear()          # placeholders are baked into the html
 
     def restyle(self):
@@ -3793,7 +3842,8 @@ class Viewer:
                                 -area, rect, width_pt, src, href, pad, title))
 
         if self.flash is not None and self.flash[0] == page and self.layout:
-            add([self.flash[1]], self.layout.boxes[page].w_pt, BAND_FLASH,
+            add([self.flash[1]], self.layout.boxes[page].w_pt,
+                self.bands["flash"],
                 None, rank=BAND_RANK_FLASH)
 
         if self.probe is not None and self.probe[0] == page and self.layout:
@@ -3816,8 +3866,9 @@ class Viewer:
             current = cursor[1] if (cursor and cursor[0] == page) else -1
             shown = self._capped_hits(page, per_hit, width_pt, current)
             for i in shown:
-                add(per_hit[i], width_pt, BAND_CURRENT if i == current
-                    else BAND_ALL, None, rank=BAND_RANK_HIT)
+                add(per_hit[i], width_pt,
+                    self.bands["current"] if i == current
+                    else self.bands["all"], None, rank=BAND_RANK_HIT)
 
         # Annotations. NOT painted -- mutool draws them into the page
         # image already, so a band of ours would double the ink and shift
@@ -3840,7 +3891,8 @@ class Viewer:
             for mark in self.pending:
                 if mark.annot.page != page:
                     continue
-                src = BAND_PENDING if mark.op == "add" else BAND_REMOVING
+                src = (self.bands["pending"] if mark.op == "add"
+                       else self.bands["removing"])
                 for rect in mark.annot.rects:
                     add([rect], width_pt, src, None,
                         rank=BAND_RANK_ANNOT, title=_pending_label(mark))

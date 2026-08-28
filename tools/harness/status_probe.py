@@ -240,6 +240,28 @@ del PUSHED[:]
 check("once, not on every look", themed.restyle() is False and PUSHED == [],
       repr(PUSHED))
 
+# The marks follow the paper, which is the half of "bands are scheme-
+# independent" that was wrong: with invert on, the paper IS derived from the
+# scheme, so a wash tuned for white disappears into a dark page. Every other
+# probe runs with invert off, so without this the dark palette would never
+# be exercised at all and the swap could quietly stop happening.
+check("a tinted page takes the dark-paper marks",
+      themed.bands is V.DARK_PAPER_BANDS)
+themed.invert = False
+themed.refresh_placeholder()
+check("and an ordinary page takes the light ones",
+      themed.bands is V.LIGHT_PAPER_BANDS)
+check("which are the constants the rest of the package still names",
+      themed.bands["all"] == V.BAND_ALL
+      and themed.bands["pending"] == V.BAND_PENDING)
+check("and the two palettes really differ, mark for mark",
+      all(V.DARK_PAPER_BANDS[k] != V.LIGHT_PAPER_BANDS[k]
+          for k in V.LIGHT_PAPER_BANDS),
+      repr(sorted(V.LIGHT_PAPER_BANDS)))
+check("an unsaved mark is not the colour of a search hit, on either paper",
+      V.LIGHT_PAPER_BANDS["pending"] != V.LIGHT_PAPER_BANDS["all"]
+      and V.DARK_PAPER_BANDS["pending"] != V.DARK_PAPER_BANDS["all"])
+
 # `invert: "auto"` was a load-time decision only: a reader who set it and
 # then switched to a light scheme kept a document remapped for a dark one.
 auto = V.Viewer(FakeView(), "/tmp/a.pdf", FakeBackend())
