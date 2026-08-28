@@ -98,6 +98,20 @@ long with nothing to explain why.
 | macOS | `brew install mupdf-tools` | `brew install poppler` |
 | Windows | `winget install ArtifexSoftware.mutool` | `winget install oschwartz10612.Poppler` |
 
+**If you write LaTeX on Debian or Ubuntu, you probably have MuPDF already and
+never installed it.** `texlive-binaries` depends on `dvisvgm`, which depends
+on `mupdf-tools` — so a TeX Live install brings `mutool` with it, which is
+the fast backend arriving for free at exactly the readers this package is
+for. Run **PdfPane: Self-check** before installing anything; it says what was
+found and where. That chain is a Debian packaging decision and nothing more:
+it does not follow on Fedora or Arch, and MacTeX is a separate distribution
+that makes no such promise.
+
+Homebrew works on Linux as well as macOS, and is worth knowing about if your
+distribution's MuPDF is old — 1.28.3 against Ubuntu's 1.23.10 at the time of
+writing. `mupdf` and `mupdf-tools` are the same binaries and conflict with
+each other; either will do.
+
 `winget` ships with Windows and needs nothing set up. `scoop install mupdf`
 from the `extras` bucket is the same thing without admin rights, and carries
 a newer MuPDF. Either puts `mutool.exe` on `PATH`, where PdfPane finds it
