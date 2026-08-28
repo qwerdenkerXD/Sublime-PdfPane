@@ -28,18 +28,14 @@
     // listener can veto, and it wrote the file. A key binding in this
     // context is, and it is the same mechanism every other key here uses.
     //
-    // The two keys do NOT mean the same thing, and the "as" argument is
-    // what tells them apart. super+s commits pending annotation marks into
-    // the document; super+shift+s means "write this somewhere else, under a
-    // new name", which over a PdfPane tab can only mean the page-number
-    // buffer -- so it never writes anything, whatever is pending.
+    // super+shift+s is NOT bound here, deliberately. Sublime's own Save As runs,
+    // and on_pre_save turns it into an annotated COPY at the path you
+    // choose -- so binding it to a refusal, which is what this did while
+    // Save As could only have written the page-number buffer, would now
+    // refuse the feature. The File menu and the key do the same thing
+    // again, which is the point.
     {
         "keys": ["super+s"], "command": "pdf_pane_refuse_save",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
-    },
-    {
-        "keys": ["super+shift+s"], "command": "pdf_pane_refuse_save",
-        "args": {"as": true},
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
 

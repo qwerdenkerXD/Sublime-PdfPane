@@ -305,21 +305,6 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     def run(self, edit, **kwargs):
         viewer = V.for_view(self.view)
         pending = len(viewer.pending) if viewer is not None else 0
-        if kwargs.get("as"):
-            # Deliberately not "there is nothing to save": there may well
-            # be something, and saying so is what stops the reader pressing
-            # this key again expecting it to work.
-            if pending:
-                sublime.status_message(
-                    "PdfPane: Save As would write the page-number buffer, "
-                    "not the PDF -- ctrl+s commits the %d unsaved mark%s to "
-                    "the document itself"
-                    % (pending, "" if pending == 1 else "s"))
-            else:
-                sublime.status_message(
-                    "PdfPane: this tab is a view of the PDF, not its text "
-                    "-- there is nothing to save under another name")
-            return
         if pending:
             # Through Sublime's own save, not by calling the flush here:
             # on_pre_save is the hook every route runs through, and going
@@ -336,15 +321,6 @@ class PdfPaneRefuseSaveWindowCommand(sublime_plugin.WindowCommand):
     """The same refusal, for the window-command route."""
 
     def run(self, **kwargs):
-        view = self.window.active_view()
-        viewer = V.for_view(view) if view is not None else None
-        pending = len(viewer.pending) if viewer is not None else 0
-        if kwargs.get("as") and pending:
-            sublime.status_message(
-                "PdfPane: Save As would write the page-number buffer, not "
-                "the PDF -- ctrl+s commits the %d unsaved mark%s to the "
-                "document itself" % (pending, "" if pending == 1 else "s"))
-            return
         sublime.status_message(
             "PdfPane: this tab is a view of the PDF, not its text -- there "
             "is nothing to save")
@@ -477,7 +453,12 @@ _FONT_COMMANDS = {
 # like every other route. What has not changed is why it is not intercepted
 # -- refusing it would refuse to save someone's actual work because a PDF
 # tab happened to be focused.
-_SAVE_COMMANDS = ("save", "prompt_save_as")
+# `prompt_save_as` is NOT here, since 2026-08-29. It was, while Save As
+# could only have written the page-number buffer; it now writes an annotated
+# copy through on_pre_save, so refusing it would refuse the feature. `save`
+# stays: what it means is "write this buffer to that path", and that path is
+# the reader's document.
+_SAVE_COMMANDS = ("save",)
 
 # Sublime's own printing, which in a PdfPane tab would spool the buffer --
 # one line per page, the page numbers and nothing else. Both spellings,
@@ -610,17 +591,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return None
         if self._pdf_of(view) is None:
             return None
-        # `prompt_save_as` never stands aside, whatever is pending. It is
-        # the File > Save As route, and the keyboard route beside it -- the
-        # two were treated as one command until 2026-08-28, so a reader with
-        # an unsaved mark who asked to write the document somewhere ELSE got
-        # an in-place append to the original instead. "Save under a new
-        # name" over a PdfPane tab can only ever mean the page-number
-        # buffer, so there is nothing here for it to do.
-        if command_name == "prompt_save_as":
-            print("PdfPane: %s was refused on this tab -- Save As would "
-                  "write the page-number buffer, not the PDF" % command_name)
-            return (replacement, {"as": True})
         # A plain save, UNLESS there is something to save. Since phase 3 a
         # tab can hold annotations the reader has made and not yet
         # committed, and a save is how they are committed -- so this

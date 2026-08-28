@@ -103,9 +103,12 @@ check("save is refused on a PdfPane tab with no Viewer",
 check("and through the window route",
       listener.on_window_command(window, "save", {"async": True})
       == ("pdf_pane_refuse_save_window", {}))
-check("Save As too, and it says so as Save As",
-      listener.on_text_command(tab, "prompt_save_as", {})
-      == ("pdf_pane_refuse_save", {"as": True}))
+# prompt_save_as is deliberately NOT refused any more: since 2026-08-29 it
+# writes an annotated copy through on_pre_save, so refusing it would refuse
+# the feature. `save` is still refused, because what it means is "write this
+# buffer to that path" and that path is the reader's document.
+check("Save As is let through, because it writes a copy now",
+      listener.on_text_command(tab, "prompt_save_as", {}) is None)
 check("and File > Print, which would spool the page numbers",
       listener.on_text_command(tab, "print", {}) is not None)
 
@@ -260,22 +263,13 @@ sublime.status_message = lambda m: MESSAGES.append(m)
 
 check("with marks pending, a plain save is let through",
       listener.on_text_command(marked, "save", {}) is None)
-check("but Save As still is not, marks or no marks",
-      listener.on_text_command(marked, "prompt_save_as", {})
-      == ("pdf_pane_refuse_save", {"as": True}))
+check("and so is Save As, which needs to reach on_pre_save to copy",
+      listener.on_text_command(marked, "prompt_save_as", {}) is None)
 
 P.PdfPaneRefuseSaveCommand(marked).run(None)
 check("ctrl+s over a pending mark starts Sublime's save",
       marked.ran == ["save"], repr(marked.ran))
 
-marked.ran = []
-MESSAGES[:] = []
-P.PdfPaneRefuseSaveCommand(marked).run(None, **{"as": True})
-check("ctrl+shift+s starts nothing at all",
-      marked.ran == [], repr(marked.ran))
-check("and says how many marks are waiting, and on which key",
-      bool(MESSAGES) and "2 unsaved marks" in MESSAGES[-1]
-      and "ctrl+s" in MESSAGES[-1], repr(MESSAGES[-1:]))
 
 # The flush itself, reached the way a save reaches it. This is the whole
 # of the write path's production wiring: on_pre_save is the only caller of

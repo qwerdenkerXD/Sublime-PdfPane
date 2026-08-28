@@ -48,7 +48,11 @@ save refusal. Two consequences reach ordinary reading:
 
 ## 2. Save As writes a copy — new, 2026-08-29
 
-- [ ] **Mark a word, then File ▸ Save As**, to a new name. The copy should
+- [ ] **Mark a word, then `ctrl+shift+s`** — the key is unbound now, so
+      Sublime's own Save As dialog opens and `on_pre_save` turns it into the
+      copy. It refused before, from when Save As could only have written the
+      page-number buffer, and the File menu and the key disagreed.
+- [ ] **The same through File ▸ Save As**, to a new name. The copy should
       appear at the path you chose WITH the mark in it, the original should
       be unchanged, and the tab should now be showing the copy — same page,
       same zoom. Open the original afterwards and check it has no mark.
@@ -124,7 +128,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
-| Do the 2026-08-28 correctness fixes hold on a fresh profile? | Yes, three of three. `ctrl+s` over a mark writes with **no Save As dialog** and `ctrl+z` brings it back; `ctrl+shift+s` names the count and writes nothing; an edited note survives the first keystroke. |
+| Do the 2026-08-28 correctness fixes hold on a fresh profile? | Yes, three of three. `ctrl+s` over a mark writes with **no Save As dialog** and `ctrl+z` brings it back; `ctrl+shift+s` named the count and wrote nothing — superseded 2026-08-29, when Save As learned to write a copy and the key was unbound so Sublime's own runs; an edited note survives the first keystroke. |
 | Does refusing File ▸ Save As work? | **No, and it never could.** `prompt_save_as` is dispatched as a command and still reaches neither hook, exactly as `save` does. Refusing was the wrong goal anyway: both File entries should use our own save logic — `PLAN.md` item 2. |
 | Does Sublime rename the view before or after `on_pre_save`? | **Before** — measured with `log_commands`, the hook saw `pdf_pane_path` and `file_name()` pointing at two different files. So a Save As **can** be told from a Save, by the comparison `_pdf_of` already makes, and the *save a copy* feature is unblocked. |
 | What did a Save As do before that? | Nothing, and then damage. `_pdf_of` returned `None`, so no flush, no snapshot and no diversion — and Sublime wrote **223 bytes of ` 1 / 28`** into a file called `.pdf`, over whatever was at that path. The original was untouched. |
