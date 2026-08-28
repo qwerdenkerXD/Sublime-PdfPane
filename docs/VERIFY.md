@@ -20,11 +20,12 @@ found by opening a tab, and several had a green probe standing over them.
 Nothing here can be answered headlessly. **430 tests and 17 probes cannot
 open a window.**
 
-**Where the project is.** M0–M4b, M7 and M8 are done. The UX review of
-2026-08-28 produced a backlog; the current plan is *correctness plus the
-right-click menu*, of which Phases 1 and 2 are built and headlessly green.
-The one thing blocking work is §2: the menu redesign cannot be built
-until those three presses are made.
+**Where the project is.** M0–M4b, M7 and M8 are done, and so is the plan
+the UX review of 2026-08-28 produced first: the correctness pass and the
+right-click menu, both confirmed in the editor. **Nothing below blocks
+anything** — what is left is the backlog in that review, whose next pieces
+are the seamlessness pass, the outline, and the block work in `pdftext`
+that Copy's sentence and paragraph units wait on.
 
 ---
 
@@ -45,33 +46,7 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. The right-click menu — rebuilt, needs looking at
-
-All three measurements answered 2026-08-28 and the menu built on them: a
-PdfPane tab names `PdfPane Context.sublime-menu` and gets it INSTEAD of
-Sublime's, the Copy submenu is context-sensitive, and `All text on this
-page` is the always-valid child that keeps it from opening onto nothing.
-Delete the `context_menu` line from your user settings if it is still
-there — `VIEW_SETTINGS` sets it now.
-
-Then, once the menu is rebuilt:
-
-- [ ] **Every entry appears only where it applies.** Right-click over a
-      word, a link, a highlight, a note, blank paper, and the grey margin
-      beside the page. A menu item has no context key — `is_visible()` is
-      its only gate — and **an entry must never offer what it will refuse.**
-- [ ] **The find entries appear on a find input over a PDF and nowhere
-      else** — not in an ordinary file, not in a PDF tab with no panel
-      open, and not in Go to Line. They were in the wrong FILE until
-      2026-08-28 and could never have appeared: a widget uses
-      `Widget Context.sublime-menu`, not `Context.sublime-menu`. Also look
-      at whether the three mode rows carry a **tick** when that mode is on.
-      If they look identical to the three action rows, a context menu does
-      not render `"checkbox": true` and they lose it — a control that does
-      not read as one is worse than a plain entry.
-- [ ] **A PDF on Poppler**: the annotation entries must not be there at all.
-
-## 3. Annotations — one design problem left
+## 2. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -97,7 +72,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 4. Reading, navigation and the odd cases
+## 3. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -122,7 +97,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. Before release (M5), and only then
+## 4. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
@@ -154,6 +129,9 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Does File ▸ Save reach `on_text_command`? | **No** — measured with `log_commands`. A menu dispatch never reaches the hook, so the refusal is a blacklist of command names and the guarantee lives in `on_pre_save`/`on_post_save`. The write is now *diverted* to a throwaway file rather than undone. |
 | Does putting the tab's name back clobber the buffer? | Yes, and Sublime does not call it a reload. Three holders: the diversion repairs after the retarget, `PdfPane: Reload` rebuilds whenever the shape is wrong, and a tab repairs itself on activation. The shape check is on `poll()`'s tick, **before** any measurement is read off it — `calibrate()` was being handed a clobbered buffer's height. |
 | Did the find entries ever work on a find input? | **No, and the old "it works" line here was wrong** — carried forward unchecked into this index on 2026-08-28 and caught the same day from the editor, which showed only Sublime's cut/copy/paste. Sublime merges menu files by NAME, and a widget uses `Widget Context.sublime-menu`; ours were in `Context.sublime-menu`, which a widget never reads. They are in the right file now, and `Context.sublime-menu` is deleted: a PdfPane tab names its own, a widget names Sublime's, and an ordinary file should see nothing of ours. |
+| Does every menu entry appear only where it applies? | Yes, confirmed over a word, a link, a highlight, a note, blank paper and the grey margin. The gate is `is_visible()` and nothing else — a menu item has no context key — and it holds down to the Poppler case, where all that survives is `Copy ▸ All text on this page`. |
+| Do the find entries reach a find input, with ticks? | Yes, once they were moved to `Widget Context.sublime-menu`. And **`"checkbox": true` does render in a context menu** — the open unknown when they were built. The three modes carry a tick when on; the three actions carry none. |
+| What does a Poppler tab offer? | One entry, and that is correct: no searching, links, annotations, outline, dark mode or SyncTeX, so every other entry would have refused. It was indistinguishable from broken until the tab started saying `view only (poppler)` in the status bar and naming the six in the console. |
 | Can a package-local file replace the whole context menu? | Yes. Setting `context_menu` to `PdfPane Context.sublime-menu` on the view replaced Sublime's menu outright — no Cut/Copy/Paste, no Goto Definition, no Sublime Merge. It was undocumented for a package-local file. That is what lets a PDF page carry only entries that mean something over an image. |
 | Does the click event survive a submenu? | Yes — a command nested in `"children"` gets the same `{x, y, text_point}` as one at the top level, so `Copy ▸` can know what it is over. |
 | Does an empty submenu hide itself? | **No.** A parent carries a caption and no command, so nothing can gate it, and it is drawn with every child hidden. Children ARE dynamic — each is a real command with `is_visible()`; the parent is the exception. Hence `All text on this page`, keyed to the page being read rather than the one pressed, so it is right even over the grey margin. |
