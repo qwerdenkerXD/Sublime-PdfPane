@@ -509,6 +509,23 @@ check("and every key it sets is one VIEW_SETTINGS has",
       all(k in V.VIEW_SETTINGS for k in V.DISPLAY_SETTINGS),
       repr([k for k in V.DISPLAY_SETTINGS if k not in V.VIEW_SETTINGS]))
 
+# prepare_view MUST NOT clear the selection, and this is the check that says
+# why, because the reason is not visible from the code. Clearing it takes the
+# caret off the strip above page 1 -- which reads like an improvement, and
+# was tried -- and makes the status bar say "0 selection regions" for the
+# life of the tab, because that indicator counts the selection and zero is a
+# count. show_line_column does not govern it. A caret in a 24-pixel strip is
+# quieter than a sentence about a selection nobody can make.
+import ast as _ast
+_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "PdfPane", "viewer.py"), encoding="utf-8").read()
+_prep = [n for n in _ast.walk(_ast.parse(_src))
+         if isinstance(n, _ast.FunctionDef) and n.name == "prepare_view"]
+_clears = [n for n in _ast.walk(_prep[0])
+           if isinstance(n, _ast.Attribute) and n.attr == "clear"] if _prep else []
+check("prepare_view does not clear the selection", _prep and not _clears,
+      "%d clear() call(s)" % len(_clears))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

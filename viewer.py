@@ -4774,20 +4774,22 @@ def prepare_view(view, path):
         s.set(key, value)
     view.set_scratch(True)
     view.assign_syntax("Packages/Text/Plain text.tmLanguage")
-    # A new view carries one empty selection at offset 0, and with
-    # `caret_style: "solid"` that is a solid caret parked in the chrome
-    # strip above page 1 -- editor furniture over the paper, in a tab whose
-    # buffer the reader is never meant to see. Cleared here rather than
-    # suppressed by a setting, because there is no setting: the caret is
-    # drawn for a selection, so the selection is the thing to remove.
+    # THE SELECTION IS LEFT ALONE, and that is a decision rather than an
+    # omission. A new view carries one empty selection at offset 0, and with
+    # `caret_style: "solid"` that is a caret parked in the chrome strip
+    # above page 1 -- which the UX review flagged as editor furniture over
+    # the paper, and which clearing the selection does remove.
     #
-    # NOT permanent, and must not be: `_find_afterwards` in pdfpane.py puts
-    # a saved selection back deliberately, after Sublime's own find has run
-    # over this buffer. This only decides what a tab starts with.
-    try:
-        view.sel().clear()
-    except Exception:
-        pass                        # a view is a view, but not always ours
+    # It also makes the status bar read "0 selection regions", permanently:
+    # that indicator counts the selection, and zero is a count like any
+    # other. `show_line_column: "disabled"` does not govern it. Reported
+    # twice from the editor 2026-08-28 -- first as a transient on a restored
+    # tab, then, after that was fixed, as the steady state.
+    #
+    # So the cure was worse than the complaint, and the complaint was mine
+    # rather than the reader's: nobody had mentioned the caret. A caret in a
+    # 24-pixel strip between pages is quieter than a sentence in the status
+    # bar claiming something about a selection that cannot be made.
     try:
         view.retarget(path)
     except Exception as e:                  # an API that grew a guard
