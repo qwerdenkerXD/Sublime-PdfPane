@@ -46,48 +46,27 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. Save As writes a copy — new, 2026-08-29
+## 2. Save As writes a copy — confirmed working 2026-08-29
 
-- [ ] **Mark a word, then `ctrl+shift+s`** — the key is unbound now, so
-      Sublime's own Save As dialog opens and `on_pre_save` turns it into the
-      copy. It refused before, from when Save As could only have written the
-      page-number buffer, and the File menu and the key disagreed.
-- [ ] **The same through File ▸ Save As**, to a new name. The copy should
-      appear at the path you chose WITH the mark in it, the original should
-      be unchanged, and the tab should now be showing the copy — same page,
-      same zoom. Open the original afterwards and check it has no mark.
-- [ ] **Save As to a path you cannot write** (a read-only folder). Nothing
-      should be created, the tab should stay on the original, and the marks
-      should still be pending.
+The route itself is confirmed: the dialog opens, the copy is written with
+the mark in it, the original is untouched, and nothing errors. What is left
+here are the edges nobody has been through yet.
+
+- [ ] **Open the original afterwards** and check it really has no mark. The
+      console says it is unchanged; nobody has looked at it in a reader.
+- [ ] **Save As to a path you cannot write** (a read-only folder). Sublime's
+      own write fails, so `on_post_save` never comes and a 5-second timer is
+      what puts the tab back. Nothing should be created, the tab should end
+      up on the original, and the marks should still be pending.
 - [ ] **Then `ctrl+s` on the copy**: it is an ordinary document now, so a
-      further mark commits into it in place.
-- [ ] **No "Unable to save" dialog.** The copy was written correctly and
-      Sublime then said it could not be — with an empty error string,
-      because nothing failed at the OS. `_divert` retargeted the view off
-      the destination during `on_pre_save`, and `prompt_save_as` has
-      already committed to one by then. Sublime's write now lands on the
-      chosen path and the copy goes over it in `on_post_save`. **Check the
-      console too: the only PdfPane line should be `wrote <name>`.**
-- [ ] **No traceback from ANOTHER package after the save.** A Save As left
-      the view answering `file_name()` with `None`, and SublimeLinter's
-      `on_post_save_async` died on `open(None)` reaching for it — the one
-      hook that runs only when a save really completes, which is why it
-      appeared the moment the save stopped being abandoned. `set_name` is
-      the only naming call in that path and `_open_pdf` has always followed
-      it with a `retarget`; the adopt step now does the same. **Still to
-      measure directly** (see PLAN.md): whether `set_name` alone is what
-      clears `file_name()`.
-- [ ] **The brief page-number buffer.** The inverted order means the file
-      you named holds 223 bytes of ` 1 / 28` between Sublime's write and
-      ours. It should never be visible — but if a Save As is interrupted,
-      that is what is at the new path. The ORIGINAL is untouched either
-      way, which is the guarantee that matters.
+      further mark commits into it in place — the ordinary save path, with
+      the divert, which is untouched by any of this.
 - [ ] **And Save As a SECOND time**, from the copy. The dialog must offer
-      the copy's name, not the original's — it offered the original before,
-      proposing to overwrite the very file the reader had just chosen not
-      to write to. The tab's caption is set explicitly when a document is
-      opened and does not follow a `retarget`, so adopting the copy has to
-      rename it too.
+      the copy's name, not the original's.
+- [ ] **Does `set_name` alone clear `file_name()`?** Two lines in the
+      console, on any ordinary file — `docs/PLAN.md` carries them. The fix
+      is right either way; the mechanism is an inference from one traceback
+      and belongs in the measured facts only once it is measured.
 
 ## 3. Annotations — one design problem left
 

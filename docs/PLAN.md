@@ -39,6 +39,31 @@ unusable:
 > plan does not name. **"It works" is not the finish line. "It works, and it
 > is still the thing we set out to build" is.**
 
+### Save As — confirmed in the editor, 2026-08-29
+
+Three faults, found in order, each hidden by the one before it.
+
+1. **The tab kept the original's caption.** `_open_pdf` names a tab with
+   `set_name`, and an explicit name does not follow a `retarget` — so the
+   next Save As dialog offered the file the reader had just chosen not to
+   write to. The dialog prefills from the CAPTION, not from `file_name()`,
+   which is how this was told apart from the two below.
+2. **`Unable to save <path>`, with an empty error string.** `_divert`
+   retargets the view during `on_pre_save` so Sublime's write misses the
+   PDF. Right for `save`; fatal for `prompt_save_as`, which has already
+   committed to a destination. The order is inverted now: Sublime writes to
+   the chosen path, and the copy goes over it in `on_post_save`. The empty
+   error is the signature — an OS failure carries an errno.
+3. **`file_name()` became `None`**, and SublimeLinter's
+   `on_post_save_async` died on `open(None)`. Only visible once (2) was
+   fixed, because that hook runs only when a save completes. The adopt step
+   now retargets after naming, which is the order `_open_pdf` always used.
+
+The trade this design accepts, stated once: the file the reader names holds
+223 bytes of the page-number buffer between Sublime's write and ours. The
+ORIGINAL is never opened for writing at any point, which is the guarantee
+the package exists for.
+
 ### To measure in the editor: does `set_name` clear `file_name()`?
 
 Inferred, not measured, 2026-08-29. After a Save As the view answered
