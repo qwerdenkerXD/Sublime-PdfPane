@@ -43,6 +43,7 @@ import re
 import shutil
 import threading
 import time
+import traceback
 
 import sublime
 
@@ -2667,14 +2668,30 @@ class Viewer:
         # second copy of a mark the document already has. Deleting one that
         # is already in the file is a different operation and is not built.
         del self.undone[:]
-        self._save_pending()
-        if self.view.is_valid():
-            self.view.set_scratch(True)
+        # THE WRITE IS DONE HERE. Everything below is bookkeeping and
+        # repaint, and NONE of it may reach the caller as an exception:
+        # on_pre_save reports one as "could not write the annotations into
+        # X -- they are still unsaved", in a MODAL, over a document that
+        # has them. Reported from the editor 2026-08-29 -- "an error that
+        # it could not be saved, even though it actually saved".
+        #
+        # A failure past this line is a failure to REFRESH, and the two
+        # want opposite things from the reader: a failed write means try
+        # again, a failed refresh means the file is fine and the view is
+        # not. So they are reported apart, and the traceback goes to the
+        # console because the failing line is the thing worth having.
+        try:
+            self._save_pending()
+            if self.view.is_valid():
+                self.view.set_scratch(True)
+        except Exception:
+            self._refresh_failed(target)
         if into:
             # The tab belongs to the copy from here. Everything keyed by
             # path follows: poll()'s mtime, the remembered reading place,
-            # the sweep that finds our tabs after a restart. The VIEW's own
-            # name is put back by _undivert, which was handed this path.
+            # the sweep that finds our tabs after a restart. The view's
+            # TARGET is put back by _undivert, which was handed this path --
+            # its caption is not, which is the set_name below.
             self.path = into
             if self.view.is_valid():
                 self.view.settings().set("pdf_pane_path", into)
@@ -2688,25 +2705,41 @@ class Viewer:
                     self.view.set_name(os.path.basename(into))
                 except Exception:
                     pass            # a view is a view, but not always ours
-        # The file changed, and we are the ones who changed it. Claim the
-        # mtime before returning or poll() sees a newer file and reloads the
-        # whole document against our own write.
         try:
-            self.mtime = os.path.getmtime(self.path)
-        except OSError:
-            pass
-        # The raster is now stale: mutool draws annotations INTO the page
-        # image, so the page has to be rendered again to show what was just
-        # written. Dropping the raster is what asks for that.
-        for page in pages:
-            self.cache.pop(page, None)
-            self._html.pop(page, None)
-        self.annots_state = "absent"
-        self.start_annots()
-        self.sync_wanted()
-        self.apply_phantoms()
-        self.update_status()
+            # The file changed, and we are the ones who changed it. Claim
+            # the mtime before returning or poll() sees a newer file and
+            # reloads the whole document against our own write.
+            try:
+                self.mtime = os.path.getmtime(self.path)
+            except OSError:
+                pass
+            # The raster is now stale: mutool draws annotations INTO the
+            # page image, so the page has to be rendered again to show what
+            # was just written. Dropping the raster is what asks for that.
+            for page in pages:
+                self.cache.pop(page, None)
+                self._html.pop(page, None)
+            self.annots_state = "absent"
+            self.start_annots()
+            self.sync_wanted()
+            self.apply_phantoms()
+            self.update_status()
+        except Exception:
+            self._refresh_failed(target)
         return written
+
+    def _refresh_failed(self, target):
+        """Say that the WRITE succeeded and the repaint did not.
+
+        Split out so both halves of the tail say the same thing, and so the
+        wording stays away from the word the caller uses for a real write
+        failure. The reader's document is not at risk here; their view of it
+        is stale, and a reload fixes that.
+        """
+        print("PdfPane: %s was written, but refreshing the tab afterwards "
+              "failed -- the document is fine, the view may need a reload"
+              % os.path.basename(target))
+        traceback.print_exc()
 
     def undo_mark(self):
         """Take back the last thing the reader did. Returns it, or None.

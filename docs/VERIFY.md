@@ -61,6 +61,15 @@ save refusal. Two consequences reach ordinary reading:
       should still be pending.
 - [ ] **Then `ctrl+s` on the copy**: it is an ordinary document now, so a
       further mark commits into it in place.
+- [ ] **The error that fired over a document that HAD saved.** Reported
+      2026-08-29. Everything after the backend write in `flush_pending` is
+      bookkeeping and repaint, and `on_pre_save` reported an exception from
+      any of it as *"could not write the annotations ... they are still
+      unsaved"* — in a modal. The two halves are split now and the tail
+      prints its traceback to the console. **If it fires again, open the
+      console (ctrl+`) and send the line:** a `PdfPane: ... was written,
+      but refreshing the tab afterwards failed` names the repaint, anything
+      else means the write really did fail and the wording was right.
 - [ ] **And Save As a SECOND time**, from the copy. The dialog must offer
       the copy's name, not the original's — it offered the original before,
       proposing to overwrite the very file the reader had just chosen not

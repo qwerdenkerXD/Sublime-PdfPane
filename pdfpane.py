@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 
 import sublime
 import sublime_plugin
@@ -1091,10 +1092,28 @@ class PdfPaneListener(sublime_plugin.EventListener):
         try:
             written = viewer.flush_pending(into=target)
         except Exception as e:
-            message = ("PdfPane: could not write %s (%s) -- %s is unchanged "
-                       "and your marks are still unsaved"
-                       % (os.path.basename(target), e,
+            # The copy is written FIRST, so a failure after that point still
+            # leaves a file at the chosen path -- and the old wording here
+            # said the save had failed while the reader was looking at the
+            # file it had just made. Reported from the editor 2026-08-29:
+            # "an error that it could not be saved, even though it actually
+            # saved". So look at the disk before speaking about it.
+            #
+            # And print the traceback: the message carries `e`, which for an
+            # OSError is a path and an errno and for anything else can be
+            # empty. The line it came from is the thing worth having.
+            traceback.print_exc()
+            made = os.path.exists(target)
+            message = ("PdfPane: %s %s (%s) -- %s is unchanged"
+                       % ("could not finish writing" if made
+                          else "could not write",
+                          os.path.basename(target), e,
                           os.path.basename(ours)))
+            if made:
+                message += (", and the copy at the chosen path may be "
+                            "incomplete -- check it before relying on it")
+            else:
+                message += " and your marks are still unsaved"
             print(message)
             return sublime.status_message(message)
         # There is a copy now, so this is where the tab is going.

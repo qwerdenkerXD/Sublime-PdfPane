@@ -271,6 +271,41 @@ check("and leaves the tab modified, so the next save tries again",
 v.backend = backend
 
 # ----------------------------------------------------------------------
+# 5b. a write that SUCCEEDS and a repaint that fails
+# ----------------------------------------------------------------------
+# on_pre_save reports an exception out of flush_pending as "could not write
+# the annotations ... they are still unsaved", in a MODAL. Everything after
+# the backend write is bookkeeping and repaint, so a fault there used to
+# raise that message over a document that had just been written correctly.
+# Reported from the editor 2026-08-29: "an error that it could not be saved,
+# even though it actually saved".
+def _boom(*a, **k):
+    raise RuntimeError("the repaint fell over")
+
+
+repaint = v.apply_phantoms
+v.apply_phantoms = _boom
+before = len([a for a in backend.annotations(pdf) if a.kind == "Highlight"])
+v.pending = [V.PendingMark(
+    "add", PageAnnotation(0, "Highlight", [(60.0, 60.0, 90.0, 70.0)], ""))]
+view.set_scratch(False)
+wrote = None
+try:
+    wrote = v.flush_pending()
+    raised = False
+except Exception:
+    raised = True
+v.apply_phantoms = repaint
+check("a repaint that fails does not raise out of the save", not raised)
+check("and the save still reports what it wrote", wrote == 1, repr(wrote))
+now = len([a for a in backend.annotations(pdf) if a.kind == "Highlight"])
+check("because the mark really is in the document",
+      now == before + 1, "%d -> %d" % (before, now))
+check("so it is not left pending to be written a second time",
+      not v.pending, "%d left" % len(v.pending))
+v.apply_phantoms()
+
+# ----------------------------------------------------------------------
 # 6. a plugin reload does not lose them
 # ----------------------------------------------------------------------
 # Through add_pending, NOT by calling _save_pending here: the question is
