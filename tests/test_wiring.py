@@ -30,7 +30,8 @@ WIRING = ["Default.sublime-commands",
           "Default (Windows).sublime-keymap",
           "Example.sublime-keymap",
           "Example.sublime-mousemap",
-          "Context.sublime-menu",
+          "PdfPane Context.sublime-menu",
+          "Widget Context.sublime-menu",
           "Main.sublime-menu",
           "Side Bar.sublime-menu",
           "Tab Context.sublime-menu"]
@@ -134,7 +135,8 @@ class TestMenuCaptions(unittest.TestCase):
     Measured 2026-08-27, from the editor: "Add a note here" was shown over
     an annotation that plainly had a note, because a `"caption"` in the
     .sublime-menu wins over the command's description(). Sublime's own
-    Context.sublime-menu leaves it out for exactly this -- open_context_url
+    own Context.sublime-menu leaves it out for exactly this --
+    open_context_url
     and toggle_inline_diff name what they found.
 
     This test exists because the failure is invisible from here: the entry
@@ -145,11 +147,44 @@ class TestMenuCaptions(unittest.TestCase):
     DYNAMIC = ("pdf_pane_note_here", "pdf_pane_remove_here",
                "pdf_pane_drop_pending", "pdf_pane_highlight_here")
 
+    #: Both right-click menus. A PdfPane tab names the second through the
+    #: `context_menu` view setting and gets it INSTEAD of the first, so the
+    #: page's entries live there and the find panel's stay here. Reading
+    #: only one of them is how this test went vacuous when they were split:
+    #: it iterated a file that no longer held a single DYNAMIC command and
+    #: passed by having nothing to check.
+    MENUS = ("PdfPane Context.sublime-menu",
+             "Widget Context.sublime-menu")
+
     def entries(self):
-        path = os.path.join(ROOT, "Context.sublime-menu")
-        with open(path, encoding="utf-8") as fh:
-            raw = re.sub(r"^\s*//.*$", "", fh.read(), flags=re.M)
-        return [e for e in json.loads(raw) if isinstance(e, dict)]
+        found = []
+        for name in self.MENUS:
+            with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
+                raw = re.sub(r"^\s*//.*$", "", fh.read(), flags=re.M)
+            found.extend(self._flatten(json.loads(raw)))
+        return found
+
+    def _flatten(self, items):
+        """Entries at every depth. A submenu's children are entries too --
+        Copy holds four of them -- and a caption rule that stops at the top
+        level would not see the ones most likely to get it wrong."""
+        out = []
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            out.append(entry)
+            out.extend(self._flatten(entry.get("children") or []))
+        return out
+
+    def test_the_dynamic_entries_are_actually_in_a_menu(self):
+        """The guard on the three below. Each of them iterates the entries
+        it finds, so a menu file that stopped naming these commands would
+        make all three pass by describing nothing."""
+        named = {e.get("command") for e in self.entries()}
+        for command in self.DYNAMIC:
+            self.assertIn(command, named,
+                          "%s is in no menu file, so the caption rules "
+                          "below are testing nothing" % command)
 
     def test_a_dynamic_entry_has_no_static_caption(self):
         for entry in self.entries():

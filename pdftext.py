@@ -789,6 +789,45 @@ WORD_BREAK = " \t\n\u00a0\u2002\u2003\u2009"
 WORD_TRIM = ".,;:!?\u2019'\")]}\u201d\u00b7"
 
 
+def line_at(page, x, y, snap=SNAP):
+    """The whole line under a point, as (text, box), or None.
+
+    `word_at`'s first half, stopped before it goes looking for characters:
+    the same nearest-line rule, so pointing at a word and pointing at the
+    line it sits in reach the same row. Separate rather than a flag on
+    `word_at` because a line needs no character boxes at all -- it answers
+    on the JSON parse as well as the XML one, and reads the same on a page
+    whose glyph boxes mupdf could not give.
+    """
+    best = _nearest_line(page, x, y, snap)
+    return (best.text, tuple(best.box)) if best is not None else None
+
+
+def _nearest_line(page, x, y, snap):
+    """The line a point belongs to: inside wins, else nearest within snap.
+
+    Distance is normalised by the line's OWN height, the way `span_at`
+    does it, so a caption in small type does not lose a press to a heading
+    twice its size sitting further away.
+    """
+    if not page.lines:
+        return None
+    best, best_score = None, None
+    for line in page.lines:
+        x0, y0, x1, y1 = line.box
+        dy = y0 - y if y < y0 else (y - y1 if y > y1 else 0.0)
+        dx = x0 - x if x < x0 else (x - x1 if x > x1 else 0.0)
+        if dx == 0.0 and dy == 0.0:
+            return line
+        height = max(1e-6, y1 - y0)
+        score = (dx * dx + dy * dy) ** 0.5 / height
+        if best_score is None or score < best_score:
+            best, best_score = line, score
+    if best is None or (best_score or 0.0) > snap:
+        return None
+    return best
+
+
 def word_at(page, x, y, snap=SNAP):
     """The word under a point, as (text, (x0, y0, x1, y1)), or None.
 

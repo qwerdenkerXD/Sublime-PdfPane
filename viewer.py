@@ -2059,6 +2059,98 @@ class Viewer:
             "PdfPane: highlighted %s -- ctrl+s to keep it, or "
             "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
 
+    def copy_unit_at(self, x, y, unit):
+        """Put the word or the line under a layout point on the clipboard.
+
+        The same one-page XML fetch `highlight_at` uses, and for the same
+        reason: character boxes are needed to tell where a word ends, they
+        come from the XML the viewer reads per page and drops, and a
+        subprocess on the UI thread is a visible stall on a gesture that
+        should feel like nothing. Both units come off ONE fetch -- the
+        parsed page carries `lines`, so taking a line costs nothing beyond
+        taking a word.
+
+        That also sidesteps `line_boxes`, which is only filled when SyncTeX
+        is usable (see `start_index`): on an ordinary PDF there are no
+        cached line boxes at all, so a lookup through them would work on a
+        LaTeX build and silently do nothing anywhere else.
+        """
+        if not self.layout:
+            return
+        hit = self.layout.point_pt(x, y, self._pad)
+        if hit is None:
+            return self._set_sync_status("PdfPane: that is not on a page")
+        page, x_pt, y_pt = hit
+        if not self.backend.supports_stext:
+            return self._set_sync_status(
+                "PdfPane: the %s backend cannot read a page's text"
+                % self.backend.name)
+        gen = self.doc_gen
+        self._set_sync_status("PdfPane: reading the text...")
+
+        def work():
+            try:
+                raw = self.backend.stext(self.path, [page + 1], "xml",
+                                         page_count=self.n_pages(),
+                                         password=self.password)
+                parsed = pdftext.parse_xml(raw) if raw else []
+                found = (pdftext.word_at(parsed[0], x_pt, y_pt)
+                         if parsed else None)
+                if parsed and unit == "line":
+                    # Not word_at's box widened: `line_at` is the same
+                    # nearest-row rule without the character step, so it
+                    # answers on a page whose glyph boxes mupdf could not
+                    # give -- where word_at falls back to the line anyway.
+                    found = pdftext.line_at(parsed[0], x_pt, y_pt)
+                error = None
+            except Exception as e:
+                found, error = None, str(e) or e.__class__.__name__
+            self._post(gen, lambda: self._copy_done(unit, found, error))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def copy_page_text(self):
+        """The whole of the page being READ, on the clipboard.
+
+        The page being read rather than the page pressed, so this is valid
+        anywhere in the tab -- including the grey space beside the paper,
+        where a press resolves to no page at all. That is what keeps the
+        Copy submenu from ever opening onto nothing: a parent entry carries
+        no command and so cannot hide itself, measured 2026-08-28, and one
+        child that is always right is a better answer than a placeholder.
+        """
+        page = self.current_page()
+        self._set_sync_status("PdfPane: reading page %d..." % (page + 1))
+        gen = self.doc_gen
+
+        def work():
+            try:
+                got = self.backend.text(self.path, [page + 1],
+                                        page_count=self.n_pages(),
+                                        password=self.password)
+                found = (got.get(page + 1) or "").strip()
+                error = None
+            except Exception as e:
+                found, error = None, str(e) or e.__class__.__name__
+            self._post(gen, lambda: self._copy_done("page", found, error))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _copy_done(self, unit, found, error):
+        if error:
+            return self._set_sync_status(
+                "PdfPane: could not read that text -- %s" % error)
+        text = found[0] if isinstance(found, tuple) else found
+        if not text:
+            return self._set_sync_status(
+                "PdfPane: no text there to copy")
+        sublime.set_clipboard(text)
+        one_line = " ".join(text.split())
+        self._set_sync_status(
+            "PdfPane: copied %s"
+            % (("“%s”" % one_line) if len(one_line) <= 40
+               else "%d characters" % len(text)))
+
     def _already_highlighted(self, page, rect):
         """Is this word already under a highlight?
 
@@ -4137,6 +4229,11 @@ class Viewer:
 # ------------------------------------------------------------------- opening
 
 VIEW_SETTINGS = {
+    # OURS, and the whole menu. Sublime replaces its own Context menu for a
+    # view that names one -- measured 2026-08-28 with a package-local file,
+    # which was the open question. It is how Sublime does its widgets. See
+    # `PdfPane Context.sublime-menu` for what that buys.
+    "context_menu": "PdfPane Context.sublime-menu",
     "word_wrap": False,
     "gutter": False,
     "line_numbers": False,

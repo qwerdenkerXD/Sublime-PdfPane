@@ -1,0 +1,58 @@
+// The find actions, on the right-click menu of a find INPUT.
+//
+// This file exists because the entries were in the wrong one. Sublime
+// merges menu files by NAME, and a widget -- the find panel's input, and
+// every show_input_panel, ours included -- does not use
+// Context.sublime-menu at all: `Widget.sublime-settings` in the Default
+// package sets `"context_menu": "Widget Context.sublime-menu"`, so that is
+// the name a widget merges. Ours sat in Context.sublime-menu and could
+// never have been reached from a find input.
+//
+// docs/VERIFY.md said otherwise -- "the find panel's input field,
+// right-clicked. It works." -- and that was wrong, reported from the editor
+// 2026-08-28: right-clicking a find input gave Sublime's cut/copy/paste and
+// nothing of ours. Corrected there.
+//
+// MERGED, not replacing: Sublime's own widget menu is cut, copy, paste and
+// select all, and in a text field those are exactly right. This adds to
+// them. The PAGE menu is the other case -- there a PdfPane tab names
+// `PdfPane Context.sublime-menu` through its own view setting and gets it
+// INSTEAD of Sublime's, because over an image cut and paste mean nothing.
+//
+// Menu items carry no context key: is_visible() on the command is the only
+// gate an entry has. Every command here answers False unless the widget is
+// a find input over a PdfPane tab -- these must not appear when you
+// right-click the Go to Line field, or a find panel over an ordinary file.
+[
+	{ "caption": "-", "id": "pdfpane_find" },
+	{
+		"caption": "PdfPane: Find next",
+		"command": "pdf_pane_menu_find", "args": {"do": "next"}
+	},
+	{
+		"caption": "PdfPane: Find previous",
+		"command": "pdf_pane_menu_find", "args": {"do": "prev"}
+	},
+	{
+		"caption": "PdfPane: Count every match",
+		"command": "pdf_pane_menu_find", "args": {"do": "all"}
+	},
+	// These three are STATES, and without a tick they read as actions:
+	// "Regular expressions" looks like something that happens when it is
+	// pressed. `is_checked()` is what a .sublime-menu offers for that.
+	// UNVERIFIED: whether a context menu renders the tick at all. If it
+	// does not, these lose the checkbox rather than shipping a control
+	// that does not look like one.
+	{
+		"caption": "PdfPane: Regular expressions", "checkbox": true,
+		"command": "pdf_pane_menu_find", "args": {"do": "regex"}
+	},
+	{
+		"caption": "PdfPane: Case sensitive", "checkbox": true,
+		"command": "pdf_pane_menu_find", "args": {"do": "case"}
+	},
+	{
+		"caption": "PdfPane: Whole word", "checkbox": true,
+		"command": "pdf_pane_menu_find", "args": {"do": "word"}
+	}
+]

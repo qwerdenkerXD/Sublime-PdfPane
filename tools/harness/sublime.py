@@ -38,6 +38,14 @@ def drain_delayed(limit=200):
         n += 1
     return n
 def status_message(msg): pass
+# The clipboard, kept rather than discarded, because a probe's only way to
+# see that a copy happened is to read back what was put there. Missing
+# entirely until 2026-08-28, which would have turned every copy into an
+# AttributeError on a worker thread -- the exact failure the note at the
+# top of this file describes.
+_clipboard = [""]
+def set_clipboard(text): _clipboard[0] = text
+def get_clipboard(size_limit=16777216): return _clipboard[0]
 def ok_cancel_dialog(msg, ok_title="", title=""): return True
 def message_dialog(msg): pass
 def version(): return "4200"

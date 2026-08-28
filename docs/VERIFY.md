@@ -45,29 +45,14 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. The right-click menu — blocking the menu redesign
+## 2. The right-click menu — rebuilt, needs looking at
 
-Two unknowns, one press, using the probe menu now in the repo. In the ST
-console with a PdfPane tab focused:
-
-```python
-sublime.active_window().active_view().settings().set("context_menu", "PdfPane Context.sublime-menu")
-```
-
-Then right-click a page. `.erase("context_menu")` undoes it.
-
-- [ ] **M1 — is the whole menu replaced?** If you see only the three probe
-      rows and no Cut/Copy/Paste, the `context_menu` setting finds a
-      package-local file by bare name, and PdfPane can own the menu over a
-      page. If the usual menu appears instead, it cannot, and our entries go
-      on appending to Sublime's.
-- [ ] **M2 — does a nested command still get the click?** Press the nested
-      probe, then the flat one, and compare the console. If the nested press
-      carries no `x`/`y`, a *Copy* submenu cannot know what it is over and
-      the menu falls back to flat entries.
-- [ ] **M3 — does an empty submenu hide itself?** *"PdfPane: nothing should
-      be here"* has one child, invisible over a page. If the parent still
-      shows, `Copy ▸` would appear over blank paper with nothing in it.
+All three measurements answered 2026-08-28 and the menu built on them: a
+PdfPane tab names `PdfPane Context.sublime-menu` and gets it INSTEAD of
+Sublime's, the Copy submenu is context-sensitive, and `All text on this
+page` is the always-valid child that keeps it from opening onto nothing.
+Delete the `context_menu` line from your user settings if it is still
+there — `VIEW_SETTINGS` sets it now.
 
 Then, once the menu is rebuilt:
 
@@ -76,7 +61,14 @@ Then, once the menu is rebuilt:
       beside the page. A menu item has no context key — `is_visible()` is
       its only gate — and **an entry must never offer what it will refuse.**
 - [ ] **The find entries appear on a find input over a PDF and nowhere
-      else** — not in an ordinary file, not in a PDF tab with no panel open.
+      else** — not in an ordinary file, not in a PDF tab with no panel
+      open, and not in Go to Line. They were in the wrong FILE until
+      2026-08-28 and could never have appeared: a widget uses
+      `Widget Context.sublime-menu`, not `Context.sublime-menu`. Also look
+      at whether the three mode rows carry a **tick** when that mode is on.
+      If they look identical to the three action rows, a context menu does
+      not render `"checkbox": true` and they lose it — a control that does
+      not read as one is worse than a plain entry.
 - [ ] **A PDF on Poppler**: the annotation entries must not be there at all.
 
 ## 3. Annotations — one design problem left
@@ -161,6 +153,10 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Why did Go to page never hear its `enter`? | Sublime keeps **one** input-panel view per window and hands it to every `show_input_panel`. Our prompt's mark was left on it. Three holders now: the mark comes off every close route, commands ask the live prompt whether it owns the widget, and a stray mark is erased when the widget takes focus. |
 | Does File ▸ Save reach `on_text_command`? | **No** — measured with `log_commands`. A menu dispatch never reaches the hook, so the refusal is a blacklist of command names and the guarantee lives in `on_pre_save`/`on_post_save`. The write is now *diverted* to a throwaway file rather than undone. |
 | Does putting the tab's name back clobber the buffer? | Yes, and Sublime does not call it a reload. Three holders: the diversion repairs after the retarget, `PdfPane: Reload` rebuilds whenever the shape is wrong, and a tab repairs itself on activation. The shape check is on `poll()`'s tick, **before** any measurement is read off it — `calibrate()` was being handed a clobbered buffer's height. |
+| Did the find entries ever work on a find input? | **No, and the old "it works" line here was wrong** — carried forward unchecked into this index on 2026-08-28 and caught the same day from the editor, which showed only Sublime's cut/copy/paste. Sublime merges menu files by NAME, and a widget uses `Widget Context.sublime-menu`; ours were in `Context.sublime-menu`, which a widget never reads. They are in the right file now, and `Context.sublime-menu` is deleted: a PdfPane tab names its own, a widget names Sublime's, and an ordinary file should see nothing of ours. |
+| Can a package-local file replace the whole context menu? | Yes. Setting `context_menu` to `PdfPane Context.sublime-menu` on the view replaced Sublime's menu outright — no Cut/Copy/Paste, no Goto Definition, no Sublime Merge. It was undocumented for a package-local file. That is what lets a PDF page carry only entries that mean something over an image. |
+| Does the click event survive a submenu? | Yes — a command nested in `"children"` gets the same `{x, y, text_point}` as one at the top level, so `Copy ▸` can know what it is over. |
+| Does an empty submenu hide itself? | **No.** A parent carries a caption and no command, so nothing can gate it, and it is drawn with every child hidden. Children ARE dynamic — each is a real command with `is_visible()`; the parent is the exception. Hence `All text on this page`, keyed to the page being read rather than the one pressed, so it is right even over the grey margin. |
 | Do the find panel's buttons dispatch anything? | Nothing at all — the log is empty when you click them. They cannot be repaired, which is why the find UI is `show_input_panel` and why the actions moved to the right-click menu. |
 | Can a find input carry a phantom? | Yes. `LAYOUT_INLINE` renders on the same line and the input stays one line tall; `LAYOUT_BLOCK` grows it. A click reaches us, typing is unaffected, `enter` still walks. So controls in the prompt are a decision, not a question. |
 | Does a `title` with a newline render one label per line? | Yes — it is what lets a tooltip hold a whole note, and the tooltip is the only text this package can place near the pointer. |

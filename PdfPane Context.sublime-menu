@@ -1,48 +1,92 @@
-// PHASE 0 PROBE, 2026-08-28. Three unmeasured things, one right-click.
+// The right-click menu of a PDF page, and the WHOLE of it.
 //
-// M1  Does the `context_menu` VIEW SETTING accept a package-local file by
-//     bare name? Sublime's own Widget.sublime-settings carries
-//     "context_menu": "Widget Context.sublime-menu", and every known use
-//     names a file inside Packages/Default. If this menu REPLACES the one
-//     you normally get -- no Cut/Copy/Paste, no annotation entries, only
-//     the three rows below -- the answer is yes and PdfPane can own the
-//     whole menu over a page.
+// MEASURED 2026-08-28, which is what makes this file possible: setting the
+// `context_menu` VIEW SETTING to this file's bare name REPLACES Sublime's
+// own Context.sublime-menu for that view. It is how Sublime does its own
+// widgets (Widget.sublime-settings names "Widget Context.sublime-menu"),
+// and it was not documented as working for a package-local file. It does.
 //
-// M2  Does the click event reach a command nested inside "children"?
-//     Press the nested probe, then the flat one, and compare what the
-//     console prints. If the nested press carries no x/y, a Copy submenu
-//     cannot be context-sensitive and the menu falls back to flat entries.
+// So Cut, Copy, Paste, Select All, Goto Definition and the four Sublime
+// Merge entries are simply not drawn over a page any more. Three of them
+// were dead -- there is nothing to cut, paste or select in an image -- and
+// "Copy" was the worst of them, being the exact word for the thing a reader
+// most wants and the one that did nothing.
 //
-// M3  Does Sublime hide a submenu parent whose children are all invisible?
-//     The third entry's only child is a find command, whose is_visible()
-//     is false over a page. If "PdfPane: nothing should be here" still
-//     appears, a parent cannot gate itself and `Copy` would show over
-//     blank paper with an empty submenu.
+// And no "PdfPane: " prefix. In Sublime's menu it earned the entries their
+// place among somebody else's; in our own menu it is a label on every line
+// saying which package drew a menu the reader opened on our page.
 //
-// Delete this file, or grow it into the real menu, once the answers are in.
+// TWO RULES, both learned the hard way and both still binding:
+//
+//   * An entry that names itself carries NO "caption". A static caption
+//     WINS over the command's description(), so an entry with both is named
+//     the same thing forever -- which is how "Add a note here" came to be
+//     shown over an annotation that plainly had one. tests/test_wiring.py
+//     fails if one of these gains a caption or loses its description().
+//
+//   * A menu item has no context key. is_visible() on the command is the
+//     only gate an entry has, and an entry must never offer what it will
+//     refuse.
+//
+// The find entries are NOT here. They belong to the find panel's input,
+// which is a different view and still gets Sublime's own menu -- so they
+// stay in Context.sublime-menu, gated by is_visible() as before.
 [
+	{ "command": "pdf_pane_highlight_here" },
+	{ "command": "pdf_pane_note_here" },
+	{ "command": "pdf_pane_remove_here" },
+
+	// A separator before the destructive one. Sublime separates its own
+	// destructive entries and it costs a line: "Discard 11 unsaved changes"
+	// sat directly under "Highlight this word" with nothing between them,
+	// and its own docstring calls it "the most destructive thing this
+	// feature offers, and it is one menu click away from highlight".
+	{ "caption": "-", "id": "pdfpane_discard" },
+	{ "command": "pdf_pane_drop_pending" },
+
+	{ "caption": "-", "id": "pdfpane_copy" },
 	{
-		"caption": "PdfPane: nested probe",
+		"caption": "Copy",
+		"id": "pdfpane_copy_menu",
 		"children":
 		[
+			// A parent carries no command, so nothing can gate it: with
+			// every child hidden it is still drawn, measured 2026-08-28.
+			// "This page" is what makes that harmless -- it is keyed to
+			// the page being read rather than the one pressed, so it is
+			// right even over the grey margin beside the paper.
 			{
-				"caption": "What did this press carry?",
-				"command": "pdf_pane_context_probe"
+				"caption": "Word",
+				"command": "pdf_pane_copy", "args": {"unit": "word"}
+			},
+			{
+				"caption": "Line",
+				"command": "pdf_pane_copy", "args": {"unit": "line"}
+			},
+			// Over an annotation that has something to say. The panel
+			// already shows that text selectably, which is why a panel was
+			// chosen over a tooltip -- but a reader who came to this menu
+			// for "copy the thing under my pointer" should not have to
+			// learn that a note is the one thing reached another way.
+			{
+				"caption": "Note",
+				"command": "pdf_pane_copy", "args": {"unit": "note"}
+			},
+			{ "caption": "-", "id": "pdfpane_copy_units" },
+			{
+				"caption": "Link address",
+				"command": "pdf_pane_copy", "args": {"unit": "link"}
+			},
+			{
+				"caption": "All text on this page",
+				"command": "pdf_pane_copy", "args": {"unit": "page"}
 			}
 		]
 	},
+
+	{ "caption": "-", "id": "pdfpane_source" },
 	{
-		"caption": "PdfPane: flat probe",
-		"command": "pdf_pane_context_probe"
-	},
-	{
-		"caption": "PdfPane: nothing should be here",
-		"children":
-		[
-			{
-				"caption": "Find next",
-				"command": "pdf_pane_menu_find", "args": {"do": "next"}
-			}
-		]
+		"caption": "Open the source of this line",
+		"command": "pdf_pane_source_here"
 	}
 ]

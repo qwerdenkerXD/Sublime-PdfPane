@@ -379,6 +379,44 @@ v.links_by_page = {}
 v.links_state = "absent"
 v._html.clear()
 
+# ----------------------------------------------------------------------
+# copying what is under the pointer, without a page fetch
+# ----------------------------------------------------------------------
+# Copy > Note is the cheapest entry in that submenu: annot_at is cached
+# and text_of already counts an unsaved edit, so unlike Word and Line it
+# reads nothing from the document. Driven through the command, because
+# what is being checked is the GATE as much as the copy -- an entry must
+# not be offered where it would refuse.
+import PdfPane.pdfpane as P
+
+# A command finds its Viewer through V.for_view, which reads V.VIEWERS --
+# and a Viewer built directly, as this probe does, never registers itself.
+# Without this every gate below answers False for the right reason and the
+# checks would be measuring the registry, not the menu.
+V.VIEWERS[view.id()] = v
+
+copy = P.PdfPaneCopyCommand(view)
+window_event = {"x": mid[0] * scale + v._pad,
+                "y": v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale}
+view.window_to_layout = lambda xy: (xy[0], xy[1])
+
+sublime.set_clipboard("")
+check("Copy > Note is offered over an annotation that has text",
+      copy.is_visible("note", window_event))
+copy.run(None, unit="note", event=window_event)
+check("and copying it takes the note, not the page",
+      sublime.get_clipboard() == NOTE, repr(sublime.get_clipboard()[:40]))
+
+off_page = {"x": 5.0, "y": 5.0}
+check("it is NOT offered where there is no annotation",
+      not copy.is_visible("note", off_page))
+check("nor is Word, off the paper",
+      not copy.is_visible("word", off_page))
+check("but the whole page always is -- it is what keeps Copy from "
+      "opening onto nothing",
+      copy.is_visible("page", off_page))
+del view.window_to_layout
+
 # A note too long for the hover: the click is the way to read the rest, and
 # a TAB rather than a popup, because a tab is placed nowhere and is
 # therefore always on screen.

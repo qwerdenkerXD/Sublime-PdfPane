@@ -1712,6 +1712,24 @@ class PdfPaneMenuFindCommand(sublime_plugin.TextCommand):
     def is_enabled(self, do="next"):
         return self.is_visible(do)
 
+    def is_checked(self, do="next"):
+        """The tick beside the three modes.
+
+        They are STATES, and without a tick they read as actions: "Regular
+        expressions" looks like something that happens when it is pressed.
+        `"checkbox": true` in the menu file is what asks for this, and
+        nothing in this package used either before.
+
+        Off for the three ACTIONS -- find next, previous, count -- which
+        carry no checkbox and never ask.
+        """
+        kind, arg = self.DO.get(do, (None, None))
+        if kind != "toggle":
+            return False
+        window = self.view.window() or sublime.active_window()
+        flags = findui.panel_flags(window)
+        return bool(getattr(flags, arg, False))
+
     def run(self, edit, do="next"):
         kind, arg = self.DO.get(do, (None, None))
         window = self.view.window() or sublime.active_window()
@@ -2042,12 +2060,12 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
         if annot is None:
             annot = _MENU_TARGET.get(("highlight", self.view.id()))
         if annot is None:
-            return "PdfPane: Highlight this word"
+            return "Highlight this word"
         # A word already highlighted cannot be highlighted again, so the
         # entry that would refuse offers the opposite instead.
-        return ("PdfPane: Remove this highlight" if viewer is None
+        return ("Remove this highlight" if viewer is None
                 or not viewer.is_pending(annot) else
-                "PdfPane: Take this highlight back")
+                "Take this highlight back")
 
     def run(self, edit, event=None):
         viewer = self.loaded()
@@ -2065,6 +2083,124 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
         except Exception as e:
             return V.debug("highlight press carried no position: %s" % e)
         viewer.highlight_at(x, y)
+
+
+class PdfPaneCopyCommand(PdfPaneBase):
+    """Copy what is under the pointer: a word, its line, a link, a page.
+
+    The page image cannot be selected -- it is an image, and minihtml
+    delivers a press and never a drag -- so this is how text leaves a PDF
+    here. Each unit is a separate menu entry rather than one that guesses,
+    because a menu item must say what it will do before it does it.
+
+    `page` is keyed to the page being READ, not the one pressed, and that
+    is deliberate: it is the entry that is valid everywhere in the tab,
+    including the grey space beside the paper where a press lands on no
+    page at all. A submenu's parent carries no command and so cannot hide
+    itself when every child is hidden -- measured in the editor
+    2026-08-28 -- so `Copy` needs one child that is always right, and a
+    placeholder would have been the worse answer.
+    """
+
+    UNITS = ("word", "line", "note", "link", "page")
+
+    def want_event(self):
+        return True
+
+    def _point(self, event):
+        """(viewer, page, x_pt, y_pt) for a press, or (viewer, None, ...)."""
+        viewer = self.viewer()
+        if viewer is None or event is None or viewer.layout is None:
+            return viewer, None, 0.0, 0.0
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception:
+            return viewer, None, 0.0, 0.0
+        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        if hit is None:
+            return viewer, None, 0.0, 0.0
+        return viewer, hit[0], hit[1], hit[2]
+
+    def _link_under(self, event):
+        viewer, page, x_pt, y_pt = self._point(event)
+        if viewer is None or page is None:
+            return None
+        index = viewer._link_at(page, x_pt, y_pt)
+        if index is None:
+            return None
+        link = viewer.links_by_page.get(page, [])[index]
+        return link.uri or None
+
+    def _note_under(self, event):
+        """The text of the annotation under the pointer, or None.
+
+        The cheapest entry in this menu: `annot_at` is a cached lookup and
+        `text_of` already accounts for an edit that has not been saved, so
+        unlike a word or a line this costs no page fetch at all. The gate
+        is the one the tooltip and the panel already use -- an annotation
+        with nothing to say is fully drawn by the page image and offers
+        nothing to copy.
+        """
+        viewer, page, x_pt, y_pt = self._point(event)
+        if viewer is None or page is None:
+            return None
+        annot = viewer.annot_at(page, x_pt, y_pt)
+        if annot is None:
+            return None
+        return viewer.text_of(annot).strip() or None
+
+    def is_visible(self, unit="word", event=None):
+        viewer = self.viewer()
+        if viewer is None:
+            return False
+        if unit == "page":
+            # Always, and that is its job: it is what keeps the submenu
+            # from opening onto nothing.
+            return True
+        if unit == "link":
+            return self._link_under(event) is not None
+        if unit == "note":
+            return self._note_under(event) is not None
+        if not viewer.backend.supports_stext:
+            return False
+        # Word and line need a page under the pointer. Off the paper there
+        # is no text to take, and an entry that would refuse must not be
+        # offered.
+        _v, page, _x, _y = self._point(event)
+        return page is not None
+
+    def is_enabled(self, unit="word", event=None):
+        return self.is_visible(unit, event)
+
+    def run(self, edit, unit="word", event=None):
+        viewer = self.loaded()
+        if viewer is None:
+            return
+        if unit == "page":
+            return viewer.copy_page_text()
+        if unit == "link":
+            uri = self._link_under(event)
+            if not uri:
+                return sublime.status_message("PdfPane: no link there")
+            sublime.set_clipboard(uri)
+            return sublime.status_message("PdfPane: copied %s" % uri)
+        if unit == "note":
+            note = self._note_under(event)
+            if not note:
+                return sublime.status_message("PdfPane: no note there")
+            sublime.set_clipboard(note)
+            return sublime.status_message(
+                "PdfPane: copied the note (%d character%s)"
+                % (len(note), "" if len(note) == 1 else "s"))
+        if event is None:
+            return sublime.status_message(
+                "PdfPane: that menu gave no position, so there is nothing "
+                "to copy")
+        try:
+            x, y = self.view.window_to_layout((event["x"], event["y"]))
+        except Exception as e:
+            return V.debug("copy press carried no position: %s" % e)
+        viewer.copy_unit_at(x, y, unit)
 
 
 class PdfPaneUndoMarkCommand(PdfPaneBase):
@@ -2125,16 +2261,34 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
     def description(self, event=None):
         viewer = self.viewer()
         n = len(viewer.pending) if viewer else 0
-        return ("PdfPane: Discard %d unsaved change%s"
+        return ("Discard %d unsaved change%s"
                 % (n, "" if n == 1 else "s"))
 
     def run(self, edit):
         viewer = self.viewer()
-        if viewer is not None and viewer.pending:
-            n = len(viewer.pending)
-            viewer.drop_pending()
-            sublime.status_message("PdfPane: discarded %d unsaved mark%s"
-                                   % (n, "" if n == 1 else "s"))
+        if viewer is None or not viewer.pending:
+            return
+        n = len(viewer.pending)
+        # ALWAYS asked, on his instruction 2026-08-28, and he is right: the
+        # first version asked only above one mark, on the reasoning that
+        # losing one is a re-click. But a menu entry that sometimes stops
+        # and sometimes does not is one the reader cannot learn -- the
+        # click that discards without asking is the click they did not know
+        # they were making. `drop_pending` does put the marks on the undo
+        # stack rather than in the bin, deliberately, because this entry
+        # sits a few rows under "Highlight this word"; the dialog is what
+        # says so at the moment it matters.
+        if not sublime.ok_cancel_dialog(
+                "Discard %d unsaved mark%s?\n\nThe document is not touched. "
+                "ctrl+z puts %s back."
+                % (n, "" if n == 1 else "s", "it" if n == 1 else "them"),
+                "Discard"):
+            return
+        viewer.drop_pending()
+        sublime.status_message("PdfPane: discarded %d unsaved mark%s -- "
+                               "ctrl+z puts %s back"
+                               % (n, "" if n == 1 else "s",
+                                  "it" if n == 1 else "them"))
 
 
 # What the last right-click was over, per view.
@@ -2209,12 +2363,12 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             target = _MENU_TARGET.get(("note", self.view.id())) or target
         viewer, annot = target[0], target[1]
         if annot is None:
-            return "PdfPane: Add a note here"
+            return "Add a note here"
         # text_of, not contents: an edit not yet saved is what the reader
         # last typed, and offering "Add a note" over one is a lie.
         has = bool(viewer.text_of(annot).strip()) if viewer else False
-        return ("PdfPane: Edit this note" if has
-                else "PdfPane: Add a note to this %s" % annot.kind.lower())
+        return ("Edit this note" if has
+                else "Add a note to this %s" % annot.kind.lower())
 
     def run(self, edit, event=None):
         viewer, annot, page, x_pt, y_pt = self._target(event)
@@ -2323,7 +2477,7 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         if annot is None:
             annot = (_MENU_TARGET.get(("remove", self.view.id()))
                      or (None, None))[1]
-        return ("PdfPane: Remove this %s"
+        return ("Remove this %s"
                 % (annot.kind.lower() if annot else "annotation"))
 
     def run(self, edit, event=None):
@@ -2364,7 +2518,7 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
         return self.is_visible()
 
     def description(self, event=None):
-        return "PdfPane: Open the source of this line"
+        return "Open the source of this line"
 
     def run(self, edit, event=None):
         viewer = self.loaded()
