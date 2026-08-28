@@ -1329,8 +1329,23 @@ line N of M sits at the same fraction of the minimap as page N of M does of
 the document. So `add_regions` over page lines is a document map for
 nothing, and `region.*` scopes make it theme-correct for nothing too.
 
-**And it cannot be navigation, which is the finding that decides what to
-build.** Measured in the same pass: *"Clicking on the marks on the minimap
+**And it cannot carry a useful mark, which closes the idea.** The minimap
+renders the BUFFER, and a phantom is not buffer content -- it is drawn
+between two lines and never appears there. So the only thing a PdfPane tab
+has in its minimap is the column of `xx / xx` lines, and a region can mark
+one of those and nothing else: a dash the width of nine characters, one line
+tall out of three hundred and thirty-eight. Built and reverted 2026-08-28
+(`7f69d9b`), on his verdict: *"the marker only marks text here, so always
+the 'xx / xx' page. If it is not possible to have the marker on the
+phantoms, the feature does not really make sense."*
+
+The position is proportionally right -- line N of M really does sit where
+page N of M does -- and that is the whole of what survives. Widening the mark
+would mean widening the buffer text, which is visible in the gap between
+pages and whose exact format `buffer_is_ours` compares against; growing the
+gap was refused long before this for its own reasons.
+
+**And it cannot be navigation, which was the other half.** Measured in the same pass: *"Clicking on the marks on the minimap
 doesn't move me there. The minimap works more as a slider of the current
 view. Clicking somewhere moves the view a step into the direction. Dragging
 like a scroll bar is the other way."* So a mark is an INDICATOR and never a

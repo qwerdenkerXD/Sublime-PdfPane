@@ -78,27 +78,11 @@ class FakeView:
     def is_scratch(self): return self.scratch
     def set_read_only(self, flag): pass
 
-    regions = None
-
     def run_command(self, name, args=None):
         if name == "pdf_pane_replace":
             self.text = (args or {}).get("text", "")
             # Sublime's `replace` leaves the selection over what it wrote.
             self.selection = [(0, len(self.text))]
-
-    # refresh_map draws the minimap map with regions, and wraps the calls
-    # in a try/except -- so a fake without these swallows it silently.
-    def line(self, point):
-        return sublime.Region(point, point)
-
-    def add_regions(self, key, regions, scope="", icon="", flags=0):
-        if self.regions is None:
-            self.regions = {}
-        self.regions[key] = (list(regions), scope, flags)
-
-    def erase_regions(self, key):
-        if self.regions:
-            self.regions.pop(key, None)
 
     selection = []
 
@@ -288,14 +272,6 @@ v.backend = backend
 v.pending = []
 view.settings().set("pdf_pane_pending", [])
 v.add_pending(PageAnnotation(0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))
-# An unsaved mark goes on the minimap map too, in its own scope: the page
-# draws a pending mark differently from a saved one, and so does this.
-_pend = (v.view.regions or {}).get(V.Viewer.MAP_PENDING[0])
-check("an unsaved mark puts its page on the minimap map",
-      _pend is not None and [r.begin() for r in _pend[0]] == [0],
-      repr(_pend and [r.begin() for r in _pend[0]]))
-check("in a different scope from a saved one",
-      _pend and _pend[1] != V.Viewer.MAP_SAVED[1], repr(_pend and _pend[1]))
 check("making a mark mirrors it onto the view's settings",
       len(view.settings().get("pdf_pane_pending") or []) == 1,
       str(len(view.settings().get("pdf_pane_pending") or [])))
