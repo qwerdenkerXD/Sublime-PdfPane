@@ -96,19 +96,19 @@ long with nothing to explain why.
 | --- | --- | --- |
 | Linux | `sudo apt install mupdf-tools` | `sudo apt install poppler-utils` |
 | macOS | `brew install mupdf-tools` | `brew install poppler` |
-| Windows | `winget install ArtifexSoftware.mutool` | `sudo apt install poppler-utils` inside WSL |
+| Windows | `winget install ArtifexSoftware.mutool` | `winget install oschwartz10612.Poppler` |
 
-On Windows, `winget` ships with the system and needs nothing set up;
-`scoop install mupdf` from the `extras` bucket is the same thing without
-admin rights, and carries a newer MuPDF. Either puts `mutool.exe` on `PATH`,
-where PdfPane finds it with no configuration.
+`winget` ships with Windows and needs nothing set up. `scoop install mupdf`
+from the `extras` bucket is the same thing without admin rights, and carries
+a newer MuPDF. Either puts `mutool.exe` on `PATH`, where PdfPane finds it
+with no configuration.
 
-**WSL also works and is not second-best.** PdfPane finds `wsl.exe mutool` by
+**WSL also works, and is not second-best.** PdfPane finds `wsl.exe mutool` by
 itself and translates paths across the boundary in both directions,
 including `\\wsl$` and `\\wsl.localhost` paths — so a TeX Live inside WSL
-and a PDF on the Windows side need no bridging of yours. It is the route to
-take for Poppler, which has no Windows package. Subprocesses run with
-`CREATE_NO_WINDOW`, so nothing flashes on screen.
+and a PDF on the Windows side need no bridging of yours, which is the case it
+was built for. Subprocesses run with `CREATE_NO_WINDOW`, so nothing flashes
+on screen.
 
 For SyncTeX you also need the `synctex` binary, which TeX Live and MiKTeX
 both ship, and a build that passes `-synctex=1` — without that flag there is

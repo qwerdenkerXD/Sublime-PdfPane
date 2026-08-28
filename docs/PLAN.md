@@ -173,14 +173,27 @@ the measurements it rests on:**
    Worth stating before somebody reads "we shell out to a binary" as a thing
    to clean up.
 
-   And the premise was soft anyway: **WSL was never required.** A native
-   `mutool.exe` on PATH has always worked, and there is a one-line route to
-   one -- `winget install ArtifexSoftware.mutool`, winget being part of
-   Windows, or `scoop install mupdf`. README corrected. Note the versions:
-   winget carries 1.23.0, scoop 1.28.0, and the suite is measured against
-   1.23.10 -- so winget's is a patch BELOW what the annotation API
-   (`setAuthor`, `setModificationDate`) was measured on. Not verified there.
-   One thing for M5 to check on a real Windows box.
+   And the premise was soft anyway: **WSL was never required, for either
+   backend.** A native `mutool.exe` on PATH has always worked, and both
+   tools are one line on Windows -- `winget install ArtifexSoftware.mutool`
+   and `winget install oschwartz10612.Poppler`, winget being part of the
+   system. README corrected twice over: its table sent every Windows reader
+   to WSL, and the first correction then asserted Poppler had no Windows
+   package, which it does. **Both of those came from a search returning
+   nothing, which is not the same as checking** -- he settled each in
+   seconds with `winget search`. A negative from a search engine is not a
+   measurement; the tool that would install it is.
+
+   **A minimum mutool version is still open, and the way to get it is not a
+   comparison.** winget carries 1.23.0, scoop 1.28.0, the suite runs against
+   1.23.10 -- so the version a Windows reader gets by following our own
+   instructions is a patch BELOW the one `setAuthor` and
+   `setModificationDate` were measured on. His framing is the right one:
+   settle it at M5, *"when we know which features are all needed"*. The
+   floor should be derived from the calls this package actually makes --
+   every `mutool run` script in renderer.py, and every flag passed to
+   `mutool draw` -- and then checked against a real install, rather than
+   guessed from the newest version that happens to work here.
 
 5. **Signing, revisited** *(works, 2026-08-28; added mid-flight and wants a
    second look)*. `annotation_author` and `annotation_edit` ship, marks
