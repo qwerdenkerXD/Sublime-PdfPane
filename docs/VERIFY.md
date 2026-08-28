@@ -46,7 +46,38 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. Annotations — one design problem left
+## 2. The minimap — blocking a document map
+
+`docs/PLAN.md` says regions are drawn on the minimap, and the reasoning is
+that `HIDE_ON_MINIMAP` exists as an opt-OUT so the default must be to show.
+That is an inference from an API constant, not a sighting — the same kind
+that produced a "fix" earlier today whose output was byte-identical either
+way. Nothing should be built on it until somebody has looked.
+
+If it holds, a PdfPane tab gets a document map for nothing: the buffer is one
+line per page, so line N of M sits where page N of M does, and a mark on a
+page's line needs no arithmetic and no layout of ours.
+
+- [ ] **Open a document of 70 pages or more with the minimap on** (View >
+      Show Minimap) and run **PdfPane: Probe the minimap**. Four sets go on,
+      and the fourth is a control:
+
+      | pages | scope | flags | expected |
+      | --- | --- | --- | --- |
+      | 5, 10, 15 | `region.bluish` | default | visible |
+      | 25, 30 | `region.redish` | `DRAW_NO_FILL` | outline only? |
+      | 40, 45 | `region.greenish` | default | a second colour |
+      | 60, 65 | `region.purplish` | `HIDE_ON_MINIMAP` | **must NOT show** |
+
+      Say for each whether marks appear **on the minimap**, and whether they
+      carry the colour. **The control is what decides it**: if the purple set
+      appears too, nothing on screen is being governed by the flag and the
+      rest means nothing. *PdfPane: Probe the minimap (clear)* takes them off.
+- [ ] While there: does clicking a mark in the minimap scroll to it, and does
+      the viewport rectangle track the page you are on? That is the half that
+      makes it navigation rather than decoration.
+
+## 3. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -72,7 +103,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 3. Reading, navigation and the odd cases
+## 4. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -97,7 +128,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 4. Before release (M5), and only then
+## 5. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own

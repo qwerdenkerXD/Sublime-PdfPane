@@ -398,6 +398,83 @@ class PdfPaneProbePopupCommand(sublime_plugin.TextCommand):
         sublime.status_message("PdfPane self-check: see the console")
 
 
+class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
+    """Do regions drawn with add_regions appear on the MINIMAP?
+
+    This decides whether a PdfPane tab can have a document map for nothing.
+    The buffer is one line per page, so line N of M sits at the same
+    fraction of the minimap as page N of M does of the document -- a mark on
+    a page's line is a mark at that page's position, with no arithmetic and
+    no layout of ours involved.
+
+    **It has never been seen.** `docs/PLAN.md` records that regions are
+    drawn there, and the reasoning is that `HIDE_ON_MINIMAP` exists as an
+    opt-OUT, so the default must be to show. That is an inference from an
+    API constant, not a sighting, and this package has already shipped one
+    "fix" whose whole justification was that kind of inference and which
+    produced byte-identical output.
+
+    So this draws four sets and one of them is a CONTROL that must not
+    appear. If everything shows, or nothing does, the answer is not "yes":
+
+        pages  5, 10, 15  region.bluish, default flags   expected: visible
+        pages 25, 30      region.redish,  DRAW_NO_FILL   outline only?
+        pages 40, 45      region.greenish, default       a second colour
+        pages 60, 65      region.purplish, HIDE_ON_MINIMAP  MUST NOT SHOW
+
+    Open a document of at least 70 pages, make sure the minimap is on
+    (View > Show Minimap), and run this. Then say, for each set, whether
+    marks appear on the minimap and whether they carry the colour. The
+    control is the one that decides it: if the purple set appears too, then
+    what is on screen is not being governed by the flag and none of the rest
+    means anything.
+
+    `PdfPane: Probe the minimap (clear)` takes them off again.
+    """
+
+    #: Sublime ships these scopes in every ST4 colour scheme, so a mark
+    #: takes the reader's own theme rather than a colour of ours.
+    SETS = [("pdfpane_probe_a", "region.bluish", [5, 10, 15], 0,
+             "default flags"),
+            ("pdfpane_probe_b", "region.redish", [25, 30],
+             sublime.DRAW_NO_FILL, "DRAW_NO_FILL"),
+            ("pdfpane_probe_c", "region.greenish", [40, 45], 0,
+             "a second colour"),
+            ("pdfpane_probe_d", "region.purplish", [60, 65],
+             sublime.HIDE_ON_MINIMAP, "HIDE_ON_MINIMAP -- the control")]
+
+    def is_enabled(self):
+        return bool(self.view.settings().get("pdf_pane"))
+
+    def run(self, edit, clear=False):
+        view = self.view
+        for key, _scope, _pages, _flags, _note in self.SETS:
+            view.erase_regions(key)
+        if clear:
+            print("PdfPane self-check: minimap probe regions erased")
+            return sublime.status_message("PdfPane self-check: cleared")
+
+        viewer = V.for_view(view)
+        pages = viewer.n_pages() if viewer else 0
+        report = ["PdfPane self-check: minimap probe -- %d pages, %d buffer "
+                  "lines" % (pages, view.rowcol(view.size())[0] + 1)]
+        for key, scope, wanted, flags, note in self.SETS:
+            regions = [view.line(view.text_point(p - 1, 0))
+                       for p in wanted if p <= pages]
+            if not regions:
+                report.append("  %-16s SKIPPED -- document has only %d pages"
+                              % (scope, pages))
+                continue
+            view.add_regions(key, regions, scope, "", flags)
+            report.append("  %-16s pages %s  (%s)"
+                          % (scope, ", ".join(str(p) for p in wanted
+                                              if p <= pages), note))
+        report.append("Look at the MINIMAP, not the page. Which sets appear,"
+                      " and in colour? The HIDE_ON_MINIMAP set must NOT.")
+        print("\n".join(report))
+        sublime.status_message("PdfPane self-check: see the console")
+
+
 class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
     """Can a find input carry a phantom -- ours, or Sublime's own?
 

@@ -156,5 +156,14 @@
 		"caption": "PdfPane: Probe the find input with a block control",
 		"command": "pdf_pane_probe_input_phantom",
 		"args": {"layout": "block"}
+	},
+	{
+		"caption": "PdfPane: Probe the minimap",
+		"command": "pdf_pane_probe_minimap"
+	},
+	{
+		"caption": "PdfPane: Probe the minimap (clear)",
+		"command": "pdf_pane_probe_minimap",
+		"args": {"clear": true}
 	}
 ]
