@@ -871,6 +871,7 @@ class Viewer:
         self.placeholder = solid_png(PAPER)
         self.bands = LIGHT_PAPER_BANDS
         self.tint = None            # (ink, paper) for scheme-matched dark mode
+        self.h_anchor = None        # where the viewport sat ACROSS the page
         self.cond = threading.Condition()
         self._wake = False
         self._stopped = False
@@ -1438,9 +1439,13 @@ class Viewer:
             return 0
         if not self.view.is_valid():
             return 0
-        # A little room for the scrollbar, or centring can be what raises it.
+        # margin=0, because target_width has ALREADY reserved
+        # `horizontal_margin` inside page_width_px -- the room for a
+        # scrollbar is paid there. Passing 24 here spent it twice and
+        # unevenly: the halves came out 12 px apart, so at fit-width the
+        # page sat 2 px from the left edge and 26 from the right.
         return overlay.centre_pad(page_width_px,
-                                  self.view.viewport_extent()[0], margin=24)
+                                  self.view.viewport_extent()[0])
 
     def apply_phantoms(self):
         view = self.view
@@ -3958,6 +3963,7 @@ class Viewer:
             return
         if keep_anchor:
             self.anchor = self.layout.anchor_from(self.view.viewport_position()[1])
+            self.h_anchor = self._h_anchor_from()
         self._drop_rasters()
         self.apply_width()
         self.apply_phantoms()
@@ -3965,12 +3971,44 @@ class Viewer:
         self.update_status()
         self.sync_wanted()
 
+    def _h_anchor_from(self):
+        """Where the middle of the viewport sits ACROSS the page, 0..1.
+
+        The vertical anchor has always been a page and a fraction of it;
+        this is the same idea sideways, and without it a zoom kept `x`
+        verbatim -- so magnifying past fit-width grew the page rightwards
+        from x=0 and pushed the body text off the right of the window.
+        Measured against the page rather than the layout because the page
+        is what changes width.
+        """
+        if not self.width:
+            return None
+        x = self.view.viewport_position()[0]
+        vw = self.view.viewport_extent()[0]
+        return (x + vw / 2.0 - self._pad) / float(self.width)
+
     def restore_anchor(self):
-        if not self.anchor or not self.layout:
+        if not self.layout:
+            return
+        x = self.view.viewport_position()[0]
+        if self.h_anchor is not None and self.width:
+            # The same point across the page, at the new width. Clamped,
+            # because at or below fit-width there is nowhere to scroll and
+            # a negative x is not a position.
+            vw = self.view.viewport_extent()[0]
+            want = self.h_anchor * float(self.width) + self._pad - vw / 2.0
+            x = max(0.0, min(want, max(0.0, self.width + self._pad - vw)))
+            self.h_anchor = None
+        if not self.anchor:
+            # Single-use, and separately: a horizontal restore alone is
+            # still worth making, and rebuild_buffer's repair path depends
+            # on the vertical anchor having been consumed exactly once.
+            if x != self.view.viewport_position()[0]:
+                self.view.set_viewport_position(
+                    (x, self.view.viewport_position()[1]), False)
             return
         page, fraction = self.anchor
         y = self.layout.position_from_anchor(page, fraction)
-        x = self.view.viewport_position()[0]
         self.view.set_viewport_position((x, max(0.0, y)), False)
         self.anchor = None
 

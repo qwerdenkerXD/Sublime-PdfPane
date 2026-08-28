@@ -42,14 +42,18 @@ def settle(rounds=40):
 class FakeView:
     def __init__(self, ident=1):
         self._id = ident; self._s = sublime._Settings(); self._st = {}
+        # BOTH, since 2026-08-28. x was hardcoded 0.0 here and
+        # set_viewport_position kept only y, so a probe could not see a
+        # horizontal move at all -- which is what the zoom anchor is.
         self.y = 0.0
+        self.x = 0.0
     def id(self): return self._id
     def is_valid(self): return True
     def window(self): return None
-    def viewport_position(self): return (0.0, self.y)
+    def viewport_position(self): return (self.x, self.y)
     def viewport_extent(self): return (900.0, 700.0)
     def layout_extent(self): return (900.0, 40000.0)
-    def set_viewport_position(self, p, a): self.y = p[1]
+    def set_viewport_position(self, p, a): self.x, self.y = p[0], p[1]
     def text_point(self, r, c): return r
     def set_status(self, k, v): self._st[k] = v
     def erase_status(self, k): self._st.pop(k, None)
@@ -259,6 +263,50 @@ view, v = viewer_on(PDF, ident=9)
 before = v.zoom
 P.PdfPaneZoomCommand(view).run(None, fit="pages")
 check("an unknown fit changes nothing", v.zoom == before)
+
+# -- 6. where the page sits, and what a zoom holds on to --------------------
+
+# `target_width` reserves horizontal_margin (28) inside the page width, and
+# `centre_pad` then reserved a hardcoded 24 on top -- so the room for a
+# scrollbar was paid twice and unevenly, and the halves came out 12 px
+# apart. At fit-width that is 2 px of gutter on the left against 26 on the
+# right, which reads as a page pinned to the left edge of the window.
+view, v = viewer_on(PDF, ident=90)
+VW = v.view.viewport_extent()[0]
+pad = v.centre_pad(v.width)
+check("the gutters are even at fit-width",
+      pad == int((VW - v.width) / 2.0),
+      "pad %d, page %d, viewport %d" % (pad, v.width, VW))
+check("and they really are both non-trivial",
+      pad >= 10 and abs((VW - v.width - pad) - pad) <= 1,
+      "left %d, right %d" % (pad, VW - v.width - pad))
+
+# Above fit-width there is nothing to centre, and the reader's own
+# horizontal scrolling must not be fought.
+check("a page wider than the window gets no pad at all",
+      v.centre_pad(int(VW) + 200) == 0)
+
+# The horizontal anchor: the middle of the viewport keeps its place ACROSS
+# the page, so magnifying grows the page around what is on screen instead of
+# rightwards from x=0.
+v._pad = pad
+v.view.x = 0.0
+here = v._h_anchor_from()
+check("the anchor is the middle of the page at fit-width",
+      abs(here - 0.5) < 0.01, repr(here))
+
+wide = v.width * 2
+v.h_anchor = here
+v.width = wide
+v._pad = 0                      # no room to centre once it is that wide
+v.anchor = None
+v.restore_anchor()
+want = 0.5 * wide - VW / 2.0
+check("and after a magnify it still is",
+      abs(v.view.viewport_position()[0] - want) < 1.0,
+      "x %.1f, wanted %.1f" % (v.view.viewport_position()[0], want))
+check("the anchor is spent, like the vertical one",
+      v.h_anchor is None)
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
