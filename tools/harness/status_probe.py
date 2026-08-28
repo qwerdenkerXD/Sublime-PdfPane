@@ -332,6 +332,45 @@ said.clear_sync_status(gen=said.sync_status_gen)
 check("and its own timer does",
       said.view._st.get("pdfpane_sync") is None)
 
+# ----------------------------------------------------------------------
+# the page gets an edge, where the paper does not already show
+# ----------------------------------------------------------------------
+# Scheme-matched dark mode makes the paper IDENTICAL to the editor
+# background by design, so page, gap and surround are one colour and
+# nothing says where one page stops. Where they contrast, the boundary is
+# already there and a border would be decoration.
+edged = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+edged.layout = Layout([Box() for _ in range(4)], chrome=24.0)
+edged.layout.set_width(800)
+edged.width = 800
+edged.visible = (0, 2)
+
+# White paper against a dark editor: the page shows for itself.
+edged.view.style = lambda: {"background": "#303841"}
+edged.refresh_placeholder()
+check("a white page on a dark scheme needs no edge", edged.edge is None,
+      repr(edged.edge))
+
+# White paper against a light editor: it does not.
+edged.view.style = lambda: {"background": "#fdfdfd"}
+edged.refresh_placeholder()
+check("a white page on a light scheme gets one", edged.edge is not None)
+
+# Tinted dark mode: paper IS the background, the case this exists for.
+edged.invert = True
+edged.view.style = lambda: {"background": "#303841"}
+edged.refresh_placeholder()
+check("and a tinted page always does -- its paper is the background",
+      edged.edge is not None)
+check("the line is drawn against the PAPER, not the surround",
+      edged.edge == V.translucent_png((255, 255, 255, 60)),
+      "dark paper takes a light line")
+edged.invert = False
+edged.view.style = lambda: {"background": "#fdfdfd"}
+edged.refresh_placeholder()
+check("and light paper takes a dark one",
+      edged.edge == V.translucent_png((0, 0, 0, 70)))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

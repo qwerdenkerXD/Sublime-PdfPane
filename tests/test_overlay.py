@@ -148,6 +148,65 @@ class TestClampBands(unittest.TestCase):
         self.assertLessEqual(x + w, 800)
 
 
+class TestPageEdge(unittest.TestCase):
+    """The hairline that bounds a page, where the paper does not.
+
+    A page is a div and an img and nothing else, which is right while the
+    paper contrasts with what is behind it -- and exactly wrong in
+    scheme-matched dark mode, where the paper IS the editor background and
+    page, gap and surround are one colour.
+    """
+
+    LINE = "data:image/png;base64,EDGE"
+
+    def test_four_hairlines_bound_the_page(self):
+        got = overlay.edge_bands(400, 600, self.LINE)
+        self.assertEqual(len(got), 4)
+        self.assertEqual([b[:4] for b in got],
+                         [(0, 0, 400, 1),        # top
+                          (0, 599, 400, 1),      # bottom
+                          (0, 0, 1, 600),        # left
+                          (399, 0, 1, 600)])     # right
+        self.assertTrue(all(b[4] == self.LINE for b in got))
+
+    def test_no_edge_asked_for_is_no_edge_drawn(self):
+        self.assertEqual(overlay.edge_bands(400, 600, None), [])
+        html = overlay.page_body("data:png", 400, 600)
+        self.assertEqual(html.count("<img"), 1, "the page and nothing else")
+
+    def test_a_page_too_small_to_bound_is_left_alone(self):
+        self.assertEqual(overlay.edge_bands(2, 600, self.LINE), [])
+
+    def test_the_edge_does_not_move_the_bands_it_precedes(self):
+        """The bug this was written for. The first version prepended the
+        hairlines to `bands`, and href_of/title_of are indexed by POSITION
+        -- so every link target and every tooltip on the page moved by
+        four. Nothing failed: a page with the wrong tooltips still
+        renders."""
+        bands = [(10, 10, 20, 5, "data:a"), (10, 30, 20, 5, "data:b")]
+        html = overlay.page_body(
+            "data:png", 400, 600, bands=bands, edge=self.LINE,
+            href_of=lambda i, b: "subl:href%d" % i,
+            title_of=lambda i, b: "title%d" % i)
+        self.assertIn('href="subl:href0"', html)
+        self.assertIn('href="subl:href1"', html)
+        self.assertNotIn("href2", html, "an index ran past the caller's bands")
+        self.assertEqual(html.count(self.LINE), 4)
+        # And the hairlines come first, so a mark reaching the page edge is
+        # drawn over ours rather than under it.
+        self.assertLess(html.index(self.LINE), html.index("data:a"))
+
+    def test_the_edge_is_padded_with_the_page(self):
+        html = overlay.page_body("data:png", 400, 600, edge=self.LINE,
+                                 pad_left=60)
+        self.assertNotIn("padding-left:0px", html)
+        # Four: the page div, and the three rules whose x is 0 -- top,
+        # bottom and left. The right-hand rule is at x = width - 1, so it
+        # carries pad_left + 399.
+        self.assertEqual(html.count("padding-left:60px"), 4)
+        self.assertIn("padding-left:459px", html, "the right-hand rule")
+
+
 class TestCentrePad(unittest.TestCase):
 
     def test_centres_a_narrow_page(self):

@@ -545,6 +545,30 @@ LIGHT_PAPER_BANDS = {
 }
 
 
+def _page_edge(paper, surround, near=60):
+    """A hairline for the page, or None where the paper already shows.
+
+    `near` is a plain channel-sum distance rather than a luminance one: two
+    colours a reader cannot tell apart are what matters here, and the case
+    this exists for is the one where they are the SAME colour and the
+    distance is zero.
+
+    The line itself is derived from the PAPER, not from the surround -- the
+    review's proposal had that backwards, and in tinted dark mode the paper
+    is the background, so a surround-derived line would be invisible
+    against the very thing it bounds. Dark paper takes a lighter line and
+    light paper a darker one, both at low alpha: an edge is a boundary, not
+    a frame.
+    """
+    if not paper or not surround:
+        return None
+    if sum(abs(a - b) for a, b in zip(paper, surround)) > near:
+        return None
+    light_paper = sum(paper) / 3.0 >= 128
+    return translucent_png((0, 0, 0, 70) if light_paper
+                           else (255, 255, 255, 60))
+
+
 def band_palette(dark_paper):
     """The painted bands, tuned for the paper they will lie on."""
     return DARK_PAPER_BANDS if dark_paper else LIGHT_PAPER_BANDS
@@ -877,6 +901,7 @@ class Viewer:
         # first paint of a document was the one colour it would never be.
         self.placeholder = solid_png(PAPER)
         self.bands = LIGHT_PAPER_BANDS
+        self.edge = None            # the page's own hairline, or None
         self.tint = None            # (ink, paper) for scheme-matched dark mode
         self.h_anchor = None        # where the viewport sat ACROSS the page
         self.sync_status_gen = 0    # stamps a transient message's expiry
@@ -1336,6 +1361,15 @@ class Viewer:
         else:
             rgb = PAPER
         self.placeholder = solid_png(rgb)
+        # And whether the page needs an edge at all, which is the same
+        # question one step on: `rgb` IS the paper, and `background` is
+        # what surrounds it. Where they are close the page has no visible
+        # boundary -- scheme-matched dark mode makes them IDENTICAL by
+        # design, and a white page on a light scheme comes near it -- and
+        # the hairline is the only thing that says where a page stops.
+        # Where they contrast, the boundary is already obvious and a border
+        # would be decoration.
+        self.edge = _page_edge(rgb, background)
         # The marks go with it: `invert` decides whether the page they lie
         # on is dark, and a wash tuned for white paper disappears into one
         # that is not. Rebuilt here because this is already the one place
@@ -1432,7 +1466,8 @@ class Viewer:
         built = overlay.page_body(
             src, w, h, bands=bands, pad_left=self._pad,
             href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None,
-            title_of=(lambda k, band: titles[k]) if any(titles) else None)
+            title_of=(lambda k, band: titles[k]) if any(titles) else None,
+            edge=self.edge)
         self._html[i] = built
         return built
 

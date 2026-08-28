@@ -114,8 +114,32 @@ def band_row(x, y, w, h, src, page_height, href=None, pad_left=0, title=None):
             % (_ROW % (page_height - y, h, pad_left + x), img))
 
 
+def edge_bands(width, height, src):
+    """The four hairlines that bound a page, as ordinary bands.
+
+    A page had no edge of any kind: the markup is a div and an img, and
+    nothing else. That is fine while the paper contrasts with what is
+    behind it -- and it is exactly wrong when it does not, which is the
+    case scheme-matched dark mode creates by design. There the paper IS the
+    editor background, so page, gap and surround are one colour and nothing
+    says where one page stops and the next starts.
+
+    Bands rather than a border property, because a page is an `<img>` and
+    the row `<div>` does all the work here -- see the module docstring. One
+    pixel each, so four of them cost about 1 KB of html against a measured
+    budget of 800 bands per page.
+    """
+    w, h = int(width), int(height)
+    if w < 3 or h < 3 or not src:
+        return []
+    return [(0, 0, w, 1, src),                  # top
+            (0, h - 1, w, 1, src),              # bottom
+            (0, 0, 1, h, src),                  # left
+            (w - 1, 0, 1, h, src)]              # right
+
+
 def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
-              title_of=None):
+              title_of=None, edge=None):
     """The complete phantom body for one page.
 
     `bands` are (x, y, w, h, src) in image pixels, already scaled and
@@ -127,12 +151,26 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
     `title_of(index, band)` a tooltip. Callbacks rather than further tuple
     fields so that the common case -- search highlights, which are neither
     clickable nor labelled -- costs nothing.
+
+    `edge` is a 1x1 data URL for the page's own border, or None where the
+    paper already contrasts with what is behind it. It goes FIRST, so a
+    highlight that reaches the edge of the page is drawn over the hairline
+    rather than under it: the mark is the reader's, the hairline is ours.
     """
     pad_left = max(0, int(pad_left))
     parts = [BODY_OPEN]
     page_style = ' style="padding-left:%dpx;"' % pad_left if pad_left else ""
     parts.append('<div%s><img src="%s" width="%d" height="%d"></div>'
                  % (page_style, src, int(width), int(height)))
+    # BEFORE the caller's bands, and NOT through the enumerate below. The
+    # first version prepended these to `bands`, which shifted every index
+    # by four -- and href_of/title_of are indexed by position, so every
+    # link target and every tooltip on the page moved to the wrong band.
+    # Nothing failed: the suite exercised page_body without an edge, and a
+    # page with the wrong tooltips still renders.
+    for x, y, w, h, band_src in edge_bands(width, height, edge):
+        parts.append(band_row(x, y, w, h, band_src, int(height), None,
+                              pad_left, None))
     for i, band in enumerate(bands):
         x, y, w, h, band_src = band
         href = href_of(i, band) if href_of is not None else None
