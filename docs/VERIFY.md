@@ -46,20 +46,7 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. Save As — confirmed working 2026-08-29
-
-The whole route is confirmed: the dialog opens first time, the copy is
-written with the mark in it, the original is untouched and reads clean, a
-second Save As offers the COPY's name, `ctrl+s` on the copy commits in
-place, and a read-only target is refused by Sublime before it reaches us.
-One thing is still owed:
-
-- [ ] **Does `set_name` alone clear `file_name()`?** Two lines in the
-      console, on any ordinary file — `docs/PLAN.md` carries them. The fix
-      shipped is right either way; the mechanism is an inference from one
-      traceback and belongs in the measured facts only once measured.
-
-## 3. Annotations — one design problem left
+## 2. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -85,7 +72,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 4. Reading, navigation and the odd cases
+## 3. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -110,7 +97,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. Before release (M5), and only then
+## 4. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
@@ -125,6 +112,10 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Does Save As write an annotated copy? | **Yes, confirmed end to end 2026-08-29.** The dialog opens first time, the copy carries the mark, the original reads clean, a second Save As offers the COPY's name, `ctrl+s` on the copy commits in place, and a read-only target is refused by Sublime before it reaches us. |
+| Does `set_name` clear `file_name()`? | **Yes, measured in the console** — `before '...nametest.txt' ''` / `after None 'zzz'`, the same on an ordinary opened file and on a PdfPane tab. So naming a tab detaches it from its file and every caller must retarget after. It is what broke SublimeLinter's `on_post_save_async` on `open(None)`. |
+| Why did a keystroke within a second of a save do nothing? | Sublime **watches the file a view is pointed at**, and the marks were written into the document while the tab still named it — so the watcher reloaded a second later and took the command with it. Diverting before the write fixes it; the reload still comes and no longer swallows anything. |
+| Do a retarget's load and the watcher's look the same? | No, and the difference is the whole diagnosis: a retarget's load **does not report as a reload** (`on_reload` never fires) while the watcher's prints `reloading <path>`. |
 | Do the 2026-08-28 correctness fixes hold on a fresh profile? | Yes, three of three. `ctrl+s` over a mark writes with **no Save As dialog** and `ctrl+z` brings it back; `ctrl+shift+s` named the count and wrote nothing — superseded 2026-08-29, when Save As learned to write a copy and the key was unbound so Sublime's own runs; an edited note survives the first keystroke. |
 | Does refusing File ▸ Save As work? | **No, and it never could.** `prompt_save_as` is dispatched as a command and still reaches neither hook, exactly as `save` does. Refusing was the wrong goal anyway: both File entries should use our own save logic — `PLAN.md` item 2. |
 | Does Sublime rename the view before or after `on_pre_save`? | **Before** — measured with `log_commands`, the hook saw `pdf_pane_path` and `file_name()` pointing at two different files. So a Save As **can** be told from a Save, by the comparison `_pdf_of` already makes, and the *save a copy* feature is unblocked. |

@@ -2703,14 +2703,21 @@ class Viewer:
                 # the file the reader had just chosen not to write to.
                 #
                 # AND A RETARGET AFTER IT, which is not decoration.
-                # set_name on its own leaves the view answering
-                # file_name() with None -- measured 2026-08-29, when
-                # SublimeLinter's on_post_save_async died on open(None)
-                # immediately after a Save As, in the one hook that runs
-                # only when a save actually completes. _open_pdf has always
-                # done exactly these two in exactly this order
-                # (new_file, set_name, retarget), which is why naming a tab
-                # has never broken anything anywhere else in the package.
+                # SET_NAME CLEARS FILE_NAME(). Measured directly in the
+                # console 2026-08-29, on an ordinary opened file and on a
+                # PdfPane tab alike:
+                #
+                #     before '...nametest.txt'  ''
+                #     after  None               'zzz'
+                #
+                # Found the hard way first: SublimeLinter's
+                # on_post_save_async died on open(None) right after a Save
+                # As, in the one hook that runs only when a save actually
+                # completes. _open_pdf has always done exactly these two in
+                # exactly this order (new_file, set_name, retarget), which
+                # is why naming a tab has never broken anything anywhere
+                # else in the package -- every other set_name in the
+                # package is on a view that has no file to lose.
                 #
                 # Separate try blocks on purpose: a set_name that succeeds
                 # and a retarget that does not would leave the tab with no
