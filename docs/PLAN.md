@@ -148,8 +148,17 @@ So the thing that makes this package worth publishing is not the feature count. 
 that a PDF gets the editor's idioms. When the next feature is chosen, the question to ask
 first is what Sublime already does for text, and whether a PDF can have it.
 
-**Still on the list:** the signing feature's second look, then M5 — the mutool version
-floor derived from the calls `renderer.py` actually makes, and the README heading pass.
+**Still on the list, and the ORDER is not free.** M5's mutool version floor is derived
+from the calls `renderer.py` actually makes, so it cannot be settled while features are
+still being added — *"something to check when all features are known"*, 2026-08-29. That
+puts it LAST by construction, after the UX review's remainder, not before it. The signing
+feature's second look is not urgent either.
+
+So the next session plans a part rather than picks up a queue, and the candidate list is
+the review's: the page-number line, the two panel-phantom measurements, then the
+find-prompt controls and the note editor — or the margin trim, if the biggest readability
+win is worth its own session. Then M5, once nothing else will change what `renderer.py`
+asks of mutool: the version floor and the README heading pass.
 
 ### The rule the right-click menu is built on  *(named 2026-08-29)*
 
