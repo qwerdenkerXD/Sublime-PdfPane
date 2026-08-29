@@ -458,6 +458,15 @@ check("while Copy > All text on this page still is -- it keeps the "
 check("and a sticky note is still offered there, because bare paper is "
       "where one goes",
       P.PdfPaneNoteHereCommand(view).is_visible(blank_event))
+# The same condition again, and the one whose own refusal already said so:
+# "no text there -- inverse search needs a line".
+v.sync_usable = lambda: True
+src_gated = P.PdfPaneSourceHereCommand(view)
+check("Open the source of this line is offered ON a row",
+      src_gated.is_visible(window_event))
+check("and not on blank paper, which its own error message knew",
+      not src_gated.is_visible(blank_event))
+del v.sync_usable
 v.line_boxes.pop(0, None)
 
 # The same fault, milder: Open the source of this line asked only whether

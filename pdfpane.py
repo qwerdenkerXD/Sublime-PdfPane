@@ -2693,7 +2693,16 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
         viewer = self.viewer()
         if viewer is None or not viewer.sync_usable():
             return False
-        return self.point_under(event) is not None
+        # A LINE, not merely a page. The entry says "this line" and the
+        # refusal behind it says "no text there -- inverse search needs a
+        # line", so offering it over blank paper was the entry promising
+        # something its own error message knew it could not do.
+        #
+        # The snap is the same one `inverse_search_at` applies to the press
+        # itself -- `pdftext.span_at`, through `text_near` -- so the entry
+        # appears exactly where a press would find a line, gaps between
+        # rows included, and nowhere else.
+        return self.text_under(event) is not False
 
     def is_enabled(self, event=None):
         return self.is_visible(event)

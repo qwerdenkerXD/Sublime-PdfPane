@@ -190,9 +190,18 @@ needs the page's character boxes, which is a subprocess, and a menu must
 open now."* True when written; false once the row geometry was kept for
 every document, and nothing went back to check.
 
+`pdf_pane_source_here` asks it too, added the same day: the entry says
+"this line" and the refusal behind it says *"no text there — inverse
+search needs a line"*, so over blank paper it was promising something its
+own error message knew it could not do. The gate uses `span_at` through
+`text_near`, which is the same snap `inverse_search_at` applies to the
+press — so the entry appears exactly where a press would find a line, gaps
+between rows included.
+
 `pdf_pane_note_here` deliberately does NOT ask it: a sticky note goes on
 bare paper on purpose, so a page under the pointer is the right condition
-there. Being one gate makes the exception visible instead of accidental.
+there. Six entries, one gate, one exception — and being one gate is what
+makes that exception visible instead of accidental.
 
 **And the menu is tied to the code now.** `UNITS` and the Copy submenu are
 edited in two files and nothing paired them: a unit with no entry is a

@@ -57,8 +57,14 @@ paragraph, plus the gate that was wrong when the units first shipped.
       "All text on this page" and the page menu with the note and the
       outline. They showed everywhere before — reported 2026-08-29 —
       because the gate asked whether a PAGE was under the pointer, never
-      whether text was. A sticky note is still offered on bare paper,
-      which is where one goes.
+      whether text was. **"Open the source of this line" too**, on a
+      LaTeX document — its own refusal already said *"no text there —
+      inverse search needs a line"*. A sticky note is still offered on
+      bare paper, which is where one goes.
+- [ ] **And the entries come back in the GAP between two rows.** The gate
+      uses the same snap the press does, so a right-click between two
+      lines should still offer them — that gap is live to a point even
+      though nothing is drawn there.
 - [ ] **And on a page whose index has NOT arrived yet** (right-click within
       a second of opening a big document): the entries should still be
       shown. Hiding them and restoring them a second later looks broken;
