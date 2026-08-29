@@ -105,10 +105,34 @@ output and the two self-check views. Nothing else to do.
 
 ## Where 2026-08-29 left it
 
-42 commits. **467 tests, 17 probes, tree clean.** The UX review of the day before is
-fully worked off: correctness pass, right-click menu, Copy in six units, annotation
-signing, seamlessness pass, outline, Save-As-a-copy, Back/Forward in the menu. The
-minimap was built and rejected, with reasons, in `## The minimap in a PdfPane tab`.
+43 commits. **467 tests, 17 probes, tree clean.**
+
+**The UX review is NOT worked off, and saying otherwise was wrong** — corrected the same
+evening when he asked. Its CORRECTNESS half is done; its IDEAS half largely is not. The
+artifact is at
+<https://claude.ai/code/artifact/a960f09d-88dc-4d64-aa41-90b2db01c3d6> and is the list,
+not this file.
+
+Of §08, the review's own ordered plan, **three of six**: the `report_file_name` blocker,
+the four seamlessness trivia, and the outline. Left: **dim or re-home the page-number
+line** (with its two dependents, which is why it is not trivial); **the two
+measurements** that unblock everything after them — does `width` apply to an inline-block
+in a PANEL phantom, and does the input panel's box grow on shift+enter; and then **the
+find-prompt controls and the note editor**, which is what he asked about in the first
+place.
+
+Of §07, the fourteen ideas nobody had considered, **three**: our own right-click menu,
+the section breadcrumb, and Copy-the-line (extended well past what was asked). The
+largest one left is **trimming the margins to the text block** — the review calls it *"the
+biggest readability win available for your actual workflow"*, because an A4 page in a
+half-width split spends ~35% of the pane on white. Also open: the annotation index,
+matches as a list, hovering a `\ref`/`\cite`, project and per-view settings, PRINTED page
+numbers (his roman front matter reports as `Page 5`), recent PDFs, a reading band that
+stays, named marks, transient report sheets, follow-the-caret.
+
+Much of what shipped was NOT in the review at all: annotation signing, Save-As-a-copy,
+Copy sentence/paragraph, the menu gates, Back/Forward in the menu. The minimap was built
+and rejected, with reasons, in `## The minimap in a PdfPane tab`.
 
 **His verdict, unprompted:** *"PdfPane is already better than the viewer I usually
 used."* The two features he named are worth reading before choosing what to build next,
