@@ -96,6 +96,23 @@
 		]
 	},
 
+	{ "caption": "-", "id": "pdfpane_nav" },
+	// Keyboard-only until now (alt+left / alt+right), and at 782 pages
+	// that is where it is needed most -- after an outline jump into a
+	// document nobody can scroll back through. Gated on there being
+	// somewhere to go, which is what keeps two more lines from being two
+	// more lines of noise: on a document you have not jumped in, neither
+	// appears and this menu is exactly as it was.
+	{
+		"caption": "Back",
+		"command": "pdf_pane_go_back", "args": {"in_menu": true}
+	},
+	{
+		"caption": "Forward",
+		"command": "pdf_pane_go_back",
+		"args": {"forward": true, "in_menu": true}
+	},
+
 	{ "caption": "-", "id": "pdfpane_contents" },
 	// First of the navigation entries, and the one a reader finds by
 	// accident -- which is the whole reason the annotation commands live in

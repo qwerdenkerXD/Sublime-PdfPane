@@ -84,7 +84,19 @@ paragraph, plus the gate that was wrong when the units first shipped.
       this needs a real document. If it hands you a dozen bullets, say so
       and bullets become boundaries.
 
-## 3. Annotations — one design problem left
+## 3. Back and Forward in the menu — new, 2026-08-29
+
+- [ ] **Jump somewhere** (an outline entry, a link, a forward search), then
+      right-click: **Back** should be there, above Contents. Take it, then
+      right-click again: **Forward** should be there too.
+- [ ] **On a document you have not jumped in, neither appears** and the
+      menu is exactly as it was. That gating is what keeps two more lines
+      from being two more lines of noise.
+- [ ] **Both are still in the command palette either way** — a reader
+      searching by name reads a missing name as a missing feature. The keys
+      are unchanged: `alt+left` / `alt+right`.
+
+## 4. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -110,7 +122,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 4. Reading, navigation and the odd cases
+## 5. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -135,7 +147,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. Before release (M5), and only then
+## 6. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own

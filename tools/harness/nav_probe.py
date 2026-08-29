@@ -113,6 +113,7 @@ check("and restored when the document is reopened", v2.current_page() + 1 == 9,
 check("opening a document starts its text index, sidecar or not",
       v2.index_state != "absent", v2.index_state)
 
+
 # ... and the case that setting does NOT cover, which is the one the reader
 # meant: pdf_pane_page lives in the view's settings, so it survives a restart
 # with the tab open and dies with the tab. Closing a document and opening it
@@ -232,6 +233,42 @@ v.poll()
 sublime.drain()
 check("and the reader is where they were, not on page one",
       abs(view.y - at9) < 1, "y=%.0f, was %.0f" % (view.y, at9))
+
+# ----------------------------------------------------------------------
+# Back and Forward in the right-click menu, gated
+# ----------------------------------------------------------------------
+# LAST, and deliberately: these keep a viewer registered and alive while
+# they run, and sitting in the middle of the probe that was enough for its
+# poll to write its page into the remembered place before the next viewer
+# read it. "a reopened document lands where it was left" then failed one
+# run in four, on unchanged code. Six clean runs without the block said it
+# was this and not a real fault.
+#
+# The two surfaces want opposite things. The palette lists them always,
+# because a reader searching by name reads a missing name as a package that
+# cannot do it; the menu shows them only when there is somewhere to go,
+# because nobody searches a menu and an entry that cannot act is noise over
+# the page.
+import PdfPane.pdfpane as P
+V.VIEWERS[view.id()] = v
+nav = P.PdfPaneGoBackCommand(view)
+v.back = []
+v.forward = []
+check("neither is in the menu with nowhere to go",
+      not nav.is_visible(in_menu=True)
+      and not nav.is_visible(forward=True, in_menu=True))
+check("but both stay in the palette, where a missing name reads as a "
+      "missing feature",
+      nav.is_visible() and nav.is_visible(forward=True))
+v.back = [123.0]
+check("Back appears once there is somewhere to go back to",
+      nav.is_visible(in_menu=True))
+check("and Forward still does not -- each gates on ITS OWN stack, which "
+      "is the fault the palette had",
+      not nav.is_visible(forward=True, in_menu=True))
+v.forward = [456.0]
+check("and Forward once there is somewhere forward",
+      nav.is_visible(forward=True, in_menu=True))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

@@ -103,6 +103,34 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+### Back and Forward reach the right-click menu — 2026-08-29
+
+*"at this page count, the Back feature is really worth it"* — at 782 pages,
+after an outline jump into a document nobody can scroll back through. It
+existed and was keyboard-only (`alt+left` / `alt+right`).
+
+**The two surfaces want opposite things**, which is the whole design here.
+The command palette lists both always: a reader searching by name reads a
+missing name as a package that cannot do it. The right-click menu shows
+each only when ITS OWN stack has somewhere to go: nobody searches a menu,
+they read it, so an entry that cannot act is a line of noise over the page.
+An `in_menu` argument is what tells the two apart.
+
+Each gates on its own stack, and that is not a detail: the palette had
+exactly this bug. `is_visible`'s base signature took no `forward`, so
+Sublime called it without one and "PdfPane: Forward" was shown or hidden
+according to the BACK stack — and going back empties that stack, so the
+entry vanished from the palette in the same keystroke that filled the
+forward one. Every parameter a caller can pass has to be in every one of
+these signatures, `run` included.
+
+**And the probe that checked it made another probe flaky.** Sitting in the
+middle of `nav_probe`, the block kept a viewer registered and alive long
+enough for its poll to write its page into the remembered place before the
+next viewer read it, and "a reopened document lands where it was left"
+failed one run in four on unchanged code. Six clean runs without the block
+identified it; it lives at the end of the file now, where nothing follows.
+
 ### Copy: sentence and paragraph — built 2026-08-29
 
 The last two units of the Copy submenu, and the two that need text a PDF

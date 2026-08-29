@@ -1539,7 +1539,7 @@ class PdfPaneGoBackCommand(PdfPaneBase):
     lets them get back. Scrolling is not a jump and does not stack up.
     """
 
-    def run(self, edit, forward=False):
+    def run(self, edit, forward=False, in_menu=False):
         viewer = self.loaded()
         if not viewer:
             return
@@ -1549,23 +1549,34 @@ class PdfPaneGoBackCommand(PdfPaneBase):
                 "PdfPane: nothing to go %s to" % ("forward" if forward
                                                   else "back"))
 
-    def is_enabled(self, forward=False):
+    def is_enabled(self, forward=False, in_menu=False):
         viewer = self.viewer()
         if viewer is None:
             return False
         return bool(viewer.forward if forward else viewer.back)
 
-    def is_visible(self, forward=False):
-        """Listed in a PdfPane tab whether or not there is anywhere to go.
+    def is_visible(self, forward=False, in_menu=False):
+        """Shown always in the palette, only when useful in the MENU.
 
-        The base class makes is_visible() mean is_enabled(), and here that
-        hid "PdfPane: Forward" at the one moment it means something: the
-        base signature takes no `forward`, so Sublime called it without one
-        and the Forward entry was shown or hidden according to the BACK
-        stack. Going back empties that stack, so the entry disappeared from
-        the palette in the same keystroke that filled the forward one.
+        The two surfaces want opposite things and `in_menu` is what tells
+        them apart. In the command palette an entry that vanishes is worse
+        than one that does nothing: the reader is searching for it by name,
+        and a name that is not there reads as a package that cannot do it.
+        In a right-click menu nobody is searching -- the entries are simply
+        read -- so one that cannot act is a line of noise over the page.
+
+        The palette's own bug is why the signature matters. The base class
+        makes is_visible() mean is_enabled(), and the base signature takes
+        no `forward`, so Sublime called it without one and "PdfPane:
+        Forward" was shown or hidden according to the BACK stack -- going
+        back empties that stack, so the entry disappeared from the palette
+        in the same keystroke that filled the forward one. Every parameter
+        a caller can pass has to be in every one of these signatures,
+        `run` included, or the same class of fault comes back.
         """
-        return self.viewer() is not None
+        if self.viewer() is None:
+            return False
+        return self.is_enabled(forward) if in_menu else True
 
 
 class PdfPaneStepPageCommand(PdfPaneBase):
