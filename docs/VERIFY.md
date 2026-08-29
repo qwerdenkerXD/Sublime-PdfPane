@@ -68,6 +68,13 @@ document to try it on.
       Tell me if it is wrong often enough to matter.
 - [ ] **Both over a figure or a table.** These are the places a block is
       least like a paragraph.
+- [ ] **Sentence on a LIST WHOSE ITEMS HAVE NO FULL STOPS.** This is the
+      one known way it can go wrong: with no terminator anywhere in the
+      block, Sentence gives the whole block, and a long list is then a lot
+      of text under an entry that says "Sentence". Every terminator-free
+      block on the fixtures is a heading or a short clause, where that is
+      right — so this needs a real document to settle. If it hands you a
+      dozen bullets, say so and bullets become boundaries.
 
 ## 3. Annotations — one design problem left
 

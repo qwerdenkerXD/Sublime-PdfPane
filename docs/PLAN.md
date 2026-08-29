@@ -141,6 +141,28 @@ so the sentence containing the press is a span of the joined string, and it
 comes back whole across rows. Without glyph boxes the press resolves to the
 start of its row, the same degradation `word_at` already has.
 
+**A block with no terminator at all** gives the whole block, so Sentence
+degrades to Paragraph there. Measured on the fixture pages, every such block
+is a heading (`1 Alpha`), a page number (`1`) or a short clause ending in a
+colon — and the whole block is the right answer for all of them. The shape
+that would break it is on the same page: block 4 of `inherited-box.pdf` is
+**30 rows of bullets in one block**. It has full stops, so a press finds one
+bullet; an unpunctuated list of that size would hand over all thirty under a
+menu entry saying "Sentence".
+
+Left as it is, deliberately, 2026-08-29. Two refinements were weighed and
+both rejected for now: treating a bullet marker as a boundary (a guess at a
+problem nobody has hit), and falling back to the ROW when a block has no
+terminator (bounds the worst case, but makes the common cases wrong — a
+two-row heading would come back as half a heading). `VERIFY.md` asks for the
+list-without-full-stops case against a real thesis; that evidence is worth
+more than either guess.
+
+**A sentence that continues into the NEXT block is cut at the block edge.**
+`join_rows` never reaches across, deliberately: the block boundary is the
+one structure in the file worth trusting, and it is the thing both parsers
+already go out of their way to preserve.
+
 **And the menu is tied to the code now.** `UNITS` and the Copy submenu are
 edited in two files and nothing paired them: a unit with no entry is a
 feature nobody can reach, an entry naming a renamed unit is a menu item that
