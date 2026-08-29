@@ -103,6 +103,30 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Where 2026-08-29 left it
+
+42 commits. **467 tests, 17 probes, tree clean.** The UX review of the day before is
+fully worked off: correctness pass, right-click menu, Copy in six units, annotation
+signing, seamlessness pass, outline, Save-As-a-copy, Back/Forward in the menu. The
+minimap was built and rejected, with reasons, in `## The minimap in a PdfPane tab`.
+
+**His verdict, unprompted:** *"PdfPane is already better than the viewer I usually
+used."* The two features he named are worth reading before choosing what to build next,
+because neither is a PDF feature — both are Sublime's own idioms applied to a PDF:
+
+* **The outline is a quick panel, so it is searchable.** Type a chapter name, jump to it.
+  *"a feature I didn't even know I missed in my Viewer, and it works just because we
+  integrated it so well in Sublime."*
+* **Back and Forward after following links** in a 700-page document, where his own reader
+  made him remember the page he came from — worse across several jumps.
+
+So the thing that makes this package worth publishing is not the feature count. It is
+that a PDF gets the editor's idioms. When the next feature is chosen, the question to ask
+first is what Sublime already does for text, and whether a PDF can have it.
+
+**Still on the list:** the signing feature's second look, then M5 — the mutool version
+floor derived from the calls `renderer.py` actually makes, and the README heading pass.
+
 ### The rule the right-click menu is built on  *(named 2026-08-29)*
 
 *"it is a 'Context' menu, not the command palette."*
