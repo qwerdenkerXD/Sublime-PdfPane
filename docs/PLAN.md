@@ -103,6 +103,40 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+### The rule the right-click menu is built on  *(named 2026-08-29)*
+
+*"it is a 'Context' menu, not the command palette."*
+
+His words, and they settle a question that had been answered case by case
+all day. The two surfaces are not two places to put the same list:
+
+* **The command palette is searched BY NAME.** The reader already knows
+  what they want and is looking for the word. A name that is not there
+  reads as a package that cannot do the thing — so the palette lists
+  everything the package can do, whether or not it applies right now, and
+  an entry that cannot act says why when it is run.
+* **The right-click menu is READ IN PLACE.** Nobody searches it; they open
+  it over a spot on a page and read what is offered about that spot. So it
+  shows only what applies HERE, and every entry that cannot act is a line
+  of noise over the document — and worse, a claim about the page that is
+  not true.
+
+Everything the menu does follows from that, and the exceptions are visible
+because the rule is stated:
+
+| entry | shown when | because |
+| --- | --- | --- |
+| Highlight, Copy ▸ Word/Line/Sentence/Paragraph, Open the source | there is TEXT here | they act on words |
+| Back, Forward | that stack has somewhere to go | each is about this tab's history |
+| Remove this highlight | an annotation is here | it acts on that annotation |
+| Add a note here | a page is here | a sticky note goes on bare paper ON PURPOSE |
+| Copy ▸ All text on this page | always | a submenu's parent carries no command and cannot hide itself, so Copy needs one child that is always right |
+
+The last two are the interesting ones. Both look like the rule being
+broken and are the rule being applied: what "applies here" means for a
+sticky note is a place rather than a word, and the always-on Copy child
+exists because of a measured Sublime limitation rather than a preference.
+
 ### Back and Forward reach the right-click menu — 2026-08-29
 
 *"at this page count, the Back feature is really worth it"* — at 782 pages,

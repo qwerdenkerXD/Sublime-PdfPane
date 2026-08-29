@@ -84,19 +84,7 @@ paragraph, plus the gate that was wrong when the units first shipped.
       this needs a real document. If it hands you a dozen bullets, say so
       and bullets become boundaries.
 
-## 3. Back and Forward in the menu — new, 2026-08-29
-
-- [ ] **Jump somewhere** (an outline entry, a link, a forward search), then
-      right-click: **Back** should be there, above Contents. Take it, then
-      right-click again: **Forward** should be there too.
-- [ ] **On a document you have not jumped in, neither appears** and the
-      menu is exactly as it was. That gating is what keeps two more lines
-      from being two more lines of noise.
-- [ ] **Both are still in the command palette either way** — a reader
-      searching by name reads a missing name as a missing feature. The keys
-      are unchanged: `alt+left` / `alt+right`.
-
-## 4. Annotations — one design problem left
+## 3. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -122,7 +110,7 @@ Genuinely unverified:
       for exactly this, because `rebuild_views()` builds a new Viewer and
       re-applies `set_scratch(True)`.
 
-## 5. Reading, navigation and the odd cases
+## 4. Reading, navigation and the odd cases
 
 - [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
       on the page you were reading*; the spacing after scrolling is what it
@@ -147,7 +135,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 6. Before release (M5), and only then
+## 5. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
@@ -162,6 +150,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Should Back and Forward be in the right-click menu? | **Yes, and gated** — confirmed 2026-08-29, both show and hide correctly. The principle he named settles the whole menu: *"it is a 'Context' menu, not the command palette."* The palette is searched by name and lists everything; the menu is read in place and shows only what applies here. The palette entries are unchanged. |
 | Does indexing every document on open cost anything a reader notices? | **No** — checked on a 782-page file, with the call disabled and enabled. "Speed feels same because the initial load takes some seconds in both cases." The index runs on the text worker in chunks of 64 pages and disappears into a load that was already seconds long. The fallback if a bigger one ever stutters is to sweep outward from the viewport rather than front to back. |
 | Does Copy ▸ Sentence come back whole across rows? | **Yes, confirmed against a real thesis 2026-08-29** — row breaks gone and a typesetter's hyphen rejoined. |
 | Does it survive `z. B.`, `Abb. 3`, `Dr. Müller`, `3. Kapitel`? | **Yes.** A terminator ends a sentence only before a CAPITAL, and never after a digit, a single letter or one of fifteen abbreviations. Tell me any that still cut short and the list grows. |
