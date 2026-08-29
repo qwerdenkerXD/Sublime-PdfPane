@@ -219,9 +219,13 @@ Measured before choosing it: 21 pages cost mutool 134 ms and the parse
 62 ms; 338 pages cost 2.1 s and 1.1 s, with 516 KB of boxes. It runs on the
 text worker in chunks of 64 pages, so the pages being read gate correctly
 long before the sweep finishes — and the first search no longer pays for
-the index, because it is already there. If a large document ever stutters
-on open, the fallback is to sweep outward from the viewport rather than
-front to back.
+the index, because it is already there.
+
+**Checked afterwards on a 782-page document**, with the call disabled and
+then enabled: *"Speed feels same because the initial load takes some
+seconds in both cases."* The index disappears into a load that was already
+seconds long. If a bigger one ever stutters, the fallback is to sweep
+outward from the viewport rather than front to back.
 
 One more distinction the first version got wrong: an EMPTY box array is a
 page that was indexed and has no text — a scan, a full-page figure — and

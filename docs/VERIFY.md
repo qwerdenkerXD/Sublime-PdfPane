@@ -74,11 +74,6 @@ paragraph, plus the gate that was wrong when the units first shipped.
       a second of opening a big document): the entries should still be
       shown. Hiding them and restoring them a second later looks broken;
       Copy reports an empty answer if there is nothing there.
-- [ ] **Does opening a big document feel slower?** 338 pages measured at
-      2.1 s of mutool plus 1.1 s of parsing, in chunks of 64 pages on the
-      text worker. It should be invisible — the first chunk covers the
-      pages you are on. If a large PDF now stutters on open, say so: the
-      fallback is to index around the viewport instead of front to back.
 - [ ] **Both over a figure or a table.** These are the places a block is
       least like a paragraph.
 - [ ] **Sentence on a LIST WHOSE ITEMS HAVE NO FULL STOPS.** The one known
@@ -155,6 +150,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Does indexing every document on open cost anything a reader notices? | **No** — checked on a 782-page file, with the call disabled and enabled. "Speed feels same because the initial load takes some seconds in both cases." The index runs on the text worker in chunks of 64 pages and disappears into a load that was already seconds long. The fallback if a bigger one ever stutters is to sweep outward from the viewport rather than front to back. |
 | Does Copy ▸ Sentence come back whole across rows? | **Yes, confirmed against a real thesis 2026-08-29** — row breaks gone and a typesetter's hyphen rejoined. |
 | Does it survive `z. B.`, `Abb. 3`, `Dr. Müller`, `3. Kapitel`? | **Yes.** A terminator ends a sentence only before a CAPITAL, and never after a digit, a single letter or one of fifteen abbreviations. Tell me any that still cut short and the list grows. |
 | Does a real hyphen survive a row break? | **Yes** — `E-Mail` keeps it. Only a break followed by lower case is rejoined, which in German is close to exact both ways. |
