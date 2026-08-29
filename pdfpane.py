@@ -2302,11 +2302,25 @@ class PdfPaneCopyCommand(PdfPaneBase):
             return self._note_under(event) is not None
         if not viewer.backend.supports_stext:
             return False
-        # The text units all need a page under the pointer. Off the paper
-        # there is no text to take, and an entry that would refuse must not
-        # be offered.
-        _v, page, _x, _y = self._point(event)
-        return page is not None
+        # The text units need TEXT under the pointer, not just a page. Off
+        # the paper there is nothing to take, and neither is there on the
+        # blank half of a page -- an entry that would refuse must not be
+        # offered, and four of them offering to copy a margin is the menu
+        # claiming things about the document that are not true.
+        #
+        # Reported from the editor 2026-08-29: "The copy submenu shows
+        # always line, word, sentence, paragraph. I thought it is dynamic."
+        #
+        # `text_near` answers from the row geometry the index already
+        # keeps -- no page fetch, which a menu could not wait for anyway.
+        # None means that page is not indexed yet, and then the entry is
+        # SHOWN: hiding it on a freshly opened document and restoring it
+        # seconds later looks broken in the way an empty menu does.
+        viewer_, page, x_pt, y_pt = self._point(event)
+        if page is None:
+            return False
+        near = viewer_.text_near(page, x_pt, y_pt)
+        return near is not False
 
     def is_enabled(self, unit="word", event=None):
         return self.is_visible(unit, event)

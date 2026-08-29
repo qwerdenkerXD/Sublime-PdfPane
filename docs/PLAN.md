@@ -163,6 +163,25 @@ more than either guess.
 one structure in the file worth trusting, and it is the thing both parsers
 already go out of their way to preserve.
 
+**The entries hide off the text now**, which they did not at first: the
+gate asked whether a PAGE was under the pointer, so all four showed over a
+margin. Reported the same day — *"I thought it is dynamic"*.
+
+`text_near` answers it from `line_boxes`, the packed row geometry the index
+already builds. That cache used to be kept only when inverse search could
+run, because inverse search was the only thing that asked; it is kept for
+every document now. The cost is what made that affordable — an `array('f')`
+is 19 bytes a span against 186 for tuples, about a tenth of what the probe
+strings already cost. And the alternative was worse than the bug: a cache
+that exists only on a LaTeX build would give one menu on his thesis and
+another on every other PDF, which is exactly the trap `copy_unit_at`'s
+docstring named when it declined to use this cache at all.
+
+Three answers, not two. `None` means the page is not indexed yet, and the
+entry is then SHOWN — the index builds in the background, and hiding the
+entries on a freshly opened document to restore them a second later looks
+broken in the way an empty menu does.
+
 **And the menu is tied to the code now.** `UNITS` and the Copy submenu are
 edited in two files and nothing paired them: a unit with no entry is a
 feature nobody can reach, an entry naming a renamed unit is a menu item that

@@ -2085,20 +2085,29 @@ class Viewer:
         # after this one was cleared -- can derive its candidates without
         # reading the document again.
         chunk = {}
-        # Kept whenever inverse search *could* run, not only while it is
-        # armed: arming has to be instant, and re-reading the document's
-        # text at that moment would be seconds of nothing happening.
+        # Whether inverse search could run. It no longer decides whether
+        # the boxes are KEPT -- only whether pages have to be redrawn with
+        # hotspots below.
         hotspots = self.sync_usable()
         for offset, page in enumerate(pages):
             probes = pdftext.probes_of(page)
             chunk[lo + offset] = probes
             if probes:
                 self.has_text = True
-            if hotspots:
-                # The geometry is already parsed and would otherwise be
-                # dropped with the rest of the Page object. Packed, it costs
-                # about a tenth of what the probe strings do.
-                self.line_boxes[lo + offset] = pdftext.span_boxes(page)
+            # ALWAYS, where this used to be `if hotspots`. The geometry is
+            # already parsed and would otherwise be dropped with the rest of
+            # the Page object; packed, it costs about a tenth of what the
+            # probe strings do, which is what makes keeping it everywhere
+            # affordable.
+            #
+            # It was kept only for SyncTeX documents because inverse search
+            # was the only thing that asked. Now `text_near` asks, on every
+            # right-click, so a menu can tell text from blank paper -- and
+            # gating that on SyncTeX would mean the Copy entries behaved one
+            # way on a LaTeX build and another on every other PDF, which is
+            # exactly the failure `copy_unit_at` warned about in its own
+            # docstring when it declined to use this cache.
+            self.line_boxes[lo + offset] = pdftext.span_boxes(page)
         self.index_probes.update(chunk)
         if hotspots:
             # Every page that gained boxes has to lose its memoised html, not
@@ -2359,10 +2368,10 @@ class Viewer:
         parsed page carries `lines`, so taking a line costs nothing beyond
         taking a word.
 
-        That also sidesteps `line_boxes`, which is only filled when SyncTeX
-        is usable (see `start_index`): on an ordinary PDF there are no
-        cached line boxes at all, so a lookup through them would work on a
-        LaTeX build and silently do nothing anywhere else.
+        That also sidesteps `line_boxes`, which holds row geometry and no
+        text: it can say whether a press is ON something (see `text_near`,
+        which is how the menu gates itself) but never what that something
+        says. The words have to be read from the document.
         """
         if not self.layout:
             return
@@ -3062,6 +3071,26 @@ class Viewer:
             if x0 <= x_pt <= x1 and y0 <= y_pt <= y1:
                 found = i
         return found
+
+    def text_near(self, page, x_pt, y_pt):
+        """Is there text under this point? True, False, or None for unknown.
+
+        A menu has to answer synchronously -- it is drawn on the press --
+        and reading a page's text takes a subprocess and a thread. This
+        looks at the row geometry the index already keeps, which is enough
+        to tell text from blank paper without knowing a single word of it.
+
+        NONE, not False, while a page is still being indexed. The index
+        builds in the background, so a page can be on screen before its
+        boxes exist; answering False there would hide the Copy entries on a
+        freshly opened document and put them back seconds later, which
+        looks broken in exactly the way an empty menu does. The caller
+        shows the entry and lets the copy itself report an empty answer.
+        """
+        boxes = self.line_boxes.get(page)
+        if not boxes:
+            return None
+        return pdftext.span_at(boxes, x_pt, y_pt) is not None
 
     def inverse_search_at(self, page, x_pt, y_pt):
         """A press at a point in stext units: open the .tex that made it.

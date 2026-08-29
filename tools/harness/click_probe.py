@@ -387,6 +387,46 @@ check("an unknown action says so instead of guessing",
       "unknown click action" in (view._status.get("pdfpane_err") or ""),
       view._status.get("pdfpane_err"))
 
+# ----------------------------------------------------------------------
+# 6. the row geometry is kept for EVERY document, not only SyncTeX ones
+# ----------------------------------------------------------------------
+# It used to be filled only when inverse search could run, because inverse
+# search was the only thing that asked. The right-click menu asks now --
+# `text_near` is how the Copy entries tell text from blank paper -- and a
+# cache that exists only on a LaTeX build would give one menu on his thesis
+# and another on every other PDF. That is the failure copy_unit_at's own
+# docstring warned about when it declined to use this cache.
+#
+# Forcing sync_usable False on THIS viewer is the faithful way to ask: it
+# is exactly what an ordinary PDF is, and the fixture keeps its geometry.
+was_usable = v.sync_usable
+v.sync_usable = lambda: False
+v.line_boxes = {}
+v.index_state = "absent"
+v.index_next = 0
+v.start_index()
+for _ in range(120):
+    with v.text_cond:
+        v._text_wake = True
+        v.text_cond.notify()
+    time.sleep(0.01)
+    sublime.drain()
+check("a document with no inverse search still keeps its row geometry",
+      bool(v.line_boxes), "pages=%s" % sorted(v.line_boxes))
+
+plain = v.line_boxes.get(1)
+check("and page 2 is among them", bool(plain))
+if plain:
+    px0, py0, px1, py1 = plain[0:4]
+    check("text_near says yes in the middle of a row",
+          v.text_near(1, (px0 + px1) / 2.0, (py0 + py1) / 2.0) is True)
+    check("and no on blank paper, which is what hides the Copy entries",
+          v.text_near(1, (px0 + px1) / 2.0,
+                      v.layout.boxes[1].h_pt - 2.0) is False)
+check("and NONE for a page not indexed yet, so the entries stay shown",
+      v.text_near(9999, 10.0, 10.0) is None)
+v.sync_usable = was_usable
+
 print()
 if FAILURES:
     print("FAILED: " + ", ".join(FAILURES))

@@ -52,17 +52,17 @@ Nothing here can be checked headlessly: the segmentation is a heuristic and
 only a real document says whether it is the right one. Your thesis is the
 document to try it on.
 
-- [ ] **Right-click mid-sentence, Copy ▸ Sentence.** It should come back
+- [x] **Right-click mid-sentence, Copy ▸ Sentence.** It should come back
       whole even when it runs over two or three rows, with the row breaks
       gone and any hyphen the typesetter inserted rejoined.
-- [ ] **The same on a sentence containing `z. B.`, `Abb. 3`, `Dr. Müller`
+- [x] **The same on a sentence containing `z. B.`, `Abb. 3`, `Dr. Müller`
       or a numbered item like `3. Kapitel`.** None of those should cut the
       sentence short. The list of abbreviations is deliberately short —
       tell me any that break it and it grows.
-- [ ] **A hyphen that belongs to the word**, split across rows: `E-Mail`,
+- [x] **A hyphen that belongs to the word**, split across rows: `E-Mail`,
       or any compound. It must keep its hyphen; only a typesetter's break
       (lower case after it) is rejoined.
-- [ ] **Copy ▸ Paragraph in a two-column page**, and on a heading. A block
+- [x] **Copy ▸ Paragraph in a two-column page**, and on a heading. A block
       is mutool's grouping, not a reader's idea of a paragraph — I expect a
       heading to come back alone and a column to sometimes come back whole.
       Tell me if it is wrong often enough to matter.
