@@ -1386,6 +1386,33 @@ class PdfPaneBase(sublime_plugin.TextCommand):
             return None
         return viewer.layout.point_pt(x, y, viewer._pad)
 
+    def text_under(self, event):
+        """Is there TEXT where the menu was opened? None if not yet known.
+
+        The gate for every entry that acts on words. `point_under` asks the
+        weaker question -- is there a page -- and for a while that was the
+        only one answerable here: knowing whether a WORD was under the
+        pointer meant the page's character boxes, which is a subprocess,
+        and a menu opens now.
+
+        It stopped being true when the row geometry the index builds began
+        to be kept for every document rather than only for the ones inverse
+        search can run on. Telling text from blank paper needs geometry and
+        not words, and `Viewer.text_near` has it in memory.
+
+        NONE while a page is still being indexed, and the callers show the
+        entry then -- see `text_near`. Off the paper is False rather than
+        None: there is no page, so there is certainly no text.
+
+        NOT for every entry. A sticky note goes on bare paper on purpose,
+        so `pdf_pane_note_here` asks `point_under` and is right to.
+        """
+        viewer = self.viewer()
+        hit = self.point_under(event)
+        if viewer is None or hit is None:
+            return False
+        return viewer.text_near(hit[0], hit[1], hit[2])
+
     def loaded(self):
         """The viewer, once it has geometry. Commands that need pages call
         this instead of viewer(), because a tab exists for a moment before
@@ -2183,12 +2210,15 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
             return False
         _v, annot = self._under(event)
         _MENU_TARGET[("highlight", self.view.id())] = annot
-        # There has to be a PAGE under the pointer. Whether there is a WORD
-        # cannot be known here -- it needs the page's character boxes, which
-        # is a subprocess, and a menu must open now -- so blank paper still
-        # offers this and answers "no word there". Off the paper there is
-        # nothing to be wrong about, and that was the report.
-        return self.point_under(event) is not None
+        # There has to be TEXT under the pointer, not merely a page. This
+        # asked the weaker question because the stronger one was thought to
+        # need a subprocess; it needs the row geometry the index already
+        # holds. See `text_under`.
+        #
+        # So "Highlight this word" no longer appears over a margin, which
+        # is where it was first reported (2026-08-28, over the grey space
+        # beside the paper) and where it stayed on blank paper afterwards.
+        return self.text_under(event) is not False
 
     def is_enabled(self, event=None):
         return self.is_visible(event)
@@ -2316,11 +2346,7 @@ class PdfPaneCopyCommand(PdfPaneBase):
         # None means that page is not indexed yet, and then the entry is
         # SHOWN: hiding it on a freshly opened document and restoring it
         # seconds later looks broken in the way an empty menu does.
-        viewer_, page, x_pt, y_pt = self._point(event)
-        if page is None:
-            return False
-        near = viewer_.text_near(page, x_pt, y_pt)
-        return near is not False
+        return self.text_under(event) is not False
 
     def is_enabled(self, unit="word", event=None):
         return self.is_visible(unit, event)

@@ -52,10 +52,13 @@ Sentence, paragraph, the abbreviations and the hyphen rule are confirmed
 against a real thesis. What is left is where a stext block is least like a
 paragraph, plus the gate that was wrong when the units first shipped.
 
-- [ ] **Right-click BLANK paper: Word, Line, Sentence and Paragraph must
-      all be gone**, leaving Copy with only "All text on this page". They
-      showed everywhere before — reported 2026-08-29 — because the gate
-      asked whether a PAGE was under the pointer, never whether text was.
+- [ ] **Right-click BLANK paper: Word, Line, Sentence, Paragraph AND
+      "Highlight this word" must all be gone**, leaving Copy with only
+      "All text on this page" and the page menu with the note and the
+      outline. They showed everywhere before — reported 2026-08-29 —
+      because the gate asked whether a PAGE was under the pointer, never
+      whether text was. A sticky note is still offered on bare paper,
+      which is where one goes.
 - [ ] **And on a page whose index has NOT arrived yet** (right-click within
       a second of opening a big document): the entries should still be
       shown. Hiding them and restoring them a second later looks broken;

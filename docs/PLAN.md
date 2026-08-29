@@ -182,6 +182,18 @@ entry is then SHOWN — the index builds in the background, and hiding the
 entries on a freshly opened document to restore them a second later looks
 broken in the way an empty menu does.
 
+**And Highlight has the same condition**, which he said before I did.
+`PdfPaneBase.text_under` is the one gate now, and highlight and the four
+Copy text units all ask it. The comment it replaces recorded the belief
+that made the bug: *"Whether there is a WORD cannot be known here — it
+needs the page's character boxes, which is a subprocess, and a menu must
+open now."* True when written; false once the row geometry was kept for
+every document, and nothing went back to check.
+
+`pdf_pane_note_here` deliberately does NOT ask it: a sticky note goes on
+bare paper on purpose, so a page under the pointer is the right condition
+there. Being one gate makes the exception visible instead of accidental.
+
 **And the menu is tied to the code now.** `UNITS` and the Copy submenu are
 edited in two files and nothing paired them: a unit with no entry is a
 feature nobody can reach, an entry naming a renamed unit is a menu item that

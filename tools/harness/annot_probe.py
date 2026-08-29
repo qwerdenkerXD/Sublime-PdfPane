@@ -408,6 +408,10 @@ check("and copying it takes the note, not the page",
       sublime.get_clipboard() == NOTE, repr(sublime.get_clipboard()[:40]))
 
 off_page = {"x": 5.0, "y": 5.0}
+# ON the page, but nowhere near the annotation's row: blank paper.
+blank_event = {"x": mid[0] * scale + v._pad,
+               "y": (v.layout.offsets()[0] + v.layout.chrome
+                     + (rect[3] + 400.0) * scale)}
 check("it is NOT offered where there is no annotation",
       not copy.is_visible("note", off_page))
 check("nor is Word, off the paper",
@@ -425,6 +429,36 @@ check("Highlight is offered over a page",
 check("and NOT off the paper", not hi.is_visible(off_page))
 check("nor when the menu gave no position at all",
       not hi.is_visible(None))
+
+# And the same on BLANK PAPER, which is a different question from being
+# off it. The gate asked whether a PAGE was under the pointer, because
+# knowing whether a WORD was there was thought to need a subprocess -- so
+# both Highlight and the four Copy text units offered themselves over a
+# margin. It needs the row geometry the index keeps, which is now kept for
+# every document. Reported 2026-08-29 against Copy -- "I thought it is
+# dynamic, so those should only appear if a word is close" -- and it was
+# the same condition for Highlight.
+#
+# Until the index reaches a page, text_near answers None and the entries
+# are SHOWN: an entry that vanishes and comes back a second later reads as
+# broken. That is why the checks above pass with no boxes at all, and why
+# these have to put some there to mean anything.
+import array
+v.line_boxes[0] = array.array("f", [rect[0], rect[1], rect[2], rect[3]])
+check("Highlight is still offered ON a row", hi.is_visible(window_event))
+check("but NOT on blank paper once the page is indexed",
+      not hi.is_visible(blank_event), str(blank_event))
+check("and neither is Copy > Word", not copy.is_visible("word", blank_event))
+check("nor Sentence, nor Paragraph",
+      not copy.is_visible("sentence", blank_event)
+      and not copy.is_visible("paragraph", blank_event))
+check("while Copy > All text on this page still is -- it keeps the "
+      "submenu from opening onto nothing",
+      copy.is_visible("page", blank_event))
+check("and a sticky note is still offered there, because bare paper is "
+      "where one goes",
+      P.PdfPaneNoteHereCommand(view).is_visible(blank_event))
+v.line_boxes.pop(0, None)
 
 # The same fault, milder: Open the source of this line asked only whether
 # SyncTeX was usable at all, so it showed in the margin too.
