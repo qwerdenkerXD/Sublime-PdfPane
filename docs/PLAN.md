@@ -203,6 +203,31 @@ bare paper on purpose, so a page under the pointer is the right condition
 there. Six entries, one gate, one exception — and being one gate is what
 makes that exception visible instead of accidental.
 
+**And every document indexes on open now**, which is what the gate turned
+out to need. The first version read `line_boxes`, which had just been made
+universal — but nothing ever FILLED them on an ordinary PDF: `start_index`
+ran only for a document with synctex data, or lazily on a first search. So
+`text_near` answered None everywhere and the gate never fired. Reported the
+same day: *"what means blank paper? No word nearby? Then it does not work"*.
+
+That is the same trap twice in one day from opposite sides — a cache kept
+only for some documents, then a cache filled only for some documents — and
+both produced a menu that behaved one way on his thesis and another
+everywhere else. Indexing everything removes the class, not just the case.
+
+Measured before choosing it: 21 pages cost mutool 134 ms and the parse
+62 ms; 338 pages cost 2.1 s and 1.1 s, with 516 KB of boxes. It runs on the
+text worker in chunks of 64 pages, so the pages being read gate correctly
+long before the sweep finishes — and the first search no longer pays for
+the index, because it is already there. If a large document ever stutters
+on open, the fallback is to sweep outward from the viewport rather than
+front to back.
+
+One more distinction the first version got wrong: an EMPTY box array is a
+page that was indexed and has no text — a scan, a full-page figure — and
+`if not boxes` read it as "not indexed yet" and showed every entry. That is
+the one case where the answer is most certainly no.
+
 **And the menu is tied to the code now.** `UNITS` and the Copy submenu are
 edited in two files and nothing paired them: a unit with no entry is a
 feature nobody can reach, an entry naming a renamed unit is a menu item that

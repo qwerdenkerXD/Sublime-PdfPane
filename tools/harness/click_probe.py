@@ -404,6 +404,9 @@ v.sync_usable = lambda: False
 v.line_boxes = {}
 v.index_state = "absent"
 v.index_next = 0
+# start() calls this for every document now, which is the point: a PDF
+# with no sidecar could not gate its own menu, because the boxes the gate
+# reads were only ever built where inverse search could run.
 v.start_index()
 for _ in range(120):
     with v.text_cond:
@@ -425,6 +428,14 @@ if plain:
                       v.layout.boxes[1].h_pt - 2.0) is False)
 check("and NONE for a page not indexed yet, so the entries stay shown",
       v.text_near(9999, 10.0, 10.0) is None)
+# A page that WAS indexed and holds no text -- a scan, a full-page figure
+# -- is the one case where the answer is most certainly no. It stores an
+# empty array, and `not boxes` read that as "not indexed yet".
+import array as _array
+v.line_boxes[7] = _array.array("f", [])
+check("but FALSE for an indexed page with no text at all -- a scan",
+      v.text_near(7, 10.0, 10.0) is False)
+v.line_boxes.pop(7, None)
 v.sync_usable = was_usable
 
 print()

@@ -65,10 +65,20 @@ paragraph, plus the gate that was wrong when the units first shipped.
       uses the same snap the press does, so a right-click between two
       lines should still offer them — that gap is live to a point even
       though nothing is drawn there.
+- [ ] **On an ORDINARY PDF, not only your thesis.** The gate reads the
+      text index, and until 2026-08-29 only a document with a SyncTeX
+      sidecar ever built one — so on any other PDF the entries showed
+      everywhere and the gate looked broken. Every document indexes on
+      open now. A Save As copy on the Desktop is a good test: no sidecar.
 - [ ] **And on a page whose index has NOT arrived yet** (right-click within
       a second of opening a big document): the entries should still be
       shown. Hiding them and restoring them a second later looks broken;
       Copy reports an empty answer if there is nothing there.
+- [ ] **Does opening a big document feel slower?** 338 pages measured at
+      2.1 s of mutool plus 1.1 s of parsing, in chunks of 64 pages on the
+      text worker. It should be invisible — the first chunk covers the
+      pages you are on. If a large PDF now stutters on open, say so: the
+      fallback is to index around the viewport instead of front to back.
 - [ ] **Both over a figure or a table.** These are the places a block is
       least like a paragraph.
 - [ ] **Sentence on a LIST WHOSE ITEMS HAVE NO FULL STOPS.** The one known

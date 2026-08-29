@@ -1165,10 +1165,28 @@ class Viewer:
         # it. One pass, like the two above.
         self.start_outline()
         self._load_pending()
-        # And the text index, but only for a document that has synctex data:
-        # its line boxes are the click targets for inverse search, and a
-        # click cannot wait for them. An ordinary PDF still indexes lazily,
-        # on its first search.
+        # And the text index, for EVERY document. It used to be started
+        # only where synctex data existed -- its line boxes are the click
+        # targets for inverse search, and a click cannot wait for them --
+        # and an ordinary PDF indexed lazily, on its first search.
+        #
+        # The right-click menu made that untenable. `text_near` reads the
+        # same line boxes to tell text from blank paper, so an unindexed
+        # document could not gate its own menu: Highlight, the four Copy
+        # text units and the source entry all showed over a margin, on
+        # every PDF without a sidecar. Reported 2026-08-29, after the gate
+        # was built on a cache most documents never filled -- which is the
+        # SECOND time in one day that "some documents keep this" produced a
+        # menu that behaved one way on his thesis and another everywhere
+        # else.
+        #
+        # MEASURED before choosing it, on this machine: 21 pages cost
+        # mutool 134 ms and the parse 62 ms; 338 pages cost 2.1 s and 1.1 s
+        # and 516 KB of boxes. It runs on the text worker in chunks of
+        # INDEX_CHUNK pages, so the pages being read gate correctly long
+        # before the sweep finishes, and the first search no longer pays
+        # for the index because it is already there.
+        self.start_index()
         self.find_sidecar()
         self.prepare_sync()
         self.update_status()
@@ -3088,8 +3106,12 @@ class Viewer:
         shows the entry and lets the copy itself report an empty answer.
         """
         boxes = self.line_boxes.get(page)
-        if not boxes:
-            return None
+        if boxes is None:
+            return None                 # not indexed YET, which is not "no"
+        # An empty array is a page that WAS indexed and has no text on it --
+        # a scanned page, a full-page figure. `not boxes` treated that as
+        # unknown and showed every entry, which is the one case where the
+        # answer is most certainly no.
         return pdftext.span_at(boxes, x_pt, y_pt) is not None
 
     def inverse_search_at(self, page, x_pt, y_pt):
@@ -3309,10 +3331,15 @@ class Viewer:
     def start_index(self):
         """Read the whole document's text in the background.
 
-        Search does this on its first query; inverse search needs it before
-        the reader clicks, because the click targets are phantoms and have to
-        already be on the page. Only ever started for a document that has
-        synctex data, so an ordinary PDF still costs nothing.
+        Started when a document opens, for all of them. Inverse search
+        needs it before the reader clicks, because the click targets are
+        phantoms and have to already be on the page; the right-click menu
+        needs it to tell text from blank paper; and search no longer waits
+        for it. It used to run only where synctex data existed, and the
+        menu could not gate itself on the documents it skipped.
+
+        Idempotent -- it declines unless the state is "absent" -- so the
+        older callers can still ask without checking.
         """
         if self.index_state != "absent" or not self.layout:
             return

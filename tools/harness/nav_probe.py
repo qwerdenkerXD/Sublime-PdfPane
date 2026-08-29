@@ -105,6 +105,13 @@ for _ in range(40):
 sublime.drain()
 check("and restored when the document is reopened", v2.current_page() + 1 == 9,
       "landed on page %s" % (v2.current_page() + 1))
+# Opening a document starts its text index, whatever kind of document it
+# is. It used to start only where synctex data existed, and everything
+# that reads the index -- the right-click gate above all -- then behaved
+# one way on a LaTeX build and another on every other PDF. Reported twice
+# in one day from opposite directions.
+check("opening a document starts its text index, sidecar or not",
+      v2.index_state != "absent", v2.index_state)
 
 # ... and the case that setting does NOT cover, which is the one the reader
 # meant: pdf_pane_page lives in the view's settings, so it survives a restart
