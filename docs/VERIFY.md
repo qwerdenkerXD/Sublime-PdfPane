@@ -48,33 +48,27 @@ save refusal. Two consequences reach ordinary reading:
 
 ## 2. Copy: sentence and paragraph — new, 2026-08-29
 
-Nothing here can be checked headlessly: the segmentation is a heuristic and
-only a real document says whether it is the right one. Your thesis is the
-document to try it on.
+Sentence, paragraph, the abbreviations and the hyphen rule are confirmed
+against a real thesis. What is left is where a stext block is least like a
+paragraph, plus the gate that was wrong when the units first shipped.
 
-- [x] **Right-click mid-sentence, Copy ▸ Sentence.** It should come back
-      whole even when it runs over two or three rows, with the row breaks
-      gone and any hyphen the typesetter inserted rejoined.
-- [x] **The same on a sentence containing `z. B.`, `Abb. 3`, `Dr. Müller`
-      or a numbered item like `3. Kapitel`.** None of those should cut the
-      sentence short. The list of abbreviations is deliberately short —
-      tell me any that break it and it grows.
-- [x] **A hyphen that belongs to the word**, split across rows: `E-Mail`,
-      or any compound. It must keep its hyphen; only a typesetter's break
-      (lower case after it) is rejoined.
-- [x] **Copy ▸ Paragraph in a two-column page**, and on a heading. A block
-      is mutool's grouping, not a reader's idea of a paragraph — I expect a
-      heading to come back alone and a column to sometimes come back whole.
-      Tell me if it is wrong often enough to matter.
+- [ ] **Right-click BLANK paper: Word, Line, Sentence and Paragraph must
+      all be gone**, leaving Copy with only "All text on this page". They
+      showed everywhere before — reported 2026-08-29 — because the gate
+      asked whether a PAGE was under the pointer, never whether text was.
+- [ ] **And on a page whose index has NOT arrived yet** (right-click within
+      a second of opening a big document): the entries should still be
+      shown. Hiding them and restoring them a second later looks broken;
+      Copy reports an empty answer if there is nothing there.
 - [ ] **Both over a figure or a table.** These are the places a block is
       least like a paragraph.
-- [ ] **Sentence on a LIST WHOSE ITEMS HAVE NO FULL STOPS.** This is the
-      one known way it can go wrong: with no terminator anywhere in the
-      block, Sentence gives the whole block, and a long list is then a lot
-      of text under an entry that says "Sentence". Every terminator-free
-      block on the fixtures is a heading or a short clause, where that is
-      right — so this needs a real document to settle. If it hands you a
-      dozen bullets, say so and bullets become boundaries.
+- [ ] **Sentence on a LIST WHOSE ITEMS HAVE NO FULL STOPS.** The one known
+      way it can go wrong: with no terminator anywhere in the block,
+      Sentence gives the whole block, and a long list is then a lot of text
+      under an entry that says "Sentence". Every terminator-free block on
+      the fixtures is a heading or a short clause, where that is right — so
+      this needs a real document. If it hands you a dozen bullets, say so
+      and bullets become boundaries.
 
 ## 3. Annotations — one design problem left
 
@@ -142,6 +136,10 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Does Copy ▸ Sentence come back whole across rows? | **Yes, confirmed against a real thesis 2026-08-29** — row breaks gone and a typesetter's hyphen rejoined. |
+| Does it survive `z. B.`, `Abb. 3`, `Dr. Müller`, `3. Kapitel`? | **Yes.** A terminator ends a sentence only before a CAPITAL, and never after a digit, a single letter or one of fifteen abbreviations. Tell me any that still cut short and the list grows. |
+| Does a real hyphen survive a row break? | **Yes** — `E-Mail` keeps it. Only a break followed by lower case is rejoined, which in German is close to exact both ways. |
+| Is a stext block close enough to a paragraph? | **Confirmed on a two-column page and on headings.** A heading comes back alone; a column can come back whole. Figures and tables are still open, above. |
 | Does Save As write an annotated copy? | **Yes, confirmed end to end 2026-08-29.** The dialog opens first time, the copy carries the mark, the original reads clean, a second Save As offers the COPY's name, `ctrl+s` on the copy commits in place, and a read-only target is refused by Sublime before it reaches us. |
 | Does `set_name` clear `file_name()`? | **Yes, measured in the console** — `before '...nametest.txt' ''` / `after None 'zzz'`, the same on an ordinary opened file and on a PdfPane tab. So naming a tab detaches it from its file and every caller must retarget after. It is what broke SublimeLinter's `on_post_save_async` on `open(None)`. |
 | Why did a keystroke within a second of a save do nothing? | Sublime **watches the file a view is pointed at**, and the marks were written into the document while the tab still named it — so the watcher reloaded a second later and took the command with it. Diverting before the write fixes it; the reload still comes and no longer swallows anything. |
