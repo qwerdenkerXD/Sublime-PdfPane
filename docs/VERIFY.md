@@ -158,6 +158,12 @@ the find prompt's mode chips and the note editor — waits on the answers.
 
 ## 6. The page-number line and the failed page — new, 2026-09-07
 
+- [ ] **The console is silent when a PDF tab opens.** This is first because
+  its failure is nearly invisible: a `.sublime-syntax` Sublime cannot parse
+  makes it print one line and leave the tab on its previous syntax, which
+  looks exactly like *"the dimming did not work"*. Nothing headless can
+  check this — the repo has no YAML parser and the suite has no third-party
+  dependencies.
 - [ ] **The page numbers are dim**, on a light scheme and on a dark one,
   without touching a setting. Then switch scheme with a PDF open: they follow
   immediately, because it is the scheme's own comment colour and nothing of
