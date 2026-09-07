@@ -103,6 +103,62 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Where 2026-09-07 left it — READ THIS FIRST
+
+Three commits. **473 tests, 17 probes, tree clean.** `e7d9420`, `90eb943`, `b6ed3b8`.
+
+**§08 of the UX review — its whole ordered plan — is finished.** It is a FIVE-item list
+(this file said "three of six" for a fortnight; count the artifact, not a summary of it).
+Items 3 and 5 went in today; the write-ups are three sections below.
+
+### The next part is NOT a queue to pick up. It is a decision, in this order
+
+1. **First, run the two probes** — `docs/VERIFY.md` §5, two palette entries, one press
+   each, five minutes. **They are the only checks in that file that block anything.**
+   Until they are answered, §04 cannot be planned honestly:
+   - *does `width` apply to an inline-block in a panel phantom* decides whether the find
+     prompt's mode chips get a fixed-width column or fall back to padding-only rhythm;
+   - *does the input panel's box grow on shift+enter* may close the note editor question
+     outright — if it grows, the prompt that already ships is the answer, and §04's second
+     half is a measurement rather than a build.
+2. **Then §04**, the find-prompt controls and the note editor, which §08's closing
+   paragraph puts behind exactly those two answers. The phantom mechanism is already
+   confirmed end to end (`VERIFY.md` Answered: *"Can a find input carry a phantom?"*), so
+   the chips are a build with ONE known trap: **a phantom left in the widget leaks into
+   every other prompt**, because Sublime keeps one input-panel view per window and hands
+   it to Go to Line and the sidebar's New Name too. `findui.py`'s `release()` is the
+   three-layer discipline that already fixed this for the *mark*; the phantom needs the
+   identical treatment, written into the design before any code.
+3. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
+   **trimming the margins to the text block** — the review's *"biggest readability win
+   available for your actual workflow"*, because an A4 page in a half-width split spends
+   ~35% of the pane on white. It is tagged *measure*, not *yes*.
+4. **M5 last, by construction** — unchanged and not a preference. See below.
+
+### The two things this round should be remembered for
+
+**A comment explaining why something cannot change had stopped being true.**
+`write_buffer` called the page number *"what the user sees if a page fails to
+rasterise"*. The placeholder had taken that job over weeks earlier, and the stale claim is
+what made the line look load-bearing for a job it was not doing — while hiding a real bug
+underneath it. Check the claim before believing it.
+
+**The review named "two dependents" without naming them, and neither was the obvious
+one.** They are the line's rendered HEIGHT and its POSITION, not its legibility. Finding
+that out turned a "not trivial" item into a syntax file. Read what depends on a thing
+before deciding how big changing it is.
+
+### What is unverifiable from here
+
+Two boxes in `VERIFY.md` §6 need the editor and nothing else can reach them:
+
+- **A `.sublime-syntax` Sublime cannot parse fails almost silently** — one console line,
+  and the tab keeps its previous syntax. That is indistinguishable from "the dimming did
+  not work". The suite has no third-party dependencies, so there is no YAML parser here;
+  adding `pyyaml` was OFFERED and not decided.
+- **The failed-page sheet in all three modes** needs a document with a page mutool cannot
+  draw. A truncated PDF is the cheapest way to make one.
+
 ## Where 2026-08-29 left it
 
 43 commits. **467 tests, 17 probes, tree clean.**

@@ -23,10 +23,16 @@ open a window.**
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
 of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
 plan, ending with the page-number line and the two measurements on
-2026-09-07. **Nothing below blocks anything** except section 5, which is the
-opposite: two probes whose answers decide what the find prompt's controls
-and the note editor become. Everything else left is §07's backlog of ideas,
-the largest being trimming the margins to the text block.
+2026-09-07.
+
+**Start with section 5.** Two palette entries, one press each, five minutes,
+and they are the only checks in this file that block anything: §04 of the
+review — the find prompt's mode chips and the note editor — cannot be
+planned honestly until they are answered, and the second may close the note
+editor question outright. Everything else here can be done in any order, and
+everything left after it is §07's backlog of ideas, the largest being
+trimming the margins to the text block. `docs/PLAN.md` opens with the
+itemised version under *"Where 2026-09-07 left it"*.
 
 ---
 
