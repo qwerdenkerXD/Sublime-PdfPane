@@ -270,6 +270,22 @@ v.forward = [456.0]
 check("and Forward once there is somewhere forward",
       nav.is_visible(forward=True, in_menu=True))
 
+# -- and the syntax that dims those page numbers is actually FOUND --------
+#
+# The one part of the dimming that can silently not happen. Sublime does not
+# report an assign_syntax to a path that does not exist -- the tab simply
+# keeps Plain Text and the numbers stay at full strength, which looks
+# exactly like a colour scheme with a loud comment colour. The harness's
+# find_resources globs the real directory, so this runs the shipped lookup
+# against the real file rather than against a canned answer.
+
+found = V.page_syntax()
+check("the page syntax is found, not the Plain Text fallback",
+      found != V.PLAIN_SYNTAX, repr(found))
+check("and it is ours, by the package name in its path",
+      found.endswith("/" + V.PAGE_SYNTAX) and "/PdfPane/" in found,
+      repr(found))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

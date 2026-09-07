@@ -113,13 +113,15 @@ artifact is at
 <https://claude.ai/code/artifact/a960f09d-88dc-4d64-aa41-90b2db01c3d6> and is the list,
 not this file.
 
-Of §08, the review's own ordered plan, **three of six**: the `report_file_name` blocker,
-the four seamlessness trivia, and the outline. Left: **dim or re-home the page-number
-line** (with its two dependents, which is why it is not trivial); **the two
-measurements** that unblock everything after them — does `width` apply to an inline-block
-in a PANEL phantom, and does the input panel's box grow on shift+enter; and then **the
-find-prompt controls and the note editor**, which is what he asked about in the first
-place.
+Of §08, the review's own ordered plan, **three of five** — it is a five-item list, and
+"three of six" here was wrong for a fortnight: the `report_file_name` blocker, the four
+seamlessness trivia, and the outline. Left: **dim or re-home the page-number line** (with
+its two dependents, which is why it is not trivial) and **the two measurements** — does
+`width` apply to an inline-block in a PANEL phantom, and does the input panel's box grow
+on shift+enter. §08's closing paragraph puts **the find-prompt controls and the note
+editor** behind those, which is what he asked about in the first place.
+
+*(Both of the remaining two are done as of 2026-09-07 — see below.)*
 
 Of §07, the fourteen ideas nobody had considered, **three**: our own right-click menu,
 the section breadcrumb, and Copy-the-line (extended well past what was asked). The
@@ -159,6 +161,86 @@ the review's: the page-number line, the two panel-phantom measurements, then the
 find-prompt controls and the note editor — or the margin trim, if the biggest readability
 win is worth its own session. Then M5, once nothing else will change what `renderer.py`
 asks of mutool: the version floor and the README heading pass.
+
+### The page-number line, dimmed rather than moved  *(2026-09-07)*
+
+§08 item 3, and the answer turned on finding out what actually depends on the line. The
+review named "two dependents" without naming them, and they are **not its legibility**:
+
+1. **Its RENDERED HEIGHT is `Layout.chrome`.** `chrome ≈ line_height 19 + ~5 phantom
+   padding = 24` (`layout.py:8`), calibrated from a real reading (`layout.py:122`), and
+   every vertical thing is derived from it — `page_span`, `offsets`, `page_top`, the
+   anchor round-trip, and the **click→page mapping** (`layout.py:236`). Outside layout:
+   reveal and SyncTeX, `visible_slice`, the search-hit scroll, fit-height and fit-page.
+   The font-size commands are intercepted (`pdfpane.py:426`) for this reason alone.
+2. **That strip is the only place button 1 reaches Sublime.** It is the one piece of real
+   buffer space in a PdfPane tab, so a left click there focuses the pane natively.
+
+And `buffer_is_ours` re-derives the exact string, so the FORMAT is load-bearing too.
+
+**So the only safe lever is colour.** Deleting, moving or shortening the line changes
+`chrome` and silently moves every offset, scroll target and click in the document — the
+worst failure shape available, a wrong answer with a plausible type.
+
+`PdfPane Pages.sublime-syntax` scopes the line as a **comment**, and every colour scheme
+dims comments for free in light and in dark. No Python, no colour arithmetic of ours, and
+nothing to recompute when the reader switches scheme — the platform lever §02 of the
+review spent its length arguing for, applied to the one surface it fits exactly. Not the
+fix the review ruled out: a per-view `color_scheme` override with a transparent
+foreground, which `_tint_colours` reads back as dark mode's ink.
+
+The path is **found, not spelled**. `Packages/PdfPane/…` is only right when the folder
+happens to be called PdfPane; `sublime.find_resources` asks Sublime where the file
+actually is, and falls back to Plain Text when there is none, because Sublime does not
+report an `assign_syntax` to nowhere — the tab would simply keep its full-strength page
+numbers and look like a scheme with a loud comment colour.
+
+### A page that will never arrive stops looking like one that will  *(2026-09-07)*
+
+Found while doing the above, and it is why the line looked load-bearing for a job it was
+no longer doing. `write_buffer`'s docstring called the page number *"what the user sees if
+a page fails to rasterise"*. **That stopped being true when the placeholder landed** —
+`page_html` falls back to `self.placeholder` — and `self.failed` was read in exactly one
+place, to stop re-requesting the page. So a page the backend could not produce showed
+blank paper **forever**, pixel-identical to one arriving in a moment, and the only record
+was a console line printed at the moment it happened, long gone by the time the reader
+scrolled to it.
+
+Three states now, not two: resident, on its way, and never coming. `_failed_paper` derives
+a sheet from the paper by the same rule as the edge hairline — light paper darkens, dark
+paper lightens — so it is visibly different in all three modes and never becomes the
+editor background, which is what a *hole* looks like. `update_status()` names it beside
+the page it is about, and scrolling off takes the message with it.
+
+The trap in it was the memo. `self._html` is keyed per page and every writer of the cache
+must drop the matching entry; **entering `failed` is now such a writer**, because it
+changes what the page looks like. The delivery loop dropped the html of the pages that
+*arrived* and not of the ones that did not, so without the extra pop a failed page kept
+the placeholder it was built with.
+
+### The two measurements, as probes  *(2026-09-07)*
+
+§08 item 5. Both are one press, both are in the palette beside the seven probes already
+there, and both have a numeric half as well as a look — a probe that can only be squinted
+at answers nothing on a bad day.
+
+* **`PdfPane: Probe a panel phantom's column width`** — three rows, each a fixed-width
+  inline-block cell then text of a different length. Aligned second columns mean the width
+  took; ragged means the cell is only as wide as its content. Run it narrow and wide and
+  it prints both `layout_extent`s and the verdict. **Say what changed before building on
+  it:** the review asked this for the proposed TOC row layout, and *that consumer is
+  gone* — the outline ships as a quick panel where `QuickPanelItem(annotation=…)` makes
+  Sublime draw the column. What is left waiting is the find prompt's mode chips. So the
+  answer chooses a chip layout and its fallback, and blocks nothing.
+* **`PdfPane: Probe whether the input panel grows on shift+enter`** — opens its own input
+  panel, so no live prompt is disturbed. It inserts a newline for you (does a newline in
+  the BUFFER grow the box?) and then asks you to press shift+enter yourself (does the KEY
+  reach the widget?), printing `layout_extent` after every keystroke. If it grows, §04's
+  note editor is largely answered by the prompt that already ships.
+
+Already settled, so nobody re-opens it: the note prompt **no longer arrives fully
+selected** — the caret is put at the end (`pdfpane.py:2613`). The review's *"live bug
+either way"* was fixed on 2026-08-28.
 
 ### The rule the right-click menu is built on  *(named 2026-08-29)*
 

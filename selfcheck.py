@@ -577,6 +577,197 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
         sublime.set_timeout(measure, 300)
 
 
+# What §08 item 5 of the 2026-08-28 UX review left open, and both answers
+# are one press each. They are here rather than in the self-check's numbered
+# sections because both need a surface the self-check cannot conjure: a
+# panel that is actually up, and a key the reader actually presses.
+
+_WIDTH_SEEN = {}        # cell px -> layout_extent, so two runs can be compared
+
+
+def _live_widget(window):
+    """Whichever input is up: PdfPane's own prompt, or Sublime's find panel.
+
+    Same order as PdfPaneProbeInputPhantomCommand, so the two probes are
+    talking about the same surface when they are run back to back.
+    """
+    widget = findui.find_widget(window)
+    if widget is not None:
+        return widget, "Sublime's find panel"
+    prompt = findui.bar_for(window)
+    widget = prompt.widget if prompt is not None else None
+    if widget is not None and widget.is_valid():
+        return widget, "PdfPane's own prompt"
+    return None, ""
+
+
+class PdfPaneProbePanelWidthCommand(sublime_plugin.WindowCommand):
+    """Does an explicit `width` apply to an inline-block in a PANEL phantom?
+
+    The review asked this before anything was designed on it, because a
+    fixed-width column was the whole of the proposed table-of-contents row
+    layout. **That consumer is gone** -- the outline ships as a quick panel,
+    where `QuickPanelItem(title, annotation="p. 148")` makes Sublime draw
+    the column. What is left waiting on the answer is the find prompt's mode
+    chips, which are fixed-width inline-blocks by design. So this chooses a
+    chip layout and its fallback (padding-only rhythm, no column); it blocks
+    nothing, and saying so is the point.
+
+    Two halves, because either alone can lie:
+
+      * THE EYE. Three rows, each a fixed-width cell followed by text of a
+        different length. If width applies, every second column starts at
+        the same x and the rows read as a table. If it does not, they are
+        ragged and the cell is merely as wide as what is in it.
+      * THE NUMBER. Run it again with `wide` and the remembered
+        layout_extent from the narrow run is printed beside the new one. If
+        the two are equal, the declared width did nothing, and no amount of
+        squinting at three short rows will say so as plainly.
+
+    `inline-block` appears nowhere in shipped markup today. It needs build
+    4085 and the package floor is 4107, so the open question was never
+    whether it exists -- only whether it survives in a panel.
+
+    Run it with a find input open (ctrl+f in a PDF tab).
+    """
+
+    NARROW = 40
+    WIDE = 160
+
+    def run(self, wide=False):
+        widget, which = _live_widget(self.window)
+        if widget is None:
+            return sublime.status_message(
+                "PdfPane: open a find input first, then run this")
+
+        cell = self.WIDE if wide else self.NARROW
+        before = widget.layout_extent()
+        end = widget.size()
+
+        # A background on the cell, so its real width is visible whether or
+        # not the declared one took. Colours from the scheme's own variables
+        # rather than literals: this is a probe, and a probe that is
+        # unreadable on half the schemes measures nothing.
+        rows = "".join(
+            '<div style="line-height:1.1;">'
+            '<span style="display:inline-block; width:%dpx; '
+            'background-color:color(var(--foreground) a(0.12));">%s</span>'
+            '<span>%s</span></div>' % (cell, tick, text)
+            for tick, text in (("1", "one"), ("22", "twenty-two"),
+                               ("333", "three hundred")))
+        body = ('<body id="pdfpane" style="margin:0; padding:0; '
+                'font-family:system;">%s</body>' % rows)
+
+        ps = sublime.PhantomSet(widget, "pdfpane_selfcheck_width")
+        ps.update([sublime.Phantom(sublime.Region(end, end), body,
+                                   sublime.LAYOUT_BLOCK, None)])
+        _keep.append(ps)
+
+        def measure():
+            after = widget.layout_extent() if widget.is_valid() else None
+            _WIDTH_SEEN[cell] = after
+            other = self.NARROW if wide else self.WIDE
+            report = [
+                "PdfPane self-check: panel width probe",
+                "  surface        %s" % which,
+                "  cell width     %dpx (%s)" % (cell,
+                                                "wide" if wide else "narrow"),
+                "  layout_extent  %r -> %r" % (before, after),
+                "  the other run  %r" % (_WIDTH_SEEN.get(other),),
+            ]
+            if _WIDTH_SEEN.get(other) is not None and after is not None:
+                same = abs(after[0] - _WIDTH_SEEN[other][0]) < 1.0
+                report.append(
+                    "  VERDICT        %s"
+                    % ("width is IGNORED -- both runs are the same width"
+                       if same else
+                       "width APPLIES -- the two runs differ"))
+            else:
+                report.append("  run the other one too for the verdict")
+            report += [
+                "",
+                "  And look at it:",
+                "    1. do the three rows' SECOND columns line up?",
+                "       aligned = the declared width took; ragged = it did",
+                "       not and the cell is only as wide as its content.",
+                "    2. is the shaded cell visibly %d px?" % cell,
+            ]
+            print("\n".join(report))
+
+        sublime.set_timeout(measure, 300)
+
+
+class PdfPaneProbePanelGrowthCommand(sublime_plugin.WindowCommand):
+    """Does the input panel's box GROW when you press shift+enter?
+
+    The note editor is the consumer. `pdf_pane_note_here` captures a note
+    with `show_input_panel`, and its caption has promised "shift+enter for a
+    line break" since the newline was measured on 2026-08-27 -- but what was
+    measured then is that the newline is KEPT, not that the reader can see
+    the second line while typing it. If the box grows, the note editor is
+    largely answered by the thing that already ships, which is the cheapest
+    outcome available and the reason this is one press rather than a build.
+
+    It opens its own input panel rather than borrowing one, so nothing has
+    to be up first and no live prompt's state is disturbed.
+
+    Both halves again. The insert is done for you, which proves whether a
+    newline in the BUFFER grows the box; then you press shift+enter
+    yourself, which is the only way to learn whether that key reaches the
+    widget at all -- PdfPane binds shift+enter in its own find prompt, and a
+    binding that leaked would swallow it here.
+    """
+
+    def run(self):
+        seen = []
+        # A one-slot holder rather than the local, because the callbacks are
+        # handed to show_input_panel by the same statement that names the
+        # widget: a call back into them before that statement finishes would
+        # find the name unbound.
+        held = []
+
+        def report(label):
+            widget = held[0] if held else None
+            if widget is None or not widget.is_valid():
+                return
+            extent = widget.layout_extent()
+            grew = ""
+            if seen:
+                grew = "   (%+.1f px tall)" % (extent[1] - seen[0][1])
+            seen.append(extent)
+            print("PdfPane self-check: panel growth -- %-22s %r%s"
+                  % (label, extent, grew))
+
+        widget = self.window.show_input_panel(
+            "Probe -- press shift+enter twice, then enter:", "",
+            lambda text: report("on done"),
+            lambda text: report("after a keystroke"), None)
+        held.append(widget)
+
+        report("empty")
+        print("\n".join([
+            "PdfPane self-check: panel growth probe",
+            "  element        %r"
+            % (widget.element() if hasattr(widget, "element") else "?"),
+            "  font_size      %r" % widget.settings().get("font_size"),
+            "",
+            "  A line is inserted for you in a moment. Then:",
+            "    1. press shift+enter TWICE and watch the console -- does",
+            "       the reported height grow each time?",
+            "    2. and does the BOX on screen grow with it, or is the",
+            "       second line simply out of sight?",
+            "    3. press enter to finish.",
+        ]))
+
+        def insert():
+            if not widget.is_valid():
+                return
+            widget.run_command("insert", {"characters": "\n"})
+            report("after an inserted \\n")
+
+        sublime.set_timeout(insert, 400)
+
+
 class PdfPaneContextProbeCommand(sublime_plugin.TextCommand):
     """What a RIGHT-click carries, when it comes back through a menu.
 

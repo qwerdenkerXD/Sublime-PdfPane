@@ -158,6 +158,19 @@
 		"args": {"layout": "block"}
 	},
 	{
+		"caption": "PdfPane: Probe a panel phantom's column width (narrow)",
+		"command": "pdf_pane_probe_panel_width"
+	},
+	{
+		"caption": "PdfPane: Probe a panel phantom's column width (wide)",
+		"command": "pdf_pane_probe_panel_width",
+		"args": {"wide": true}
+	},
+	{
+		"caption": "PdfPane: Probe whether the input panel grows on shift+enter",
+		"command": "pdf_pane_probe_panel_growth"
+	},
+	{
 		"caption": "PdfPane: Probe the minimap",
 		"command": "pdf_pane_probe_minimap"
 	},

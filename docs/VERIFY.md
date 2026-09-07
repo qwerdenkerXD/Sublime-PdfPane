@@ -17,15 +17,16 @@ Cross things off as you go and add a note under any that misbehaves. That is
 what the last four rounds ran on and it worked — every bug in this file was
 found by opening a tab, and several had a green probe standing over them.
 
-Nothing here can be answered headlessly. **430 tests and 17 probes cannot
+Nothing here can be answered headlessly. **473 tests and 17 probes cannot
 open a window.**
 
-**Where the project is.** M0–M4b, M7 and M8 are done, and so is the plan
-the UX review of 2026-08-28 produced first: the correctness pass and the
-right-click menu, both confirmed in the editor. **Nothing below blocks
-anything** — what is left is the backlog in that review, whose next pieces
-are the seamlessness pass, the outline, and the block work in `pdftext`
-that Copy's sentence and paragraph units wait on.
+**Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
+of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
+plan, ending with the page-number line and the two measurements on
+2026-09-07. **Nothing below blocks anything** except section 5, which is the
+opposite: two probes whose answers decide what the find prompt's controls
+and the note editor become. Everything else left is §07's backlog of ideas,
+the largest being trimming the margins to the text block.
 
 ---
 
@@ -135,7 +136,51 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. Before release (M5), and only then
+## 5. The two measurements — new, 2026-09-07
+
+Both are one press each, both are in the command palette, and **these two
+are the only checks in this file that block anything**: §04 of the review —
+the find prompt's mode chips and the note editor — waits on the answers.
+
+- [ ] **`PdfPane: Probe a panel phantom's column width (narrow)`**, then
+  `(wide)`, with a find input open (`ctrl+f` in a PDF tab). Read the console.
+  Do the three rows' **second** columns line up, or are they ragged? And what
+  does the printed VERDICT say once both runs have been made — the two
+  `layout_extent`s equal (width ignored) or different (width applies)?
+- [ ] **`PdfPane: Probe whether the input panel grows on shift+enter`.** A
+  newline is inserted for you after ~0.4 s; then press **shift+enter twice**
+  and watch the console. Does the reported height grow each time, and does
+  the **box on screen** grow with it — or is the second line simply out of
+  sight? Press `enter` to finish.
+- [ ] And while that panel is up: does anything of PdfPane's leak into it?
+  It sets no `pdf_pane_find_prompt` mark, so `enter` and `shift+enter` should
+  be Sublime's own.
+
+## 6. The page-number line and the failed page — new, 2026-09-07
+
+- [ ] **The page numbers are dim**, on a light scheme and on a dark one,
+  without touching a setting. Then switch scheme with a PDF open: they follow
+  immediately, because it is the scheme's own comment colour and nothing of
+  ours recomputes.
+- [ ] **On a scheme whose comments are loud**, or italic. It should still read
+  as quieter than the page, not as a second kind of emphasis.
+- [ ] **A left click in the strip between two pages still focuses the pane.**
+  This is the dependent that a syntax cannot break and would be silent if it
+  did.
+- [ ] **`Layout.chrome` is intact**, which is what the whole item was written
+  around: scroll a long document, `ctrl+=` twice, right-click a word. Pages
+  land where they did and the press hits the word it is over.
+- [ ] **`PdfPane: Reload`, and a deliberate buffer clobber**, still repair —
+  `buffer_is_ours` compares the exact text and the syntax does not touch it.
+- [ ] **A document with a page the backend cannot draw.** The page must look
+  different from one still loading, and the bar must say *"this page could not
+  be drawn"* while you are on it and stop saying it when you scroll off. A
+  truncated PDF is the easiest way to make one.
+- [ ] And the failed sheet in **all three modes** — plain, `invert: "on"`, and
+  scheme-matched dark. It is derived from the paper, so it should be visible
+  against each of them and never look like a hole in the document.
+
+## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
@@ -150,6 +195,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| What are the page-number line's "two dependents"? | **Its rendered HEIGHT and its position, not its legibility.** The height IS `Layout.chrome`, from which every page offset, scroll target, anchor and click-to-page mapping is derived; the strip it occupies is the only real buffer space in the tab, and the one place a left click reaches Sublime. So it can be recoloured and nothing else — a `comment` scope in a package-local syntax, which every colour scheme dims for free. |
+| Is the page number still the fallback for a page that fails to render? | **No, and it had not been for weeks.** `page_html` falls back to the placeholder, and `self.failed` was read in one place — to stop re-requesting the page — so a page that would never arrive was pixel-identical to one arriving in a moment, forever. It has its own sheet and its own status line now. |
 | Should Back and Forward be in the right-click menu? | **Yes, and gated** — confirmed 2026-08-29, both show and hide correctly. The principle he named settles the whole menu: *"it is a 'Context' menu, not the command palette."* The palette is searched by name and lists everything; the menu is read in place and shows only what applies here. The palette entries are unchanged. |
 | Does indexing every document on open cost anything a reader notices? | **No** — checked on a 782-page file, with the call disabled and enabled. "Speed feels same because the initial load takes some seconds in both cases." The index runs on the text worker in chunks of 64 pages and disappears into a load that was already seconds long. The fallback if a bigger one ever stutters is to sweep outward from the viewport rather than front to back. |
 | Does Copy ▸ Sentence come back whole across rows? | **Yes, confirmed against a real thesis 2026-08-29** — row breaks gone and a typesetter's hyphen rejoined. |
