@@ -514,6 +514,60 @@ check("write_buffer collapses the selection its own replace created",
 check("prepare_view sets one too, for a tab that has not been written yet",
       bool(_prep and _clears), "%d clear() call(s)" % len(_clears))
 
+# ----------------------------------------------------------------------
+# a page the backend could not draw says so, where the reader is looking
+# ----------------------------------------------------------------------
+# Until 2026-09-07 `failed` was read in one place -- to stop re-requesting
+# the page -- so the only record that a page would never arrive was a
+# console line printed at the moment it happened, long gone by the time the
+# reader scrolled to it. The page showed the ordinary placeholder forever.
+#
+# At the END of the file: this builds its own viewer, and a block added mid
+# file once made nav_probe.py fail one run in four by keeping one alive.
+
+broke = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+broke.layout = v.layout
+broke.width = 800
+broke.visible = (0, 1)
+broke.update_status()
+clean = broke.view._st.get("pdfpane", "")
+check("a page that is merely not resident yet says nothing",
+      "could not be drawn" not in clean, repr(clean))
+
+broke.failed.add(0)
+COUNT["status"] = 0
+broke.update_status()
+said = broke.view._st.get("pdfpane", "")
+check("a failed page under the reader is named in the bar",
+      "could not be drawn" in said, repr(said))
+# "WHERE the reader is comes first, then what MODE the tab is in" is the
+# order update_status() states, and this belongs to the page, not the tab.
+broke.invert = True
+broke.update_status()
+ordered = broke.view._st.get("pdfpane", "")
+check("and beside the page it is about, ahead of the tab's modes",
+      ordered.index("could not be drawn") < ordered.index("inverted"),
+      repr(ordered))
+broke.invert = False
+broke.update_status()       # let the line settle before counting writes
+
+# The guard is the reason this line is affordable at eight ticks a second
+# per tab. A part that recomputed something time-varying would write the bar
+# 240 times an hour for nothing.
+COUNT["status"] = 0
+for _ in range(20):
+    broke.update_status()
+check("and it does not defeat the change-guard", COUNT["status"] == 0,
+      "%d writes over 20 ticks" % COUNT["status"])
+
+# Scrolling off it takes the message with it -- the one thing a status key
+# with no expiry cannot do for itself.
+broke.visible = (1, 2)
+broke.update_status()
+check("scrolling to a page that drew fine clears it",
+      "could not be drawn" not in broke.view._st.get("pdfpane", ""),
+      repr(broke.view._st.get("pdfpane", "")))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

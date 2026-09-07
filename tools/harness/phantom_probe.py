@@ -234,6 +234,54 @@ v2 = make(4)
 v2.apply_phantoms()
 check("a short document pushes 4 phantoms", len(v2.ps.phantoms) == 4)
 
+# -- a page that will never arrive does not look like one that will --------
+#
+# At the END of the file, deliberately. A block added in the middle of
+# nav_probe.py once kept a viewer alive long enough for its own poll to
+# write into the state a later check read, and made that probe fail one run
+# in four. Checks that build their own viewer go last.
+#
+# `failed` was read in exactly one place until 2026-09-07 -- to stop
+# re-requesting the page -- so page_html() handed a failed page the ordinary
+# placeholder and it was pixel-identical to one still loading, forever.
+
+v3 = make(8)
+v3.cache.clear()
+v3._html.clear()
+loading = v3.html(3)
+v3.failed.add(3)
+v3._html.pop(3, None)
+broken = v3.html(3)
+check("a failed page does not look like a loading one", loading != broken)
+
+w, h = v3.layout.page_size(3)
+check("and declares the same box, so Layout never notices",
+      ('width="%d"' % w) in broken and ('height="%d"' % h) in broken,
+      "%dx%d" % (w, h))
+
+check("its sheet is the failed one, not the placeholder",
+      v3.failed_paper in broken and v3.placeholder not in broken)
+
+# The memo is the half that is easy to get wrong. Every writer of the cache
+# has to drop the matching html, and entering `failed` is now such a writer
+# -- it changes what the page LOOKS like. Driven through the real delivery
+# path rather than by setting the flag, because that is the code that has to
+# remember.
+v4 = make(8)
+v4.cache.clear()
+v4._html.clear()
+v4.apply_phantoms()
+was = v4.ps.phantoms[2].content
+v4.deliver(v4.generation, v4.width, v4.invert, v4.tint, [2], {}, None)
+sublime.drain()
+v4.apply_phantoms()
+check("a batch that comes back empty marks the page failed", 2 in v4.failed)
+check("and the phantom already on screen is replaced",
+      v4.ps.phantoms[2].content != was)
+check("and its neighbour still shows the ordinary placeholder",
+      v4.placeholder in v4.html(1)
+      and v4.failed_paper not in v4.html(1))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

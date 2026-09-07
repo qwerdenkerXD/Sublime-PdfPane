@@ -1,0 +1,47 @@
+%YAML 1.2
+---
+# The syntax a PdfPane tab wears, and it exists for exactly one reason: to
+# make the page-number lines take the reader's own colour scheme's COMMENT
+# colour instead of its full-strength foreground.
+#
+# The buffer behind a PDF is one line per page -- "  3 / 338" -- and Sublime
+# draws it in the strip above each page image, in the editor's code font at
+# column 0. The 2026-08-28 UX review called it "the single largest tell"
+# that a plugin drew the page.
+#
+# It cannot be deleted, moved or shortened. Its RENDERED HEIGHT is
+# Layout.chrome, from which every page offset, scroll target, anchor and
+# click-to-page mapping in the document is derived (layout.py), and the
+# strip it occupies is the only real buffer space in the tab -- the one
+# place a left click reaches Sublime and focuses the pane. Its exact text is
+# also what Viewer.buffer_is_ours() compares against.
+#
+# So the only safe lever is COLOUR, and this is the cheapest honest one:
+# every colour scheme ever written dims comments, in light and in dark
+# alike, so the line follows the reader's scheme for free -- no Python, no
+# colour arithmetic of ours, and nothing to recompute when they switch
+# scheme. The alternative the review ruled out was a per-view color_scheme
+# override with a transparent foreground, which viewer._tint_colours()
+# reads back as dark mode's INK and would turn every tinted page's text
+# black on a dark ground.
+#
+# `hidden: true` keeps it out of the syntax menu and the command palette:
+# nobody should ever choose this for a file, and viewer.prepare_view()
+# assigns it by resource path.
+
+name: PdfPane Pages
+hidden: true
+scope: text.pdfpane
+
+contexts:
+  main:
+    # Exactly the shape viewer.write_buffer() writes: the page number,
+    # right-aligned by leading spaces to the document's digit width, then
+    # " / " and the total. Anchored at both ends and never empty, so the
+    # match cannot spin.
+    #
+    # A line that does NOT match keeps the default foreground, and that is
+    # deliberate: if something has clobbered the buffer, it should look
+    # wrong until ensure_buffer() repairs it.
+    - match: '^ *\d+ / \d+$'
+      scope: comment.line.page-number.pdfpane

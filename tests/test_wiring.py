@@ -371,3 +371,108 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPageSyntax(unittest.TestCase):
+    """The page-number lines are dimmed by a syntax, and only by that.
+
+    The buffer behind a PDF is one line per page -- "  3 / 338" -- drawn by
+    Sublime in the strip above each page image, in the editor's code font.
+    The 2026-08-28 UX review called it the largest single sign that a plugin
+    drew the page.
+
+    It cannot be removed, moved or shortened: its rendered HEIGHT is
+    Layout.chrome, which every page offset, scroll target, anchor and
+    click-to-page mapping is derived from, and the strip it occupies is the
+    only real buffer space in the tab -- the one place a left click reaches
+    Sublime. So the only safe lever is colour, and the cheapest honest one
+    is a `comment` scope, which every colour scheme dims for free in light
+    and dark alike.
+
+    These are file tests: viewer.py imports sublime and can never be
+    imported here, so the assignment is read with `ast` like everything else
+    in this module.
+    """
+
+    SYNTAX = "PdfPane Pages.sublime-syntax"
+
+    def syntax_text(self):
+        with open(os.path.join(ROOT, self.SYNTAX), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_the_syntax_file_ships(self):
+        self.assertTrue(os.path.exists(os.path.join(ROOT, self.SYNTAX)),
+                        "%s is what dims the page numbers" % self.SYNTAX)
+
+    def test_it_is_hidden(self):
+        """Nobody should ever pick this for a file of their own, and an
+        unhidden syntax is offered in the syntax menu and the palette."""
+        self.assertRegex(self.syntax_text(), r"(?m)^hidden:\s*true\s*$")
+
+    def test_it_scopes_the_page_line_as_a_comment(self):
+        """`comment` and not something invented. A scope no scheme has
+        heard of takes the default foreground, which is what this exists to
+        get away from -- and it would look exactly like a working fix on
+        the one machine it was written on."""
+        text = self.syntax_text()
+        self.assertRegex(text, r"(?m)^\s+scope:\s+comment\.")
+
+    def test_and_the_pattern_matches_what_write_buffer_writes(self):
+        """Both ends anchored and never empty: `.*` here would match the
+        empty string at end of line and spin the syntax engine."""
+        pattern = re.search(r"(?m)^\s+- match:\s*'([^']+)'",
+                            self.syntax_text())
+        self.assertTrue(pattern, "no match rule in %s" % self.SYNTAX)
+        rule = re.compile(pattern.group(1))
+        # Exactly viewer.write_buffer()'s "%*d / %d" over a 338-page file.
+        self.assertTrue(rule.match("  3 / 338"))
+        self.assertTrue(rule.match("338 / 338"))
+        self.assertTrue(rule.match("1 / 1"))
+        # And nothing else. A clobbered buffer should look wrong.
+        self.assertFalse(rule.match(""))
+        self.assertFalse(rule.match("%PDF-1.7"))
+        self.assertFalse(rule.match("3 / 338 and then some"))
+
+    def test_viewer_finds_it_rather_than_spelling_the_path(self):
+        """`Packages/PdfPane/...` is only right when the folder happens to
+        be called PdfPane. It is here and under Package Control, and a
+        clone with any other folder name would silently get a syntax that
+        does not exist -- Sublime does not report an assign_syntax to
+        nowhere."""
+        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+            source = fh.read()
+        self.assertIn("find_resources", source)
+        self.assertIn("view.assign_syntax(page_syntax())", source)
+        # Not a substring search over the file: the prose explaining why
+        # this path is wrong necessarily contains the path. Only STRING
+        # LITERALS count, and docstrings are prose too.
+        tree = ast.parse(source, "viewer.py")
+        prose = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef,
+                                 ast.FunctionDef, ast.AsyncFunctionDef)):
+                first = node.body[0] if node.body else None
+                if isinstance(first, ast.Expr) \
+                        and isinstance(first.value, ast.Constant) \
+                        and isinstance(first.value.value, str):
+                    prose.add(id(first.value))
+        hardcoded = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant)
+                     and isinstance(n.value, str)
+                     and id(n) not in prose
+                     and n.value.startswith("Packages/PdfPane")]
+        self.assertEqual(hardcoded, [],
+                         "the folder name is the install's, not ours")
+
+    def test_and_falls_back_to_plain_text(self):
+        """A half-installed package should look like it did before this
+        existed, not raise on every tab."""
+        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "viewer.py")
+        body = ""
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "page_syntax":
+                body = ast.unparse(node)
+        self.assertTrue(body, "page_syntax() is gone")
+        self.assertIn("PLAIN_SYNTAX", body)
+        self.assertIn("except Exception", body)

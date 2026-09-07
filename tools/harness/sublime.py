@@ -1,3 +1,4 @@
+import fnmatch
 import os
 import tempfile
 
@@ -48,6 +49,32 @@ def set_clipboard(text): _clipboard[0] = text
 def get_clipboard(size_limit=16777216): return _clipboard[0]
 def ok_cancel_dialog(msg, ok_title="", title=""): return True
 def message_dialog(msg): pass
+def find_resources(pattern):
+    """What Sublime's resource index would answer, from the real files.
+
+    Real, not a canned string: viewer.page_syntax() picks the copy whose
+    path names its own package, and a stub that returned one hardcoded
+    entry would make that choice untestable -- and a stub that raised (this
+    was missing until 2026-09-07) would send every probe down the Plain
+    Text fallback while the shipped path went unexercised. So it globs the
+    package the harness symlinked in, exactly as the editor does.
+    """
+    root = os.path.dirname(os.path.abspath(__file__))
+    found = []
+    for pkg in sorted(os.listdir(root)):
+        # The harness lays a run out the way Sublime lays out Packages/:
+        # the stubs at the top, and the package itself symlinked in beside
+        # them as a directory. So every subdirectory here is a package.
+        inside = os.path.join(root, pkg)
+        if not os.path.isdir(inside):
+            continue
+        try:
+            names = sorted(os.listdir(inside))
+        except OSError:
+            continue
+        found.extend("Packages/%s/%s" % (pkg, name) for name in names
+                     if fnmatch.fnmatch(name, pattern))
+    return found
 def version(): return "4200"
 def platform(): return "linux"
 def cache_path(): return os.path.join(tempfile.gettempdir(), "pdfpane-harness")

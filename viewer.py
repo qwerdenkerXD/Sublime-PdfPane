@@ -583,6 +583,30 @@ def _page_edge(paper, surround, near=60):
                            else (255, 255, 255, 60))
 
 
+def _failed_paper(paper, shift=28):
+    """The sheet shown by a page the backend could not draw.
+
+    Until 2026-09-07 there wasn't one: `page_html` fell back to the ordinary
+    placeholder, so a page that had FAILED and a page still on its way were
+    the same blank rectangle -- and `self.failed` was read in exactly one
+    place, to stop re-requesting it. A page that will never arrive looked
+    exactly like one arriving in a moment, forever, and nothing said
+    otherwise. (`write_buffer`'s docstring still claimed the page NUMBER was
+    what a reader saw in that case. It stopped being true when the
+    placeholder landed.)
+
+    Derived from the PAPER by the same rule as `_page_edge`: light paper
+    darkens, dark paper lightens. That makes it a visibly different sheet in
+    all three modes without ever becoming the editor background -- which is
+    what a hole in the document looks like, and this is a sheet that failed,
+    not a gap.
+    """
+    if not paper:
+        return None
+    step = -shift if sum(paper) / 3.0 >= 128 else shift
+    return tuple(max(0, min(255, c + step)) for c in paper)
+
+
 def band_palette(dark_paper):
     """The painted bands, tuned for the paper they will lie on."""
     return DARK_PAPER_BANDS if dark_paper else LIGHT_PAPER_BANDS
@@ -914,6 +938,7 @@ class Viewer:
         # tick away. It was a hardcoded Mariana grey, which meant the very
         # first paint of a document was the one colour it would never be.
         self.placeholder = solid_png(PAPER)
+        self.failed_paper = solid_png(_failed_paper(PAPER))
         self.bands = LIGHT_PAPER_BANDS
         self.edge = None            # the page's own hairline, or None
         self.tint = None            # (ink, paper) for scheme-matched dark mode
@@ -1277,8 +1302,24 @@ class Viewer:
         return self.visible[0]
 
     def write_buffer(self):
-        """One line per page. The page number is a fallback rather than a
-        label: it is what the user sees if a page fails to rasterise."""
+        """One line per page, and the line is scaffolding rather than a label.
+
+        It used to say the page number was "what the user sees if a page
+        fails to rasterise". That stopped being true when the placeholder
+        landed -- page_html() falls back to a sheet, not to this -- and the
+        claim outlived it by long enough to make the line look load-bearing
+        for a job it was no longer doing. A failed page has its own sheet
+        and its own status line now; see `_failed_paper`.
+
+        What the line IS load-bearing for is two things it does not say:
+        its RENDERED HEIGHT is Layout.chrome, from which every page offset,
+        scroll target, anchor and click-to-page mapping is derived, and the
+        strip it occupies is the only real buffer space in the tab -- the
+        one place a left click reaches Sublime and focuses the pane. So it
+        cannot be deleted, moved or shortened, and buffer_is_ours() compares
+        the exact text below. It is DIMMED instead, by the syntax
+        prepare_view() assigns; `PdfPane Pages.sublime-syntax` has the rest.
+        """
         n = self.n_pages()
         digits = len(str(n))
         lines = ["%*d / %d" % (digits, i + 1, n) for i in range(n)]
@@ -1425,6 +1466,10 @@ class Viewer:
         else:
             rgb = PAPER
         self.placeholder = solid_png(rgb)
+        # The failed sheet moves with it, and for the same reason: `rgb` is
+        # what a page will be when it lands, so it is also what a page that
+        # never lands has to be told apart FROM.
+        self.failed_paper = solid_png(_failed_paper(rgb))
         # And whether the page needs an edge at all, which is the same
         # question one step on: `rgb` IS the paper, and `background` is
         # what surrounds it. Where they are close the page has no visible
@@ -1519,7 +1564,11 @@ class Viewer:
         if cached is not None:
             return cached
         w, h = self.layout.page_size(i)
-        src = self.cache.get(i, self.placeholder)
+        # Three states, not two: resident, on its way, and never coming.
+        # The last one used to borrow the second one's rectangle.
+        src = self.cache.get(i)
+        if src is None:
+            src = self.failed_paper if i in self.failed else self.placeholder
         # overlay.py owns the markup, so the construct that took three
         # measured-but-wrong attempts to get right lives in one tested place.
         # The page is wrapped in a <div> whether or not it carries bands:
@@ -1797,7 +1846,17 @@ class Viewer:
                 # Do not retry a page that failed: the same call would fail
                 # the same way every 120 ms forever. An encrypted document or
                 # a page mutool cannot draw lands here.
-                self.failed.update(p for p in batch if p not in data)
+                lost = [p for p in batch if p not in data]
+                self.failed.update(lost)
+                # And drop their html with it. `failed` is now read by
+                # page_html, which picks a different sheet for these -- so
+                # entering the set is a write to what a page LOOKS like, and
+                # every writer of that has to drop the memo. The loop above
+                # does it for the pages that arrived; without this the ones
+                # that did not would keep the placeholder they were built
+                # with until something else cleared the whole memo.
+                for page in lost:
+                    self._html.pop(page, None)
         if stale or not self.view.is_valid():
             return
 
@@ -4665,6 +4724,18 @@ class Viewer:
             return
         parts = ["Page %d / %d" % (self.current_page() + 1, self.n_pages()),
                  "%d%%" % round(self.zoom * 100)]
+        # Beside the page it is about, because that is what it is about. A
+        # failed page draws a different sheet now, which says SOMETHING is
+        # wrong; this is the half that says what. Both were missing: the
+        # only record of a page the backend could not produce was one
+        # console line at the moment it happened, long scrolled away by the
+        # time the reader arrives at the page.
+        #
+        # Moves only when the topmost page does, like everything else here
+        # -- status_probe.py holds this line to writing the bar only when
+        # it has something new to say.
+        if self.current_page() in self.failed:
+            parts.append("this page could not be drawn")
         # WHERE the reader is comes first, then what MODE the tab is in.
         # They were interleaved, and "100%  inverted  Selection-Method" reads
         # as though `inverted` belonged to the section rather than to the
@@ -4817,7 +4888,7 @@ VIEW_SETTINGS = {
     # `PdfPane Context.sublime-menu` for what that buys.
     "context_menu": "PdfPane Context.sublime-menu",
     # What the status bar would otherwise say about a PDF. The buffer is
-    # one line per page and the syntax is Plain Text -- both are what makes
+    # one line per page and the syntax is ours -- both are what makes
     # everything else work, and both are lies when reported: a reader saw
     # "Plain Text  Spaces: 4  Line 1, Column 1" sitting beside our own
     # "Page 3 / 338". Three claims about a document that has no lines.
@@ -4844,6 +4915,37 @@ VIEW_SETTINGS = {
     "caret_style": "solid",
     "translate_tabs_to_spaces": False,
 }
+
+PAGE_SYNTAX = "PdfPane Pages.sublime-syntax"
+PLAIN_SYNTAX = "Packages/Text/Plain text.tmLanguage"
+
+
+def page_syntax():
+    """The resource path of the syntax that dims the page-number lines.
+
+    Found rather than spelled out. `Packages/PdfPane/...` is only right when
+    the folder happens to be called PdfPane -- it is here, because the repo
+    is junctioned in under that name, and it is under Package Control too,
+    but a clone with any other folder name would get a syntax that silently
+    does not exist. `find_resources` asks Sublime where the file actually
+    is, which is the same question with a reliable answer.
+
+    Prefers a copy sitting beside this module when more than one package
+    ships the name, and falls back to Plain Text when there is none -- a
+    half-installed package should look like it did before this existed, not
+    raise.
+    """
+    try:
+        found = sublime.find_resources(PAGE_SYNTAX)
+    except Exception:
+        return PLAIN_SYNTAX     # a stub is a stub, but not always complete
+    if not found:
+        return PLAIN_SYNTAX
+    ours = "/%s/" % __name__.split(".")[0]
+    for path in found:
+        if ours in path:
+            return path
+    return found[0]
 
 
 def restyle_all():
@@ -4932,7 +5034,12 @@ def prepare_view(view, path):
     for key, value in VIEW_SETTINGS.items():
         s.set(key, value)
     view.set_scratch(True)
-    view.assign_syntax("Packages/Text/Plain text.tmLanguage")
+    # OURS, not Plain Text, and only to reach the reader's COMMENT colour:
+    # the page-number lines are the largest remaining sign that a plugin
+    # drew this, and a scheme dims comments for free in light and dark
+    # alike. `PdfPane Pages.sublime-syntax` carries the whole reasoning,
+    # including why the line cannot simply be removed instead.
+    view.assign_syntax(page_syntax())
     # ONE EMPTY REGION, which is neither of the two obvious answers and is
     # the only one that leaves the status bar alone. Sublime describes the
     # selection there, and all three states were tried in the editor:
