@@ -403,12 +403,35 @@ table, none of it chosen:
      kind of chrome as the find panel's dead buttons — and a phantom needs a Region in a
      buffer. Strong, but it is an inference from a number taken for another purpose, so
      **every probe run now prints `buffer size` and `buffer text`** and says it directly.
-  2. **Can a phantom sit on the LEFT while typing happens to its right?** Unknown, and
-     the more interesting one. Both existing phantoms anchor at `Region(end, end)`, which
-     is why the M7 design note says the phantom "has to be re-placed as the query
-     changes". `Region(0, 0)` never moves, so if an inline phantom holds there the
-     re-placing goes away — that would be *better* than the design already recorded, not
-     a consolation.
+  2. **Can a phantom sit on the LEFT while typing happens to its right?** **Yes, and it
+     does not move** — confirmed in the editor 2026-09-08 on our own prompt. Both existing
+     phantoms anchor at `Region(end, end)`, which is why the M7 design note says the
+     phantom "has to be re-placed as the query changes". `Region(0, 0)` holds under
+     typing, so **the re-placing goes away** — a left-anchored chip row is *better* than
+     the design already recorded, not a fallback for a failure. Still open on that
+     anchor: whether a click to its right lands at the offset the reader aimed at.
+
+**And then he asked the better question again: a control at EACH end, with the query typed
+between them?** Structurally yes — two phantoms, two regions, both inline. The two ends
+are not symmetric, though, and the asymmetry is the whole of it:
+
+* **Left, `Region(0, 0)`** — measured to hold under typing. Free, forever.
+* **Right *of the text*, `Region(size, size)`** — must be re-placed on every change.
+  `Prompt.typed` already coalesces at `TYPE_MS = 180` so the hook exists and the cost is
+  nothing; the objection is UX, not cost. **A chip that slides left and right while you
+  type is worse than one that sits still**, which is an argument for putting everything on
+  the left and letting the query start further right — the leading-icon search box every
+  other program has.
+* **Right *edge of the panel*, flush** — a different and harder thing. No percentages, no
+  flexbox, and `text-align` is a measured no-op on a shrink-wrapped box (`overlay.py:147`).
+  Only plausible at all because px `width` now applies exactly: emit a spacer of computed
+  width. **The trap is that `layout_extent()` INCLUDES the phantoms** — the width probe
+  went (136, 80) → (256, 141) and the growth *was* the phantom — so "space remaining =
+  viewport width − text width" cannot be read off it while your own phantoms are up. The
+  arithmetic contains what it is trying to place, and it changes on every keystroke.
+
+`at="both"` draws one at each end (light band left, orange right) so this is measured
+rather than reasoned about. *"Good to verify before dropping."*
 
 **Every probe now defaults to PdfPane's OWN prompt, and that is a correction.** All three
 measurements on 2026-09-08 reported *"surface: Sublime's find panel"*, because

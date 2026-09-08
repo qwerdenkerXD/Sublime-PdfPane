@@ -150,10 +150,12 @@ Sublime's panel — `findui.find_widget` only ever returns that one, and its
 screen. `element` in the report says which surface answered: `'input:input'`
 is ours, `'find:input'` is Sublime's.
 
-Two questions he asked after the input panel turned out not to grow with
-its text. **Nothing about §04's note editor should be planned until these
-are answered** — the second one, if it works, makes the chips design
-*better* than the one already recorded rather than worse.
+**One of the two questions is answered:** a phantom on the LEFT holds at
+`Region(0, 0)` under typing — confirmed 2026-09-08, so a left-anchored chip
+row never needs re-placing, which is better than the design already
+recorded. What is left below is the RIGHT-hand half, the click offset, and
+the label. **Nothing about §04's note editor should be planned until they
+are done.**
 
 - [ ] **Re-run the column-width probe on OUR prompt.** The 2026-09-08
   measurement said *"surface: Sublime's find panel"* — the probe preferred
@@ -162,14 +164,16 @@ are answered** — the second one, if it works, makes the chips design
   layout should not care which), but the surface that ships is ours and it
   is one press now that the default is fixed. Check `element` reads
   `'input:input'`, not `'find:input'`.
-- [ ] **`PdfPane: Probe a control on the LEFT of the find input`**, with
-  PdfPane's own find prompt open (`ctrl+f` in a PDF tab). Does the control appear at the **start** of the line with
-  your query to its right — or is it drawn over the text?
-- [ ] Then **type a few characters** and run **`PdfPane: Probe the find
-  input again (where did the control end up?)`**. Does `phantom regions`
-  still say `[(0, 0)]`? If it does, a left anchor HOLDS under typing and the
-  chips never need re-placing; anything else means an insertion pushes it
-  and the end-anchored design stands.
+- [ ] **`PdfPane: Probe a control on BOTH sides of the find input`** — light
+  band left, **orange** right, query typed between. Is the query drawn
+  between them on one line? Then type and run the recheck: the left is known
+  to hold at `(0, 0)`; does the right one **follow** the end of the text, or
+  stay put and end up sitting *inside* the query? And — the question that
+  actually decides it — **does it slide visibly as you type?** A control
+  that moves while you type is worse than one that sits still, whatever the
+  API allows.
+- [ ] **Click each one.** The console should print
+  `CLICK pdfpane:probe/left` and `.../right`.
 - [ ] Then **click between two characters** to the right of the control and
   run the recheck once more. Does `selection` report the offset you aimed
   at, or is it off by the width of the phantom?
@@ -224,6 +228,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Can a phantom sit on the LEFT of the find prompt, with typing to its right? | **Yes, and it does not move** — confirmed in the editor 2026-09-08 on PdfPane's own prompt. `Region(0, 0)` holds under typing, so a control there never needs re-placing. That removes the one complaint the M7 design note had about controls in the prompt (*"has to be re-placed as the query changes"*), and makes a left-anchored chip row **better** than the end-anchored design already recorded, not a fallback. |
 | Does the input panel's box grow on shift+enter? | **No — measured 2026-09-08, and the two halves disagree, which is the finding.** The CONTENT grows exactly 18 px per line (`layout_extent` 19 → 37 → 55 → 73), and shift+enter really does reach the widget. The BOX does not: *"no matter how many lines I add, the panel does not grow. I also don't get a scroll bar, I need to use my arrow keys or mouse+text_select."* So a multi-line note is typed and edited **blind**, one line visible at a time. The console alone would have said yes. |
 | Does anything of PdfPane's leak into a plain input panel? | **No.** The probe's panel sets no `pdf_pane_find_prompt`, and shift+enter inserted a line break rather than being taken by the find prompt's binding — the three-layer mark discipline holds. |
 | Does an explicit `width` apply to an inline-block in a PANEL phantom? | **Yes, exactly — measured 2026-09-08 on Sublime's find panel.** A 40px cell and a 160px cell differ by 120 declared px and the panel's `layout_extent` differed by **120.0**, pixel for pixel. The eye agrees: three rows of the same cell form one continuous column and every second column starts at one x. So the find prompt's mode chips get a real fixed-width column, and the padding-only fallback is not needed. |

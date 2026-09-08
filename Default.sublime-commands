@@ -163,6 +163,11 @@
 		"args": {"layout": "inline", "at": "start"}
 	},
 	{
+		"caption": "PdfPane: Probe a control on BOTH sides of the find input",
+		"command": "pdf_pane_probe_input_phantom",
+		"args": {"layout": "inline", "at": "both"}
+	},
+	{
 		"caption": "PdfPane: Probe the find input again (where did the control end up?)",
 		"command": "pdf_pane_probe_input_phantom",
 		"args": {"recheck": true}

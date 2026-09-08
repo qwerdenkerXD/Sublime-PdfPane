@@ -556,7 +556,6 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
         # goes away -- that would be BETTER than the design already
         # recorded, not a consolation prize, which is why it is worth a
         # press before anyone builds the chips.
-        anchor = 0 if at == "start" else widget.size()
         pressed = []
 
         def clicked(href):
@@ -567,15 +566,30 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
         control = ('<body id="pdfpane" style="margin:0; padding:0;">'
                    '<a href="pdfpane:probe/%s">'
                    '<img src="%s" width="24" height="14"></a></body>')
-        # ONE at a time. The first version drew both, and a LAYOUT_BLOCK
-        # phantom grows the panel by itself -- which hid the only thing that
-        # actually needed measuring, whether INLINE alone leaves the prompt
-        # one line tall. Two controls in one measurement measure neither.
+        # ONE at a time, USUALLY. The first version drew both layouts at
+        # once, and a LAYOUT_BLOCK phantom grows the panel by itself --
+        # which hid the only thing that actually needed measuring, whether
+        # INLINE alone leaves the prompt one line tall. Two controls in one
+        # measurement measure neither.
+        #
+        # `at="both"` is the deliberate exception, added 2026-09-08 when he
+        # asked whether a control could sit at each END with the query typed
+        # between them. There the two together ARE the measurement: the left
+        # one is known to hold at offset 0 under typing, so the question is
+        # only what the right one does beside it. Different colours so the
+        # console and the screen agree about which is which.
         kinds = {"inline": (sublime.LAYOUT_INLINE, _HIGHLIGHT),
                  "block": (sublime.LAYOUT_BLOCK, _SWATCH)}
         if layout not in kinds:
             layout = "inline"
         mode, image = kinds[layout]
+        if at == "both":
+            spots = [(0, "left", _HIGHLIGHT),
+                     (widget.size(), "right", _SWATCH_ALT)]
+        elif at == "start":
+            spots = [(0, "left", image)]
+        else:
+            spots = [(widget.size(), "right", image)]
         # One set per widget, kept and reused -- a fresh PhantomSet with an
         # existing key does NOT erase the previous one's phantoms, so this
         # used to stack. Found in the width probe on 2026-09-08.
@@ -584,9 +598,9 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
             ps = _INPUT_SETS[widget.id()] = sublime.PhantomSet(
                 widget, "pdfpane_selfcheck_input")
             _keep.append(ps)
-        ps.update([sublime.Phantom(sublime.Region(anchor, anchor),
-                                   control % (layout, image),
-                                   mode, clicked)])
+        ps.update([sublime.Phantom(sublime.Region(off, off),
+                                   control % (side, img), mode, clicked)
+                   for off, side, img in spots])
 
         def measure():
             after = widget.layout_extent() if widget.is_valid() else None
@@ -595,7 +609,8 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
                 "  surface            %s" % which,
                 "  layout             %s (%s)"
                 % (layout, "light band" if layout == "inline" else "blue"),
-                "  anchored at        %s (offset %d)" % (at, anchor),
+                "  anchored at        %s -- %r"
+                % (at, [(side, off) for off, side, _ in spots]),
                 "  element            %r"
                 % (widget.element() if hasattr(widget, "element") else "?"),
                 "  layout_extent      %r -> %r" % (before, after),
@@ -626,6 +641,22 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
                     "    7. click BETWEEN two characters to the right of it",
                     "       and run `recheck` again: does sel() report the",
                     "       offset you clicked, or is it off by the phantom?",
+                ]
+            elif at == "both":
+                report += [
+                    "",
+                    "  BOTH: light band on the left, ORANGE on the right.",
+                    "    5. is your query drawn BETWEEN them, on one line?",
+                    "    6. type a few characters, then `recheck`. The left",
+                    "       is known to hold at (0, 0). Does the right one",
+                    "       follow the end of the text, or stay where it",
+                    "       was -- which would leave it INSIDE the query?",
+                    "    7. and does it slide visibly as you type? That is",
+                    "       the real question for chips, not whether it is",
+                    "       possible: a control that moves while you type is",
+                    "       worse than one that sits still.",
+                    "    8. click each one -- the console should print",
+                    "       'CLICK pdfpane:probe/left' and '.../right'.",
                 ]
             print("\n".join(report))
 
@@ -658,10 +689,15 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
         report += _buffer_readout(widget)
         report += [
             "",
-            "  Read it as: phantom regions still [(0, 0)] means a left",
-            "  anchor HOLDS under typing, and the chips would never need",
-            "  re-placing. Anything else means an insertion pushes it and",
-            "  the end-anchored design stands.",
+            "  Read it as: a region still at (0, 0) means a LEFT anchor",
+            "  HOLDS under typing, and a control there never needs",
+            "  re-placing. A second region that is no longer at the end of",
+            "  the buffer is a RIGHT anchor that did not follow the text --",
+            "  it is now sitting inside the query, and would have to be",
+            "  re-placed on every on_change (Prompt.typed already coalesces",
+            "  at TYPE_MS = 180, so the hook exists; the cost is that the",
+            "  control visibly slides while you type).",
+            "  buffer size is where the end IS, for comparison.",
         ]
         print("\n".join(report))
 
