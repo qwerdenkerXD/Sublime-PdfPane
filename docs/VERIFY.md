@@ -143,13 +143,27 @@ Genuinely unverified:
 
 ## 5. Phantoms in the prompt — new, 2026-09-08
 
+**Every probe here now defaults to PdfPane's OWN prompt**, which is what
+ships (`find_ui: "prompt"`) and what we develop for. It used to prefer
+Sublime's panel — `findui.find_widget` only ever returns that one, and its
+`_WIDGETS` cache is sticky, so a probe could measure a panel that was not on
+screen. `element` in the report says which surface answered: `'input:input'`
+is ours, `'find:input'` is Sublime's.
+
 Two questions he asked after the input panel turned out not to grow with
 its text. **Nothing about §04's note editor should be planned until these
 are answered** — the second one, if it works, makes the chips design
 *better* than the one already recorded rather than worse.
 
-- [ ] **`PdfPane: Probe a control on the LEFT of the find input`**, with a
-  find input open. Does the control appear at the **start** of the line with
+- [ ] **Re-run the column-width probe on OUR prompt.** The 2026-09-08
+  measurement said *"surface: Sublime's find panel"* — the probe preferred
+  that one and `_WIDGETS` is sticky, so it may not even have been on screen.
+  The fact almost certainly transfers (both are widget views, and minihtml
+  layout should not care which), but the surface that ships is ours and it
+  is one press now that the default is fixed. Check `element` reads
+  `'input:input'`, not `'find:input'`.
+- [ ] **`PdfPane: Probe a control on the LEFT of the find input`**, with
+  PdfPane's own find prompt open (`ctrl+f` in a PDF tab). Does the control appear at the **start** of the line with
   your query to its right — or is it drawn over the text?
 - [ ] Then **type a few characters** and run **`PdfPane: Probe the find
   input again (where did the control end up?)`**. Does `phantom regions`

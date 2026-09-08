@@ -410,6 +410,23 @@ table, none of it chosen:
      re-placing goes away — that would be *better* than the design already recorded, not
      a consolation.
 
+**Every probe now defaults to PdfPane's OWN prompt, and that is a correction.** All three
+measurements on 2026-09-08 reported *"surface: Sublime's find panel"*, because
+`_live_widget` asked `findui.find_widget` first — and that helper only ever returns
+Sublime's panel: its gate is `element()` in `("find:input", "incremental_find:input")`
+(`findui.py:257`), while our prompt is `"input:input"`. Worse, `_WIDGETS` is **sticky** —
+filled when a find widget is activated, cleared only when the window closes — so a probe
+could measure a panel the reader had already dismissed. `Prompt.widget` has neither
+problem: `release()` nulls it on every close route, so non-None means genuinely open.
+
+It matters because **ours is the surface that ships** (`find_ui: "prompt"`) and the one
+the chips are for. The review's own judgement on Sublime's panel is that its dead buttons
+cannot be hidden, so controls of ours there would sit beside three inert ones. A
+`surface=` argument now pins it — `"prompt"` (default), `"native"`, `"any"` — and every
+report prints `element` so a measurement can never again be silently about the wrong view.
+The width fact almost certainly transfers between them, but it was measured on the wrong
+one and re-running it is one press: `docs/VERIFY.md` §5.
+
 **The probe now answers both** — `PdfPaneProbeInputPhantomCommand` gained `at="start"`,
 which anchors at `Region(0, 0)`, and `recheck=True`, which draws nothing and reports where
 the phantoms actually ARE plus where a click landed. It takes two presses because no

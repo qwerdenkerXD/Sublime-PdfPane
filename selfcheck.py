@@ -534,11 +534,13 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
     press can watch the reader type.
     """
 
-    def run(self, layout="inline", at="end", recheck=False):
-        widget, which = _live_widget(self.window)
+    def run(self, layout="inline", at="end", recheck=False, surface="prompt"):
+        widget, which = _live_widget(self.window, surface)
         if widget is None:
             return sublime.status_message(
-                "PdfPane: open a find input first, then run this")
+                "PdfPane: open %s first (ctrl+f in a PDF tab), then run this"
+                % ("PdfPane's own find prompt" if surface == "prompt"
+                   else "a find input"))
 
         if recheck:
             return self._recheck(widget, which)
@@ -674,19 +676,44 @@ _WIDTH_SETS = {}        # view id -> the PhantomSet, so a re-run REPLACES
 _INPUT_SETS = {}        # the same, for the input-phantom probe
 
 
-def _live_widget(window):
-    """Whichever input is up: PdfPane's own prompt, or Sublime's find panel.
+def _live_widget(window, surface="prompt"):
+    """Whichever input is up -- **PdfPane's own prompt first**.
 
-    Same order as PdfPaneProbeInputPhantomCommand, so the two probes are
-    talking about the same surface when they are run back to back.
+    The order matters and the first version had it backwards, which is why
+    every measurement on 2026-09-08 reported "Sublime's find panel" when the
+    surface being developed for is ours. Two reasons it was wrong:
+
+    * `findui.find_widget` only ever returns SUBLIME's panel -- its
+      `is_find_widget` gate matches `element()` of "find:input" /
+      "incremental_find:input", and our prompt is "input:input".
+    * and `_WIDGETS` is **sticky**. It is filled when a find widget is
+      activated and cleared only when the window closes, so it keeps
+      answering with Sublime's panel long after the reader dismissed it. A
+      probe could therefore measure a panel that is not even on screen.
+
+    `Prompt.widget` has neither problem: `release()` sets it to None on
+    every close route, so a non-None one is genuinely open.
+
+    `surface` pins it -- "prompt", "native", or "any" (ours first). Pass it
+    when a measurement needs to say WHICH surface it is about, which every
+    measurement about the chips does: the review's judgement on Sublime's
+    panel is that its dead buttons cannot be hidden, so controls of ours
+    there would sit beside three inert ones. Ours has no such problem, and
+    ours is what ships by default (`find_ui: "prompt"`).
     """
-    widget = findui.find_widget(window)
-    if widget is not None:
-        return widget, "Sublime's find panel"
     prompt = findui.bar_for(window)
-    widget = prompt.widget if prompt is not None else None
-    if widget is not None and widget.is_valid():
-        return widget, "PdfPane's own prompt"
+    ours = prompt.widget if prompt is not None else None
+    if ours is not None and not ours.is_valid():
+        ours = None
+    native = findui.find_widget(window)
+    if surface == "prompt":
+        return (ours, "PdfPane's own prompt") if ours else (None, "")
+    if surface == "native":
+        return (native, "Sublime's find panel") if native else (None, "")
+    if ours is not None:
+        return ours, "PdfPane's own prompt"
+    if native is not None:
+        return native, "Sublime's find panel (stale? _WIDGETS is sticky)"
     return None, ""
 
 
@@ -747,11 +774,13 @@ class PdfPaneProbePanelWidthCommand(sublime_plugin.WindowCommand):
     NARROW = 40
     WIDE = 160
 
-    def run(self, wide=False):
-        widget, which = _live_widget(self.window)
+    def run(self, wide=False, surface="prompt"):
+        widget, which = _live_widget(self.window, surface)
         if widget is None:
             return sublime.status_message(
-                "PdfPane: open a find input first, then run this")
+                "PdfPane: open %s first (ctrl+f in a PDF tab), then run this"
+                % ("PdfPane's own find prompt" if surface == "prompt"
+                   else "a find input"))
 
         cell = self.WIDE if wide else self.NARROW
         before = widget.layout_extent()
@@ -795,6 +824,8 @@ class PdfPaneProbePanelWidthCommand(sublime_plugin.WindowCommand):
             report = [
                 "PdfPane self-check: panel width probe",
                 "  surface        %s" % which,
+                "  element        %r"
+                % (widget.element() if hasattr(widget, "element") else "?"),
                 "  cell width     %dpx (%s)" % (cell,
                                                 "wide" if wide else "narrow"),
                 "  layout_extent  %r -> %r" % (before, after),
