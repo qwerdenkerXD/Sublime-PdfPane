@@ -111,22 +111,40 @@ output and the two self-check views. Nothing else to do.
 It is a FIVE-item list (this file said "three of six" for a fortnight; count the artifact,
 not a summary of it). Items 3 and 5 shipped on 2026-09-07 and both of item 5's
 measurements were answered in the editor on 2026-09-08. The write-ups are the sections
-below. **`docs/VERIFY.md` now blocks nothing.**
+below.
 
-**The two answers, because they point in opposite directions:**
+**But §08's answers opened a second round of questions about the same surface, and four
+of them are still open.** They are `docs/VERIFY.md` **§5**, they are the only checks in
+that file that block anything, and **§04's note editor must not be planned until they are
+done.** All four are one press each with a find prompt open.
+
+**What IS measured, as of 2026-09-08:**
 
 * **A declared `width` applies in a panel phantom, to the pixel.** §04's mode chips get a
-  real fixed-width column and the padding-only fallback is dead.
+  real fixed-width column; the padding-only fallback is dead. *Caveat: taken on Sublime's
+  panel, not ours — re-running it on ours is the first check in §5.*
+* **`color(var(--foreground) a(0.12))` renders in a panel phantom** — the first use
+  anywhere in the package of the scheme variables §02 of the review argued for. A chip
+  can take the reader's own colours instead of a literal computed from `view.style()`.
 * **The input panel's box does NOT grow with its text** — only with a phantom. So the
-  note prompt promises `shift+enter` and then hides what you type. **What that means for
-  §04's note editor is OPEN**, not decided: two questions about phantoms in the prompt
-  went back to the editor on 2026-09-08 and the answers are not in yet. See the section
-  below; do not plan the note editor around anything until they are.
+  note prompt promises `shift+enter` and then hides what you type. That is a live defect;
+  what to DO about it is open, and two candidates are listed below with neither chosen.
+* **A phantom at `Region(0, 0)` HOLDS when the reader types.** This is the good one. It
+  removes the M7 design note's only complaint about controls in the prompt — *"has to be
+  re-placed as the query changes"* — so a **left-anchored** chip row is *better* than the
+  end-anchored design that was already recorded, not a fallback.
+
+**Still open (VERIFY §5):** the column-width re-run on our own prompt; whether a control
+at the RIGHT end follows the text and how visibly it slides (`at="both"` measures it);
+whether a click to the right of a phantom lands at the offset the reader aimed at; and the
+label readout that confirms directly what the arithmetic already implies.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
-1. **§04, and it is now two separate pieces rather than one.** Nothing blocks either;
-   both are measured. They are worth planning together and may well ship apart.
+1. **Finish `docs/VERIFY.md` §5 first** — four presses, and §04 waits on them.
+
+2. **Then §04, which is two separate pieces rather than one.** They are worth planning
+   together and may well ship apart.
    - **The find prompt's mode chips** — a build, with the layout question settled. ONE
      known trap: **a phantom left in the widget leaks into every other prompt**, because
      Sublime keeps one input-panel view per window and hands it to Go to Line and the
@@ -135,17 +153,35 @@ below. **`docs/VERIFY.md` now blocks nothing.**
      written into the design before any code. Also settled: `color(var(--…))` renders in
      a panel phantom, so a chip can take the reader's own scheme colours rather than a
      literal computed from `view.style()`.
+     And the layout to reach for is a **left-anchored** row: offset 0 holds under
+     typing, so the query simply starts further right — the leading-icon search box every
+     other program has. A right-hand control is possible but follows the text and slides
+     as you type, which is a worse thing to look at than it is a hard thing to build.
    - **The note editor** — **open, and not to be planned yet.** The shipped prompt
-     cannot show a multi-line note, and the caption already promises one; what to do
-     about that waits on the two phantom questions in the section below. Two candidates
-     are on the table and neither is chosen.
+     cannot show a multi-line note, and the caption already promises one. Two candidates,
+     neither chosen: make the `pdfpane_note` output panel editable (already a real
+     multi-line view), or draw the note in a phantom beside the input (a preview, not an
+     editor — the reader would still type blind on one line).
 3. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
    **trimming the margins to the text block** — the review's *"biggest readability win
    available for your actual workflow"*, because an A4 page in a half-width split spends
    ~35% of the pane on white. It is tagged *measure*, not *yes*.
 4. **M5 last, by construction** — unchanged and not a preference. See below.
 
-### The two things this round should be remembered for
+### The three things this round should be remembered for
+
+**A surprising measurement is not a decision, and I made it one.** The input panel turned
+out not to grow, and in the same turn I wrote *"§04's note editor is a real build, plan
+the review's fifth candidate"* into this file as though it were settled. He stopped it:
+*"you make decisions way too fast. Something does not work as expected and you treat it as
+horror scenario. Please ask me before changing plans."* Reverted the same turn. Two
+separate errors in that, and the second is the one to watch: a measurement is a fact and
+what it means for the plan is his call — **and ask what a finding PERMITS before declaring
+what it forbids.** His very next two questions (a phantom in the LABEL, a phantom on the
+LEFT) reopened it immediately, and the second turned out to make the design *better* than
+what was already recorded.
+
+### The other two
 
 **A comment explaining why something cannot change had stopped being true.**
 `write_buffer` called the page number *"what the user sees if a page fails to
