@@ -118,9 +118,10 @@ below. **`docs/VERIFY.md` now blocks nothing.**
 * **A declared `width` applies in a panel phantom, to the pixel.** §04's mode chips get a
   real fixed-width column and the padding-only fallback is dead.
 * **The input panel's box does NOT grow with its text** — only with a phantom. So the
-  note prompt promises `shift+enter` and then hides what you type, and §04's note editor
-  is a real build rather than the cheap outcome §08 hoped for. The candidate to plan is
-  the review's fifth: make the note panel that already ships editable.
+  note prompt promises `shift+enter` and then hides what you type. **What that means for
+  §04's note editor is OPEN**, not decided: two questions about phantoms in the prompt
+  went back to the editor on 2026-09-08 and the answers are not in yet. See the section
+  below; do not plan the note editor around anything until they are.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
@@ -134,10 +135,10 @@ below. **`docs/VERIFY.md` now blocks nothing.**
      written into the design before any code. Also settled: `color(var(--…))` renders in
      a panel phantom, so a chip can take the reader's own scheme colours rather than a
      literal computed from `view.style()`.
-   - **The note editor** — bigger than §08 expected. The shipped prompt cannot show a
-     multi-line note at all, and the caption already promises one. Plan the review's
-     fifth candidate: the `pdfpane_note` output panel is already a real multi-line view,
-     already reused, already escape-dismissed; the open question is the commit gesture.
+   - **The note editor** — **open, and not to be planned yet.** The shipped prompt
+     cannot show a multi-line note, and the caption already promises one; what to do
+     about that waits on the two phantom questions in the section below. Two candidates
+     are on the table and neither is chosen.
 3. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
    **trimming the margins to the text block** — the review's *"biggest readability win
    available for your actual workflow"*, because an A4 page in a half-width split spends
@@ -381,25 +382,47 @@ Worse for an EXISTING multi-line note: the caret is deliberately placed at the e
 the note), so opening one shows the reader its **last** line with nothing to say there is
 anything above it.
 
-**So §04's note editor is a real build, and the review's fifth candidate is the one to
-plan.** The refuter found it and nobody had proposed it: **make the note panel that
-already ships editable.** `ANNOT_PANEL = "pdfpane_note"` (`viewer.py:279`, built at
-`viewer.py:2950`) is an unlisted output panel — already anchored to the reading flow,
-already named and reused, already escape-dismissed, already word-wrapped, and **already a
-real multi-line view that shows more than one line**, which is precisely the property the
-input panel has just been measured not to have. It is read-only today; its open question
-was only the commit gesture.
+**What it does NOT settle: what §04's note editor should be.** That is an open question
+and it is being discussed rather than decided — the first version of this section drew a
+conclusion from one measurement and named a candidate to plan, which was a plan change
+made without asking. The measurement above stands; the conclusion came out. What is on the
+table, none of it chosen:
 
-A second option this measurement opens, worth naming so it is a decision rather than an
-oversight: **a phantom above the input line could render the note's text**, since the box
-follows phantoms. That is a preview, not an editor — the reader would still type blind on
-one line — so it is the weaker of the two. Not built, not planned; recorded here because
-the asymmetry is what suggests it.
+* **The review's fifth candidate** — make the `pdfpane_note` output panel editable
+  (`ANNOT_PANEL`, `viewer.py:279`, built at `viewer.py:2950`). It is unlisted, already
+  anchored to the reading flow, already reused and escape-dismissed, already word-wrapped,
+  and already a real multi-line view. Read-only today; its open question was the commit
+  gesture.
+* **A phantom in the prompt**, which is what the asymmetry actually points at — the box
+  follows phantoms, so the surface is not as fixed as "one line" makes it sound. Two
+  questions were asked from the editor on 2026-09-08 and neither is answered yet:
+  1. **Can a phantom go in the prompt's LABEL?** Almost certainly not, and we measured it
+     without noticing: the growth probe's empty panel reported `layout_extent` **(8.25,
+     19.0)** under a **45-character** caption, which would be ~315 px if it were in the
+     view. So the caption is drawn by the panel container, not by the widget — the same
+     kind of chrome as the find panel's dead buttons — and a phantom needs a Region in a
+     buffer. Strong, but it is an inference from a number taken for another purpose, so
+     **every probe run now prints `buffer size` and `buffer text`** and says it directly.
+  2. **Can a phantom sit on the LEFT while typing happens to its right?** Unknown, and
+     the more interesting one. Both existing phantoms anchor at `Region(end, end)`, which
+     is why the M7 design note says the phantom "has to be re-placed as the query
+     changes". `Region(0, 0)` never moves, so if an inline phantom holds there the
+     re-placing goes away — that would be *better* than the design already recorded, not
+     a consolation.
 
-**What this cost the plan:** §08's closing paragraph said both halves of §04 "got
-cheaper", and for the chips that held — width applies to the pixel. For the note editor it
-did not: the cheap outcome was that the shipped prompt would turn out to be adequate, and
-it is not.
+**The probe now answers both** — `PdfPaneProbeInputPhantomCommand` gained `at="start"`,
+which anchors at `Region(0, 0)`, and `recheck=True`, which draws nothing and reports where
+the phantoms actually ARE plus where a click landed. It takes two presses because no
+single press can watch the reader type: draw it, type, then recheck. `phantom regions`
+still `[(0, 0)]` means a left anchor holds under typing; anything else means an insertion
+pushes it and the end-anchored design stands. The checks are `docs/VERIFY.md` §5.
+
+Fixed while in there: this probe had the same stacking bug the width one did — a fresh
+`PhantomSet` with an existing key does not erase the previous one's phantoms. One set per
+widget now, kept and reused.
+
+Only the chips half of §04 is settled by these measurements. The note editor is not, and
+nothing in this file should read as though it were.
 
 ### The rule the right-click menu is built on  *(named 2026-08-29)*
 

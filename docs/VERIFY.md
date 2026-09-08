@@ -25,13 +25,13 @@ of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
 plan, ending with the page-number line and the two measurements on
 2026-09-07.
 
-**Nothing here blocks anything any more.** §08's two measurements were
-answered on 2026-09-08 and their sections are gone; both answers are in
-*Answered* and what they changed is in `docs/PLAN.md`. §04 — the find
-prompt's mode chips and the note editor — can now be planned, and the note
-editor turned out to be a real build rather than the cheap outcome hoped
-for. Everything below can be done in any order. `docs/PLAN.md` opens with
-the itemised version under *"Where 2026-09-08 left it"*.
+**Start with section 5.** §08's own two measurements are answered — both are
+in *Answered* — but the second raised two new questions about phantoms in
+the prompt, and **§04's note editor should not be planned until they are
+answered**. One of them may make the chips design better than what is
+already recorded, so it is not a formality. Everything below section 5 can
+be done in any order. `docs/PLAN.md` opens with the itemised version under
+*"Where 2026-09-08 left it"*.
 
 ---
 
@@ -141,7 +141,31 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. The page-number line and the failed page — new, 2026-09-07
+## 5. Phantoms in the prompt — new, 2026-09-08
+
+Two questions he asked after the input panel turned out not to grow with
+its text. **Nothing about §04's note editor should be planned until these
+are answered** — the second one, if it works, makes the chips design
+*better* than the one already recorded rather than worse.
+
+- [ ] **`PdfPane: Probe a control on the LEFT of the find input`**, with a
+  find input open. Does the control appear at the **start** of the line with
+  your query to its right — or is it drawn over the text?
+- [ ] Then **type a few characters** and run **`PdfPane: Probe the find
+  input again (where did the control end up?)`**. Does `phantom regions`
+  still say `[(0, 0)]`? If it does, a left anchor HOLDS under typing and the
+  chips never need re-placing; anything else means an insertion pushes it
+  and the end-anchored design stands.
+- [ ] Then **click between two characters** to the right of the control and
+  run the recheck once more. Does `selection` report the offset you aimed
+  at, or is it off by the width of the phantom?
+- [ ] **And the label question, which any of those runs answers:** the report
+  prints `buffer size` and `buffer text`. With a long caption on screen and
+  an empty buffer, the caption is drawn by the panel *container*, so nothing
+  can anchor a phantom in it. Confirm it reads that way rather than trusting
+  the arithmetic that already implied it.
+
+## 6. The page-number line and the failed page — new, 2026-09-07
 
 - [ ] **The console is silent when a PDF tab opens.** This is first because
   its failure is nearly invisible: a `.sublime-syntax` Sublime cannot parse
@@ -171,7 +195,7 @@ Genuinely unverified:
   scheme-matched dark. It is derived from the paper, so it should be visible
   against each of them and never look like a hole in the document.
 
-## 6. Before release (M5), and only then
+## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own

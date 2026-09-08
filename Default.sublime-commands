@@ -158,6 +158,16 @@
 		"args": {"layout": "block"}
 	},
 	{
+		"caption": "PdfPane: Probe a control on the LEFT of the find input",
+		"command": "pdf_pane_probe_input_phantom",
+		"args": {"layout": "inline", "at": "start"}
+	},
+	{
+		"caption": "PdfPane: Probe the find input again (where did the control end up?)",
+		"command": "pdf_pane_probe_input_phantom",
+		"args": {"recheck": true}
+	},
+	{
 		"caption": "PdfPane: Probe a panel phantom's column width (narrow)",
 		"command": "pdf_pane_probe_panel_width"
 	},
