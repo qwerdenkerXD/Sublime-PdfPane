@@ -298,6 +298,47 @@ Already settled, so nobody re-opens it: the note prompt **no longer arrives full
 selected** — the caret is put at the end (`pdfpane.py:2613`). The review's *"live bug
 either way"* was fixed on 2026-08-28.
 
+### Width in a panel phantom: yes, to the pixel  *(measured 2026-09-08)*
+
+§08 item 5, first half, answered in the editor on Sublime's find panel.
+
+| cell declared | panel `layout_extent` |
+| --- | --- |
+| 40 px | (136.0, 80.0) |
+| 160 px | (256.0, 141.0) |
+
+**120 px declared, 120.0 px measured.** Not "roughly" — exactly, which is what makes it a
+layout tool rather than an approximation. His description of the screen agrees from the
+other side: *"a gray rect first, with three rows (1,22,333), and next to it a transparent
+rect with three rows (one, twenty-two, three hundred)"* — three cells of the same width
+read as ONE continuous column, and the second column starts at one x for all three rows.
+That is the alignment the numeric half cannot see and the eye can.
+
+**So the find prompt's chips get a real fixed-width column** and the padding-only fallback
+the review named is not needed. Nothing else was waiting on this: the TOC row layout it
+was originally asked for is gone, because the outline ships as a quick panel where
+`QuickPanelItem(annotation=…)` makes Sublime draw the column.
+
+**Three more facts came out of the same screen, and two are worth more than the answer:**
+
+* **`color(var(--foreground) a(0.12))` rendered.** The scheme variables and the `color()`
+  adjusters §02 of the review found are real *in a panel phantom*, and this is the first
+  use of any of them in 19,500 lines. If the declaration had failed to parse there would
+  be no grey rectangle at all — so a control can take the reader's own accent instead of
+  a literal computed in Python from `view.style()`. That is the whole of §02's argument,
+  confirmed on the surface §04 will build on.
+* **Phantom text is not selectable** — *"selectable text is only my query"*. So a phantom
+  is never a place to copy text out of, on any surface.
+* **The probe stacked instead of replacing, and that is a bug in the probe.** A fresh
+  `PhantomSet` with an existing key does not erase the previous one's phantoms — a set
+  owns only what it put up itself — and `_keep` held the old one alive so it never
+  collected and never erased either. The wide run's `before` was therefore the narrow
+  run's `after`. **The answer survives it**: overall width is the max of the two rows, so
+  the 120 px delta is still exactly the declared difference. It is worth writing down
+  that a probe defect made the answer MORE obvious rather than less — two columns side by
+  side — because that is exactly how one survives unnoticed. Fixed: one PhantomSet per
+  view, kept and reused.
+
 ### The rule the right-click menu is built on  *(named 2026-08-29)*
 
 *"it is a 'Context' menu, not the command palette."*

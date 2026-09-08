@@ -144,15 +144,11 @@ Genuinely unverified:
 
 ## 5. The two measurements — new, 2026-09-07
 
-Both are one press each, both are in the command palette, and **these two
-are the only checks in this file that block anything**: §04 of the review —
-the find prompt's mode chips and the note editor — waits on the answers.
+One press, in the command palette, and **the only check in this file that
+blocks anything**: §04's note editor waits on the answer. The column-width
+half was answered on 2026-09-08 — width applies exactly — so the find
+prompt's chips are unblocked.
 
-- [ ] **`PdfPane: Probe a panel phantom's column width (narrow)`**, then
-  `(wide)`, with a find input open (`ctrl+f` in a PDF tab). Read the console.
-  Do the three rows' **second** columns line up, or are they ragged? And what
-  does the printed VERDICT say once both runs have been made — the two
-  `layout_extent`s equal (width ignored) or different (width applies)?
 - [ ] **`PdfPane: Probe whether the input panel grows on shift+enter`.** A
   newline is inserted for you after ~0.4 s; then press **shift+enter twice**
   and watch the console. Does the reported height grow each time, and does
@@ -207,6 +203,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Does an explicit `width` apply to an inline-block in a PANEL phantom? | **Yes, exactly — measured 2026-09-08 on Sublime's find panel.** A 40px cell and a 160px cell differ by 120 declared px and the panel's `layout_extent` differed by **120.0**, pixel for pixel. The eye agrees: three rows of the same cell form one continuous column and every second column starts at one x. So the find prompt's mode chips get a real fixed-width column, and the padding-only fallback is not needed. |
 | What are the page-number line's "two dependents"? | **Its rendered HEIGHT and its position, not its legibility.** The height IS `Layout.chrome`, from which every page offset, scroll target, anchor and click-to-page mapping is derived; the strip it occupies is the only real buffer space in the tab, and the one place a left click reaches Sublime. So it can be recoloured and nothing else — a `comment` scope in a package-local syntax, which every colour scheme dims for free. |
 | Is the page number still the fallback for a page that fails to render? | **No, and it had not been for weeks.** `page_html` falls back to the placeholder, and `self.failed` was read in one place — to stop re-requesting the page — so a page that would never arrive was pixel-identical to one arriving in a moment, forever. It has its own sheet and its own status line now. |
 | Should Back and Forward be in the right-click menu? | **Yes, and gated** — confirmed 2026-08-29, both show and hide correctly. The principle he named settles the whole menu: *"it is a 'Context' menu, not the command palette."* The palette is searched by name and lists everything; the menu is read in place and shows only what applies here. The palette entries are unchanged. |
@@ -267,3 +264,18 @@ Not checks — facts about minihtml on one build, which is why they stay:
 - Forty rows on one page all answer, when they are written top to bottom.
 - The gap between two pages is real buffer space, and the only place in the
   tab where button 1 reaches Sublime. A click there focuses natively.
+- **A declared `width` on an inline-block inside a `LAYOUT_BLOCK` phantom in
+  a PANEL is honoured to the pixel** — 120 px declared, 120.0 px measured.
+  So a fixed-width column is a real layout tool there, not an approximation.
+- **`color(var(--foreground) a(0.12))` renders in a panel phantom.** The
+  colour-scheme variables and the `color()` adjusters the review found in
+  §02 do reach a phantom attached to a widget — this is the first use of any
+  of them in the package, and it means a control can take the reader's own
+  accent instead of a literal computed in Python.
+- **Phantom text is not selectable.** In a find panel carrying one, only the
+  query selects; the phantom's own rows do not. So a phantom can never be a
+  place to copy text out of.
+- **A new `PhantomSet` with an existing key does NOT erase the old one's
+  phantoms.** A set only owns what it put up itself, so a second one stacks
+  rather than replaces — and if something holds the first alive it will
+  never collect and never erase either. Keep and reuse ONE per view.

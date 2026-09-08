@@ -65,6 +65,7 @@ def forget_phantoms():
     run's phantoms with nothing left owning them.
     """
     del _keep[:]
+    _WIDTH_SETS.clear()     # or a reload leaves a dead view id holding a set
 
 
 # ------------------------------------------------------------ PNG generation
@@ -583,6 +584,7 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
 # panel that is actually up, and a key the reader actually presses.
 
 _WIDTH_SEEN = {}        # cell px -> layout_extent, so two runs can be compared
+_WIDTH_SETS = {}        # view id -> the PhantomSet, so a re-run REPLACES
 
 
 def _live_widget(window):
@@ -658,10 +660,22 @@ class PdfPaneProbePanelWidthCommand(sublime_plugin.WindowCommand):
         body = ('<body id="pdfpane" style="margin:0; padding:0; '
                 'font-family:system;">%s</body>' % rows)
 
-        ps = sublime.PhantomSet(widget, "pdfpane_selfcheck_width")
+        # ONE PhantomSet per widget, kept and reused. A fresh one with the
+        # same key does NOT erase the previous one's phantoms -- a
+        # PhantomSet only owns what it put up itself, and `_keep` holds the
+        # old one alive so it never collects and never erases either. So the
+        # first version STACKED: running narrow then wide left two rows in
+        # the panel and the second run's `before` was the first run's
+        # `after`. Reported from the editor 2026-09-08, where it happened to
+        # make the answer more obvious rather than less -- the two columns
+        # side by side -- which is exactly how a probe defect survives.
+        ps = _WIDTH_SETS.get(widget.id())
+        if ps is None:
+            ps = _WIDTH_SETS[widget.id()] = sublime.PhantomSet(
+                widget, "pdfpane_selfcheck_width")
+            _keep.append(ps)
         ps.update([sublime.Phantom(sublime.Region(end, end), body,
                                    sublime.LAYOUT_BLOCK, None)])
-        _keep.append(ps)
 
         def measure():
             after = widget.layout_extent() if widget.is_valid() else None
