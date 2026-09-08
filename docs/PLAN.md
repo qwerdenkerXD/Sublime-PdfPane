@@ -113,14 +113,14 @@ Items 3 and 5 went in today; the write-ups are three sections below.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
-1. **First, run the two probes** — `docs/VERIFY.md` §5, two palette entries, one press
-   each, five minutes. **They are the only checks in that file that block anything.**
-   Until they are answered, §04 cannot be planned honestly:
-   - *does `width` apply to an inline-block in a panel phantom* decides whether the find
-     prompt's mode chips get a fixed-width column or fall back to padding-only rhythm;
-   - *does the input panel's box grow on shift+enter* may close the note editor question
-     outright — if it grows, the prompt that already ships is the answer, and §04's second
-     half is a measurement rather than a build.
+1. **Run the remaining probe** — `docs/VERIFY.md` §5, one palette entry, one press.
+   *Does the input panel's box grow on shift+enter* may close the note editor question
+   outright: if it grows, the prompt that already ships is the answer, and §04's second
+   half is a measurement rather than a build. It is the only check in that file that
+   blocks anything.
+   **The column-width half is answered** (2026-09-08, section below): a declared width
+   applies to the pixel in a panel phantom, so §04's mode chips get a real fixed-width
+   column and the padding-only fallback is not needed.
 2. **Then §04**, the find-prompt controls and the note editor, which §08's closing
    paragraph puts behind exactly those two answers. The phantom mechanism is already
    confirmed end to end (`VERIFY.md` Answered: *"Can a find input carry a phantom?"*), so
