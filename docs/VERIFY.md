@@ -25,14 +25,13 @@ of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
 plan, ending with the page-number line and the two measurements on
 2026-09-07.
 
-**Start with section 5.** Two palette entries, one press each, five minutes,
-and they are the only checks in this file that block anything: §04 of the
-review — the find prompt's mode chips and the note editor — cannot be
-planned honestly until they are answered, and the second may close the note
-editor question outright. Everything else here can be done in any order, and
-everything left after it is §07's backlog of ideas, the largest being
-trimming the margins to the text block. `docs/PLAN.md` opens with the
-itemised version under *"Where 2026-09-07 left it"*.
+**Nothing here blocks anything any more.** §08's two measurements were
+answered on 2026-09-08 and their sections are gone; both answers are in
+*Answered* and what they changed is in `docs/PLAN.md`. §04 — the find
+prompt's mode chips and the note editor — can now be planned, and the note
+editor turned out to be a real build rather than the cheap outcome hoped
+for. Everything below can be done in any order. `docs/PLAN.md` opens with
+the itemised version under *"Where 2026-09-08 left it"*.
 
 ---
 
@@ -142,23 +141,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. The two measurements — new, 2026-09-07
-
-One press, in the command palette, and **the only check in this file that
-blocks anything**: §04's note editor waits on the answer. The column-width
-half was answered on 2026-09-08 — width applies exactly — so the find
-prompt's chips are unblocked.
-
-- [ ] **`PdfPane: Probe whether the input panel grows on shift+enter`.** A
-  newline is inserted for you after ~0.4 s; then press **shift+enter twice**
-  and watch the console. Does the reported height grow each time, and does
-  the **box on screen** grow with it — or is the second line simply out of
-  sight? Press `enter` to finish.
-- [ ] And while that panel is up: does anything of PdfPane's leak into it?
-  It sets no `pdf_pane_find_prompt` mark, so `enter` and `shift+enter` should
-  be Sublime's own.
-
-## 6. The page-number line and the failed page — new, 2026-09-07
+## 5. The page-number line and the failed page — new, 2026-09-07
 
 - [ ] **The console is silent when a PDF tab opens.** This is first because
   its failure is nearly invisible: a `.sublime-syntax` Sublime cannot parse
@@ -188,7 +171,7 @@ prompt's chips are unblocked.
   scheme-matched dark. It is derived from the paper, so it should be visible
   against each of them and never look like a hole in the document.
 
-## 7. Before release (M5), and only then
+## 6. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
@@ -203,6 +186,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Does the input panel's box grow on shift+enter? | **No — measured 2026-09-08, and the two halves disagree, which is the finding.** The CONTENT grows exactly 18 px per line (`layout_extent` 19 → 37 → 55 → 73), and shift+enter really does reach the widget. The BOX does not: *"no matter how many lines I add, the panel does not grow. I also don't get a scroll bar, I need to use my arrow keys or mouse+text_select."* So a multi-line note is typed and edited **blind**, one line visible at a time. The console alone would have said yes. |
+| Does anything of PdfPane's leak into a plain input panel? | **No.** The probe's panel sets no `pdf_pane_find_prompt`, and shift+enter inserted a line break rather than being taken by the find prompt's binding — the three-layer mark discipline holds. |
 | Does an explicit `width` apply to an inline-block in a PANEL phantom? | **Yes, exactly — measured 2026-09-08 on Sublime's find panel.** A 40px cell and a 160px cell differ by 120 declared px and the panel's `layout_extent` differed by **120.0**, pixel for pixel. The eye agrees: three rows of the same cell form one continuous column and every second column starts at one x. So the find prompt's mode chips get a real fixed-width column, and the padding-only fallback is not needed. |
 | What are the page-number line's "two dependents"? | **Its rendered HEIGHT and its position, not its legibility.** The height IS `Layout.chrome`, from which every page offset, scroll target, anchor and click-to-page mapping is derived; the strip it occupies is the only real buffer space in the tab, and the one place a left click reaches Sublime. So it can be recoloured and nothing else — a `comment` scope in a package-local syntax, which every colour scheme dims for free. |
 | Is the page number still the fallback for a page that fails to render? | **No, and it had not been for weeks.** `page_html` falls back to the placeholder, and `self.failed` was read in one place — to stop re-requesting the page — so a page that would never arrive was pixel-identical to one arriving in a moment, forever. It has its own sheet and its own status line now. |
@@ -275,6 +260,14 @@ Not checks — facts about minihtml on one build, which is why they stay:
 - **Phantom text is not selectable.** In a find panel carrying one, only the
   query selects; the phantom's own rows do not. So a phantom can never be a
   place to copy text out of.
+- **An input panel's BOX is sized to one line, whatever its content.** Typed
+  or inserted newlines grow `layout_extent` by a line height each and the
+  widget shows none of it: no growth, **no scrollbar**, and the only way to
+  reach the other lines is the arrow keys or a mouse selection. But a
+  `LAYOUT_BLOCK` **phantom** in the same panel DOES make it taller — the
+  width probe's two phantom rows were both visible under the query. So the
+  box follows phantoms and not text, which is the asymmetry any multi-line
+  prompt has to be designed around.
 - **A new `PhantomSet` with an existing key does NOT erase the old one's
   phantoms.** A set only owns what it put up itself, so a second one stacks
   rather than replaces — and if something holds the first alive it will

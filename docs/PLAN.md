@@ -103,32 +103,41 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Where 2026-09-07 left it — READ THIS FIRST
+## Where 2026-09-08 left it — READ THIS FIRST
 
-Three commits. **473 tests, 17 probes, tree clean.** `e7d9420`, `90eb943`, `b6ed3b8`.
+**473 tests, 17 probes, tree clean.**
 
-**§08 of the UX review — its whole ordered plan — is finished.** It is a FIVE-item list
-(this file said "three of six" for a fortnight; count the artifact, not a summary of it).
-Items 3 and 5 went in today; the write-ups are three sections below.
+**§08 of the UX review — its whole ordered plan — is finished, measurements included.**
+It is a FIVE-item list (this file said "three of six" for a fortnight; count the artifact,
+not a summary of it). Items 3 and 5 shipped on 2026-09-07 and both of item 5's
+measurements were answered in the editor on 2026-09-08. The write-ups are the sections
+below. **`docs/VERIFY.md` now blocks nothing.**
+
+**The two answers, because they point in opposite directions:**
+
+* **A declared `width` applies in a panel phantom, to the pixel.** §04's mode chips get a
+  real fixed-width column and the padding-only fallback is dead.
+* **The input panel's box does NOT grow with its text** — only with a phantom. So the
+  note prompt promises `shift+enter` and then hides what you type, and §04's note editor
+  is a real build rather than the cheap outcome §08 hoped for. The candidate to plan is
+  the review's fifth: make the note panel that already ships editable.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
-1. **Run the remaining probe** — `docs/VERIFY.md` §5, one palette entry, one press.
-   *Does the input panel's box grow on shift+enter* may close the note editor question
-   outright: if it grows, the prompt that already ships is the answer, and §04's second
-   half is a measurement rather than a build. It is the only check in that file that
-   blocks anything.
-   **The column-width half is answered** (2026-09-08, section below): a declared width
-   applies to the pixel in a panel phantom, so §04's mode chips get a real fixed-width
-   column and the padding-only fallback is not needed.
-2. **Then §04**, the find-prompt controls and the note editor, which §08's closing
-   paragraph puts behind exactly those two answers. The phantom mechanism is already
-   confirmed end to end (`VERIFY.md` Answered: *"Can a find input carry a phantom?"*), so
-   the chips are a build with ONE known trap: **a phantom left in the widget leaks into
-   every other prompt**, because Sublime keeps one input-panel view per window and hands
-   it to Go to Line and the sidebar's New Name too. `findui.py`'s `release()` is the
-   three-layer discipline that already fixed this for the *mark*; the phantom needs the
-   identical treatment, written into the design before any code.
+1. **§04, and it is now two separate pieces rather than one.** Nothing blocks either;
+   both are measured. They are worth planning together and may well ship apart.
+   - **The find prompt's mode chips** — a build, with the layout question settled. ONE
+     known trap: **a phantom left in the widget leaks into every other prompt**, because
+     Sublime keeps one input-panel view per window and hands it to Go to Line and the
+     sidebar's New Name too. `findui.py`'s `release()` is the three-layer discipline that
+     already fixed this for the *mark*; the phantom needs the identical treatment,
+     written into the design before any code. Also settled: `color(var(--…))` renders in
+     a panel phantom, so a chip can take the reader's own scheme colours rather than a
+     literal computed from `view.style()`.
+   - **The note editor** — bigger than §08 expected. The shipped prompt cannot show a
+     multi-line note at all, and the caption already promises one. Plan the review's
+     fifth candidate: the `pdfpane_note` output panel is already a real multi-line view,
+     already reused, already escape-dismissed; the open question is the commit gesture.
 3. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
    **trimming the margins to the text block** — the review's *"biggest readability win
    available for your actual workflow"*, because an A4 page in a half-width split spends
@@ -338,6 +347,59 @@ was originally asked for is gone, because the outline ships as a quick panel whe
   that a probe defect made the answer MORE obvious rather than less — two columns side by
   side — because that is exactly how one survives unnoticed. Fixed: one PhantomSet per
   view, kept and reused.
+
+### The input panel does NOT grow, and the note prompt is lying  *(measured 2026-09-08)*
+
+§08 item 5, second half. **The two halves of the measurement disagreed, and that is the
+finding** — the console alone would have said yes.
+
+| event | `layout_extent` height |
+| --- | --- |
+| empty | 19.0 |
+| an inserted `\n` | 37.0 |
+| his 1st shift+enter | 55.0 |
+| his 2nd shift+enter | 73.0 |
+
+Exactly 18 px per line, and **shift+enter really does reach the widget** — nothing of
+PdfPane's took it, which also confirms the mark discipline holds for a panel that sets no
+`pdf_pane_find_prompt`.
+
+**But `layout_extent` is the CONTENT, not the box.** From the editor: *"No matter how
+many lines I add, the panel (prompt) does not grow. I also don't get a scroll bar, I need
+to use my arrow keys or mouse+text_select."*
+
+So the platform fact is an asymmetry worth stating on its own: **an input panel's box is
+sized to one line whatever its content, but a `LAYOUT_BLOCK` phantom DOES make it
+taller.** The width probe's two phantom rows were both visible under the query. The box
+follows phantoms and not text.
+
+**And that makes the note prompt a live defect, not a gap.** `pdf_pane_note_here` captures
+a note with `show_input_panel` and its caption promises *"shift+enter for a line break"*
+(`pdfpane.py:2591`). It is telling the reader to type something they then cannot see.
+Worse for an EXISTING multi-line note: the caret is deliberately placed at the end
+(`pdfpane.py:2613`, and rightly — it was fixed there so the first keystroke stops wiping
+the note), so opening one shows the reader its **last** line with nothing to say there is
+anything above it.
+
+**So §04's note editor is a real build, and the review's fifth candidate is the one to
+plan.** The refuter found it and nobody had proposed it: **make the note panel that
+already ships editable.** `ANNOT_PANEL = "pdfpane_note"` (`viewer.py:279`, built at
+`viewer.py:2950`) is an unlisted output panel — already anchored to the reading flow,
+already named and reused, already escape-dismissed, already word-wrapped, and **already a
+real multi-line view that shows more than one line**, which is precisely the property the
+input panel has just been measured not to have. It is read-only today; its open question
+was only the commit gesture.
+
+A second option this measurement opens, worth naming so it is a decision rather than an
+oversight: **a phantom above the input line could render the note's text**, since the box
+follows phantoms. That is a preview, not an editor — the reader would still type blind on
+one line — so it is the weaker of the two. Not built, not planned; recorded here because
+the asymmetry is what suggests it.
+
+**What this cost the plan:** §08's closing paragraph said both halves of §04 "got
+cheaper", and for the chips that held — width applies to the pixel. For the note editor it
+did not: the cheap outcome was that the shipped prompt would turn out to be adequate, and
+it is not.
 
 ### The rule the right-click menu is built on  *(named 2026-08-29)*
 
