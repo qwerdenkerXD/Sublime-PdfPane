@@ -13,10 +13,13 @@ Ground truth, measured from the fixtures themselves:
     rotated-and-large.pdf 338 pages, 612 x 792 pt; page 112 carries /Rotate 90
     outline.pdf             3 pages, 4-deep bookmark tree (source: outline.tex)
     truncated.pdf           a 39 KB head of slides.pdf -- deliberately corrupt
+    verify.pdf             one case per page; verify.json says which page is
+                            which, read back out of the PDF by its build script
 """
 
 import ast
 import base64
+import json
 import os
 import re
 import shutil
@@ -2052,6 +2055,113 @@ class ReloadedClassIdentity(unittest.TestCase):
         with self.assertRaises(module.PasswordRequired):
             module._raise_for_stderr("incorrect password", "x.pdf",
                                      password="nope")
+
+
+# ------------------------------------------------------ the verify fixture
+
+VERIFY = os.path.join(FIXTURES, "verify.pdf")
+
+
+def verify_manifest():
+    """verify.json. build-verify-fixture.py reads it back out of verify.pdf
+    rather than writing it from the source, so it is the document's own
+    account of itself: a case that moves page moves here too."""
+    with open(os.path.join(FIXTURES, "verify.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class TestVerifyFixture(unittest.TestCase):
+    """verify.pdf, and the one page in it that mutool cannot draw.
+
+    That page declares 65 /Separation colour spaces. MuPDF keeps 64 per
+    page and `mutool draw` counts them before drawing anything, so it
+    refuses the page -- "too many separations" -- in every output format,
+    while the document opens with the right page count and the pages on
+    either side draw. It is the only way found to get that: fifteen kinds of
+    damage were tried first and mutool drew a page for every one.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = verify_manifest()
+        cls.pages = cls.manifest["pages"]
+        cls.failed = cls.manifest["failed_page"]
+
+    def batch(self):
+        """Two pages before the failed one and one after it, so the page
+        the batch loses -- and the fallback has to win back -- is there."""
+        return [self.failed - 2, self.failed - 1, self.failed,
+                self.failed + 1]
+
+    def test_the_manifest_has_what_these_tests_rely_on(self):
+        self.assertTrue(os.path.isfile(VERIFY))
+        self.assertGreater(self.pages, self.manifest["index_chunk"],
+                           "the text index reads 64 pages at a time, and "
+                           "the fixture has to span two chunks")
+        self.assertTrue(1 < self.failed < self.pages,
+                        "the failed page needs a drawable page on each side")
+
+    def check_page_count(self, backend):
+        self.assertEqual(len(backend.geometry(VERIFY)), self.pages,
+                         backend.name)
+
+    @needs_mupdf
+    def test_it_opens_with_the_manifest_page_count_mupdf(self):
+        self.check_page_count(MUPDF)
+
+    @needs_poppler
+    def test_it_opens_with_the_manifest_page_count_poppler(self):
+        self.check_page_count(POPPLER)
+
+    @needs_mupdf
+    def test_mutool_really_abandons_the_batch_at_the_failed_page(self):
+        """Pin the premise. One `mutool draw` over the batch stops at the
+        failed page, so the page after it never arrives -- without this,
+        the test below would pass just as well if nothing failed at all."""
+        rc, out, err = run_bytes(MUPDF._draw_argv(
+            VERIFY, page_spec(self.batch()), 200, False, None,
+            MAX_RASTER_PIXELS))
+        self.assertEqual(len(split_pngs(out)), 2, err)
+        self.assertIn("too many separations", err)
+
+    @needs_mupdf
+    def test_a_batch_over_the_failed_page_returns_every_other_page(self):
+        """The single-page fallback, headless for the first time: the batch
+        comes back short, render retries one page at a time and keeps what
+        works -- every requested page except the one mutool refuses, each
+        under its own number."""
+        got = MUPDF.render(VERIFY, self.batch(), 200, page_count=self.pages)
+        self.assertEqual(sorted(got),
+                         [p for p in self.batch() if p != self.failed])
+        after = self.failed + 1
+        alone = MUPDF.render(VERIFY, [after], 200, page_count=self.pages)
+        self.assertEqual(got[after], alone[after],
+                         "the page after the failed one came back as some "
+                         "other page's image")
+
+    @needs_mupdf
+    def test_the_tinted_renderer_draws_the_page_mutool_draw_refuses(self):
+        """The other half of the same finding. render_tinted rasterises
+        through the JS toPixmap, which never counts separations, so this
+        page draws in scheme-matched dark mode and fails in plain mode.
+        Whether a page has "failed" depends on which mode asked."""
+        got = MUPDF.render_tinted(VERIFY, [self.failed], 120, 0xd8dee9,
+                                  0x303841, page_count=self.pages)
+        self.assertIn(self.failed, got)
+
+    @needs_mupdf
+    def test_structured_text_stops_at_the_failed_page(self):
+        """Pinned, not endorsed. stext has no per-page fallback, so a range
+        that includes the failed page comes back without it AND without
+        every page after it. viewer._deliver_index treats a short chunk as
+        a failed index, so search is off for the whole of verify.pdf, not
+        just for that page. When stext grows a fallback, change this test.
+        """
+        first = self.manifest["index_chunk"] + 1
+        chunk = list(range(first, self.pages + 1))
+        raw = MUPDF.stext(VERIFY, chunk, "json", page_count=self.pages)
+        self.assertEqual(len(json.loads(raw)["pages"]), self.failed - first)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

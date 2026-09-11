@@ -1,0 +1,428 @@
+{
+ "annotations": [
+  {
+   "author": "R. Marginal",
+   "chars": 26,
+   "kind": "Highlight",
+   "line_breaks": 0,
+   "page": 15,
+   "rect": [
+    313.6,
+    160.7,
+    345.5,
+    176.1
+   ]
+  },
+  {
+   "author": "R. Marginal",
+   "chars": 13,
+   "kind": "Text",
+   "line_breaks": 0,
+   "page": 15,
+   "rect": [
+    521.0,
+    182.0,
+    539.0,
+    200.0
+   ]
+  },
+  {
+   "author": "A. Reviewer",
+   "chars": 732,
+   "kind": "Text",
+   "line_breaks": 0,
+   "page": 15,
+   "rect": [
+    521.0,
+    206.4,
+    539.0,
+    224.4
+   ]
+  },
+  {
+   "author": "R. Marginal",
+   "chars": 71,
+   "kind": "Text",
+   "line_breaks": 4,
+   "page": 15,
+   "rect": [
+    521.0,
+    230.8,
+    539.0,
+    248.8
+   ]
+  },
+  {
+   "author": "A. Reviewer",
+   "chars": 57,
+   "kind": "Highlight",
+   "line_breaks": 0,
+   "page": 15,
+   "rect": [
+    241.2,
+    258.2,
+    382.4,
+    273.7
+   ]
+  }
+ ],
+ "cases": {
+  "a5": 18,
+  "after-failed": 70,
+  "annotations": 15,
+  "blank": 12,
+  "chunk-two": 65,
+  "dark-paper": 19,
+  "failed": 69,
+  "failed-page": 69,
+  "figure": 11,
+  "front": 1,
+  "geometry": 16,
+  "hyphen-search": 9,
+  "landscape": 16,
+  "layout": 10,
+  "ligatures": 8,
+  "links": 14,
+  "links-annotations": 14,
+  "list-asterisk": 4,
+  "list-bullet": 3,
+  "list-dash": 3,
+  "list-dingbat": 4,
+  "list-lettered": 5,
+  "list-marvosym": 4,
+  "list-numbered": 5,
+  "list-openbullet": 3,
+  "lists": 3,
+  "lists-bullets": 3,
+  "lists-control": 6,
+  "lists-ordered": 5,
+  "lists-symbols": 4,
+  "padding": 20,
+  "page-labels": 2,
+  "rotate-90": 17,
+  "sentences": 7,
+  "table": 10,
+  "text": 7,
+  "title": 1,
+  "two-columns": 13
+ },
+ "failed_page": 69,
+ "geometry": {
+  "16": [
+   841.89,
+   595.28,
+   0
+  ],
+  "17": [
+   841.89,
+   595.28,
+   90
+  ],
+  "18": [
+   419.53,
+   595.28,
+   0
+  ]
+ },
+ "index_chunk": 64,
+ "labels": [
+  {
+   "first_page": 1,
+   "start": 1,
+   "style": "r"
+  },
+  {
+   "first_page": 3,
+   "start": 1,
+   "style": "D"
+  }
+ ],
+ "links": [
+  {
+   "page": 14,
+   "rect": [
+    288.2,
+    164.4,
+    406.4,
+    176.1
+   ],
+   "target": 7,
+   "uri": "#nameddest=sentences"
+  },
+  {
+   "page": 14,
+   "rect": [
+    202.6,
+    188.8,
+    261.9,
+    200.5
+   ],
+   "target": null,
+   "uri": "https://example.org/pdfpane-fixture"
+  },
+  {
+   "page": 14,
+   "rect": [
+    392.6,
+    213.2,
+    477.5,
+    224.8
+   ],
+   "target": 19,
+   "uri": "#nameddest=dark-paper"
+  },
+  {
+   "page": 14,
+   "rect": [
+    116.8,
+    226.8,
+    184.6,
+    238.4
+   ],
+   "target": 19,
+   "uri": "#nameddest=dark-paper"
+  },
+  {
+   "page": 15,
+   "rect": [
+    240.1,
+    262.0,
+    383.3,
+    273.6
+   ],
+   "target": 1,
+   "uri": "#nameddest=title"
+  }
+ ],
+ "outline": [
+  [
+   0,
+   1,
+   "front",
+   "Front matter (page labels i and ii)"
+  ],
+  [
+   1,
+   1,
+   "title",
+   "PdfPane verification fixture"
+  ],
+  [
+   1,
+   2,
+   "page-labels",
+   "Page labels: i, ii, then 1"
+  ],
+  [
+   0,
+   3,
+   "lists",
+   "Lists without full stops"
+  ],
+  [
+   1,
+   3,
+   "lists-bullets",
+   "Lists: bullet, dash, open bullet"
+  ],
+  [
+   2,
+   3,
+   "list-bullet",
+   "Bullet list (U+2022)"
+  ],
+  [
+   2,
+   3,
+   "list-dash",
+   "Dash list (U+2013)"
+  ],
+  [
+   2,
+   3,
+   "list-openbullet",
+   "Open bullet list (U+25E6)"
+  ],
+  [
+   1,
+   4,
+   "lists-symbols",
+   "Lists: asterisk and symbol font"
+  ],
+  [
+   2,
+   4,
+   "list-asterisk",
+   "Asterisk list"
+  ],
+  [
+   2,
+   4,
+   "list-dingbat",
+   "Symbol-font list (ZapfDingbats)"
+  ],
+  [
+   2,
+   4,
+   "list-marvosym",
+   "Symbol-font list (MarVoSym, extracts as U+FFFD)"
+  ],
+  [
+   1,
+   5,
+   "lists-ordered",
+   "Lists: numbered and lettered"
+  ],
+  [
+   2,
+   5,
+   "list-numbered",
+   "Numbered list (1. 2. 3.)"
+  ],
+  [
+   2,
+   5,
+   "list-lettered",
+   "Lettered list (a) b) c))"
+  ],
+  [
+   1,
+   6,
+   "lists-control",
+   "Lists: negative control (prose)"
+  ],
+  [
+   0,
+   7,
+   "text",
+   "Sentences and words"
+  ],
+  [
+   1,
+   7,
+   "sentences",
+   "Sentences: abbreviations, hyphens, umlauts"
+  ],
+  [
+   1,
+   8,
+   "ligatures",
+   "Ligatures: ff, fi, fl, ffi, ffl"
+  ],
+  [
+   1,
+   9,
+   "hyphen-search",
+   "Search: a word hyphenated across a row"
+  ],
+  [
+   0,
+   10,
+   "layout",
+   "Layout"
+  ],
+  [
+   1,
+   10,
+   "table",
+   "Table: five columns"
+  ],
+  [
+   1,
+   11,
+   "figure",
+   "Figure: an image and no text"
+  ],
+  [
+   1,
+   12,
+   "blank",
+   "Blank page: no text at all"
+  ],
+  [
+   1,
+   13,
+   "two-columns",
+   "Two columns"
+  ],
+  [
+   0,
+   14,
+   "links-annotations",
+   "Links and annotations"
+  ],
+  [
+   1,
+   14,
+   "links",
+   "Links: internal and external"
+  ],
+  [
+   1,
+   15,
+   "annotations",
+   "Annotations: notes, highlight, note over a link"
+  ],
+  [
+   0,
+   16,
+   "geometry",
+   "Geometry"
+  ],
+  [
+   1,
+   16,
+   "landscape",
+   "Landscape page (A4 turned)"
+  ],
+  [
+   1,
+   17,
+   "rotate-90",
+   "Rotated page (/Rotate 90)"
+  ],
+  [
+   1,
+   18,
+   "a5",
+   "A5 page among A4 pages"
+  ],
+  [
+   1,
+   19,
+   "dark-paper",
+   "Dark paper: light text on a dark page"
+  ],
+  [
+   0,
+   20,
+   "padding",
+   "Padding (to cross the 64-page index chunk)"
+  ],
+  [
+   1,
+   65,
+   "chunk-two",
+   "Page 65: the second index chunk starts here"
+  ],
+  [
+   0,
+   69,
+   "failed",
+   "Failed page"
+  ],
+  [
+   1,
+   69,
+   "failed-page",
+   "Failed page: mutool cannot draw this one"
+  ],
+  [
+   1,
+   70,
+   "after-failed",
+   "After the failed page (draws normally)"
+  ]
+ ],
+ "pages": 70
+}

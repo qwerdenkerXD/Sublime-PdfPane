@@ -1,0 +1,380 @@
+% Source of verify.pdf, one edge case per page. Do not run pdflatex on this
+% by hand: tests/fixtures/build-verify-fixture.py pins the build so the PDF
+% comes out byte-identical, adds the annotations, and writes verify.json from
+% the finished file. Every name in here is a placeholder.
+%
+% Each case is an outline entry (ctrl+r in PdfPane) whose named destination
+% is the key verify.json files it under: \case{1}{Title}{key} opens a page,
+% \subcase{Title}{key} marks a second case on the same one.
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=-1
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage{pifont}
+\usepackage{marvosym}
+\usepackage[ngerman,english]{babel}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{multicol}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage[bookmarks=true,bookmarksopen=true,bookmarksnumbered=false,
+  colorlinks=true,linkcolor=blue,urlcolor=blue,
+  pdftitle={PdfPane verification fixture},
+  pdfauthor={PdfPane test suite},
+  pdfsubject={One edge case per page},
+  pdfcreator={tests/fixtures/build-verify-fixture.py},
+  pdfproducer={pdfTeX},
+  pdfkeywords={}]{hyperref}
+
+% TeX Live's pdftex writes a /ToUnicode that spells every ligature out, so
+% the "ffi" glyph extracts as "f", "f", "i" -- two of them zero-width -- and
+% there would be no ligature in the text layer at all. Mapped here to the
+% Unicode ligatures instead, the way many other producers write them.
+\pdfglyphtounicode{ff}{FB00}
+\pdfglyphtounicode{fi}{FB01}
+\pdfglyphtounicode{fl}{FB02}
+\pdfglyphtounicode{ffi}{FB03}
+\pdfglyphtounicode{ffl}{FB04}
+
+% Ragged right everywhere, so TeX never hyphenates on its own: every hyphen
+% at the end of a row in this document is one the source put there.
+\raggedright
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.8\baselineskip}
+% Items packed tight, so that each list is a single block of structured text.
+\setlist{nosep}
+
+\newcommand\group[2]{\clearpage\pdfbookmark[0]{#1}{#2}}
+\newcommand\casehere[3]{\pdfbookmark[#1]{#2}{#3}\section*{#2}}
+\newcommand\case[3]{\clearpage\casehere{#1}{#2}{#3}}
+\newcommand\subcase[2]{\pdfbookmark[2]{#1}{#2}\subsection*{#1}}
+
+\definecolor{darkpaper}{HTML}{1E2227}
+\definecolor{lightink}{HTML}{E6E6E6}
+
+\begin{document}
+
+% ------------------------------------------------------------ front matter
+\pagenumbering{roman}
+\group{Front matter (page labels i and ii)}{front}
+\hypertarget{title}{}
+\casehere{1}{PdfPane verification fixture}{title}
+
+One edge case per page, for checking PdfPane by eye and from the headless
+suite. Open the outline to jump to a case; tests/fixtures/verify.json maps
+every case to its page.
+
+This page is labelled i. Built by tests/fixtures/build-verify-fixture.py;
+every name in the document is a placeholder.
+
+\case{1}{Page labels: i, ii, then 1}{page-labels}
+
+This is the second physical page and is labelled ii. The next page is
+labelled 1, so from there on the printed number is two less than the
+physical one.
+
+% ------------------------------------------------------------------- lists
+\clearpage
+\pagenumbering{arabic}
+\pdfbookmark[0]{Lists without full stops}{lists}
+\casehere{1}{Lists: bullet, dash, open bullet}{lists-bullets}
+
+Three lists. Each is one block, no item ends in a full stop, and the last
+item of each wraps onto a second row under its own text.
+
+% The wrapping item is LAST in every list, and that is load-bearing. mupdf
+% 1.23 starts a new block at any row that begins left of the row before it,
+% so an item that follows a hanging row -- a wrap in mid-list -- opens a
+% second block, and the list is split in two (measured on the first build
+% of this file: every list came apart at the item after its wrap).
+
+\subcase{Bullet list (U+2022)}{list-bullet}
+\begin{itemize}[label=\textbullet]
+\item Apples from the lower orchard
+\item Pears and quinces
+\item A last item long enough that it cannot fit on one row, so it wraps and hangs under its own first word
+\end{itemize}
+
+\subcase{Dash list (U+2013)}{list-dash}
+\begin{itemize}[label=\textendash]
+\item Sand from the east bank
+\item Clay
+\item Gravel that was sieved twice and then left to dry on the boards for a whole week before weighing
+\end{itemize}
+
+\subcase{Open bullet list (U+25E6)}{list-openbullet}
+\begin{itemize}[label=\textopenbullet]
+\item North gate
+\item South gate
+\item The long way round past the mill, the bridge and the two farms that share a single yard
+\end{itemize}
+
+\case{1}{Lists: asterisk and symbol font}{lists-symbols}
+
+The second and third lists take their bullets from symbol fonts. The
+ZapfDingbats marker extracts as a Dingbats code point (U+27A4) rather than a
+bullet; the MarVoSym one has no Unicode name at all and extracts as U+FFFD.
+
+\subcase{Asterisk list}{list-asterisk}
+\begin{itemize}[label=*]
+\item Morning count
+\item Night count
+\item An evening count that took much longer, because the light went early and the last pens were far apart
+\end{itemize}
+
+\subcase{Symbol-font list (ZapfDingbats)}{list-dingbat}
+\begin{itemize}[label=\ding{228}]
+\item Check the seals
+\item Close the store
+\item Check that every label on every jar faces outwards, so the shelf can be read without moving anything
+\end{itemize}
+
+\subcase{Symbol-font list (MarVoSym, extracts as U+FFFD)}{list-marvosym}
+\begin{itemize}[label=\MVRightarrow]
+\item Left bank
+\item Island
+\item The right bank as far as the weir, where the path turns inland and the water can no longer be seen
+\end{itemize}
+
+\case{1}{Lists: numbered and lettered}{lists-ordered}
+
+\subcase{Numbered list (1. 2. 3.)}{list-numbered}
+\begin{enumerate}[label=\arabic*.]
+\item Weigh the empty tray
+\item Write down the weight
+\item Fill the tray to the line, level it with the straight edge and weigh it again without shaking it
+\end{enumerate}
+
+\subcase{Lettered list (a) b) c))}{list-lettered}
+\begin{enumerate}[label=\alph*)]
+\item First reading
+\item Second reading
+\item Third reading, taken after the probe has rested in the water for the full five minutes
+\end{enumerate}
+
+\case{1}{Lists: negative control (prose)}{lists-control}
+
+A paragraph of prose, not a list. One of its rows happens to begin with a
+spaced dash, which a list detector must not take for a bullet.
+
+\selectlanguage{ngerman}
+Am Morgen haben wir im Garten die Beete neu angelegt,
+\newline
+-- und dann ging es zurück ins Haus, wo das Essen schon wartete und niemand
+mehr an die Arbeit draußen dachte. Der Nachmittag blieb ruhig, und am Abend
+regnete es.
+\selectlanguage{english}
+
+% ---------------------------------------------------------- words and text
+\group{Sentences and words}{text}
+\hypertarget{sentences}{}
+\casehere{1}{Sentences: abbreviations, hyphens, umlauts}{sentences}
+\selectlanguage{ngerman}
+
+\subsection*{Messung am Nordufer}
+
+Wie Abb.~3 zeigt, hat Dr.~Beispiel die Proben z.\,B. im Frühjahr genommen;
+das 3.~Kapitel beschreibt die Methode, vgl. Tabelle~2. Die Zusammen-\newline
+setzung der Proben änderte sich über das Jahr kaum. Fragen per E-\newline
+Mail an das Büro. Die Größe der Maße ist in Fuß angegeben.
+
+Dieser letzte Satz beginnt in diesem Block, läuft über das Absatzende hinaus
+
+\vspace{2\baselineskip}
+und endet erst im nächsten Block.
+\selectlanguage{english}
+
+\case{1}{Ligatures: ff, fi, fl, ffi, ffl}{ligatures}
+
+The official flow of different efficient offline workflows baffled the
+staff: affine suffixes, fluffy waffles and fifty fine fields.
+
+\case{1}{Search: a word hyphenated across a row}{hyphen-search}
+
+The next sentence breaks one word at the end of a row, the way a typesetter
+would. Searching for that word as it is spelled should find it here, and it
+occurs nowhere else in this document: the survey was extra-\newline
+ordinarily thorough.
+
+% ------------------------------------------------------------------ layout
+\group{Layout}{layout}
+\casehere{1}{Table: five columns}{table}
+
+Columns of short text and numbers, which must not be read as one line.
+
+\begin{tabular}{llrrl}
+\toprule
+Sample & Site & Depth (m) & Mass (g) & Note \\
+\midrule
+A-01 & North & 0.5 & 12.40 & dry \\
+A-02 & North & 1.0 & 13.05 & wet \\
+B-01 & East & 0.5 & 9.87 & dry \\
+B-02 & East & 2.5 & 21.30 & clay \\
+C-01 & South & 1.5 & 17.66 & sand \\
+\bottomrule
+\end{tabular}
+
+\clearpage
+\pdfbookmark[1]{Figure: an image and no text}{figure}
+\thispagestyle{empty}
+\vspace*{\fill}
+\begin{center}
+\includegraphics[width=0.7\textwidth]{verify-figure.png}
+\end{center}
+\vspace*{\fill}
+
+\clearpage
+\pdfbookmark[1]{Blank page: no text at all}{blank}
+\thispagestyle{empty}
+\null
+
+\case{1}{Two columns}{two-columns}
+
+\begin{multicols}{2}
+The survey began at the north gate, where the path leaves the road and
+follows the stream down to the first of the ponds. Each pond was measured
+at three points along its long axis, and the depth at each point was
+written down before anything else was touched.
+
+The water was clear on the first morning and brown by the second, after a
+night of steady rain. The readings from the second morning were kept, but
+marked, and the whole round was repeated a week later in dry weather.
+
+By the end of the month the notebook held forty pages of numbers and a
+rough map of every bank. Most of the ponds had silted up at the inflow end,
+some by as much as a hand's width in a single season.
+
+The last pond, below the mill, was the only one that had grown deeper. Its
+outflow had been cleared in the spring, and the stream was cutting the bed
+back towards the older line it followed before the mill was built.
+\end{multicols}
+
+% --------------------------------------------------- links and annotations
+\group{Links and annotations}{links-annotations}
+\casehere{1}{Links: internal and external}{links}
+
+An internal link, seven pages back:
+\hyperlink{sentences}{go to the sentences page}.
+
+An external link: \href{https://example.org/pdfpane-fixture}{example.org}.
+
+And one forward, to the last page of the geometry cases:
+\hyperlink{dark-paper}{jump ahead to the dark page}.
+
+\case{1}{Annotations: notes, highlight, note over a link}{annotations}
+
+This sentence has one highlighted word: saffron.
+
+A short sticky note sits in the margin beside this paragraph.
+
+A long note, well over six hundred characters, sits beside this paragraph.
+
+A note whose text runs over several lines sits beside this paragraph.
+
+And this sentence carries \hyperlink{title}{a link with a highlight on top},
+so two tooltips compete for the same place.
+
+% ---------------------------------------------------------------- geometry
+\group{Geometry}{geometry}
+\pdfpagewidth=\paperheight
+\pdfpageheight=\paperwidth
+\thispagestyle{empty}
+\casehere{1}{Landscape page (A4 turned)}{landscape}
+
+This page is A4 landscape: its MediaBox is wider than it is tall, and it
+carries no /Rotate.
+
+\clearpage
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\pdfpageattr{/Rotate 90}
+\thispagestyle{empty}
+\casehere{1}{Rotated page (/Rotate 90)}{rotate-90}
+
+This A4 page carries /Rotate 90, so a viewer shows it on its side and its
+text runs down the screen.
+
+\clearpage
+\pdfpageattr{}
+\pdfpagewidth=148mm
+\pdfpageheight=210mm
+\thispagestyle{empty}
+\casehere{1}{A5 page among A4 pages}{a5}
+
+\begin{minipage}{220pt}
+This page is A5, 148 by 210 mm, between pages that are A4.
+\end{minipage}
+
+\clearpage
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\pagecolor{darkpaper}
+\begingroup
+\color{lightink}
+\thispagestyle{empty}
+\hypertarget{dark-paper}{}
+\casehere{1}{Dark paper: light text on a dark page}{dark-paper}
+
+The whole page is painted dark and the text on it is light, the way a slide
+deck with a dark theme is. Dark mode has to recognise this page as already
+dark rather than invert it into a light one.
+\clearpage
+\endgroup
+\nopagecolor
+
+% ----------------------------------------------------------------- padding
+% Pages up to 68, so that the document runs past the 64 pages of one
+% text-index chunk (viewer.INDEX_CHUNK) and the failed page sits in the
+% second chunk with every text case in the first.
+\pdfbookmark[0]{Padding (to cross the 64-page index chunk)}{padding}
+\loop
+  \ifnum\value{page}=63
+    \pdfbookmark[1]{Page 65: the second index chunk starts here}{chunk-two}%
+  \fi
+  Padding page. Physical page \the\numexpr\value{page}+2\relax.
+  \clearpage
+\ifnum\value{page}<67 \repeat
+
+% ------------------------------------------------------------- failed page
+% 65 /Separation colour spaces, sharing one tint transform and used by
+% nothing. MuPDF keeps at most 64 separations per page (FZ_MAX_SEPARATIONS),
+% and `mutool draw` collects them before it draws anything, so it refuses
+% this page -- 'too many separations' -- in every output format. The page
+% still loads, so the page count, outline, links and geometry all read, and
+% pdftoppm and mutool's JavaScript toPixmap both draw it.
+\immediate\pdfobj{<</FunctionType 2/Domain[0 1]/C0[1]/C1[0]/N 1>>}
+\edef\tintfn{\the\pdflastobj\space 0 R}
+\newcount\spot
+\def\spots{}
+\spot=0
+\loop
+  \edef\spots{\spots/Spot\the\spot[/Separation/Spot\the\spot/DeviceGray \tintfn]}
+  \advance\spot by 1
+\ifnum\spot<65 \repeat
+% Expanded before it is assigned: pdftex writes this token list out
+% verbatim, and a literal "\spots" in a resource dictionary is not a name.
+% It broke the object stream holding it, and with it the page tree -- the
+% whole document stopped opening.
+\edef\spots{/ColorSpace<<\spots>>}
+\pdfpageresources\expandafter{\spots}
+\pdfbookmark[0]{Failed page}{failed}
+\casehere{1}{Failed page: mutool cannot draw this one}{failed-page}
+
+This page declares 65 separation colour spaces and uses none of them.
+MuPDF has room for 64, so mutool draw refuses the page and produces no
+image for it, while pdftoppm and mutool's JavaScript renderer draw it
+without complaint. If you can read this in PdfPane, it came from one of
+those two.
+
+\clearpage
+\pdfpageresources{}
+\casehere{1}{After the failed page (draws normally)}{after-failed}
+
+This page draws. A batch that spans the page before it loses everything
+from that page on, and only a page-by-page retry gets this one back.
+
+\end{document}

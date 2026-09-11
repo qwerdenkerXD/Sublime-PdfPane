@@ -120,18 +120,20 @@ are done.**
 
 - [ ] **On a scheme whose comments are loud**, or italic. It should still read
   as quieter than the page, not as a second kind of emphasis.
-- [ ] **A document with a page the backend cannot draw.** The page must look
-  different from one still loading, and the bar must say *"this page could not
-  be drawn"* while you are on it and stop saying it when you scroll off.
-  **Waits on a fixture** — asked 2026-09-11: *"for such things I need
-  fixtures. How to verify this, the PDFs I have are fine?"* mutool is very
-  forgiving, so a PDF that makes it refuse ONE page while drawing the rest
-  has to be built and tested, not guessed; `docs/PLAN.md` has how. The logic
-  itself is covered headlessly (`phantom_probe.py`, `status_probe.py`, both
-  revert-checked) — what is unverified is only how it looks.
-- [ ] And the failed sheet in **all three modes** — plain, `invert: "on"`, and
-  scheme-matched dark. Same fixture. It is derived from the paper, so it
-  should be visible against each of them and never look like a hole.
+- [ ] **A page the backend cannot draw — `tests/fixtures/verify.pdf`, page
+  69** (`ctrl+r` → *Failed page*). It must look different from a page still
+  loading, and the bar must say *"this page could not be drawn"* while you
+  are on it and stop saying it when you scroll off. The fixture exists since
+  2026-09-11: 65 unused `/Separation` colour spaces, one more than MuPDF
+  keeps, so `mutool draw` refuses page 69 and draws 68 and 70. **Don't
+  search in this file yet** — the same page takes text extraction down with
+  it, and until the per-page fallback lands the whole document reads as
+  unsearchable (`docs/PLAN.md`).
+- [ ] And the failed sheet in **plain and in `invert: "on"`**, which both go
+  through `mutool draw`. NOT in scheme-matched dark mode: that renderer never
+  counts separations and simply draws page 69 — right, and it means there is
+  no failed sheet to see there. The sheet is derived from the paper, so it
+  should be visible in both and never look like a hole.
 
 ## 6. Copy over a list — new, 2026-09-11
 

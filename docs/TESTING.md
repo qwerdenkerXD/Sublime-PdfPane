@@ -43,6 +43,7 @@ verified nothing against a real PDF is worse than a red one.
 | `synctex/main.pdf` | 3 pages built by `pdflatex -synctex=1` from `main.tex` + an `\input`-ed `chapter.tex`, so forward search has a multi-file case and inverse search has a right answer to be wrong about |
 | `synctex/cropped.pdf` | the same body with `/CropBox [30 90 520 760]` inset into an A4 MediaBox. SyncTeX coordinates are MediaBox-relative and the rasteriser draws the CropBox: skip the offset and the band is **200 px** out — still on the page, which is the failure mode that reads as a rounding error |
 | `synctex/rotated.pdf` | that page plus `/Rotate 90`. synctex is blind to page attributes and returns byte-identical records, so the rotated band must be the upright one turned a quarter turn |
+| `verify.pdf` | 70 pages, 113 KB, one edge case per page, each named by an outline entry: unpunctuated lists, German abbreviations and hyphens, ligatures, a table, a figure, a blank page, two columns, links, annotations with authors and dates, roman-then-arabic page labels, landscape, `/Rotate 90`, A5 and dark paper. `verify.json` says which page is which. Page **69** is the only page in the corpus that `mutool draw` refuses while the pages either side of it draw — 65 `/Separation` colour spaces, one more than MuPDF keeps — and it takes structured text down with it: an `stext` range that includes it comes back without it and without every page after it |
 
 The `.tex` sources are beside the PDFs; rebuild with
 `pdflatex -synctex=1 -interaction=nonstopmode <name>.tex`, twice.
@@ -56,6 +57,18 @@ single page they came out at 96 KB and 104 KB against 54 KB for both pages
 here (`mutool convert`: 577 KB). The absence of a font is asserted against
 the bytes of the file — without that, "no text came out" would be equally
 consistent with a broken `stext` call.
+
+`verify.tex` is the exception to rebuilding by hand: run
+`python3 tests/fixtures/build-verify-fixture.py` instead, which needs
+pdflatex and mutool and leaves `verify.pdf` and `verify.json` unchanged.
+pdflatex is fine here after all — `\pdfinfoomitdate`, an empty
+`\pdftrailerid` and a pinned `SOURCE_DATE_EPOCH` take every clock out of
+it — and the annotations mutool adds afterwards carry a fixed author and
+date. `verify.json` is read back out of the finished PDF, not written from
+the source, so it cannot drift; and the script refuses a build in which the
+failed page draws or has lost a neighbour. There is no encrypted page in
+it: encryption is document-wide, and would put a password prompt in front of
+every other case, so it needs a fixture of its own.
 
 **How the SyncTeX band is tested, and why not any other way.** Reading `y`
 (the baseline) instead of `v - H` (the box top) puts the band 8 pt low —

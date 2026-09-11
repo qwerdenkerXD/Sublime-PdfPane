@@ -150,10 +150,15 @@ one item — see the next section; `docs/VERIFY.md` §6 asks for it on a real do
 Poppler ever passed a ligature code point on, and MuPDF never did — then spelled out where
 text leaves PdfPane. See *"Ligatures in copied text"* below.
 
-**In progress 2026-09-11:** a background agent is building `tests/fixtures/verify.pdf`,
-meant to become *the* verification fixture — every edge case the checks need, except
-SyncTeX and encryption, including a page mutool cannot draw. Not yet reviewed or
-committed; its report decides what lands.
+**`tests/fixtures/verify.pdf` landed 2026-09-11** — *the* verification fixture: 70 pages,
+one edge case per page, each named by an outline entry so `ctrl+r` jumps to it, a
+manifest `verify.json`, and a byte-identical rebuild (`docs/TESTING.md`). **It exposed a
+real defect, and he chose to fix PdfPane rather than work around it:** its failed page
+also stops MuPDF's text extraction, a chunk comes back short, and `_deliver_index` marks
+the WHOLE document unsearchable. Any real PDF with one such page loses search. The fix —
+a per-page fallback for text, the way rendering already has one — is **to be planned
+with him before it is built**. Until then search on `verify.pdf` is dead, and
+`TestVerifyFixture.test_structured_text_stops_at_the_failed_page` pins the defect.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
@@ -344,7 +349,40 @@ So the fixture has to be **built and then tested against mutool here** until one
 reliably produces no PNG while its neighbours draw. Candidates, untried: a page whose
 content stream names a broken filter, or a page object with no usable MediaBox. Once one
 works it belongs in the test fixtures, which also gives the renderer its first headless
-test of the single-page fallback. Offered on 2026-09-11, not started.
+test of the single-page fallback. **Built the same day by an agent** — every candidate above
+drew a page; what finally refused was 65 unused `/Separation` colour spaces. See *The
+verification fixture* below.
+
+### The verification fixture, and what it found
+
+`tests/fixtures/verify.pdf`, built by an agent on 2026-09-11 and checked by reproducing
+its claims through the real renderer before it was committed. What it established beyond
+the fixture itself:
+
+* **Page 69 is refused by `mutool draw` and drawn by everything else.** MuPDF keeps at
+  most 64 separations per page and collects them before drawing; the page declares 65 and
+  uses none. Every other candidate — broken filters, missing or absurd MediaBoxes,
+  contents pointing nowhere, garbage operators, a recursive form — drew a page, usually
+  with a warning. `render` over 67–70 returns 67, 68, 70 through the single-page
+  fallback. `render_tinted` (scheme-matched dark mode) draws 69: its JavaScript path never
+  counts separations. So the failed sheet shows in plain and inverted mode only.
+* **It takes structured text down with it, and that is the defect he chose to fix.**
+  `stext` over 65–70 returns 4 of 6 pages — 69 and everything after it in the range —
+  with `rc=1` ignored; `text()` over 67–70 loses 70 as well. `_deliver_index` treats a
+  short chunk as fatal, because `parse_json` carries no page numbers and a short chunk
+  would shift every later page's probes. Its own comment already knew mutool aborts a
+  batch mid-way and that rendering falls back per page for exactly this.
+* **The two stext forms disagree on lists.** In the XML form (what Copy reads) a list is
+  one block; in the JSON form (what the index reads) every item is its own block. And
+  MuPDF starts a new block at any row that begins left of the row above — so a list with
+  a *mid-list* wrap arrives as two blocks, split at the item after the wrap. Neither
+  hurts the bullet rule; both are worth knowing before anything else builds on blocks.
+* **An expanded ligature's second letter has zero width** (`diﬀ` gives `f` at 6.36 and
+  `f` at 0.0). Harmless to copy; worth knowing for anything that hit-tests glyphs.
+* **A second fixture is available if wanted:** a malformed object inside an object stream
+  takes out every object in that stream, and in the stream holding the page-tree root it
+  made mutool refuse the whole document ("malformed page tree"). A "document mutool
+  cannot open" fixture, not built.
 
 ### Three ideas, for later
 
