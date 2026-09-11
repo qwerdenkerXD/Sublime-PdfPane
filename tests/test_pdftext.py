@@ -1250,6 +1250,24 @@ class TestSentences(unittest.TestCase):
         self.assertEqual(spans[-1][1], len(text))
 
 
+    def test_a_cut_starts_a_sentence_where_there_is_no_punctuation(self):
+        """What a list item needs: a boundary with no full stop before it."""
+        text = "erstes zweites"
+        self.assertEqual([text[a:b] for a, b in pdftext.sentences(text, [7])],
+                         ["erstes", "zweites"])
+
+    def test_between_two_cuts_punctuation_still_splits(self):
+        text = "Eins. Zwei drei vier"
+        self.assertEqual([text[a:b] for a, b in pdftext.sentences(text, [11])],
+                         ["Eins.", "Zwei", "drei vier"])
+
+    def test_the_space_before_a_cut_belongs_to_neither_sentence(self):
+        """join_rows puts one space before every row, so an item's sentence
+        would otherwise end in it -- and "every character belongs to
+        exactly one sentence" allows a hole only where it is whitespace."""
+        self.assertEqual(pdftext.sentences("eins zwei", [5]),
+                         [(0, 4), (5, 9)])
+
 class TestSentenceAndParagraphAt(unittest.TestCase):
     """A press turned into a sentence or a block, which needs the block
     ranges both parsers now keep."""
@@ -1343,6 +1361,92 @@ class TestSentenceAndParagraphAt(unittest.TestCase):
         page = Page(rows, width=612.0, height=792.0)     # no blocks
         x, y = self.at(page, 0, 2)
         self.assertEqual(pdftext.paragraph_at(page, x, y)[0], "One row here.")
+
+    # -- lists without full stops, reported from a real thesis 2026-09-11 --
+    #
+    # Sentence over an unpunctuated list handed over several items, bullets
+    # included: with no terminator anywhere, the whole block was one
+    # sentence. A list item's first row is now a boundary of its own.
+
+    def sentence(self, page, row, column):
+        x, y = self.at(page, row, column)
+        found = pdftext.sentence_at(page, x, y)
+        return found[0] if found else None
+
+    def test_each_bullet_item_is_a_sentence_of_its_own(self):
+        page = self.page(self.block("• Erster Punkt ohne Punkt",
+                                    "• Zweiter Punkt",
+                                    "• Dritter Punkt"))
+        self.assertEqual(self.sentence(page, 1, 4), "Zweiter Punkt")
+
+    def test_and_the_bullet_is_not_part_of_the_answer(self):
+        """Decoration, not text: nobody pasting a sentence wants the "•"."""
+        page = self.page(self.block("• eins", "• zwei"))
+        self.assertEqual(self.sentence(page, 0, 3), "eins")
+
+    def test_a_bullet_glued_to_its_item_counts_too(self):
+        """_merge_spans joins a row's runs with nothing between them, and a
+        bullet is usually a run of its own -- so it can arrive as "•Zwei"."""
+        page = self.page(self.block("•Eins", "•Zwei", "•Drei"))
+        self.assertEqual(self.sentence(page, 1, 2), "Zwei")
+
+    def test_a_symbol_font_bullet_counts_too(self):
+        """A private-use code point is what a symbol font's bullet often
+        extracts as, and why this is not a list of glyphs."""
+        page = self.page(self.block("\uf0b7 Eins", "\uf0b7 Zwei"))
+        self.assertEqual(self.sentence(page, 1, 3), "Zwei")
+
+    def test_an_item_that_wraps_keeps_both_its_rows(self):
+        page = self.page(self.block("• Ein Punkt, der",
+                                    "weitergeht",
+                                    "• Der naechste"))
+        self.assertEqual(self.sentence(page, 1, 2),
+                         "Ein Punkt, der weitergeht")
+
+    def test_an_item_with_sentences_of_its_own_keeps_them(self):
+        page = self.page(self.block("• Erster Satz. Zweiter Satz",
+                                    "• Der naechste"))
+        self.assertEqual(self.sentence(page, 0, 16), "Zweiter Satz")
+
+    def test_a_numbered_list_keeps_its_numbers(self):
+        """"2." is part of what the item says, unlike a bullet."""
+        page = self.page(self.block("1. Erstens ohne Punkt",
+                                    "2. Zweitens",
+                                    "3. Drittens"))
+        self.assertEqual(self.sentence(page, 1, 4), "2. Zweitens")
+
+    def test_a_lettered_list_needs_its_bracket(self):
+        page = self.page(self.block("a) eins", "b) zwei", "c) drei"))
+        self.assertEqual(self.sentence(page, 1, 3), "b) zwei")
+
+    def test_z_b_at_the_start_of_two_rows_is_not_a_list(self):
+        """Why a single letter needs a bracket: "z. B." and "S. 12" start
+        rows of German prose all the time."""
+        page = self.page(self.block("Wir nennen es",
+                                    "z. B. so und",
+                                    "z. B. anders."))
+        self.assertEqual(self.sentence(page, 2, 8),
+                         "Wir nennen es z. B. so und z. B. anders.")
+
+    def test_one_dash_at_the_start_of_a_row_is_not_a_list(self):
+        """The negative control: a spaced dash the typesetter wrapped to
+        the start of a row has no sibling, and a list has several items."""
+        page = self.page(self.block("Er kam spaet",
+                                    "– und dann ging er."))
+        self.assertEqual(self.sentence(page, 1, 4),
+                         "Er kam spaet – und dann ging er.")
+
+    def test_a_nested_single_sub_item_is_still_an_item(self):
+        """Once a block is a list, every marker counts -- one "–" under two
+        "•" is a sub-item, not prose."""
+        page = self.page(self.block("• Oben", "– einzig darunter",
+                                    "• Oben zwei"))
+        self.assertEqual(self.sentence(page, 1, 4), "einzig darunter")
+
+    def test_a_paragraph_over_a_list_is_still_the_whole_block(self):
+        page = self.page(self.block("• eins", "• zwei"))
+        x, y = self.at(page, 0, 3)
+        self.assertEqual(pdftext.paragraph_at(page, x, y)[0], "• eins • zwei")
 
     @needs_mupdf
     def test_the_parsers_agree_on_where_the_blocks_are(self):

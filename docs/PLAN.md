@@ -143,8 +143,13 @@ until they are done.** Each is one press with a find prompt open.
 so both controls landed on the left and the question was never tested; where a click to
 the right of a phantom lands; and the label readout.
 
-**And one confirmed defect waits for his decision:** Sentence over a list without full
-stops hands over several items, bullets included. Not in the order below until he says.
+**Fixed 2026-09-11 on his go-ahead:** Sentence over a list without full stops now gives
+one item — see the next section; `docs/VERIFY.md` §6 asks for it on a real document.
+
+**In progress 2026-09-11:** a background agent is building `tests/fixtures/verify.pdf`,
+meant to become *the* verification fixture — every edge case the checks need, except
+SyncTeX and encryption, including a page mutool cannot draw. Not yet reviewed or
+committed; its report decides what lands.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
@@ -217,22 +222,47 @@ confirmed and moved to *Answered*; §2 emptied and went, so the sections renumbe
 phantom checks are §4 now, the page-number and failed-page checks §5. What matters beyond
 the ticks:
 
-### Sentence over an unpunctuated list — it bites
+### Sentence over an unpunctuated list — it bit, and is fixed
 
 *"indeed, sometimes I get multiple list items with their bullets."* That is exactly the
 case "Left as it is, deliberately, 2026-08-29" (in *Copy: sentence and paragraph* below)
-was waiting for, and the check itself promised the direction: bullets become
-boundaries. The only thing that changed is the reason it was rejected — "a guess at a
-problem nobody has hit" — which no longer holds. **Not fixed and not scheduled: it waits
-for his go-ahead.**
+was waiting for, and its reason for waiting — "a guess at a problem nobody has hit" — no
+longer held. He said go the same day.
 
-His concern: *"the symbol for the bullet might vary."* It does — `•`, `◦`, `▪`, `–`, `*`,
-and a LaTeX symbol font can map its bullet to an arbitrary code point. But two signals do
-not depend on the glyph at all, and the stext carries both: a **hanging indent** (an
-item's first row starts left of its continuation rows), and a row that **starts with one
-non-alphanumeric character followed by a space**. Enumerators (`1.`, `a)`, `(iv)`) are a
-third, easy shape. So the variety argues against a glyph list, not against the fix. To be
-discussed, not decided.
+**What it does.** `sentence_at` now cuts a block at every row that begins a list item and
+runs the punctuation rule between the cuts (`sentences(text, cuts)`), so an item is a
+sentence, and an item with sentences of its own keeps them. A bullet is left out of the
+answer; an enumerator stays, because "2." is part of what the item says. `paragraph_at` is
+untouched: Paragraph over a list is still the whole list.
+
+**What counts as an item start** (`_marker`, `_item_starts` in `pdftext.py`):
+
+* a row whose first character is neither a letter nor a digit, nor a quote, bracket or
+  punctuation — `•`, `◦`, `▪`, `–`, `*`, a symbol font's private-use bullet — **glued or
+  spaced**. `_merge_spans` joins a row's runs with nothing between them, and a bullet is
+  usually a run of its own, so `"•Item"` is a real shape;
+* an enumerator followed by a space — `1.`, `2)`, `(3)`, `a)`, `(b)`, `iv.`. A single
+  letter counts only with a bracket, because `z. B.` and `S. 12` start rows of German
+  prose;
+* and only when some marker starts **at least two** rows of the block, because a prose
+  row the typesetter began with a spaced dash has no sibling. Once a block is a list,
+  every marker row counts, so a nested list's single sub-item is still an item.
+
+**What I pitched and did NOT build, and why.** Said here so it is not a silent deviation.
+I told him two glyph-independent signals would carry it: the marker, and a **hanging
+indent**. Worked through, the indent is weaker than I claimed. When the bullet is in the
+text layer, the marker already finds the item and the indent adds nothing. When it is
+not, the indent is the mirror image of an ordinary paragraph's first-line indent: "a row
+at the left edge after an indented row" marks every second row of a `\parindent`
+paragraph as an item, which would be far worse than the bug. So only the marker ships.
+Two cases it therefore still misses: a symbol-font bullet that extracts as a LETTER
+(Wingdings' bullet is `l`), and a bullet that is not in the text layer at all (drawn as a
+vector or an image). Both need geometry that can tell a hanging list from a paragraph
+indent, which is to be decided on real documents, not guessed now.
+
+15 tests, each revert-checked: eight distinct breaks, each caught by the test written for
+it. One test that could not fail — "a cut at either end changes nothing", when removing
+the filter it named was harmless — was replaced by one that guards the join's space.
 
 ### A tick is not always a pass
 

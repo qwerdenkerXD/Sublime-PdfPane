@@ -133,7 +133,18 @@ are done.**
   scheme-matched dark. Same fixture. It is derived from the paper, so it
   should be visible against each of them and never look like a hole.
 
-## 6. Before release (M5), and only then
+## 6. Copy over a list — new, 2026-09-11
+
+- [ ] **Copy ▸ Sentence on a list without full stops gives ONE item**, on the
+  document where it handed over several. The bullet should be gone from the
+  copied text and a number (`2.`) should stay; a wrapped item should come
+  back with both of its rows.
+- [ ] **And prose is not broken by it:** a paragraph in which a row happens
+  to start with a spaced dash (`– und dann`) must still come back as one
+  sentence. Once `tests/fixtures/verify.pdf` exists it has pages built for
+  exactly these, a symbol-font bullet included.
+
+## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own

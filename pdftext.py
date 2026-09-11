@@ -920,6 +920,69 @@ ABBREVIATIONS = frozenset((
     "ca", "bzw", "ggf", "usw", "etc", "abb", "tab", "kap", "jh", "sog",
 ))
 
+# A list item's MARKER, which is where a list without full stops needs a
+# sentence boundary it has no punctuation for -- reported from a real thesis
+# on 2026-09-11, where Sentence handed over several items at once. Two shapes,
+# and neither is a list of glyphs, because bullet glyphs vary:
+#
+#   * one character that is neither a letter nor a digit, which is how "•",
+#     "◦", "▪", "–", "*" and a symbol font's private-use bullet all arrive.
+#     It may be glued to the item: `_merge_spans` joins a row's runs with
+#     nothing between them, and a bullet is usually a run of its own. Quotes,
+#     brackets and punctuation are excluded, because prose rows start with
+#     them.
+#   * an enumerator -- "1.", "2)", "(3)", "a)", "(b)", "iv." -- then a space.
+#     A single letter counts only with a bracket: "z. B." and "S. 12" start
+#     rows of German prose, and would otherwise be list items.
+#
+# Neither is trusted on its own: see `_item_starts`.
+_NOT_MARKERS = TERMINATORS + _CLOSERS + "\"'„“‘«([{,;:"
+_ENUMERATOR = re.compile(
+    r"(?:\(?\d{1,3}[.)]|\(?[a-zA-Z]\)|\(?[ivxlcIVXLC]{2,6}[.)])\s")
+
+
+def _marker(text):
+    """The list marker a row starts with -- a glyph, or "enumerator" -- or
+    None."""
+    body = text.lstrip()
+    if not body:
+        return None
+    if _ENUMERATOR.match(body):
+        return "enumerator"
+    first = body[0]
+    if first.isalnum() or first in _NOT_MARKERS:
+        return None
+    return first
+
+
+def _item_starts(rows):
+    """Indices of the rows of one block that begin a list item.
+
+    A block is a list only when some marker starts at least TWO of its rows:
+    a list has several items, and a prose row that happens to begin with a
+    dash -- "– und dann", wrapped there by the typesetter -- has no sibling.
+    Once it is a list, every row with a marker counts, so a nested list's
+    single sub-item ("• Oben", "– darunter", "• Oben zwei") is still an item
+    of its own.
+    """
+    marks = [_marker(row.text) for row in rows]
+    counts = {}
+    for mark in marks:
+        if mark is not None:
+            counts[mark] = counts.get(mark, 0) + 1
+    if not any(count >= 2 for count in counts.values()):
+        return []
+    return [index for index, mark in enumerate(marks) if mark is not None]
+
+
+def _without_bullet(text):
+    """`text` without a leading bullet glyph. An enumerator stays: "3." is
+    part of what the item says, and a "•" is decoration."""
+    mark = _marker(text)
+    if mark is None or mark == "enumerator":
+        return text
+    return text.lstrip()[1:].lstrip()
+
 
 def _starts_sentence(text, stop, nxt):
     """Is the terminator at `stop` a real end, with `nxt` the next word?"""
@@ -942,8 +1005,9 @@ def _starts_sentence(text, stop, nxt):
     return word.lower() not in ABBREVIATIONS
 
 
-def sentences(text):
-    """(start, end) for each sentence in `text`. Never empty for non-empty."""
+def _sentences(text):
+    """The sentences of one stretch of text, by punctuation alone. See
+    sentences()."""
     out = []
     start = 0
     index = 0
@@ -966,6 +1030,26 @@ def sentences(text):
         out.append((start, size))
     return out
 
+
+
+def sentences(text, cuts=()):
+    """(start, end) for each sentence in `text`. Never empty for non-empty.
+
+    `cuts` are offsets where a sentence starts whatever the punctuation
+    says: the first character of a list item. The text between two cuts is
+    split by the ordinary rule, so an item with sentences of its own keeps
+    them. With no cuts this is exactly the punctuation rule, span for span.
+    """
+    size = len(text)
+    bounds = sorted({0, size} | {cut for cut in cuts if 0 < cut < size})
+    out = []
+    for lo, hi in zip(bounds, bounds[1:]):
+        if hi < size:
+            # The join's space before the next item belongs to neither.
+            while hi > lo and text[hi - 1].isspace():
+                hi -= 1
+        out.extend((lo + a, lo + b) for a, b in _sentences(text[lo:hi]))
+    return out
 
 def _block_range(page, index):
     """The (start, end) of the block holding line `index`.
@@ -1030,6 +1114,11 @@ def sentence_at(page, x, y, snap=SNAP):
     Where a page carries no glyph boxes the press resolves to the START of
     its row, which puts it in the sentence that row begins in. That is the
     same degradation `word_at` already has, and for the same reason.
+
+    A LIST without full stops has no punctuation to split on, so each item's
+    first row starts a sentence of its own -- see `_item_starts` -- and a
+    bullet in front of it is left out of the answer. Without that, a press
+    on one item handed over the whole list under an entry saying "Sentence".
     """
     index = _nearest_index(page, x, y, snap)
     if index is None:
@@ -1039,8 +1128,9 @@ def sentence_at(page, x, y, snap=SNAP):
     text, offsets = join_rows(rows)
     if not text.strip():
         return None
+    items = {offsets[row] for row in _item_starts(rows)}
     at = offsets[index - start] + _char_index(page.lines[index], x)
-    for first, last in sentences(text):
+    for first, last in sentences(text, items):
         if first <= at < last:
             touched = [row for row_index, row in enumerate(rows)
                        if offsets[row_index] < last
@@ -1048,6 +1138,8 @@ def sentence_at(page, x, y, snap=SNAP):
                             if row_index + 1 < len(offsets)
                             else len(text)) > first]
             body = text[first:last].strip()
+            if first in items:
+                body = _without_bullet(body)
             return (body, _union(touched or rows)) if body else None
     return None
 
