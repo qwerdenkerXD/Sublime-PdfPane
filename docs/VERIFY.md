@@ -25,13 +25,16 @@ of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
 plan, ending with the page-number line and the two measurements on
 2026-09-07.
 
-**Start with section 5.** §08's own two measurements are answered — both are
-in *Answered* — but the second raised two new questions about phantoms in
-the prompt, and **§04's note editor should not be planned until they are
-answered**. One of them may make the chips design better than what is
-already recorded, so it is not a formality. Everything below section 5 can
-be done in any order. `docs/PLAN.md` opens with the itemised version under
-*"Where 2026-09-08 left it"*.
+**Start with section 4, *Phantoms in the prompt*.** Three presses are left
+there, and §04's note editor waits on them: the right-hand control again
+with text already typed (the first run was on an empty prompt, so it never
+tested the right), where a click to the right of a phantom lands, and the
+label readout. The round he worked through on 2026-09-11 is in *Answered*;
+the one thing it found broken — Sentence over a list without full stops —
+is a finding, so it is in `docs/PLAN.md`, not here. Everything else can be
+done in any order, except the two failed-page checks in section 5, which
+wait on a fixture. `docs/PLAN.md` opens with the itemised version under
+*"Where 2026-09-11 left it"*.
 
 ---
 
@@ -52,45 +55,7 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
-## 2. Copy: sentence and paragraph — new, 2026-08-29
-
-Sentence, paragraph, the abbreviations and the hyphen rule are confirmed
-against a real thesis. What is left is where a stext block is least like a
-paragraph, plus the gate that was wrong when the units first shipped.
-
-- [ ] **Right-click BLANK paper: Word, Line, Sentence, Paragraph AND
-      "Highlight this word" must all be gone**, leaving Copy with only
-      "All text on this page" and the page menu with the note and the
-      outline. They showed everywhere before — reported 2026-08-29 —
-      because the gate asked whether a PAGE was under the pointer, never
-      whether text was. **"Open the source of this line" too**, on a
-      LaTeX document — its own refusal already said *"no text there —
-      inverse search needs a line"*. A sticky note is still offered on
-      bare paper, which is where one goes.
-- [ ] **And the entries come back in the GAP between two rows.** The gate
-      uses the same snap the press does, so a right-click between two
-      lines should still offer them — that gap is live to a point even
-      though nothing is drawn there.
-- [ ] **On an ORDINARY PDF, not only your thesis.** The gate reads the
-      text index, and until 2026-08-29 only a document with a SyncTeX
-      sidecar ever built one — so on any other PDF the entries showed
-      everywhere and the gate looked broken. Every document indexes on
-      open now. A Save As copy on the Desktop is a good test: no sidecar.
-- [ ] **And on a page whose index has NOT arrived yet** (right-click within
-      a second of opening a big document): the entries should still be
-      shown. Hiding them and restoring them a second later looks broken;
-      Copy reports an empty answer if there is nothing there.
-- [ ] **Both over a figure or a table.** These are the places a block is
-      least like a paragraph.
-- [ ] **Sentence on a LIST WHOSE ITEMS HAVE NO FULL STOPS.** The one known
-      way it can go wrong: with no terminator anywhere in the block,
-      Sentence gives the whole block, and a long list is then a lot of text
-      under an entry that says "Sentence". Every terminator-free block on
-      the fixtures is a heading or a short clause, where that is right — so
-      this needs a real document. If it hands you a dozen bullets, say so
-      and bullets become boundaries.
-
-## 3. Annotations — one design problem left
+## 2. Annotations — one design problem left
 
 - [ ] **An annotation lying on a link cannot own the tooltip.** The press
       is fixed and confirmed: `click()` asks `annot_at` before `_link_at`,
@@ -103,34 +68,8 @@ paragraph, plus the gate that was wrong when the units first shipped.
       and top-to-bottom is the rule that ordering exists to keep. Design
       work: decide it before writing it.
 
-Genuinely unverified:
+## 3. Reading, navigation and the odd cases
 
-- [ ] **`ctrl+z` on a mark you saved this session.** It should queue the
-      removal rather than doing nothing; `ctrl+z` again calls it off.
-- [ ] **A long note** ends with *"click to read the rest"* in the tooltip
-      and opens in full in the panel.
-- [ ] **A PDF with no annotations** is exactly as it was — no extra hands,
-      no tooltips, nothing read.
-- [ ] **Mark a word, then edit a package file** so Sublime reloads the
-      plugin. The mark must survive: it is mirrored onto the view's settings
-      for exactly this, because `rebuild_views()` builds a new Viewer and
-      re-applies `set_scratch(True)`.
-
-## 4. Reading, navigation and the odd cases
-
-- [ ] **File ▸ Save on a copy**, once more: the tab stays on the pages *and
-      on the page you were reading*; the spacing after scrolling is what it
-      was before the save; **PdfPane: Reload** keeps both.
-- [ ] **The save guard on a copy**, with your own save binding: the console
-      says either *"a save reached the PDF tab and was undone"* or names the
-      two paths the net could not match.
-- [ ] Open the prompt, click into another tab, press `escape` there: the
-      prompt must not eat it.
-- [ ] A **table** on one page: the columns must not be joined into phrases
-      that span them. That is the risk the row merge takes.
-- [ ] **Rebuild the document**, then forward-search into it again. The index
-      used to stall for the life of the tab after a rebuild.
-- [ ] A PDF whose **path contains a folder like `page12`**.
 - [ ] Delete `places.json` from the cache directory while a tab is open.
 - [ ] A document over the save-rescue limit says so instead of pretending.
 - [ ] Copy the single-key bindings out of `Example.sublime-keymap` (it
@@ -141,7 +80,7 @@ Genuinely unverified:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. Phantoms in the prompt — new, 2026-09-08
+## 4. Phantoms in the prompt — new, 2026-09-08
 
 **Every probe here now defaults to PdfPane's OWN prompt**, which is what
 ships (`find_ui: "prompt"`) and what we develop for. It used to prefer
@@ -157,23 +96,17 @@ recorded. What is left below is the RIGHT-hand half, the click offset, and
 the label. **Nothing about §04's note editor should be planned until they
 are done.**
 
-- [ ] **Re-run the column-width probe on OUR prompt.** The 2026-09-08
-  measurement said *"surface: Sublime's find panel"* — the probe preferred
-  that one and `_WIDGETS` is sticky, so it may not even have been on screen.
-  The fact almost certainly transfers (both are widget views, and minihtml
-  layout should not care which), but the surface that ships is ours and it
-  is one press now that the default is fixed. Check `element` reads
-  `'input:input'`, not `'find:input'`.
-- [ ] **`PdfPane: Probe a control on BOTH sides of the find input`** — light
-  band left, **orange** right, query typed between. Is the query drawn
-  between them on one line? Then type and run the recheck: the left is known
-  to hold at `(0, 0)`; does the right one **follow** the end of the text, or
-  stay put and end up sitting *inside* the query? And — the question that
-  actually decides it — **does it slide visibly as you type?** A control
-  that moves while you type is worse than one that sits still, whatever the
-  API allows.
-- [ ] **Click each one.** The console should print
-  `CLICK pdfpane:probe/left` and `.../right`.
+- [ ] **`PdfPane: Probe a control on BOTH sides of the find input` — again,
+  with text ALREADY in the prompt.** On 2026-09-11 both controls appeared
+  *before* the query, yellow then orange. That is what the probe does on an
+  EMPTY prompt: it reads the end of the text at the moment it runs, so with
+  nothing typed "the end" is offset 0 and both land there. (`ctrl+f` opens
+  with the tab's last query, or nothing if the tab has none; the width run
+  the same day started from `(0.0, 19.0)`, an empty prompt.) So the
+  right-hand question is still untested. Type a query FIRST, then run it:
+  does the orange control sit AFTER the text; when you keep typing, does it
+  follow the end or stay put inside the query; and does it slide visibly?
+  The report's `anchored at` line says where each one went.
 - [ ] Then **click between two characters** to the right of the control and
   run the recheck once more. Does `selection` report the offset you aimed
   at, or is it off by the width of the phantom?
@@ -183,37 +116,24 @@ are done.**
   can anchor a phantom in it. Confirm it reads that way rather than trusting
   the arithmetic that already implied it.
 
-## 6. The page-number line and the failed page — new, 2026-09-07
+## 5. The page-number line and the failed page — new, 2026-09-07
 
-- [ ] **The console is silent when a PDF tab opens.** This is first because
-  its failure is nearly invisible: a `.sublime-syntax` Sublime cannot parse
-  makes it print one line and leave the tab on its previous syntax, which
-  looks exactly like *"the dimming did not work"*. Nothing headless can
-  check this — the repo has no YAML parser and the suite has no third-party
-  dependencies.
-- [ ] **The page numbers are dim**, on a light scheme and on a dark one,
-  without touching a setting. Then switch scheme with a PDF open: they follow
-  immediately, because it is the scheme's own comment colour and nothing of
-  ours recomputes.
 - [ ] **On a scheme whose comments are loud**, or italic. It should still read
   as quieter than the page, not as a second kind of emphasis.
-- [ ] **A left click in the strip between two pages still focuses the pane.**
-  This is the dependent that a syntax cannot break and would be silent if it
-  did.
-- [ ] **`Layout.chrome` is intact**, which is what the whole item was written
-  around: scroll a long document, `ctrl+=` twice, right-click a word. Pages
-  land where they did and the press hits the word it is over.
-- [ ] **`PdfPane: Reload`, and a deliberate buffer clobber**, still repair —
-  `buffer_is_ours` compares the exact text and the syntax does not touch it.
 - [ ] **A document with a page the backend cannot draw.** The page must look
   different from one still loading, and the bar must say *"this page could not
-  be drawn"* while you are on it and stop saying it when you scroll off. A
-  truncated PDF is the easiest way to make one.
+  be drawn"* while you are on it and stop saying it when you scroll off.
+  **Waits on a fixture** — asked 2026-09-11: *"for such things I need
+  fixtures. How to verify this, the PDFs I have are fine?"* mutool is very
+  forgiving, so a PDF that makes it refuse ONE page while drawing the rest
+  has to be built and tested, not guessed; `docs/PLAN.md` has how. The logic
+  itself is covered headlessly (`phantom_probe.py`, `status_probe.py`, both
+  revert-checked) — what is unverified is only how it looks.
 - [ ] And the failed sheet in **all three modes** — plain, `invert: "on"`, and
-  scheme-matched dark. It is derived from the paper, so it should be visible
-  against each of them and never look like a hole in the document.
+  scheme-matched dark. Same fixture. It is derived from the paper, so it
+  should be visible against each of them and never look like a hole.
 
-## 7. Before release (M5), and only then
+## 6. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
@@ -228,6 +148,29 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Does the right-click menu drop the text entries over BLANK paper? | **Yes** — confirmed 2026-09-11. Word, Line, Sentence, Paragraph, Highlight and *Open the source* are all gone there; Copy keeps *All text on this page* and the note is still offered. |
+| …and bring them back in the gap between two rows? | **Yes** — the gate uses the same snap as the press. |
+| Does that gate work on an ordinary PDF, not only a SyncTeX one? | **Yes** — every document has indexed on open since 2026-08-29. |
+| And before a page's index has arrived? | **The entries are shown**, as designed: not indexed yet is not "no text". |
+| What does the menu offer over a figure, and over a table? | **A figure: only *All text on this page*. A table: the text entries**, which is right — a table is text. His follow-up ideas, Copy ▸ Table and Copy ▸ Image, are recorded in `PLAN.md`. |
+| Does Sentence on a list without full stops hand over several items? | **Yes, it bites** — confirmed 2026-09-11 on a real document: several items, bullets included. The 2026-08-29 decision to leave it was waiting for exactly this evidence. A finding, not fixed; `PLAN.md` has it. |
+| Does `ctrl+z` on a mark saved this session queue its removal, and a second `ctrl+z` call it off? | **Yes.** His follow-up: the undo/redo system could become better — to explore, recorded in `PLAN.md`. |
+| Does a long note's tooltip end with *click to read the rest*, and open in full in the panel? | **Yes.** |
+| Is a PDF with no annotations untouched — no hands, no tooltips, nothing read? | **Yes.** |
+| Does a pending mark survive a plugin reload? | **Yes** — it is mirrored onto the view's settings for exactly this. |
+| File ▸ Save on a copy: same pages, same page, same spacing, and does Reload keep both? | **Yes.** |
+| Does the save net catch a save from his own binding, on a copy? | **Yes.** The mark was written (152 annotations, one more), the save *"reached this tab and the refusal did not take it"*, the file was snapshotted, and the save was diverted — 279 bytes to a temp file, the PDF never opened for writing. The watcher's `reloading` and the buffer rebuild after it are the known tail, accepted 2026-08-29. |
+| Does an escape pressed in another tab reach that tab rather than the prompt? | **Yes.** |
+| Does the row merge keep a table's columns apart? | **Yes** — *"tables look normal"*. |
+| After a rebuild, does forward search still work? | **Yes** — the index no longer stalls. |
+| A path containing a folder like `page12`? | **Fine.** |
+| Does `width` apply in a phantom on OUR prompt too? | **Yes, to the pixel** — `element 'input:input'`, a 40 → 160 px cell moved `layout_extent` 136 → 256. And the wide run's height stayed **80**: it replaced the narrow row instead of stacking, so the PhantomSet fix holds in the editor. |
+| Can two controls in the prompt each be clicked? | **Yes** — `CLICK pdfpane:probe/left` and `.../right`, each with its own href. |
+| Is the console silent when a PDF opens, i.e. does the page syntax parse? | **Yes** — only *"PdfPane: outline: 4 entries"*. |
+| Are the page numbers dim, and do they follow a scheme change? | **Yes** — the applied scopes read `text.pdfpane comment.line.page-number.pdfpane`. |
+| Does a left click in the strip between pages still focus the pane? | **Yes.** |
+| Is `Layout.chrome` intact after the syntax change — zoom, scroll, and a right-click lands on its word? | **Yes.** |
+| Do Reload and a deliberate buffer clobber still repair with the syntax assigned? | **Yes.** |
 | Can a phantom sit on the LEFT of the find prompt, with typing to its right? | **Yes, and it does not move** — confirmed in the editor 2026-09-08 on PdfPane's own prompt. `Region(0, 0)` holds under typing, so a control there never needs re-placing. That removes the one complaint the M7 design note had about controls in the prompt (*"has to be re-placed as the query changes"*), and makes a left-anchored chip row **better** than the end-anchored design already recorded, not a fallback. |
 | Does the input panel's box grow on shift+enter? | **No — measured 2026-09-08, and the two halves disagree, which is the finding.** The CONTENT grows exactly 18 px per line (`layout_extent` 19 → 37 → 55 → 73), and shift+enter really does reach the widget. The BOX does not: *"no matter how many lines I add, the panel does not grow. I also don't get a scroll bar, I need to use my arrow keys or mouse+text_select."* So a multi-line note is typed and edited **blind**, one line visible at a time. The console alone would have said yes. |
 | Does anything of PdfPane's leak into a plain input panel? | **No.** The probe's panel sets no `pdf_pane_find_prompt`, and shift+enter inserted a line break rather than being taken by the find prompt's binding — the three-layer mark discipline holds. |

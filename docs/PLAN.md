@@ -103,26 +103,29 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Where 2026-09-08 left it — READ THIS FIRST
+## Where 2026-09-11 left it — READ THIS FIRST
 
 **473 tests, 17 probes, tree clean.**
 
 **§08 of the UX review — its whole ordered plan — is finished, measurements included.**
 It is a FIVE-item list (this file said "three of six" for a fortnight; count the artifact,
 not a summary of it). Items 3 and 5 shipped on 2026-09-07 and both of item 5's
-measurements were answered in the editor on 2026-09-08. The write-ups are the sections
-below.
+measurements were answered in the editor on 2026-09-08.
 
-**But §08's answers opened a second round of questions about the same surface, and four
-of them are still open.** They are `docs/VERIFY.md` **§5**, they are the only checks in
-that file that block anything, and **§04's note editor must not be planned until they are
-done.** All four are one press each with a find prompt open.
+**He worked through `docs/VERIFY.md` himself on 2026-09-11** — 23 boxes confirmed, one
+real finding, three ideas, and three ticks that turned out not to be passes. The next
+section, *"The VERIFY round of 2026-09-11"*, has all of it.
 
-**What IS measured, as of 2026-09-08:**
+**§08's answers opened a second round of questions about the same surface, and three are
+still open.** They are `docs/VERIFY.md` **§4, *Phantoms in the prompt*** — the only
+checks in that file that block anything — and **§04's note editor must not be planned
+until they are done.** Each is one press with a find prompt open.
 
-* **A declared `width` applies in a panel phantom, to the pixel.** §04's mode chips get a
-  real fixed-width column; the padding-only fallback is dead. *Caveat: taken on Sublime's
-  panel, not ours — re-running it on ours is the first check in §5.*
+**What IS measured:**
+
+* **A declared `width` applies in a panel phantom, to the pixel** — on Sublime's panel
+  (2026-09-08) and on OUR prompt (2026-09-11, `element 'input:input'`, the same
+  120.0 px). §04's mode chips get a real fixed-width column.
 * **`color(var(--foreground) a(0.12))` renders in a panel phantom** — the first use
   anywhere in the package of the scheme variables §02 of the review argued for. A chip
   can take the reader's own colours instead of a literal computed from `view.style()`.
@@ -132,16 +135,20 @@ done.** All four are one press each with a find prompt open.
 * **A phantom at `Region(0, 0)` HOLDS when the reader types.** This is the good one. It
   removes the M7 design note's only complaint about controls in the prompt — *"has to be
   re-placed as the query changes"* — so a **left-anchored** chip row is *better* than the
-  end-anchored design that was already recorded, not a fallback.
+  end-anchored design that was already recorded, not a fallback. Two controls there are
+  each separately clickable (2026-09-11).
 
-**Still open (VERIFY §5):** the column-width re-run on our own prompt; whether a control
-at the RIGHT end follows the text and how visibly it slides (`at="both"` measures it);
-whether a click to the right of a phantom lands at the offset the reader aimed at; and the
-label readout that confirms directly what the arithmetic already implies.
+**Still open (VERIFY §4):** the right-hand control AGAIN, with a query typed first — the
+2026-09-11 run was on an empty prompt, where the probe's "end of the text" is offset 0,
+so both controls landed on the left and the question was never tested; where a click to
+the right of a phantom lands; and the label readout.
+
+**And one confirmed defect waits for his decision:** Sentence over a list without full
+stops hands over several items, bullets included. Not in the order below until he says.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
-1. **Finish `docs/VERIFY.md` §5 first** — four presses, and §04 waits on them.
+1. **Finish `docs/VERIFY.md` §4 first** — three presses, and §04 waits on them.
 
 2. **Then §04, which is two separate pieces rather than one.** They are worth planning
    together and may well ship apart.
@@ -196,14 +203,89 @@ before deciding how big changing it is.
 
 ### What is unverifiable from here
 
-Two boxes in `VERIFY.md` §6 need the editor and nothing else can reach them:
+- **The page syntax parses** — answered 2026-09-11: the console is silent when a PDF
+  opens, and the lines carry `comment.line.page-number.pdfpane`. `pyyaml` would still let
+  the suite catch a future break; offered, not decided.
+- **The failed page** — `VERIFY.md` §5's two checks wait on a fixture. This section used
+  to say *"a truncated PDF is the cheapest way to make one"*, and that was never tried. It
+  is probably wrong: see *"How to make a page that will not draw"* in the next section.
 
-- **A `.sublime-syntax` Sublime cannot parse fails almost silently** — one console line,
-  and the tab keeps its previous syntax. That is indistinguishable from "the dimming did
-  not work". The suite has no third-party dependencies, so there is no YAML parser here;
-  adding `pyyaml` was OFFERED and not decided.
-- **The failed-page sheet in all three modes** needs a document with a page mutool cannot
-  draw. A truncated PDF is the cheapest way to make one.
+## The VERIFY round of 2026-09-11
+
+He worked through `docs/VERIFY.md` himself, ticking and commenting inline. 23 boxes are
+confirmed and moved to *Answered*; §2 emptied and went, so the sections renumbered — the
+phantom checks are §4 now, the page-number and failed-page checks §5. What matters beyond
+the ticks:
+
+### Sentence over an unpunctuated list — it bites
+
+*"indeed, sometimes I get multiple list items with their bullets."* That is exactly the
+case "Left as it is, deliberately, 2026-08-29" (in *Copy: sentence and paragraph* below)
+was waiting for, and the check itself promised the direction: bullets become
+boundaries. The only thing that changed is the reason it was rejected — "a guess at a
+problem nobody has hit" — which no longer holds. **Not fixed and not scheduled: it waits
+for his go-ahead.**
+
+His concern: *"the symbol for the bullet might vary."* It does — `•`, `◦`, `▪`, `–`, `*`,
+and a LaTeX symbol font can map its bullet to an arbitrary code point. But two signals do
+not depend on the glyph at all, and the stext carries both: a **hanging indent** (an
+item's first row starts left of its continuation rows), and a row that **starts with one
+non-alphanumeric character followed by a space**. Enumerators (`1.`, `a)`, `(iv)`) are a
+third, easy shape. So the variety argues against a glyph list, not against the fix. To be
+discussed, not decided.
+
+### A tick is not always a pass
+
+Three ticked boxes went back to open, each with the reason written on it:
+
+* **BOTH sides.** *"both appear before the query."* The probe reads the end of the text at
+  the moment it runs, and `ctrl+f` opens with the tab's last query or with nothing — so on
+  an empty prompt "the end" is offset 0 and both controls land there. The width run the
+  same day started from `(0.0, 19.0)`, an empty prompt. What was seen is two controls at
+  one offset; the right-hand question — does a control after the text follow it, and does
+  it slide — was never tested. Re-run with a query typed first.
+* **The two failed-page checks**, ticked with *"for such things I need fixtures. How to
+  verify this, the PDFs I have are fine?"* — i.e. not verifiable yet. Below.
+
+What the same runs did confirm: **each of two controls in the prompt is separately
+clickable** (`CLICK pdfpane:probe/left`, `.../right`), and **`width` applies on our own
+prompt** — `element 'input:input'`, 120 px declared → 120.0 measured, the same as on
+Sublime's panel. The wide run's height stayed at 80 instead of growing to 141: the
+PhantomSet fix, replace rather than stack, holding in the editor.
+
+### How to make a page that will not draw
+
+The honest answer to his question is that nobody has made one, and the old advice — "a
+truncated PDF is the cheapest way" — was never tried. What `self.failed` actually records
+narrows it down:
+
+* `MuPdfBackend.render` draws a batch; when the PNGs do not line up with the request it
+  falls back to **one `mutool draw` per page** and keeps what works (`renderer.py:1639`).
+  So a failed page is one where `mutool draw` on that page ALONE produces no PNG.
+  `render_tinted` is the same: no output file for that page.
+* A **batch** that times out raises instead of falling back, and a **vanished file** is
+  caught as stale in `deliver()` — the batch is dropped and nothing is marked failed.
+  Neither makes a failed page.
+* mutool is very forgiving. Most corruption renders blank with a warning, which is a
+  *drawn* page, not a failed one; a truncated file is usually repaired whole or refused
+  whole. Neither gives one bad page among good ones.
+
+So the fixture has to be **built and then tested against mutool here** until one page
+reliably produces no PNG while its neighbours draw. Candidates, untried: a page whose
+content stream names a broken filter, or a page object with no usable MediaBox. Once one
+works it belongs in the test fixtures, which also gives the renderer its first headless
+test of the single-page fallback. Offered on 2026-09-11, not started.
+
+### Three ideas, for later
+
+* **Copy ▸ Table.** *"Is there a way to detect whether text is a table or not?"* Not from
+  the file's structure: a PDF carries no table unless it is a tagged PDF, and LaTeX output
+  usually is not. It would be a heuristic — words whose left edges line up in columns
+  across several rows — the kind of guess that needs real documents to judge.
+* **Copy ▸ Image** — on no list before. The gate already recognises a figure as "no text
+  here", so knowing WHERE is solved; getting the pixels out is the new part.
+* **The undo/redo system** — *"I think it can become better."* Nothing specific yet;
+  worth an exploration before any design.
 
 ## Where 2026-08-29 left it
 
@@ -484,14 +566,14 @@ cannot be hidden, so controls of ours there would sit beside three inert ones. A
 `surface=` argument now pins it — `"prompt"` (default), `"native"`, `"any"` — and every
 report prints `element` so a measurement can never again be silently about the wrong view.
 The width fact almost certainly transfers between them, but it was measured on the wrong
-one and re-running it is one press: `docs/VERIFY.md` §5.
+one and re-running it is one press — done 2026-09-11, the same 120.0 px on `'input:input'`.
 
 **The probe now answers both** — `PdfPaneProbeInputPhantomCommand` gained `at="start"`,
 which anchors at `Region(0, 0)`, and `recheck=True`, which draws nothing and reports where
 the phantoms actually ARE plus where a click landed. It takes two presses because no
 single press can watch the reader type: draw it, type, then recheck. `phantom regions`
 still `[(0, 0)]` means a left anchor holds under typing; anything else means an insertion
-pushes it and the end-anchored design stands. The checks are `docs/VERIFY.md` §5.
+pushes it and the end-anchored design stands. The checks are `docs/VERIFY.md` §4, *Phantoms in the prompt*.
 
 Fixed while in there: this probe had the same stacking bug the width one did — a fresh
 `PhantomSet` with an existing key does not erase the previous one's phantoms. One set per
@@ -615,7 +697,8 @@ problem nobody has hit), and falling back to the ROW when a block has no
 terminator (bounds the worst case, but makes the common cases wrong — a
 two-row heading would come back as half a heading). `VERIFY.md` asks for the
 list-without-full-stops case against a real thesis; that evidence is worth
-more than either guess.
+more than either guess. **It came on 2026-09-11, and it bites** — see *The VERIFY
+round of 2026-09-11* near the top of this file.
 
 **A sentence that continues into the NEXT block is cut at the block edge.**
 `join_rows` never reaches across, deliberately: the block boundary is the
