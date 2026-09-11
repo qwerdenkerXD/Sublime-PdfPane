@@ -694,6 +694,100 @@ def _split_text_pages(text, count):
     return chunks[:count]
 
 
+# mutool stops AT a page it cannot handle and hands over every page before
+# it -- measured on tests/fixtures/verify.pdf, whose page 69 declares one
+# /Separation colour space more than MuPDF keeps. So a short answer names the
+# unreadable page exactly: it is the first page missing. `render` retries a
+# short batch one page at a time, which costs a call per page; text can skip
+# that one page and resume after it, which costs a call per BAD page.
+#
+# Until 2026-09-11 nothing did, and the page took the rest of its batch with
+# it: the index then refused the short chunk -- rightly, since the JSON form
+# carries no page numbers -- and search was off for the whole document.
+_XML_PAGE = re.compile(r"<page\b")
+_UNREADABLE_XML = ('<page id="page%d" width="0" height="0" unreadable="1">'
+                   "\n</page>\n")
+
+
+def _resume_short(wanted, fetch, count, opens):
+    """Run `fetch` over `wanted` until every page is answered for.
+
+    Returns (parts, unreadable): a (pages, output) pair per call, and the
+    pages mutool stopped at. They alternate -- a part, the page it stopped
+    at, the next part -- which is what lets the callers splice one answer
+    back together in page order.
+
+    Stops rather than resumes in the two cases where the page is not the
+    problem, because each would otherwise cost a call per remaining page and
+    call every one of them unreadable: a call that ran out of clock, and a
+    document that no longer opens. The second looks exactly like a page
+    failure whenever a call makes no progress at all -- and not only when it
+    returns nothing: the structured forms still write an empty document
+    around zero pages, which is how a junk file first slipped through as
+    three unreadable pages. So on the first call that makes no progress, the
+    document is asked whether it opens, once.
+    """
+    parts, unreadable = [], []
+    todo = list(wanted)
+    confirmed = False
+    while todo:
+        out, err = fetch(todo)
+        got = count(out)
+        if got is None:
+            raise RendererError(err or "mutool's structured text could not "
+                                       "be read")
+        got = min(got, len(todo))
+        parts.append((todo[:got], out))
+        if got == len(todo):
+            break
+        if timed_out(err):
+            raise RendererError(err)
+        if not got and not confirmed:
+            opens()             # raises if the document is the problem
+            confirmed = True
+        unreadable.append(todo[got])
+        todo = todo[got + 1:]
+    return parts, unreadable
+
+
+def _json_page_count(out):
+    if not out.strip():
+        return 0
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return None
+    return len(doc.get("pages", []) if isinstance(doc, dict) else doc)
+
+
+def _join_json(parts, unreadable):
+    """One stext.json document from resumed calls, the unreadable pages
+    empty and marked -- parse_json maps array position to page, so the
+    slot has to be there."""
+    pages = []
+    for i, (numbers, out) in enumerate(parts):
+        if numbers:
+            doc = json.loads(out)
+            got = doc.get("pages", []) if isinstance(doc, dict) else doc
+            pages.extend(got[:len(numbers)])
+        if i < len(unreadable):
+            pages.append({"blocks": [], "unreadable": True})
+    return json.dumps({"pages": pages})
+
+
+def _join_xml(parts, unreadable):
+    """The same for the XML form, keeping each page's real id -- a caller
+    pairs page_numbers() with the parsed pages and refuses a mismatch."""
+    body = []
+    for i, (numbers, out) in enumerate(parts):
+        start, end = out.find("<page"), out.rfind("</page>")
+        if numbers and start >= 0 and end >= 0:
+            body.append(out[start:end + len("</page>")] + "\n")
+        if i < len(unreadable):
+            body.append(_UNREADABLE_XML % unreadable[i])
+    return "<document>\n%s</document>\n" % "".join(body)
+
+
 # ------------------------------------------------------ raster area bound
 
 # max_raster_width bounds the width and nothing else, which on a tall page is
@@ -1706,16 +1800,37 @@ class MuPdfBackend(Backend):
             _rmtree(outdir)
 
     def text(self, pdf, pages, page_count=None, password=None):
+        """Plain text per page. A page mutool stops at comes back as "",
+        and the pages after it come back as they would have -- see
+        _resume_short."""
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
-        rc, out, err = run(self.argv("mutool", *(
-            ["draw", "-o", "-", "-F", "txt"] +
-            (["-p", password] if password else []) +
-            [self.path(pdf), page_spec(wanted)])))
-        _raise_for_stderr(err, os.path.basename(pdf), password)
-        chunks = _split_text_pages(out, len(wanted))
-        return dict(zip(wanted, chunks))
+
+        def fetch(todo):
+            rc, out, err = run(self.argv("mutool", *(
+                ["draw", "-o", "-", "-F", "txt"] +
+                (["-p", password] if password else []) +
+                [self.path(pdf), page_spec(todo)])))
+            _raise_for_stderr(err, os.path.basename(pdf), password)
+            return out, err
+
+        parts, unreadable = _resume_short(
+            wanted, fetch, lambda out: out.count("\f"),
+            lambda: self.geometry(pdf, password=password))
+        found = {}
+        for i, (numbers, out) in enumerate(parts):
+            chunks = _split_text_pages(out, len(numbers))
+            if i and chunks:
+                # One call leaves every page after its first starting with
+                # the newline that followed the previous form feed; a
+                # resumed call starts fresh. Put it back, so a page reads
+                # the same whether or not a bad page came before it.
+                chunks[0] = "\n" + chunks[0]
+            found.update(zip(numbers, chunks))
+        for page in unreadable:
+            found[page] = ""
+        return found
 
     def stext(self, pdf, pages, form="json", page_count=None, password=None):
         """Structured text for `pages`, raw. See pdftext for the parsers.
@@ -1724,17 +1839,34 @@ class MuPdfBackend(Backend):
         page size) or "xml" for a quad per character plus the page box
         (~7.5 KB/page). One call for a whole range: a subprocess per page is
         ~130 ms of spawn, which is two minutes for a 1000-page document.
+
+        A page mutool stops at comes back as an empty page marked
+        `unreadable`, in its own slot, and the batch resumes after it -- see
+        _resume_short. The ordinary case, where nothing stops, is returned
+        exactly as mutool wrote it.
         """
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return ""
         fmt = "stext.json" if form == "json" else "stext"
-        rc, out, err = run(self.argv("mutool", *(
-            ["draw", "-o", "-", "-F", fmt] +
-            (["-p", password] if password else []) +
-            [self.path(pdf), page_spec(wanted)])))
-        _raise_for_stderr(err, os.path.basename(pdf), password)
-        return out
+
+        def fetch(todo):
+            rc, out, err = run(self.argv("mutool", *(
+                ["draw", "-o", "-", "-F", fmt] +
+                (["-p", password] if password else []) +
+                [self.path(pdf), page_spec(todo)])))
+            _raise_for_stderr(err, os.path.basename(pdf), password)
+            return out, err
+
+        count = (_json_page_count if form == "json"
+                 else lambda out: len(_XML_PAGE.findall(out)))
+        parts, unreadable = _resume_short(
+            wanted, fetch, count,
+            lambda: self.geometry(pdf, password=password))
+        if len(parts) == 1 and not unreadable:
+            return parts[0][1]
+        return (_join_json if form == "json" else _join_xml)(parts,
+                                                             unreadable)
 
     def outline(self, pdf, password=None):
         rc, out, err = self._run_js(_OUTLINE_JS, pdf, password=password)

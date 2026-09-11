@@ -1175,6 +1175,29 @@ class TestWordAt(unittest.TestCase):
         self.assertLess(got[1][2], line.box[2])
 
 
+class TestUnreadableMarker(unittest.TestCase):
+    """A page mutool stopped at comes back empty and marked, in its own
+    slot, so the pages after it keep their numbers and the index can say
+    which page it could not read."""
+
+    def test_the_json_form_carries_it(self):
+        data = ('{"pages": [{"blocks": [], "unreadable": true}, '
+                '{"blocks": []}]}')
+        self.assertEqual([p.unreadable for p in pdftext.parse_json(data)],
+                         [True, False])
+
+    def test_the_xml_form_carries_it_and_keeps_the_page_numbers(self):
+        data = ('<document><page id="page1" width="0" height="0" '
+                'unreadable="1"></page><page id="page2" width="10" '
+                'height="10"></page></document>')
+        self.assertEqual([p.unreadable for p in pdftext.parse_xml(data)],
+                         [True, False])
+        self.assertEqual(pdftext.page_numbers(data), [1, 2])
+
+    def test_a_page_built_by_hand_is_readable(self):
+        self.assertFalse(Page([]).unreadable)
+
+
 if __name__ == "__main__":
     unittest.main()
 

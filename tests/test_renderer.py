@@ -43,6 +43,7 @@ from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       split_pngs, timed_out, translucent_png, win_to_wsl,
                       wsl_to_win)
 import renderer
+import pdftext
 
 FIXTURES = os.path.join(HERE, "fixtures")
 
@@ -2057,6 +2058,74 @@ class ReloadedClassIdentity(unittest.TestCase):
                                      password="nope")
 
 
+class TestResumeShort(unittest.TestCase):
+    """renderer._resume_short with a fake mutool that stops AT a bad page
+    and hands over every page before it -- the rules, without a PDF. The
+    timeout rule in particular has no fixture that could trigger it."""
+
+    @staticmethod
+    def count(out):
+        return len(out.split(",")) if out else 0
+
+    def fake(self, bad=()):
+        calls = []
+
+        def fetch(todo):
+            calls.append(list(todo))
+            got = []
+            for page in todo:
+                if page in bad:
+                    break
+                got.append(page)
+            return ",".join(str(p) for p in got), ""
+        return fetch, calls
+
+    def test_a_clean_batch_is_one_call(self):
+        fetch, calls = self.fake()
+        parts, unreadable = renderer._resume_short(
+            [1, 2, 3], fetch, self.count, lambda: None)
+        self.assertEqual((calls, unreadable), ([[1, 2, 3]], []))
+
+    def test_it_skips_the_page_it_stopped_at_and_resumes_after_it(self):
+        fetch, calls = self.fake(bad={2})
+        parts, unreadable = renderer._resume_short(
+            [1, 2, 3, 4], fetch, self.count, lambda: None)
+        self.assertEqual(unreadable, [2])
+        self.assertEqual(calls, [[1, 2, 3, 4], [3, 4]])
+        self.assertEqual([pages for pages, _ in parts], [[1], [3, 4]])
+
+    def test_two_bad_pages_in_a_row(self):
+        fetch, calls = self.fake(bad={2, 3})
+        parts, unreadable = renderer._resume_short(
+            [1, 2, 3, 4], fetch, self.count, lambda: None)
+        self.assertEqual(unreadable, [2, 3])
+        self.assertEqual([pages for pages, _ in parts], [[1], [], [4]])
+
+    def test_a_call_that_ran_out_of_clock_is_not_resumed(self):
+        """Every later page would time out the same way."""
+        def fetch(todo):
+            return "1", "TIMED OUT after 120 s"
+        with self.assertRaises(renderer.RendererError):
+            renderer._resume_short([1, 2, 3], fetch, self.count,
+                                   lambda: None)
+
+    def test_no_progress_asks_the_document_once(self):
+        asked = []
+        fetch, calls = self.fake(bad={1, 2})
+        renderer._resume_short([1, 2, 3], fetch, self.count,
+                               lambda: asked.append(True))
+        self.assertEqual(asked, [True])
+
+    def test_a_document_that_does_not_open_ends_it_at_once(self):
+        fetch, calls = self.fake(bad={1, 2, 3})
+
+        def opens():
+            raise renderer.DamagedDocument("no objects found")
+        with self.assertRaises(renderer.RendererError):
+            renderer._resume_short([1, 2, 3], fetch, self.count, opens)
+        self.assertEqual(len(calls), 1)
+
+
 # ------------------------------------------------------ the verify fixture
 
 VERIFY = os.path.join(FIXTURES, "verify.pdf")
@@ -2150,17 +2219,102 @@ class TestVerifyFixture(unittest.TestCase):
         self.assertIn(self.failed, got)
 
     @needs_mupdf
-    def test_structured_text_stops_at_the_failed_page(self):
-        """Pinned, not endorsed. stext has no per-page fallback, so a range
-        that includes the failed page comes back without it AND without
-        every page after it. viewer._deliver_index treats a short chunk as
-        a failed index, so search is off for the whole of verify.pdf, not
-        just for that page. When stext grows a fallback, change this test.
-        """
+    def test_structured_text_resumes_after_the_failed_page_json(self):
+        """What the index reads. mutool stops AT the page it cannot handle
+        and hands over every page before it, so the first page missing is
+        the unreadable one: stext leaves it empty and marked in its own
+        slot, and resumes after it. Until 2026-09-11 this test pinned the
+        defect instead -- the chunk came back short, the index called that
+        a failure, and search was off for the whole of verify.pdf."""
         first = self.manifest["index_chunk"] + 1
         chunk = list(range(first, self.pages + 1))
-        raw = MUPDF.stext(VERIFY, chunk, "json", page_count=self.pages)
-        self.assertEqual(len(json.loads(raw)["pages"]), self.failed - first)
+        pages = pdftext.parse_json(
+            MUPDF.stext(VERIFY, chunk, "json", page_count=self.pages))
+        self.assertEqual(len(pages), len(chunk))
+        failed = pages[self.failed - first]
+        self.assertTrue(failed.unreadable)
+        self.assertEqual(failed.lines, [])
+        after = pages[self.failed + 1 - first]
+        self.assertFalse(after.unreadable)
+        self.assertTrue(after.lines, "the page after the failed one")
+        self.assertEqual(sum(1 for p in pages if p.unreadable), 1)
+
+    @needs_mupdf
+    def test_structured_text_resumes_after_the_failed_page_xml(self):
+        """What a search's hits and Copy read -- and the page numbers have
+        to pair with the parsed pages, or _read_hits refuses the batch."""
+        raw = MUPDF.stext(VERIFY, self.batch(), "xml", page_count=self.pages)
+        pages = pdftext.parse_xml(raw)
+        self.assertEqual(pdftext.page_numbers(raw), self.batch())
+        self.assertEqual([p.unreadable for p in pages],
+                         [n == self.failed for n in self.batch()])
+        alone = pdftext.parse_xml(MUPDF.stext(
+            VERIFY, [self.failed + 1], "xml", page_count=self.pages))[0]
+        self.assertEqual([l.text for l in pages[-1].lines],
+                         [l.text for l in alone.lines])
+
+    @needs_mupdf
+    def test_plain_text_resumes_after_the_failed_page(self):
+        """Extract text and "All text on this page". The page after the
+        failed one used to be lost; it now reads as it does alone."""
+        got = MUPDF.text(VERIFY, self.batch(), page_count=self.pages)
+        self.assertEqual(sorted(got), self.batch())
+        self.assertEqual(got[self.failed], "")
+        after = self.failed + 1
+        alone = MUPDF.text(VERIFY, [after], page_count=self.pages)[after]
+        self.assertTrue(alone.strip())
+        # Exactly as inside one uninterrupted call, where every page after
+        # the first starts with the newline that followed its form feed --
+        # so a page reads the same whether or not a bad page came first.
+        self.assertEqual(got[after], "\n" + alone)
+
+    @needs_mupdf
+    def test_a_batch_that_starts_at_the_failed_page(self):
+        """Nothing at all comes back for it -- plain text writes nothing
+        before a page -- which is exactly what a whole call failing looks
+        like. The document is asked whether it opens; it does, so only the
+        page is lost."""
+        batch = [self.failed, self.failed + 1]
+        for form, parse in (("json", pdftext.parse_json),
+                            ("xml", pdftext.parse_xml)):
+            pages = parse(MUPDF.stext(VERIFY, batch, form,
+                                      page_count=self.pages))
+            self.assertEqual([p.unreadable for p in pages], [True, False],
+                             form)
+            self.assertTrue(pages[1].lines, form)
+        got = MUPDF.text(VERIFY, batch, page_count=self.pages)
+        self.assertEqual(got[self.failed], "")
+        self.assertTrue(got[self.failed + 1].strip())
+
+    @needs_mupdf
+    def test_a_document_that_does_not_open_still_fails_as_a_whole(self):
+        """The robustness half: a broken DOCUMENT must not be mistaken for
+        a run of broken pages -- that would be a call per page, each one
+        called unreadable for a reason that has nothing to do with it."""
+        junk = os.path.join(tempfile.mkdtemp(prefix="pdfpane-test-"),
+                            "junk.pdf")
+        try:
+            with open(junk, "wb") as f:
+                f.write(b"this is not a PDF at all\n" * 20)
+            with self.assertRaises(renderer.RendererError):
+                MUPDF.text(junk, [1, 2, 3], page_count=3)
+            with self.assertRaises(renderer.RendererError):
+                MUPDF.stext(junk, [1, 2, 3], "json", page_count=3)
+        finally:
+            shutil.rmtree(os.path.dirname(junk), ignore_errors=True)
+
+    @needs_mupdf
+    def test_a_range_without_a_failed_page_is_passed_through_untouched(self):
+        """The ordinary case pays nothing: one call, and its output exactly
+        as mutool wrote it, with no re-serialising."""
+        spec = "1-%d" % (self.failed - 1)
+        for form, fmt in (("json", "stext.json"), ("xml", "stext")):
+            raw = subprocess.run(
+                ["mutool", "draw", "-o", "-", "-F", fmt, VERIFY, spec],
+                capture_output=True).stdout.decode("utf-8")
+            got = MUPDF.stext(VERIFY, range(1, self.failed), form,
+                              page_count=self.pages)
+            self.assertEqual(got, raw, form)
 
 
 if __name__ == "__main__":

@@ -201,10 +201,11 @@ class Line:
 class Page:
     """The lines of one page, and the page box they are positioned in."""
 
-    __slots__ = ("lines", "width", "height", "probes", "spans", "blocks")
+    __slots__ = ("lines", "width", "height", "probes", "spans", "blocks",
+                 "unreadable")
 
     def __init__(self, lines, width=None, height=None, probes=None,
-                 spans=None, blocks=None):
+                 spans=None, blocks=None, unreadable=False):
         self.lines = lines
         self.width = width              # None from the JSON form
         self.height = height
@@ -229,6 +230,10 @@ class Page:
         # with the single row, which is the same text "Line" would give:
         # smaller than the truth, never different from it.
         self.blocks = blocks
+        # A page mutool stopped at: empty, and in its own slot so the pages
+        # after it keep their numbers. The renderer marks it; the index
+        # records it, so a search can say which page it could not read.
+        self.unreadable = unreadable
 
     def text(self):
         return "\n".join(line.text for line in self.lines)
@@ -432,7 +437,8 @@ def parse_json(data):
             # in a German document that is most rows.
             probes.extend(probe_forms(_in_reading_order(page_spans)))
         out.append(Page(lines, probes=[p for p in probes if p],
-                        spans=[s.box for s in page_spans], blocks=blocks))
+                        spans=[s.box for s in page_spans], blocks=blocks,
+                        unreadable=bool(page.get("unreadable"))))
     return out
 
 
@@ -663,7 +669,8 @@ def parse_xml(data):
         pages.append(Page(merged,
                           float(page_el.get("width", 0.0) or 0.0),
                           float(page_el.get("height", 0.0) or 0.0),
-                          blocks=blocks))
+                          blocks=blocks,
+                          unreadable=page_el.get("unreadable") == "1"))
     return pages
 
 

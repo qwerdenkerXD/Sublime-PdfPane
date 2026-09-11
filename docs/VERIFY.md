@@ -125,15 +125,17 @@ are done.**
   loading, and the bar must say *"this page could not be drawn"* while you
   are on it and stop saying it when you scroll off. The fixture exists since
   2026-09-11: 65 unused `/Separation` colour spaces, one more than MuPDF
-  keeps, so `mutool draw` refuses page 69 and draws 68 and 70. **Don't
-  search in this file yet** — the same page takes text extraction down with
-  it, and until the per-page fallback lands the whole document reads as
-  unsearchable (`docs/PLAN.md`).
+  keeps, so `mutool draw` refuses page 69 and draws 68 and 70.
 - [ ] And the failed sheet in **plain and in `invert: "on"`**, which both go
   through `mutool draw`. NOT in scheme-matched dark mode: that renderer never
   counts separations and simply draws page 69 — right, and it means there is
   no failed sheet to see there. The sheet is derived from the paper, so it
   should be visible in both and never look like a hole.
+- [ ] **And search still works in that document** (new, 2026-09-11). Search
+  a phrase from page 70, *"After the failed page"*: it must be found. Then
+  search for nonsense: the bar must say *no match* and add *"(page 69's text
+  could not be read)"* — once, and short. Extract text over the whole
+  document must show page 70's text, and page 69 empty.
 
 ## 6. Copy over a list — new, 2026-09-11
 

@@ -226,6 +226,83 @@ check("and the reader is told which page was lost",
       status)
 v3.close()
 
+
+# ------------------------------------------------- 5. a page mutool stops at
+# verify.pdf's page 69 declares one /Separation more than MuPDF keeps, and
+# mutool stops AT it. Until 2026-09-11 the index chunk holding it came back
+# short and search was off for the whole document. Now the chunk resumes
+# after it: the index completes, the page is recorded as unreadable, the rest
+# is searchable -- the page after it included -- and a "no match" admits to
+# the page, in a note that stays bounded however many pages there are.
+# Driven through the real worker and the real backend.
+# At the END: it builds its own viewer.
+
+VERIFY = os.path.join(FIX, "verify.pdf")
+
+
+def wait(v, done, rounds=60):
+    for _ in range(rounds):
+        settle(v, rounds=10)
+        if done():
+            return True
+    return False
+
+
+v5 = V.Viewer(FakeView(), VERIFY, real)
+v5.layout = Layout(real.geometry(VERIFY), chrome=24.0)
+v5.layout.set_width(800)
+v5.width = 800
+v5.sync_wanted()
+v5.start_index()
+wait(v5, lambda: v5.index_state in ("complete", "failed"))
+check("the index over the unreadable page completes",
+      v5.index_state == "complete", v5.index_state)
+check("and records exactly that page as unreadable",
+      v5.unreadable_pages == {68}, sorted(v5.unreadable_pages))
+
+v5.start_search("After the failed page")
+wait(v5, lambda: "page 70" in v5.view._st.get("pdfpane_find", ""))
+hit = v5.view._st.get("pdfpane_find", "")
+check("a phrase on the page AFTER it is found", "page 70" in hit, hit)
+check("and a hit carries no note", "could not be read" not in hit, hit)
+
+v5.start_search("zqxjvwkp")
+wait(v5, lambda: "no match" in v5.view._st.get("pdfpane_find", ""))
+miss = v5.view._st.get("pdfpane_find", "")
+check("a miss admits to the unreadable page",
+      "page 69's text could not be read" in miss, miss)
+
+v5.start_search("Padding page")
+wait(v5, lambda: "page" in v5.view._st.get("pdfpane_find", "")
+     and "match" in v5.view._st.get("pdfpane_find", ""))
+v5.count_all()
+wait(v5, lambda: "match" in v5.view._st.get("pdfpane_find", "")
+     and "on " in v5.view._st.get("pdfpane_find", "")
+     and "counting" not in v5.view._st.get("pdfpane_find", ""))
+total = v5.view._st.get("pdfpane_find", "")
+check("and so does Find All's total", "could not be read" in total, total)
+
+# A document whose every page mutool stopped at has no text either, and the
+# "no text layer (probably scanned)" answer would be confidently wrong about
+# it. Simulated on the same viewer: no text found, one page unreadable.
+v5.has_text = False
+v5.start_search("qqzzkkvw")
+wait(v5, lambda: "no match" in v5.view._st.get("pdfpane_find", "")
+     or "scanned" in v5.view._st.get("pdfpane_find", ""))
+none = v5.view._st.get("pdfpane_find", "")
+check("unreadable pages are never taken for a scan",
+      "scanned" not in none and "could not be read" in none, none)
+v5.has_text = True
+
+v5.unreadable_pages = {11, 39, 68}
+check("three pages are listed by number",
+      "pages 12, 40 and 69" in v5._unreadable_note(), v5._unreadable_note())
+v5.unreadable_pages = set(range(100, 120))
+check("twenty are counted, not listed -- no bible in the bar",
+      v5._unreadable_note() == "  (the text of 20 pages could not be read)",
+      v5._unreadable_note())
+v5.close()
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

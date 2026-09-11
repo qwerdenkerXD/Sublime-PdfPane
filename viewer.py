@@ -987,6 +987,9 @@ class Viewer:
         # nothing and parked forever waiting for an index that was already
         # complete and had just been thrown away.
         self.index_probes = {}      # page -> (haystack, ...)
+        # Pages whose text mutool stopped at, recorded as the index arrives.
+        # Their slots are empty; this is what lets a search admit to them.
+        self.unreadable_pages = set()
         self.has_text = False       # did the index find any text at all?
         self.text_rects = {}        # page -> (page_width_pt, [[rect, ...]])
         # page -> (bands shown, hits found) where MAX_HIT_BANDS bit. Written
@@ -2183,6 +2186,8 @@ class Viewer:
         # hotspots below.
         hotspots = self.sync_usable()
         for offset, page in enumerate(pages):
+            if page.unreadable:
+                self.unreadable_pages.add(lo + offset)
             probes = pdftext.probes_of(page)
             chunk[lo + offset] = probes
             if probes:
@@ -3992,11 +3997,13 @@ class Viewer:
         pages = sum(1 for hits in session.resolved.values() if hits)
         if not total:
             return self._set_search_status("PdfPane: no match for %r"
-                                           % session.query)
+                                           % session.query
+                                           + self._unreadable_note())
         return self._set_search_status(
             "PdfPane: %r -- %d match%s on %d page%s"
             % (session.query, total, "" if total == 1 else "es",
-               pages, "" if pages == 1 else "s"))
+               pages, "" if pages == 1 else "s")
+            + self._unreadable_note())
 
     def _resume_step(self):
         """Re-enter the walk only if one is actually outstanding.
@@ -4069,12 +4076,37 @@ class Viewer:
         # arrives. Deriving it from the session's candidates instead would
         # make every unmatched query -- a typo, a word that simply is not
         # there -- claim the PDF has no text layer.
-        if self.index_state == "complete" and not self.has_text:
+        # Not when pages went unreadable: a document whose every page mutool
+        # stopped at has no text either, and "probably scanned" would be a
+        # confident wrong answer about it.
+        if (self.index_state == "complete" and not self.has_text
+                and not self.unreadable_pages):
             return self._set_search_status(
                 "PdfPane: this PDF has no text layer (probably scanned), so "
                 "it cannot be searched")
         return self._set_search_status("PdfPane: no match for %r"
-                                       % session.query)
+                                       % session.query
+                                       + self._unreadable_note())
+
+    def _unreadable_note(self):
+        """What a search admits to about pages whose text could not be read.
+
+        Bounded, because it shares one status line with the answer: one page
+        is named, up to three are listed, and beyond that only the count --
+        "imagine we have 20 erroneous pages and get a bible in the status
+        bar". Said only where the missing pages could change the answer, a
+        "no match" or a total, never on a hit, where the reader has already
+        found what they were looking for.
+        """
+        pages = sorted(page + 1 for page in self.unreadable_pages)
+        if not pages:
+            return ""
+        if len(pages) == 1:
+            return "  (page %d's text could not be read)" % pages[0]
+        if len(pages) <= 3:
+            return ("  (the text of pages %s could not be read)"
+                    % self._and_list(str(page) for page in pages))
+        return "  (the text of %d pages could not be read)" % len(pages)
 
     def _describe_hit(self, session, page):
         total = len(session.resolved.get(page) or [])
@@ -4711,6 +4743,7 @@ class Viewer:
         self.index_state = "absent"
         self.index_next = 0
         self.index_probes = {}
+        self.unreadable_pages = set()
         self.has_text = False
         self.links_by_page = {}
         self.links_state = "absent"

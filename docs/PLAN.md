@@ -156,9 +156,8 @@ manifest `verify.json`, and a byte-identical rebuild (`docs/TESTING.md`). **It e
 real defect, and he chose to fix PdfPane rather than work around it:** its failed page
 also stops MuPDF's text extraction, a chunk comes back short, and `_deliver_index` marks
 the WHOLE document unsearchable. Any real PDF with one such page loses search. The fix —
-a per-page fallback for text, the way rendering already has one — is **to be planned
-with him before it is built**. Until then search on `verify.pdf` is dead, and
-`TestVerifyFixture.test_structured_text_stops_at_the_failed_page` pins the defect.
+a per-page fallback for text, the way rendering already has one — **was built the same
+day**: see *"A page mutool stops at no longer takes the document's text with it"* below.
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
@@ -385,6 +384,53 @@ first went unexercised — one by a wrong anchor in the revert script, one becau
 targeted "the stretched copy is not mistaken for a finished render" — and both were run
 before this was committed.
 
+### A page mutool stops at no longer takes the document's text with it  *(2026-09-11)*
+
+Found by the fixture, and he chose to fix PdfPane rather than work around it. `mutool
+draw` stops AT a page it cannot handle and hands over every page before it; the index
+refused the short chunk — rightly, since the JSON form carries no page numbers — and
+search was off for the whole document.
+
+**The fix: resume after the page.** Because the answer is a prefix, the first page
+missing IS the unreadable one. `renderer._resume_short` leaves it empty and marked
+`unreadable` in its own slot, and runs one more batch from the page after it — a call per
+bad page, where `render`'s page-by-page retry costs a call per page. `stext()` splices the
+resumed calls back into one document of the same form; the XML keeps each page's real id,
+because `_read_hits` pairs `page_numbers()` with the parsed pages and refuses a mismatch.
+`text()` does the same per page and restores the leading newline a page has inside one
+uninterrupted call. When nothing stops, the output is mutool's, untouched.
+
+**Robustness, which is why this was chosen over the alternative.** It never resumes after
+a call that ran out of clock, and on the first call that makes no progress at all it asks
+the document whether it opens, once. That rule was first written as "only when a call
+returns nothing", and a junk file slipped through as three unreadable pages: the
+structured forms write an empty document around zero pages. A test now holds a broken
+document to failing as a whole.
+
+**What the reader sees.** Search works on every other page, the one after it included.
+The index records the unreadable pages, and a *no match* and Find All's total say so —
+*"(page 69's text could not be read)"* — bounded, as he asked: one page named, up to three
+listed, more than that only counted, because *"imagine we have 20 erroneous pages and get
+a bible in the status bar"*. A hit carries no note, and a document whose pages all went
+unreadable is no longer called *"probably scanned"*.
+
+**Measured first, and declined: `mutool convert`.** It writes structured text through a
+path that survives page 69 and even returns its text — parse-identical to `draw` on 192
+JSON and 128 XML pages, as fast or faster, with identical password errors. He weighed it:
+*"We pay more than we get and may lose robustness. Also, searching for terms we cannot
+even show doesn't make really sense anyway. And it is a rare case."* It would have needed
+a temp file on every text call against the renderer's stdout-only rule, a version check
+(1.23.10's usage does not even list `stext.json` for convert), and the resume code behind
+it anyway. `convert -F text` has no page separators, and `convert` cannot DRAW page 69
+either. The script route — `mutool run` walking `StructuredText` — has no `asJSON` or
+`asText` in 1.23, splits lines differently and is slower. Kept here in case a real
+document ever makes undrawable-but-readable pages matter.
+
+Checks: six `_resume_short` unit tests with a fake mutool (the timeout rule has no fixture
+that could trigger it), six on `verify.pdf` including a batch that starts AT the bad page
+and a junk document, two parser tests, and an end-to-end section in `hits_probe.py`
+through the real worker. Thirteen breaks, each caught by the check written for it.
+
 ### The verification fixture, and what it found
 
 `tests/fixtures/verify.pdf`, built by an agent on 2026-09-11 and checked by reproducing
@@ -398,7 +444,8 @@ the fixture itself:
   with a warning. `render` over 67–70 returns 67, 68, 70 through the single-page
   fallback. `render_tinted` (scheme-matched dark mode) draws 69: its JavaScript path never
   counts separations. So the failed sheet shows in plain and inverted mode only.
-* **It takes structured text down with it, and that is the defect he chose to fix.**
+* **It takes structured text down with it, and that is the defect he chose to fix** —
+  fixed the same day, in the section above.
   `stext` over 65–70 returns 4 of 6 pages — 69 and everything after it in the range —
   with `rc=1` ignored; `text()` over 67–70 loses 70 as well. `_deliver_index` treats a
   short chunk as fatal, because `parse_json` carries no page numbers and a short chunk
