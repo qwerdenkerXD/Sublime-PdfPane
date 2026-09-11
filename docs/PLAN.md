@@ -105,7 +105,7 @@ output and the two self-check views. Nothing else to do.
 
 ## Where 2026-09-11 left it — READ THIS FIRST
 
-**473 tests, 17 probes, tree clean.**
+**515 tests, 17 probes, tree clean.** *(Updated at the end of the session, 2026-09-12.)*
 
 **§08 of the UX review — its whole ordered plan — is finished, measurements included.**
 It is a FIVE-item list (this file said "three of six" for a fortnight; count the artifact,
@@ -138,7 +138,7 @@ until they are done.** Each is one press with a find prompt open.
   end-anchored design that was already recorded, not a fallback. Two controls there are
   each separately clickable (2026-09-11).
 
-**Still open (VERIFY §4):** the right-hand control AGAIN, with a query typed first — the
+**Still open (VERIFY §4) — and on hold, see item 2 below:** the right-hand control AGAIN, with a query typed first — the
 2026-09-11 run was on an empty prompt, where the probe's "end of the text" is offset 0,
 so both controls landed on the left and the question was never tested; where a click to
 the right of a phantom lands; and the label readout.
@@ -161,32 +161,52 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
-1. **Finish `docs/VERIFY.md` §4 first** — three presses, and §04 waits on them.
-
-2. **Then §04, which is two separate pieces rather than one.** They are worth planning
-   together and may well ship apart.
-   - **The find prompt's mode chips** — a build, with the layout question settled. ONE
-     known trap: **a phantom left in the widget leaks into every other prompt**, because
-     Sublime keeps one input-panel view per window and hands it to Go to Line and the
-     sidebar's New Name too. `findui.py`'s `release()` is the three-layer discipline that
-     already fixed this for the *mark*; the phantom needs the identical treatment,
-     written into the design before any code. Also settled: `color(var(--…))` renders in
-     a panel phantom, so a chip can take the reader's own scheme colours rather than a
-     literal computed from `view.style()`.
-     And the layout to reach for is a **left-anchored** row: offset 0 holds under
-     typing, so the query simply starts further right — the leading-icon search box every
-     other program has. A right-hand control is possible but follows the text and slides
-     as you type, which is a worse thing to look at than it is a hard thing to build.
-   - **The note editor** — **open, and not to be planned yet.** The shipped prompt
-     cannot show a multi-line note, and the caption already promises one. Two candidates,
-     neither chosen: make the `pdfpane_note` output panel editable (already a real
-     multi-line view), or draw the note in a phantom beside the input (a preview, not an
-     editor — the reader would still type blind on one line).
-3. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
+1. **Plan Sublime's native find panel into PdfPane — next session's task** (his decision,
+   2026-09-12). His design B′, "the decoy line": the panel's buttons dispatch nothing, so
+   a folded, invisible suffix of query variants on the shown page's number line lets the
+   LANDING of Sublime's own find say which button or toggle was pressed, and PdfPane's own
+   search does the searching. One line per page and PdfPane's engine — its folding and
+   cross-row phrases — are both kept. The approach, its measured rules and the handler are
+   in `../PdfPane-Brainstorming/native_find_panel.md`, worked out in a separate session
+   against the probe package `%APPDATA%\Sublime Text\Packages\NativeFindProbe`. **That
+   document describes the approach, not an implementation plan** — his words; making the
+   plan is next session's work. Rule 10, *"a landing `View.find` cannot reproduce is never
+   acted on"*, was added to it on 2026-09-12 after a click that selected the fold was read
+   as a toggle. To bring into the plan:
+   - an opt-in `find_ui: "native"`, with the prompt the default until native has lived
+     through daily use;
+   - his self-check and a fallback to the prompt: the anchor prediction on EVERY keystroke,
+     rule 10 on every landing, a landing in the current set treated as "the model is
+     wrong", a visible fallback that names the build, and a gate on build 4149+ (the
+     `FindFlags` it reads options with);
+   - the edges agreed to be handleable: In selection, `ctrl+i`, the replace panel,
+     `ctrl+d` / `find_under` / `find_all_under` (and their Find-MENU entries, which the
+     pre-hook never sees but the landing table decodes by position), vim modes (detect and
+     give that tab the prompt), a narrow edit command for the suffix (`pdf_pane_replace`
+     rewrites the whole buffer), the per-keystroke rebuild of the text-point cache (measure
+     it on his 782-page file), a generated colour scheme in `Packages/User` that follows an
+     `auto` light/dark scheme, and the page syntax and `buffer_is_ours` accepting the
+     suffix. Measured on Windows, build 4200, only.
+2. **§04, which that plan reshapes.**
+   - **The find prompt's mode chips** — needed only if the native panel does not land, and
+     so are `docs/VERIFY.md` §4's three presses. My recommendation, not yet his decision:
+     hold both until the plan above exists. Settled for them if they are needed: a
+     **left-anchored** row at `Region(0, 0)`, which holds under typing; `width` applies to
+     the pixel on our own prompt; `color(var(--…))` renders in a panel phantom; and the one
+     trap — a phantom left in the shared input widget leaks into Go to Line and every other
+     prompt, which `findui.py`'s `release()` already solves for the mark.
+   - **The note editor** — untouched by the find panel and still open. The shipped prompt
+     cannot show a multi-line note although its caption promises one. Two candidates,
+     neither chosen: make the `pdfpane_note` output panel editable, or a phantom preview
+     beside the input (which is where VERIFY §4 would matter again).
+3. **Decisions waiting for him:** whether a recompile should keep the previous build's
+   pixels until the new ones land (the zoom fix deliberately left it); pyyaml as a test
+   dependency; and three ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo.
+4. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
    **trimming the margins to the text block** — the review's *"biggest readability win
-   available for your actual workflow"*, because an A4 page in a half-width split spends
-   ~35% of the pane on white. It is tagged *measure*, not *yes*.
-4. **M5 last, by construction** — unchanged and not a preference. See below.
+   available for your actual workflow"* — tagged *measure*, not *yes*.
+5. **M5 last, by construction.** Its version floor gains an input from item 1: the
+   native panel needs build 4149 for the `FindFlags` it reads options with.
 
 ### The three things this round should be remembered for
 

@@ -25,16 +25,12 @@ of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
 plan, ending with the page-number line and the two measurements on
 2026-09-07.
 
-**Start with section 4, *Phantoms in the prompt*.** Three presses are left
-there, and §04's note editor waits on them: the right-hand control again
-with text already typed (the first run was on an empty prompt, so it never
-tested the right), where a click to the right of a phantom lands, and the
-label readout. The round he worked through on 2026-09-11 is in *Answered*;
-the one thing it found broken — Sentence over a list without full stops —
-is a finding, so it is in `docs/PLAN.md`, not here. Everything else can be
-done in any order, except the two failed-page checks in section 5, which
-wait on a fixture. `docs/PLAN.md` opens with the itemised version under
-*"Where 2026-09-11 left it"*.
+**Next session plans Sublime's native find panel into PdfPane** — `docs/PLAN.md`,
+*"Where 2026-09-11 left it"*, item 1. Section 4 below matters only for the find prompt's
+chips and for one of the note editor's two candidates, and the chips may not be needed
+at all if the native panel lands — so it can wait for that plan. Everything else can be
+done in any order: section 5 checks the failed page and search on
+`tests/fixtures/verify.pdf` page 69, and section 6 checks Sentence over a real list.
 
 ---
 
