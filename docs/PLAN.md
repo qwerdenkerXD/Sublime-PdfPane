@@ -209,9 +209,20 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    around, not solved: the buffer line cannot go — its rendered height IS `Layout.chrome`
    and its strip is the only place a left click focuses the tab — so "a true gap" means a
    line whose text is invisible or empty, and `buffer_is_ours` and the page syntax learn
-   that shape; a header row inside the page phantom adds height that Layout must know
-   exactly (a fixed px height, counted into the chrome deliberately rather than absorbed
-   by `calibrate()`); and the native panel's decoys live on that same number line.
+   that shape; a header row inside the page phantom adds height, and that height must be
+   the SAME on every page — one line, the section title shortened in Python to fit, a px
+   line-height (whether minihtml honours it exactly is still to be measured), and the row
+   present even on a page with no section. A uniform row is exactly what `calibrate()`
+   already absorbs into the per-page chrome, which is itself "line height plus phantom
+   padding", and a press still maps to the right point because it is converted through
+   that chrome; only the initial chrome estimate (24) should grow with it. *(Corrected
+   2026-09-12: the first version of this note said the height must be counted in
+   "rather than absorbed by `calibrate()`" — too strong; non-uniformity is the danger.)*
+   How the probe does it (`native_find_probe.py`, `page_html`): the first row of each
+   page's own phantom, `font-size:11px`, a literal grey, plain text, its height merely
+   assumed (16 px in the band maths); in PdfPane it would take `color(var(--foreground)
+   a(0.5))`, which renders in phantoms, and the `system` font. His view: *"sounds like a
+   cheap feature"*; and the native panel's decoys live on that same number line.
 4. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
    **trimming the margins to the text block** — the review's *"biggest readability win
    available for your actual workflow"* — tagged *measure*, not *yes*.
