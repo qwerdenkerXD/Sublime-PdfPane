@@ -201,7 +201,17 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      beside the input (which is where VERIFY §4 would matter again).
 3. **Decisions waiting for him:** whether a recompile should keep the previous build's
    pixels until the new ones land (the zoom fix deliberately left it); pyyaml as a test
-   dependency; and three ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo.
+   dependency; and four ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo,
+   and **a thin header line above each page** (his, 2026-09-12, from the native-find
+   probe's grey banner: *"I like it"*). A one-line phantom row that says which page this
+   is, the outline section it starts in, maybe more — so the gaps between pages can become
+   true gaps instead of carrying `  3 / 338` in the code font. Constraints to design
+   around, not solved: the buffer line cannot go — its rendered height IS `Layout.chrome`
+   and its strip is the only place a left click focuses the tab — so "a true gap" means a
+   line whose text is invisible or empty, and `buffer_is_ours` and the page syntax learn
+   that shape; a header row inside the page phantom adds height that Layout must know
+   exactly (a fixed px height, counted into the chrome deliberately rather than absorbed
+   by `calibrate()`); and the native panel's decoys live on that same number line.
 4. **Or §07's ideas instead**, if a bigger single win is wanted. The largest is
    **trimming the margins to the text block** — the review's *"biggest readability win
    available for your actual workflow"* — tagged *measure*, not *yes*.
