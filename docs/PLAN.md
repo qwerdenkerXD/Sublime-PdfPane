@@ -353,6 +353,38 @@ test of the single-page fallback. **Built the same day by an agent** — every c
 drew a page; what finally refused was 65 unused `/Separation` colour spaces. See *The
 verification fixture* below.
 
+### A zoom no longer blanks the page  *(2026-09-11)*
+
+The review's §05: *"Zoom, resize refit, invert and every LaTeX recompile drop the
+rasters, so the page you are reading becomes flat rectangles for a few hundred ms."*
+`invalidate()` dropped every raster, for every reason.
+
+For a change of **size** — a zoom, and the resize refit, which is the same event — the old
+raster is still the right picture, only the wrong size. So `invalidate(stretch=True)`
+keeps the rasters of the pages in view and one either side, drawn at the new size, until
+their re-render lands: blurred for a moment on the way up, never blank. Safe for the
+layout by construction — a phantom declares its width and height and the image is drawn
+to that box, which is how the 1×1 placeholder has always filled a whole page.
+
+* Bounded by the viewport, not by the cache budget: a stretched copy of every resident
+  page would double the memory for pages nobody can see. `evict()` lets a stretched copy
+  go once its page scrolls out of view, and a landed re-render retires it.
+* A second zoom before the first re-render keeps whatever the pages show — finished or
+  already stretched — so two quick presses of ctrl+= do not blank at the second.
+* `poll()` schedules `refit()`, which stretches, instead of a plain `invalidate()`.
+
+**Not for a change of colour or of document.** Invert, a new tint and a reload still drop
+everything: there the old pixels are not the wrong size, they are the wrong pixels. The
+review listed the **recompile** with the zoom, and it stays as it was — deliberately, and
+as a question for him rather than a default: showing the previous build's pixels until
+the new ones land is what live-reload viewers do, but a recompile can move content from
+one page to another, and a stale page that is *plausible* is worse than a blank one.
+
+12 checks in `ui_probe.py`; every one fails under a break aimed at it. Two of the breaks
+first went unexercised — one by a wrong anchor in the revert script, one because no break
+targeted "the stretched copy is not mistaken for a finished render" — and both were run
+before this was committed.
+
 ### The verification fixture, and what it found
 
 `tests/fixtures/verify.pdf`, built by an agent on 2026-09-11 and checked by reproducing

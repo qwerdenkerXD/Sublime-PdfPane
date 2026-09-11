@@ -919,6 +919,10 @@ class Viewer:
         self.invert = False
         self.width = 0              # current raster width in px
         self.cache = {}             # 0-based page -> data: URL
+        # Rasters kept across a change of SIZE, drawn at the new size until
+        # their re-render lands -- see invalidate(stretch=True). Never
+        # charged to the cache budget: bounded by the viewport instead.
+        self.stale = {}
         self._html = {}             # 0-based page -> memoised phantom html
         self.failed = set()         # pages the backend could not produce
         self.inflight = set()       # pages the worker is rendering right now
@@ -1564,9 +1568,12 @@ class Viewer:
         if cached is not None:
             return cached
         w, h = self.layout.page_size(i)
-        # Three states, not two: resident, on its way, and never coming.
-        # The last one used to borrow the second one's rectangle.
+        # Four states: resident; resident at the OLD size, while a zoom's
+        # re-render is on its way (see invalidate); on its way; and never
+        # coming. The last one used to borrow the third one's rectangle.
         src = self.cache.get(i)
+        if src is None:
+            src = self.stale.get(i)
         if src is None:
             src = self.failed_paper if i in self.failed else self.placeholder
         # overlay.py owns the markup, so the construct that took three
@@ -1843,6 +1850,7 @@ class Viewer:
                 self.cache.update(data)
                 for page in data:
                     self._html.pop(page, None)
+                    self.stale.pop(page, None)
                 # Do not retry a page that failed: the same call would fail
                 # the same way every 120 ms forever. An encrypted document or
                 # a page mutool cannot draw lands here.
@@ -1857,6 +1865,7 @@ class Viewer:
                 # with until something else cleared the whole memo.
                 for page in lost:
                     self._html.pop(page, None)
+                    self.stale.pop(page, None)
         if stale or not self.view.is_valid():
             return
 
@@ -1919,6 +1928,12 @@ class Viewer:
             for page in dropped:
                 self.cache.pop(page, None)
                 self._html.pop(page, None)
+            # A stretched raster is only worth its memory while its page is
+            # in view. Scrolled away, the page comes back re-rendered.
+            for page in [p for p in self.stale
+                         if p < first - 1 or p > last + 1]:
+                self.stale.pop(page, None)
+                self._html.pop(page, None)
 
     def _drop_rasters(self):
         """Forget every raster. Bumping the generation first is what makes the
@@ -1934,6 +1949,7 @@ class Viewer:
         self.generation += 1
         with self.cond:
             self.cache.clear()
+            self.stale.clear()
             self._html.clear()
             self.failed.clear()
             del self.wanted[:]
@@ -4355,19 +4371,55 @@ class Viewer:
 
     # -- state changes -----------------------------------------------------
 
-    def invalidate(self, keep_anchor=True):
-        """Drop every raster and re-lay out: zoom, resize, invert."""
+    def invalidate(self, keep_anchor=True, stretch=False):
+        """Drop every raster and re-lay out: zoom, resize, invert.
+
+        `stretch` is for a change of SIZE and nothing else -- a zoom, a
+        refit. The pages in view keep the raster they have, drawn at the new
+        size, until their re-render lands: blurred for a moment on the way
+        up, never blank. The review of 2026-08-28 found every zoom turning
+        the page being read into a flat rectangle for a few hundred ms,
+        because this dropped everything. It still does for a change of
+        COLOUR (invert, a new tint) and of DOCUMENT (reload): there the old
+        pixels are not the wrong size, they are the wrong pixels.
+
+        Safe for the layout by construction: a phantom declares its width
+        and height, and the image is drawn to that box -- which is how the
+        1x1 placeholder has always filled a whole page.
+        """
         if not self.layout:
             return
         if keep_anchor:
             self.anchor = self.layout.anchor_from(self.view.viewport_position()[1])
             self.h_anchor = self._h_anchor_from()
+        kept = self._on_screen_rasters() if stretch else {}
         self._drop_rasters()
+        self.stale = kept
         self.apply_width()
         self.apply_phantoms()
         self.restore_anchor()
         self.update_status()
         self.sync_wanted()
+
+    def _on_screen_rasters(self):
+        """The rasters of the pages in view and one either side, for a
+        stretch -- whatever those pages show NOW: a finished raster, or one
+        already stretched by a zoom whose re-render has not landed, so two
+        quick presses of ctrl+= keep the picture instead of blanking at the
+        second.
+
+        Bounded by the viewport, not by the cache budget. The point is the
+        page the reader is looking at; a stretched copy of every resident
+        page would double the memory for pages nobody can see.
+        """
+        first, last = self.visible
+        kept = {}
+        with self.cond:
+            for page in range(max(0, first - 1), last + 2):
+                url = self.cache.get(page) or self.stale.get(page)
+                if url:
+                    kept[page] = url
+        return kept
 
     def _h_anchor_from(self):
         """Where the middle of the viewport sits ACROSS the page, 0..1.
@@ -4413,7 +4465,12 @@ class Viewer:
     def set_zoom(self, zoom):
         self.zoom = max(0.1, min(float(zoom), 8.0))
         self.view.settings().set("pdf_pane_zoom", self.zoom)
-        self.invalidate()
+        self.invalidate(stretch=True)
+
+    def refit(self):
+        """A resize: the same pages at a new width, so a stretch like a
+        zoom. poll() schedules this rather than a plain invalidate()."""
+        self.invalidate(stretch=True)
 
     def set_invert(self, invert):
         if invert and not self.backend.supports_invert:
@@ -4849,7 +4906,7 @@ class Viewer:
             # are never erased and no later update([]) can reach them. The
             # result is doubled pages and a layout height that no longer
             # matches Layout, which then poisons calibrate().
-            sublime.set_timeout(self.invalidate, 0)
+            sublime.set_timeout(self.refit, 0)
             return
 
         # Layout settled or shifted: correct the per-page chrome from the real

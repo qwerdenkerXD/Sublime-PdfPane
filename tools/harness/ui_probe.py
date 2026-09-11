@@ -309,5 +309,58 @@ check("the anchor is spent, like the vertical one",
       v.h_anchor is None)
 
 print()
+# -- a zoom keeps the picture ----------------------------------------------
+# The review, 2026-08-28: zoom, a resize refit, invert and every recompile
+# dropped the rasters, so the page being read went flat for a few hundred ms.
+# For a change of SIZE the old raster is still the right picture, only the
+# wrong size -- so the pages in view keep it, stretched, until the
+# re-render lands. At the END: these build their own viewers.
+
+zview, zv = viewer_on(PDF, ident=77)
+zv.visible = (0, 1)
+for p in range(6):
+    zv.cache[p] = "data:image/png;base64,OLD%d" % p
+zv.set_zoom(1.5)
+w0 = zv.layout.page_size(0)[0]
+check("a zoom keeps the page in view, drawn at the new size",
+      "OLD0" in zv.html(0) and ('width="%d"' % w0) in zv.html(0),
+      "%d px" % w0)
+check("and the page below it", "OLD1" in zv.html(1))
+check("but not the rest of the document -- that would double the memory",
+      "OLD5" not in zv.html(5))
+check("and the stretched copy is not mistaken for a finished render",
+      0 not in zv.cache)
+zv.deliver(zv.generation, zv.width, zv.invert, zv.tint, [0],
+           {0: "data:image/png;base64,NEW0"}, None)
+sublime.drain()
+check("the re-render replaces it when it lands",
+      "NEW0" in zv.html(0) and "OLD0" not in zv.html(0)
+      and 0 not in zv.stale)
+zv.set_zoom(2.0)
+check("a second zoom before the first re-render keeps the picture too",
+      "OLD1" in zv.html(1))
+check("and carries the page that did land", "NEW0" in zv.html(0))
+zv.refit()
+check("a resize refit stretches as well", "OLD1" in zv.html(1))
+zv.set_invert(True)
+check("a colour change does NOT -- the old pixels are the wrong ones",
+      "OLD1" not in zv.html(1) and "NEW0" not in zv.html(0))
+
+eview, ev = viewer_on(PDF, ident=78)
+ev.visible = (0, 1)
+ev.cache[1] = "data:image/png;base64,OLDB1"
+ev.set_zoom(1.25)
+ev.visible = (10, 11)
+ev.evict()
+check("a stretched copy scrolled out of view is let go", 1 not in ev.stale)
+ev.stale = {3: "data:image/png;base64,OLDR3"}
+ev._drop_rasters()          # what reload() calls: its document may have changed
+check("and every other drop takes them -- a reload's document may differ",
+      not ev.stale)
+
+import inspect as _inspect
+check("and poll() refits with a stretch, not a plain invalidate",
+      "set_timeout(self.refit" in _inspect.getsource(V.Viewer.poll))
+
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
