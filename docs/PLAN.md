@@ -232,8 +232,9 @@ longer held. He said go the same day.
 **What it does.** `sentence_at` now cuts a block at every row that begins a list item and
 runs the punctuation rule between the cuts (`sentences(text, cuts)`), so an item is a
 sentence, and an item with sentences of its own keeps them. A bullet is left out of the
-answer; an enumerator stays, because "2." is part of what the item says. `paragraph_at` is
-untouched: Paragraph over a list is still the whole list.
+answer; an enumerator stays, because "2." is part of what the item says — *"keeping
+numbered bullets is fine"*, he confirmed. `paragraph_at` is untouched: Paragraph over a
+list is still the whole list.
 
 **What counts as an item start** (`_marker`, `_item_starts` in `pdftext.py`):
 
