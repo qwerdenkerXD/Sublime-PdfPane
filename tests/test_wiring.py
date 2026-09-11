@@ -476,3 +476,20 @@ class TestPageSyntax(unittest.TestCase):
         self.assertTrue(body, "page_syntax() is gone")
         self.assertIn("PLAIN_SYNTAX", body)
         self.assertIn("except Exception", body)
+
+
+class TestExtractSpellsOutLigatures(unittest.TestCase):
+    """Extract text is text to copy from, and Poppler's pdftotext keeps "ﬁ"
+    as it is (measured 2026-09-11). pdfpane.py imports sublime, so this reads
+    its source rather than running it."""
+
+    def test_the_extracted_body_goes_through_expand_ligatures(self):
+        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "pdfpane.py")
+        body = ""
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) \
+                    and node.name == "PdfPaneExtractTextCommand":
+                body = ast.unparse(node)
+        self.assertTrue(body, "the extract command is gone")
+        self.assertIn("pdftext.expand_ligatures(", body)

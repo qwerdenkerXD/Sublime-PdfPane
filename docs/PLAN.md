@@ -146,6 +146,10 @@ the right of a phantom lands; and the label readout.
 **Fixed 2026-09-11 on his go-ahead:** Sentence over a list without full stops now gives
 one item — see the next section; `docs/VERIFY.md` §6 asks for it on a real document.
 
+**Also fixed 2026-09-11, on his request: ligatures in copied text.** Measured first — only
+Poppler ever passed a ligature code point on, and MuPDF never did — then spelled out where
+text leaves PdfPane. See *"Ligatures in copied text"* below.
+
 **In progress 2026-09-11:** a background agent is building `tests/fixtures/verify.pdf`,
 meant to become *the* verification fixture — every edge case the checks need, except
 SyncTeX and encryption, including a page mutool cannot draw. Not yet reviewed or
@@ -264,6 +268,41 @@ indent, which is to be decided on real documents, not guessed now.
 15 tests, each revert-checked: eight distinct breaks, each caught by the test written for
 it. One test that could not fail — "a cut at either end changes nothing", when removing
 the filter it named was harmless — was replaced by one that guards the join's space.
+
+### Ligatures in copied text — measured first, and only Poppler had them
+
+The review said *"a quoted sentence pastes as diﬀerent"*, from reading the code: search
+folds ligatures and extraction does not. Measured before fixing, 2026-09-11, because MuPDF
+spells ligatures out by itself unless told otherwise, and the renderer passes it no `-O`
+at all:
+
+* **None of the fixtures contain a ligature code point.** The control, `-O
+  preserve-ligatures`, is zero on all of them too, so they could neither confirm the
+  claim nor refute it.
+* A probe PDF drawing Helvetica's `fi`/`fl` glyphs by NAME comes out as the two letters
+  from both backends, preserve or not.
+* A probe whose font's **ToUnicode maps those glyphs to U+FB01/U+FB02** is the real case.
+  **Poppler's `pdftotext` hands over `deﬁned the ﬂow of ﬁles`; MuPDF spells them out in
+  every form the renderer reads**, even with `-O preserve-ligatures`.
+
+So the review was **wrong for MuPDF** — Word, Line, Sentence and Paragraph were never
+affected — and **right for Poppler**, where *All text on this page* and Extract text
+pasted ligatures.
+
+**The fix sits where text leaves PdfPane, not in a backend**, so it holds whatever a
+backend, or a future mutool, does: `pdftext.expand_ligatures` at `_copy_done`, the one
+door every PDF-text Copy unit goes through, and on Extract text's body. A note or a link
+is copied as its author wrote it. It spells out the seven typographic ligatures and
+nothing else: `_LIGATURES` was split into `TYPOGRAPHIC_LIGATURES` and the letter folds
+only search wants, because `ß`, `æ`, `œ` and `ĳ` are letters, and a copy that turned
+"Straße" into "Strasse" would be a new bug in his own language. Search lost nothing in the
+split, and a test holds it to that.
+
+Six checks, each revert-checked. One break first looked uncaught — skipping the call in
+Extract text — and was not: the runner stops at its lint pass (`pdfpane.py:22: '.pdftext'
+imported but unused`, exit 4) before any test runs, so there was no test name to count,
+and the wiring test fails on that break when run alone. The harness read names and not
+the exit code. That gap was mine, not the check's.
 
 ### A tick is not always a pass
 

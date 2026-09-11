@@ -19,6 +19,7 @@ import sublime_plugin
 from . import viewer as V
 from . import findui
 from . import renderer as R
+from . import pdftext
 
 # The build floor. minihtml's inline-block and text-align need 4085, the
 # measured facts are ST4-only, and Package Control will happily load this into
@@ -3124,8 +3125,10 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
                 sublime.set_timeout(
                     lambda: sublime.status_message("PdfPane: %s" % error), 0)
                 return
-            body = "\n".join("=== page %d ===\n%s" % (n, text.get(n, ""))
-                             for n in pages)
+            # Spelled out, because this is text to copy from and Poppler's
+            # pdftotext keeps "ﬁ" as it is -- see pdftext.expand_ligatures.
+            body = pdftext.expand_ligatures("\n".join(
+                "=== page %d ===\n%s" % (n, text.get(n, "")) for n in pages))
             sublime.set_timeout(lambda: self._show(window, viewer, body), 0)
 
         threading.Thread(target=work, daemon=True).start()

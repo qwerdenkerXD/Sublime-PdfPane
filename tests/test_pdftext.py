@@ -63,6 +63,37 @@ class TestFold(unittest.TestCase):
         self.assertEqual(fold(""), ("", []))
 
 
+
+class TestExpandLigatures(unittest.TestCase):
+    """What copied text does with a ligature: spells it out, and touches
+    nothing else. Search folds far more, which is right for matching and
+    wrong for a quotation."""
+
+    def test_every_typographic_ligature_is_spelled_out(self):
+        self.assertEqual(pdftext.expand_ligatures("ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ"),
+                         "ff fi fl ffi ffl st st")
+
+    def test_in_a_word_it_reads_as_the_word(self):
+        self.assertEqual(
+            pdftext.expand_ligatures("deﬁned the ﬂow, oﬃcially"),
+            "defined the flow, officially")
+
+    def test_letters_that_are_letters_stay(self):
+        """"ß" is German, "æ" and "œ" are Danish and French. Search folds
+        them so a reader can type two letters; a copy must not."""
+        for word in ("Straße", "Æble", "cœur", "ĳs", "Œuvre"):
+            self.assertEqual(pdftext.expand_ligatures(word), word)
+
+    def test_typography_stays_too(self):
+        """A copied quotation keeps its quotes and its dashes."""
+        text = "„Zitat“ – ‘quote’ — end"
+        self.assertEqual(pdftext.expand_ligatures(text), text)
+
+    def test_search_still_folds_all_of_them(self):
+        """The copy table was split out of search's, and search must have
+        lost nothing in the split."""
+        self.assertEqual(pdftext.fold("ﬁ ß æ")[0], "fi ss ae")
+
 class TestSearch(unittest.TestCase):
 
     def page(self, *texts):

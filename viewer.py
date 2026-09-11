@@ -2519,6 +2519,11 @@ class Viewer:
             return self._set_sync_status(
                 "PdfPane: could not read that text -- %s" % error)
         text = found[0] if isinstance(found, tuple) else found
+        # Spelled out whatever the backend did. Every Copy unit that reads
+        # the PDF comes through here -- a note or a link does not, and is
+        # left as its author wrote it. Poppler hands "ﬁ" over as it is,
+        # MuPDF does not: see pdftext.expand_ligatures.
+        text = pdftext.expand_ligatures(text) if text else text
         if not text:
             return self._set_sync_status(
                 "PdfPane: no text there to copy")

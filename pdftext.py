@@ -32,15 +32,26 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 
-# Characters that a reader expects to match their ASCII spelling. Ligatures
-# expand to several characters, which is why folding has to carry an index
-# map rather than being a plain str.translate.
-_LIGATURES = {
+# The typographic ligatures proper: presentation forms a typesetter drew as
+# one glyph, and never what the text SAYS. Copied text spells them out (see
+# expand_ligatures) and search folds them.
+TYPOGRAPHIC_LIGATURES = {
     "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl",
     "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st",
+}
+
+# Characters that a reader expects to match their ASCII spelling, for
+# SEARCH: the ligatures above, and letters that ARE letters -- "ß" is
+# German, "æ" and "œ" are Danish and French -- but that a reader types as
+# two. Folding those makes a search forgiving; copying them as anything else
+# would be wrong, which is why they are not in the table above. Both expand
+# to several characters, which is why folding has to carry an index map
+# rather than being a plain str.translate.
+_LIGATURES = dict(TYPOGRAPHIC_LIGATURES)
+_LIGATURES.update({
     "Ĳ": "ij", "ĳ": "ij", "Æ": "ae", "æ": "ae",
     "Œ": "oe", "œ": "oe", "ß": "ss",
-}
+})
 
 # One-for-one substitutions: typographic characters a LaTeX document is full
 # of, which nobody types into a search box.
@@ -72,6 +83,26 @@ _UMLAUT = re.compile("[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc"
 
 # The "e" of a German digraph, for the index filter only -- see squash().
 _DIGRAPH_E = re.compile("(?<=[aou])e")
+
+_SPELL_OUT = str.maketrans(TYPOGRAPHIC_LIGATURES)
+
+
+def expand_ligatures(text):
+    """`text` with its typographic ligatures spelled out, and nothing else.
+
+    For text that leaves PdfPane: the clipboard, an extracted page. Not
+    fold() -- that is for matching, and would also turn "Straße" into
+    "Strasse" and a typographic quote into a straight one, which nobody
+    copying a quotation wants.
+
+    Measured 2026-09-11 on a page whose font maps its ligature glyphs to
+    U+FB01 and U+FB02: MuPDF spells them out by itself in every form the
+    renderer reads (even with `-O preserve-ligatures`), but Poppler's
+    pdftotext hands over "deﬁned the ﬂow". So on the Poppler backend "All
+    text on this page" and Extract text pasted ligatures, and this is what
+    makes every backend agree -- including one that changes its mind.
+    """
+    return text.translate(_SPELL_OUT)
 
 
 def fold(text, digraph=False, lower=True):

@@ -568,6 +568,25 @@ check("scrolling to a page that drew fine clears it",
       "could not be drawn" not in broke.view._st.get("pdfpane", ""),
       repr(broke.view._st.get("pdfpane", "")))
 
+# ----------------------------------------------------------------------
+# copied text spells its ligatures out, whatever the backend handed over
+# ----------------------------------------------------------------------
+# Measured 2026-09-11: Poppler's pdftotext keeps U+FB01 where a font maps its
+# glyph there, and MuPDF does not -- so on Poppler, "All text on this page"
+# pasted "deﬁned". _copy_done is the one door every PDF-text Copy unit goes
+# through, so this drives it rather than the pure function.
+#
+# At the END: it builds its own viewer.
+import sublime
+lig = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
+lig._copy_done("page", "deﬁned the ﬂow", None)
+check("a copied page spells its ligatures out",
+      sublime.get_clipboard() == "defined the flow",
+      repr(sublime.get_clipboard()))
+lig._copy_done("word", ("Straße", (0.0, 0.0, 1.0, 1.0)), None)
+check("and leaves a letter that is a letter alone",
+      sublime.get_clipboard() == "Straße", repr(sublime.get_clipboard()))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
