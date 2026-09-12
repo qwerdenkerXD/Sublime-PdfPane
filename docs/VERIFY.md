@@ -26,11 +26,11 @@ plan, ending with the page-number line and the two measurements on
 2026-09-07.
 
 **Planning Sublime's native find panel into PdfPane began 2026-09-12** — `docs/PLAN.md`,
-*"Where 2026-09-11 left it"*, item 1, has the decisions so far; the plan starts with
-measurements in your editor (its step 0), which will land here. Section 4 below matters only for the find prompt's
-chips and for one of the note editor's two candidates, and the chips may not be needed
-at all if the native panel lands — so it can wait for that plan. Everything else can be
-done in any order: section 5 checks the failed page and search on
+*"Where 2026-09-11 left it"*, item 1, has the plan; its measurements run in your editor
+through the NativeFindProbe package and are recorded there. Section 4, the presses in the
+find prompt, was dropped on 2026-09-12 when the native panel became the only find UI; the
+numbers of the other sections are kept, so references to sections 5 to 7 stay right.
+Everything else can be done in any order: section 5 checks the failed page and search on
 `tests/fixtures/verify.pdf` page 69, and section 6 checks Sentence over a real list.
 
 ---
@@ -88,42 +88,6 @@ save refusal. Two consequences reach ordinary reading:
       A left click reaches us only through an anchor, so the alternatives
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
-
-## 4. Phantoms in the prompt — new, 2026-09-08
-
-**Every probe here now defaults to PdfPane's OWN prompt**, which is what
-ships (`find_ui: "prompt"`) and what we develop for. It used to prefer
-Sublime's panel — `findui.find_widget` only ever returns that one, and its
-`_WIDGETS` cache is sticky, so a probe could measure a panel that was not on
-screen. `element` in the report says which surface answered: `'input:input'`
-is ours, `'find:input'` is Sublime's.
-
-**One of the two questions is answered:** a phantom on the LEFT holds at
-`Region(0, 0)` under typing — confirmed 2026-09-08, so a left-anchored chip
-row never needs re-placing, which is better than the design already
-recorded. What is left below is the RIGHT-hand half, the click offset, and
-the label. **Nothing about §04's note editor should be planned until they
-are done.**
-
-- [ ] **`PdfPane: Probe a control on BOTH sides of the find input` — again,
-  with text ALREADY in the prompt.** On 2026-09-11 both controls appeared
-  *before* the query, yellow then orange. That is what the probe does on an
-  EMPTY prompt: it reads the end of the text at the moment it runs, so with
-  nothing typed "the end" is offset 0 and both land there. (`ctrl+f` opens
-  with the tab's last query, or nothing if the tab has none; the width run
-  the same day started from `(0.0, 19.0)`, an empty prompt.) So the
-  right-hand question is still untested. Type a query FIRST, then run it:
-  does the orange control sit AFTER the text; when you keep typing, does it
-  follow the end or stay put inside the query; and does it slide visibly?
-  The report's `anchored at` line says where each one went.
-- [ ] Then **click between two characters** to the right of the control and
-  run the recheck once more. Does `selection` report the offset you aimed
-  at, or is it off by the width of the phantom?
-- [ ] **And the label question, which any of those runs answers:** the report
-  prints `buffer size` and `buffer text`. With a long caption on screen and
-  an empty buffer, the caption is drawn by the panel *container*, so nothing
-  can anchor a phantom in it. Confirm it reads that way rather than trusting
-  the arithmetic that already implied it.
 
 ## 5. The page-number line and the failed page — new, 2026-09-07
 

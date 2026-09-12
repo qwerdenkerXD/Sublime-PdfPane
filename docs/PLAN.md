@@ -116,10 +116,13 @@ measurements were answered in the editor on 2026-09-08.
 real finding, three ideas, and three ticks that turned out not to be passes. The next
 section, *"The VERIFY round of 2026-09-11"*, has all of it.
 
-**§08's answers opened a second round of questions about the same surface, and three are
-still open.** They are `docs/VERIFY.md` **§4, *Phantoms in the prompt*** — the only
-checks in that file that block anything — and **§04's note editor must not be planned
-until they are done.** Each is one press with a find prompt open.
+**§08's answers opened a second round of questions about the same surface; three were
+left open, and are now dropped.** They were `docs/VERIFY.md` §4, *Phantoms in the prompt*,
+one press each with a find prompt open. **He dropped them on 2026-09-12**, together with
+§04's mode chips, when the native panel became the only find UI and the prompt a
+fallback (item 1 below). They were also the measurements behind one of the note
+editor's two candidates, the phantom preview: if that candidate is ever chosen, they come
+back with it.
 
 **What IS measured:**
 
@@ -138,7 +141,7 @@ until they are done.** Each is one press with a find prompt open.
   end-anchored design that was already recorded, not a fallback. Two controls there are
   each separately clickable (2026-09-11).
 
-**Still open (VERIFY §4) — and on hold, see item 2 below:** the right-hand control AGAIN, with a query typed first — the
+**Never answered, and dropped with the chips on 2026-09-12 (VERIFY §4):** the right-hand control AGAIN, with a query typed first — the
 2026-09-11 run was on an empty prompt, where the probe's "end of the text" is offset 0,
 so both controls landed on the left and the question was never tested; where a click to
 the right of a phantom lands; and the label readout.
@@ -173,8 +176,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    plan is next session's work. Rule 10, *"a landing `View.find` cannot reproduce is never
    acted on"*, was added to it on 2026-09-12 after a click that selected the fold was read
    as a toggle. To bring into the plan:
-   - an opt-in `find_ui: "native"`, with the prompt the default until native has lived
-     through daily use;
+   - **no `find_ui` setting** (his decision, 2026-09-12, which reverses the opt-in first
+     recorded here: *"The prompt option was only invented because the native panel had
+     useless buttons"*). The native panel is the find UI for every reader. The prompt
+     stays only as the internal fallback the self-check sends a tab to (below build 4149,
+     the model of Sublime's find failing, vim modes), with a status message naming the
+     build. The `bar` mode goes too, and step 4's colour scheme applies to every PDF tab;
    - his self-check and a fallback to the prompt: the anchor prediction on EVERY keystroke,
      rule 10 on every landing, a landing in the current set treated as "the model is
      wrong", a visible fallback that names the build, and a gate on build 4149+ (the
@@ -372,6 +379,36 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
          start moved with the changed part, and six characters of the suffix were unfolded
          until our refold, in the same call, merged it back into one fold. A refold left a
          caret outside the fold where it was.
+   20. **Round 20a: without a scheme of ours, only the fold marker shows.** B′ under his
+       own scheme (Mariana) showed the fold marker on a yellow background, almost certainly
+       `find_highlight` around the folded match; no caret, no selection colour, no text
+       flashing on toggles. Under the probe's old hiding scheme the yellow went, but the
+       ellipsis stayed black, although that scheme set `fold_marker` to the background.
+   21. **Round 20b: where the reader's colours come from, and `"auto"`.** With our scheme
+       on the tab, a hidden output panel's `style()` still returned his colours. Taking our
+       scheme off, reading and putting it back also read them, but the tab flickered
+       (*"flickering a little"*), so that route is out. His scheme's file is no use raw
+       (Mariana's background is `var(blue3)`, with a user override on top), and
+       `ui_info()` resolves only the application-wide scheme, not a project's. A tab set to
+       `"auto"` with its own `light_color_scheme` and `dark_color_scheme` uses them (it
+       showed its own dark file). A scheme file rewritten while applied reloaded in 177 ms,
+       without an error.
+   22. **Round 20c: `fold_marker` colours the ellipsis, at half strength.** `#ff0000` gave
+       `#7f0000`, with or without the selection parked inside the fold. A hidden output
+       panel set to a named scheme reads exactly what a tab shows (Breakers
+       `#fcfdfd`/`#333333`, Mariana `#303841`/`#d8dee9`, the same both times). The run also
+       applied a scheme file written a moment before, and Sublime logged *"Unable to
+       find"* four times before loading it: 20b's "applied after 0 ms" had only held
+       because its files were written 1.5 s earlier.
+   23. **Round 20d: the ellipsis is `fold_marker` laid over the background, then halved.**
+       Transparent on Mariana looked like the old dark ellipsis; white gave `#7f7f7f`;
+       twice the background (`#607082`) matched the background exactly; transparent on
+       Breakers gave `#7e7e7e`, half of `#fcfdfd`. So transparency cannot hide it, and only
+       twice the background can, and only on a dark background. A new scheme file was
+       listed by `find_resources` after 470 ms, all five in one scan, and applying it then
+       raised no error. Alpha was never tried before this round: the probe's first scheme
+       avoided it *"so no question of how alpha 0 is treated arises"*, I carried that into
+       20c, and he asked *"why did the test not include alpha already?"*
 
    **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
    now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
@@ -408,9 +445,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      one character and suffix (item 14).
    - **The title is a second phantom per page**, `LAYOUT_INLINE` at `text_point(i, 0)`,
      in the same PhantomSet as the page and memoised beside `_html`. The markup lives in
-     `overlay.page_title(...)`: one `div` in `color(var(--foreground) a(0.5))`, which
-     renders in a view phantom (item 13). The title sits on the editor's background, not
-     on the paper, so the scheme's foreground is right in dark mode and under tinting. Its
+     `overlay.page_title(...)`: one `div` in the title colour step 4 computes from the
+     reader's scheme (amended 2026-09-12; it was `color(var(--foreground) a(0.5))`, which
+     renders in a view phantom, item 13). The title sits on the editor's background, not
+     on the paper, so the scheme's colours are right in dark mode and under tinting. Its
      left padding is the page's `self._pad`, so it lines up with centred paper.
    - **Size and alignment come from a pure `title_metrics(line_height)`.** The title is
      11 px, or the largest measured size whose row fits the line (rows 9 → 10.5,
@@ -569,18 +607,73 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      Sublime's find. That stand-in is an unreal fixture by construction, so it tests the
      logic only: the real engine is measured by the probe, and gets one editor check
      after wiring, together with the calibration landing.
+
+   **Step 4 — the colour scheme.** A per-view scheme on every PDF tab (there is no
+   `find_ui` setting any more, see the list at the top of this item), generated from the
+   reader's own scheme, that hides what B′ leaves on the host line.
+   - **What it hides** (item 20): Sublime's match highlight around the folded match, and
+     whatever paints on the host line in the frames where a toggle has unfolded the
+     suffix (probe round 3). So `find_highlight`, `find_highlight_foreground`,
+     `selection`, `selection_border`, `inactive_selection`, `selection_foreground`,
+     `caret`, `block_caret`, `highlight`, `line_highlight`, `invisibles`, `misspelling`
+     and the three guides are the background, and `meta.suffix.pdfpane` (step 2) gets the
+     background as its foreground. Hiding a key that turns out not to matter costs
+     nothing. `background` and `foreground` are the reader's, so `_tint_colours`,
+     automatic inversion and the placeholder keep reading their own colours from
+     `view.style()`.
+   - **The fold marker is always the background** (his rule). The ellipsis is then drawn
+     at half the background (item 23): three faint dots on a dark scheme, a readable grey
+     on a light one, and only on one line, after the title of the page holding the suffix.
+     Making it vanish (twice the background) works on dark schemes only, at the cost of a
+     second rule and a `fold_marker` brighter than the background wherever Sublime might
+     draw that colour at full strength. His reasoning: *"If the glyph color is badly
+     readable (close to background), the glyph may not be noticed anyway, as it is just
+     three dots. If it is readable, the title can adopt its colour."*
+   - **So the title's colour follows the ellipsis when that reads well** (amends step 1).
+     Two candidates, each measured by its contrast ratio against the background: the
+     ellipsis colour (half the background) and the dimmed foreground (foreground and
+     background mixed half and half, what `a(0.5)` gave). The title takes the ellipsis
+     colour when its contrast is at least the dimmed foreground's, otherwise the dimmed
+     foreground; there is no threshold to choose. Breakers: `#7e7e7e` at 4.0 against
+     `#979898` at 2.8, so the ellipsis grey, and the `…` reads as part of the title.
+     Mariana: `#181c20` at 1.4 against `#848b95` at 3.5, so the dimmed foreground. It is a
+     pure function of the two colours, and the title memo drops when its answer changes.
+   - **The reader's colours come from one hidden output panel per window** (item 21),
+     created when needed and never shown. Its `style()` gives the scheme a normal tab in
+     that window would have, including a project's. For `"auto"`, the panel is set in turn
+     to the reader's `light_color_scheme` and `dark_color_scheme` and read each time (item
+     22), so the tab is never touched. From now on `view.style()` on a PDF tab reports OUR
+     scheme, so every scheme-change check in `restyle()` compares the panel's colours with
+     the ones the generated scheme was made from.
+   - **The files** live in `Packages/User/PdfPane/` (his: *"This is also how Terminus
+     handles it"*): one `Pages.sublime-color-scheme` for a fixed scheme, or `Pages
+     (light)` and `Pages (dark)` for `"auto"`, with the tab's own `color_scheme` set to
+     `"auto"` and its `light_color_scheme` / `dark_color_scheme` to the two files, so
+     Sublime picks by OS mode itself (item 21). The folder comes from
+     `sublime.packages_path()`, and the files are applied by resource path.
+   - **Timing** (items 22 and 23). A file that does not exist yet is written first and
+     applied only once `find_resources` lists it, about half a second; until then the
+     tab keeps the reader's scheme. After that the file is rewritten in place when the
+     reader's scheme changes: it reloads in about 177 ms without an error, showing the
+     previous colours in between.
+   - **When it runs:** the Preferences hook and `on_activated_async`, where `restyle`
+     runs today, and `plugin_loaded` for tabs restored from the last session.
+   - **Tests, each revert-checked:** the generated scheme's keys and colours from a given
+     pair of colours; the title-colour choice for Breakers, for Mariana (the two rows
+     above) and for a mid-grey background; the files and the tab's settings for a fixed
+     scheme and for `"auto"`; regeneration only when the panel's colours changed; no apply
+     before the file is listed, where the harness's fake `find_resources` must list a new
+     file only after a delay, or the test passes for the wrong reason; the folder found at
+     runtime, never spelled. In the editor: Breakers and Mariana, a switch between them,
+     `"auto"` with an OS switch, and a project with a scheme of its own.
 2. **§04, which that plan reshapes.**
-   - **The find prompt's mode chips** — needed only if the native panel does not land, and
-     so are `docs/VERIFY.md` §4's three presses. My recommendation, not yet his decision:
-     hold both until the plan above exists. Settled for them if they are needed: a
-     **left-anchored** row at `Region(0, 0)`, which holds under typing; `width` applies to
-     the pixel on our own prompt; `color(var(--…))` renders in a panel phantom; and the one
-     trap — a phantom left in the shared input widget leaks into Go to Line and every other
-     prompt, which `findui.py`'s `release()` already solves for the mark.
+   - **The find prompt's mode chips — dropped by him on 2026-09-12**, together with
+     `docs/VERIFY.md` §4's three presses: the prompt is only a fallback now (item 1), and a
+     fallback needs no chips. What was measured for them stays in the record above.
    - **The note editor** — untouched by the find panel and still open. The shipped prompt
      cannot show a multi-line note although its caption promises one. Two candidates,
      neither chosen: make the `pdfpane_note` output panel editable, or a phantom preview
-     beside the input (which is where VERIFY §4 would matter again).
+     beside the input (which would bring VERIFY §4's dropped presses back).
 3. **Decisions waiting for him:** whether a recompile should keep the previous build's
    pixels until the new ones land (the zoom fix deliberately left it); pyyaml as a test
    dependency; three ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo;
