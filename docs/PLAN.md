@@ -297,7 +297,57 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        cannot be sized by arithmetic: it is uniform only while its markup is identical on
        every page (one row, one font size, no wrap), and `calibrate()` absorbs whatever that
        height is. Open for the header step: a glyph from a fallback font in a section title
-       might make one page's row taller.
+       might make one page's row taller. *(Answered by round 18, item 13: the header moved
+       into an inline phantom, where it costs no height at all.)*
+
+   **Round 18, for the header step (2026-09-12, NativeFindProbe; his eyes plus the log, at
+   `line_height()` 18).** His decisions first: the title goes in an **inline phantom on the
+   page's empty line**, the strip above the page (*"let's check the inline phantom, so it is
+   above the page"*), and it says the page number and the section (*"Number plus
+   section"*).
+   13. **An inline title costs no height.** 11 px, 13 px, a `var()` colour, and a title with
+       CJK and an emoji all measured +0.0 px against an empty line. The control, the same
+       title in two rows, grew the line by 9.0 px, so growth would have shown. So the gap
+       between pages stays as it is, `Layout.chrome` and `calibrate()` are untouched, and
+       item 12's fallback-glyph question is gone: the glyphs rendered at the right size and
+       changed nothing (*"all render in correct size"*). What remains is one row, never
+       wrapped, in a font no taller than the line. By eye, 11 px sits at the top of the
+       strip and 13 px looks centred; bottom-aligning it is round 18b. `color(var(--foreground)
+       a(0.5))` renders in a view phantom too, not only in a panel.
+   14. **A fold that starts at a phantom's point hides that phantom, and the page's with
+       it.** The line folded from its first character measured 18 px instead of 80: the
+       title AND the block standing in for the page image were gone (*"8 is all folded"*).
+       With one character before the fold both stayed (80.0 px). Both phantoms sit at the
+       line's start, so under B′ **the host line must keep at least one character in front
+       of the suffix**. Today's number text always provided that character, which is why no
+       earlier round met this.
+   15. **A click on the title does not focus the tab; the strip to its right does**
+       (`drag_select`, caret at the line start, the view activated). On a line holding a
+       fold, a click puts an EMPTY caret at the fold's end, never a selection over the
+       suffix.
+   16. **Round 18b: the title bottom-aligns by padding computed from the line height.** At
+       three editor font sizes (8, 11 and 15; line heights 13, 18 and 23), an 11 px title
+       row was 13.5 px every time, so the title's px do not follow the editor font. The
+       largest `padding-top` that keeps the line's height is `floor(line_height − 13.5)`:
+       4 px at 18 and 9 px at 23, predicted and measured alike, and each pixel more adds
+       one to the line. At font 8 the 11 px row is taller than the line, and even 0 px adds
+       1 px. His pick, in the font-15 tab: 11 px at the bottom of the strip, over 13 px
+       (*"I prefer 14"*: 10 px there, one pixel past the 9 px that keeps the gap, so the
+       same look without the growth).
+   17. **Round 18c: a title row is as tall as its font size makes it, whatever the
+       script.** Latin, umlauts and ß, Greek and Cyrillic, CJK, emoji, math symbols, math
+       letters, Arabic and Hebrew, Thai and Devanagari: every 11 px row measured 13.5 px
+       (two-row controls, +9.0 each), and none grew the line at the 4 px bottom-align
+       padding. He asked for this measurement rather than a spare pixel: *"of course
+       measuring. It doesn't make sense to free some space for guessing."* Latin rows by
+       font size: 9 px 10.5, 10 px 12.0, 11 px 13.5, 12 px 14.5. So the rule is: the title
+       is 11 px, or the largest of these sizes whose row fits the line, and its padding is
+       `floor(line_height − row)`, recomputed when the editor's font size changes. At font
+       8 (line height 13) that is 10 px with 1 px of padding. Not covered: rows below 9 px
+       (editor fonts under about 7). Another platform's fonts can only change the row the
+       same way on every page, which `calibrate()` absorbs; the worst case is a gap a pixel
+       off bottom-aligned. By eye, round 18 confirmed CJK and emoji render at the right
+       size; the other scripts were measured but not looked at.
 
    **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
    now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
@@ -332,8 +382,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      beside the input (which is where VERIFY §4 would matter again).
 3. **Decisions waiting for him:** whether a recompile should keep the previous build's
    pixels until the new ones land (the zoom fix deliberately left it); pyyaml as a test
-   dependency; and four ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo,
-   and **a thin header line above each page** (his, 2026-09-12, from the native-find
+   dependency; three ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo;
+   and, once a fourth and now in item 1's plan, **a thin header line above each page** (his, 2026-09-12, from the native-find
    probe's grey banner: *"I like it"*). A one-line phantom row that says which page this
    is, the outline section it starts in, maybe more — so the gaps between pages can become
    true gaps instead of carrying `  3 / 338` in the code font. Constraints to design
@@ -343,7 +393,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    that shape; a header row inside the page phantom adds height, and that height must be
    the SAME on every page — one line, the section title shortened in Python to fit, a px
    line-height (whether minihtml honours it exactly is still to be measured), and the row
-   present even on a page with no section. A uniform row is exactly what `calibrate()`
+   present even on a page with no section. *(Superseded 2026-09-12: the header is now the
+   first step of item 1's plan, and round 18 moved it into an inline phantom on the empty
+   page line, where it adds no height. The uniformity and chrome constraints in the rest of
+   this note no longer apply; see step 0 items 13–15.)* A uniform row is exactly what `calibrate()`
    already absorbs into the per-page chrome, which is itself "line height plus phantom
    padding", and a press still maps to the right point because it is converted through
    that chrome; only the initial chrome estimate (24) should grow with it. *(Corrected
