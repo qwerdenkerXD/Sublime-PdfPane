@@ -445,10 +445,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      one character and suffix (item 14).
    - **The title is a second phantom per page**, `LAYOUT_INLINE` at `text_point(i, 0)`,
      in the same PhantomSet as the page and memoised beside `_html`. The markup lives in
-     `overlay.page_title(...)`: one `div` in the title colour step 4 computes from the
-     reader's scheme (amended 2026-09-12; it was `color(var(--foreground) a(0.5))`, which
-     renders in a view phantom, item 13). The title sits on the editor's background, not
-     on the paper, so the scheme's colours are right in dark mode and under tinting. Its
+     `overlay.page_title(...)`: one `div` in `color(var(--foreground) a(0.5))`, which
+     renders in a view phantom (item 13). The title sits on the editor's background, not
+     on the paper, so the scheme's foreground is right in dark mode and under tinting. Its
      left padding is the page's `self._pad`, so it lines up with centred paper.
    - **Size and alignment come from a pure `title_metrics(line_height)`.** The title is
      11 px, or the largest measured size whose row fits the line (rows 9 → 10.5,
@@ -622,22 +621,23 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      automatic inversion and the placeholder keep reading their own colours from
      `view.style()`.
    - **The fold marker is always the background** (his rule). The ellipsis is then drawn
-     at half the background (item 23): three faint dots on a dark scheme, a readable grey
-     on a light one, and only on one line, after the title of the page holding the suffix.
+     at half the background (item 23): three faint dots on a dark scheme, a grey on a
+     light one, and only on one line, after the title of the page holding the suffix.
      Making it vanish (twice the background) works on dark schemes only, at the cost of a
      second rule and a `fold_marker` brighter than the background wherever Sublime might
      draw that colour at full strength. His reasoning: *"If the glyph color is badly
      readable (close to background), the glyph may not be noticed anyway, as it is just
-     three dots. If it is readable, the title can adopt its colour."*
-   - **So the title's colour follows the ellipsis when that reads well** (amends step 1).
-     Two candidates, each measured by its contrast ratio against the background: the
-     ellipsis colour (half the background) and the dimmed foreground (foreground and
-     background mixed half and half, what `a(0.5)` gave). The title takes the ellipsis
-     colour when its contrast is at least the dimmed foreground's, otherwise the dimmed
-     foreground; there is no threshold to choose. Breakers: `#7e7e7e` at 4.0 against
-     `#979898` at 2.8, so the ellipsis grey, and the `…` reads as part of the title.
-     Mariana: `#181c20` at 1.4 against `#848b95` at 3.5, so the dimmed foreground. It is a
-     pure function of the two colours, and the title memo drops when its answer changes.
+     three dots."*
+   - **The title keeps the dimmed foreground**, `color(var(--foreground) a(0.5))` (step
+     1). Giving it the ellipsis colour where that reads well was written into this step
+     and taken back the same day, both of us agreeing. It recoloured every title to blend
+     three dots on one line; a `…` in the title's own colour reads as "this title was cut
+     short", and a title that really is cut would then show two; and the CSS variable
+     follows the scheme with no code, where matching needed contrast arithmetic, a literal
+     colour per tab and a memo drop. The one real argument for it, legibility (the dimmed
+     title is 2.8:1 on Breakers, the ellipsis grey 4.0), is a separate question: if
+     light-scheme titles prove too faint in daily use, the dimming changes for every
+     scheme alike.
    - **The reader's colours come from one hidden output panel per window** (item 21),
      created when needed and never shown. Its `style()` gives the scheme a normal tab in
      that window would have, including a project's. For `"auto"`, the panel is set in turn
@@ -659,8 +659,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    - **When it runs:** the Preferences hook and `on_activated_async`, where `restyle`
      runs today, and `plugin_loaded` for tabs restored from the last session.
    - **Tests, each revert-checked:** the generated scheme's keys and colours from a given
-     pair of colours; the title-colour choice for Breakers, for Mariana (the two rows
-     above) and for a mid-grey background; the files and the tab's settings for a fixed
+     pair of colours; the files and the tab's settings for a fixed
      scheme and for `"auto"`; regeneration only when the panel's colours changed; no apply
      before the file is listed, where the harness's fake `find_resources` must list a new
      file only after a delay, or the test passes for the wrong reason; the folder found at
