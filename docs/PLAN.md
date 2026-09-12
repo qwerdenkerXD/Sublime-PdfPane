@@ -665,6 +665,84 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      file only after a delay, or the test passes for the wrong reason; the folder found at
      runtime, never spelled. In the editor: Breakers and Mariana, a switch between them,
      `"auto"` with an OS switch, and a project with a scheme of its own.
+
+   **Step 5 — the wiring.** It connects the decoder (step 3), the groundwork (step 2)
+   and the scheme (step 4) to the viewer's search and to Sublime's panel, and retires
+   today's native-mode hooks. This is the step where the reader first sees B′.
+   - **One entry point, `findui.act(window, verb)`**, verb `next`, `prev`, `all` or
+     `research`. Every find action calls it and nothing else: the panel's enter,
+     shift+enter and F3 bindings (`pdf_pane_find_step`), F3 and shift+F3 in the tab
+     (`pdf_pane_find_next`), and the landing handler. Only inside it: the query, read
+     from the find field; the options, the one per-window state the decoder writes;
+     today's "enter straight after typing" restart (a changed query or changed options
+     start a new search before the step); and the timing, +0 ms whoever called.
+     `start_search` takes the page to start from as an argument, and `act` passes the
+     page of the remembered viewport (the pending restore target, else the last poll;
+     step 0 item 4), not `current_page()`, which a landing has just scrolled away.
+   - **Scrolling and moving the suffix happen only in `reveal_hit`.** A hit on another
+     page moves the suffix there with `set_suffix`; a move outside Sublime's own find
+     command does not scroll (step 0 item 8).
+   - **The landing handler**, `on_selection_modified` on a tab with a suffix. In the
+     landing's frame, with no vertical scroll and no search: `decoys.decide`; rule 10
+     (a stray landing is refolded and re-parked, nothing more); the options stored;
+     refold, x to 0, and the park reversed over the current set again. Then `act(verb)`
+     is queued at +0 ms, in order, so two clicks are two steps. Our own edits and parks
+     raise selection events too, and a busy flag ignores them. The calibration landing
+     (step 3) goes through the same handler flagged as ours: options read, nothing
+     acted on.
+   - **Typing** (`on_modified` of the find field): rewrite the suffix for the new query,
+     fold and park; record the viewport, since this event comes before Sublime's own
+     search; and set the typed flag, which expires with the 180 ms coalescing, because
+     the first keystroke into an empty field never lands (step 0 item 6). After the
+     coalescing, `act(research)`; a typed landing only reads the options. A multi-line
+     paste clears the suffix (rule 8).
+   - **The pre-hooks.** `show_panel` for find over a PDF tab only collapses the
+     selection to the suffix's start (rule 1's origin); one tick after the panel opens,
+     the suffix is laid on the reader's page, parked, and the calibration landing runs,
+     never inside the pre-hook (step 0 item 5). `find_next`, `find_prev` and `find_all`
+     going past are no longer replaced: their name is recorded as the expected verb, they
+     run, they land, and the handler takes the verb from the name. That covers Find All's
+     key; the Find menu reaches no hook, and its landings are decoded by where they fell.
+     Escape (`hide_panel {"cancel": true}`) runs `clear_search()` as the prompt's cancel
+     does, collapses the selection and leaves the suffix; step 0 item 7 showed escape
+     moves nothing, so the restore once planned for it goes. Any other `hide_panel`
+     collapses and keeps the highlights. The toggle commands going past are a
+     cross-check only (step 3). The unsupported commands (`find_under` and the like) keep
+     their messages until the edge-cases step.
+   - **F3 after escape re-finds** (his choice, 2026-09-12). Escape drops the search, so
+     the next `act(next)` starts again from the find field's query, exactly as a menu
+     Find Next landing on the decoys does, and as F3 does after closing the panel in any
+     text file. F3 opens find only when the field has no query at all. This changes
+     `docs/VERIFY.md` §3's check *"escape, and f3 once more: it opens find"*, which
+     tests today's build and stays until this step ships.
+   - **Putting the view back** (step 0 items 1 to 4): after every event of ours while the
+     panel is open (a landing, a keystroke, clearing the query), set at +0 ms, check at
+     +16, set once more if lost; per event, by a generation number, never by a time
+     window; while a restore is pending, the viewer's poll and every keystroke read its
+     target instead of the view, including `last_anchor` and the calibration anchor in
+     `poll()`, which read the view today; resolved once the check sees it held. The
+     target is the hit's position if `act` revealed one, otherwise the viewport from
+     before the event. A small `ViewportRestore` class driven by a clock that can be
+     faked, so all four rules are tested without Sublime.
+   - **The suffix's place and life.** The host line is the reader's page when the panel
+     opens and moves only with `reveal_hit`. The suffix lives as long as the find field
+     has a query. A tab that stops being the panel's target loses its suffix at once
+     (Q5); `note_active` already knows the target.
+   - **What goes:** `_find_instead` for the three find commands, `_find_afterwards` and
+     `_find_sel`; `native_step` and `native_count`, folded into `act`; `findui.mode()`,
+     `MODES`, the `bar` mode, `wanted()` and the `find_ui` setting. `pdf_pane_find`
+     always opens the native panel, unless the self-check has put that tab on the
+     fallback (edge-cases step); the prompt and its bindings stay for that fallback.
+   - **Tests, each revert-checked:** `act` is the only caller of `start_search`,
+     `step_search` and `count_all` outside the prompt fallback (checked on the source);
+     key-versus-landing parity, the same calls on a fake viewer and the same end state
+     for every verb; the landing frame neither scrolls vertically nor searches; the queue
+     keeps its order; typing coalesces and the typed flag expires; `ViewportRestore`
+     against each of step 0's four rules; the `show_panel` pre-hook never moves the
+     suffix; Q5; the calibration landing does not act; F3 after escape re-finds, and
+     opens find with an empty field. In the editor (VERIFY): step 0's scenarios on a real
+     PDF, namely typing mid-page, the buttons, the toggles, Find All, F3 in and out of the
+     panel, escape then F3, the menu's Find Next, and two PDF tabs.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips — dropped by him on 2026-09-12**, together with
      `docs/VERIFY.md` §4's three presses: the prompt is only a fallback now (item 1), and a
