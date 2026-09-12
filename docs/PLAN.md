@@ -503,6 +503,72 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      the host; the splice refusing an out-of-range region; and the keystroke cost at 782
      pages, timed in the harness. The harness's fake view must model a replace that moves
      a fold's start (item 19), or the refold test passes for the wrong reason.
+
+   **Step 3 — the decoder module.** It turns "where Sublime's find landed" into "what the
+   reader pressed, with which options". It reads and decides only: no search, no scroll,
+   no buffer edit. The wiring step connects it to the groundwork (step 2) and to `act`.
+   - **A new module, `decoys.py`, with no `sublime` import**: the probe's decoder, which
+     ran through rounds 7 to 17, as pure functions.
+     - `variants(query)`: the variant list in the order that makes the first hit
+       discriminate (flipped and glued, flipped, glued, exact), with a mutated family in
+       front for a query with regex metacharacters (`a.c` → `axc`) so regex mode can be
+       told from literal. An empty or multi-line query gets no decoys (rule 8).
+     - `layout(query)`: the suffix text and every variant's position relative to the
+       suffix's start (the prev, current and next sets, and the sentinel, an exact copy at
+       the end of the prev set). Relative, so it does not care where step 2 put the
+       suffix.
+     - `classify(layout, landing)`: prev-set variant, sentinel, current set, next set,
+       host space, or nowhere.
+     - `decide(...)`: the handler's table in the probe's order. A key's command name
+       seen in the pre-hook decides the verb wherever the landing fell; several regions →
+       `all`; typed → `research`; sentinel → `prev`; prev set → `research` (a toggle);
+       next set → `next`; current set → `research`, flagged as the "model wrong" signal.
+     - Rule 10: an empty selection is never a landing, and a landing decided by position
+       alone that `View.find` cannot reproduce is stray (refold, re-park, nothing more).
+     - The origin tracker: rule 1's origin moved through our own splices, one reading
+       only, since both readings of a point at a splice's start agreed (step 0 item 9).
+   - **No page-number lines any more.** Step 1 empties them, so rule 9 (a digit hit on a
+     page-number line) is gone. Its only remaining counterpart is a landing on the host
+     space, which only a space query can produce: a re-search with the options unknown,
+     if it reproduces.
+   - **Reproduction through an injected finder.** `reproduce(find, query, landing,
+     starts)` takes `find(pattern, start, flags)` as an argument: `view.find` in PdfPane,
+     a stand-in in the tests. It tries the eight flag combinations, running literal plus
+     whole word as an escaped regex (rule 6's quirk), from the starts the probe measured:
+     the current set's end (Find), its start and 0 (a toggle's wrapped re-search),
+     reverse from its start (Find Prev), Sublime's last landing (round 9), and the
+     tracked origin or the previous hit for typing (step 0 item 9).
+   - **When several combinations reproduce a landing** (a query with no case, like
+     `123`), the decoder takes the one closest to the stored options, changing as few
+     toggles as possible; the probe took the first in its list, which is arbitrary. What
+     the landing cannot tell stays as it was.
+   - **The options state: one per window, written only by decoded landings.** Every
+     landing reads the options, not only a toggle's, because the first variant hit
+     discriminates. Today's toggle tracking (`_TOGGLES`, `panel_flags`) stops being a
+     source and becomes a cross-check: a toggle command going past without a matching
+     decoded change is logged for the self-check. The options reach the search as
+     `pdftext.Flags`, which `start_search` already takes.
+   - **A calibration landing** (his choice, over accepting a stale state). Sublime's
+     toggles belong to the window and are shared with code tabs, and the replaced keys
+     (enter, F3) never land, so the stored options can be stale: regex toggled in a `.py`
+     tab, then enter on the restored query in the PDF's panel. So one tick after
+     `show_panel`, when the host moves anyway (step 0 item 5), and when a tab becomes the
+     target again, PdfPane runs Sublime's own `find_next` once, with a flag saying it is
+     ours. It lands, the decoder reads the options, and nothing is acted on; the view is
+     put back by step 0's rules like any landing. Skipped when the field is empty.
+   - **Only build 4149 and later**, the self-check's gate, so the probe's whole-word
+     fallback for older builds goes.
+   - **What it hands on:** `Decoded(verb, flags, stray, anomaly, reason)`. `act` takes the
+     verb and the flags, the handler takes `stray`, and the self-check (edge-cases step)
+     takes `anomaly` and `reason`.
+   - **Tests, pure, each revert-checked:** variants for mixed case, a query with no case
+     (`123`), regex metacharacters, a space, and a multi-line query; every layout
+     position; every region `classify` can answer, including the separators and the host
+     space; the decision table row by row; rule 10's three cases; the closest
+     combination; the origin tracker; `reproduce` against a stand-in finder that emulates
+     Sublime's find. That stand-in is an unreal fixture by construction, so it tests the
+     logic only: the real engine is measured by the probe, and gets one editor check
+     after wiring, together with the calibration landing.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips** — needed only if the native panel does not land, and
      so are `docs/VERIFY.md` §4's three presses. My recommendation, not yet his decision:
