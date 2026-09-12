@@ -233,7 +233,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      9's cause, the `find_highlight`-on-digits item and ctrl+a's `1 / 338` all go.
      `buffer_is_ours` keeps the line count only; the syntax scopes the suffix as hidden
      instead of dimming numbers.
-   - **Step 0 is measurements in his editor**, before anything is built: typing mid-page
+   - **Step 0 is measurements in his editor** (done 2026-09-12, results below), before anything is built: typing mid-page
      with the host line off-screen (does a frame flicker per keystroke — the biggest
      risk, because it is the common case); what escape/cancel restores; the suffix moved
      outside a find command's frame; a landing after a page move against the tracked
@@ -250,6 +250,54 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      MENU's entries (a menu dispatch reaches no hook). The suffix's lifetime is unchanged,
      but its reason narrows to those last two: without decoys, a menu Find Next finds
      nothing — cleanly "Unable to find" once the header has emptied the lines.
+
+   **Step 0, measured in his editor on 2026-09-12** (NativeFindProbe rounds 17 to 17h;
+   every answer is his eyes plus the log):
+   1. **Typing and clicks mid-page.** Sublime scrolls to the decoy line on every landing (it
+      centres a found line). Putting the view back is invisible when it takes. It must be
+      set at **+0 ms, verified at +16 ms and set once more if lost**: at +0 ms alone about
+      half the attempts did not take (cause unknown; a lost set is applied late, at the
+      next press), and waiting 16 or 50 ms takes every time but paints the jump — *"[16]
+      and [50] are not an option. They flicker."* Not the smooth scroll: `scroll_speed` 0
+      changed nothing.
+   2. **Every event of ours restores the view**, not only landings. Clearing the query moves
+      it without any landing (a minimal scroll, the line to the top edge) and is put back
+      the same way.
+   3. **Per event, never per time window.** An older restore's bookkeeping suppressed a
+      newer one (a probe bug, 17f, fixed in 17g).
+   4. **While a restore is pending, nothing reads the view as the reader's position** —
+      neither the poll nor a keystroke; both take the pending target, and a restore is
+      resolved once verified held. A keystroke outrunning a restore made the probe
+      "restore" to the displaced view (17g, fixed in 17h): *"no jump anymore, even when
+      aggressive."* With PdfPane's asynchronous search this is the ordinary case.
+   5. **Moving the decoys inside the `show_panel` pre-hook kills search-as-you-type** for the
+      whole panel session: no landing, no match highlights. Moved one tick after the panel
+      opened, typing lands. So the host line moves after `show_panel`, never in its
+      pre-hook.
+   6. **Typing landings are not guaranteed.** The first keystroke into an empty field never
+      landed (Sublime highlighted the matches and moved no selection). The typing flag has
+      to expire on its own, and the self-check cannot demand a landing per keystroke.
+      Highlight matches on or off made no difference.
+   7. **Escape** (`hide_panel {"cancel": true}`) puts nothing back: selection and view are
+      unchanged.
+   8. **Moving the decoys outside a find command's frame does not scroll** (*"no move"*), so
+      an asynchronous `reveal_hit` may move them.
+   9. **The origin after a page move.** The first keystroke is reproduced from rule 1's
+      origin tracked through our own edits (both readings of a point at a replaced
+      region's start agree); later keystrokes search on from the previous hit.
+   10. **Replaced keys keep the find history** — enter through PdfPane's binding and the
+       Find button both leave the query in the panel's history (*"history works, for either
+       way"*).
+   11. **An empty line is exactly as tall as a numbered one** (80.0 px against 80.0 px with
+       the same block below), and a click on it still puts the caret there, so the page
+       lines can be emptied without losing click-to-focus.
+   12. **minihtml does not take a px line-height as the exact row height.** One 11 px row at
+       `line-height: 16px` adds 19 px, 13 px text at the same line-height 20 px, three rows
+       48 px, the natural line-height 18 px — identical at +400 and +1500 ms. So the header
+       cannot be sized by arithmetic: it is uniform only while its markup is identical on
+       every page (one row, one font size, no wrap), and `calibrate()` absorbs whatever that
+       height is. Open for the header step: a glyph from a fallback font in a section title
+       might make one page's row taller.
 
    **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
    now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
