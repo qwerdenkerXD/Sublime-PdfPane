@@ -192,6 +192,65 @@ class TestEscapeClearsTheSearch(unittest.TestCase):
                              "%s binds nothing to these context keys" % name)
 
 
+class TestF3WalksInAPdfTab(unittest.TestCase):
+    """f3 / shift+f3 walk the matches in a PdfPane tab, prompt open or not.
+
+    Lost in 0182fa3 together with escape (above), while README went on
+    promising "Find next / previous, anywhere". Restored with one change:
+    the keys pass `from_key`, because Sublime consults is_enabled before a
+    bound command, and the command's old answer -- False while nothing is
+    searched -- handed f3 to Sublime's own find_next over the page numbers.
+    """
+
+    def command_methods(self):
+        source = open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8").read()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.ClassDef) \
+                    and node.name == "PdfPaneFindNextCommand":
+                return source, dict((f.name, f) for f in node.body
+                                    if isinstance(f, ast.FunctionDef))
+        self.fail("PdfPaneFindNextCommand is gone")
+
+    def test_every_os_keymap_binds_the_pair_in_a_pdf_tab(self):
+        for name in OS_KEYMAPS:
+            for key, forward in (("f3", True), ("shift+f3", False)):
+                found = [b for b in keymap(name)
+                         if b.get("keys") == [key]
+                         and b.get("command") == "pdf_pane_find_next"]
+                self.assertEqual(len(found), 1, "%s: %s" % (name, key))
+                self.assertEqual(found[0].get("args"),
+                                 {"forward": forward, "from_key": True},
+                                 "%s: %s" % (name, key))
+                self.assertEqual(found[0].get("context"),
+                                 [{"key": "setting.pdf_pane", "operand": True}],
+                                 "%s: %s" % (name, key))
+
+    def test_run_and_is_enabled_both_accept_every_argument_the_keys_pass(self):
+        # Sublime hands the binding's args to is_enabled as well as run; a
+        # parameter missing from either is a TypeError on every press.
+        _, methods = self.command_methods()
+        for method in ("run", "is_enabled"):
+            params = set(a.arg for a in methods[method].args.args)
+            self.assertLessEqual({"forward", "from_key"}, params, method)
+
+    def test_a_key_is_enabled_with_nothing_searched(self):
+        import textwrap
+        source, methods = self.command_methods()
+        code = textwrap.dedent(ast.get_source_segment(source,
+                                                      methods["is_enabled"]))
+        namespace = {}
+        exec(code, namespace)
+        is_enabled = namespace["is_enabled"]
+
+        class NothingSearched:
+            def viewer(self):
+                return None
+        tab = NothingSearched()
+        self.assertIs(is_enabled(tab, forward=True, from_key=True), True)
+        # And the palette's greying is kept: no key, no search, disabled.
+        self.assertFalse(is_enabled(tab, forward=True))
+
+
 class TestMenuCaptions(unittest.TestCase):
     """A menu entry that names what is under the pointer must NOT carry a
     static caption.

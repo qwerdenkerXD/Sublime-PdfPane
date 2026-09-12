@@ -17,7 +17,7 @@ Cross things off as you go and add a note under any that misbehaves. That is
 what the last four rounds ran on and it worked — every bug in this file was
 found by opening a tab, and several had a green probe standing over them.
 
-Nothing here can be answered headlessly. **517 tests and 17 probes cannot
+Nothing here can be answered headlessly. **520 tests and 17 probes cannot
 open a window.**
 
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
@@ -79,6 +79,11 @@ save refusal. Two consequences reach ordinary reading:
       nothing of ours. Known and left for the native-panel plan: with a panel
       visible, the first escape clears the highlights rather than closing
       the panel, exactly as before 0182fa3.
+- [ ] **F3 walks in a PDF tab again** (restored 2026-09-12, lost in the same
+      commit). Search, then click the page's margin so the focus is in the
+      tab, and press f3 / shift+f3 there: next / previous match. Then escape,
+      and f3 once more: it opens find, rather than doing nothing or jumping
+      to a page number.
 - [ ] **Does right-click-to-focus become reflex?** Live with it a few days.
       A left click reaches us only through an anchor, so the alternatives
       are the margin strip (one block to put back) or a wider page gap —

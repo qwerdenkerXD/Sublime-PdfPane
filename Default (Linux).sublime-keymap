@@ -172,6 +172,21 @@
             {"key": "pdfpane_searching", "operand": true}
         ]
     },
+    {
+        // Find next / previous anywhere in a PdfPane tab, prompt open or not.
+        // Lost in the same commit as escape above and restored the same day.
+        // `from_key` makes is_enabled answer True, so with nothing searched
+        // yet the press opens find instead of falling through to Sublime's
+        // own find_next -- which searches the buffer of page numbers.
+        "keys": ["f3"], "command": "pdf_pane_find_next",
+        "args": {"forward": true, "from_key": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["shift+f3"], "command": "pdf_pane_find_next",
+        "args": {"forward": false, "from_key": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
 
     // -- Sublime's find panel, over a PdfPane tab --------------------------
     // The bindings are what actually drives it. Returning a replacement

@@ -1649,8 +1649,18 @@ class PdfPaneFindCommand(PdfPaneBase):
 
 
 class PdfPaneFindNextCommand(PdfPaneBase):
+    """f3 / shift+f3 in a PdfPane tab, and the palette's Find next/previous.
 
-    def run(self, edit, forward=True):
+    `from_key` is what the key bindings pass, and it exists because Sublime
+    consults is_enabled before running a bound command: a False there
+    hands the key to the next binding, and for f3 that is Sublime's own
+    find_next over a buffer of page numbers. So a key is always enabled and
+    run() decides -- including the branch below that opens find when
+    nothing has been searched yet, which the key could never reach before.
+    The palette passes no `from_key` and keeps the greying.
+    """
+
+    def run(self, edit, forward=True, from_key=False):
         viewer = self.loaded()
         if not viewer:
             return
@@ -1661,7 +1671,9 @@ class PdfPaneFindNextCommand(PdfPaneBase):
         if message:
             sublime.status_message(message)
 
-    def is_enabled(self):
+    def is_enabled(self, forward=True, from_key=False):
+        if from_key:
+            return True
         viewer = self.viewer()
         return viewer is not None and viewer.search is not None
 

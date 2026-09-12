@@ -105,7 +105,7 @@ output and the two self-check views. Nothing else to do.
 
 ## Where 2026-09-11 left it — READ THIS FIRST
 
-**517 tests, 17 probes.** *(Updated 2026-09-12, while planning item 1 below.)*
+**520 tests, 17 probes.** *(Updated 2026-09-12, while planning item 1 below.)*
 
 **§08 of the UX review — its whole ordered plan — is finished, measurements included.**
 It is a FIVE-item list (this file said "three of six" for a fortnight; count the artifact,
@@ -240,10 +240,16 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      origin; whether replaced keys drop queries from the panel's ↑/↓ history; an empty
      line's rendered height against today's; whether minihtml honours a px line-height
      exactly.
-   - **Still open:** Q5 — a tab that stops being the target loses its suffix at once?
-     And **F3 / shift+F3 in a PDF tab**, lost in 0182fa3 together with escape (below):
-     restore the binding, which makes a closed-panel F3 a replaced key again rather than a
-     landing?
+   - **A tab that stops being the target loses its suffix at once** (Q5); F3 back there
+     re-lays it. His reason: *"keeping it in the old one could introduce edge cases that
+     break the search."*
+   - **F3 / shift+F3 in a PDF tab are bound again** (his *"restore F3 now"*; see below).
+     This amends the "lands" bullet above: F3 with focus in the tab — panel closed, or
+     open but unfocused — is a REPLACED key through that binding, not a landing. What
+     still lands: the panel's buttons and toggles, typing, Find All's key, and the Find
+     MENU's entries (a menu dispatch reaches no hook). The suffix's lifetime is unchanged,
+     but its reason narrows to those last two: without decoys, a menu Find Next finds
+     nothing — cleanly "Unable to find" once the header has emptied the lines.
 
    **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
    now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
@@ -256,8 +262,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    `on_query_context` answers is bound on every OS** — the general form, which would have
    caught this. The same commit also dropped **F3 / shift+F3 → `pdf_pane_find_next`**
    under `setting.pdf_pane`, so README's *"f3 / shift+f3 — Find next / previous,
-   anywhere"* has been false in prompt mode since; not restored, because it is tangled
-   with the decision above.
+   anywhere"* was false in prompt mode for three weeks. **Restored the same day** (his
+   *"restore F3 now"*), with one change: the keys pass `from_key`, so the command's
+   `is_enabled` answers True for a key. Its old answer — False while nothing is searched
+   — is a gate Sublime consults, and it handed f3 to Sublime's own `find_next` over the
+   page numbers; `run()`'s "nothing searched yet, open find" branch was unreachable from
+   the key. The palette rows pass no `from_key` and keep their greying. Three more wiring
+   tests, all revert-checked: the pair on every OS, `run` and `is_enabled` accepting
+   every argument the keys pass, and a key enabled with nothing searched.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips** — needed only if the native panel does not land, and
      so are `docs/VERIFY.md` §4's three presses. My recommendation, not yet his decision:
