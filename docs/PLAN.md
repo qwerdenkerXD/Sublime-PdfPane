@@ -356,6 +356,22 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        second row should add about 13.5. That is unexplained and not used. So a title's
        length cannot make one page taller; its only cost is width, which past the
        viewport means a horizontal scrollbar.
+   19. **Round 19, for step 2: the host line.** Six empty page lines laid out like
+       PdfPane's (a title and a page phantom per line, one PhantomSet, a cache of
+       line-start points shifted by our own splices). A space and a suffix were put on
+       line 3 and folded after the space, then replaced, moved to line 5, cleared, and put
+       on line 2. By eye: *"all there, all gaps normal … only the fold marker moved."*
+       Three answers from the log:
+       - **A phantom at an insertion or deletion point stays at the line start** (5 of 5),
+         before the space, so the fold at +1 never hides the page (item 14).
+       - **Our own splices need no push.** The shifted cache equalled a fresh `text_point`
+         list every time, and the next push kept all 12 phantoms, adding and erasing none
+         (3 of 3).
+       - **A fold does not follow a replace of its text.** The suffix at (3, 42) was left
+         with its fold at (9, 42). Sublime's `replace` diffs old and new text, the fold's
+         start moved with the changed part, and six characters of the suffix were unfolded
+         until our refold, in the same call, merged it back into one fold. A refold left a
+         caret outside the fold where it was.
 
    **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
    now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
@@ -439,6 +455,54 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      the bottom of the strip and follow a change of the editor's font size; a document
      with no outline; a very long section title is cut, raises no horizontal scrollbar at
      fit-width, and shows whole as a tooltip; a narrow centred page; a dark scheme.
+
+   **Step 2 — the buffer groundwork.** Code that puts a folded suffix on one page line,
+   moves it and takes it away, knowing nothing about find. Nothing calls it until the
+   wiring step, so the reader sees no change; it ships with B′.
+   - **The host line's shape:** one plain space (his choice), then the suffix, folded from
+     the character after the space to the line's end. Every other line stays empty. The
+     space keeps the fold off the line start, where it would hide the title and the page
+     (item 14); both phantoms stay before it through every insert and delete (item 19).
+   - **On `Viewer`, UI thread only.** `set_suffix(page, text)`: on the same host line one
+     splice replaces the suffix; on another line, the old host's space and suffix are
+     deleted and `" " + text` is inserted at the new line's start. Then it refolds and
+     returns the suffix's region. `clear_suffix()` deletes the space and the suffix, so
+     every line is empty again. `suffix_region()` gives the current region. The state is
+     `self._host = (page, length)` or None, and `write_buffer` resets it, so every rebuild
+     or repair starts clean.
+   - **Every splice refolds the exact suffix region, in the same call.** A fold does not
+     follow a replace of its text (item 19), so the groundwork never relies on the fold's
+     own tracking, and there is no "refold only if lost". Folding moves a caret inside the
+     fold to the fold's end (rule 2), so the decoder re-parks after every splice; the
+     groundwork does not touch the selection.
+   - **A narrow edit command**, `pdf_pane_splice(a, b, text)`. It replaces just that
+     region, toggles read-only around the edit the way `write_buffer` does, and refuses a
+     region outside the buffer. `pdf_pane_replace` stays for whole-buffer writes.
+   - **The point cache shifts instead of rebuilding.** A splice of `delta` characters on
+     line h adds `delta` to every cached point after h and to `_points_size`, and keeps
+     `_pushed`: Sublime has already moved the phantoms, and the next push redraws nothing
+     (item 19). So a keystroke costs one splice, one refold and a shift of the cached
+     integers: no `text_point` calls and no phantom push. The size check stays as the
+     safety net for any edit that is not ours, such as an external reload. `apply_phantoms`
+     is the only cache of buffer points; the other `rowcol`/`substr` readers in
+     `pdfpane.py` run on `.tex` views.
+   - **`buffer_is_ours`** becomes `view.size() == n − 1 + (1 + len(suffix) if a host
+     exists else 0)`, still exact.
+   - **The syntax gets its rule:** `^ .*`, scoped `meta.suffix.pdfpane` and coloured in the
+     colour-scheme step (folded text does not paint). The old argument that a clobbered
+     buffer should look wrong until it is repaired no longer weighs: a repair comes within
+     a poll tick (125 ms).
+   - **Undo.** Keyboard undo in a PDF tab is already intercepted. Edit ▸ Undo from the
+     menu is not, and it can undo a splice; the size check then fails, `ensure_buffer`
+     rewrites, and `_host` resets. The decoys come back with the next `act`, which is the
+     edge-cases step's business.
+   - **Tests, each revert-checked:** the buffer's shape after set, move and clear; a
+     refold after every splice, with the fold equal to the suffix region; shifted points
+     equal to a fresh `text_point` list; `_pushed` kept after a splice; `buffer_is_ours`
+     true in every state of ours and false after a foreign edit; `write_buffer` resetting
+     the host; the splice refusing an out-of-range region; and the keystroke cost at 782
+     pages, timed in the harness. The harness's fake view must model a replace that moves
+     a fold's start (item 19), or the refold test passes for the wrong reason.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips** — needed only if the native panel does not land, and
      so are `docs/VERIFY.md` §4's three presses. My recommendation, not yet his decision:
