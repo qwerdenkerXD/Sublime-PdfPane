@@ -128,6 +128,70 @@ class TestWiring(unittest.TestCase):
             self.assertIn(command, defined)
 
 
+OS_KEYMAPS = ("Default (Linux).sublime-keymap",
+              "Default (OSX).sublime-keymap",
+              "Default (Windows).sublime-keymap")
+
+
+def keymap(name):
+    with open(os.path.join(ROOT, name), "r", encoding="utf-8") as f:
+        return json.loads(strip_comments(f.read()))
+
+
+class TestEscapeClearsTheSearch(unittest.TestCase):
+    """Escape in a PdfPane tab takes the highlights off.
+
+    Lost for three weeks without a sound: 0182fa3 (2026-08-19) rewrote the
+    escape entry into the alt+w binding while replacing the find panel with
+    the prompt, and its message lists everything that came out except this.
+    The command, its "Bound to escape" docstring, the context key it was
+    gated on and the README row all stayed, so every piece of evidence but
+    the keymap said it was there.
+    """
+
+    def test_every_os_keymap_binds_escape_to_clear_the_search(self):
+        for name in OS_KEYMAPS:
+            found = [b for b in keymap(name)
+                     if b.get("keys") == ["escape"]
+                     and b.get("command") == "pdf_pane_find_clear"]
+            self.assertEqual(len(found), 1,
+                             "%s: escape -> pdf_pane_find_clear" % name)
+            context = dict((c["key"], c.get("operand", True))
+                           for c in found[0].get("context", []))
+            # Both gates. Without the second, escape is swallowed in every
+            # PdfPane tab whether or not anything is highlighted.
+            self.assertIs(context.get("setting.pdf_pane"), True, name)
+            self.assertIs(context.get("pdfpane_searching"), True, name)
+
+    def test_every_context_key_we_answer_is_bound_on_every_os(self):
+        """A context key no binding uses is wiring whose other end is gone.
+
+        The general form of the loss above: on_query_context went on
+        answering `pdfpane_searching` for a binding that no longer existed.
+        """
+        source = open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8").read()
+        tree = ast.parse(source)
+        answered = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) \
+                    and node.name == "on_query_context":
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Compare) \
+                            and isinstance(sub.left, ast.Name) \
+                            and sub.left.id == "key":
+                        for const in sub.comparators:
+                            value = getattr(const, "value",
+                                            getattr(const, "s", None))
+                            if isinstance(value, str):
+                                answered.add(value)
+        self.assertTrue(answered, "found no context key -- the scan is stale")
+        for name in OS_KEYMAPS:
+            used = set(c["key"] for b in keymap(name)
+                       for c in b.get("context", []))
+            self.assertEqual(answered - used, set(),
+                             "%s binds nothing to these context keys" % name)
+
+
 class TestMenuCaptions(unittest.TestCase):
     """A menu entry that names what is under the pointer must NOT carry a
     static caption.

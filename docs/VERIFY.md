@@ -17,7 +17,7 @@ Cross things off as you go and add a note under any that misbehaves. That is
 what the last four rounds ran on and it worked — every bug in this file was
 found by opening a tab, and several had a green probe standing over them.
 
-Nothing here can be answered headlessly. **473 tests and 17 probes cannot
+Nothing here can be answered headlessly. **517 tests and 17 probes cannot
 open a window.**
 
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
@@ -25,8 +25,9 @@ of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
 plan, ending with the page-number line and the two measurements on
 2026-09-07.
 
-**Next session plans Sublime's native find panel into PdfPane** — `docs/PLAN.md`,
-*"Where 2026-09-11 left it"*, item 1. Section 4 below matters only for the find prompt's
+**Planning Sublime's native find panel into PdfPane began 2026-09-12** — `docs/PLAN.md`,
+*"Where 2026-09-11 left it"*, item 1, has the decisions so far; the plan starts with
+measurements in your editor (its step 0), which will land here. Section 4 below matters only for the find prompt's
 chips and for one of the note editor's two candidates, and the chips may not be needed
 at all if the native panel lands — so it can wait for that plan. Everything else can be
 done in any order: section 5 checks the failed page and search on
@@ -71,6 +72,13 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] Copy the single-key bindings out of `Example.sublime-keymap` (it
       follows `less`: `/`, `n`, `N`, `s`) and check they stay confined to
       PDF tabs.
+- [ ] **Escape clears the highlights again** (restored 2026-09-12; lost in
+      0182fa3). Search, then click into the page's margin so the focus is in
+      the PDF tab, and press escape: the highlights go. With nothing
+      highlighted, escape in a PdfPane tab does whatever it did before —
+      nothing of ours. Known and left for the native-panel plan: with a panel
+      visible, the first escape clears the highlights rather than closing
+      the panel, exactly as before 0182fa3.
 - [ ] **Does right-click-to-focus become reflex?** Live with it a few days.
       A left click reaches us only through an anchor, so the alternatives
       are the margin strip (one block to put back) or a wider page gap —

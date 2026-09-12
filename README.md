@@ -155,7 +155,7 @@ Inside a PdfPane tab:
 | `enter` / `shift+enter` | Next / previous match, without closing it |
 | `alt+r` / `alt+c` / `alt+w` | Regex, case sensitivity, whole word |
 | `f3` / `shift+f3` | Find next / previous, anywhere |
-| `escape` | Close the find bar, or clear the highlights |
+| `escape` | Close the find prompt, or clear the highlights |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are

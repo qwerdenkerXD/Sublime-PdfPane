@@ -105,7 +105,7 @@ output and the two self-check views. Nothing else to do.
 
 ## Where 2026-09-11 left it — READ THIS FIRST
 
-**515 tests, 17 probes, tree clean.** *(Updated at the end of the session, 2026-09-12.)*
+**517 tests, 17 probes.** *(Updated 2026-09-12, while planning item 1 below.)*
 
 **§08 of the UX review — its whole ordered plan — is finished, measurements included.**
 It is a FIVE-item list (this file said "three of six" for a fortnight; count the artifact,
@@ -187,6 +187,77 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      it on his 782-page file), a generated colour scheme in `Packages/User` that follows an
      `auto` light/dark scheme, and the page syntax and `buffer_is_ours` accepting the
      suffix. Measured on Windows, build 4200, only.
+
+   **Decided while planning, 2026-09-12** — the plan itself is not written yet; these are
+   its inputs, each agreed one at a time:
+   - **The keys stay replaced where a binding can replace them** (enter, shift+enter, f3,
+     shift+f3 while the panel has focus). His condition: *"having two paths means they must
+     behave the same by construction. If F3 walks differently than 'Find', it is a crucial
+     inconsistency."* So ONE entry point, `findui.act(window, verb)`, verb ∈ next / prev /
+     all / research, called by the key commands and by the landing decoder alike. Inside
+     it and only there: the query (read from the widget), the options (ONE stored state
+     per window, written only by decoded toggle landings; the toggle commands going past
+     are a cross-check, and `panel_flags` stops being a source), today's "enter straight
+     after typing" restart, and the timing (+0 ms always). Scroll and the suffix move
+     happen only in `reveal_hit`. Held by a wiring test and a key-vs-landing parity test,
+     both revert-checked. The one known asymmetry: a button lets Sublime scroll to the
+     host line first; the +0 ms reveal makes the end state identical.
+   - **Every other find press LANDS** (amended the same day): the panel bindings need
+     `panel_has_focus`, so F3 with the panel closed or unfocused, and Find All's key, reach
+     Sublime's own `find_*` — where a hook replacement is recorded NOT to take (*"Adopting
+     it properly"*, below). Under B′ the hooks stop replacing `find_next` / `find_prev` /
+     `find_all`: they run, land, the pre-hook's name gives the verb, and the decoder calls
+     `act`. `_find_afterwards` goes. One `act` per press by construction.
+   - **Decode in the landing's frame, act at +0 ms.** In the frame: classify, rule 10,
+     infer and store the options, the typing self-check, refold, x to 0, re-park — no
+     vertical scroll, no search. Landings are queued (two clicks are two steps); typing
+     coalesces at 180 ms as today.
+   - **The host line is the reader's page**, set at panel open and moved only by
+     `reveal_hit`, never on scroll. At fit-width a page is taller than the viewport, so
+     mid-page NO number line is on screen — the common case — and Sublime will scroll to
+     the host on every landing. So **after every landing the viewport is PdfPane's
+     decision** at +0 ms: the reveal target, or the viewport from BEFORE the landing
+     (typing: recorded in the widget's `on_modified`, which precedes Sublime's search;
+     buttons: the viewer's last poll). `act` starts from that remembered viewport, not
+     `self.visible` — `start_search` begins at `current_page()`. The self-check's anchor
+     prediction follows rule 1's origin through our own suffix moves.
+   - **The suffix lives as long as the tab has a query**, not as long as the panel is
+     open — a closed-panel F3 needs decoys to land on. The panel closing collapses the
+     selection. **Escape** (`hide_panel {"cancel": true}`, pre-hook) dismisses AND clears
+     the bands, as the prompt's `cancelled()` does; the suffix stays, so F3 re-finds. Any
+     other `hide_panel` collapses and keeps the bands. The viewport is recorded exactly
+     in the pre-hook and put back at +0 ms if Sublime's cancel moved it.
+   - **The page header is folded in, as a step BEFORE B′** (his, *"fold it in before
+     B′"*): the `  3 / 338` text drops and the lines stay, empty (item 3 below has the
+     header's constraints). Sublime's find then has nothing to hit but the suffix — rule
+     9's cause, the `find_highlight`-on-digits item and ctrl+a's `1 / 338` all go.
+     `buffer_is_ours` keeps the line count only; the syntax scopes the suffix as hidden
+     instead of dimming numbers.
+   - **Step 0 is measurements in his editor**, before anything is built: typing mid-page
+     with the host line off-screen (does a frame flicker per keystroke — the biggest
+     risk, because it is the common case); what escape/cancel restores; the suffix moved
+     outside a find command's frame; a landing after a page move against the tracked
+     origin; whether replaced keys drop queries from the panel's ↑/↓ history; an empty
+     line's rendered height against today's; whether minihtml honours a px line-height
+     exactly.
+   - **Still open:** Q5 — a tab that stops being the target loses its suffix at once?
+     And **F3 / shift+F3 in a PDF tab**, lost in 0182fa3 together with escape (below):
+     restore the binding, which makes a closed-panel F3 a replaced key again rather than a
+     landing?
+
+   **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
+   now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
+   `pdf_pane_find_clear` binding into the alt+w binding, and its message lists everything
+   that came out except this. Everything else said it was still there — the command and
+   its *"Bound to escape"* docstring, the `pdfpane_searching` context key, the README row
+   — so it went unnoticed for three weeks: escape cleared the highlights only while the
+   prompt was open. Restored as it was in all three keymaps; two wiring tests, both
+   revert-checked: the binding and both its gates on every OS, and **every context key
+   `on_query_context` answers is bound on every OS** — the general form, which would have
+   caught this. The same commit also dropped **F3 / shift+F3 → `pdf_pane_find_next`**
+   under `setting.pdf_pane`, so README's *"f3 / shift+f3 — Find next / previous,
+   anywhere"* has been false in prompt mode since; not restored, because it is tangled
+   with the decision above.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips** — needed only if the native panel does not land, and
      so are `docs/VERIFY.md` §4's three presses. My recommendation, not yet his decision:

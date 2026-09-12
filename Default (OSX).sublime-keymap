@@ -162,6 +162,21 @@
         "keys": ["super+f"], "command": "pdf_pane_find",
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
+    {
+        // Take the highlights off. Gated on a search actually running: a
+        // binding is chosen by its context alone, so an unconditional escape
+        // here would swallow the key in every PdfPane tab.
+        //
+        // Restored 2026-09-12. 0182fa3 ("The input field only", 2026-08-19)
+        // rewrote this entry into the alt+w binding below, and its message
+        // does not list it among what came out -- so for three weeks escape
+        // cleared the highlights only while the prompt was open.
+        "keys": ["escape"], "command": "pdf_pane_find_clear",
+        "context": [
+            {"key": "setting.pdf_pane", "operand": true},
+            {"key": "pdfpane_searching", "operand": true}
+        ]
+    },
 
     // -- Sublime's find panel, over a PdfPane tab --------------------------
     // The bindings are what actually drives it. Returning a replacement
