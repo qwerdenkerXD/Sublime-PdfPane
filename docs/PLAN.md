@@ -348,6 +348,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        same way on every page, which `calibrate()` absorbs; the worst case is a gap a pixel
        off bottom-aligned. By eye, round 18 confirmed CJK and emoji render at the right
        size; the other scripts were measured but not looked at.
+   18. **Round 18d: an inline title never wraps; it runs on.** A title of about 320
+       characters in words, one long unbroken word, and one with `white-space:nowrap` all
+       stayed one row (+0.0 px) and widened the layout past the 1433 px viewport (1971
+       and 1989 px, about 6.1 px per character at 11 px): *"it is one long line"*. Only an
+       explicit `width:400px` box wrapped, and it grew the line by just 3.0 px where a
+       second row should add about 13.5. That is unexplained and not used. So a title's
+       length cannot make one page taller; its only cost is width, which past the
+       viewport means a horizontal scrollbar.
 
    **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
    now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
@@ -368,6 +376,69 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    the key. The palette rows pass no `from_key` and keep their greying. Three more wiring
    tests, all revert-checked: the pair on every OS, `run` and `is_enabled` accepting
    every argument the keys pass, and a key enabled with nothing searched.
+
+   **The plan, step by step** (written from 2026-09-12; each step shown to him before it
+   went in). Order: page header → buffer groundwork → decoder module → colour scheme →
+   wiring → edge cases → docs. Step 1 stands on its own and can ship on its own: it is
+   useful without B′, and it empties the lines B′ writes its suffix into.
+
+   **Step 1 — the page header.** The `  3 / 338` text leaves the buffer, and the page
+   lines stay, empty. Each page's line carries a title in the strip above the page, in
+   his format: `page 3 of 338 · 2.1 Methods`.
+   - **Buffer.** `write_buffer` writes `"\n" * (n - 1)`. That is still one row per page,
+     so `Layout`, `text_point(i, 0)` and the click strip are unchanged (step 0 item 11).
+     `buffer_is_ours` becomes `view.size() == n - 1`, exact and cheaper than today's line
+     count plus last line. B′'s groundwork later relaxes it to that plus the host line's
+     one character and suffix (item 14).
+   - **The title is a second phantom per page**, `LAYOUT_INLINE` at `text_point(i, 0)`,
+     in the same PhantomSet as the page and memoised beside `_html`. The markup lives in
+     `overlay.page_title(...)`: one `div` in `color(var(--foreground) a(0.5))`, which
+     renders in a view phantom (item 13). The title sits on the editor's background, not
+     on the paper, so the scheme's foreground is right in dark mode and under tinting. Its
+     left padding is the page's `self._pad`, so it lines up with centred paper.
+   - **Size and alignment come from a pure `title_metrics(line_height)`.** The title is
+     11 px, or the largest measured size whose row fits the line (rows 9 → 10.5,
+     10 → 12.0, 11 → 13.5, 12 → 14.5 px; item 17). Its `padding-top` is
+     `floor(line_height − row)`, which puts it at the bottom of the strip without growing
+     the line (item 16). Below 9 px it is 9 px with no padding: the line grows, the same
+     on every page, and `calibrate()` absorbs that. `poll()` watches `view.line_height()`;
+     a change drops the title memo and re-pushes.
+   - **Length: cut to the paper's width, never wrapped.** An inline title does not wrap;
+     it runs on and widens the layout (item 18). So the SECTION part is cut with
+     `_shorten`, at a word boundary and with `…`; `page 3 of 338 · ` never is. The budget
+     is the paper width over 6.1 px per character, East-Asian-wide characters
+     (`unicodedata.east_asian_width`) counted double. That is an estimate, so it is also
+     checked: `poll()` already reads `layout_extent()`, and a width beyond the widest page
+     plus its padding means a title overflowed, so the budget tightens and the titles are
+     rebuilt.
+   - **The whole title as a tooltip** (his *"Good idea"*), only when it was cut: `title`
+     on the phantom's OUTERMOST element, the placement `band_row`'s docstring records as
+     the one that shows.
+   - **When the text changes.** The outline arrives after the pages, and
+     `_deliver_outline` drops no memo today, so it and reload drop the title memo and
+     re-push. A page before the first section shows `page 3 of 338` alone.
+   - **Unchanged by construction:** `Layout.chrome`, `calibrate()`, the band maths and
+     `page_body` (item 13), and the click strip to the right of the title (item 15). A
+     click ON the title no longer focuses the tab, where the number text did.
+   - **Syntax.** Its number rule has nothing left to match. The file stays for B′'s hidden
+     scope; its comment and `test_wiring.py`'s pattern tests change.
+   - **Stale prose, fixed in the same commit:** `write_buffer`'s docstring, the syntax
+     file's comment, `prepare_view`'s comment, `nav_probe.py`'s buffer contract, README if
+     it names the number line, and the 2026-09-07 section *"The page-number line, dimmed
+     rather than moved"* below.
+   - **Goes away for free:** Sublime's find matching digits (rule 9's cause), ctrl+a
+     copying `1 / 338 …`, and the `find_highlight`-on-digits item.
+   - **Tests, each revert-checked:** `title_metrics` at 18b's three line heights (13 →
+     10 px with 1 px, 18 → 11 px with 4 px, 23 → 11 px with 9 px) and below the table;
+     the width budget with wide characters; the title's markup, and `page_body` untouched
+     by it; the buffer shape; in `phantom_probe`, two phantoms per page, the title inline,
+     and the memo dropped when the outline arrives. Timing: `apply_phantoms` with the
+     doubled PhantomSet at 782 pages, in the harness.
+   - **In the editor (VERIFY):** on a real document `layout_extent()` is identical before
+     and after the change, the numeric proof that the gaps did not move; titles sit at
+     the bottom of the strip and follow a change of the editor's font size; a document
+     with no outline; a very long section title is cut, raises no horizontal scrollbar at
+     fit-width, and shows whole as a tooltip; a narrow centred page; a dark scheme.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips** — needed only if the native panel does not land, and
      so are `docs/VERIFY.md` §4's three presses. My recommendation, not yet his decision:
@@ -759,6 +830,11 @@ win is worth its own session. Then M5, once nothing else will change what `rende
 asks of mutool: the version floor and the README heading pass.
 
 ### The page-number line, dimmed rather than moved  *(2026-09-07)*
+
+*(Superseded by step 1 of the native-find plan, 2026-09-12: the line's text goes, the page
+lines stay, empty, and the title moves into an inline phantom that measured to cost no
+height, so `chrome` and the click strip are untouched after all. What follows is the
+history of why colour was once the only lever.)*
 
 §08 item 3, and the answer turned on finding out what actually depends on the line. The
 review named "two dependents" without naming them, and they are **not its legibility**:
