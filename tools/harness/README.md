@@ -135,7 +135,10 @@ job in flight — that is how the links race above was reproduced.
   click before the first keystroke landed, the first letter after a
   find of Sublime's own under both models of where typing then starts
   (`FakeFind.typing_from_last`), and ctrl+i in the field -- none of
-  them may send a tab to the prompt. And its second review's: a second letter searched from
+  them may send a tab to the prompt. And what the self-check says about
+  it (step 7): the prompt and its reason for a tab a signal sent there,
+  each tab's own evidence, two tabs included, the build, and a vim mode. And
+  its second review's: a second letter searched from
   the park after a first that did not land IS the signal; a reversed panel
   arms nothing; Find All in the typing window counts; Sublime re-showing
   the selection on the step's new page, or keeping its own x, is the

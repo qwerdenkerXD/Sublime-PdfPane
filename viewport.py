@@ -39,7 +39,7 @@ TOLERANCE = 0.5
 # sit a little above it -- a horizontal scrollbar, rounding, extents that
 # moved with a zoom -- and a view stopped there has held its target. How
 # much a little is was never measured: a scrollbar is some 15 px at 100 %,
-# so twice that (review of 2026-09-13; docs/VERIFY.md, section 10).
+# so twice that (review of 2026-09-13; docs/VERIFY.md, section 8).
 BOTTOM_SLACK = 32.0
 
 

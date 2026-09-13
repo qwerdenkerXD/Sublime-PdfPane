@@ -63,6 +63,7 @@ def forget_view(view):
     and its fallback: a fallback lasts until the tab is reopened (step 6)."""
     _TABS.pop(view.id(), None)
     _FALLBACK.pop(view.id(), None)
+    _EVIDENCE.pop(view.id(), None)
     _TOLD.discard(view.id())
     for wid, bar in list(_BARS.items()):
         if bar.target_id == view.id():
@@ -445,8 +446,8 @@ def diagnostics(window):
         lines.append("  every other package's bindings, and your own keymap,")
         lines.append("  which loads last and beats them all:")
         lines.append("")
-        lines.append("    1. run \"PdfPane: Log keys and commands for 30")
-        lines.append("       seconds\"")
+        lines.append("    1. in the console: sublime.log_input(True);")
+        lines.append("       sublime.log_commands(True)")
         lines.append("    2. press enter in the find panel over a PDF")
         lines.append("    3. paste the console")
         lines.append("")
@@ -527,6 +528,7 @@ NATIVE_BUILD = 4149
 VIM_PACKAGES = ("Vintage", "NeoVintageous")
 
 _FALLBACK = {}          # view id -> why a signal sent the tab to the prompt
+_EVIDENCE = {}          # view id -> that signal's evidence, for the self-check
 _TOLD = set()           # view ids already told why they use the prompt
 
 # (ignored_packages, the vim package on) as last worked out: find_resources
@@ -563,11 +565,9 @@ def vim_package():
     return _vim[1]
 
 
-def fallback_reason(view):
-    """Why this tab uses the prompt instead of Sublime's find panel, or
-    None when it uses the panel."""
-    if view is None:
-        return None
+def standing_reason():
+    """Why every PDF tab uses the prompt, whatever happens in it -- the
+    build or a vim mode -- or None. The self-check reports it too."""
     build = _build()
     if build is not None and build < NATIVE_BUILD:
         return ("Sublime's find panel needs build %d or later, and this is "
@@ -575,7 +575,15 @@ def fallback_reason(view):
     vim = vim_package()
     if vim is not None:
         return "%s is on, whose n, N and / search the buffer themselves" % vim
-    return _FALLBACK.get(view.id())
+    return None
+
+
+def fallback_reason(view):
+    """Why this tab uses the prompt instead of Sublime's find panel, or
+    None when it uses the panel."""
+    if view is None:
+        return None
+    return standing_reason() or _FALLBACK.get(view.id())
 
 
 def _tell(view, reason):
@@ -600,6 +608,7 @@ def fall_back(view, evidence):
     reason = ("Sublime's find panel behaved in a way build %s on %s was not "
               "measured for" % (sublime.version(), _os_name()))
     _FALLBACK[view.id()] = reason
+    _EVIDENCE[view.id()] = evidence
     _TOLD.add(view.id())
     trace("fallback to the prompt: %s" % evidence)
     print("PdfPane: %s; this tab uses PdfPane's find prompt. The evidence: "
@@ -644,6 +653,12 @@ def fell_back(view):
     return view is not None and view.id() in _FALLBACK
 
 
+def fallback_evidence(view):
+    """The evidence of the signal that sent this tab to the prompt, or
+    None: what the self-check shows beside the tab."""
+    return _EVIDENCE.get(view.id()) if view is not None else None
+
+
 def try_native_again(view):
     """"PdfPane: Try the native find panel again". A message for the bar.
 
@@ -651,6 +666,7 @@ def try_native_again(view):
     (_reshow): the decoys laid and the options read, so its buttons work at
     once rather than after the next keystroke or ctrl+f."""
     _FALLBACK.pop(view.id(), None)
+    _EVIDENCE.pop(view.id(), None)
     _TOLD.discard(view.id())
     reason = fallback_reason(view)
     if reason is not None:
@@ -777,7 +793,7 @@ class _Tab:
         # No typed landing since show_panel set rule 1's origin: the next
         # one is the one rule 1 predicts (step 0, item 9). Later keystrokes
         # search on from the previous hit, whose start through a rewrite of
-        # the whole suffix is unmeasured (docs/VERIFY.md, section 10), so
+        # the whole suffix is unmeasured (docs/VERIFY.md, section 8), so
         # only this one can be the fallback's typed signal (step 6).
         self.rule1 = False
         # Changes of the find field since rule 1 was armed. Only the first
@@ -1394,7 +1410,7 @@ def _reshow(window, view=None, keep_focus=False):
     X1). `keep_focus` gives the tab back the focus show_panel takes into
     the field, where the next key -- space to scroll, `n` or `/` from the
     Example keymap -- would replace the query. Whether rule 1's origin
-    survives that refocus is unmeasured (docs/VERIFY.md, 10).
+    survives that refocus is unmeasured (docs/VERIFY.md, 8).
     """
     target, viewer = _target(window)
     if window.active_panel() != "find" or viewer is None:

@@ -564,7 +564,12 @@ NOTHING_TO_REPLACE = "PdfPane is a reader; nothing to replace"
 # Copy from the menu reaches no hook and still copies the line: accepted,
 # because the caret has to stay where it is for the menu's Find Next to
 # land in the next set.
-_FOLD_COMMANDS = ("unfold", "unfold_all", "fold_by_level")
+# The fold commands are every one Sublime's default keymaps bind (its
+# Default package, checked 2026-09-13), so from the keys nothing folds or
+# unfolds in a PdfPane tab. Edit > Code Folding from the menu reaches no
+# hook, like every menu command.
+_FOLD_COMMANDS = ("fold", "unfold", "unfold_all", "fold_by_level",
+                  "fold_tag_attributes")
 _COPY_COMMANDS = ("copy", "cut")
 NOTHING_SELECTED = ("PdfPane: Nothing is selected on the page; right-click "
                     "a word to copy a sentence or paragraph")
@@ -2097,89 +2102,6 @@ class PdfPaneFindDiagnosticsCommand(sublime_plugin.WindowCommand):
 
     def is_enabled(self):
         return True
-
-
-class PdfPaneLogInputCommand(sublime_plugin.WindowCommand):
-    """Turn Sublime's own key and command logging on for half a minute.
-
-    The one instrument that can answer "what does this key actually run,
-    and did any binding match" -- and it is Sublime's, not ours, so it sees
-    what our listener cannot: bindings from every other package, and the
-    User keymap, which loads last and beats all of them.
-    """
-
-    SECONDS = 60
-
-    def run(self):
-        del findui.TRACE[:]                 # so what follows is only this run
-        sublime.log_input(True)
-        sublime.log_commands(True)
-        message = ("PdfPane: logging for %d seconds -- ctrl+f in a PDF, "
-                   "type a word, then walk the matches every way there is"
-                   % self.SECONDS)
-        print("=" * 70)
-        print(message)
-        print("")
-        print("  THE BUTTONS this time -- the keys are already known to")
-        print("  work. A button cannot be reached by a key binding at all,")
-        print("  so it is a different mechanism and it can fail on its own.")
-        print("")
-        print("    1. ctrl+f in a PDF tab")
-        print("    2. type a word that is in the document")
-        print("    3. click FIND")
-        print("    4. click FIND NEXT")
-        print("    5. click FIND ALL")
-        print("    6. click each OPTION button -- regex, case, whole word")
-        print("")
-        print("  For each click, one of three things prints:")
-        print("")
-        print("    a command starting pdf_pane_  -> PdfPane answered it")
-        print("    find_next / find_all / toggle_ -> the button dispatches a")
-        print("                                      command and PdfPane can")
-        print("                                      be made to answer it")
-        print("    nothing at all                 -> that button never")
-        print("                                      reaches the command")
-        print("                                      dispatcher, and no")
-        print("                                      package can ever touch")
-        print("                                      it. That is the answer")
-        print("                                      too, and it decides")
-        print("                                      whether this panel is")
-        print("                                      the right one to use.")
-        print("=" * 70)
-        sublime.status_message(message)
-        sublime.set_timeout(self._stop, self.SECONDS * 1000)
-
-    def _stop(self):
-        sublime.log_input(False)
-        sublime.log_commands(False)
-        print("PdfPane: logging off")
-        print("")
-        # The other half, automatically: the log says what Sublime did, the
-        # trace says what reached us, and neither is much use alone.
-        print(findui.diagnostics(self.window))
-        sublime.status_message("PdfPane: logging off -- please paste all of "
-                               "the console")
-
-    def is_enabled(self):
-        return hasattr(sublime, "log_input")
-
-
-class PdfPaneFindOptionsCommand(sublime_plugin.WindowCommand):
-    """What the find panel's toggles look like from here.
-
-    There is no API that reports them -- nothing in sublime.py returns the
-    panel's state -- so PdfPane reads them out of the settings objects they
-    could plausibly live on. If they live somewhere else, this says so in
-    one paste instead of one guess.
-    """
-
-    def run(self):
-        report = findui.options_report(self.window)
-        print(report)
-        sublime.status_message("PdfPane: find options are in the console")
-
-    def is_enabled(self):
-        return findui.viewer_of(self.window) is not None
 
 
 class PdfPaneFindClearCommand(PdfPaneBase):

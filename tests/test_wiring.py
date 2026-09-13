@@ -911,3 +911,121 @@ class TestFindAllUnderSearchesFromTheFirstPage(unittest.TestCase):
             self.assertEqual(len(found), 1, "%s %s" % (os_name, key))
             self.assertEqual(found[0]["command"], "pdf_pane_find_first",
                              "%s %s" % (os_name, key))
+
+
+def _read(name):
+    with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def _constant(module, name):
+    """A module-level string constant, read with ast: the modules import
+    sublime and cannot be imported here."""
+    for node in ast.parse(_read(module), module).body:
+        if isinstance(node, ast.Assign) \
+                and any(isinstance(t, ast.Name) and t.id == name
+                        for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise AssertionError("%s has no %s" % (module, name))
+
+
+class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
+    """README and the install message, held to the code where they make a
+    claim a reader acts on (docs/PLAN.md, item 1, step 7): a key that is
+    bound, the build the find panel needs, and the messages quoted as the
+    status bar shows them."""
+
+    #: What a row of the keys table says when its keys work only with the
+    #: focus in the find field rather than in the PDF tab.
+    IN_THE_FIELD = "with the focus in the find field"
+
+    #: Keys a row may claim in the field without a binding of ours: the
+    #: panel's toggles, which Sublime's own keymap binds there. PdfPane
+    #: binds alt+r/c/w only for its prompt (setting.pdf_pane_find_prompt),
+    #: and that binding must not be what makes a row about the panel pass.
+    SUBLIMES_OWN_IN_THE_FIELD = ("alt+r", "alt+c", "alt+w")
+
+    def rows_of_the_table(self):
+        """(keys, action) for every row of README's "Inside a PdfPane tab"
+        table."""
+        text = _read("README.md")
+        lines = text[text.index("| Key | Action |"):].splitlines()[2:]
+        rows = []
+        for line in lines:
+            if not line.startswith("|"):
+                break
+            cells = line.split("|")
+            rows.append((re.findall(r"`([^`]+)`", cells[1]), cells[2]))
+        self.assertGreater(sum(len(keys) for keys, _ in rows), 20,
+                           "the table scan found too little")
+        return rows
+
+    def test_every_key_in_the_table_is_bound_where_its_row_says(self):
+        """On Windows and Linux, whose keys the table names; macOS has a
+        sentence of its own under it. A row about the PDF tab needs a
+        binding gated on `setting.pdf_pane`; a row that says "with the
+        focus in the find field" needs one gated on `panel_has_focus`, or
+        is one of Sublime's own toggles there."""
+        tab = {"key": "setting.pdf_pane", "operand": True}
+        for os_name in ("Windows", "Linux"):
+            entries = keymap("Default (%s).sublime-keymap" % os_name)
+            for keys, action in self.rows_of_the_table():
+                in_field = self.IN_THE_FIELD in action
+                for key in keys:
+                    contexts = [e.get("context", []) for e in entries
+                                if e.get("keys") == [key]]
+                    if in_field and key in self.SUBLIMES_OWN_IN_THE_FIELD:
+                        continue
+                    if in_field:
+                        found = any(c.get("key") == "panel_has_focus"
+                                    for context in contexts for c in context)
+                    else:
+                        found = any(tab in context for context in contexts)
+                    self.assertTrue(found, "%s: README's keys table names %s "
+                                    "%s, and no binding has it there"
+                                    % (os_name, key, "in the find field"
+                                       if in_field else "in a PDF tab"))
+
+    def test_and_the_field_only_exemption_is_claimed_by_its_rows(self):
+        """The exemption above holds only for a row that says so: alt+r in
+        a row about the PDF tab would be a claim nothing binds."""
+        for keys, action in self.rows_of_the_table():
+            for key in keys:
+                if key in self.SUBLIMES_OWN_IN_THE_FIELD:
+                    self.assertIn(self.IN_THE_FIELD, action, key)
+
+    def test_the_build_the_find_panel_needs_is_the_code_s(self):
+        build = re.search(r"(?m)^NATIVE_BUILD = (\d+)$",
+                          _read("findui.py")).group(1)
+        for name in ("README.md", os.path.join("messages", "install.txt")):
+            self.assertRegex(_read(name), r"\b%s\b" % build, name)
+
+    QUOTED = (("findui.py", "IN_SELECTION"),
+              ("pdfpane.py", "NOTHING_TO_REPLACE"),
+              ("pdfpane.py", "NOTHING_SELECTED"))
+
+    def test_readme_quotes_the_messages_as_the_code_says_them(self):
+        readme = " ".join(_read("README.md").split())
+        for module, name in self.QUOTED:
+            said = _constant(module, name)
+            said = said[len("PdfPane: "):] if said.startswith("PdfPane: ") \
+                else said
+            self.assertIn(said, readme, "%s.%s" % (module, name))
+
+
+class TestTheSelfCheckNamesTheFindUi(unittest.TestCase):
+    """"PdfPane: Self-check" says which find UI the PDF tabs use and why
+    (step 7); findui_probe.py runs selfcheck.find_ui. This holds that the
+    report and its pasteable one-liner carry it."""
+
+    def function(self, name):
+        for node in ast.walk(ast.parse(_read("selfcheck.py"))):
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                return ast.unparse(node)
+        self.fail("selfcheck.py has no %s" % name)
+
+    def test_section_one_reports_it(self):
+        self.assertIn("find_ui()", self.function("step_env"))
+
+    def test_and_the_one_liner_carries_it(self):
+        self.assertIn("find_label", self.function("one_liner"))

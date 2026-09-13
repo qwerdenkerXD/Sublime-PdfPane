@@ -12,7 +12,7 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-303 tests, no Sublime and no third-party packages. Many of them spawn real
+704 tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
@@ -24,6 +24,30 @@ refuses to run if one of them does, and a test asserts `sublime` is not in
 actually be wrong testable at all. When something is hard to test, the answer
 is usually to move it into one of those modules rather than to give up on
 testing it.
+
+### The find panel's logic, pure
+
+Sublime's find panel over a PDF (`docs/PLAN.md`, item 1) is mostly decided
+in three of those modules, and each has its own test file:
+
+- `decoys.py` — the decoder: the decoy line built from a query, where a
+  landing on it fell, and what the reader pressed with which options.
+  `test_decoys.py` runs it against `tests/find_stand_in.py`, a stand-in for
+  Sublime's find written from the probe rounds. That stand-in is unreal by
+  construction: it tests the decoder's logic, and whether Sublime's engine
+  agrees is a question for the editor (`docs/VERIFY.md`).
+- `viewport.py` — `ViewportRestore`, which puts the view back after every
+  event of the find panel's: set at +0 ms, checked at +16, set once more if
+  lost, per event. `test_viewport.py` drives it with a faked clock, one test
+  per rule step 0 measured, including the half of the +0 ms sets that the
+  editor lost.
+- `scheme.py` — the colour scheme every PDF tab wears, a function of two
+  colours. `test_scheme.py`.
+
+`test_wiring.py` holds the files that name things to the code that has
+to answer them: every command a palette entry, menu or key names; the keys
+README's table lists; the build number and the status messages README and
+the install message quote.
 
 Forcing one backend at a time is the only way to exercise the skip paths on a
 machine that has both, and the runner prints what was skipped and why. It
@@ -129,6 +153,11 @@ sits under a line of text, so the answer decides whether a SyncTeX line
 hotspot may be drawn over a link. Until it is answered, the viewer refuses
 to draw one there.
 
+Its first section also names the find UI every PDF tab uses, Sublime's
+panel or PdfPane's prompt, and why: the build, a vim mode, or the signal
+that sent a tab to the prompt, with that signal's evidence. The pasteable
+line carries it as `find=`.
+
 Run it after any change to the phantom markup. The design rests on measured
 behaviour that the documentation gets wrong, and every one of those
 measurements is currently from Windows/4200 only.
@@ -178,7 +207,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Thirteen probes ship with it, and they are the only coverage the parts of
+Nineteen probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -207,6 +236,39 @@ timer that a delayed one queues included, and raises rather than stop
 quietly when its limit leaves timers queued. Without that split a flash that
 clears itself after 1.4 s was cleared by the next drain, and the probe saw
 the state after the timer rather than the state the reader sees.
+
+**The fakes the find panel needed, and why each is as awkward as it is.**
+An unreal fake lies both ways: too harsh, it invents failures; too kind, it
+lets a bug pass. Every one below was made harder to pass after a bug hid
+behind the kinder version.
+
+- `buffer_view.py` is a view with a real buffer. Its `replace` moves
+  phantoms, folds, the selection and named points the way the editor was
+  measured moving them — including a fold whose start moves when the text
+  under it is replaced (round 19: fold (3, 42) becomes (9, 42)), so a
+  missing refold fails instead of passing.
+- `find_resources` lists a file written under `User/` only after the probe
+  calls `sublime.index_resources()`, as Sublime lists one about half a
+  second after it is written. A stub that listed it at once would let a
+  colour scheme applied too early pass.
+- Views and windows reach the code as fresh wrappers, equal by id and never
+  the same object (`sublime.Fresh`), because that is what Sublime hands
+  out. Code comparing tabs with `is` passed three review rounds against a
+  stub that reused its objects, and laid no decoys in the editor.
+- Clones — `BufferView.clone()`, two views on one buffer, as *File ▸ New
+  View into File* makes — with folds kept by the buffer, or in a second
+  mode by each view, since which one Sublime does is unmeasured.
+- When Sublime reports a selection change is unmeasured, so the checks that
+  depend on it run in every delivery mode: during the call that caused it,
+  on the next tick, two ticks later, and applied late.
+
+**Where the find panel's measurements came from.** Not from this
+repository: a throwaway package, NativeFindProbe, put the decoy line into
+the editor on Windows, build 4200, round by round, and each round's
+question, what was seen and the log line that confirmed it are in
+`docs/PLAN.md`, item 1. The fakes above are built from those rounds. Where
+a round could not answer, the probe runs every answer, and the question is
+in `docs/VERIFY.md`.
 
 Rule of thumb that has held so far: for anything with state, threads or a
 cache, a fifty-line probe that runs the real functions beats any amount of

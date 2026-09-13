@@ -15,6 +15,10 @@ KEEP_ON_SELECTION_MODIFIED = 16
 HIDE_ON_CHARACTER_EVENT = 32
 OP_EQUAL = 0
 OP_NOT_EQUAL = 1
+# Region flags selfcheck.py reads at import (its minimap probe), so a probe
+# can import it; the real module's values.
+HIDE_ON_MINIMAP = 2
+DRAW_NO_FILL = 32
 _pending = []
 _delayed = []
 # A delay is kept out of the ordinary queue rather than ignored: code that

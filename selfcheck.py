@@ -66,7 +66,6 @@ def forget_phantoms():
     """
     del _keep[:]
     _WIDTH_SETS.clear()     # or a reload leaves a dead view id holding a set
-    _INPUT_SETS.clear()
 
 
 # ------------------------------------------------------------ PNG generation
@@ -325,6 +324,37 @@ def _yn(value):
     return "yes" if value else "no"
 
 
+def find_ui(windows=None):
+    """Which find UI the PDF tabs use, and why (docs/PLAN.md, item 1, step
+    7): (a short label for the one-liner, the report's lines).
+
+    Sublime's find panel over a PDF was measured on Windows, build 4200,
+    only, so a report from anywhere else most needs to say whether a tab
+    fell back to the prompt and on what evidence. All of it is findui's
+    own state: the standing reasons (the build, a vim mode), and each tab
+    a signal sent to the prompt, with that signal's own evidence.
+    `windows` defaults to every window.
+    """
+    standing = findui.standing_reason()
+    if standing is not None:
+        return "prompt", ["find UI           PdfPane's find prompt, in every "
+                          "PDF tab: %s" % standing]
+    lines = ["find UI           Sublime's find panel"]
+    fallen = [view for window in (sublime.windows() if windows is None
+                                  else windows)
+              for view in window.views()
+              if V.for_view(view) is not None and findui.fell_back(view)]
+    for view in fallen:
+        name = os.path.basename(view.settings().get("pdf_pane_path") or "")
+        lines.append("  but %s uses PdfPane's find prompt: %s"
+                     % (name or "view %d" % view.id(),
+                        findui.fallback_reason(view)))
+        lines.append("    its evidence: %s" % findui.fallback_evidence(view))
+    if fallen:
+        return "panel,%d-on-prompt" % len(fallen), lines
+    return "panel", lines
+
+
 # ----------------------------------------------------------------- the check
 
 class PdfPaneSelfcheckCommand(sublime_plugin.WindowCommand):
@@ -499,222 +529,6 @@ class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
         sublime.status_message("PdfPane self-check: see the console")
 
 
-class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
-    """Can a find input carry a phantom -- ours, or Sublime's own?
-
-    Run it with a find UI open. It finds whichever input is up, measures the
-    view, puts two phantoms in it, and measures again.
-
-    Why it matters. The `Prompt` docstring records what the one-line input
-    cost: "What is lost with the panel is the clickable previous/next, and
-    there is nowhere left to put them: the API has no button, and minihtml
-    needs a surface." A view IS a surface -- and both inputs are views, as
-    the context menu appearing on them proved. If a phantom lands in one,
-    the prompt can carry working controls of its own.
-
-    Two layouts, because they answer different questions. LAYOUT_BLOCK puts
-    the phantom on its own line, which would make a one-line prompt two
-    lines -- and "the one-line input field is good, the panel is not" was
-    the judgement that produced the current UI, so a block phantom is
-    probably a no even if it works. LAYOUT_INLINE would sit it beside the
-    query on the same line, which is the shape that would actually be worth
-    having.
-
-    Sublime's own panel is measured too, but with a caveat worth saying out
-    loud before anyone gets excited: its dead buttons cannot be hidden --
-    nothing reaches panel chrome -- so controls of ours there would sit
-    NEXT to three inert ones, which may well look worse than the panel does
-    now.
-
-    EXTENDED 2026-09-08, on two questions he asked from the editor after the
-    input panel turned out not to grow with its text:
-
-    * **Can a phantom go in the prompt's LABEL?** Almost certainly not, and
-      `at=` cannot even try -- a phantom needs a Region in a buffer, and the
-      caption is not in one. Every run now prints `_buffer_readout`, which
-      says so directly rather than by inference: a long caption over an
-      EMPTY buffer means the caption is drawn by the panel container.
-    * **Can a phantom sit on the LEFT while typing happens to its right?**
-      `at="start"` anchors at Region(0, 0) instead of at the end. This is
-      the more interesting one: everything so far anchored at the end, and
-      the M7 design note complains that the phantom "has to be re-placed as
-      the query changes". Offset 0 never moves. Whether it HOLDS there once
-      the reader types is what `recheck=True` reports -- along with where a
-      click to the right of it actually lands.
-
-    So the three modes are: draw one (`at`), and ask where it ended up
-    (`recheck`), which takes a second press after typing because no single
-    press can watch the reader type.
-    """
-
-    def run(self, layout="inline", at="end", recheck=False, surface="prompt"):
-        widget, which = _live_widget(self.window, surface)
-        if widget is None:
-            return sublime.status_message(
-                "PdfPane: open %s first (ctrl+f in a PDF tab), then run this"
-                % ("PdfPane's own find prompt" if surface == "prompt"
-                   else "a find input"))
-
-        if recheck:
-            return self._recheck(widget, which)
-
-        before = widget.layout_extent()
-        # WHERE the phantom hangs, which is the 2026-09-08 question.
-        #
-        # Everything so far anchored at the END of the text, and the M7
-        # design note complains about exactly that: "the phantom hangs off a
-        # region at the end of the widget's text, so it has to be re-placed
-        # as the query changes." Region(0, 0) never moves. If an inline
-        # phantom holds there with the query to its right, the re-placing
-        # goes away -- that would be BETTER than the design already
-        # recorded, not a consolation prize, which is why it is worth a
-        # press before anyone builds the chips.
-        pressed = []
-
-        def clicked(href):
-            pressed.append(href)
-            print("PdfPane self-check: input phantom CLICK %s" % href)
-            sublime.status_message("PdfPane self-check: the control answered")
-
-        control = ('<body id="pdfpane" style="margin:0; padding:0;">'
-                   '<a href="pdfpane:probe/%s">'
-                   '<img src="%s" width="24" height="14"></a></body>')
-        # ONE at a time, USUALLY. The first version drew both layouts at
-        # once, and a LAYOUT_BLOCK phantom grows the panel by itself --
-        # which hid the only thing that actually needed measuring, whether
-        # INLINE alone leaves the prompt one line tall. Two controls in one
-        # measurement measure neither.
-        #
-        # `at="both"` is the deliberate exception, added 2026-09-08 when he
-        # asked whether a control could sit at each END with the query typed
-        # between them. There the two together ARE the measurement: the left
-        # one is known to hold at offset 0 under typing, so the question is
-        # only what the right one does beside it. Different colours so the
-        # console and the screen agree about which is which.
-        kinds = {"inline": (sublime.LAYOUT_INLINE, _HIGHLIGHT),
-                 "block": (sublime.LAYOUT_BLOCK, _SWATCH)}
-        if layout not in kinds:
-            layout = "inline"
-        mode, image = kinds[layout]
-        if at == "both":
-            spots = [(0, "left", _HIGHLIGHT),
-                     (widget.size(), "right", _SWATCH_ALT)]
-        elif at == "start":
-            spots = [(0, "left", image)]
-        else:
-            spots = [(widget.size(), "right", image)]
-        # One set per widget, kept and reused -- a fresh PhantomSet with an
-        # existing key does NOT erase the previous one's phantoms, so this
-        # used to stack. Found in the width probe on 2026-09-08.
-        ps = _INPUT_SETS.get(widget.id())
-        if ps is None:
-            ps = _INPUT_SETS[widget.id()] = sublime.PhantomSet(
-                widget, "pdfpane_selfcheck_input")
-            _keep.append(ps)
-        ps.update([sublime.Phantom(sublime.Region(off, off),
-                                   control % (side, img), mode, clicked)
-                   for off, side, img in spots])
-
-        def measure():
-            after = widget.layout_extent() if widget.is_valid() else None
-            report = [
-                "PdfPane self-check: input phantom probe",
-                "  surface            %s" % which,
-                "  layout             %s (%s)"
-                % (layout, "light band" if layout == "inline" else "blue"),
-                "  anchored at        %s -- %r"
-                % (at, [(side, off) for off, side, _ in spots]),
-                "  element            %r"
-                % (widget.element() if hasattr(widget, "element") else "?"),
-                "  layout_extent      %r -> %r" % (before, after),
-                "  phantoms accepted  %d"
-                % (len(widget.query_phantoms([]))
-                   if hasattr(widget, "query_phantoms") else -1),
-            ]
-            report += _buffer_readout(widget)
-            report += [
-                "",
-                "  Now look at the input, and report:",
-                "    1. is anything drawn in it at all?",
-                "    2. INLINE: is it on the SAME LINE as what you type,",
-                "       and is the input still one line tall?",
-                "    3. click whatever appeared -- does the console print",
-                "       'input phantom CLICK'?",
-                "    4. can you still type, and does enter still walk?",
-            ]
-            if at == "start":
-                report += [
-                    "",
-                    "  And the three things a LEFT anchor has to survive:",
-                    "    5. does the phantom PUSH your text to the right, or",
-                    "       is it drawn over it?",
-                    "    6. type a few characters, then run the same command",
-                    "       with `recheck` -- does the phantom's region stay",
-                    "       at (0, 0), or did the insertion push it along?",
-                    "    7. click BETWEEN two characters to the right of it",
-                    "       and run `recheck` again: does sel() report the",
-                    "       offset you clicked, or is it off by the phantom?",
-                ]
-            elif at == "both":
-                report += [
-                    "",
-                    "  BOTH: light band on the left, ORANGE on the right.",
-                    "    5. is your query drawn BETWEEN them, on one line?",
-                    "    6. type a few characters, then `recheck`. The left",
-                    "       is known to hold at (0, 0). Does the right one",
-                    "       follow the end of the text, or stay where it",
-                    "       was -- which would leave it INSIDE the query?",
-                    "    7. and does it slide visibly as you type? That is",
-                    "       the real question for chips, not whether it is",
-                    "       possible: a control that moves while you type is",
-                    "       worse than one that sits still.",
-                    "    8. click each one -- the console should print",
-                    "       'CLICK pdfpane:probe/left' and '.../right'.",
-                ]
-            print("\n".join(report))
-
-        sublime.set_timeout(measure, 300)
-
-    def _recheck(self, widget, which):
-        """Where did the phantom end up, and where does a click land?
-
-        The half a single press cannot answer. A phantom at Region(0, 0) is
-        only useful if it STAYS there once the reader types -- an insertion
-        at the anchor could push it along, which would leave the M7 design
-        note's complaint exactly where it was -- and only if a click to its
-        right still maps to the offset the reader aimed at.
-        """
-        regions = []
-        if hasattr(widget, "query_phantoms"):
-            try:
-                regions = [(r.a, r.b) for r in widget.query_phantoms([])]
-            except Exception:
-                regions = []
-        try:
-            sel = [(r.a, r.b) for r in widget.sel()]
-        except Exception:
-            sel = []
-        report = ["PdfPane self-check: input phantom RECHECK",
-                  "  surface            %s" % which,
-                  "  phantom regions    %r" % (regions,),
-                  "  selection          %r" % (sel,),
-                  "  layout_extent      %r" % (widget.layout_extent(),)]
-        report += _buffer_readout(widget)
-        report += [
-            "",
-            "  Read it as: a region still at (0, 0) means a LEFT anchor",
-            "  HOLDS under typing, and a control there never needs",
-            "  re-placing. A second region that is no longer at the end of",
-            "  the buffer is a RIGHT anchor that did not follow the text --",
-            "  it is now sitting inside the query, and would have to be",
-            "  re-placed on every on_change (Prompt.typed already coalesces",
-            "  at TYPE_MS = 180, so the hook exists; the cost is that the",
-            "  control visibly slides while you type).",
-            "  buffer size is where the end IS, for comparison.",
-        ]
-        print("\n".join(report))
-
-
 # What §08 item 5 of the 2026-08-28 UX review left open, and both answers
 # are one press each. They are here rather than in the self-check's numbered
 # sections because both need a surface the self-check cannot conjure: a
@@ -722,7 +536,6 @@ class PdfPaneProbeInputPhantomCommand(sublime_plugin.WindowCommand):
 
 _WIDTH_SEEN = {}        # cell px -> layout_extent, so two runs can be compared
 _WIDTH_SETS = {}        # view id -> the PhantomSet, so a re-run REPLACES
-_INPUT_SETS = {}        # the same, for the input-phantom probe
 
 
 def _live_widget(window, surface="prompt"):
@@ -765,30 +578,6 @@ def _live_widget(window, surface="prompt"):
     if native is not None:
         return native, "Sublime's find panel (stale? _WIDGETS is sticky)"
     return None, ""
-
-
-def _buffer_readout(widget):
-    """What is actually IN the widget's buffer, and how wide the view is.
-
-    This is the direct form of the 2026-09-08 caption question. The growth
-    probe had already answered it by accident -- an EMPTY panel under a
-    45-character caption reported a layout_extent width of 8.25 px, which
-    would be ~315 px if the caption were in the view -- but that is an
-    inference from a number taken for something else. If `size` is 0 and
-    `text` is empty while a long caption is on screen, the caption is drawn
-    by the panel CONTAINER and not by this view, and a phantom has no region
-    in it to hang off. That is the whole answer to "can a phantom go in the
-    label".
-    """
-    try:
-        size = widget.size()
-        text = widget.substr(sublime.Region(0, size))
-    except Exception:
-        return ["  buffer             <unreadable>"]
-    return ["  buffer size        %d" % size,
-            "  buffer text        %r" % text,
-            "  (a long caption with an empty buffer means the caption is",
-            "   CHROME, not view, so nothing can anchor a phantom in it)"]
 
 
 class PdfPaneProbePanelWidthCommand(sublime_plugin.WindowCommand):
@@ -1236,6 +1025,9 @@ class _Check:
             for line in (V.backend_error() or "").splitlines():
                 r("  " + line)
             r.verdict("renderer", FAIL, "no PDF renderer on this machine")
+        self.find_label, lines = find_ui()
+        for line in lines:
+            r(line)
         nxt()
 
     # -- 2 ----------------------------------------------------------------
@@ -2240,11 +2032,12 @@ class _Check:
                  "horizontal band placement": "bandx"}
         parts = ["%s=%s" % (short.get(name, name), status)
                  for name, status, _ in self.r.verdicts]
-        return ("PdfPane ST%s %s/%s py%d.%d | %s | %s | slope %.3f drift %s "
-                "other-schemes %s | %d phantoms %s ms"
+        return ("PdfPane ST%s %s/%s py%d.%d | %s find=%s | %s | slope %.3f "
+                "drift %s other-schemes %s | %d phantoms %s ms"
                 % (sublime.version(), sublime.platform(),
                    sublime.arch(), sys.version_info[0], sys.version_info[1],
-                   getattr(self, "backend_label", "?"), " ".join(parts),
+                   getattr(self, "backend_label", "?"),
+                   getattr(self, "find_label", "?"), " ".join(parts),
                    self.slope,
                    ("%.1f" % self.drift) if hasattr(self, "drift") else "?",
                    getattr(self, "other_schemes", "?"),

@@ -31,7 +31,7 @@ checks the review of 2026-09-13 found timing-dependent run both ways:
 during the call that caused it, and on the next tick (Scene's `late`).
 Its viewport sets always take, where step 0 item 1 found about half of the
 +0 ms sets lost; that half is tests/test_viewport.py's. The editor's
-answers are docs/VERIFY.md, section 10.
+answers are docs/VERIFY.md, section 8.
 
 The prompt half is the fallback's: does typing search, does a control press
 walk, does close put everything back? Its widget is Sublime's one input
@@ -1693,11 +1693,13 @@ check("and none of it is touched over an ordinary tab",
 
 # The fold commands, copy and cut.
 s = Scene().walking()
-wrong = [name for name in ("unfold", "unfold_all", "fold_by_level")
+# Every fold command Sublime's default keymaps bind (step 7).
+wrong = [name for name in ("fold", "unfold", "unfold_all", "fold_by_level",
+                           "fold_tag_attributes")
          if listener.on_text_command(s.view, name, None)
          != ("pdf_pane_ignore", {})]
-check("unfold, unfold_all and fold_by_level do nothing in a PDF tab",
-      not wrong, repr(wrong))
+check("fold, unfold, unfold_all, fold_by_level and fold_tag_attributes do "
+      "nothing in a PDF tab", not wrong, repr(wrong))
 wrong = [name for name in ("copy", "cut")
          if listener.on_text_command(s.view, name, None)
          != ("pdf_pane_ignore", {"message": P.NOTHING_SELECTED})]
@@ -2036,6 +2038,61 @@ for route, event in (("a keystroke", lambda s: s.fake.type("lorem i",
 sublime.find_resources = real_find_resources
 preferences.erase("ignored_packages")
 F._vim = None
+
+# The self-check names the find UI in use, and why (step 7): what a report
+# from macOS or Linux, where the panel is unmeasured, most needs to say.
+import PdfPane.selfcheck as SC
+s = Scene().walking()
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(s.view, "the evidence of a test")
+label, lines = SC.find_ui([s.window])
+check("the self-check names the prompt for a tab a signal sent there, with "
+      "the reason and the evidence", label == "panel,1-on-prompt"
+      and any("uses PdfPane's find prompt" in line and "not measured for"
+              in line for line in lines)
+      and "    its evidence: the evidence of a test" in lines,
+      "%r %r" % (label, lines))
+# Two tabs fallen back in one window: each shows its own evidence, and
+# nothing of the fallbacks before them.
+s2 = Scene().walking()
+other, _ = tab(s2.window)
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(s2.view, "the first tab's evidence")
+    F.fall_back(other, "the second tab's evidence")
+label2, lines2 = SC.find_ui([s2.window])
+
+
+def evidence_of(view):
+    at = [i for i, line in enumerate(lines2)
+          if line.startswith("  but view %d " % view.id())]
+    return lines2[at[0] + 1] if at else None
+
+
+check("two tabs fallen back: each shows its own evidence and only its own",
+      label2 == "panel,2-on-prompt"
+      and evidence_of(s2.view) == "    its evidence: the first tab's evidence"
+      and evidence_of(other) == "    its evidence: the second tab's evidence"
+      and not any("a test" in line for line in lines2), repr(lines2))
+P.PdfPaneFindNativeAgainCommand(s.view).run(None)
+settle()
+check("and the panel for every tab once it is tried again",
+      SC.find_ui([s.window]) == ("panel",
+                                 ["find UI           Sublime's find panel"]),
+      repr(SC.find_ui([s.window])))
+sublime.version = lambda: "4148"
+label, lines = SC.find_ui([s.window])
+sublime.version = real_version
+check("below 4149 the self-check names the prompt, and the build",
+      label == "prompt" and "needs build 4149" in lines[0], repr(lines))
+preferences.set("ignored_packages", [])
+sublime.find_resources = vintage
+F._vim = None
+label, lines = SC.find_ui([s.window])
+sublime.find_resources = real_find_resources
+preferences.erase("ignored_packages")
+F._vim = None
+check("and with a vim mode on, the prompt and the package",
+      label == "prompt" and "Vintage is on" in lines[0], repr(lines))
 
 # -- the second review of step 6 -----------------------------------------------
 

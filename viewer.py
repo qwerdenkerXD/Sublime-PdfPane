@@ -1801,7 +1801,7 @@ class Viewer:
         """Every view on this view's buffer, for the suffix's fold.
 
         Whether Sublime keeps folds per view or per buffer is unmeasured
-        (docs/VERIFY.md, 10). Per view, a clone that is not searching would
+        (docs/VERIFY.md, 8). Per view, a clone that is not searching would
         show the suffix unfolded: some 200 characters of invisible text, a
         horizontal scrollbar (word_wrap is off), a caret that can walk into
         it. So the fold goes into every view, which is harmless if they
@@ -1884,7 +1884,7 @@ class Viewer:
         landing handler ignores what arrives while this is up (docs/PLAN.md,
         item 1, step 5). That assumes Sublime delivers the event during the
         call that caused it, which nothing has measured (docs/VERIFY.md,
-        section 10); select() changing nothing when nothing moved keeps a
+        section 8); select() changing nothing when nothing moved keeps a
         late one from looping.
         """
         self._shared.busy += 1

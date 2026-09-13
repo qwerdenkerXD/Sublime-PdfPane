@@ -103,7 +103,37 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Where 2026-09-11 left it — READ THIS FIRST
+## Where 2026-09-13 left it — READ THIS FIRST
+
+**705 tests, 19 probes.**
+
+**Sublime's own find panel is PdfPane's find UI, and all of it is built:** item 1's seven
+steps below, design B′, "the decoy line". Each step's "Built" note says what the code
+does and where it differs from the plan:
+
+| step | commit |
+| --- | --- |
+| 1 — page titles, empty page lines | 83b66b3 |
+| 2 — buffer groundwork | 8799d78 |
+| 3 — the decoder | 8089b01 |
+| 4 — the colour scheme | 1b71045 |
+| 5 — the wiring | b884eb0 |
+| the clone fix | 51a8f5a |
+| 6 — the edge cases | a9dbae8 |
+| 7 — the docs | the commit that carries this section |
+
+Every step went through an implementer agent, my review, and one to four adversarial
+reviews, and every check was revert-checked. **None of it has been confirmed in the
+editor yet.** That is next, and it was his choice to wait until everything was built.
+
+**Next: his sitting with `docs/VERIFY.md` §8.** It gathers the editor checks of steps
+1 to 6: 75 checks in the order he would do them, each with what a working run looks like
+and the log line that answers it. Several README sentences depend on those answers, and
+their §8 boxes name the sentence to change. What the sitting finds goes into this file
+and leaves VERIFY. After it come his follow-ups (the list after item 5, with *Find All as a
+list of every match* the newest), item 2's note editor, item 3's decisions, and M5.
+
+## Where 2026-09-11 left it
 
 **520 tests, 17 probes.** *(Updated 2026-09-12, while planning item 1 below.)*
 
@@ -166,11 +196,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
    the planning stands (2026-09-13):** the plan is complete. All seven steps are written
-   below under *"The plan, step by step"*. **Building began 2026-09-13, in the plan's
-   order (his decision): steps 1 to 6 are built**, each step following the same routine —
-   an implementer agent, my review, an adversarial reviewer agent, then the commit. His
-   editor checks wait until every step is built (his choice); VERIFY holds them. The
-   original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
+   below under *"The plan, step by step"*. **Built 2026-09-13, all seven steps, in the
+   plan's order (his decision)**, each following the same routine: an implementer agent,
+   my review, adversarial reviewer agents, then the commit. **What shipped:** the README's
+   "The find panel" section; the steps' Built notes below; the editor checks in
+   `docs/VERIFY.md` §8, which he works through next. The original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
    a folded, invisible suffix of query variants on the shown page's number line lets the
    LANDING of Sublime's own find say which button or toggle was pressed, and PdfPane's own
    search does the searching. One line per page and PdfPane's engine — its folding and
@@ -803,7 +833,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      tab after a restart wears the reader's scheme for about a second, with the same
      colours but a visible caret. A project that goes from `"auto"` to a fixed scheme
      shows that scheme unmodified for about a second.
-   - **Unmeasured, in VERIFY §9:** whether a tab's or a panel's `style()` lags after its
+   - **Unmeasured, in VERIFY §8:** whether a tab's or a panel's `style()` lags after its
      scheme is set (the design no longer depends on it); whether `find_output_panel`
      finds an unlisted panel; whether an output panel inherits a project's scheme; and
      the minimap's colours on a PDF tab, since the scheme has no `region.*` rules.
@@ -919,7 +949,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        `anomaly=True`. `landed()` passes which was ours as `caret`. A differential fuzz
        (124,512 cases) found no other decoding changed. For step 6: `anomaly` is only
        traced so far, and In Selection's Find Prev lands on the current set's last copy
-       only in the harness (VERIFY §10).
+       only in the harness (VERIFY §8).
      - **`landing_waits()` needs a live watcher.** After a module reload (a Package
        Control upgrade), a suffix nobody laid is taken away rather than freezing the poll.
        Escape also empties the queued presses.
@@ -949,12 +979,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      - **Q5 treats a sibling clone as another tab:** its own reading position.
      - **The record goes with the last Viewer.**
      - **The harness** has clones, a per-view fold mode and two windows. 16 mutations,
-       each failing its named check. The editor questions are in VERIFY §10.
+       each failing its named check. The editor questions are in VERIFY §8.
    - **Harness:** late delivery in one-tick, two-tick and "applied late" modes; a
      time-ordered `advance()` that raises at its limit; fresh View wrappers; a fake
      bottom 3 px off the formula so the clamp cannot confirm itself. 681 tests, 19
      probes, and 73 mutations, each failing its named check. The editor-only questions
-     are in VERIFY §10.
+     are in VERIFY §8.
 
    **Step 6 — the edge cases.** The safety net for when the model of Sublime's find stops
    holding, and the panel features and editor habits that do not fit a PDF.
@@ -1079,7 +1109,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      - **Find in Files:** noted, nothing built.
    - **Tests:** 699 tests, 19 probes; the findui probe has 361 checks and runs in every
      delivery mode, and 90 mutations each fail their named check.
-     The editor questions are in VERIFY §10 and the new §11.
+     The editor questions are in VERIFY §8.
 
    **Step 7 — the docs.** Each step's docs ship with that step: step 1, which can ship on
    its own, takes its README changes with it (the page title, and one empty line per
@@ -1123,6 +1153,34 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    - **This file:** item 1 closes with a pointer to what shipped, and *"Where 2026-09-11
      left it"* is rewritten for the new state. The brainstorming proposal is marked as
      implemented.
+   - **Built 2026-09-13**, in three rounds with one review of the docs against the code
+     (the code side was clean). Where it differs from the plan above:
+     - **No update message.** His rule: the first release is 1.0, once every todo is
+       done (item 5), so `messages/install.txt` is what readers see. It names Sublime's
+       find panel, build 4149, the vim fallback and the User-folder scheme files.
+     - **The palette.** Out: "Find options", "Log keys and commands" and the five "Probe …
+       the find input" rows, with their commands. **"Find diagnostics" stays** (his:
+       *"still a WIP"*), captioned "(what the find panel did)", because VERIFY §8 runs it
+       from the palette: the palette leaves the find panel alone, and the console takes
+       its place. "Count every match (Find All)" stays until Find All becomes a list
+       (follow-ups).
+     - **The self-check** names the find UI per tab: Sublime's find panel, or the prompt
+       and why (the build, vim, or a signal with that tab's own evidence, which
+       `fall_back` now keeps per tab; his OK). The pasteable one-liner carries `find=…`.
+     - **Every fold command in Sublime's keymaps is intercepted** (his OK): `fold`,
+       `unfold`, `unfold_all`, `fold_by_level` and `fold_tag_attributes`. Edit ▸ Code
+       Folding from the menu reaches no hook, which README says.
+     - **Where the plan's claims were wrong,** the docs follow the code instead:
+       - the faint `…` is on dark schemes (grey on light);
+       - a clone made mid-session has no pages until a restart;
+       - deleting the scheme files is harmless only with Sublime closed.
+     - **README states several things that only the editor can confirm:** copy and cut,
+       ctrl+h, Quick Add's message, a title shown whole on hover. Each has a box in
+       VERIFY §8 that names the sentence to change if it fails.
+     - **VERIFY:** old §8 to §11 became one §8 (8a to 8k, 75 checks), in the order of one
+       sitting; §9 to §11 are retired.
+     - **Left for him:** `install.txt`'s Windows route (WSL or winget), which he checks
+       once we are done.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips — dropped by him on 2026-09-12**, together with
      `docs/VERIFY.md` §4's three presses: the prompt is only a fallback now (item 1), and a
@@ -1162,7 +1220,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    **trimming the margins to the text block** — the review's *"biggest readability win
    available for your actual workflow"* — tagged *measure*, not *yes*.
 5. **M5 last, by construction.** Its version floor gains an input from item 1: the
-   native panel needs build 4149 for the `FindFlags` it reads options with.
+   native panel needs build 4149 for the `FindFlags` it reads options with. **His rule
+   (2026-09-13): the first release is 1.0, and only once every todo is worked off** — the
+   rest of the UX review, the postponed ideas, his follow-ups. So nothing ships before it
+   and no update message is written until then; `messages/install.txt` is what 1.0's
+   readers see.
 
 **His follow-ups, once the UX work is done (his list, 2026-09-13):**
 - **File ▸ Print from the menu prints the page-number lines.** A live bug, not a missing

@@ -424,7 +424,7 @@ def folds_of(viewer):
 
 
 # Twice: with folds the buffer's, and with folds each view's own, which is
-# the reviewer's lean and unmeasured (docs/VERIFY.md, 10).
+# the reviewer's lean and unmeasured (docs/VERIFY.md, 8).
 for per_view in (False, True):
     buffer_view.Buffer.per_view_folds = per_view
     mode = "(folds per view)" if per_view else "(folds per buffer)"

@@ -156,15 +156,21 @@ Inside a PdfPane tab:
 | `up` / `down` | Scroll |
 | `pageup` / `pagedown`, `space` / `shift+space` | Scroll a screen |
 | `home` / `end` | Start / end of document |
-| `ctrl+f` | Open the find panel |
-| `enter` / `shift+enter` | Next / previous match, without closing it |
-| `alt+r` / `alt+c` / `alt+w` | Regex, case sensitivity, whole word |
-| `f3` / `shift+f3` | Find next / previous, anywhere |
-| `escape` | Close the find panel, or clear the highlights |
+| `ctrl+f`, `ctrl+i`, `ctrl+shift+i` | Open the find panel |
+| `enter` / `shift+enter` | Next / previous match, with the focus in the find field |
+| `alt+r` / `alt+c` / `alt+w` | Regex, case sensitivity, whole word, with the focus in the find field — the panel's own toggles |
+| `f3` / `shift+f3` | Find next / previous, anywhere; after escape, the query is found again |
+| `alt+f3` | Find the query from the first page |
+| `escape` | Clear the highlights; in the find panel, also close it |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
-`ctrl+super+left` / `ctrl+super+right` there. Every binding is gated on being
+`ctrl+super+left` / `ctrl+super+right` there, and finding from the first
+page, which is `ctrl+super+g`, Sublime's Find All Under key on a Mac. The
+panel's toggles are Sublime's own keys there, `super+alt+r` / `c` / `w`,
+and so are the prompt's (below). `cmd+g`, Sublime's Find Next on a Mac, is
+Go to page in a PDF tab; `f3` and `shift+f3` walk the matches there too.
+Every binding is gated on being
 inside a PdfPane tab, so `ctrl+0` still focuses the side bar, and `ctrl+s`
 still saves, everywhere else.
 
@@ -178,6 +184,43 @@ An encrypted PDF asks for its password as it opens, and asks again if it is
 wrong. It is kept in memory for as long as Sublime runs and written nowhere.
 Sublime's input panel is the only text prompt a package has and it does not
 mask, so the password is visible while you type it.
+
+### The find panel
+
+`ctrl+f` opens Sublime's own find panel over the PDF. The panel is how you
+ask and PdfPane does the searching: typing searches from the page you are
+reading, the matches are highlighted on the page, and the view goes to each
+one in turn. `f3` with the panel closed walks the same matches, and after
+`escape` has cleared them it finds the query in the panel's field again.
+Find All, the panel's button and its key, counts every match in the
+document, and so does *PdfPane: Count every match (Find All)* in the
+palette.
+
+What the panel offers that means nothing over a page of pixels says so
+rather than doing nothing:
+
+- **In selection** — *"In selection means nothing in a PDF"*, and the search
+  runs without it.
+- **`ctrl+h`** opens the find panel, not the replace panel: *"PdfPane is a
+  reader; nothing to replace"*.
+- **Find Under, Quick Add** (`ctrl+d`) and **Use Selection for Find** say
+  that they need a text selection, and select nothing.
+- **`ctrl+c` and `ctrl+x`** leave the clipboard alone: *"Nothing is selected
+  on the page; right-click a word to copy a sentence or paragraph"*.
+- **Folding and unfolding** from the keys do nothing in a PDF tab.
+
+**PdfPane's own find prompt** takes the panel's place in three cases: on a
+build before 4149, while Vintage or NeoVintageous is enabled (their `n`, `N`
+and `/` search the buffer themselves), and in a tab whose panel stopped
+behaving the way it was measured. That last one is noticed, not guessed:
+the status bar names the build and the OS, the console gets the evidence,
+the panel closes and the highlights stay. Such a tab keeps the prompt until
+it is reopened or Sublime restarts, or until **PdfPane: Try the native find
+panel again**. The prompt is one line: `enter` and `shift+enter` walk the
+matches, `alt+r` / `alt+c` / `alt+w` (`super+alt+` on a Mac) toggle the
+modes, and its caption says
+which are on. **PdfPane: Self-check** says which of the two every tab uses,
+and why.
 
 ### From another package
 
@@ -319,6 +362,11 @@ there. The ones worth knowing:
   one. `alt+left` and `alt+right` are the usual pair. Either rebind yours or
   add `"context": [{"key": "setting.pdf_pane", "operand": false}]` to it, so
   it stays out of PdfPane tabs.
+- **A tab says it uses PdfPane's find prompt.** Sublime's find panel over
+  that tab did something it was not measured doing, and the console has
+  the evidence. *PdfPane: Try the native find panel again* brings the panel
+  back. Run *PdfPane: Self-check* and send its output: it names the find UI
+  every tab uses, and why.
 - **Printing opens your PDF viewer instead of printing.** On Windows,
   printing goes through the handler registered for the `print` verb, and
   several handlers register it and then simply open the document. There is
@@ -364,6 +412,19 @@ they are not going to be fixed:
   the Poppler backend pages render normally and everything built on the
   text — search, clickable cross-references, the scheme-matched dark mode
   and inverse search — is unavailable rather than quietly broken.
+- **Sublime's find panel over a PDF was measured on one platform**:
+  Windows, build 4200. It should behave the same on macOS, Linux and other
+  builds, and nobody has watched it there. A tab where it does not falls
+  back to PdfPane's find prompt and says so, with its evidence (*The find
+  panel*, above).
+- **The find panel leaves a trace.** It works by reading where Sublime's
+  own find lands on a hidden line of the buffer (*How it works*, below).
+  While a search is up, the page line holding it shows a `…` after its
+  title: three faint dots on a dark colour scheme, grey ones on a light
+  one. *Edit ▸ Copy* from the menu copies that line, where `ctrl+c` does
+  not, and *Find in Files* over open files can match it. A regular
+  expression anchored with `^` or `$` never lands there, so the panel's
+  buttons and toggles do nothing for one; typing still searches.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
 - **SyncTeX will answer for a line that produced no output.** `synctex view`
   snaps a comment or preamble line to the nearest thing it knows and reports
@@ -410,6 +471,27 @@ that figure against a real `layout_extent()` reading rather than trusting it.
 
 Sublime exposes no scroll event, so the viewer polls every 120 ms (`poll_ms`)
 for scrolling, resizing and file changes.
+
+Sublime's find panel is heard, not called. Its buttons and toggles dispatch
+no command a package can see — measured three times — so PdfPane listens to
+what they do, which is move the selection. While a search is up, the page
+line holding it carries one space and a folded line of decoys built from the
+query: copies of it changed in case, glued to a letter, or with a regular
+expression's metacharacter replaced. Where Sublime's own find lands among
+them says which button or toggle was pressed and with which options;
+PdfPane puts the view back at once and runs its own search. Each of those
+rules was measured in the editor first, with a separate probe package, and
+`docs/PLAN.md` (item 1) records the rounds.
+
+**What PdfPane writes into your User folder.** Every PDF tab wears a colour
+scheme made from yours, which paints everything Sublime would draw on that
+hidden line — the match highlight, the selection, the caret, the text — in
+your background. The files are in `Packages/User/PdfPane/`, one per pair of
+background and foreground colours and named by them: `Pages 303841
+d8dee9.hidden-color-scheme` is Mariana's. *UI: Select Color Scheme* does not
+list them. PdfPane never deletes one. Deleting them yourself is harmless
+while Sublime is closed, since the next session writes what it needs; deleted
+while it runs, they are not written again until then.
 
 ## Developing
 
