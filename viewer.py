@@ -50,6 +50,7 @@ import sublime
 from . import overlay
 from . import pdftext
 from .layout import Layout
+from . import scheme
 from . import synctex
 from . import renderer as R
 from .renderer import (detect_backend, encode_png, find_tool, parse_color,
@@ -1251,7 +1252,7 @@ class Viewer:
             return True
         if mode != "auto":
             return False
-        style = self.view.style() if hasattr(self.view, "style") else {}
+        style = self._tab_style()
         r, g, b = parse_color(style.get("background"))
         return (r + g + b) / 3.0 < 110
 
@@ -1631,7 +1632,21 @@ class Viewer:
 
     # -- phantoms ----------------------------------------------------------
 
-    def refresh_placeholder(self):
+    def _tab_style(self):
+        """The tab's own colours, for the placeholder, the tint and
+        automatic inversion.
+
+        Once sync_scheme has put the generated scheme on the tab this is
+        OURS, and only its `background` and `foreground` are the reader's,
+        copied (step 4). That is all these three read. A scheme CHANGE is
+        noticed through reader_colours, never here: the tab keeps our old
+        colours until sync_scheme puts the new ones on. And restyle() does
+        not read this at all when sync_scheme reports what the tab wears:
+        straight after a scheme is set, this may still answer the old one.
+        """
+        return self.view.style() if hasattr(self.view, "style") else {}
+
+    def refresh_placeholder(self, style=None):
         """Rebuild the 1x1 stretched placeholder.
 
         Inversion is an exact per-channel inversion in the renderer, so a
@@ -1648,7 +1663,8 @@ class Viewer:
         arrived and collapsed back into a dark hole when it was evicted
         behind the reader.
         """
-        style = self.view.style() if hasattr(self.view, "style") else {}
+        if style is None:
+            style = self._tab_style()
         background = parse_color(style.get("background"))
         self.tint = self._tint_colours(style)
         if self.tint is not None:
@@ -1686,18 +1702,32 @@ class Viewer:
         """Pick up a colour change, and put it on the screen. True if so.
 
         One viewer's half of `restyle_all`, and also what
-        `on_activated_async` calls -- a scheme can change while a tab is not
-        focused, and there is no event for it that reaches a view.
+        `on_activated_async` hands to the UI thread -- a scheme can change
+        while a tab is not focused, and there is no event for it that
+        reaches a view. UI thread only, for the scheme's sake (sync_scheme).
 
         Cheap when nothing moved, which is the common case and the reason
-        this can sit on an activation: two `view.style()` reads and a
-        comparison of two short strings.
+        this can sit on an activation: one style() read of the window's
+        hidden panel (three for "auto"), a comparison of the tab's scheme
+        settings, and a comparison of two short strings. No file is opened
+        after the first sync of a session.
+
+        The tab's scheme first, and before the layout guard: it needs no
+        document, and a tab still loading should wear it too. Then the
+        render state, from the pair sync_scheme says the tab now wears --
+        not from the tab read back, which straight after its scheme is set
+        may still answer the old one.
         """
-        if not self.view.is_valid() or self.layout is None:
+        if not self.view.is_valid():
             return False
-        self._refresh_auto_invert()
+        worn = sync_scheme(self.view)
+        if self.layout is None:
+            return False
+        style = ({"background": worn[0], "foreground": worn[1]} if worn
+                 else self._tab_style())
+        self._refresh_auto_invert(style)
         before_tint, before_paper = self.tint, self.placeholder
-        self.refresh_placeholder()
+        self.refresh_placeholder(style)
         if self.tint != before_tint:
             self.invalidate()       # the rasters are stale too
             return True
@@ -1706,7 +1736,7 @@ class Viewer:
             return True
         return False
 
-    def _refresh_auto_invert(self):
+    def _refresh_auto_invert(self, style):
         """Follow the scheme, for a tab that has not been told otherwise.
 
         `invert: "auto"` was a load-time decision only: `_initial_invert`
@@ -1723,7 +1753,6 @@ class Viewer:
             return
         if not self.backend.supports_invert:
             return
-        style = self.view.style() if hasattr(self.view, "style") else {}
         r, g, b = parse_color(style.get("background"))
         self.invert = (r + g + b) / 3.0 < 110
 
@@ -5365,6 +5394,279 @@ def page_syntax():
     return found[0]
 
 
+# -------------------------------------------------------------- colour scheme
+#
+# Step 4 of the native find plan (docs/PLAN.md, item 1): every PDF tab wears
+# a scheme made from the reader's own (scheme.py) that hides what B' leaves
+# on the host line. The reader's colours come from hidden output panels,
+# the files go into Packages/User/PdfPane/, and the tab is pointed at them
+# by resource path.
+#
+# UI thread only, like the host line (step 2). Everything here talks to
+# Sublime; the Preferences hook, the timers and prepare_view run there, and
+# on_activated_async hands restyle() over with set_timeout.
+
+SCHEME_PANEL = "pdfpane_scheme"
+SCHEME_FOLDER = ("User", "PdfPane")
+# A new file is listed by find_resources about 470 ms after it is written
+# (step 0, item 23), and one applied before that makes Sublime log "Unable
+# to find" (item 22). So a new file is looked for every 100 ms for five
+# seconds, ten times the measured wait; after that the next restyle looks
+# again.
+SCHEME_LISTING_MS = 100
+SCHEME_LISTING_TRIES = 50
+# A reading of the reader's scheme that differs from the last one acted on
+# is acted on only when a second reading, this much later, agrees. UI:
+# Select Color Scheme sets Preferences on every entry hovered, and each used
+# to leave a file and a listing poll behind; and a reading that trails a
+# change -- Sublime applying a scheme a moment late -- is outvoted by the
+# next.
+SCHEME_SETTLE_MS = 1000
+
+_UNSETTLED = object()       # reader_colours moved a panel: read it later
+_scheme_settled = {}        # window id -> (mode, pairs) last acted on
+_scheme_candidate = {}      # window id -> ((mode, pairs), settle gen)
+_scheme_gen = 0             # the last settle timer armed
+_scheme_fired = 0           # the last settle timer that ran
+_scheme_panels = {}         # (window id, name) -> hidden panel
+_scheme_checked = set()     # resource paths compared with scheme.text()
+_scheme_listed = set()      # resource paths find_resources has listed
+_scheme_waiting = set()     # resource paths _await_listing looks for
+_scheme_said = set()        # paths a console line has been printed for
+
+
+def _scheme_panel(window, name):
+    """One of the window's hidden panels, created unlisted on first use and
+    never shown.
+
+    Kept here once made. Whether find_output_panel finds an UNLISTED panel
+    has not been measured; if it does not, a panel made again on every call
+    would lose the light or dark scheme it was set to, every "auto" reading
+    would be unsettled, and the settle timer would re-point the panels once
+    a second for ever.
+    """
+    key = (window.id(), name)
+    panel = _scheme_panels.get(key)
+    if panel is None or not panel.is_valid():
+        panel = window.find_output_panel(name) \
+            or window.create_output_panel(name, unlisted=True)
+        _scheme_panels[key] = panel
+    return panel
+
+
+def reader_colours(window):
+    """The reader's scheme in `window`: (mode, pairs, worn), None when it
+    cannot be read, or _UNSETTLED.
+
+    `pairs` is ((background, foreground),) for a fixed scheme and (light,
+    dark) for "auto"; `worn` is the pair a tab in that window shows now.
+
+    Three hidden output panels per window (items 21 and 22). The first is
+    never set: its style() is the scheme a normal tab in that window has, a
+    project's included and "auto" resolved by the OS -- which a PDF tab's
+    own is not, once sync_scheme has put ours on it. For "auto" the other
+    two stay set to the reader's light and dark schemes. When those change,
+    a panel is pointed at the new one and this answers _UNSETTLED: it is
+    read on a LATER call, never the one that set it, since a read straight
+    after a set may still answer the old scheme. Taking our scheme off the
+    tab to read it flickered (item 21).
+    """
+    first = _scheme_panel(window, SCHEME_PANEL)
+    worn = scheme.colours(first.style())
+    if worn is None:
+        return None
+    reader = first.settings()
+    if reader.get("color_scheme") != "auto":
+        return ("fixed", (worn,), worn)
+    panels, moved = [], False
+    for which in ("light", "dark"):
+        panel = _scheme_panel(window, "%s_%s" % (SCHEME_PANEL, which))
+        wanted = reader.get("%s_color_scheme" % which)
+        if not wanted:
+            return None                 # nothing to point the panel at
+        if panel.settings().get("color_scheme") != wanted:
+            panel.settings().set("color_scheme", wanted)
+            moved = True
+        panels.append(panel)
+    if moved:
+        return _UNSETTLED
+    pairs = tuple(scheme.colours(panel.style()) for panel in panels)
+    return ("auto", pairs, worn) if all(pairs) else None
+
+
+def sync_scheme(view):
+    """Put the generated scheme on a PDF tab, made from the reader's now.
+    The pair the tab shows once it wears it; None while it does not.
+
+    One file per colour pair (scheme.file_name), in Packages/User/PdfPane/
+    under `sublime.packages_path()`. A fixed scheme sets the tab's
+    `color_scheme` to its file; "auto" sets it to "auto" and the tab's
+    `light_color_scheme` and `dark_color_scheme` to the two files, so
+    Sublime picks by the OS itself (item 21).
+
+    A reading is acted on once it has settled (_scheme_settles). A file's
+    name is its colours, so the tab's settings are the record of what it
+    wears: when nothing moved, nothing is written and nothing is set. A
+    file Sublime has not listed yet is never applied (item 22) -- the tab
+    keeps what it has, and _await_listing comes back once it is listed.
+    Nothing here deletes a file; a restored session's tabs point at them.
+
+    The pair returned is the reader's own, from the first panel, and is
+    what restyle() refreshes the pages from: the tab's style() read back
+    straight after its scheme is set may still answer the old one.
+    """
+    window = view.window()
+    if window is None:
+        return None
+    reading = reader_colours(window)
+    if reading is None or not _scheme_settles(window.id(), reading):
+        return None
+    mode, pairs, worn = reading
+    paths = [_scheme_file(*pair) for pair in pairs]
+    if None in paths:
+        return None
+    unlisted = [path for path in paths if not _listed(path)]
+    for path in unlisted:
+        _await_listing(path)
+    if unlisted:
+        return None
+    if mode == "fixed":
+        wanted = {"color_scheme": paths[0]}
+    else:
+        wanted = {"color_scheme": "auto",
+                  "light_color_scheme": paths[0],
+                  "dark_color_scheme": paths[1]}
+    own = view.settings()
+    for key, value in wanted.items():
+        if own.get(key) != value:
+            own.set(key, value)
+    return worn
+
+
+def _scheme_settles(window_id, reading):
+    """May this reading be acted on?
+
+    Yes when it is the one last acted on in this window, or when it was
+    seen before the last settle timer that ran was armed. A reading seen
+    for the first time is remembered and the timer armed: about a second
+    later restyle_all reads again, and only if that reading agrees is it
+    acted on. Whether that timer's pass reached this window does not
+    matter: a restored tab that fails to open and closes within the second
+    leaves its window with no PDF tab for the pass to find, and the tab
+    reopened there must not wait for a timer that has already run.
+    """
+    if reading is _UNSETTLED:
+        _scheme_settled.pop(window_id, None)
+        _scheme_candidate.pop(window_id, None)
+        _settle_later()
+        return False
+    key = reading[:2]
+    if _scheme_settled.get(window_id) == key:
+        # Back where it was: a reading seen in between -- a scheme hovered
+        # in the picker, then escaped -- is nobody's candidate any more.
+        _scheme_candidate.pop(window_id, None)
+        return True
+    seen = _scheme_candidate.get(window_id)
+    if seen is None or seen[0] != key:
+        _scheme_candidate[window_id] = (key, _settle_later())
+        return False
+    if seen[1] > _scheme_fired:
+        return False                    # its timer has not run yet
+    _scheme_settled[window_id] = key
+    del _scheme_candidate[window_id]
+    return True
+
+
+def _settle_later():
+    """Arm the settle timer, standing down any armed before; its number."""
+    global _scheme_gen
+    _scheme_gen += 1
+    gen = _scheme_gen
+    sublime.set_timeout(lambda: _settle(gen), SCHEME_SETTLE_MS)
+    return gen
+
+
+def _settle(gen):
+    global _scheme_fired
+    if gen != _scheme_gen:
+        return                          # a later reading armed another
+    _scheme_fired = gen
+    restyle_all()
+
+
+def _scheme_file(background, foreground):
+    """The resource path of the file for one pair, None if it cannot be
+    written.
+
+    Written when it is missing, and when it is not what scheme.text()
+    makes -- a file an older PdfPane wrote, which is rewritten in place:
+    that reloads in about 177 ms, without an error (item 21). Compared once
+    a session, which on a restored tab is its first sync (step 6).
+    """
+    name = scheme.file_name(background, foreground)
+    resource = "/".join(("Packages",) + SCHEME_FOLDER + (name,))
+    if resource in _scheme_checked:
+        return resource
+    folder = os.path.join(sublime.packages_path(), *SCHEME_FOLDER)
+    path = os.path.join(folder, name)
+    text = scheme.text(background, foreground)
+    try:
+        with open(path, encoding="utf-8") as f:
+            stale = f.read() != text
+    except (OSError, ValueError):
+        stale = True
+    if stale:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except OSError as e:
+            _say_once(path, "PdfPane: could not write %s (%s); PDF tabs keep "
+                            "the colour scheme they have" % (path, e))
+            return None
+    _scheme_checked.add(resource)
+    return resource
+
+
+def _say_once(path, message):
+    """A console line about one file, once a session: restyle runs on every
+    activation, and a folder that cannot be written would say so each time."""
+    if path not in _scheme_said:
+        _scheme_said.add(path)
+        print(message)
+
+
+def _listed(resource):
+    """Has Sublime's resource index listed this file yet?"""
+    if resource not in _scheme_listed \
+            and resource in sublime.find_resources(resource.rsplit("/", 1)[1]):
+        _scheme_listed.add(resource)
+    return resource in _scheme_listed
+
+
+def _await_listing(resource):
+    """Look for a new file until Sublime lists it, then put the schemes on
+    every PDF tab. One look at a time per file, and a bounded number."""
+    if resource in _scheme_waiting:
+        return
+    _scheme_waiting.add(resource)
+
+    def look(tries):
+        if _listed(resource):
+            _scheme_waiting.discard(resource)
+            restyle_all()
+        elif tries > 1:
+            sublime.set_timeout(lambda: look(tries - 1), SCHEME_LISTING_MS)
+        else:
+            _scheme_waiting.discard(resource)
+            _say_once(resource,
+                      "PdfPane: Sublime has not listed %s after %.0f s; PDF "
+                      "tabs keep the colour scheme they have until it does"
+                      % (resource,
+                         SCHEME_LISTING_MS * SCHEME_LISTING_TRIES / 1000.0))
+
+    sublime.set_timeout(lambda: look(SCHEME_LISTING_TRIES), SCHEME_LISTING_MS)
+
 def restyle_all():
     """Re-evaluate scheme-dependent render state for every open viewer.
 
@@ -5397,12 +5699,27 @@ def restyle_all():
     A document that gained synctex data since it was opened is picked up
     here too: prepare_sync() is idempotent and declines for a document with
     no synctex data beside it, or a machine with no synctex binary.
+
+    And the tab's generated scheme (step 4 of the native find plan), which
+    restyle() keeps right before anything else -- on a tab still loading
+    too, so that one is not skipped here.
     """
     for viewer in list(VIEWERS.values()):
-        if not viewer.view.is_valid() or viewer.layout is None:
+        if not viewer.view.is_valid():
             continue
         viewer.restyle()
-        viewer.prepare_sync()
+        if viewer.layout is not None:
+            viewer.prepare_sync()
+
+
+def preferences_changed():
+    """The Preferences hook: restyle now, and read the scheme again once it
+    has settled. A reading taken in the hook may trail the change, and the
+    scheme picker's preview changes Preferences on every entry hovered;
+    the settle timer is what acts on the one that stays (SCHEME_SETTLE_MS).
+    """
+    restyle_all()
+    _settle_later()
 
 
 # NO quiet_view, and the absence is a finding rather than an oversight.
@@ -5486,6 +5803,10 @@ def prepare_view(view, path):
         view.retarget(path)
     except Exception as e:                  # an API that grew a guard
         print("PdfPane: could not retarget the tab to %s (%s)" % (path, e))
+    # The generated colour scheme (sync_scheme): a new tab wears it from
+    # the start, and a restored one -- rebuild_views comes here from
+    # plugin_loaded -- is checked against the reader's scheme as it is now.
+    sync_scheme(view)
 
 
 def find_view(window, path):

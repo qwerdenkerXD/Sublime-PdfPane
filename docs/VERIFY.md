@@ -17,7 +17,7 @@ Cross things off as you go and add a note under any that misbehaves. That is
 what the last four rounds ran on and it worked — every bug in this file was
 found by opening a tab, and several had a green probe standing over them.
 
-Nothing here can be answered headlessly. **638 tests and 18 probes cannot
+Nothing here can be answered headlessly. **655 tests and 19 probes cannot
 open a window.**
 
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
@@ -31,8 +31,9 @@ through the NativeFindProbe package and are recorded there. Section 4, the press
 find prompt, was dropped on 2026-09-12 when the native panel became the only find UI; the
 numbers of the other sections are kept, so references to sections 5 to 7 stay right.
 Everything else can be done in any order: section 5 checks the failed page and search on
-`tests/fixtures/verify.pdf` page 69, section 6 checks Sentence over a real list, and
-section 8 checks the page titles that replaced the page-number lines on 2026-09-13.
+`tests/fixtures/verify.pdf` page 69, section 6 checks Sentence over a real list,
+section 8 checks the page titles that replaced the page-number lines on 2026-09-13, and
+section 9 the colour scheme every PDF tab wears since the same day.
 
 ---
 
@@ -159,6 +160,57 @@ section 7 waits for the release.
       window): the title starts at the paper's left edge, not the window's.
 - [ ] **A dark scheme**, and scheme-matched dark mode: the title reads as
       quieter than the page, and is still legible.
+
+## 9. The colour scheme — new, 2026-09-13
+
+Every PDF tab now wears a colour scheme PdfPane writes from yours
+(`docs/PLAN.md`, item 1, step 4): your background and foreground, and
+everything Sublime could paint on the find panel's hidden line — the match
+highlight, the selection, the caret, the fold marker — in the background.
+The files are in `Packages/User/PdfPane/`, one per scheme, named by its two
+colours: `Pages 303841 d8dee9.hidden-color-scheme` is Mariana. Like section
+8 it waits until every step is built. Nothing puts a highlight on that line
+before step 5, so what the scheme hides cannot be seen yet — only that
+nothing else changed.
+
+- [ ] **Breakers, then Mariana.** A PDF tab looks exactly as it did before:
+      the same colour around and between the pages, the same title colour.
+      `window.active_view().settings().get("color_scheme")` in the console
+      names a file in `Packages/User/PdfPane/`, and the console shows no
+      *"Unable to find"*.
+- [ ] **A switch between them** with a PDF tab open: the tab follows about
+      a second after you settle on a scheme, and a second and a half the
+      first time that scheme is used. In scheme-matched dark mode the paper
+      follows with it, in the same moment. Nothing in the console.
+- [ ] **UI: Select Color Scheme does not list the generated files** (they
+      are `.hidden-color-scheme` since the second build of this step). The
+      first build wrote `.sublime-color-scheme` files into the same folder,
+      and those DO show there: delete them by hand, once.
+- [ ] **Hovering schemes in the picker** with a PDF tab open, then keeping
+      one: `Packages/User/PdfPane/` gains at most the file of the scheme
+      kept, not one per scheme hovered — and none at all after escape.
+- [ ] **Nothing is printed on every activation.** Move between a PDF tab
+      and another tab a few times with the console open: no PdfPane line
+      appears for it.
+- [ ] **`"auto"` with an OS switch** (`"color_scheme": "auto"` in your
+      Preferences): the tab follows the OS like any other tab. Its own
+      settings read `"auto"`, with `light_color_scheme` and
+      `dark_color_scheme` naming two files in `Packages/User/PdfPane/`. In
+      scheme-matched dark mode the paper follows once the tab is next
+      activated, as before.
+- [ ] **A project with a scheme of its own** in one window, and a PDF tab
+      in a second window without it. Each PDF tab wears its own window's
+      scheme, and moving between the windows repaints neither — the reason
+      the files are named by colour rather than one `Pages` file.
+- [ ] **A restart with a PDF tab open**: it comes back in the scheme, with
+      no *"Unable to find"*.
+- [ ] **`PdfPane: Probe the minimap`** on a PDF tab: do the four sets still
+      show in their four colours? The generated scheme has no rule for
+      `region.bluish` and the others, and what Sublime draws then has not
+      been looked at.
+- [ ] **The panel switcher** lists no `pdfpane_scheme` panel: the scheme is
+      read through an output panel that is created unlisted and never
+      shown.
 
 ## 7. Before release (M5), and only then
 

@@ -18,7 +18,7 @@ failures this suite exists to catch only appear once a real tool has read a
 real document.
 
 **The purity rule.** `renderer.py`, `layout.py`, `pdftext.py`, `overlay.py`,
-`synctex.py` and `decoys.py` must never `import sublime`. `tests/run.py`
+`synctex.py`, `decoys.py` and `scheme.py` must never `import sublime`. `tests/run.py`
 refuses to run if one of them does, and a test asserts `sublime` is not in
 `sys.modules`. That is not tidiness — it is what makes the logic that can
 actually be wrong testable at all. When something is hard to test, the answer

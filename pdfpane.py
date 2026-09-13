@@ -944,15 +944,21 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # Cheap invariant, at the moment the reader looks at the tab: if
             # anything replaced one-line-per-page with the document's own
             # bytes, the tab repairs itself instead of staying broken until
-            # it is closed. Two API calls when nothing is wrong.
-            viewer.ensure_buffer()
+            # it is closed. Two API calls when nothing is wrong. Handed to
+            # the UI thread, because it writes to the view, and queued
+            # ahead of the restyle below, so the repair comes first.
+            sublime.set_timeout(viewer.ensure_buffer, 0)
             # The same shape, for colour. The Preferences hook catches a
             # scheme changed through the settings file, but not one that
             # arrives another way -- an OS light/dark switch driving `auto`,
             # or a per-project `color_scheme` that takes effect when a
-            # window is focused. Two style() reads and a string compare when
-            # nothing moved, which is every activation but the rare one.
-            viewer.restyle()
+            # window is focused. Handed to the UI thread, where the colour
+            # scheme's half has to run (viewer.sync_scheme talks to
+            # Sublime). When nothing moved, which is every activation but
+            # the rare one: one style() read of the window's hidden panel
+            # (three for "auto"), a compare of the tab's scheme settings and
+            # a string compare; no file is opened.
+            sublime.set_timeout(viewer.restyle, 0)
 
     # The command interception above is the guard; this is what happens if it
     # ever fails. Sublime is being told the buffer belongs to the PDF, and the
@@ -3387,8 +3393,11 @@ def plugin_loaded():
     # path in this package at all: a re-theme left every page sitting on the
     # old scheme's colour until something unrelated redrew it. There is no
     # event for a scheme change -- it is a Preferences key like any other,
-    # so this is the only way to hear about it.
-    sublime.load_settings(PREFERENCES).add_on_change("pdfpane", V.restyle_all)
+    # so this is the only way to hear about it. preferences_changed also
+    # reads the scheme again a second later, and acts on that reading: the
+    # scheme picker's preview changes Preferences on every entry hovered.
+    sublime.load_settings(PREFERENCES).add_on_change(
+        "pdfpane", V.preferences_changed)
 
 
 PREFERENCES = "Preferences.sublime-settings"

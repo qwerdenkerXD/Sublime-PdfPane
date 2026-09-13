@@ -90,6 +90,23 @@ job in flight — that is how the links race above was reproduced.
   pushes nothing, and Edit ▸ Undo from the menu is repaired with the host
   reset -- a same-length splice undone included, and a keystroke that
   comes before the repair. Also times a keystroke at 782 pages.
+- `scheme_probe.py` — **the colour scheme a PDF tab wears** (step 4 of the
+  native find plan): the file written where `packages_path()` says -- a
+  path with a space, away from the harness -- and nowhere else, as a
+  `.hidden-color-scheme` the scheme picker does not list; a reading acted
+  on only when a second one a settle timer later agrees, so hovering
+  thirty schemes in the picker leaves no file; never applied before
+  `find_resources` lists it, and one poll per file; nothing opened,
+  written or set while the reader's colours stand still; a switch noticed
+  through the hidden panels although the tab's own `style()` reports ours;
+  with views whose `style()` answers the old scheme once after a set, the
+  pages still follow the scheme just applied and `"auto"` still reads
+  right; an OS switch; two windows with two schemes; a tab still loading;
+  a restored tab; a console line said once; and no file ever deleted. The
+  stub lists a file under `User/` only when the probe calls
+  `sublime.index_resources()`, the scan catching up (about 470 ms in the
+  editor): a stub that listed it at once would let a scheme applied too
+  early pass.
 - `buffer_view.py` is not a probe: it is the view those checks need, with a
   real buffer whose `replace` moves phantoms and folds the way the editor
   was measured moving them (a fold that keeps its start through a replace

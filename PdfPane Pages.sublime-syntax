@@ -11,8 +11,9 @@
 # the host line: one space, then a suffix of text for the panel to land on,
 # folded from the character after the space to the line's end
 # (viewer.set_suffix()). The rule below gives that line the scope
-# `meta.suffix.pdfpane`, for the colour-scheme step to colour; folded text
-# does not paint, so what shows is the fold marker.
+# `meta.suffix.pdfpane`, which the scheme every PDF tab wears (scheme.py)
+# paints in the background; folded text does not paint, so what shows is
+# the fold marker.
 #
 # Until 2026-09-13 this file dimmed the page-number lines, "  3 / 338", to
 # the reader's comment colour, on the argument that a clobbered buffer

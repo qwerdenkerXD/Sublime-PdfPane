@@ -567,9 +567,9 @@ class TestPageSyntax(unittest.TestCase):
             self.assertIsNone(re.compile(rule).match(""), rule)
 
     def test_the_host_line_is_scoped_as_the_suffix(self):
-        """All of it, space and suffix, by one rule: the colour-scheme step
-        colours `meta.suffix.pdfpane`, and whatever of the line a rule
-        missed would keep the reader's foreground."""
+        """All of it, space and suffix, by one rule: the generated scheme
+        (scheme.py) colours `meta.suffix.pdfpane`, and whatever of the line
+        a rule missed would keep the reader's foreground."""
         host = u" qlorem ipsum · Lorem, dolor"
         taken = [(scope, found.end()) for rule, scope in self.rules()
                  for found in [re.compile(rule).match(host)] if found]
@@ -624,6 +624,116 @@ class TestPageSyntax(unittest.TestCase):
         self.assertTrue(body, "page_syntax() is gone")
         self.assertIn("PLAIN_SYNTAX", body)
         self.assertIn("except Exception", body)
+
+
+class TestGeneratedSchemeFiles(unittest.TestCase):
+    """The colour scheme every PDF tab wears (docs/PLAN.md, item 1, step 4)
+    is a file PdfPane writes into the reader's User folder. Two rules, read
+    off viewer.py because it imports sublime: the folder is asked of
+    Sublime, and nothing that handles the files deletes one -- a restored
+    session's tabs point at them (step 6). scheme_probe.py runs the code."""
+
+    def functions(self):
+        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "viewer.py")
+        return {node.name: node for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef)}
+
+    def test_the_folder_comes_from_packages_path(self):
+        body = ast.unparse(self.functions()["_scheme_file"])
+        self.assertIn("sublime.packages_path()", body)
+        for spelled in ("AppData", "Application Support", "sublime-text",
+                        "Sublime Text"):
+            self.assertNotIn(spelled, body)
+
+    # Every name the scheme code in viewer.py is built from. A function
+    # that uses one of them is scheme code, whatever it is called.
+    SCHEME_NAMES = re.compile(r"\bscheme\.|\b_?scheme_|\bSCHEME_|"
+                              r"\bsync_scheme\b|"
+                              r"\breader_colours\b|\b_listed\b|"
+                              r"\b_await_listing\b|\b_settle")
+
+    def scheme_code(self):
+        """(where, node) for scheme.py; for every function in viewer.py's
+        colour-scheme section, from its banner to the `# NO quiet_view`
+        note; for every other function whose name or body (docstring aside)
+        uses the scheme code's names; and for every module function those
+        call, however it is named."""
+        with open(os.path.join(ROOT, "scheme.py"), encoding="utf-8") as fh:
+            code = {"scheme.py": ast.parse(fh.read(), "scheme.py")}
+        functions = self.functions()
+        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        banner = [i for i, line in enumerate(lines, 1)
+                  if line.startswith("# ---") and "colour scheme" in line]
+        end = [i for i, line in enumerate(lines, 1)
+               if line.startswith("# NO quiet_view")]
+        self.assertEqual((len(banner), len(end)), (1, 1),
+                         "the scheme section's two markers")
+
+        def body(node):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) \
+                    and isinstance(first.value, ast.Constant):
+                return node.body[1:]
+            return node.body
+
+        todo = [name for name, node in functions.items()
+                if banner[0] < node.lineno < end[0]
+                or self.SCHEME_NAMES.search(
+                    name + "\n" + "\n".join(ast.unparse(n)
+                                            for n in body(node)))]
+        seen = set()
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            for node in ast.walk(functions[name]):
+                if isinstance(node, ast.Call) \
+                        and isinstance(node.func, ast.Name) \
+                        and node.func.id in functions:
+                    todo.append(node.func.id)
+        code.update((name, functions[name]) for name in seen)
+        return list(code.items())
+
+    def test_nothing_in_the_scheme_code_deletes_a_file(self):
+        code = dict(self.scheme_code())
+        for needed in ("scheme.py", "sync_scheme", "_scheme_file",
+                       "_await_listing", "restyle", "preferences_changed"):
+            self.assertIn(needed, code, "the scan lost the scheme code")
+        deleting = {"os.remove", "os.unlink", "os.rmdir", "os.removedirs",
+                    "shutil.rmtree"}
+        for where, tree in code.items():
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                called = ast.unparse(node.func)
+                last = called.rsplit(".", 1)[-1]
+                self.assertFalse(called in deleting
+                                 or last in ("unlink", "rmtree", "rmdir"),
+                                 "%s calls %s" % (where, called))
+
+    def test_an_activation_hands_the_scheme_to_the_ui_thread(self):
+        """on_activated_async runs off the UI thread, and the scheme code
+        talks to Sublime and keeps module state with no lock: it hands
+        restyle() over with set_timeout and never calls it itself."""
+        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "pdfpane.py")
+        hook = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                and n.name == "on_activated_async"]
+        self.assertEqual(len(hook), 1)
+        body = ast.unparse(hook[0])
+        self.assertIn("sublime.set_timeout(viewer.restyle, 0)", body)
+        self.assertNotIn("viewer.restyle()", body)
+        # ensure_buffer writes to the view, which is UI-thread work too, and
+        # the repair must come before the restyle.
+        self.assertIn("sublime.set_timeout(viewer.ensure_buffer, 0)", body)
+        self.assertNotIn("viewer.ensure_buffer()", body)
+        self.assertLess(body.index("viewer.ensure_buffer, 0"),
+                        body.index("viewer.restyle, 0"))
+        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+            self.assertNotIn("_scheme_lock", fh.read())
 
 
 class TestExtractSpellsOutLigatures(unittest.TestCase):

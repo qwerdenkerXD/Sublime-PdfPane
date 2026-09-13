@@ -167,7 +167,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
    the planning stands (2026-09-13):** the plan is complete. All seven steps are written
    below under *"The plan, step by step"*. **Building began 2026-09-13, in the plan's
-   order (his decision): steps 1 to 3 are built**, each step following the same routine —
+   order (his decision): steps 1 to 4 are built**, each step following the same routine —
    an implementer agent, my review, an adversarial reviewer agent, then the commit. His
    editor checks wait until every step is built (his choice); VERIFY holds them. The
    original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
@@ -776,6 +776,37 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      file only after a delay, or the test passes for the wrong reason; the folder found at
      runtime, never spelled. In the editor: Breakers and Mariana, a switch between them,
      `"auto"` with an OS switch, and a project with a scheme of its own.
+   - **Built 2026-09-13**, in three rounds with two adversarial reviews. `scheme.py` is
+     pure (`colours`, `generate`, `text`, `file_name`), and the viewer's colour-scheme
+     section syncs a tab. Each window keeps three unlisted output panels, cached per
+     window rather than found again, since whether `find_output_panel` finds an unlisted
+     panel is unmeasured. The first is never set and reads the reader's current scheme;
+     the other two stay set to the reader's light and dark schemes, so no `style()` read
+     ever follows a set in the same call. A changed reading is acted on only once a second
+     reading about a second later agrees; that keeps the picker's hover preview from
+     writing a file per hovered scheme. The page colours come from the pair just
+     applied, not from a read-back of the tab. All of `restyle` now runs on the UI
+     thread, and so does `ensure_buffer` on activation: a pre-existing bug, since its
+     docstring always said so. Console lines print once per path per session.
+   - **The files are `.hidden-color-scheme`.** The first build wrote
+     `.sublime-color-scheme`, and the review found every generated file listed in
+     *UI: Select Color Scheme*, where a hover previews one for the whole editor, with no
+     caret or selection anywhere. Terminus writes the same hidden type. He deletes the
+     first build's files by hand; nothing is released, so there is no migration code.
+   - **Open for his confirmation: files named by their colours**
+     (`Pages 303841 d8dee9.hidden-color-scheme`) instead of one shared `Pages` file, and
+     `(light)` / `(dark)` for `"auto"`. With two windows on different schemes (a project
+     with its own), each would rewrite a shared file under the other's tab; both reviews
+     confirmed it. The cost is one small file per colour pair ever used, never deleted.
+   - **Costs of the settle rule:** a scheme switch reaches a PDF tab about a second later
+     (1.5 s for a colour pair never seen, 2–3 s for an unsettled `"auto"`). The first PDF
+     tab after a restart wears the reader's scheme for about a second, with the same
+     colours but a visible caret. A project that goes from `"auto"` to a fixed scheme
+     shows that scheme unmodified for about a second.
+   - **Unmeasured, in VERIFY §9:** whether a tab's or a panel's `style()` lags after its
+     scheme is set (the design no longer depends on it); whether `find_output_panel`
+     finds an unlisted panel; whether an output panel inherits a project's scheme; and
+     the minimap's colours on a PDF tab, since the scheme has no `region.*` rules.
 
    **Step 5 — the wiring.** It connects the decoder (step 3), the groundwork (step 2)
    and the scheme (step 4) to the viewer's search and to Sublime's panel, and retires

@@ -88,6 +88,11 @@ class FakeWindow:
     def id(self): return self._id
     def views(self): return list(self._views)
     def focus_view(self, view): self.focused.append(view.id())
+    # The hidden panel prepare_view reads the reader's scheme from. Its
+    # style() has no foreground, so no scheme is written here:
+    # scheme_probe.py is where that is tested.
+    def find_output_panel(self, name): return None
+    def create_output_panel(self, name, unlisted=False): return FakeView(self)
 
     def new_file(self, flags=0):
         view = FakeView(self)

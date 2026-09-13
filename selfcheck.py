@@ -435,7 +435,10 @@ class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
     """
 
     #: Sublime ships these scopes in every ST4 colour scheme, so a mark
-    #: takes the reader's own theme rather than a colour of ours.
+    #: took the reader's own theme rather than a colour of ours. Since
+    #: step 4 of the native find plan a PDF tab wears PdfPane's generated
+    #: scheme (scheme.py), which has no rule for any of them: what colour
+    #: they come out in there has not been looked at.
     #:
     #: Positions are FRACTIONS of the document, not page numbers. They were
     #: page numbers, and on a document shorter than 70 pages the last two

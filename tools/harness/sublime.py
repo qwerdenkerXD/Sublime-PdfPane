@@ -64,9 +64,10 @@ def find_resources(pattern):
     for pkg in sorted(os.listdir(root)):
         # The harness lays a run out the way Sublime lays out Packages/:
         # the stubs at the top, and the package itself symlinked in beside
-        # them as a directory. So every subdirectory here is a package.
+        # them as a directory. So every subdirectory here is a package --
+        # but User, which is what the index below answers for.
         inside = os.path.join(root, pkg)
-        if not os.path.isdir(inside):
+        if pkg == "User" or not os.path.isdir(inside):
             continue
         try:
             names = sorted(os.listdir(inside))
@@ -74,7 +75,31 @@ def find_resources(pattern):
             continue
         found.extend("Packages/%s/%s" % (pkg, name) for name in names
                      if fnmatch.fnmatch(name, pattern))
+    found.extend(path for path in _indexed
+                 if fnmatch.fnmatch(path.rsplit("/", 1)[1], pattern))
     return found
+# Packages/, where a probe says it is. By default the harness directory,
+# which is laid out like it; scheme_probe.py points it at a path with a
+# space, so a folder spelled out instead of asked for shows as a file in
+# the wrong place.
+_packages = [os.path.dirname(os.path.abspath(__file__))]
+def packages_path(): return _packages[0]
+# What Sublime's resource index has seen under packages_path()/User, as of
+# the last index_resources(). The editor lists a NEW file about 470 ms after
+# it is written (docs/PLAN.md, step 0, item 23) and logs "Unable to find"
+# for one applied before that (item 22). A stub that listed it at once would
+# let code that applies too early pass, so it is listed only when a probe
+# says the scan has caught up.
+_indexed = []
+def index_resources():
+    """Sublime's resource scan catching up with the disk."""
+    root = packages_path()
+    found = []
+    for folder, _dirs, names in os.walk(os.path.join(root, "User")):
+        inside = os.path.relpath(folder, root).replace(os.sep, "/")
+        found.extend("Packages/%s/%s" % (inside, name)
+                     for name in sorted(names))
+    _indexed[:] = found
 def version(): return "4200"
 def platform(): return "linux"
 def cache_path(): return os.path.join(tempfile.gettempdir(), "pdfpane-harness")
