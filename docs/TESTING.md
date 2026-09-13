@@ -17,12 +17,13 @@ PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 failures this suite exists to catch only appear once a real tool has read a
 real document.
 
-**The purity rule.** `renderer.py`, `layout.py`, `pdftext.py`, `overlay.py`
-and `synctex.py` must never `import sublime`. `tests/run.py` refuses to run if
-one of them does, and a test asserts `sublime` is not in `sys.modules`. That
-is not tidiness — it is what makes the logic that can actually be wrong
-testable at all. When something is hard to test, the answer is usually to
-move it into one of those four modules rather than to give up on testing it.
+**The purity rule.** `renderer.py`, `layout.py`, `pdftext.py`, `overlay.py`,
+`synctex.py` and `decoys.py` must never `import sublime`. `tests/run.py`
+refuses to run if one of them does, and a test asserts `sublime` is not in
+`sys.modules`. That is not tidiness — it is what makes the logic that can
+actually be wrong testable at all. When something is hard to test, the answer
+is usually to move it into one of those modules rather than to give up on
+testing it.
 
 Forcing one backend at a time is the only way to exercise the skip paths on a
 machine that has both, and the runner prints what was skipped and why. It

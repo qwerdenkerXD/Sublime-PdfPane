@@ -502,7 +502,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
     def test_no_module_catches_another_module_s_class_by_name(self):
         for name in ("pdfpane.py", "viewer.py", "findui.py", "selfcheck.py",
                      "renderer.py", "pdftext.py", "layout.py", "overlay.py",
-                     "synctex.py"):
+                     "synctex.py", "decoys.py"):
             path = os.path.join(ROOT, name)
             with open(path, encoding="utf-8") as handle:
                 tree = ast.parse(handle.read())

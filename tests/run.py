@@ -36,7 +36,7 @@ sys.path.insert(0, HERE)
 # `import sublime` in either one turns the whole suite into an ImportError
 # traceback, which is a much worse message than the one below.
 PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py",
-                "synctex.py"]
+                "synctex.py", "decoys.py"]
 
 RULE = "=" * 72
 
@@ -45,8 +45,9 @@ RULE = "=" * 72
 # nothing else checks even for a typo -- and a NameError in one of them is
 # not a failing test, it is a dead thread in someone's editor with a
 # traceback in a console they are not looking at.
-ALL_MODULES = ["layout.py", "overlay.py", "pdfpane.py", "pdftext.py",
-               "renderer.py", "selfcheck.py", "synctex.py", "viewer.py"]
+ALL_MODULES = ["decoys.py", "layout.py", "overlay.py", "pdfpane.py",
+               "pdftext.py", "renderer.py", "selfcheck.py", "synctex.py",
+               "viewer.py"]
 
 
 def lint():

@@ -167,7 +167,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
    the planning stands (2026-09-13):** the plan is complete. All seven steps are written
    below under *"The plan, step by step"*. **Building began 2026-09-13, in the plan's
-   order (his decision): steps 1 and 2 are built**, each step following the same routine —
+   order (his decision): steps 1 to 3 are built**, each step following the same routine —
    an implementer agent, my review, an adversarial reviewer agent, then the commit. His
    editor checks wait until every step is built (his choice); VERIFY holds them. The
    original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
@@ -669,6 +669,54 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      Sublime's find. That stand-in is an unreal fixture by construction, so it tests the
      logic only: the real engine is measured by the probe, and gets one editor check
      after wiring, together with the calibration landing.
+   - **Built 2026-09-13**, in four rounds with two adversarial reviews. The public API:
+     `variants`, `layout`, `classify`, `starts`, `reproduce`, `closest`, `decide`,
+     `moved`, `witness`. Flags are `FindCall(literal, ignorecase, whole_word, reverse,
+     wrap)`, mapped by name to `sublime.FindFlags` in the wiring. `Decoded` carries
+     `verb, flags, stray, anomaly, reason, predicted, continued`. The options are handed
+     in and out: the per-window state lives in the wiring.
+   - **His idea, built in: every variant is laid twice in a row, and the sentinel too.**
+     A search that goes on from Sublime's own last hit (round 9) lands on a second copy,
+     which a fresh search never reaches. That settles round 9's cases without guessing,
+     and `continued` lets step 6 log whether Sublime does that at all. Only adjacent
+     copies work: repeating the whole list brings the ambiguity back at the first step.
+     In regex mode the sentinel also carries the witness twice, so that every option
+     combination's last prev-set match is a sentinel. A regex need not match its own
+     text (`\d+ px`), and the second review found Find Prev then landing on a variant,
+     and the next toggle lost, on an ordinary path.
+   - **The regex witness** is built by walking Python's own parse tree (`re._parser`,
+     `sre_parse` on 3.8), capped at 128 characters and refused before it is multiplied,
+     and it must match under either case option. It never raises: it runs in the
+     typing handler. It also takes an injected `accept(pattern, text)`, through which
+     step 5 has Sublime's own engine confirm it in a hidden output panel, because
+     Sublime exposes no regex API but `view.find`. The 3.8 path was checked against
+     CPython 3.8's source, not run.
+   - **Changes from the probe:** among several reproducing option sets, the one closest
+     to the stored options wins (the probe took the first, which after a case toggle on
+     "Lorem" switched regex on); rule 10 applies to every landing decided by position
+     alone, as written above, not only to the current set; a landing that begins in no
+     variant (queries of spaces, `.*lorem`) is decided by which kind of search reproduces
+     it; several regions count as Find All only if none is empty (a ctrl+click adds a
+     caret); case flips are one character for one (`groß` → `GROß`); the glue letter is
+     one the query does not contain. **Approved by him:** equally close option sets
+     keep the stored ones; an empty selection after a key or keystroke still acts; Find
+     All reads no options (a toggle's own landing has read them).
+   - **Known limits:** a regex anchored with `^` or `$` never lands on the suffix, so
+     the buttons and toggles do nothing for it (typing still searches). For a query
+     without metacharacters regex and literal produce the same variants, so the regex
+     toggle cannot be read; PdfPane keeps the stored mode, and its literal search folds,
+     so it finds at least what the regex would (*"The fact that options are respected
+     is all a user needs"*: no status line for the mode). Five chains of searches going
+     on from Sublime's last hit remain ambiguous, all listed in `decoys.py`'s module
+     docstring; each needs Sublime to ignore the park more than once in a row, which no
+     round after 9 has shown. A long pasted query is not capped (the suffix is about 30
+     times its length, folded).
+   - **Handed on:** to step 5, the engine check through `accept`, a measurement of where
+     Sublime starts searching after a keystroke (the "previous hit" start cannot be
+     tracked through a whole-suffix rewrite), and `findui.py` into the lint gate. To step
+     6, logging `continued` and `predicted`; only if the log shows continued landings is
+     a probe round worth it (e.g. re-laying the suffix with another glue letter after a
+     detected one).
 
    **Step 4 — the colour scheme.** A per-view scheme on every PDF tab (there is no
    `find_ui` setting any more, see the list at the top of this item), generated from the
