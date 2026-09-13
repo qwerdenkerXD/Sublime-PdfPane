@@ -124,7 +124,9 @@ job in flight — that is how the links race above was reproduced.
   fake is unreal is in the probe's docstring.
 - `buffer_view.py` is not a probe: it is the view those checks need, with a
   real buffer whose `replace` moves phantoms, folds, the selection and
-  named points the way the editor was measured moving them (a fold that
+  named points the way the editor was measured moving them, and clones of
+  it (`clone()`: two views on one buffer, as File ▸ New View into File
+  makes), with folds kept by the buffer or, in a second mode, by each view (a fold that
   keeps its start through a replace would let a missing refold pass), a
   `find` through `tests/find_stand_in.py`, and the copy of Sublime's
   `PhantomSet` that `phantom_probe.py` uses too. The view's side of that

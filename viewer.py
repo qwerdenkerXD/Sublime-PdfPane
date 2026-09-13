@@ -608,6 +608,53 @@ def band_palette(dark_paper):
     return DARK_PAPER_BANDS if dark_paper else LIGHT_PAPER_BANDS
 
 VIEWERS = {}                    # view id -> Viewer
+
+
+class _SharedBuffer:
+    """What the Viewers of one buffer share.
+
+    A clone -- File > New View into File, or two views of one PDF restored
+    after a restart, each given a Viewer of its own by rebuild_views() -- is
+    a second view on the same buffer. The text is the buffer's, so the find
+    panel's host line is too. Kept per Viewer, each took the other's suffix
+    for a foreign buffer and rewrote it (review of 2026-09-13, point 7).
+
+      host        (page, suffix text) of the host line, or None
+      generation  bumped by every edit of ours to the buffer: a Viewer's
+                  cached line starts are fresh only at the generation they
+                  were read at, since a clone's move of the host line to
+                  another page keeps the buffer's size
+      busy        up while any Viewer of the buffer edits it or parks: an
+                  edit through one view moves the selection in the other,
+                  whose event must not be read as a landing (Viewer.busy)
+      owner       the id of the view whose Viewer laid the host line: only
+                  there does a landing mean anything. Clones in two windows
+                  can search the same query, so the suffix's text cannot
+                  tell whose it is (review of the clone fix)
+      rewrites    bumped by every rewrite of the whole buffer; a clone's
+                  Viewer sees it and pushes its phantoms again, which the
+                  rewrite moved with the old text (Viewer.poll)
+    """
+    __slots__ = ("host", "generation", "busy", "owner", "rewrites")
+
+    def __init__(self):
+        self.host = None
+        self.generation = 0
+        self.busy = 0
+        self.owner = None
+        self.rewrites = 0
+
+
+_SHARED = {}                    # buffer key -> _SharedBuffer
+
+
+def _buffer_key(view):
+    """The buffer behind `view`. Every View answers buffer_id(); a probe's
+    fake that does not shares its buffer with no other view."""
+    buffer_id = getattr(view, "buffer_id", None)
+    if buffer_id is None:
+        return ("view", view.id())
+    return ("buffer", buffer_id())
 _ticking = False
 
 # Discovery costs several subprocesses and, on macOS, a login shell -- several
@@ -979,15 +1026,17 @@ class Viewer:
         self._pushed = None
         self._points = []
         self._points_size = -1
-        # The page line holding the find panel's folded suffix, as (page,
-        # suffix text), or None while every line is empty. See set_suffix.
-        self._host = None
+        self._points_generation = -1
+        # What this view's buffer shares with its clones: the page line
+        # holding the find panel's folded suffix (_host, see set_suffix)
+        # and the generation of our edits. See _SharedBuffer.
+        self._shared_key = _buffer_key(view)
+        self._shared = _SHARED.setdefault(self._shared_key, _SharedBuffer())
+        self._seen_rewrites = self._shared.rewrites
         # Told of every splice of the host line and of a move of it, by the
         # find panel's wiring (findui.py), which tracks points through them
         # and parks the selection again. None until a find panel needs it.
         self.suffix_watcher = None
-        # Up while our own edits and parks raise selection events. See busy().
-        self._busy = 0
         # The selection select() put there last, as (a, b) pairs: an event
         # finding the selection still there is ours, however late it comes.
         self.selected_by_us = None
@@ -1283,6 +1332,14 @@ class Viewer:
 
     def close(self):
         VIEWERS.pop(self.view.id(), None)
+        # The buffer's record goes with its last Viewer: a clone still open
+        # keeps it, host line and all.
+        # A copy: close() is reachable from the async thread, and a dict
+        # changing size under an iteration would raise before the workers
+        # below are told to stop (review of the clone fix).
+        if not any(other._shared_key == self._shared_key
+                   for other in list(VIEWERS.values())):
+            _SHARED.pop(self._shared_key, None)
         self._closed = True
         save_places()
         self.generation += 1
@@ -1404,7 +1461,8 @@ class Viewer:
         # the buffer about to be written (step 0, item 14). The whole buffer,
         # not suffix_region(): a repair runs over a buffer that is not ours.
         if self._host is not None:
-            self.view.unfold(sublime.Region(0, self.view.size()))
+            for view in self._buffer_views():
+                view.unfold(sublime.Region(0, view.size()))
         # And no line holds a suffix: what is about to be written is empty
         # lines. So every rebuild and every repair starts clean, including
         # the one after Edit > Undo from the menu took back a splice -- that
@@ -1444,6 +1502,9 @@ class Viewer:
         self._points = []
         self._points_size = -1
         self._pushed = None
+        self._shared.generation += 1
+        self._shared.rewrites += 1
+        self._seen_rewrites = self._shared.rewrites
 
     def buffer_is_ours(self):
         """Is the buffer still one empty line per page?
@@ -1516,6 +1577,15 @@ class Viewer:
         # exactly where it was.
         self.anchor = self.last_anchor
         self.rebuild_buffer()
+
+    def _follow_rewrite(self):
+        """Push the phantoms again after a clone rewrote the buffer, and
+        put the reader back. UI thread only."""
+        if not self.layout or not self.view.is_valid():
+            return
+        self._pushed = None
+        self.apply_phantoms()
+        self.restore_anchor()
 
     def rebuild_buffer(self):
         """Put the buffer back after Sublime reloaded the file into it.
@@ -1609,8 +1679,10 @@ class Viewer:
         # does not follow a replace of its text. Sublime's replace diffs the
         # old text against the new, and in round 19 (item 19) a suffix at
         # (3, 42) was left with its fold at (9, 42) -- six characters of it
-        # unfolded -- until a refold in the same call merged it back.
-        self.view.fold(region)
+        # unfolded -- until a refold in the same call merged it back. And in
+        # every view of the buffer: see _buffer_views().
+        for view in self._buffer_views():
+            view.fold(region)
         return region
 
     def clear_suffix(self):
@@ -1638,7 +1710,8 @@ class Viewer:
         # left to go with it: a fold does not follow its text faithfully
         # (item 19), and one left behind at the line's start would sit
         # where the title and the page are (item 14).
-        self.view.unfold(region)
+        for view in self._buffer_views():
+            view.unfold(region)
         if not self._splice(self._host[0], region.begin() - 1, region.end(),
                             ""):
             return False
@@ -1654,9 +1727,47 @@ class Viewer:
         return sublime.Region(start + 1, start + 1 + len(text))
 
     @property
+    def _host(self):
+        """(page, suffix text) of the host line, or None while every line
+        is empty: the buffer's, shared with its clones (_SharedBuffer)."""
+        return self._shared.host
+
+    @_host.setter
+    def _host(self, host):
+        # Whoever lays the host line owns it (_SharedBuffer.owner).
+        self._shared.host = host
+        self._shared.owner = self.view.id() if host is not None else None
+
+    @property
+    def owns_suffix(self):
+        """Did this view's Viewer lay the host line? Not a clone's in
+        another window (_SharedBuffer.owner)."""
+        return self._host is not None and self._shared.owner == self.view.id()
+
+    def _buffer_views(self):
+        """Every view on this view's buffer, for the suffix's fold.
+
+        Whether Sublime keeps folds per view or per buffer is unmeasured
+        (docs/VERIFY.md, 10). Per view, a clone that is not searching would
+        show the suffix unfolded: some 200 characters of invisible text, a
+        horizontal scrollbar (word_wrap is off), a caret that can walk into
+        it. So the fold goes into every view, which is harmless if they
+        share it. View.buffer() and Buffer.views() are build 4081, below
+        the floor; a probe's fake with no buffer() is alone on its buffer.
+        """
+        buffer = getattr(self.view, "buffer", None)
+        views = buffer().views() if buffer is not None else []
+        return views or [self.view]
+
+    @property
     def host_page(self):
         """The page whose line holds the suffix, or None."""
         return self._host[0] if self._host is not None else None
+
+    @property
+    def host_text(self):
+        """The suffix on the host line, or None."""
+        return self._host[1] if self._host is not None else None
 
     def refold_suffix(self):
         """Fold the suffix again, exactly where it is.
@@ -1668,14 +1779,16 @@ class Viewer:
         region = self.suffix_region()
         if region is None:
             return
-        # Not when exactly that region is folded already. Folding moves a
+        # Not where exactly that region is folded already. Folding moves a
         # selection inside it to its end (rule 2), perhaps even then, and a
         # park laid after it would come back as one more event to answer.
-        if any(fold.begin() == region.begin() and fold.end() == region.end()
-               for fold in self.view.folded_regions()):
-            return
+        # In every view of the buffer (_buffer_views).
         with self.busy():
-            self.view.fold(region)
+            for view in self._buffer_views():
+                if not any(fold.begin() == region.begin()
+                           and fold.end() == region.end()
+                           for fold in view.folded_regions()):
+                    view.fold(region)
 
     def select(self, regions):
         """Put the selection at `regions`, as an edit of our own (busy()).
@@ -1704,6 +1817,10 @@ class Viewer:
         if ours is None or host is None or watcher is None \
                 or not watcher.active():
             return False
+        # A line a clone in another window laid: its edits moved this
+        # view's selection, and no handler here will ever answer that.
+        if self._shared.owner != self.view.id():
+            return False
         return [(r.a, r.b) for r in self.view.sel()] != ours
 
     @contextlib.contextmanager
@@ -1717,15 +1834,18 @@ class Viewer:
         section 10); select() changing nothing when nothing moved keeps a
         late one from looping.
         """
-        self._busy += 1
+        self._shared.busy += 1
         try:
             yield
         finally:
-            self._busy -= 1
+            self._shared.busy -= 1
 
     @property
     def is_busy(self):
-        return self._busy > 0
+        """Is any Viewer of this buffer editing it or parking, right now?
+        The buffer's, not this Viewer's: a clone's edit moves the selection
+        here too (_SharedBuffer)."""
+        return self._shared.busy > 0
 
     def _splice(self, line, a, b, text):
         """Replace a..b, which lies on page line `line`, with `text`.
@@ -1752,10 +1872,15 @@ class Viewer:
         delta = len(text) - (b - a)
         if self.view.size() != size + delta:
             return False
+        # A clone's cached line starts go stale with this, so its next
+        # repaint reads them afresh rather than shifting them: a few ms
+        # there on a clone's search, accepted (review of the clone fix).
+        self._shared.generation += 1
         if fresh:
             after = self._points[line + 1:]
             self._points[line + 1:] = [point + delta for point in after]
             self._points_size += delta
+            self._points_generation = self._shared.generation
         if self.suffix_watcher is not None:
             self.suffix_watcher.spliced(a, b, len(text))
         return True
@@ -1765,7 +1890,8 @@ class Viewer:
         if size is None:
             size = self.view.size()
         return len(self._points) == self.n_pages() \
-            and self._points_size == size
+            and self._points_size == size \
+            and self._points_generation == self._shared.generation
 
     def line_start(self, page):
         return self._points[page] if self._points_fresh() \
@@ -2070,6 +2196,7 @@ class Viewer:
         if not self._points_fresh():
             self._points = [view.text_point(i, 0) for i in range(n)]
             self._points_size = view.size()
+            self._points_generation = self._shared.generation
             self._pushed = None     # the regions moved; nothing is reusable
         # Two per page, at the same point, in this order: the title, then
         # the page. The order the probe rounds of 2026-09-12 laid out.
@@ -4651,7 +4778,11 @@ class Viewer:
             self.repaint_pages(pages)
         if not self.layout:
             return
-        if self._host is not None and self._host[0] != page:
+        # Only a line this view laid: a clone in another window may hold the
+        # buffer's one hidden line, with its own decoys, and a hit of this
+        # search, delivered late, must not carry them off (review of the
+        # clone fix).
+        if self.owns_suffix and self._host[0] != page:
             self.set_suffix(page, self._host[1])
             if self._host is not None and self.suffix_watcher is not None:
                 self.suffix_watcher.moved()
@@ -5425,6 +5556,16 @@ class Viewer:
             if not self._repairing:
                 self._repairing = True
                 sublime.set_timeout(self.ensure_buffer, 0)
+            return
+        # A clone's Viewer rewrote the buffer -- a repair, a reload -- and
+        # Sublime moved this view's phantoms with the old text, all to one
+        # point. Pushed again, the reader put back where the last tick saw
+        # them (review of the clone fix).
+        if self._seen_rewrites != self._shared.rewrites:
+            self._seen_rewrites = self._shared.rewrites
+            if self.last_anchor is not None:
+                self.anchor = self.last_anchor
+            sublime.set_timeout(self._follow_rewrite, 0)
             return
         # And where the reader is, while the buffer still means something.
         # A repair restores to this: the tick before the clobber is at most

@@ -53,6 +53,15 @@ it takes the case that would hurt:
   * `fold()` moves a selection inside the folded region to the fold's end
     (rule 2 of the native find proposal), and does so even when that exact
     region is folded already: unmeasured, and the hostile choice.
+  * Clones (`clone()`): two views on one `Buffer`, sharing the text, the
+    folds and the undo history, each with its own selection, viewport,
+    phantoms and points. An edit through either moves every view's
+    selection, phantoms and points. Whether Sublime keeps folds per buffer
+    or per view is unmeasured, so a probe can have either: shared (the
+    default), where every view's selection inside a new fold goes to its
+    end, or `Buffer.per_view_folds = True` before the buffer is made, where
+    each view folds for itself. `buffer().views()` answers every view on
+    the buffer, as fresh handles, as View.buffer().views() does.
   * With `extent` set, a scroll stops at the last position the view can
     take: `extent` less the viewport's height (`scroll_past_end` is off in
     a PdfPane tab), less `bottom_margin` -- a probe sets a few px there, so
@@ -216,33 +225,89 @@ class Selection(list):
             self._handling = False
 
 
+class Buffer:
+    """What the views of one buffer share (see the module's docstring)."""
+    _ids = [1]
+    per_view_folds = False              # a probe's choice, per new buffer
+
+    def __init__(self):
+        self.id = Buffer._ids[0]
+        Buffer._ids[0] += 1
+        self.per_view = Buffer.per_view_folds
+        self.text = ""
+        self.folds = []                 # [begin, end] pairs, when shared
+        self.edits = []                 # (begin, end, old text), for undo()
+        self.starts = None              # line starts of the text
+        self._views = []                # the views on it, open ones only
+
+    def views(self):
+        return [sublime.fresh(view) for view in self._views]
+
+
+def _shared(name):
+    """An attribute of the view that is its buffer's."""
+    return property(lambda self: getattr(self.store, name),
+                    lambda self, value: setattr(self.store, name, value))
+
+
 class BufferView(Phantoms):
     line_px = 18.0                      # round 18's line height
     extent = None                       # what layout_extent() answers
     bottom_margin = 0.0                 # see the module's docstring
     _view_ids = [1]                     # BufferView ids, one per view
 
-    def __init__(self):
+    text = _shared("text")
+    edits = _shared("edits")
+    _starts = _shared("starts")
+
+    @property
+    def folds(self):
+        return self._own_folds if self.store.per_view else self.store.folds
+
+    @folds.setter
+    def folds(self, value):
+        if self.store.per_view:
+            self._own_folds = value
+        else:
+            self.store.folds = value
+
+    def _fold_holders(self):
+        """The views whose folds an edit or a fold of this view touches:
+        every view on the buffer when folds are the buffer's, else this
+        one alone."""
+        return [self] if self.store.per_view else list(self.store._views)
+
+    def __init__(self, buffer=None):
         Phantoms.__init__(self)
         self._id = BufferView._view_ids[0]
         BufferView._view_ids[0] += 1
+        self.store = buffer if buffer is not None else Buffer()
+        self.store._views.append(self)
+        self._own_folds = []
+        self.valid = True
         self._window = None
         self.x = 0.0
         self.points = {}                # name -> point, moved by every edit
         self._s = sublime._Settings()
         self._st = {}
-        self.text = ""
-        self.folds = []                 # [begin, end] pairs, in order
         self.read_only = False
         self.refused_edits = 0          # edits a read-only view turned away
-        self.edits = []                 # (begin, end, old text), for undo()
         self.selection = Selection([sublime.Region(0)])
         self.y = 0.0
         self.calls = {}                 # API name -> how often it was called
         # Commands that do nothing when run: a probe's way to make a splice
         # not take, which a buffer our own code has just checked never does.
         self.dropped = set()
-        self._starts = None             # line starts of self.text
+
+    def clone(self):
+        """A second view on this view's buffer: File > New View into File."""
+        return BufferView(self.store)
+
+    def close(self):
+        """The view goes; its buffer stays with the views left on it."""
+        self.valid = False
+        if self in self.store._views:
+            self.store._views.remove(self)
 
     def _count(self, name):
         self.calls[name] = self.calls.get(name, 0) + 1
@@ -250,7 +315,9 @@ class BufferView(Phantoms):
     # -- what every probe's view answers
 
     def id(self): return self._id
-    def is_valid(self): return True
+    def buffer_id(self): return self.store.id
+    def buffer(self): return self.store
+    def is_valid(self): return self.valid
     def window(self): return self._window
     def line_height(self): return self.line_px
     def layout_extent(self): return self.extent
@@ -354,29 +421,26 @@ class BufferView(Phantoms):
                 return point + delta
             return start
 
-        for phantom_id, point in self.phantom_at.items():
-            self.phantom_at[phantom_id] = moved(point)
-        for name, point in self.points.items():
-            self.points[name] = moved(point)
-        # The same Region where nothing moved: a probe may compare them.
-        shifted = [region if (moved(region.a), moved(region.b))
-                   == (region.a, region.b)
-                   else sublime.Region(moved(region.a), moved(region.b))
-                   for region in self.selection]
-        if any(a is not b for a, b in zip(shifted, self.selection)):
-            self.selection[:] = shifted
-            self.selection.tell()
-        folds = []
-        for begin, end in self.folds:
-            if end <= start:
-                folds.append([begin, end])
-            elif begin >= old_end:
-                folds.append([begin + delta, end + delta])
-            else:
-                # Round 19: the start goes to the first changed character,
-                # and the end moves like any point.
-                folds.append([start, moved(end)])
-        self.folds = folds
+        for view in list(self.store._views):
+            for phantom_id, point in view.phantom_at.items():
+                view.phantom_at[phantom_id] = moved(point)
+            for name, point in view.points.items():
+                view.points[name] = moved(point)
+            view._move_selection(moved)
+        # Every view's folds when they are its own, the buffer's once.
+        for view in ([self] if not self.store.per_view
+                     else list(self.store._views)):
+            folds = []
+            for begin, end in view.folds:
+                if end <= start:
+                    folds.append([begin, end])
+                elif begin >= old_end:
+                    folds.append([begin + delta, end + delta])
+                else:
+                    # Round 19: the start goes to the first changed
+                    # character, and the end moves like any point.
+                    folds.append([start, moved(end)])
+            view.folds = folds
 
     # -- folds
 
@@ -400,9 +464,16 @@ class BufferView(Phantoms):
         return True
 
     def _to_fold_end(self, begin, end):
-        """Rule 2: a point inside the folded region goes to its end."""
+        """Rule 2: a point inside the folded region goes to its end, in
+        every view the fold belongs to."""
         def moved(point):
             return end if begin < point < end else point
+        for view in self._fold_holders():
+            view._move_selection(moved)
+
+    def _move_selection(self, moved):
+        """Move this view's selection by `moved`, and tell if it moved. The
+        same Region where nothing moved: a probe may compare them."""
         shifted = [region if (moved(region.a), moved(region.b))
                    == (region.a, region.b)
                    else sublime.Region(moved(region.a), moved(region.b))

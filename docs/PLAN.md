@@ -793,7 +793,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      *UI: Select Color Scheme*, where a hover previews one for the whole editor, with no
      caret or selection anywhere. Terminus writes the same hidden type. He deletes the
      first build's files by hand; nothing is released, so there is no migration code.
-   - **Open for his confirmation: files named by their colours**
+   - **Confirmed by him (2026-09-13): files named by their colours**
      (`Pages 303841 d8dee9.hidden-color-scheme`) instead of one shared `Pages` file, and
      `(light)` / `(dark)` for `"auto"`. With two windows on different schemes (a project
      with its own), each would rewrite a shared file under the other's tab; both reviews
@@ -907,8 +907,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        tab, then hands the focus back to the tab if it was there. Otherwise the next key
        (space, `n`, `/`) would replace the query. A queued re-show for a tab that is no
        longer the target is dropped: two tabs activated in one tick ping-ponged 135
-       re-shows. **Open for his confirmation:** this re-show, versus no re-show and a
-       possibly misread toggle in the new tab until the next Find or F3.
+       re-shows. **His choice (2026-09-13): keep this re-show**, rather than no re-show
+       and a possibly misread toggle in the new tab until the next Find or F3.
      - **Views are compared by id** (`_same_view`). Sublime hands out a fresh wrapper per
        call and per callback, so `is` never matched in the editor: ctrl+f laid no decoys
        and every re-show was dropped. The harness hid it for three review rounds; its
@@ -923,12 +923,33 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      - **`landing_waits()` needs a live watcher.** After a module reload (a Package
        Control upgrade), a suffix nobody laid is taken away rather than freezing the poll.
        Escape also empties the queued presses.
-   - **Found in review, not built, his decision:** after a restart, a cloned PDF view has
+   - **Found in review; his decision (2026-09-13): fixed in its own commit before step
+     6.** After a restart, a cloned PDF view has
      its own Viewer. Once one clone lays a suffix, the other's poll takes the buffer for
      a foreign one and rewrites it. Restored clones already got two Viewers; the
      rewriting is new with step 5. The fix is about ten lines (`buffer_is_ours` accepts a
-     host laid by any view on the same `buffer_id()`, and clones share one host). My
-     recommendation: a separate commit before step 6.
+     host laid by any view on the same `buffer_id()`, and clones share one host).
+     **Built 2026-09-13**, in two rounds with one adversarial review:
+     - **One record per buffer.** The Viewers of one `buffer_id()` share a
+       `_SharedBuffer`: the host line, its owner (the view that laid it), a generation
+       counter, the busy flag and a rewrite counter.
+     - **The generation counter** is needed because moving the host line to another
+       page keeps the buffer's size. A cached line start is fresh only at the current
+       generation.
+     - **The shared busy flag** is needed because an edit through one view moves the
+       selection in the other.
+     - **Only the owner reads landings and waits for them.** A clone in another window
+       that searches takes the line, and this window's buttons do nothing until F3,
+       Enter or typing lays its own decoys. He was told and did not object, so it stays
+       that way. A late hit in `reveal_hit` moves only a line this view owns.
+     - **Folds.** The suffix is folded and unfolded in every view of the buffer
+       (`buffer().views()`), because whether Sublime keeps folds per view is unmeasured.
+     - **After a rewrite of the whole buffer**, the other clone pushes its phantoms
+       again.
+     - **Q5 treats a sibling clone as another tab:** its own reading position.
+     - **The record goes with the last Viewer.**
+     - **The harness** has clones, a per-view fold mode and two windows. 16 mutations,
+       each failing its named check. The editor questions are in VERIFY §10.
    - **Harness:** late delivery in one-tick, two-tick and "applied late" modes; a
      time-ordered `advance()` that raises at its limit; fresh View wrappers; a fake
      bottom 3 px off the formula so the clamp cannot confirm itself. 681 tests, 19

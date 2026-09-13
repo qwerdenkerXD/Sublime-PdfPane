@@ -342,6 +342,35 @@ diagnostics* lists every landing with the verb it was read as and why.
       with the panel open, then count the `landing …` lines in the
       diagnostics for them: fewer than five means Sublime sometimes applies
       a find without telling the plugin.
+- [ ] **Clones: two views of one PDF** (File ▸ New View into File, and a
+      restart with both open). Search in one: the other must not rewrite
+      the buffer — no console line *"is not one line per page any more"*.
+      Then click into the other with the panel open and press a toggle: it
+      searches there. Close one: the other keeps working.
+- [ ] **Clones: are folds per view or per buffer?** — a measurement. With
+      clones side by side and a search up in one, look at the other: its
+      page line must show nothing — no horizontal scrollbar, no caret that
+      can wander right. PdfPane folds the hidden line in every view of the
+      buffer, which covers both answers; tell me which it is all the same
+      (`v.folded_regions()` in each clone's console). And
+      `window.active_view().buffer().views()` should list both clones.
+- [ ] **Does New View into File copy the view's settings?** — a
+      measurement. In the new clone's console:
+      `view.settings().get("pdf_pane"), view.settings().get("color_scheme")`.
+      Both should come back as the first tab's; if not, the clone is no
+      PdfPane tab until a restart.
+- [ ] **Clicking into the other clone: which event comes first?** — a
+      measurement. With the panel open, click into the other clone, then
+      run *PdfPane: Find diagnostics*: is the `activated:` line before or
+      after the `selection moved in` line for that click?
+- [ ] **Clones: undo in the other one.** With a search up in one clone,
+      Edit ▸ Undo from the menu in the other: both tabs repair once, with
+      no flicker loop.
+- [ ] **Clones in two windows** (drag one to a second window), each with
+      its own find panel and query: the window that searched last owns the
+      hidden line; in the other window F3, enter or a keystroke in its find
+      field takes it back, and only its buttons do nothing until then. Tell
+      me whether that ever matters to you.
 - [ ] **Folding what is folded already** — a measurement. With a search up
       and the panel open, run in the console
       `v = window.active_view(); r = v.folded_regions()[0]; s = list(v.sel()); v.fold(r); print(s, list(v.sel()))`

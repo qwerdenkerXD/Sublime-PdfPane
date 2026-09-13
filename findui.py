@@ -587,7 +587,9 @@ class _Tab:
 
     def active(self):
         """Is this still the wiring's tab for its view? Not after a reload
-        of this module, which empties _TABS in place."""
+        of this module, which empties _TABS in place. A clone whose buffer
+        another view's search holds is told apart by the viewer, through
+        the host line's owner (Viewer.landing_waits)."""
         return _TABS.get(self.view.id()) is self
 
     def moved(self):
@@ -720,16 +722,18 @@ def _ensure_suffix(window, view, viewer, text):
     """The suffix lives as long as the find field has a query (step 5).
 
     Laid again when it is missing -- a tab that stopped being the target
-    lost it (Q5), and F3 back there lays it -- or when it was laid for other
-    text, on the reader's page unless a line holds it already. `text` is
-    the field's, whoever named the query: the decoys are there for
-    Sublime's own find, which searches the field.
+    lost it (Q5), and F3 back there lays it -- when it was laid for other
+    text, or when another view laid it: a clone in another window, whose
+    search took the buffer's one hidden line (review of the clone fix). On
+    this tab's own host line if it has one, else on the reader's page.
+    `text` is the field's, whoever named the query: the decoys are there
+    for Sublime's own find, which searches the field.
     """
     tab = _tab(view, viewer)
-    if viewer.host_page is not None and tab.layout is not None \
+    if viewer.owns_suffix and tab.layout is not None \
             and tab.layout.query == text:
         return
-    page = viewer.host_page
+    page = viewer.host_page if viewer.owns_suffix else None
     _lay(window, view, viewer, text,
          viewer.remembered_page() if page is None else page)
 
@@ -844,6 +848,12 @@ def landed(view):
     tab = _TABS.get(view.id())
     window = view.window()
     if region is None or window is None:
+        return
+    if not viewer.owns_suffix:
+        # A hidden line another view laid: a clone, in this window or in
+        # another, whose selection moved with that view's edits of their
+        # shared buffer. Its decoys are not ours to read, whatever its query
+        # (review of 2026-09-13, point 7, and of the clone fix).
         return
     if tab is None or tab.layout is None:
         # A hidden line nobody here laid: this module was reloaded -- a

@@ -43,6 +43,7 @@ view per window, shared with every other panel.
 import os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import buffer_view
 from buffer_view import (STAND_IN, BufferView, RealPhantom, RealPhantomSet,
                          later)
 import PdfPane.viewer as V
@@ -367,8 +368,10 @@ class FakeFind:
             self.land([found])
 
 
-def tab(window):
-    view = BufferView()
+def tab(window, clone_of=None):
+    """A PDF tab in `window` -- or, given `clone_of`, a second view on that
+    tab's buffer, a clone, with a Viewer of its own."""
+    view = clone_of.clone() if clone_of is not None else BufferView()
     view._window = window
     window._views.append(view)
     view.settings().set("pdf_pane", True)
@@ -385,7 +388,8 @@ def tab(window):
     v.visible = (0, 3)                  # current_page() is 0: not the reader's
     v.mtime = float("inf")
     v.sync_wanted = v.update_status = lambda: None
-    v.write_buffer()
+    if clone_of is None:
+        v.write_buffer()
     v.apply_phantoms()
     V.VIEWERS[view.id()] = v
     view.selection.changed = lambda: listener.on_selection_modified(view)
@@ -1212,6 +1216,127 @@ check("a re-show the hook sees calibrates exactly once",
       "%d calibrations, %d shows"
       % (F._state(s.window).calibrations - calibrations,
          s.window.commands.count("show_panel") - shown))
+
+# -- clones: two views on one buffer, a Viewer each (point 7) --------------
+
+def park_of(view, v):
+    """Where the wiring parks the selection in `view`: reversed over the
+    current set of the decoys its tab laid."""
+    region, lay = v.suffix_region(), F._TABS[view.id()].layout
+    return [(region.begin() + lay.current.end,
+             region.begin() + lay.current.start)]
+
+
+def folded_in(view):
+    return [(r.a, r.b) for r in view.folded_regions()]
+
+
+# With folds the buffer's and each view's own (unmeasured), each with the
+# selection events during the call and a tick late.
+for late, per_view in [(late, per_view) for per_view in (False, True)
+                       for late in (None, "all")]:
+    buffer_view.Buffer.per_view_folds = per_view
+    mode = "%s %s" % (how(late, 1) if late else "(in the call)",
+                      "(folds per view)" if per_view else "(folds per buffer)")
+    s = Scene(late=late, open_panel=False)  # A, the reader on page 6
+    view_b, b = tab(s.window, clone_of=s.view)
+    view_b.selection.late = s.view.selection.late
+    # Clone B on page 3: its hidden line comes before A's caret, so laying
+    # it moves A's selection, and A's event arrives with nobody to read it.
+    reader_at(view_b, b, 2)
+    P.PdfPaneFindCommand(s.view).run(None)  # ctrl+f in A, clone B open
+    settle()
+    del s.v.calls[:]
+    for viewer in (b, s.v):
+        viewer.poll()
+    settle()
+    check("clones: A's hidden line, then both polls: left alone %s" % mode,
+          s.v.host_page == READER and b.buffer_is_ours()
+          and s.v.buffer_is_ours(), repr(s.view.lines()[READER][:12]))
+    region = s.v.suffix_region()
+    check("and clone B shows it folded %s" % mode,
+          folded_in(view_b) == [(region.a, region.b)], repr(folded_in(view_b)))
+    spy = Spy()
+    landings = s.fake.landings
+    s.window.focus_view(view_b)         # the focus to clone B, panel up
+    settle()
+    spy.close()
+    check("the focus to clone B: the hidden line goes to B's page, parked %s"
+          % mode, b.host_page == 2 and [(r.a, r.b) for r in view_b.selection]
+          == park_of(view_b, b), repr(b.host_page))
+    region = b.suffix_region()
+    check("and clone A shows B's hidden line folded %s" % mode,
+          folded_in(s.view) == [(region.a, region.b)], repr(folded_in(s.view)))
+    check("and nothing in clone A is read as a landing %s" % mode,
+          len(spy.finders) == s.fake.landings - landings and s.v.calls == [],
+          "%d decoded, %d landed" % (len(spy.finders),
+                                     s.fake.landings - landings))
+    del b.calls[:]
+    s.fake.toggle("case")
+    settle()
+    check("a toggle in clone B searches B again %s" % mode,
+          b.calls[:1] and b.calls[0][0] == "start"
+          and ("step", 1) not in b.calls, repr(b.calls))
+    s.view.set_viewport_position((0.0, 2000.0))
+    s.v.poll()
+    check("and clone A's poll still follows its reader %s" % mode,
+          s.v.last_position == (0.0, 2000.0), repr(s.v.last_position))
+    listener.on_pre_close(s.view)       # clone A closes
+    s.view.close()
+    s.window._views.remove(s.view)
+    del b.calls[:]
+    s.fake.button("find_next")
+    settle()
+    check("closing clone A leaves B working: a Find there steps %s" % mode,
+          b.calls[-1:] == [("step", 1)] and b.buffer_is_ours(), repr(b.calls))
+buffer_view.Buffer.per_view_folds = False
+
+# Window 2 searching another query, and the same one: the suffix's text
+# cannot tell whose it is, the owner can.
+for late, query2 in [(late, query2) for query2 in ("ipsum", "lorem")
+                     for late in (None, "all")]:
+    mode = "%s, window 2 searching %r" % (
+        how(late, 1) if late else "(in the call)", query2)
+    s = Scene(late=late)                # window 1: A searching "lorem"
+    w2 = Window()
+    view_b, b = tab(w2, clone_of=s.view)    # its clone in window 2
+    view_b.selection.late = s.view.selection.late
+    widget2 = Widget(w2, query2)
+    fake2 = FakeFind(w2, widget2)
+    fake2.late = s.fake.late
+    listener.on_activated(view_b)
+    listener.on_activated(widget2)
+    # On page 3: window 2's hidden line comes before A's caret, so laying it
+    # moves A's selection, and A is window 1's target.
+    reader_at(view_b, b, 2)
+    spy = Spy()
+    P.PdfPaneFindCommand(view_b).run(None)  # window 2 searches
+    settle()
+    spy.close()
+    check("a clone in another window takes the hidden line: none of its "
+          "decoys is decoded here %s" % mode,
+          len(spy.finders) == fake2.landings and s.v.calls == [],
+          "%d decoded, %d landed in window 2"
+          % (len(spy.finders), fake2.landings))
+    where = (0.0, s.v.layout.offsets()[9] + 50.0)
+    s.view.set_viewport_position(where)     # the reader scrolls A
+    s.v.poll()
+    check("clone A in window 1 still follows its reader %s" % mode,
+          s.v.last_position == where, repr(s.v.last_position))
+    del s.v.calls[:]
+    F.act(s.window, "next")                 # F3 in window 1
+    settle()
+    check("F3 in window 1 takes the hidden line back, and searches %s" % mode,
+          s.v.owns_suffix and s.v.host_text
+          == F._TABS[s.view.id()].layout.text
+          and s.v.calls[:1] and s.v.calls[0][0] == "start",
+          "owns %s, calls %r" % (s.v.owns_suffix, s.v.calls))
+    P.PdfPaneFindCommand(view_b).run(None)  # window 2 takes it once more
+    settle()
+    host = b._host
+    s.v.reveal_hit(1, None)                 # window 1's search, a late hit
+    check("a late hit in window 1 leaves window 2's hidden line alone %s"
+          % mode, b.owns_suffix and b._host == host, repr(b._host))
 
 # -- Sublime's engine has the last word on a witness ----------------------------
 

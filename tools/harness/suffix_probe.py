@@ -28,6 +28,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import buffer_view
 from buffer_view import API, BufferView, RealPhantom, RealPhantomSet
 import PdfPane.viewer as V
 from PdfPane.layout import Layout
@@ -53,9 +54,12 @@ class FakeBackend:
     speed_factor = 1.0
 
 
-def make(n):
-    view = BufferView()
+def make(n, clone_of=None):
+    """A Viewer on a fresh buffer of n empty page lines -- or, given
+    `clone_of`, on a second view of that Viewer's buffer: a clone."""
+    view = clone_of.view.clone() if clone_of is not None else BufferView()
     v = V.Viewer(view, "/tmp/x.pdf", FakeBackend())
+    V.VIEWERS[view.id()] = v
     v.ps = RealPhantomSet(view, "pdfpane")
     v.layout = Layout([Box() for _ in range(n)], chrome=24.0)
     v.layout.set_width(800)
@@ -65,7 +69,8 @@ def make(n):
     # render scheduling, no status bar.
     v.mtime = float("inf")
     v.sync_wanted = v.update_status = lambda: None
-    v.write_buffer()
+    if clone_of is None:
+        v.write_buffer()
     v.apply_phantoms()
     return v
 
@@ -400,6 +405,108 @@ for label, act in (("on the same line", lambda v: v.set_suffix(2, "qlorem "
         dropped.append("%s: %r %r" % (label, v.view.lines(), folds(v)))
 check("a splice that did not take: None, rewritten, nothing folded over",
       not dropped, "; ".join(dropped))
+
+# -- clones: two views on one buffer, a Viewer each (point 7) --------------
+#
+# File > New View into File, or two views of one PDF restored after a
+# restart: one buffer, one host line. Each Viewer used to take the other's
+# suffix for a foreign buffer and rewrite it.
+
+def polled(*viewers):
+    """Every Viewer's poll, then whatever repair they queued."""
+    for viewer in viewers:
+        viewer.poll()
+    sublime.drain()
+
+
+def folds_of(viewer):
+    return [(r.a, r.b) for r in viewer.view.folded_regions()]
+
+
+# Twice: with folds the buffer's, and with folds each view's own, which is
+# the reviewer's lean and unmeasured (docs/VERIFY.md, 10).
+for per_view in (False, True):
+    buffer_view.Buffer.per_view_folds = per_view
+    mode = "(folds per view)" if per_view else "(folds per buffer)"
+    a = make(N)
+    b = make(N, clone_of=a)
+    a.set_suffix(2, "qlorem ipsum")
+    text = a.view.text
+    polled(b, a)
+    check("clones: A's suffix, then both polls: the buffer is left alone %s"
+          % mode, a.view.text == text and a._host == (2, "qlorem ipsum")
+          and a.buffer_is_ours() and b.buffer_is_ours(), repr(a.view.lines()))
+    region = a.suffix_region()
+    check("and clone B shows it folded too, hiding no phantom %s" % mode,
+          folds_of(b) == [(region.a, region.b)] == folds_of(a)
+          and not b.view.hidden_phantoms(), "%r %r" % (folds_of(a),
+                                                      folds_of(b)))
+    b.apply_phantoms()                  # B's line starts, cached now
+    a.set_suffix(4, "qlorem ipsum")     # to another page, the size kept
+    region_a, region_b = a.suffix_region(), b.suffix_region()
+    check("clones: A moves it to another page, same size: B still reads it "
+          "%s" % mode, b.buffer_is_ours() and region_b is not None
+          and (region_b.a, region_b.b) == (region_a.a, region_a.b)
+          and folds_of(b) == [(region_a.a, region_a.b)],
+          "%r %r %r" % (region_a, region_b, folds_of(b)))
+    for k in API:
+        API[k] = 0
+    b.apply_phantoms()
+    check("and B's phantoms, moved with the edit, are kept where they are %s"
+          % mode, API["add_phantom"] == 0 and API["erase"] == 0
+          and phantom_points(b) == [(p, p) for p in b.view.line_starts()],
+          "add=%d erase=%d" % (API["add_phantom"], API["erase"]))
+    a.clear_suffix()
+    check("cleared: no fold left in either clone, no phantom hidden %s" % mode,
+          folds_of(a) == [] and folds_of(b) == []
+          and not a.view.hidden_phantoms() and not b.view.hidden_phantoms(),
+          "%r %r" % (folds_of(a), folds_of(b)))
+    a.set_suffix(4, "qlorem ipsum")
+    b.view.undo()                       # Edit > Undo in B: shared history
+    check("an undo in either clone is not ours for either %s" % mode,
+          not a.buffer_is_ours() and not b.buffer_is_ours())
+    rewrites = []
+    for viewer in (a, b):
+        viewer._rewrite_buffer = (lambda why, real=viewer._rewrite_buffer:
+                                  (rewrites.append(why), real(why))[1])
+    polled(a, b)                        # both queue a repair
+    check("and is repaired once, for both, to empty lines with no fold %s"
+          % mode, len(rewrites) == 1 and a._host is None
+          and a.buffer_is_ours() and b.buffer_is_ours()
+          and a.view.lines() == expected_lines(N, None) and folds_of(a) == []
+          and folds_of(b) == [], "%d rewrites %r" % (len(rewrites),
+                                                     a.view.lines()))
+    a.write_buffer()                    # a clean buffer, for what follows
+    a.apply_phantoms()
+    b.apply_phantoms()
+    a.set_suffix(2, "x")
+    a.view.set_read_only(False)
+    a.view.replace(None, sublime.Region(0, a.view.size()),
+                   "%PDF-1.7 not ours")
+    a.view.set_read_only(True)
+    polled(b, a)                        # B repairs; A finds it ours again
+    check("clones: a buffer that is really foreign is still repaired %s"
+          % mode, a.view.lines() == expected_lines(N, None) and a._host is None
+          and a.buffer_is_ours() and b.buffer_is_ours()
+          and folds_of(a) == [] and folds_of(b) == [], repr(a.view.lines()))
+    polled(a)                           # A's next tick sees B's rewrite
+    check("and the other clone's phantoms are back on their lines %s" % mode,
+          phantom_points(a) == [(p, p) for p in a.view.line_starts()],
+          repr(phantom_points(a)[:3]))
+    a.set_suffix(3, "qlorem")
+    a.close()
+    a.view.close()
+    check("closing clone A: B keeps the host line, and it is B's buffer %s"
+          % mode, b._host == (3, "qlorem") and b.buffer_is_ours())
+    b.set_suffix(5, "qlorem")
+    check("and B moves it like any tab of its own %s" % mode,
+          whole(b, (5, "qlorem")), "%r %r" % (b.view.lines(), folds(b)))
+    c = make(N, clone_of=b)             # a Viewer made later, as at restart
+    check("and a Viewer made later for the buffer shares its host line %s"
+          % mode, c.buffer_is_ours() and c._host == b._host, repr(c._host))
+    b.close()
+    c.close()
+buffer_view.Buffer.per_view_folds = False
 
 # -- what a keystroke costs, at 782 pages ----------------------------------
 #
