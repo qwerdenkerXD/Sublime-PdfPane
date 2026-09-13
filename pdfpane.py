@@ -288,7 +288,8 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     to save.
 
     A tab that reports a filename is a tab Sublime will happily write to,
-    and what it would write is the page-number buffer behind the phantoms.
+    and what it would write is the buffer behind the phantoms -- one empty
+    line per page.
 
     *"The document on disk is the document"* was the reason given for this
     until phase 3, and it is not true any more: a tab can hold annotations
@@ -431,8 +432,8 @@ class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
 # routes through the same commands, so the mouse gesture every PDF reader has
 # starts working without a mousemap.
 #
-# It is not only a convenience. In a PdfPane tab the buffer holds invisible
-# page numbers, so changing the font does nothing a reader can see -- except
+# It is not only a convenience. In a PdfPane tab the buffer holds nothing but
+# empty lines, so changing the font does nothing a reader can see -- except
 # move line_height, which is exactly what layout.py calibrates its per-page
 # chrome against. Letting it through would quietly skew every page offset.
 _FONT_COMMANDS = {
@@ -463,13 +464,13 @@ _FONT_COMMANDS = {
 _SAVE_COMMANDS = ("save",)
 
 # Sublime's own printing, which in a PdfPane tab would spool the buffer --
-# one line per page, the page numbers and nothing else. Both spellings,
-# because the built-in has been dispatched under either and a wrong guess
-# here fails silently by printing the page numbers.
+# one empty line per page and nothing else. Both spellings, because the
+# built-in has been dispatched under either and a wrong guess here fails
+# silently by printing the buffer.
 #
 # Caught only when it arrives as a COMMAND -- a key binding, a macro,
 # another package. File > Print from the menu never comes through here and
-# does print the page numbers; see _print_instead.
+# does print the buffer; see _print_instead.
 _PRINT_COMMANDS = ("print", "prompt_print")
 
 # Undo and redo, which mean the reader's own marks in a PdfPane tab.
@@ -629,14 +630,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def _print_instead(self, view, command_name, replacement):
         """A print COMMAND in a PdfPane tab means print the PDF.
 
-        Without this it means print the buffer, and the buffer is one line
-        per page holding the page number.
+        Without this it means print the buffer, and the buffer is one empty
+        line per page.
 
         It does NOT cover File > Print. This docstring used to say it did,
         and the README repeated it, but a command chosen from a menu reaches
         no on_text_command or on_window_command -- measured for File > Save
         on 2026-08-26, and confirmed for Print on 2026-09-13: the menu item
-        prints the page-number lines. What reaches here is a print command
+        prints the buffer -- the page-number lines then, one empty line per
+        page since they went the same day. What reaches here is a print command
         sent by a key binding, a macro or another package. The menu route
         is on the list of follow-ups in docs/PLAN.md.
         """
@@ -1121,19 +1123,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Sublime simply cannot finish a save whose destination has moved
         under it.
 
-        So Sublime writes the page-number buffer to the path the reader
-        named, reports success, and on_post_save then writes the real copy
-        over it. What the two orders cost is different and the difference
-        is the point: diverting risks Sublime's write landing on the
-        ORIGINAL, and this risks a file the reader has just named holding
-        223 bytes of " 1 / 28" for the length of one write. The original is
+        So Sublime writes the tab's buffer to the path the reader named,
+        reports success, and on_post_save then writes the real copy over
+        it. What the two orders cost is different and the difference is
+        the point: diverting risks Sublime's write landing on the ORIGINAL,
+        and this risks a file the reader has just named holding the
+        buffer's empty lines for the length of one write. The original is
         never opened for writing either way, which is the guarantee this
         package exists for; the new file is recoverable by doing it again.
         """
         target = view.file_name()
         if V.for_view(view) is None or not target:
             # Nothing to write a copy WITH. Sublime's own write is all that
-            # would happen, and the page-number buffer must not be it.
+            # would happen, and the tab's buffer must not be it.
             return self._divert(view, ours)
         self._saving_as[view.id()] = (target, ours)
         # If Sublime's own write fails -- a read-only folder -- on_post_save
@@ -1166,7 +1168,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         The copy is written first and everything else follows it, so a
         failure leaves the original untouched and the marks still pending.
         The tab is put back on the original, because a tab named after a
-        file holding the page-number buffer is a lie about both of them.
+        file holding the tab's buffer is a lie about both of them.
         """
         viewer = V.for_view(view)
         if viewer is None:
@@ -1186,7 +1188,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 pass
             message = ("PdfPane: could not write %s (%s) -- %s is unchanged "
                        "and your marks are still unsaved. The file at the "
-                       "path you named holds the page-number buffer, not a "
+                       "path you named holds the tab's empty lines, not a "
                        "PDF."
                        % (os.path.basename(target), e,
                           os.path.basename(ours)))
@@ -1317,7 +1319,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # and reporting it as a rescue would be a lie.
         if view.file_name() != path:
             message = ("PdfPane: this tab was saved as %s -- that file now "
-                       "holds the page-number buffer, not a PDF. %s itself "
+                       "holds the tab's empty lines, not a PDF. %s itself "
                        "is untouched."
                        % (os.path.basename(view.file_name() or "another file"),
                           os.path.basename(path)))
@@ -1665,7 +1667,7 @@ class PdfPaneFindNextCommand(PdfPaneBase):
     `from_key` is what the key bindings pass, and it exists because Sublime
     consults is_enabled before running a bound command: a False there
     hands the key to the next binding, and for f3 that is Sublime's own
-    find_next over a buffer of page numbers. So a key is always enabled and
+    find_next over a buffer of empty lines. So a key is always enabled and
     run() decides -- including the branch below that opens find when
     nothing has been searched yet, which the key could never reach before.
     The palette passes no `from_key` and keeps the greying.

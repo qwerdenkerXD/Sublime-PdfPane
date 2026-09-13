@@ -17,7 +17,7 @@ Cross things off as you go and add a note under any that misbehaves. That is
 what the last four rounds ran on and it worked — every bug in this file was
 found by opening a tab, and several had a green probe standing over them.
 
-Nothing here can be answered headlessly. **520 tests and 17 probes cannot
+Nothing here can be answered headlessly. **537 tests and 17 probes cannot
 open a window.**
 
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
@@ -31,7 +31,8 @@ through the NativeFindProbe package and are recorded there. Section 4, the press
 find prompt, was dropped on 2026-09-12 when the native panel became the only find UI; the
 numbers of the other sections are kept, so references to sections 5 to 7 stay right.
 Everything else can be done in any order: section 5 checks the failed page and search on
-`tests/fixtures/verify.pdf` page 69, and section 6 checks Sentence over a real list.
+`tests/fixtures/verify.pdf` page 69, section 6 checks Sentence over a real list, and
+section 8 checks the page titles that replaced the page-number lines on 2026-09-13.
 
 ---
 
@@ -89,10 +90,8 @@ save refusal. Two consequences reach ordinary reading:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. The page-number line and the failed page — new, 2026-09-07
+## 5. The failed page — new, 2026-09-07
 
-- [ ] **On a scheme whose comments are loud**, or italic. It should still read
-  as quieter than the page, not as a second kind of emphasis.
 - [ ] **A page the backend cannot draw — `tests/fixtures/verify.pdf`, page
   69** (`ctrl+r` → *Failed page*). It must look different from a page still
   loading, and the bar must say *"this page could not be drawn"* while you
@@ -120,6 +119,46 @@ save refusal. Two consequences reach ordinary reading:
   to start with a spaced dash (`– und dann`) must still come back as one
   sentence. Once `tests/fixtures/verify.pdf` exists it has pages built for
   exactly these, a symbol-font bullet included.
+
+## 8. The page titles — new, 2026-09-13
+
+The `  3 / 338` text left the buffer: every page line is empty now, and a
+small title — `page 3 of 338 · 2.1 Methods` — is drawn on it by an inline
+phantom (`docs/PLAN.md`, item 1, step 1). Numbered 8 but placed here, because
+section 7 waits for the release.
+
+- [ ] **The gaps did not move.** On one real document, with the same window
+      size, zoom and editor font, read `window.active_view().layout_extent()`
+      in the console on f9626b8 and again on this change. The two readings
+      must be identical: that is the numeric proof that a title costs its
+      line no height.
+- [ ] **The titles sit at the bottom of the strip**, just above the paper,
+      and **follow a change of the editor's font size** — `font_size` in your
+      Preferences, not ctrl+plus, which zooms the PDF in a PdfPane tab. At a
+      small font (line height 13) the title drops to 10 px. Nothing should
+      jump, and no gap between pages should change.
+- [ ] **A document with no outline** (`tests/fixtures/slides.pdf`): every
+      title reads `page N of M` alone, with no `·`.
+- [ ] **A very long section title** — or narrow the window until one is
+      cut — ends at a word with `…`, **raises no horizontal scrollbar** at
+      fit-width, and **shows whole as a tooltip** on hover. The tooltip is a
+      `title` on a `div`, which has never been measured (only on an `<a>` and
+      a bare `<img>`); if none appears, that is the answer.
+- [ ] **A cut keeps the last whole word that fits** (fixed 2026-09-13). A
+      title, or the status bar's section, cut with `…` never ends one word
+      early: when a word ends right where the room runs out, it stays. Before
+      the fix, *"2.1 Estimation of the parameters under uncertainty"* on a
+      page with room for exactly *"2.1 Estimation of the parameters"* read
+      *"2.1 Estimation of the…"*.
+- [ ] **With `"debug": true`, no console line saying *"a page title ran … px
+      past its page"*** on an ordinary document at fit-width. One there means
+      the layout measured wider than the paper and its pad for some reason
+      that is not a title, and every title is being cut shorter than it
+      needs to be — send me the line.
+- [ ] **A narrow centred page** (Fit page, or a portrait page in a wide
+      window): the title starts at the paper's left edge, not the window's.
+- [ ] **A dark scheme**, and scheme-matched dark mode: the title reads as
+      quieter than the page, and is still legible.
 
 ## 7. Before release (M5), and only then
 

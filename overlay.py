@@ -25,7 +25,16 @@ which leaves the next row's origin at the bottom of the page as well -- so N
 bands compose without any arithmetic between them.
 
 All coordinates are image pixels, which map 1:1 to layout units here.
+
+The page's title is the other phantom on the page's line -- see
+`page_title` at the end of this file. It is here rather than in layout.py
+because it has no geometry: an inline phantom costs its line no height
+(measured 2026-09-12), so nothing in Layout ever sees it. What it has is
+markup, a font size and a length, and all three are decided here.
 """
+
+import math
+import unicodedata
 
 # Measured in ST 4200: padding-left, `left:` and a transparent spacer image
 # all offset a band by the same amount and all cost nothing. padding-left
@@ -68,6 +77,12 @@ def clamp_bands(bands, width, height):
     return out
 
 
+def escape(value):
+    """The document's own text, escaped for a minihtml text node."""
+    return (str(value).replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;"))
+
+
 def attr(value):
     """One attribute value, quoted for minihtml.
 
@@ -75,8 +90,7 @@ def attr(value):
     `title` carries the document's own text, and a PDF is allowed to contain
     a quotation mark.
     """
-    return (str(value).replace("&", "&amp;").replace('"', "&quot;")
-            .replace("<", "&lt;").replace(">", "&gt;"))
+    return escape(value).replace('"', "&quot;")
 
 
 def band_row(x, y, w, h, src, page_height, href=None, pad_left=0, title=None):
@@ -193,3 +207,156 @@ def centre_pad(page_width, viewport_width, margin=0):
     if room <= 0:
         return 0
     return int(room / 2.0)
+
+
+# -- the page title ---------------------------------------------------------
+#
+# "page 3 of 338 · 2.1 Methods", in an INLINE phantom on the page's own line,
+# which is empty since 2026-09-13. Every number below is from the rounds of
+# 2026-09-12 in his editor (docs/PLAN.md, item 1, step 0, items 13 to 18).
+
+# How tall a one-row title is, by its font size in px. It does not follow the
+# editor's font: an 11 px row was 13.5 px at line heights 13, 18 and 23 alike.
+# Nor the script: Latin, Greek, Cyrillic, CJK, emoji, math, Arabic, Hebrew,
+# Thai and Devanagari all measured 13.5 at 11 px (round 18c).
+TITLE_ROWS = ((9, 10.5), (10, 12.0), (11, 13.5), (12, 14.5))
+
+# His pick, over 13 px: the same place in the strip without growing the line.
+TITLE_PX = 11
+
+# Round 18d: a title of about 320 characters ran 1971 px wide at 11 px.
+TITLE_CHAR_PX = 6.1
+
+# How far a title's characters may be taken to be wider than measured before
+# poll() stops tightening. Past double, a reading the titles cannot explain
+# is not theirs to fix, and cutting further would only empty them.
+TITLE_SCALE_MAX = 2.0
+
+TITLE_SEPARATOR = u" \u00b7 "
+
+_TITLE = ('<div%s style="font-size:%dpx; padding-top:%dpx; padding-left:%dpx; '
+          'color:color(var(--foreground) a(0.5));">%s</div>')
+
+
+def title_metrics(line_height):
+    """(font px, padding-top px) for a title on a line this tall.
+
+    11 px, or the largest measured size below it whose row fits the line,
+    and padding that puts the row at the bottom of the strip -- the
+    largest `padding-top` that keeps the line's height is exactly
+    `floor(line_height - row)`: 4 px at 18 and 9 px at 23, predicted and
+    measured alike, and each pixel more adds one to the line (round 18b).
+
+    Below the table no row fits, and 9 px with no padding grows the line.
+    It grows the same on every page, which is what calibrate() absorbs.
+    """
+    rows = dict(TITLE_ROWS)
+    fitting = [px for px, row in TITLE_ROWS
+               if px <= TITLE_PX and row <= line_height]
+    if not fitting:
+        return TITLE_ROWS[0][0], 0
+    px = max(fitting)
+    return px, int(math.floor(line_height - rows[px]))
+
+
+def text_width(text):
+    """Columns `text` takes, a wide or full-width East Asian character two."""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+               for ch in text)
+
+
+def shorten(text, cols, width=len):
+    """`text`, cut at a word boundary if it is wider than `cols`.
+
+    `width` measures a string in columns: `len` for the status bar, whose
+    section this was written for, and `text_width` for a page title. The
+    ellipsis goes after the `cols` and is not counted in them.
+    """
+    if width(text) <= cols:
+        return text
+    kept = used = 0
+    for ch in text:
+        used += width(ch)
+        if used > cols:
+            break
+        kept += 1
+    head = text[:kept]
+    if text[kept:kept + 1] == " ":
+        # The cut lands exactly where a word ends, so the head is whole
+        # words already. Going back to the last space here dropped a word
+        # that fitted -- in the status bar since it was first written, and
+        # found in the page titles on 2026-09-13.
+        return head + "…"
+    cut = head.rsplit(" ", 1)[0]
+    return (cut if width(cut) >= cols // 2 else head) + "…"
+
+
+def title_columns(width_px, font_px, scale=1.0):
+    """How many columns of title fit across `width_px` of paper.
+
+    An estimate, and only that: 6.1 px per character was measured for
+    Latin words at 11 px, and it is scaled linearly to the font size in
+    use. `scale` is what poll() has had to tighten it by -- see
+    `tightened_scale`.
+    """
+    per_char = TITLE_CHAR_PX * font_px / float(TITLE_PX) * scale
+    return int(width_px / per_char)
+
+
+def title_text(page, n_pages, section, cols):
+    """(title, whole) for the 0-based `page`, cut to `cols` columns.
+
+    `section` is the outline title the page is in, stripped, or "" for a
+    page before the first entry and a document without an outline. `whole`
+    is the uncut title when the section had to be cut, and None otherwise.
+
+    Only the SECTION is cut. An inline title does not wrap -- it runs on
+    and widens the layout, which past the viewport is a horizontal
+    scrollbar under every page (round 18d) -- but "page 3 of 338 · " is what
+    the reader looks there for, so it stays whole even where it alone is
+    too wide.
+    """
+    number = "page %d of %d" % (page + 1, n_pages)
+    if not section:
+        return number, None
+    head = number + TITLE_SEPARATOR
+    room = cols - text_width(head)
+    if text_width(section) <= room:
+        return head + section, None
+    return head + shorten(section, room - 1, text_width), head + section
+
+
+def tightened_scale(scale, title_px, page_px):
+    """The next per-character scale after a title ran `title_px` wide over
+    paper `page_px` wide, or None when it may not tighten any further.
+
+    Every title was cut to fit the paper by the old estimate, so the one
+    that overflowed is at least `title_px / page_px` times wider than it
+    was taken to be. At least a tenth more each time and never past
+    TITLE_SCALE_MAX, so a run of readings converges in a handful of steps
+    and then stops, whatever they say.
+    """
+    if scale >= TITLE_SCALE_MAX or page_px <= 0:
+        return None
+    return min(TITLE_SCALE_MAX, scale * max(float(title_px) / page_px, 1.1))
+
+
+def page_title(text, font_px, padding_top, pad_left=0, whole=None):
+    """The complete phantom body for one page's title.
+
+    One `div` on the editor's background, not on the paper, so the
+    scheme's own foreground is right in dark mode and under tinting;
+    `color(var(--foreground) a(0.5))` renders in a view phantom (round 18).
+    `pad_left` is the page's centring pad, so the title starts where the
+    paper does.
+
+    `whole` is the uncut title, as a tooltip, and it goes on the OUTERMOST
+    element -- the placement `band_row`'s docstring records as the one
+    that shows. A `title` on a `div` has not been measured; `docs/VERIFY.md`
+    asks.
+    """
+    label = ' title="%s"' % attr(whole) if whole else ""
+    return "".join([BODY_OPEN,
+                    _TITLE % (label, int(font_px), int(padding_top),
+                              max(0, int(pad_left)), escape(text)),
+                    "</body>"])

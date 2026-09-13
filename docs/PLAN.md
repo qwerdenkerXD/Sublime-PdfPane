@@ -166,8 +166,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
    the planning stands (2026-09-13):** the plan is complete. All seven steps are written
-   below under *"The plan, step by step"*. Nothing is built; building it, or shipping
-   step 1 on its own first, is his call. The original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
+   below under *"The plan, step by step"*. **Building began 2026-09-13, in the plan's
+   order (his decision): step 1 is built**, each later step following the same routine —
+   an implementer agent, my review, an adversarial reviewer agent, then the commit. His
+   editor checks wait until every step is built (his choice); VERIFY holds them. The
+   original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
    a folded, invisible suffix of query variants on the shown page's number line lets the
    LANDING of Sublime's own find say which button or toggle was pressed, and PdfPane's own
    search does the searching. One line per page and PdfPane's engine — its folding and
@@ -240,8 +243,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      B′"*): the `  3 / 338` text drops and the lines stay, empty (item 3 below has the
      header's constraints). Sublime's find then has nothing to hit but the suffix — rule
      9's cause, the `find_highlight`-on-digits item and ctrl+a's `1 / 338` all go.
-     `buffer_is_ours` keeps the line count only; the syntax scopes the suffix as hidden
-     instead of dimming numbers.
+     `buffer_is_ours` compares the buffer's size exactly (n − 1 newlines, plus the host
+     line's space and suffix once step 2 lays one); the syntax scopes the suffix as
+     hidden instead of dimming numbers.
    - **Step 0 is measurements in his editor** (done 2026-09-12, results below), before anything is built: typing mid-page
      with the host line off-screen (does a frame flicker per keystroke — the biggest
      risk, because it is the common case); what escape/cancel restores; the suffix moved
@@ -506,6 +510,22 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      the bottom of the strip and follow a change of the editor's font size; a document
      with no outline; a very long section title is cut, raises no horizontal scrollbar at
      fit-width, and shows whole as a tooltip; a narrow centred page; a dark scheme.
+   - **Built 2026-09-13.** The title logic lives in `overlay.py` (`title_metrics`,
+     `text_width`, `shorten` moved from `viewer._shorten`, `title_columns`, `title_text`,
+     `tightened_scale`, `page_title`); the viewer drops the title memo by comparing its
+     inputs (page count, paper width, pad, metrics, scale, and the outline by identity) in
+     `apply_phantoms`, which also fixes the outline arriving without re-titling anything.
+     The adversarial review found the overflow correction only ever tightening and its
+     one-pixel tolerance untested: the width is now re-read on the UI thread when it
+     decides, the estimate starts over after a zoom or a font change, and the tolerance
+     is tested at paper + pad + 1. Choices the plan did not make, approved by him: the
+     estimate tightens by at least 10 % a step, up to double; the tooltip is the whole
+     title; the two save messages say the file "holds the tab's empty lines"; VERIFY §5's
+     loud-comment check is withdrawn (it tested the dimmed page numbers); the syntax keeps
+     its dead page-number rule. And a flaw found while explaining the cut to him: going
+     back to the last space dropped a word that ended exactly at the budget, in the status
+     bar too since it was written; fixed. His editor checks are VERIFY §8, deferred until
+     all steps are built.
 
    **Step 2 — the buffer groundwork.** Code that puts a folded suffix on one page line,
    moves it and takes it away, knowing nothing about find. Nothing calls it until the

@@ -27,6 +27,7 @@ def check(label, ok, detail=""):
     if not ok: FAIL.append(label)
 
 class FakeView:
+    def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
         self._s = sublime._Settings(); self._st = {}; self.y = 0.0
         # A real buffer, not a stub that answers 0. The one-line-per-page
@@ -178,10 +179,31 @@ check("and a reopen does not walk the page backwards",
 # put the shape back -- and "PdfPane: Reload" rewrote the buffer only when
 # the page COUNT had changed, so the reader's escape hatch came back with
 # the pages embedded in the PDF's source.
+#
+# Since 2026-09-13 the lines are EMPTY -- the number is a phantom's -- and
+# buffer_is_ours() is one exact question: is the size n - 1?
 v.write_buffer()
-check("write_buffer gives one line per page",
-      v.buffer_is_ours() and view._text.count("\n") + 1 == v.n_pages(),
-      "%d lines for %d pages" % (view._text.count("\n") + 1, v.n_pages()))
+n = v.n_pages()
+check("write_buffer gives one EMPTY line per page",
+      view._text == "\n" * (n - 1),
+      "%d lines, %d other characters, for %d pages"
+      % (view._text.count("\n") + 1, len(view._text.replace("\n", "")), n))
+check("and buffer_is_ours says it is ours", v.buffer_is_ours())
+for label, text in (
+        ("one line too many", "\n" * n),
+        ("one line too few", "\n" * (n - 2)),
+        ("the numbered lines it held until 2026-09-13",
+         "\n".join("%*d / %d" % (len(str(n)), i + 1, n) for i in range(n)))):
+    view._text = text
+    check("a buffer of %s is not ours" % label, not v.buffer_is_ours())
+view._text = "\n" * (n - 1)
+# True when it cannot tell: a rebuild on a guess replaces the reader's buffer.
+view.size = lambda: 1 // 0
+check("and it answers True when it cannot tell", v.buffer_is_ours())
+del view.size
+layout, v.layout = v.layout, None
+check("nor before there is a layout", v.buffer_is_ours())
+v.layout = layout
 
 with open(PDF, "rb") as handle:                 # what Sublime would load
     view._text = handle.read().decode("latin-1")
@@ -193,10 +215,10 @@ check("and ensure_buffer puts it back",
 check("and says so only when there was something to do",
       v.ensure_buffer() is False)
 
-# The same document, one line short of the shape: the line count alone is
-# not the test, because a page could be lost without changing it.
+# The right number of lines with text on the last: the line count alone was
+# never the test, because a page could be lost without changing it.
 view._text = view._text.rsplit("\n", 1)[0] + "\nnot a page line"
-check("a buffer of the right length but the wrong content is spotted",
+check("a buffer of the right line count but the wrong content is spotted",
       not v.buffer_is_ours())
 v.ensure_buffer()
 
@@ -270,14 +292,14 @@ v.forward = [456.0]
 check("and Forward once there is somewhere forward",
       nav.is_visible(forward=True, in_menu=True))
 
-# -- and the syntax that dims those page numbers is actually FOUND --------
+# -- and the syntax the tab wears is actually FOUND -------------------------
 #
-# The one part of the dimming that can silently not happen. Sublime does not
-# report an assign_syntax to a path that does not exist -- the tab simply
-# keeps Plain Text and the numbers stay at full strength, which looks
-# exactly like a colour scheme with a loud comment colour. The harness's
-# find_resources globs the real directory, so this runs the shipped lookup
-# against the real file rather than against a canned answer.
+# It scopes nothing since the page lines went empty, and it is kept for the
+# folded suffix of the native find plan, which needs a scope of its own. The
+# part that can silently not happen: Sublime does not report an
+# assign_syntax to a path that does not exist -- the tab simply keeps Plain
+# Text. The harness's find_resources globs the real directory, so this runs
+# the shipped lookup against the real file rather than a canned answer.
 
 found = V.page_syntax()
 check("the page syntax is found, not the Plain Text fallback",

@@ -23,7 +23,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import overlay
-from overlay import band_row, centre_pad, clamp_bands, page_body
+from overlay import (BODY_OPEN, band_row, centre_pad, clamp_bands, page_body,
+                     page_title, shorten, text_width, tightened_scale,
+                     title_columns, title_metrics, title_text)
 
 PAGE = "data:image/png;base64,PAGE"
 BAND = "data:image/png;base64,BAND"
@@ -226,6 +228,162 @@ class TestCentrePad(unittest.TestCase):
         for page in range(10, 1400, 37):
             pad = centre_pad(page, 1412, margin=28)
             self.assertLessEqual(pad + page, 1412)
+
+
+class TestTitleMetrics(unittest.TestCase):
+    """The title's font size and padding, from the line it sits on.
+
+    The three line heights are round 18b's, at editor fonts 8, 11 and 15,
+    and each answer here is what was predicted there and measured alike.
+    """
+
+    def test_the_three_measured_line_heights(self):
+        self.assertEqual(title_metrics(13), (10, 1))
+        self.assertEqual(title_metrics(18), (11, 4))
+        self.assertEqual(title_metrics(23), (11, 9))
+
+    def test_below_the_table_it_is_nine_px_with_no_padding(self):
+        """No measured row fits: the line grows, the same on every page."""
+        self.assertEqual(title_metrics(10), (9, 0))
+        self.assertEqual(title_metrics(0), (9, 0))
+
+    def test_no_row_and_its_padding_is_ever_taller_than_the_line(self):
+        """Each pixel past floor(line_height - row) adds one to the line,
+        and a line that grows moves every page below it."""
+        rows = dict(overlay.TITLE_ROWS)
+        for tenths in range(105, 400):
+            line = tenths / 10.0
+            px, pad = title_metrics(line)
+            self.assertLessEqual(px, overlay.TITLE_PX)
+            self.assertLessEqual(rows[px] + pad, line, line)
+
+
+class TestTitleText(unittest.TestCase):
+    """What a title says, and where it is cut.
+
+    An inline title never wraps: it runs on and widens the layout, which
+    past the viewport is a horizontal scrollbar under every page. So it is
+    cut to the paper, and only its section is ever cut.
+    """
+
+    HEAD = u"page 3 of 338 · "
+
+    def test_no_section_is_the_number_alone(self):
+        self.assertEqual(title_text(2, 338, "", 100), ("page 3 of 338", None))
+
+    def test_a_section_that_fits_is_whole_and_has_no_tooltip(self):
+        self.assertEqual(title_text(2, 338, "2.1 Methods", 100),
+                         (self.HEAD + "2.1 Methods", None))
+
+    def test_a_long_section_is_cut_at_a_word_and_kept_whole_beside(self):
+        section = "Results of the second experiment and what they mean"
+        got, whole = title_text(2, 338, section, 40)
+        self.assertEqual(got, self.HEAD + u"Results of the second…")
+        self.assertEqual(whole, self.HEAD + section)
+        self.assertLessEqual(text_width(got), 40)
+
+    def test_the_number_is_never_cut(self):
+        got, whole = title_text(337, 338, "Appendix", 5)
+        self.assertTrue(got.startswith(u"page 338 of 338 · "), got)
+        self.assertEqual(whole, u"page 338 of 338 · Appendix")
+
+    def test_a_wide_character_counts_two(self):
+        """Eight CJK characters are sixteen columns, not eight. Counted as
+        eight, a Japanese section ran twice as far as its budget."""
+        latin = "abcdefghij"
+        cjk = u"日本語の章題です"
+        cols = len(self.HEAD) + 10
+        self.assertEqual(title_text(2, 338, latin, cols),
+                         (self.HEAD + latin, None))
+        got, whole = title_text(2, 338, cjk, cols)
+        self.assertEqual(whole, self.HEAD + cjk)
+        self.assertEqual(got, self.HEAD + cjk[:4] + u"…")
+        self.assertLessEqual(text_width(got), cols)
+
+    def test_the_status_bar_cut_is_the_one_it_always_was(self):
+        """viewer._shorten moved here and learned to count widths; with
+        `len`, which the status bar passes, what it gives changed in one
+        case only, on purpose: the next test."""
+        self.assertEqual(shorten("Selection of the Method for Everything", 20),
+                         u"Selection of the…")
+        self.assertEqual(shorten("Supercalifragilisticexpialidocious", 10),
+                         u"Supercalif…")
+        self.assertEqual(shorten("short", 44), "short")
+
+    def test_a_word_ending_exactly_at_the_budget_is_kept(self):
+        """The budget ends right after a word, on the space: that word fits
+        whole and stays. Going back to the last space dropped it, in the
+        status bar and in the titles alike (2026-09-13)."""
+        self.assertEqual(shorten("Selection of the Method", 16),
+                         u"Selection of the…")
+        section = "2.1 Estimation of the parameters under uncertainty"
+        got, whole = title_text(2, 338, section, len(self.HEAD) + 33)
+        self.assertEqual(got, self.HEAD + u"2.1 Estimation of the parameters…")
+        self.assertEqual(whole, self.HEAD + section)
+
+    def test_the_budget_is_the_paper_over_six_point_one_px(self):
+        self.assertEqual(title_columns(800, 11), 131)       # 800 / 6.1
+        self.assertEqual(title_columns(800, 10), 144)       # scaled to 10 px
+        self.assertEqual(title_columns(800, 11, scale=2.0), 65)
+
+
+class TestTightenedScale(unittest.TestCase):
+    """What poll() does when a title is seen running past its page."""
+
+    def test_one_reading_corrects_by_the_overflow_it_saw(self):
+        self.assertAlmostEqual(tightened_scale(1.0, 1200, 800), 1.5)
+        self.assertAlmostEqual(tightened_scale(1.0, 801, 800), 1.1)
+
+    def test_a_reading_that_never_improves_stops_at_the_bound(self):
+        """A width the titles cannot explain must not cut them forever,
+        nor re-push the page set eight times a second."""
+        scale, steps = 1.0, 0
+        while True:
+            tighter = tightened_scale(scale, 1000, 800)
+            if tighter is None:
+                break
+            self.assertGreater(tighter, scale)
+            scale, steps = tighter, steps + 1
+            self.assertLess(steps, 20, "tightening did not stop")
+        self.assertEqual(scale, overlay.TITLE_SCALE_MAX)
+
+
+class TestPageTitle(unittest.TestCase):
+    """The title's own phantom: one div, on the editor's background."""
+
+    def test_the_whole_markup(self):
+        self.assertEqual(
+            page_title("page 3 of 338", 11, 4, 60),
+            '<body id="pdfpane" style="margin:0; padding:0;">'
+            '<div style="font-size:11px; padding-top:4px; padding-left:60px; '
+            'color:color(var(--foreground) a(0.5));">page 3 of 338</div>'
+            '</body>')
+
+    def test_the_document_s_text_is_escaped(self):
+        got = page_title(u"page 1 of 2 · <b>R&D</b>", 11, 4)
+        self.assertIn("&lt;b&gt;R&amp;D&lt;/b&gt;", got)
+        self.assertNotIn("<b>", got)
+
+    def test_no_tooltip_unless_it_was_cut(self):
+        self.assertNotIn("title=", page_title("page 3 of 338", 11, 4))
+
+    def test_the_tooltip_is_on_the_outermost_element(self):
+        """A `title` on an element another one wraps showed no tooltip in a
+        real tab (band_row's docstring); the outermost one is what worked."""
+        got = page_title(u"page 3 of 338 · Res…", 11, 4,
+                         whole=u'page 3 of 338 · Results "so" & more')
+        self.assertTrue(got.startswith(
+            BODY_OPEN + u'<div title="page 3 of 338 · Results '
+            u'&quot;so&quot; &amp; more" style="'), got)
+        self.assertEqual(got.count("<div"), 1)
+        self.assertEqual(got.count("title="), 1)
+
+    def test_the_page_s_own_phantom_carries_none_of_it(self):
+        """The title is a phantom of its own. Inside the page's, it would
+        make the page's box taller than the image Layout assumes."""
+        body = page_body(PAGE, 800, 1000, pad_left=60)
+        for mark in ("font-size", "var(--foreground)", "page "):
+            self.assertNotIn(mark, body)
 
 
 class TestModuleIsPure(unittest.TestCase):

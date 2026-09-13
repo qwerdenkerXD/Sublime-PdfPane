@@ -497,20 +497,15 @@ if __name__ == "__main__":
 
 
 class TestPageSyntax(unittest.TestCase):
-    """The page-number lines are dimmed by a syntax, and only by that.
+    """The syntax a PdfPane tab wears.
 
-    The buffer behind a PDF is one line per page -- "  3 / 338" -- drawn by
-    Sublime in the strip above each page image, in the editor's code font.
-    The 2026-08-28 UX review called it the largest single sign that a plugin
-    drew the page.
-
-    It cannot be removed, moved or shortened: its rendered HEIGHT is
-    Layout.chrome, which every page offset, scroll target, anchor and
-    click-to-page mapping is derived from, and the strip it occupies is the
-    only real buffer space in the tab -- the one place a left click reaches
-    Sublime. So the only safe lever is colour, and the cheapest honest one
-    is a `comment` scope, which every colour scheme dims for free in light
-    and dark alike.
+    It dimmed the page-number lines -- "  3 / 338", one per page -- until
+    they went empty on 2026-09-13, when the number moved into a phantom.
+    It scopes nothing now, and it stays assigned for the folded suffix the
+    native find panel will search (docs/PLAN.md, item 1, step 2). What has
+    to hold meanwhile: it ships, it is hidden, it is found rather than
+    spelled, and it never spins on the empty lines that are all the buffer
+    holds.
 
     These are file tests: viewer.py imports sublime and can never be
     imported here, so the assignment is read with `ast` like everything else
@@ -525,36 +520,21 @@ class TestPageSyntax(unittest.TestCase):
 
     def test_the_syntax_file_ships(self):
         self.assertTrue(os.path.exists(os.path.join(ROOT, self.SYNTAX)),
-                        "%s is what dims the page numbers" % self.SYNTAX)
+                        "%s is what a PdfPane tab wears" % self.SYNTAX)
 
     def test_it_is_hidden(self):
         """Nobody should ever pick this for a file of their own, and an
         unhidden syntax is offered in the syntax menu and the palette."""
         self.assertRegex(self.syntax_text(), r"(?m)^hidden:\s*true\s*$")
 
-    def test_it_scopes_the_page_line_as_a_comment(self):
-        """`comment` and not something invented. A scope no scheme has
-        heard of takes the default foreground, which is what this exists to
-        get away from -- and it would look exactly like a working fix on
-        the one machine it was written on."""
-        text = self.syntax_text()
-        self.assertRegex(text, r"(?m)^\s+scope:\s+comment\.")
-
-    def test_and_the_pattern_matches_what_write_buffer_writes(self):
-        """Both ends anchored and never empty: `.*` here would match the
-        empty string at end of line and spin the syntax engine."""
-        pattern = re.search(r"(?m)^\s+- match:\s*'([^']+)'",
-                            self.syntax_text())
-        self.assertTrue(pattern, "no match rule in %s" % self.SYNTAX)
-        rule = re.compile(pattern.group(1))
-        # Exactly viewer.write_buffer()'s "%*d / %d" over a 338-page file.
-        self.assertTrue(rule.match("  3 / 338"))
-        self.assertTrue(rule.match("338 / 338"))
-        self.assertTrue(rule.match("1 / 1"))
-        # And nothing else. A clobbered buffer should look wrong.
-        self.assertFalse(rule.match(""))
-        self.assertFalse(rule.match("%PDF-1.7"))
-        self.assertFalse(rule.match("3 / 338 and then some"))
+    def test_no_rule_matches_an_empty_page_line(self):
+        """write_buffer() writes nothing but empty lines, and a rule that
+        matches the empty string -- `.*`, say -- matches it again at the
+        end of every one of them and spins the syntax engine."""
+        rules = re.findall(r"(?m)^\s+- match:\s*'([^']+)'", self.syntax_text())
+        self.assertTrue(rules, "no match rule in %s" % self.SYNTAX)
+        for rule in rules:
+            self.assertIsNone(re.compile(rule).match(""), rule)
 
     def test_viewer_finds_it_rather_than_spelling_the_path(self):
         """`Packages/PdfPane/...` is only right when the folder happens to

@@ -39,6 +39,7 @@ class Box:
 
 
 class FakeView:
+    def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
         self._s = sublime._Settings()
         self._st = {}

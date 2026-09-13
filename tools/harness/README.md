@@ -74,12 +74,14 @@ job in flight — that is how the links race above was reproduced.
 - `synctex_probe.py` — the whole of M4 with the backend, the PDF and the
   `synctex` binary all real. Also forces the WSL branch, including a
   document built under `/home` whose recorded paths Windows cannot open.
-- `phantom_probe.py` — what `apply_phantoms()` costs at 338 and at 1000
+- `phantom_probe.py` — what `apply_phantoms()` costs at 338, 782 and 1000
   pages, against Sublime's **own** `PhantomSet.update()` copied out of
   `Lib/python33/sublime.py`. The stub's `PhantomSet` is a one-line no-op, so
   the diff — the interesting half of that question — is invisible without
   it. Answers "does the diff already make this cheap": yes for the redraw,
-  no for the O(pages) paid to reach it.
+  no for the O(pages) paid to reach it. Also holds the page titles: two
+  phantoms per page, the title inline and first, re-titled when the outline
+  arrives, the line height changes or a title runs past its page.
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
   settings writes say anything new. 240 polls, 12.
 - `hits_probe.py` — what a highlight band costs in phantom html at real

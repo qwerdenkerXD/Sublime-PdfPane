@@ -1,33 +1,24 @@
 %YAML 1.2
 ---
-# The syntax a PdfPane tab wears, and it exists for exactly one reason: to
-# make the page-number lines take the reader's own colour scheme's COMMENT
-# colour instead of its full-strength foreground.
+# The syntax a PdfPane tab wears. Since 2026-09-13 it scopes nothing, and it
+# is kept, assigned, for the next step.
 #
-# The buffer behind a PDF is one line per page -- "  3 / 338" -- and Sublime
-# draws it in the strip above each page image, in the editor's code font at
-# column 0. The 2026-08-28 UX review called it "the single largest tell"
-# that a plugin drew the page.
+# It was written to make the page-number lines -- "  3 / 338", one per page
+# -- take the reader's own colour scheme's COMMENT colour instead of its
+# full-strength foreground. Those lines are empty now: the number is drawn by
+# a phantom on the same line (viewer.title()), so the rule below has nothing
+# left to match. The lines themselves stay, one per page, because their
+# rendered height is Layout.chrome and their strip is where a left click
+# reaches Sublime -- viewer.write_buffer() has the reasons.
 #
-# It cannot be deleted, moved or shortened. Its RENDERED HEIGHT is
-# Layout.chrome, from which every page offset, scroll target, anchor and
-# click-to-page mapping in the document is derived (layout.py), and the
-# strip it occupies is the only real buffer space in the tab -- the one
-# place a left click reaches Sublime and focuses the pane. Its exact text is
-# also what Viewer.buffer_is_ours() compares against.
-#
-# So the only safe lever is COLOUR, and this is the cheapest honest one:
-# every colour scheme ever written dims comments, in light and in dark
-# alike, so the line follows the reader's scheme for free -- no Python, no
-# colour arithmetic of ours, and nothing to recompute when they switch
-# scheme. The alternative the review ruled out was a per-view color_scheme
-# override with a transparent foreground, which viewer._tint_colours()
-# reads back as dark mode's INK and would turn every tinted page's text
-# black on a dark ground.
+# What comes next (docs/PLAN.md, item 1, step 2): Sublime's own find panel is
+# to search a folded suffix written on one page line, after one space, and
+# this file gets the rule for it -- `^ .*`, scoped `meta.suffix.pdfpane` --
+# for the colour-scheme step to colour. viewer.prepare_view() assigns it by
+# resource path, found through find_resources, so the tab already wears it.
 #
 # `hidden: true` keeps it out of the syntax menu and the command palette:
-# nobody should ever choose this for a file, and viewer.prepare_view()
-# assigns it by resource path.
+# nobody should ever choose this for a file.
 
 name: PdfPane Pages
 hidden: true
@@ -35,13 +26,10 @@ scope: text.pdfpane
 
 contexts:
   main:
-    # Exactly the shape viewer.write_buffer() writes: the page number,
-    # right-aligned by leading spaces to the document's digit width, then
-    # " / " and the total. Anchored at both ends and never empty, so the
-    # match cannot spin.
-    #
-    # A line that does NOT match keeps the default foreground, and that is
-    # deliberate: if something has clobbered the buffer, it should look
-    # wrong until ensure_buffer() repairs it.
+    # The page-number rule, which matches nothing write_buffer() writes any
+    # more. Kept rather than emptied until step 2 replaces it: a context with
+    # no rule at all has never been tried in the editor, and this one is
+    # known to parse. Anchored at both ends and never empty, so it cannot
+    # spin on the empty lines that are all a PdfPane buffer holds.
     - match: '^ *\d+ / \d+$'
       scope: comment.line.page-number.pdfpane

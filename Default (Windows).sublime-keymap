@@ -177,7 +177,7 @@
         // Lost in the same commit as escape above and restored the same day.
         // `from_key` makes is_enabled answer True, so with nothing searched
         // yet the press opens find instead of falling through to Sublime's
-        // own find_next -- which searches the buffer of page numbers.
+        // own find_next -- which searches a buffer of empty lines.
         "keys": ["f3"], "command": "pdf_pane_find_next",
         "args": {"forward": true, "from_key": true},
         "context": [{"key": "setting.pdf_pane", "operand": true}]

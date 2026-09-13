@@ -536,16 +536,9 @@ FLASH_MS = 1400
 SYNC_STATUS_MS = 6000
 
 # How much of a section title the status bar will carry. A LaTeX section can
-# be a sentence long, and the bar is shared with every other package.
+# be a sentence long, and the bar is shared with every other package. Cut by
+# overlay.shorten, which the page titles share.
 SECTION_COLS = 44
-
-
-def _shorten(text, cols):
-    """`text`, cut at a word boundary if it is longer than `cols`."""
-    if len(text) <= cols:
-        return text
-    cut = text[:cols].rsplit(" ", 1)[0]
-    return (cut if len(cut) >= cols // 2 else text[:cols]) + "\u2026"
 
 # The light-paper palette, which is what every one of these has always been.
 # Named here so the two sets are declared side by side and neither can drift
@@ -924,6 +917,16 @@ class Viewer:
         # charged to the cache budget: bounded by the viewport instead.
         self.stale = {}
         self._html = {}             # 0-based page -> memoised phantom html
+        # And the title over each page, memoised the same way. Everything a
+        # title is made of is document-wide, so the memo is dropped whole
+        # when any of it moves -- apply_phantoms compares them all.
+        self._titles = {}
+        self._title_inputs = None
+        self._title_outline = None
+        self._title_line_height = None
+        # How much wider than measured a title's characters are taken to be:
+        # 1.0 until a title is seen to run past its page. See _tighten_titles.
+        self._title_scale = 1.0
         self.failed = set()         # pages the backend could not produce
         self.inflight = set()       # pages the worker is rendering right now
         self.wanted = []            # page snapshot for the worker, best first
@@ -1309,7 +1312,7 @@ class Viewer:
         return self.visible[0]
 
     def write_buffer(self):
-        """One line per page, and the line is scaffolding rather than a label.
+        """One EMPTY line per page: scaffolding, and no longer a label.
 
         It used to say the page number was "what the user sees if a page
         fails to rasterise". That stopped being true when the placeholder
@@ -1318,20 +1321,23 @@ class Viewer:
         for a job it was no longer doing. A failed page has its own sheet
         and its own status line now; see `_failed_paper`.
 
-        What the line IS load-bearing for is two things it does not say:
-        its RENDERED HEIGHT is Layout.chrome, from which every page offset,
-        scroll target, anchor and click-to-page mapping is derived, and the
-        strip it occupies is the only real buffer space in the tab -- the
-        one place a left click reaches Sublime and focuses the pane. So it
-        cannot be deleted, moved or shortened, and buffer_is_ours() compares
-        the exact text below. It is DIMMED instead, by the syntax
-        prepare_view() assigns; `PdfPane Pages.sublime-syntax` has the rest.
+        What the line IS load-bearing for is two things: its RENDERED
+        HEIGHT is Layout.chrome, from which every page offset, scroll
+        target, anchor and click-to-page mapping is derived, and the strip
+        it occupies is the only real buffer space in the tab -- the one
+        place a left click reaches Sublime and focuses the pane. Neither
+        needs text. An empty line measured exactly as tall as a numbered
+        one (80.0 px against 80.0, 2026-09-12), and a click on it still
+        puts the caret there. So the "  3 / 338" that stood here went on
+        2026-09-13, and the number is drawn by a phantom on the same line
+        instead -- see title(). Sublime's find matching the digits, and
+        ctrl+a copying them, went with it.
+
+        buffer_is_ours() compares the size this writes, exactly.
         """
         n = self.n_pages()
-        digits = len(str(n))
-        lines = ["%*d / %d" % (digits, i + 1, n) for i in range(n)]
         self.view.set_read_only(False)
-        self.view.run_command("pdf_pane_replace", {"text": "\n".join(lines)})
+        self.view.run_command("pdf_pane_replace", {"text": "\n" * (n - 1)})
         self.view.set_read_only(True)
         # AND COLLAPSE THE SELECTION. Sublime's `replace` leaves it over
         # what it wrote, so writing the buffer selects the whole buffer --
@@ -1363,7 +1369,7 @@ class Viewer:
         self._pushed = None
 
     def buffer_is_ours(self):
-        """Is the buffer still one line per page?
+        """Is the buffer still one empty line per page?
 
         MEASURED, 2026-08-26: retargeting a tab back onto its PDF makes
         Sublime read the file into the buffer, and that is NOT reported as
@@ -1373,9 +1379,13 @@ class Viewer:
 
         Every offset in layout.py is derived from the one-line-per-page
         shape, so that shape is the invariant, and anything that could have
-        disturbed it asks here rather than assuming. Two cheap questions:
-        the line count, and whether the last line is the one write_buffer()
-        would have written.
+        disturbed it asks here rather than assuming. One question, and an
+        exact one: write_buffer() writes n - 1 newlines and nothing else,
+        so the buffer is ours when its size is n - 1. It took two while the
+        lines held numbers -- the line count, and whether the last line was
+        the one write_buffer() would have written -- because a clobber could
+        keep the count and lose the text. A PDF of n pages is far longer
+        than n - 1 bytes.
 
         Answers True when it cannot tell. A rebuild replaces the reader's
         buffer, and doing that on a guess is worse than not doing it: the
@@ -1384,12 +1394,7 @@ class Viewer:
         if not self.layout or not self.view.is_valid():
             return True
         try:
-            n = self.n_pages()
-            if self.view.rowcol(self.view.size())[0] + 1 != n:
-                return False
-            digits = len(str(n))
-            last = self.view.substr(self.view.line(self.view.size()))
-            return last == "%*d / %d" % (digits, n, n)
+            return self.view.size() == self.n_pages() - 1
         except Exception:
             return True
 
@@ -1594,6 +1599,27 @@ class Viewer:
         self._html[i] = built
         return built
 
+    def title(self, i):
+        """The title over page i -- "page 3 of 338 · 2.1 Methods" -- as the
+        html of its own phantom, memoised beside html().
+
+        INLINE, on the page's empty line: an inline title costs the line no
+        height (+0.0 px at 11 and 13 px, with CJK and emoji, 2026-09-12), so
+        Layout.chrome and calibrate() never see it. Only apply_phantoms
+        calls this, after settling the inputs it reads.
+        """
+        cached = self._titles.get(i)
+        if cached is not None:
+            return cached
+        n, _page_px, pad, (font_px, padding), scale = self._title_inputs
+        section = self.section_at(i)
+        text, whole = overlay.title_text(
+            i, n, section[1].strip() if section else "",
+            overlay.title_columns(self.layout.page_size(i)[0], font_px, scale))
+        built = overlay.page_title(text, font_px, padding, pad, whole)
+        self._titles[i] = built
+        return built
+
     def centre_pad(self, page_width_px):
         """Left padding that centres a narrow page, or 0.
 
@@ -1626,6 +1652,32 @@ class Viewer:
             self._pad = pad
             self._html.clear()
         n = self.n_pages()
+        # Everything a title is made of: the page count, the paper's width,
+        # the pad, the size the line allows, the per-character estimate, and
+        # the outline. Compared here, where the pad has just been settled,
+        # and the title memo dropped whole when any of it moved, rather than
+        # by each writer remembering to -- the outline arrives long after
+        # the pages, and _deliver_outline dropped no memo, which was right
+        # only while nothing drawn came from the outline. The outline is
+        # compared by identity: it is replaced, never edited.
+        line_height = self.view.line_height()
+        paper = self.layout.page_size(0)[0] if n else 0
+        metrics = overlay.title_metrics(line_height)
+        # A tightened estimate belongs to the paper and the font it was
+        # tightened against, and it only ever tightens: kept across a zoom,
+        # one reading taken mid-zoom cut every title for the rest of the
+        # session. Reset here, one bad reading costs one zoom level at most.
+        if self._title_inputs is not None \
+                and (paper, metrics) != (self._title_inputs[1],
+                                         self._title_inputs[3]):
+            self._title_scale = 1.0
+        inputs = (n, paper, pad, metrics, self._title_scale)
+        if inputs != self._title_inputs \
+                or self.outline is not self._title_outline:
+            self._titles.clear()
+            self._title_inputs = inputs
+            self._title_outline = self.outline
+        self._title_line_height = line_height
         # PhantomSet.update() diffs on (region, content, layout, on_navigate)
         # and only calls add_phantom for a tuple it has not seen, so a
         # delivery that changes one page really does redraw one page.
@@ -1642,7 +1694,9 @@ class Viewer:
         # while scrolling. On the Python side alone that is 0.47 ms per call
         # at 338 pages and 1.64 ms at 1000; the API crossings are on top and
         # cannot be measured from the harness, which is the reason to cut
-        # them rather than to argue about them.
+        # them rather than to argue about them. The title phantom beside
+        # every page (2026-09-13) doubles the list: a push that redraws one
+        # page measures 0.9 ms at 338 pages, 2.6 at 782 and 3.3 at 1000.
         #
         # Two cuts, both of which change nothing about what is drawn:
         #
@@ -1651,31 +1705,100 @@ class Viewer:
         #    notices -- including the external reload rebuild_buffer() exists
         #    for, which no flag of ours would have seen.
         #  * a push whose content list is the same objects as the one already
-        #    up is skipped. html() is memoised, so unchanged pages come back
-        #    identical; PhantomSet would reach the same verdict after paying
-        #    for it. Identity, not equality: comparing 338 phantoms of 200 KB
-        #    each costs more than the push it would save.
+        #    up is skipped. html() and title() are memoised, so unchanged
+        #    pages come back identical; PhantomSet would reach the same
+        #    verdict after paying for it. Identity, not equality: comparing
+        #    338 phantoms of 200 KB each costs more than the push it would
+        #    save. The titles are in the list too, or a title that changed
+        #    alone -- the outline arriving -- would never be pushed.
         size = view.size()
         if len(self._points) != n or size != self._points_size:
             self._points = [view.text_point(i, 0) for i in range(n)]
             self._points_size = size
             self._pushed = None     # the regions moved; nothing is reusable
-        htmls = [self.html(i) for i in range(n)]
-        if self._pushed is not None and len(self._pushed) == n \
+        # Two per page, at the same point, in this order: the title, then
+        # the page. The order the probe rounds of 2026-09-12 laid out.
+        htmls = []
+        for i in range(n):
+            htmls.append(self.title(i))
+            htmls.append(self.html(i))
+        if self._pushed is not None and len(self._pushed) == len(htmls) \
                 and all(a is b for a, b in zip(self._pushed, htmls)):
             return
         phantoms = []
         for i in range(n):
             pt = self._points[i]
+            phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
+                                            htmls[2 * i],
+                                            sublime.LAYOUT_INLINE))
             # on_navigate is passed on every rebuild. A bound method compares
             # and hashes equal to itself, so PhantomSet's diff still sees an
             # unchanged phantom and does not redraw a page that has not
             # changed.
             phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
-                                            htmls[i], sublime.LAYOUT_BLOCK,
+                                            htmls[2 * i + 1],
+                                            sublime.LAYOUT_BLOCK,
                                             self._navigate))
         self.ps.update(phantoms)
         self._pushed = htmls
+
+    def _retitle(self):
+        """Push the titles again after poll() saw the line height change.
+
+        Scheduled from the async thread, so it can land after close(),
+        which has taken the phantoms down -- and putting them back would
+        draw pages into a tab whose viewer has let it go.
+        """
+        if self._closed or not self.view.is_valid():
+            return
+        self.apply_phantoms()
+
+    def _title_overflowed(self, layout_width):
+        """Is the layout wider than the paper and its pad, past the pixel
+        Sublime adds to a block phantom (round 18d: a 300 px block laid out
+        301)? Nothing else of ours draws beyond them -- the bands are
+        clamped to the page -- and a title does not wrap, it runs on."""
+        if not self.layout or not self.n_pages():
+            return False
+        return layout_width > self.layout.page_size(0)[0] + self._pad + 1
+
+    def _tighten_titles(self):
+        """Cut the titles shorter, after one ran past its page.
+
+        The budget they are cut to is an estimate -- 6.1 px per character,
+        measured for Latin words on one machine's font -- and a title that
+        runs over widens the layout, which past the viewport is a
+        horizontal scrollbar under every page. So poll() compares the
+        layout's width with the paper's, and this makes every character
+        count for more. overlay.tightened_scale bounds it: a width the
+        titles cannot explain stops it rather than cutting them to nothing,
+        and says so in the debug log.
+
+        UI thread, scheduled by poll(), which saw the layout too wide. The
+        width is read again HERE and decided from, not taken from poll():
+        a reading on the async thread can be one taken in the middle of a
+        zoom -- two ctrl+wheel notches inside one tick -- and deciding from
+        it tightened titles that fitted. A tab closed meanwhile is left
+        alone, as in _retitle.
+        """
+        if self._closed or not self.view.is_valid():
+            return
+        layout_width = self.view.layout_extent()[0]
+        if not self._title_overflowed(layout_width):
+            return
+        page_px = self.layout.page_size(0)[0]
+        scale = overlay.tightened_scale(self._title_scale,
+                                        layout_width - self._pad, page_px)
+        if scale is None:
+            debug("layout is %d px wider than the paper, and the titles are "
+                  "cut as short as they go" % (layout_width - self._pad
+                                                - page_px))
+            return
+        debug("a page title ran %d px past its page; each character now "
+              "counts %.2f times the measured width"
+              % (layout_width - self._pad - page_px, scale))
+        self._title_scale = scale
+        self.apply_phantoms()
 
     # -- the scheduler -----------------------------------------------------
 
@@ -2378,6 +2501,10 @@ class Viewer:
         self.outline_state = "ready"
         if entries:
             debug("outline: %d entries" % len(entries))
+            # The titles name each page's section. A new outline is a new
+            # list, so apply_phantoms drops the title memo by itself; it
+            # only has to be asked.
+            self.apply_phantoms()
 
     def section_at(self, page):
         """The last outline entry at or before a 0-based page, or None.
@@ -4846,7 +4973,7 @@ class Viewer:
         section = self.section_at(self.current_page())
         if section is not None and section[1].strip():
             parts.append(u"\u00a7 "
-                         + _shorten(section[1].strip(), SECTION_COLS))
+                         + overlay.shorten(section[1].strip(), SECTION_COLS))
         if self.invert:
             parts.append("inverted")
         parts.extend(self.backend_note())
@@ -4953,6 +5080,16 @@ class Viewer:
             if self.layout.calibrate(measured[1]) != before:
                 self.anchor = anchor
                 sublime.set_timeout(self.restore_anchor, 0)
+            # And across: a title cut by an estimate that proved short.
+            # _tighten_titles reads the width again when it runs.
+            if self._title_overflowed(measured[0]):
+                sublime.set_timeout(self._tighten_titles, 0)
+
+        # A change of the editor's font moves the line the titles are sized
+        # to, and no event of a view's says so. apply_phantoms reads it again
+        # and drops the title memo; it writes to the view, so it is scheduled.
+        if view.line_height() != self._title_line_height:
+            sublime.set_timeout(self._retitle, 0)
 
         if settings().get("reload_on_change", True) and now - self.last_stat > 0.7:
             self.last_stat = now
@@ -5016,7 +5153,7 @@ PLAIN_SYNTAX = "Packages/Text/Plain text.tmLanguage"
 
 
 def page_syntax():
-    """The resource path of the syntax that dims the page-number lines.
+    """The resource path of the syntax a PdfPane tab wears.
 
     Found rather than spelled out. `Packages/PdfPane/...` is only right when
     the folder happens to be called PdfPane -- it is here, because the repo
@@ -5129,11 +5266,11 @@ def prepare_view(view, path):
     for key, value in VIEW_SETTINGS.items():
         s.set(key, value)
     view.set_scratch(True)
-    # OURS, not Plain Text, and only to reach the reader's COMMENT colour:
-    # the page-number lines are the largest remaining sign that a plugin
-    # drew this, and a scheme dims comments for free in light and dark
-    # alike. `PdfPane Pages.sublime-syntax` carries the whole reasoning,
-    # including why the line cannot simply be removed instead.
+    # OURS, not Plain Text. It dimmed the page-number lines until they went
+    # empty on 2026-09-13, and it scopes nothing now; it stays assigned for
+    # the folded suffix the native find panel will search, which needs a
+    # scope of its own (docs/PLAN.md, item 1, step 2).
+    # `PdfPane Pages.sublime-syntax` carries the rest.
     view.assign_syntax(page_syntax())
     # ONE EMPTY REGION, which is neither of the two obvious answers and is
     # the only one that leaves the status bar alone. Sublime describes the
@@ -5425,7 +5562,8 @@ def rebuild_views():
     Viewer state lives in this module's VIEWERS dict while the tab itself is a
     persisted scratch buffer, so both a Sublime restart and a Package Control
     auto-upgrade (which reloads the plugin and empties the dict) leave a tab
-    showing nothing but page numbers, with no way to get the pages back. This
+    showing nothing but its empty page lines, with no way to get the pages
+    back. This
     runs at plugin_loaded, after discovery. It never closes a tab: both
     reasons it might are transient on the platforms this package targets --
     a PDF on a network share or removable drive not mounted yet, a wsl.exe

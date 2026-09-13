@@ -45,6 +45,7 @@ class FakeSel(list):
 class FakeView:
     _next = [1]
 
+    def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self, window=None, text=""):
         self._id = FakeView._next[0]; FakeView._next[0] += 1
         self._s = sublime._Settings()

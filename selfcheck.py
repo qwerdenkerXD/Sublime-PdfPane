@@ -474,7 +474,15 @@ class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
         for key, scope, fractions, flags, note in self.SETS:
             wanted = sorted({max(1, min(pages, int(round(f * pages))))
                              for f in fractions})
-            regions = [view.line(view.text_point(p - 1, 0)) for p in wanted]
+            # One character: the page line's newline. The lines are empty
+            # since 2026-09-13, and view.line() of an empty line is an empty
+            # region, which draws nothing -- control included, so every
+            # set would read "does not show". DRAW_EMPTY would draw it as a
+            # bar, fill or no fill, and lose the DRAW_NO_FILL question.
+            # Every wanted page has a newline after it: the last fraction
+            # is 0.93, and fewer than 8 pages were refused above.
+            regions = [sublime.Region(pt, pt + 1)
+                       for pt in (view.text_point(p - 1, 0) for p in wanted)]
             view.add_regions(key, regions, scope, "", flags)
             report.append("  %-16s pages %s  (%s)"
                           % (scope, ", ".join(str(p) for p in wanted), note))

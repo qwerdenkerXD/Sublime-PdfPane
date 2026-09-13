@@ -56,6 +56,7 @@ ORIGINAL = open(pdf, "rb").read()
 class FakeView:
     _next = 1
 
+    def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self, name=None):
         self._s = sublime._Settings()
         self._name = name
@@ -111,7 +112,7 @@ check("and through the window route",
 # buffer to that path" and that path is the reader's document.
 check("Save As is let through, because it writes a copy now",
       listener.on_text_command(tab, "prompt_save_as", {}) is None)
-check("and File > Print, which would spool the page numbers",
+check("and File > Print, which would spool the empty buffer",
       listener.on_text_command(tab, "print", {}) is not None)
 
 # save_all is deliberately not intercepted, and the reason changed with

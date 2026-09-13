@@ -19,6 +19,9 @@ position.
 - Re-renders in place when the file changes on disk, holding scroll position
 - Zoom — fit the width, a whole page or the height — go to page, PDF
   outline, keyboard scrolling
+- Each page is headed by a small title — the page number and the outline
+  section at that page — in the strip above it; a long section is cut and
+  shown whole on hover
 - Back and forward after a jump, and it reopens where you left off — the
   page survives closing the tab, not just restarting the editor
 - An optional dark mode that matches your colour scheme: paper becomes the
@@ -45,7 +48,8 @@ position.
   it — the right file of a multi-file project, at the right line
 - Print, export the current page as a PNG, or hand the file to your system's
   PDF viewer, from the palette (*PdfPane: Print*). *File > Print* from the
-  menu still prints the page-number lines behind the pages — a known gap: a
+  menu still prints the buffer behind the pages, one empty line per page,
+  rather than the PDF — a known gap: a
   command chosen from a menu reaches no package, so PdfPane cannot answer it
 - Asks for the password an encrypted PDF needs, instead of refusing it
 - **Read and make annotations.** A highlight, a note or a shape someone else
@@ -268,7 +272,8 @@ tab in the editor already does, and it needs no hint.
 A PdfPane tab reports the PDF as its file name, so `${file}` and
 `${file_path}` work in your own key bindings and build systems — open the
 document in your system viewer, reveal its folder, copy its path. Sublime
-therefore believes the buffer *is* your PDF, and the buffer is page numbers:
+therefore believes the buffer *is* your PDF, and the buffer is one empty
+line per page:
 saving is refused three ways, and the file's bytes are kept across a save so
 they can be put back. One consequence worth knowing if you run build systems
 from the keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the

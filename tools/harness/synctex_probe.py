@@ -38,6 +38,7 @@ def check(label, ok, detail=""):
 
 
 class FakeView:
+    def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
         self._status = {}
         self._settings = sublime._Settings()
@@ -54,7 +55,16 @@ class FakeView:
     def erase_status(self, k): self._status.pop(k, None)
     def settings(self): return self._settings
     def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
-    def size(self): return 0
+    # A real buffer. size() answered 0 here, which the old buffer_is_ours()
+    # never read -- it raised on the missing rowcol() and answered "cannot
+    # tell". The exact size check since 2026-09-13 reads it, so reload()
+    # rewrote the buffer, and this stub had no set_read_only to do it with.
+    _text = ""
+    def size(self): return len(self._text)
+    def set_read_only(self, ro): pass
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_replace":
+            self._text = args["text"]
 
     scroll = 0.0
 
@@ -90,6 +100,7 @@ view = FakeView()
 v = V.Viewer(view, PDF, backend)
 v.layout = Layout(backend.geometry(PDF), chrome=24.0)
 v.layout.set_width(WIDTH)
+v.write_buffer()                        # as the load does
 v.width = WIDTH
 v.visible = (0, 2)
 

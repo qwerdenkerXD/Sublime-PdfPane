@@ -50,6 +50,7 @@ def check(label, ok, detail=""):
 class FakeView:
     _next = 1
 
+    def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self, name=None):
         self._s = sublime._Settings()
         self._status = {}
@@ -457,7 +458,7 @@ check("the tab is itself again after the save",
       view.file_name() == pdf, view.file_name())
 
 # ctrl+z is intercepted whatever the stacks hold, because Sublime's own
-# undo would take the page-number buffer back to whatever it was before --
+# undo would take the tab's buffer back to whatever it was before --
 # and the phantoms hang off its lines.
 check("undo is intercepted in a PdfPane tab",
       listener.on_text_command(view, "undo", {})
@@ -785,11 +786,11 @@ check("and nothing is written until Sublime has finished",
       not os.path.exists(target))
 check("so the marks are still pending", len(cw.pending) == 1)
 
-# Sublime writes the page-number buffer to the chosen path and reports
-# success. That is the window this design accepts: the reader's NEW file
-# holds " 1 / 28" for the length of one write.
+# Sublime writes the tab's buffer to the chosen path and reports success.
+# That is the window this design accepts: the reader's NEW file holds the
+# buffer -- one empty line per page -- for the length of one write.
 with open(target, "wb") as fh:
-    fh.write(b" 1 / 28\n")
+    fh.write(b"\n" * (cw.n_pages() - 1))
 listener.on_post_save(cv)
 
 check("the copy exists at the path the reader named",
@@ -823,7 +824,7 @@ check("and the tab carries the copy's name afterwards",
 check("and file_name() is not None -- other packages read it on save",
       cv.file_name() is not None, repr(cv.file_name()))
 
-# The page-number buffer Sublime put there is gone: the copy went over it.
+# The buffer Sublime put there is gone: the copy went over it.
 check("the copy overwrote what Sublime wrote, so it is a PDF",
       open(target, "rb").read(4) == b"%PDF",
       repr(open(target, "rb").read(4)))

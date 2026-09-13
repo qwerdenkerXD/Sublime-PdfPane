@@ -45,6 +45,7 @@ class CountingSettings(sublime._Settings):
 
 
 class FakeView:
+    def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
         self._s = CountingSettings()
         self._st = {}
@@ -60,10 +61,17 @@ class FakeView:
     def text_point(self, r, c): return r * 12
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
-    def size(self): return 0
+    # A real buffer. size() answered 0 here for 338 pages, which the old
+    # buffer_is_ours() never read -- it raised on the missing rowcol() and
+    # answered "cannot tell". The exact size check since 2026-09-13 reads
+    # it, called 0 a clobbered buffer, and poll() stopped at the repair.
+    _text = ""
+    def size(self): return len(self._text)
     def erase_status(self, k): self._st.pop(k, None)
     def set_read_only(self, ro): pass
-    def run_command(self, n, a=None): pass
+    def run_command(self, n, a=None):
+        if n == "pdf_pane_replace":
+            self._text = a["text"]
 
     def set_status(self, k, v):
         if k == "pdfpane":
@@ -100,6 +108,7 @@ def make():
     v.layout = Layout([Box() for _ in range(338)], chrome=24.0)
     v.layout.set_width(800)
     v.width = 800
+    v.write_buffer()                    # as the load does
     v.sync_wanted()
     return v
 
