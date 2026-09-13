@@ -467,8 +467,9 @@ for per_view in (False, True):
           not a.buffer_is_ours() and not b.buffer_is_ours())
     rewrites = []
     for viewer in (a, b):
-        viewer._rewrite_buffer = (lambda why, real=viewer._rewrite_buffer:
-                                  (rewrites.append(why), real(why))[1])
+        viewer._rewrite_buffer = (
+            lambda why, relay=False, real=viewer._rewrite_buffer:
+            (rewrites.append(why), real(why, relay=relay))[1])
     polled(a, b)                        # both queue a repair
     check("and is repaired once, for both, to empty lines with no fold %s"
           % mode, len(rewrites) == 1 and a._host is None

@@ -850,3 +850,64 @@ class TestNoFindUiSetting(unittest.TestCase):
                     isinstance(node, ast.Constant) and node.value == "find_ui",
                     "%s:%d names find_ui" % (module,
                                              getattr(node, "lineno", 0)))
+
+
+class TestIncrementalFindOpensTheFindPanel(unittest.TestCase):
+    """ctrl+i and shift+ctrl+i, and their macOS keys, in a PDF tab: the
+    command ctrl+f runs, so there is one panel to support, not two
+    (docs/PLAN.md, item 1, step 6)."""
+
+    KEYS = {"Windows": ("ctrl+i", "ctrl+shift+i"),
+            "Linux": ("ctrl+i", "ctrl+shift+i"),
+            "OSX": ("super+i", "super+shift+i")}
+    FIND = {"Windows": "ctrl+f", "Linux": "ctrl+f", "OSX": "super+f"}
+
+    def bound(self, entries, key):
+        return [e for e in entries if e.get("keys") == [key]
+                and {"key": "setting.pdf_pane", "operand": True}
+                in e.get("context", [])]
+
+    def test_every_os_keymap_binds_them_to_what_its_find_key_runs(self):
+        for os_name, keys in self.KEYS.items():
+            entries = keymap("Default (%s).sublime-keymap" % os_name)
+            find = self.bound(entries, self.FIND[os_name])
+            self.assertEqual(len(find), 1, os_name)
+            for key in keys:
+                found = self.bound(entries, key)
+                self.assertEqual(len(found), 1, "%s %s" % (os_name, key))
+                self.assertEqual(found[0]["command"], find[0]["command"],
+                                 "%s %s" % (os_name, key))
+                self.assertEqual(found[0].get("args"), find[0].get("args"),
+                                 "%s %s" % (os_name, key))
+
+
+class TestTryTheNativeFindPanelAgain(unittest.TestCase):
+    """The palette entry that undoes a fallback to the prompt (step 6)."""
+
+    def test_the_palette_offers_it(self):
+        with open(os.path.join(ROOT, "Default.sublime-commands"),
+                  encoding="utf-8") as f:
+            entries = json.loads(strip_comments(f.read()))
+        found = [e for e in entries
+                 if e.get("caption") == "PdfPane: Try the native find panel "
+                                        "again"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["command"], "pdf_pane_find_native_again")
+
+
+class TestFindAllUnderSearchesFromTheFirstPage(unittest.TestCase):
+    """Find All Under in a PDF tab runs F3's search from the first page (his
+    decision (b), 2026-09-13): alt+f3 on Windows and Linux, ctrl+super+g on
+    macOS, the key Sublime's own keymaps give find_all_under there."""
+
+    KEYS = {"Windows": "alt+f3", "Linux": "alt+f3", "OSX": "ctrl+super+g"}
+
+    def test_every_os_keymap_binds_it_in_a_pdf_tab(self):
+        for os_name, key in self.KEYS.items():
+            entries = keymap("Default (%s).sublime-keymap" % os_name)
+            found = [e for e in entries if e.get("keys") == [key]
+                     and {"key": "setting.pdf_pane", "operand": True}
+                     in e.get("context", [])]
+            self.assertEqual(len(found), 1, "%s %s" % (os_name, key))
+            self.assertEqual(found[0]["command"], "pdf_pane_find_first",
+                             "%s %s" % (os_name, key))

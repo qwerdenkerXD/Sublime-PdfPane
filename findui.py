@@ -59,8 +59,11 @@ def close_for(window):
 
 
 def forget_view(view):
-    """A PdfPane tab is going away; take its prompt and its decoys with it."""
+    """A PdfPane tab is going away; take its prompt and its decoys with it,
+    and its fallback: a fallback lasts until the tab is reopened (step 6)."""
     _TABS.pop(view.id(), None)
+    _FALLBACK.pop(view.id(), None)
+    _TOLD.discard(view.id())
     for wid, bar in list(_BARS.items()):
         if bar.target_id == view.id():
             _BARS.pop(wid, None)
@@ -187,6 +190,22 @@ def note_active(view):
           % (name, "this tab" if is_ours else "nothing"))
     if before != _ACTIVE[window.id()]:
         _target_changed(window, before, view if is_ours else None)
+
+
+def recheck_vim(view):
+    """The listener's on_activated, and only it -- not the find commands
+    that call note_active too, where it would run on every F3 (review of
+    step 6, B5). The vim question asked again at the moment the reader looks
+    at a PDF tab, and not only when ignored_packages changes: a package
+    installed while the answer was being cached would otherwise stay
+    unseen. One find_resources() per activation. A tab that now has a
+    reason to use the prompt loses its decoys at once."""
+    global _vim
+    viewer = V.for_view(view)
+    if viewer is None or is_find_widget(view):
+        return
+    _vim = None
+    _drop_if_fallen(view, viewer)
 
 
 def find_widget(window):
@@ -468,6 +487,181 @@ def open_native(window):
     window.run_command("show_panel", {"panel": "find", "reverse": False})
 
 
+def open_find(view, viewer):
+    """What "the find panel" means for this tab: Sublime's, or the prompt
+    for a tab on the fallback. ctrl+f, ctrl+i, the replace panel and F3 with
+    nothing searched all come here, so they cannot disagree."""
+    window = view.window()
+    if window is None:
+        return
+    reason = fallback_reason(view)
+    if reason is None:
+        open_native(window)
+        return
+    _tell(view, reason)
+    bar_for(window, create=True).open(view, viewer)
+
+
+# ------------------------------------------------------------ the fallback
+#
+# The safety net for when the model of Sublime's find stops holding
+# (docs/PLAN.md, item 1, step 6). Such a tab uses the prompt: the native
+# wiring leaves it alone (_target), its hidden line is taken away, and
+# every way of asking for find there opens the prompt (open_find). Three
+# reasons, in the order they are asked:
+#
+#   - a build below 4149, whose FindFlags the decoder reads options with;
+#   - a vim mode, whose n, N and / search the buffer themselves;
+#   - one of the two signals that the model is wrong (fall_back): a view
+#     restore that loses its retry too, and a typed landing away from where
+#     rule 1's origin predicts it. Never a stray: that is a click, not
+#     Sublime.
+#
+# A signal's fallback lasts until the tab is reopened (forget_view), or
+# until "PdfPane: Try the native find panel again" (try_native_again).
+
+NATIVE_BUILD = 4149
+
+# The vim modes, by package name. Vintage ships with Sublime and is in the
+# default ignored_packages; NeoVintageous is installed by the reader.
+VIM_PACKAGES = ("Vintage", "NeoVintageous")
+
+_FALLBACK = {}          # view id -> why a signal sent the tab to the prompt
+_TOLD = set()           # view ids already told why they use the prompt
+
+# (ignored_packages, the vim package on) as last worked out: find_resources
+# lists every plugin file of every package, which is too much to ask on
+# every keystroke, and ignored_packages is what turning a package on or off
+# changes.
+_vim = None
+
+
+def _build():
+    try:
+        return int(sublime.version())
+    except (TypeError, ValueError):
+        return None
+
+
+def _os_name():
+    return {"windows": "Windows", "osx": "macOS", "linux": "Linux"}.get(
+        sublime.platform(), sublime.platform())
+
+
+def vim_package():
+    """The vim mode that is on, or None: a package from VIM_PACKAGES that
+    is installed -- it has plugin files -- and not in ignored_packages."""
+    global _vim
+    ignored = tuple(sublime.load_settings("Preferences.sublime-settings")
+                    .get("ignored_packages") or ())
+    if _vim is None or _vim[0] != ignored:
+        files = sublime.find_resources("*.py")
+        on = next((name for name in VIM_PACKAGES if name not in ignored
+                   and any(path.startswith("Packages/%s/" % name)
+                           for path in files)), None)
+        _vim = (ignored, on)
+    return _vim[1]
+
+
+def fallback_reason(view):
+    """Why this tab uses the prompt instead of Sublime's find panel, or
+    None when it uses the panel."""
+    if view is None:
+        return None
+    build = _build()
+    if build is not None and build < NATIVE_BUILD:
+        return ("Sublime's find panel needs build %d or later, and this is "
+                "build %d" % (NATIVE_BUILD, build))
+    vim = vim_package()
+    if vim is not None:
+        return "%s is on, whose n, N and / search the buffer themselves" % vim
+    return _FALLBACK.get(view.id())
+
+
+def _tell(view, reason):
+    """Once per tab: why it uses the prompt, on the status bar."""
+    if view.id() in _TOLD:
+        return
+    _TOLD.add(view.id())
+    sublime.status_message("PdfPane: %s; this tab uses PdfPane's find "
+                           "prompt" % reason)
+
+
+def fall_back(view, evidence):
+    """A signal: the model of Sublime's find stopped holding in this tab.
+
+    From now on the tab uses the prompt. Its hidden line goes, the status
+    bar says so, naming the build and the OS, and the console gets the
+    evidence and the trace that led to it. Sublime's panel, if it is open
+    over the tab, closes a tick later (_hide_after_fallback).
+    """
+    if view is None or view.id() in _FALLBACK:
+        return
+    reason = ("Sublime's find panel behaved in a way build %s on %s was not "
+              "measured for" % (sublime.version(), _os_name()))
+    _FALLBACK[view.id()] = reason
+    _TOLD.add(view.id())
+    trace("fallback to the prompt: %s" % evidence)
+    print("PdfPane: %s; this tab uses PdfPane's find prompt. The evidence: "
+          "%s. What led to it, oldest first:" % (reason, evidence))
+    for line in TRACE[-20:]:
+        print("    %s" % line)
+    _drop_if_fallen(view, V.for_view(view))
+    sublime.status_message("PdfPane: %s; this tab uses PdfPane's find prompt"
+                           % reason)
+    window = view.window()
+    if window is not None:
+        sublime.set_timeout(lambda: _hide_after_fallback(window, view), 0)
+
+
+def _hide_after_fallback(window, view):
+    """A tick after a signal: Sublime's panel over that tab closes, with no
+    cancel, so the highlights stay (his decision (a), 2026-09-13). A tick
+    later because a signal can fire inside a selection event, and asked
+    again then: the reader may have moved to another tab, or brought the
+    panel back with "Try the native find panel again", meanwhile."""
+    if view.id() in _FALLBACK and window.active_panel() == "find" \
+            and _same_view(target_of(window), view):
+        window.run_command("hide_panel")
+
+
+def _drop_if_fallen(view, viewer):
+    """A tab with a reason to use the prompt keeps no decoys, whichever way
+    it got the reason: a signal, or a vim mode switched on while they were
+    laid. True when it has one."""
+    if not fallback_reason(view):
+        return False
+    if viewer is not None and viewer.owns_suffix:
+        viewer.clear_suffix()
+    tab = _TABS.get(view.id())
+    if tab is not None:
+        tab.layout = None
+    return True
+
+
+def fell_back(view):
+    """Did a signal send this tab to the prompt?"""
+    return view is not None and view.id() in _FALLBACK
+
+
+def try_native_again(view):
+    """"PdfPane: Try the native find panel again". A message for the bar.
+
+    With Sublime's panel still open over the tab, it is shown again for it
+    (_reshow): the decoys laid and the options read, so its buttons work at
+    once rather than after the next keystroke or ctrl+f."""
+    _FALLBACK.pop(view.id(), None)
+    _TOLD.discard(view.id())
+    reason = fallback_reason(view)
+    if reason is not None:
+        return "PdfPane: %s; this tab keeps PdfPane's find prompt" % reason
+    window = view.window()
+    if window is not None and window.active_panel() == "find" \
+            and _same_view(target_of(window), view):
+        _reshow(window, view, keep_focus=_FOCUS.get(window.id()) == "tab")
+    return "PdfPane: this tab uses Sublime's find panel again"
+
+
 # ------------------------------------------------------------------ native
 #
 # Sublime's own panel, heard through its landings (the module's docstring).
@@ -482,8 +676,11 @@ def open_native(window):
 # scroll, no search -- and hand over to act(), which runs at +0 ms whoever
 # called it.
 
-VERBS = ("next", "prev", "all", "research")
+VERBS = ("next", "prev", "all", "research", "first")
 _STEP = {"next": 1, "prev": -1}
+
+# A landing in the current set (step 6, agreed 2026-09-13).
+IN_SELECTION = "PdfPane: In selection means nothing in a PDF"
 
 # The hidden output panel Sublime's regex engine is asked in (_engine).
 REGEX_PANEL = "pdfpane_regex"
@@ -577,6 +774,18 @@ class _Tab:
         self.layout = None          # decoys.Layout on the host line, or None
         self.origin = None          # absolute
         self.last_landing = None    # absolute (a, b)
+        # No typed landing since show_panel set rule 1's origin: the next
+        # one is the one rule 1 predicts (step 0, item 9). Later keystrokes
+        # search on from the previous hit, whose start through a rewrite of
+        # the whole suffix is unmeasured (docs/VERIFY.md, section 10), so
+        # only this one can be the fallback's typed signal (step 6).
+        self.rule1 = False
+        # Changes of the find field since rule 1 was armed. Only the first
+        # never lands (step 0, item 6), so a landing a search from the park
+        # reproduces after exactly one is a button clicked meanwhile; after
+        # more, it is the keystroke's own, searching from the park instead
+        # of rule 1's origin -- the signal (review of step 6, B1).
+        self.changes = 0
 
     def spliced(self, a, b, length):
         """a..b was replaced by `length` characters (Viewer._splice)."""
@@ -599,6 +808,32 @@ class _Tab:
         if window is not None and viewer is not None:
             _rest(window, viewer, self)
 
+    def restore_failed(self, target, seen):
+        """The view restore's retry did not hold either (ViewportRestore):
+        never seen in step 0, whose retry always held, so one of the two
+        signals that the model of Sublime's find is wrong (step 6). Not
+        after a reload of this module: an old wiring's restore is not
+        evidence about this one."""
+        evidence = ("a view restore lost its retry too: wanted %r, the view "
+                    "is at %r" % (target, seen))
+        trace(evidence)
+        if self.active():
+            fall_back(self.view, evidence)
+
+    def rewritten(self):
+        """A repair rewrote the buffer and took the hidden line with it --
+        Edit > Undo from the menu took back a splice (step 6). With the panel
+        open over this tab and a query in the field, laid again now; with it
+        closed, the next act lays it (_ensure_suffix)."""
+        window = self.view.window()
+        if not self.active() or window is None \
+                or window.active_panel() != "find":
+            return
+        view, viewer = _target(window)
+        text = field_text(window)
+        if viewer is not None and _same_view(view, self.view) and text:
+            _ensure_suffix(window, view, viewer, text)
+
 
 _TABS = {}              # view id -> _Tab
 
@@ -610,23 +845,16 @@ def _tab(view, viewer):
     # Every time, not once: a reload of the package or the document can
     # hand the tab a new Viewer.
     viewer.suffix_watcher = tab
-    viewer.restore.failed = _restore_failed
+    viewer.restore.failed = tab.restore_failed
     return tab
 
 
-def _restore_failed(target, seen):
-    # Never seen in step 0, whose retry always held. The self-check of the
-    # edge-cases step takes it as the sign that the model of Sublime's find
-    # has stopped being true; until then it is a line in the trace.
-    trace("a view restore lost its retry too: wanted %r, the view is at %r"
-          % (target, seen))
-
-
 def _target(window):
-    """(view, viewer) of the find panel's target, or (None, None)."""
+    """(view, viewer) of the find panel's target, or (None, None) -- also
+    for a tab on the prompt, which the native wiring leaves alone."""
     view = target_of(window)
     viewer = V.for_view(view) if view is not None else None
-    if viewer is None or not viewer.layout:
+    if viewer is None or not viewer.layout or _drop_if_fallen(view, viewer):
         return None, None
     return view, viewer
 
@@ -648,10 +876,11 @@ def act(window, verb, query=None):
     field's, so the next enter or F3 is a new question -- the field's query
     searched -- rather than a step of it. Nothing in the package passes one.
 
-    False when no PdfPane tab is behind this window's find, so a key can
-    hand the press back to Sublime.
+    False when no PdfPane tab is behind this window's find, or one on the
+    prompt, so a key can hand the press back to Sublime.
     """
-    if window is None or verb not in VERBS or viewer_of(window) is None:
+    if window is None or verb not in VERBS or viewer_of(window) is None \
+            or fallback_reason(target_of(window)):
         return False
     state = _state(window)
     state.calibration = None            # an event of the reader's
@@ -684,17 +913,25 @@ def _perform(window, verb, query):
     state = _state(window)
     if query is None:
         query = field_query(window)
-    if not query and verb in _STEP:
+    if not query and (verb in _STEP or verb == "first"):
         # Nothing to find: F3 opens find, as it does in any text file with
         # nothing searched. Only then -- after escape it re-finds the
-        # field's query instead (his choice, 2026-09-12).
+        # field's query instead (his choice, 2026-09-12). Find All Under
+        # does what F3 does (his decision (b), 2026-09-13).
         open_native(window)
         return
     _ensure_suffix(window, view, viewer, field_text(window))
     flags = state.options
     live = viewer.search
     messages = []
-    if verb == "research" or live is None or live.query != query \
+    if verb == "first":
+        # Find All Under: the query searched again from the FIRST page and
+        # walked to its first match (his decision (b), 2026-09-13).
+        state.typed_gen += 1
+        state.typing = False
+        messages.append(viewer.start_search(query, flags, 0))
+        messages.append(viewer.step_search(1))
+    elif verb == "research" or live is None or live.query != query \
             or live.flags != flags:
         # A new question: a keystroke's coalesced search, a toggle, the
         # search escape dropped (F3 re-finds), or enter straight after
@@ -849,6 +1086,8 @@ def landed(view):
     window = view.window()
     if region is None or window is None:
         return
+    if _drop_if_fallen(view, viewer):
+        return                          # a tab on the prompt hears nothing
     if not viewer.owns_suffix:
         # A hidden line another view laid: a clone, in this window or in
         # another, whose selection moved with that view's edits of their
@@ -872,7 +1111,18 @@ def landed(view):
         return
     state = _state(window)
     calibrating = _is_calibration(state, selection)
-    typed = state.typing and not calibrating
+    # A keystroke's search selects one match: several regions are Find All,
+    # clicked within the typing window (review of step 6, B2).
+    typed = state.typing and not calibrating and len(selection) == 1
+    if typed and tab.rule1 and tab.changes <= 1 \
+            and _from_the_park(view, tab, region, selection):
+        # Find or Find Prev clicked within the typing window, after the one
+        # keystroke that never lands (step 0, item 6): a search from rule
+        # 1's origin, in front of the suffix, never lands where one from the
+        # park does, so this is the button, acted on as one (review of step
+        # 6, R3). After a second keystroke it is that keystroke's own
+        # landing, searched from the park: the signal (B1).
+        typed = False
     # The typed start, rule 1's origin for the first keystroke and the
     # previous hit for later ones, is the plan's and UNMEASURED after a
     # keystroke: every keystroke replaces the whole suffix, decoys.moved()
@@ -922,23 +1172,65 @@ def landed(view):
             viewer.restore.begin(here)
         return
     before = viewer.remembered_position()
+    if not typed:
+        # A find of Sublime's own came between show_panel and the first
+        # keystroke -- our calibration, a button. Whether the keystroke's
+        # search then starts at rule 1's origin or at that find's hit is
+        # unmeasured, so rule 1 no longer predicts it (review of step 6,
+        # R4 and R5).
+        tab.rule1 = False
+    if typed and tab.rule1:
+        tab.rule1 = False
+        if decoded.predicted is False:
+            # The fallback's typed signal (step 6): the first keystroke's
+            # search starts at rule 1's origin, measured, and this landing
+            # is not where that start puts it. Nothing is read from it; the
+            # view goes back as after any landing, x included (rule 4).
+            view.set_viewport_position((0.0, view.viewport_position()[1]),
+                                       False)
+            fall_back(view, "a typed landing at %r, which rule 1's origin "
+                            "%r does not predict" % (selection[0], tab.origin))
+            viewer.restore.begin(before)
+            return
     # Consumed -- or a landing of the reader's came first, which ends a
     # calibration whose own landing never arrived.
     state.expect = None
     state.calibration = None
+    if decoded.anomaly:
+        # A landing in the current set: "In selection" makes them routinely
+        # (step 0, item 24). Not a signal; decoys.decide has kept the
+        # options, and the verb is still acted on (step 6).
+        sublime.status_message(IN_SELECTION)
     _cross_check(state, decoded.flags)
     state.options = decoded.flags
     if len(selection) == 1:
         tab.last_landing = selection[0]
+    # Where Sublime's find put the view. A restore that loses its retry
+    # too is the fallback's signal only when the view is back HERE --
+    # Sublime undoing our set -- and not when the reader's wheel, a zoom or
+    # a reload moved it meanwhile (review of step 6, R1).
+    displaced = view.viewport_position()
     # Rule 4: Sublime scrolled across to the match in the unfolded suffix,
     # and clamps back only later. Across only: a vertical scroll of ours in
     # this frame is pulled back when Sublime re-shows the selection (rule 3).
     view.set_viewport_position((0.0, view.viewport_position()[1]), False)
+    line = viewer.host_line_y()
     _rest(window, viewer, tab)
-    viewer.restore.begin(before)
+    viewer.restore.begin(before, displaced, line)
     if calibrating or typed:
         return
     act(window, decoded.verb)
+
+
+def _from_the_park(view, tab, region, selection):
+    """Does a search from the park -- Find, Find Prev -- land exactly
+    there, under any options?"""
+    if len(selection) != 1:
+        return False
+    kinds = decoys.starts(tab.layout, region.begin())
+    return bool(decoys.reproduce(
+        _finder(view), tab.layout.query, selection[0],
+        kinds["next"] + kinds["prev"] + kinds["prev end"]))
 
 
 def _is_calibration(state, selection):
@@ -982,6 +1274,12 @@ def typed(widget):
     page = viewer.host_page
     if page is None:
         page = viewer.layout.anchor_from(position[1])[0]
+    # An emptied field starts the count over: the next keystroke is a first
+    # one into an empty field again, which never lands (step 0, item 6) --
+    # the reader typing, deleting and retyping, or a replacement Sublime
+    # reports as two changes (review of step 6, round 3).
+    tab = _tab(view, viewer)
+    tab.changes = tab.changes + 1 if widget_text(widget) else 0
     _lay(window, view, viewer, widget_text(widget), page)
     state.typed_gen += 1
     generation = state.typed_gen
@@ -1009,7 +1307,7 @@ def command_passing(window, command_name, args):
     args = args or {}
     if command_name == "show_panel":
         if args.get("panel") == "find":
-            _panel_opening(window)
+            _panel_opening(window, bool(args.get("reverse")))
         elif window.active_panel() == "find":
             _panel_replaced(window)
     elif command_name == "hide_panel":
@@ -1018,7 +1316,7 @@ def command_passing(window, command_name, args):
         _expect(window, command_name)
 
 
-def _panel_opening(window):
+def _panel_opening(window, reverse=False):
     """show_panel for find: collapse the selection to the suffix's start.
 
     Sublime records the caret here as the origin every as-you-type and
@@ -1026,6 +1324,10 @@ def _panel_opening(window):
     find_selected_text has nothing to prefill. Nothing else: moving the
     decoys inside this hook stops search-as-you-type for the whole panel
     session (step 0, item 5), so they are laid one tick later.
+
+    `reverse`: a panel a binding of the reader's opens searching backward,
+    whose typing was never measured, so rule 1 predicts nothing there
+    (review of step 6, B1 reversed).
     """
     state = _state(window)
     state.hooked = True
@@ -1034,12 +1336,13 @@ def _panel_opening(window):
         return                          # _reshow has opened it already
     view, viewer = _target(window)
     if viewer is not None:
-        _opening(window, view, viewer)
+        _opening(window, view, viewer, arm=not reverse)
 
 
-def _opening(window, view, viewer):
+def _opening(window, view, viewer, arm=True):
     """Collapse for rule 1's origin now; lay, park and calibrate a tick
-    later. What a show_panel for find needs, whoever shows it."""
+    later. What a show_panel for find needs, whoever shows it. `arm`: rule
+    1 predicts the first keystroke's landing."""
     tab = _tab(view, viewer)
     page = viewer.remembered_page()
     region = viewer.suffix_region()
@@ -1050,6 +1353,8 @@ def _opening(window, view, viewer):
         and viewer.host_page == page else viewer.line_start(page)
     viewer.select([sublime.Region(point)])
     tab.origin = point
+    tab.rule1 = arm
+    tab.changes = 0
     sublime.set_timeout(lambda: _hear(window, view), 0)
 
 
@@ -1162,6 +1467,10 @@ def _panel_closing(window, args):
     view, viewer = _target(window)
     if viewer is None:
         return
+    # The panel session rule 1 was armed for is over; a panel no hook sees
+    # open next (Find > Find... from the menu) must not inherit it (review
+    # of step 6, B7).
+    _tab(view, viewer).rule1 = False
     if args.get("cancel"):
         drop_search(window, viewer)
     _rest(window, viewer, _tab(view, viewer), panel_open=False)
@@ -1177,6 +1486,10 @@ def _panel_replaced(window):
     state.calibration = None
     view, viewer = _target(window)
     if viewer is not None:
+        # Incremental find, ctrl+i with the focus in the field, takes the
+        # panel's place and searches from the caret parked here, not from
+        # rule 1's origin (review of step 6, R7).
+        _tab(view, viewer).rule1 = False
         _rest(window, viewer, _tab(view, viewer), panel_open=False)
 
 
@@ -1322,6 +1635,38 @@ class Prompt:
             settings = self.widget.settings()
             for key, value in self.SETTINGS.items():
                 settings.set(key, value)
+
+    def walk(self, view, viewer, forward=True):
+        """F3 in a tab on the fallback, the prompt closed or open: what F3
+        did before B'. It walks the search there is -- the one Sublime's
+        panel started, before a signal sent the tab here, included -- and
+        opens the prompt when there is none."""
+        if viewer.search is None:
+            open_find(view, viewer)
+            return
+        message = viewer.step_search(1 if forward else -1)
+        if message:
+            sublime.status_message(message)
+
+    def first(self, view, viewer):
+        """Find All Under on a tab on the fallback: the search there is,
+        from the first page, walked to its first match; the prompt when
+        there is none -- as walk() is to F3."""
+        if viewer.search is None:
+            open_find(view, viewer)
+            return
+        messages = [viewer.start_search(viewer.search.query,
+                                        options(self.window), 0),
+                    viewer.step_search(1)]
+        message = next((m for m in reversed(messages) if m), "")
+        if message:
+            sublime.status_message(message)
+
+    def search_for(self, viewer, query):
+        """pdf_pane_find with a `query`, over a tab on the fallback."""
+        message = viewer.start_search(query, options(self.window))
+        if message:
+            sublime.status_message(message)
 
     def text(self):
         if self.widget is None or not self.widget.is_valid():

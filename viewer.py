@@ -634,8 +634,13 @@ class _SharedBuffer:
       rewrites    bumped by every rewrite of the whole buffer; a clone's
                   Viewer sees it and pushes its phantoms again, which the
                   rewrite moved with the old text (Viewer.poll)
+      lost_owner  the owner of a host line a repair took away, until that
+                  view's Viewer has asked its find wiring to lay it again
+                  (Viewer._relay_if_mine): a clone's repair must not take
+                  the line for itself (step 6)
     """
-    __slots__ = ("host", "generation", "busy", "owner", "rewrites")
+    __slots__ = ("host", "generation", "busy", "owner", "rewrites",
+                 "lost_owner")
 
     def __init__(self):
         self.host = None
@@ -643,6 +648,7 @@ class _SharedBuffer:
         self.busy = 0
         self.owner = None
         self.rewrites = 0
+        self.lost_owner = None
 
 
 _SHARED = {}                    # buffer key -> _SharedBuffer
@@ -997,7 +1003,8 @@ class Viewer:
             view.viewport_position,
             lambda position: view.set_viewport_position(position, False),
             sublime.set_timeout,
-            bottom=lambda: view.layout_extent()[1] - view.viewport_extent()[1])
+            bottom=lambda: view.layout_extent()[1] - view.viewport_extent()[1],
+            current_line=lambda: self.host_line_y())
         # Paper until refresh_placeholder has read the scheme, which is one
         # tick away. It was a hardcoded Mariana grey, which meant the very
         # first paint of a document was the one colour it would never be.
@@ -1398,6 +1405,24 @@ class Viewer:
     # item 1, step 0, item 1). Until the view is put back, the viewport is
     # not where the reader is, and nothing may read it as that (item 4).
 
+    def host_line_y(self):
+        """The layout y of the host line, where the find panel's landings
+        and our parks are, or None while no line holds one."""
+        page = self.host_page
+        if not self.layout or page is None:
+            return None
+        return self.layout.offsets()[page]
+
+    def _scroll_to(self, position):
+        """The viewer moving the view itself: a zoom, a refit, a reload, a
+        jump, a key. A restore still pending from an event of Sublime's find
+        puts back THIS from now on, rather than writing back the position
+        from before and fighting it (review of step 6, B3) -- a zoom inside
+        its 32 ms used to end on the pre-zoom position. What it watches for
+        as Sublime's undoing is unchanged."""
+        self.restore.follow(position)
+        self.view.set_viewport_position(position, False)
+
     def reader_position(self):
         """The viewport, or a pending restore's target instead of it.
 
@@ -1460,8 +1485,13 @@ class Viewer:
         # at the host line's start would hide that page's title and page in
         # the buffer about to be written (step 0, item 14). The whole buffer,
         # not suffix_region(): a repair runs over a buffer that is not ours.
-        if self._host is not None:
-            for view in self._buffer_views():
+        # And whenever a view holds a fold at all, not only while a host is
+        # known: a tab restored from the last session can come back with an
+        # old suffix and its fold, and a new Viewer knows of no host
+        # (step 6). A probe's fake without folds has none to take away.
+        for view in self._buffer_views():
+            folded = getattr(view, "folded_regions", None)
+            if self._host is not None or (folded is not None and folded()):
                 view.unfold(sublime.Region(0, view.size()))
         # And no line holds a suffix: what is about to be written is empty
         # lines. So every rebuild and every repair starts clean, including
@@ -1561,12 +1591,21 @@ class Viewer:
         if self.buffer_is_ours():
             return False
         self._rewrite_buffer("the buffer of %s is not one line per page any "
-                             "more" % os.path.basename(self.path))
+                             "more" % os.path.basename(self.path), relay=True)
         return True
 
-    def _rewrite_buffer(self, why):
-        """Write the buffer again because our picture of it was wrong."""
+    def _rewrite_buffer(self, why, relay=False):
+        """Write the buffer again because our picture of it was wrong.
+
+        `relay`: a repair of something that was not ours, such as Edit >
+        Undo from the menu taking back a splice. The host line it takes away
+        is laid again by the find wiring of the view that owned it (step 6).
+        Not after a splice of ours that did not take: its caller holds
+        nothing laid and decides, and a relay could only fail the same way.
+        """
         print("PdfPane: %s -- rebuilding it" % why)
+        if relay and self._host is not None:
+            self._shared.lost_owner = self._shared.owner
         # Where the reader was on the last tick at which the buffer still
         # described pages. Overriding whatever self.anchor holds is the
         # point: between the clobber and this repair, anything that takes
@@ -1577,6 +1616,7 @@ class Viewer:
         # exactly where it was.
         self.anchor = self.last_anchor
         self.rebuild_buffer()
+        self._relay_if_mine()
 
     def _follow_rewrite(self):
         """Push the phantoms again after a clone rewrote the buffer, and
@@ -1586,6 +1626,19 @@ class Viewer:
         self._pushed = None
         self.apply_phantoms()
         self.restore_anchor()
+        self._relay_if_mine()
+
+    def _relay_if_mine(self):
+        """A repair took away the host line this view had laid: ask its
+        find wiring to lay it again. A tick later, never inside the repair,
+        which can run inside set_suffix() itself; the wiring asks then
+        whether the panel is still up with a query."""
+        if self._shared.lost_owner != self.view.id():
+            return
+        self._shared.lost_owner = None
+        watcher = self.suffix_watcher
+        if watcher is not None and watcher.active():
+            sublime.set_timeout(watcher.rewritten, 0)
 
     def rebuild_buffer(self):
         """Put the buffer back after Sublime reloaded the file into it.
@@ -4226,8 +4279,8 @@ class Viewer:
         height = self.view.viewport_extent()[1]
         target = max(0.0, y - height / 3.0)
         self.anchor = self.layout.anchor_from(target)
-        x = self.view.viewport_position()[0]
-        self.view.set_viewport_position((x, target), False)
+        x = self.reader_position()[0]
+        self._scroll_to((x, target))
         if target > 1.0:
             sublime.set_timeout(lambda: self._hold_reveal(target, 0), 60)
         self.sync_wanted()
@@ -4240,12 +4293,14 @@ class Viewer:
     def _hold_reveal(self, target, attempt):
         if not self.view.is_valid() or attempt >= self.REVEAL_TRIES:
             return
-        x, y = self.view.viewport_position()
+        # The view itself: did the reveal take? Only the x it sets again is
+        # a destination, and that is the reader's (review of step 6, round 3).
+        y = self.view.viewport_position()[1]
         if abs(y - target) < 2.0:
             return                          # it took
         if y > 1.0:
             return                          # somewhere else on purpose
-        self.view.set_viewport_position((x, target), False)
+        self._scroll_to((self.reader_position()[0], target))
         sublime.set_timeout(
             lambda: self._hold_reveal(target, attempt + 1), 60)
 
@@ -5065,7 +5120,11 @@ class Viewer:
         if not self.layout:
             return
         if keep_anchor:
-            self.anchor = self.layout.anchor_from(self.view.viewport_position()[1])
+            # The reader's position, never the view: while a restore of
+            # Sublime's find is pending the view is where the find put it,
+            # and _scroll_to would then defend THAT (review of step 6, round
+            # 3). The same for every destination computed below.
+            self.anchor = self.layout.anchor_from(self.reader_position()[1])
             self.h_anchor = self._h_anchor_from()
         kept = self._on_screen_rasters() if stretch else {}
         self._drop_rasters()
@@ -5108,14 +5167,15 @@ class Viewer:
         """
         if not self.width:
             return None
-        x = self.view.viewport_position()[0]
+        x = self.reader_position()[0]
         vw = self.view.viewport_extent()[0]
         return (x + vw / 2.0 - self._pad) / float(self.width)
 
     def restore_anchor(self):
         if not self.layout:
             return
-        x = self.view.viewport_position()[0]
+        here = self.reader_position()
+        x = here[0]
         if self.h_anchor is not None and self.width:
             # The same point across the page, at the new width. Clamped,
             # because at or below fit-width there is nowhere to scroll and
@@ -5128,13 +5188,12 @@ class Viewer:
             # Single-use, and separately: a horizontal restore alone is
             # still worth making, and rebuild_buffer's repair path depends
             # on the vertical anchor having been consumed exactly once.
-            if x != self.view.viewport_position()[0]:
-                self.view.set_viewport_position(
-                    (x, self.view.viewport_position()[1]), False)
+            if x != here[0]:
+                self._scroll_to((x, here[1]))
             return
         page, fraction = self.anchor
         y = self.layout.position_from_anchor(page, fraction)
-        self.view.set_viewport_position((x, max(0.0, y)), False)
+        self._scroll_to((x, max(0.0, y)))
         self.anchor = None
 
     def set_zoom(self, zoom):
@@ -5182,8 +5241,8 @@ class Viewer:
         if remember:
             self.push_history()
         i = max(0, min(int(page) - 1, self.n_pages() - 1))
-        x = self.view.viewport_position()[0]
-        self.view.set_viewport_position((x, self.layout.page_top(i)), False)
+        x = self.reader_position()[0]
+        self._scroll_to((x, self.layout.page_top(i)))
         self.sync_wanted()
         if keep_place:
             self.update_status()
@@ -5198,7 +5257,7 @@ class Viewer:
     def push_history(self):
         if not self.layout:
             return
-        self.back.append(self.view.viewport_position()[1])
+        self.back.append(self.reader_position()[1])
         del self.back[:-self.HISTORY]
         del self.forward[:]
 
@@ -5206,9 +5265,9 @@ class Viewer:
         """Undo the last jump. Returns False if there is nothing to undo."""
         if not self.back or not self.layout:
             return False
-        self.forward.append(self.view.viewport_position()[1])
-        x = self.view.viewport_position()[0]
-        self.view.set_viewport_position((x, self.back.pop()), False)
+        x, y = self.reader_position()
+        self.forward.append(y)
+        self._scroll_to((x, self.back.pop()))
         self.sync_wanted()
         self.update_status()
         return True
@@ -5216,9 +5275,9 @@ class Viewer:
     def go_forward(self):
         if not self.forward or not self.layout:
             return False
-        self.back.append(self.view.viewport_position()[1])
-        x = self.view.viewport_position()[0]
-        self.view.set_viewport_position((x, self.forward.pop()), False)
+        x, y = self.reader_position()
+        self.back.append(y)
+        self._scroll_to((x, self.forward.pop()))
         self.sync_wanted()
         self.update_status()
         return True
@@ -5248,20 +5307,20 @@ class Viewer:
         """Move the viewport by `dy` layout units, clamped to the document."""
         if not self.layout:
             return
-        x, y = self.view.viewport_position()
+        x, y = self.reader_position()
         limit = max(0.0, self.view.layout_extent()[1] -
                     self.view.viewport_extent()[1])
-        self.view.set_viewport_position((x, min(max(0.0, y + dy), limit)), False)
+        self._scroll_to((x, min(max(0.0, y + dy), limit)))
         self.sync_wanted()
         self.update_status()
 
     def scroll_to_end(self, start=False):
         if not self.layout:
             return
-        x = self.view.viewport_position()[0]
+        x = self.reader_position()[0]
         y = 0.0 if start else max(0.0, self.view.layout_extent()[1] -
                                   self.view.viewport_extent()[1])
-        self.view.set_viewport_position((x, y), False)
+        self._scroll_to((x, y))
         self.sync_wanted()
         self.update_status()
 
@@ -5274,7 +5333,7 @@ class Viewer:
         """
         if not self.layout:
             return
-        self.anchor = self.layout.anchor_from(self.view.viewport_position()[1])
+        self.anchor = self.layout.anchor_from(self.reader_position()[1])
         self._drop_rasters()
         self._drop_text()
         # doc_gen, NOT generation. `generation` is the RASTER stamp, bumped by

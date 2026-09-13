@@ -121,7 +121,27 @@ job in flight — that is how the links race above was reproduced.
   the next tick. Views and windows reach the code as fresh handles, equal
   by id and never the same object (`sublime.Fresh`), as Sublime hands them
   out: code comparing them with `is` fails here as in the editor. Where the
-  fake is unreal is in the probe's docstring.
+  fake is unreal is in the probe's docstring. Its step 6 section holds the
+  edge cases: each of the two fallback signals sends a tab to the prompt
+  in every delivery mode, and nothing the harness knows to be benign does
+  (strays, calibration, clones, two windows, a reload); what a tab on the
+  prompt then does, and the palette entry that brings the panel back;
+  below build 4149 and a vim mode; a landing in the current set; the
+  replace panel, find_under and friends, the fold commands, copy and cut;
+  Edit > Undo from the menu repaired and the decoys laid again, clones in
+  one window and in two; and a restored suffix, folded or not. And the
+  review of step 6's false fallbacks: the reader's wheel, a zoom, a
+  refit or a reload during a restore after every kind of event, a Find
+  click before the first keystroke landed, the first letter after a
+  find of Sublime's own under both models of where typing then starts
+  (`FakeFind.typing_from_last`), and ctrl+i in the field -- none of
+  them may send a tab to the prompt. And its second review's: a second letter searched from
+  the park after a first that did not land IS the signal; a reversed panel
+  arms nothing; Find All in the typing window counts; Sublime re-showing
+  the selection on the step's new page, or keeping its own x, is the
+  signal, the reader's sideways scroll is not; our own zoom ends where it
+  put the view; find_resources is asked on activation only; escape
+  disarms rule 1.
 - `buffer_view.py` is not a probe: it is the view those checks need, with a
   real buffer whose `replace` moves phantoms, folds, the selection and
   named points the way the editor was measured moving them, and clones of

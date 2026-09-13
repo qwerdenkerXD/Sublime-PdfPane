@@ -163,6 +163,17 @@
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
     {
+        // Incremental find, forward and reverse: the same panel as super+f
+        // in a PDF tab, so there is one panel to support, not two
+        // (docs/PLAN.md, item 1, step 6).
+        "keys": ["super+i"], "command": "pdf_pane_find",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["super+shift+i"], "command": "pdf_pane_find",
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
         // Take the highlights off. Gated on a search actually running: a
         // binding is chosen by its context alone, so an unconditional escape
         // here would swallow the key in every PdfPane tab.
@@ -191,6 +202,14 @@
     {
         "keys": ["shift+f3"], "command": "pdf_pane_find_next",
         "args": {"forward": false, "from_key": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        // Find All Under in a PDF tab: the find field's query searched
+        // from the FIRST page, walked to its first match (docs/PLAN.md,
+        // item 1, step 6). With the focus in the find field the key is
+        // Sublime's, and PdfPane's command hook answers it the same way.
+        "keys": ["ctrl+super+g"], "command": "pdf_pane_find_first",
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
 

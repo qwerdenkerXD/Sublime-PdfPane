@@ -319,6 +319,7 @@ class BufferView(Phantoms):
     def buffer(self): return self.store
     def is_valid(self): return self.valid
     def window(self): return self._window
+    def file_name(self): return None      # a probe's tab names no file
     def line_height(self): return self.line_px
     def layout_extent(self): return self.extent
     def viewport_position(self): return (self.x, self.y)

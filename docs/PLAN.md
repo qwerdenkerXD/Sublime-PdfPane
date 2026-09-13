@@ -167,7 +167,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
    the planning stands (2026-09-13):** the plan is complete. All seven steps are written
    below under *"The plan, step by step"*. **Building began 2026-09-13, in the plan's
-   order (his decision): steps 1 to 5 are built**, each step following the same routine —
+   order (his decision): steps 1 to 6 are built**, each step following the same routine —
    an implementer agent, my review, an adversarial reviewer agent, then the commit. His
    editor checks wait until every step is built (his choice); VERIFY holds them. The
    original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
@@ -1014,6 +1014,72 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      → the suffix laid again; a restored suffix → rewrite; the retry palette entry. In the
      editor: In selection on and off, a double-click across the fold, ctrl+c on the host
      line, a vim mode (his check), and a restart with a PDF tab open.
+   - **Built 2026-09-13**, in six rounds with four adversarial reviews. Its hardest part
+     was keeping the reader's ordinary actions from sending a tab to the prompt: a false
+     fallback lasts the whole session. What each plan bullet became:
+     - **The restore signal.** A lost retry counts only when the view is back where
+       Sublime's find put it. That is either the landing's own viewport (`displaced`,
+       passed by landings only), or the same centring on the line that holds the
+       selection now, read at check time. A wheel, a zoom, a refit or a reload inside the
+       32 ms is not a signal.
+       - x counts the same way, but only when it differs from the target.
+       - A landing clamped at the top or the end of the document carries no evidence in
+         y.
+       - Every viewport move the viewer makes goes through `_scroll_to()`, which
+         `follow()`s a pending restore instead of fighting it. Every destination reads
+         `reader_position()`. This also fixed an older bug: a zoom inside the 32 ms got
+         the pre-zoom position written back.
+     - **The typed signal** fires only where rule 1 was measured: the first letter into
+       a panel opened on an empty field, judged at the second letter, since the first
+       never lands.
+       - Rule 1 is disarmed by any landing that isn't typed (the calibration included),
+         by a replaced panel (ctrl+i in the field), by escape, and never armed for a
+         reversed panel.
+       - While it is armed, a landing the park's starts reproduce counts as a button
+         only after exactly one change to the field. The count restarts when the field
+         empties.
+       - A landing with several regions is never typed. A later keystroke's
+         `predicted=False` is only traced.
+     - **At a signal:**
+       - the tab's decoys go;
+       - the status bar names the build and the OS;
+       - the console gets the evidence and the last 20 trace lines;
+       - the find panel is hidden without cancel, so the highlights stay (his choice,
+         2026-09-13).
+       On the prompt, ctrl+f, ctrl+i, F3 and ctrl+h open it through one `open_find`. The
+       fallback is kept in memory, so reopening, a restart or a plugin reload ends it.
+       "PdfPane: Try the native find panel again" is offered only on a fallen-back tab,
+       and it re-shows an open panel. Builds below 4149 start on the prompt.
+     - **Vim modes:** Vintage or NeoVintageous counts as on when it isn't in
+       `ignored_packages` and has `.py` files under `find_resources`. It is re-checked at
+       every PDF tab's activation, and the message names the package.
+     - **A current-set landing:** it shows the In selection message, never writes the
+       options, and is acted on. **Deviation, judged sound in review:** In Selection's
+       Find Prev decodes as `prev`, not as the re-search this bullet says. Since step 5's
+       `"prev end"` start, the decoder knows that press, and round 21 measured it landing
+       in the sentinel anyway.
+     - **The keys:**
+       - ctrl+i and shift+ctrl+i (super+ on macOS) run `pdf_pane_find`.
+       - ctrl+h opens the find panel instead, with *"PdfPane is a reader; nothing to
+         replace"*.
+       - find_under and Quick Add are refused with the existing messages, and only
+         over a PDF tab or its find field: never in the console or another widget.
+     - **Find All Under** (alt+F3, and ctrl+super+g on macOS, a key from memory that
+       VERIFY asks about): **his decision, 2026-09-13:** F3's search, started from the
+       first page, through `act` as a new verb `first`.
+       - At HEAD it counted every match. That count stays on the panel's Find All
+         button and in the palette.
+       - He then asked for Find All to become a list of every match (follow-ups).
+       - From the Find menu it reaches no hook, so several regions decode as Find All.
+     - **Folds, copy and cut, undo, a restored session:**
+       - `unfold`, `unfold_all` and `fold_by_level` do nothing in a PDF tab.
+       - copy and cut leave the clipboard alone, with the planned message.
+       - After a menu-undo repair, the owner re-lays the decoys one tick later.
+       - `write_buffer` also removes a fold left from the last session.
+     - **Find in Files:** noted, nothing built.
+   - **Tests:** 699 tests, 19 probes; the findui probe has 361 checks and runs in every
+     delivery mode, and 90 mutations each fail their named check.
+     The editor questions are in VERIFY §10 and the new §11.
 
    **Step 7 — the docs.** Each step's docs ship with that step: step 1, which can ship on
    its own, takes its README changes with it (the page title, and one empty line per
@@ -1119,6 +1185,16 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   without encryption); which tool versions do it is unmeasured.
 - **A signature from the context menu**, for example from an image file. Check the older
   "signing feature's second look" (2026-08-28) first.
+- **Find All as a list of every match (his, 2026-09-13).** A quick panel with one row per
+  match: the page number and a snippet of the text around it. Moving through the rows
+  previews each match, Enter jumps there, and Escape puts the view back. It is bound to the
+  find panel's Find All, the button and its key, replacing today's count, which he calls
+  useless: *"we just highlight all matches with the same color, which is useless because
+  we highlight them anyway"*. The cost is the count's: the text of every candidate page
+  (seconds for a common word in a long document), so the rows arrive progressively or
+  after a counted wait. Whether the palette's "Count every match" stays is part of the
+  design. alt+F3 is settled separately, in step 6: F3's search, started from the first
+  page.
 
 ### The three things this round should be remembered for
 

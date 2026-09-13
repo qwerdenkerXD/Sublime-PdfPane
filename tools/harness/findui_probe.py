@@ -85,6 +85,22 @@ def same(a, b):
 
 listener = Listener()
 
+# Every fallback to the prompt, counted from the first scenario on (step 6):
+# nothing the harness knows to be benign may send a tab there.
+FALLBACKS = []
+_real_fall_back = F.fall_back
+
+
+def _counted_fall_back(view, evidence):
+    FALLBACKS.append(evidence)
+    _real_fall_back(view, evidence)
+
+
+F.fall_back = _counted_fall_back
+# What reached the status bar, newest last.
+STATUS = []
+sublime.status_message = STATUS.append
+
 
 def settle():
     """Every timer, as the editor's loop would run them, until quiet."""
@@ -187,11 +203,20 @@ class Window:
         # Sublime focuses the field when it shows the panel; whether that
         # reaches on_activated is modelled only where asked.
         self.activate_on_show = False
+        self.prompts = []               # (caption, initial) per input panel
 
     def id(self): return self._id
     # Fresh handles, as Sublime's are (sublime.Fresh).
     def views(self): return [sublime.fresh(v) for v in self._views]
     def active_panel(self): return self.panel
+
+    def show_input_panel(self, caption, initial, done, change, cancel):
+        """PdfPane's prompt, the fallback: it takes the find panel's place."""
+        self.prompts.append((caption, initial))
+        self.panel = "input"
+        widget = Widget(self, initial)
+        widget.element = lambda: "input:input"
+        return widget
     def focus_view(self, view):
         self.focused = view
         listener.on_activated(view)
@@ -243,6 +268,7 @@ class Widget:
     def window(self): return self._window
     def is_valid(self): return True
     def element(self): return "find:input"
+    def file_name(self): return None
     def settings(self): return self._s
     def size(self): return len(self.text)
     def substr(self, region): return self.text[region.begin():region.end()]
@@ -281,8 +307,16 @@ class FakeFind:
                                not o.regex, not o.case, o.whole_word,
                                reverse, wrap)
 
+    # Where as-you-type starts after a find of Sublime's own -- our
+    # calibration, a button -- is unmeasured. False: still from rule 1's
+    # origin, until a typed landing; True: from that find's hit, as later
+    # keystrokes do (review of step 6, R4 and R5).
+    typing_from_last = False
+
     def land(self, regions):
         self.landings += 1
+        if self.typing_from_last:
+            self.fresh = False
         if self.applied_late:
             later(lambda: self._apply(regions), self.late)
         else:
@@ -456,8 +490,14 @@ class Scene:
         return F._TABS[self.view.id()]
 
     def park(self):
+        """Where the wiring parks the selection; [] with nothing laid, so a
+        check comparing against it fails by name rather than crashing the
+        probe and hiding every check after it."""
         region = self.v.suffix_region()
-        current = self.tab_state().layout.current
+        tab = F._TABS.get(self.view.id())
+        if region is None or tab is None or tab.layout is None:
+            return []
+        current = tab.layout.current
         return [(region.begin() + current.end,
                  region.begin() + current.start)]
 
@@ -600,8 +640,14 @@ LANDINGS = {
     "all": lambda s: s.fake.button("find_all"),
     "research": lambda s: s.fake.toggle("case"),
 }
+# Every verb a landing can mean. "first" is Find All Under's, from its key
+# or the command hook only: from the Find menu it lands, and several regions
+# are Find All (step 6).
+LANDING_VERBS = [verb for verb in F.VERBS if verb != "first"]
+check("every verb but Find All Under's has a landing",
+      sorted(LANDINGS) == sorted(LANDING_VERBS), repr(sorted(LANDINGS)))
 differ = []
-for verb in F.VERBS:
+for verb in LANDING_VERBS:
     for walking in (False, True):
         key, landing = Scene(), Scene()
         if verb == "research":
@@ -1337,6 +1383,1038 @@ for late, query2 in [(late, query2) for query2 in ("ipsum", "lorem")
     s.v.reveal_hit(1, None)                 # window 1's search, a late hit
     check("a late hit in window 1 leaves window 2's hidden line alone %s"
           % mode, b.owns_suffix and b._host == host, repr(b._host))
+
+# -- step 6: the edge cases ---------------------------------------------------
+
+check("no scenario above went to the prompt: strays, calibration, clones, "
+      "two windows, a reload, late delivery in every mode",
+      not FALLBACKS and not F._FALLBACK, repr(FALLBACKS[:2]))
+
+import contextlib, io
+
+
+def pinned(view, y):
+    """Sublime puts the view back on the found line after every set of
+    ours: the model of step 0, item 1 broken. Undone with unpin()."""
+    real = type(view).set_viewport_position
+    view.set_viewport_position = lambda p, animate=True: real(view, (p[0], y))
+
+
+def unpin(view):
+    del view.set_viewport_position
+
+
+def signal_message(message):
+    return message == ("PdfPane: Sublime's find panel behaved in a way build "
+                       "4200 on Linux was not measured for; this tab uses "
+                       "PdfPane's find prompt")
+
+
+# The first signal: a view restore that loses its retry too, in every
+# delivery mode.
+for late, ticks in [(None, 1)] + LATE:
+    mode = how(late, ticks) if late else "(in the call)"
+    s = Scene(late=late, ticks=ticks).walking()
+    view, v = s.view, s.v
+    pinned(view, max(0.0, v.layout.offsets()[v.host_page] - 400.0))
+    del STATUS[:]
+    console = io.StringIO()
+    with contextlib.redirect_stdout(console):
+        s.fake.button("find_next")
+        settle()
+    unpin(view)
+    check("a restore that loses its retry sends the tab to the prompt %s"
+          % mode, F.fell_back(view) and v.host_page is None
+          and s.tab_state().layout is None, repr(FALLBACKS[-1:]))
+    check("saying so with the build and the OS, the evidence in the console "
+          "%s" % mode, any(signal_message(m) for m in STATUS)
+          and "lost its retry too" in console.getvalue(), repr(STATUS[-2:]))
+    check("and the find panel over it closes, the highlights kept %s" % mode,
+          s.window.panel != "find" and v.search is not None,
+          repr(s.window.panel))
+
+# What a tab on the prompt then does (the last of those, applied late).
+s_fell, view_fell, v_fell = s, view, v
+del v.calls[:]
+shown = s.window.commands.count("show_panel")
+P.PdfPaneFindCommand(view).run(None)
+settle()
+check("on the prompt, ctrl+f opens the prompt and not Sublime's panel",
+      len(s.window.prompts) == 1 and s.window.panel == "input"
+      and s.window.commands.count("show_panel") == shown
+      and v.host_page is None, repr(s.window.prompts))
+P.PdfPaneFindNextCommand(view).run(None, forward=True, from_key=True)
+settle()
+check("and F3 in the tab walks the search there is, as before B'",
+      v.calls == [("step", 1)] and v.host_page is None, repr(v.calls))
+del v.calls[:]
+s.window.panel = "find"                 # the Find menu's Find...
+s.fake.opened()
+listener.on_activated(s.widget)
+s.fake.type("lorem ipsum", lands=False)
+finds = s.window.commands.count("find_next")
+P.PdfPaneFindStepCommand(s.widget).run(None, forward=True)
+settle()
+check("and Sublime's panel over it lays nothing and searches nothing",
+      v.host_page is None and v.calls == [], repr(v.calls))
+check("its enter handed back to Sublime's own find_next",
+      s.window.commands.count("find_next") == finds + 1,
+      repr(s.window.commands[-3:]))
+prompts = len(s.window.prompts)
+P.PdfPaneNoReplaceCommand(s.window).run()
+check("and the replace panel over it opens the prompt too",
+      len(s.window.prompts) == prompts + 1, repr(s.window.prompts))
+native_tab = Scene()
+check("\"Try the native find panel again\" is offered there, and only there",
+      P.PdfPaneFindNativeAgainCommand(view).is_enabled()
+      and not P.PdfPaneFindNativeAgainCommand(native_tab.view).is_enabled())
+s.window.run_command("hide_panel")
+del STATUS[:]
+P.PdfPaneFindNativeAgainCommand(view).run(None)
+P.PdfPaneFindCommand(view).run(None)
+settle()
+check("and brings the panel back: ctrl+f is Sublime's, with its decoys",
+      not F.fell_back(view) and s.window.panel == "find"
+      and v.host_page is not None
+      and STATUS[:1] == ["PdfPane: this tab uses Sublime's find panel "
+                         "again"], repr(STATUS[:1]))
+
+# The second signal: a typed landing away from where rule 1 predicts it.
+
+
+def unreproducible_landing(s, query):
+    """A real match of the query that no start of the decoder's reproduces,
+    which is what a real rule-1 violation looks like: the second copy of
+    the first next-set variant it matches. A Find from the park stops at
+    the first copy, so this is not a Find click's landing either."""
+    region, lay = s.v.suffix_region(), s.tab_state().layout
+    first = STAND_IN.search(s.view.text, query,
+                            region.begin() + lay.next.start,
+                            True, True, False, False, wrap=False)
+    return STAND_IN.search(s.view.text, query, first[1], True, True, False,
+                           False, wrap=False)
+
+
+for late, ticks in ((None, 1), ("all", 1), ("all", 2)):
+    mode = how(late, ticks) if late else "(in the call)"
+    s = Scene(query="", late=late, ticks=ticks)
+    view, v = s.view, s.v
+    fallbacks = len(FALLBACKS)
+    s.fake.type("lorem", lands=False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.fake.land([unreproducible_landing(s,"lorem")])
+        settle()
+    check("the first typed landing away from rule 1's origin: the prompt %s"
+          % mode, F.fell_back(view) and len(FALLBACKS) == fallbacks + 1
+          and "rule 1's origin" in FALLBACKS[-1] and v.host_page is None,
+          repr(FALLBACKS[fallbacks:]))
+    check("with nothing searched from it, and the view put back %s" % mode,
+          v.calls == [] and view.viewport_position() == s.reader,
+          "%r %r" % (v.calls, view.viewport_position()))
+    check("and the find panel over it closes %s" % mode,
+          s.window.panel != "find", repr(s.window.panel))
+
+# The same landing after the keystroke's own restore has held and gone,
+# more than 16 ms after the keystroke: the landing's own restore is then
+# all that puts the view back.
+s = Scene(query="")
+view = s.view
+s.fake.type("lorem", lands=False)
+sublime.drain()                         # the keystroke's restore: set...
+sublime.drain_delayed(limit=1)          # ...and held at +16
+held = s.v.restore.target is None
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.land([unreproducible_landing(s,"lorem")])
+    settle()
+check("and a typed signal after the keystroke's restore still puts it back",
+      held and F.fell_back(view) and view.viewport_position() == s.reader,
+      "%r %r" % (held, view.viewport_position()))
+
+s = Scene(query="")
+view, v = s.view, s.v
+s.fake.type("l", lands=False)
+s.fake.type("lo")                       # the first typed landing: predicted
+sublime.drain()
+del F.TRACE[:]
+s.fake.type("lor", lands=False)
+s.fake.land([unreproducible_landing(s,"lor")])
+settle()
+later_lines = [t for t in F.TRACE if "right after a keystroke" in t]
+check("a later keystroke's unpredicted landing is traced, not a signal",
+      not F.fell_back(view) and later_lines
+      and "predicted=False" in later_lines[-1], repr(later_lines[-1:]))
+
+# Below build 4149, and a vim mode: the prompt from the start.
+real_version = sublime.version
+for build, native in (("4148", False), ("4149", True)):
+    sublime.version = lambda build=build: build
+    s = Scene(open_panel=False)
+    del STATUS[:]
+    P.PdfPaneFindCommand(s.view).run(None)
+    settle()
+    if native:
+        check("build 4149 itself opens Sublime's panel",
+              s.window.panel == "find" and not s.window.prompts
+              and s.v.host_page is not None, repr(s.window.prompts))
+        continue
+    check("build 4148 opens the prompt, laying nothing",
+          s.window.panel == "input" and len(s.window.prompts) == 1
+          and s.v.host_page is None, repr(s.window.prompts))
+    check("and says why, naming the build", STATUS[-1:] == [
+        "PdfPane: Sublime's find panel needs build 4149 or later, and this "
+        "is build 4148; this tab uses PdfPane's find prompt"],
+          repr(STATUS[-1:]))
+    s.window.panel = "find"             # the Find menu's Find...
+    s.fake.opened()
+    listener.on_activated(s.widget)
+    settle()
+    check("and Sublime's panel opened from the menu lays nothing there",
+          s.v.host_page is None)
+sublime.version = real_version
+
+real_find_resources = sublime.find_resources
+preferences = sublime.load_settings("Preferences.sublime-settings")
+for package in F.VIM_PACKAGES:
+    sublime.find_resources = lambda pattern, package=package: (
+        real_find_resources(pattern) + (["Packages/%s/plugin.py" % package]
+                                        if pattern == "*.py" else []))
+    # The package installed without ignored_packages changing: the answer
+    # worked out before is kept until it does (findui._vim).
+    F._vim = None
+    for ignored in ([], [package]):
+        preferences.set("ignored_packages", ignored)
+        s = Scene(open_panel=False)
+        del STATUS[:]
+        P.PdfPaneFindCommand(s.view).run(None)
+        settle()
+        if ignored:
+            check("%s installed but ignored: Sublime's panel" % package,
+                  s.window.panel == "find" and not s.window.prompts)
+        else:
+            check("%s on: that tab gets the prompt, and is told why"
+                  % package, s.window.panel == "input"
+                  and s.v.host_page is None and STATUS[-1:]
+                  and STATUS[-1].startswith("PdfPane: %s is on" % package),
+                  repr(STATUS[-1:]))
+sublime.find_resources = real_find_resources
+preferences.erase("ignored_packages")
+F._vim = None
+s = Scene(open_panel=False)
+P.PdfPaneFindCommand(s.view).run(None)
+check("and with neither installed, Sublime's panel", s.window.panel == "find")
+
+# A landing in the current set: "In selection" (step 0, item 24).
+for late in (None, "all"):
+    mode = how(late, 1) if late else "(in the call)"
+    s = Scene(options=CASE, late=late).walking()
+    view, v = s.view, s.v
+    region, lay = v.suffix_region(), s.tab_state().layout
+    stored = F.options(s.window)
+    inside = STAND_IN.search(view.text, "lorem", region.begin()
+                             + lay.current.start, True, True, False, False,
+                             wrap=False)
+    del STATUS[:]
+    s.fake.land([inside])               # a toggle's re-search, In Selection on
+    settle()
+    check("a landing in the current set says In selection means nothing %s"
+          % mode, F.IN_SELECTION in STATUS and inside[1]
+          <= region.begin() + lay.current.end, repr(STATUS))
+    check("leaves the options alone, and searches again %s" % mode,
+          F.options(s.window) == stored == CASE
+          and v.calls[:1] and v.calls[0][0] == "start"
+          and ("step", 1) not in v.calls and not F.fell_back(view),
+          "%r %r" % (F.options(s.window), v.calls))
+s = Scene().walking()
+region = s.v.suffix_region()
+current_end = region.begin() + s.tab_state().layout.current.end
+del STATUS[:]
+s.fake.land([STAND_IN.search(s.view.text, "lorem", current_end, True, True,
+                             False, True, wrap=False)])
+settle()
+check("In Selection's Find Prev says it too, and steps back",
+      F.IN_SELECTION in STATUS and s.v.calls == [("step", -1)],
+      "%r %r" % (STATUS, s.v.calls))
+s = Scene().walking()
+s.window.run_command("hide_panel")
+del STATUS[:]
+s.fake.button("find_prev")              # the Find menu, panel closed
+settle()
+check("but the Find menu's Find Previous from a closed panel does not",
+      F.IN_SELECTION not in STATUS and s.v.calls == [("step", -1)],
+      "%r %r" % (STATUS, s.v.calls))
+
+# The replace panel, and find_under and friends.
+s = Scene().walking()
+check("ctrl+h's show_panel over a PDF tab is replaced",
+      listener.on_window_command(s.window, "show_panel", {"panel": "replace"})
+      == ("pdf_pane_no_replace", {}))
+s.window.run_command("hide_panel")
+settle()
+del STATUS[:]
+P.PdfPaneNoReplaceCommand(s.window).run()
+settle()
+check("by the find panel, and \"nothing to replace\"",
+      s.window.panel == "find" and s.v.host_page is not None
+      and STATUS[-1:] == ["PdfPane is a reader; nothing to replace"],
+      repr(STATUS[-1:]))
+refused = []
+for name in ("find_under", "find_under_prev", "find_under_expand",
+             "find_under_expand_skip"):
+    want = P._FIND_UNSUPPORTED.get(name)
+    if listener.on_window_command(s.window, name, None) != (
+            "pdf_pane_find_unsupported_window", {"what": want}) \
+            or listener.on_text_command(s.widget, name, None) != (
+                "pdf_pane_find_unsupported", {"what": want}):
+        refused.append(name)
+check("find_under and Quick Add refused from the keys, with their "
+      "messages", not refused, repr(refused))
+del s.v.calls[:]
+region = s.v.suffix_region()
+spans, point = [], region.begin()
+for _ in range(1000):                   # Find All Under from the Find menu
+    found = STAND_IN.search(s.view.text, "lorem", point, True, True, False,
+                            False, wrap=False)
+    if found is None:
+        break
+    spans.append(found)
+    point = found[0] + 1
+s.fake.land(spans)
+settle()
+check("from the Find menu it lands, and several regions count as Find All",
+      s.v.calls == [("count",)], repr(s.v.calls))
+other = BufferView()
+other._window = s.window
+s.window._views.append(other)
+listener.on_activated(other)
+check("and none of it is touched over an ordinary tab",
+      listener.on_window_command(s.window, "show_panel", {"panel": "replace"})
+      is None and listener.on_window_command(s.window, "find_under", None)
+      is None)
+
+# The fold commands, copy and cut.
+s = Scene().walking()
+wrong = [name for name in ("unfold", "unfold_all", "fold_by_level")
+         if listener.on_text_command(s.view, name, None)
+         != ("pdf_pane_ignore", {})]
+check("unfold, unfold_all and fold_by_level do nothing in a PDF tab",
+      not wrong, repr(wrong))
+wrong = [name for name in ("copy", "cut")
+         if listener.on_text_command(s.view, name, None)
+         != ("pdf_pane_ignore", {"message": P.NOTHING_SELECTED})]
+check("copy and cut are answered instead", not wrong, repr(wrong))
+sublime.set_clipboard("the reader's own")
+del STATUS[:]
+P.PdfPaneIgnoreCommand(s.view).run(None, message=P.NOTHING_SELECTED)
+check("leaving the clipboard alone, and saying what copies text here",
+      sublime.get_clipboard() == "the reader's own"
+      and STATUS == [P.NOTHING_SELECTED] and s.folded_right())
+plain = BufferView()
+check("but not in the find field, nor in an ordinary tab",
+      listener.on_text_command(s.widget, "copy", None) is None
+      and listener.on_text_command(plain, "copy", None) is None
+      and listener.on_text_command(plain, "unfold_all", None) is None)
+
+# Edit > Undo from the menu: the repair, then the decoys laid again.
+
+
+def laid_right(s):
+    v, view = s.v, s.view
+    return (v.host_page is not None and v.owns_suffix and v.buffer_is_ours()
+            and v.host_text == s.tab_state().layout.text
+            and s.selection() == s.park() and s.folded_right()
+            and not view.hidden_phantoms())
+
+
+for late, ticks in ((None, 1), ("all", 1), ("all", 2)):
+    mode = how(late, ticks) if late else "(in the call)"
+    s = Scene(late=late, ticks=ticks).walking()
+    view, v = s.view, s.v
+    del v.calls[:]
+    view.undo()                         # takes back our last splice
+    check("an undone splice is not ours %s" % mode, not v.buffer_is_ours())
+    v.poll()
+    settle()
+    check("menu undo, panel open: repaired, the decoys laid again at once %s"
+          % mode, laid_right(s) and v.calls == [],
+          "%r %r" % (v.host_page, v.calls))
+s = Scene().walking()
+view, v = s.view, s.v
+s.window.run_command("hide_panel")
+view.undo()
+v.poll()
+settle()
+check("with the panel closed the repair lays nothing",
+      v.host_page is None and v.buffer_is_ours() and not view.hidden_phantoms())
+P.PdfPaneFindNextCommand(view).run(None, forward=True, from_key=True)
+settle()
+check("and F3 lays them again", v.host_page is not None and v.owns_suffix)
+for per_view in (False, True):
+    buffer_view.Buffer.per_view_folds = per_view
+    mode = "(folds per view)" if per_view else "(folds per buffer)"
+    s = Scene().walking()               # A searching, B its clone, not searching
+    view_b, b = tab(s.window, clone_of=s.view)
+    b.view.undo()                       # Edit > Undo in B: shared history
+    b.poll()
+    settle()
+    s.v.poll()
+    settle()
+    check("menu undo in a clone: the searching one lays its decoys again %s"
+          % mode, laid_right(s) and not b.owns_suffix, repr(s.v.host_page))
+buffer_view.Buffer.per_view_folds = False
+# Clones in two windows, each with its panel open over its own: the repair
+# in the one that does not own the line gives it back to its owner, and
+# does not take it (_SharedBuffer.lost_owner).
+s = Scene().walking()                   # window 1: A owns the line
+w2 = Window()
+view_b, b = tab(w2, clone_of=s.view)
+widget2 = Widget(w2, "lorem")
+FakeFind(w2, widget2)
+listener.on_activated(view_b)
+listener.on_activated(widget2)
+w2.panel = "find"                       # window 2's panel, up over B
+b.view.undo()
+b.poll()
+settle()
+s.v.poll()
+settle()
+check("menu undo in a clone in another window: the line goes back to A",
+      laid_right(s) and not b.owns_suffix, repr((s.v.owns_suffix,
+                                                 b.owns_suffix)))
+
+# A restored session: a tab comes back with an old suffix in its buffer,
+# and perhaps the fold that hid it.
+for folded in (False, True):
+    seed = BufferView()
+    seed.text = "\n" * 3 + " qloremq  lorem  lorem" + "\n" * (N - 4)
+    if folded:
+        seed.fold(sublime.Region(4, len(seed.text) - (N - 4)))
+    window = Window()
+    view, v = tab(window, clone_of=seed)   # a new Viewer on that buffer
+    seed.close()
+    check("a restored suffix is not ours%s" % (", folded" if folded else ""),
+          not v.buffer_is_ours())
+    v.poll()
+    settle()
+    check("the size check fails and the buffer is rewritten%s, nothing hidden"
+          % (", its fold gone" if folded else ""),
+          view.lines() == [""] * N and v.buffer_is_ours()
+          and not view.folded_regions() and not view.hidden_phantoms(),
+          "%r %r" % (view.folded_regions(), view.hidden_phantoms()))
+    seed = BufferView()                 # the same, taken by the load itself
+    seed.text = "\n" * 3 + " qloremq  lorem" + "\n" * (N - 4)
+    if folded:
+        seed.fold(sublime.Region(4, len(seed.text) - (N - 4)))
+    view, v = tab(Window(), clone_of=seed)
+    seed.close()
+    v.write_buffer()                    # what Viewer._loaded does first
+    v.apply_phantoms()
+    check("and the load's own write leaves no fold to hide a page%s"
+          % (", folded" if folded else ""),
+          view.lines() == [""] * N and not view.folded_regions()
+          and not view.hidden_phantoms(), repr(view.folded_regions()))
+
+# -- the review of step 6: no false fallback -----------------------------------
+
+
+def run_until(t):
+    """Timers as the editor runs them, up to and including t ms."""
+    for _ in range(10000):
+        if sublime._pending:
+            sublime._pending.pop(0)()
+            continue
+        due = [timer for timer in sublime._delayed if timer[0] <= t]
+        if not due:
+            return
+        timer = min(due)
+        sublime._delayed.remove(timer)
+        sublime._now[0] = max(sublime._now[0], timer[0])
+        timer[2]()
+    raise RuntimeError("run_until: a loop?")
+
+
+def wheel(s):
+    """The reader's mouse wheel: the view moves, no event of PdfPane's."""
+    s.view.set_viewport_position((s.view.x, s.view.y + 120.0))
+
+
+def click(s):
+    """A click beside a title, far from the host line: a stray."""
+    s.view.selection[:] = [sublime.Region(s.v.line_start(2))]
+    s.view.selection.tell()
+
+
+def reload_(s):
+    """What a reload does to the view: reload() anchors on the viewport as
+    it is, and _reloaded() lays the pages again and puts the anchor back.
+    Only that half: the rest of _reloaded starts the link, annotation,
+    outline and text workers, which the fake backend cannot run."""
+    v = s.v
+    v.anchor = v.layout.anchor_from(s.view.viewport_position()[1])
+    v.apply_width()
+    v.apply_phantoms()
+    v.restore_anchor()
+
+
+def stays_native(label, s, press, between):
+    """`press`, then `between` at +0 and again after the +16 check's retry,
+    inside the 32 ms of the restore: no fallback."""
+    fallbacks = len(FALLBACKS)
+    t0 = sublime._now[0]
+    with contextlib.redirect_stdout(io.StringIO()):
+        press(s)
+        run_until(t0)
+        between(s)
+        run_until(t0 + CHECK)
+        between(s)
+        run_until(t0 + 3 * CHECK)
+        settle()
+    check(label, not F.fell_back(s.view) and len(FALLBACKS) == fallbacks,
+          repr(FALLBACKS[fallbacks:][:1]))
+
+
+CHECK = 16                              # viewport.CHECK_MS
+PRESSES = (("a keystroke that lands", lambda s: s.fake.type("lore")),
+           ("a keystroke that does not", lambda s: s.fake.type("lore",
+                                                               lands=False)),
+           ("a Find click", lambda s: s.fake.button("find_next")),
+           ("a stray click", click))
+MOVES = (("the reader's wheel", wheel),
+         ("a zoom", lambda s: s.v.set_zoom(s.v.zoom * 1.25)),
+         ("a refit", lambda s: s.v.refit()),
+         ("a reload", reload_))
+for press_name, press in PRESSES:
+    for move_name, move in MOVES:
+        stays_native("%s during the restore after %s: no signal (R1)"
+                     % (move_name, press_name), Scene().walking(), press, move)
+
+# The same with the view kept away from where the reader was by something
+# that is not Sublime's find: an event no find moved is never a signal.
+for name, press in (("a stray click", click),
+                    ("a keystroke that does not land",
+                     lambda s: s.fake.type("lore", lands=False))):
+    s = Scene().walking()
+    pinned(s.view, s.view.y + 700.0)
+    with contextlib.redirect_stdout(io.StringIO()):
+        press(s)
+        settle()
+    unpin(s.view)
+    check("%s whose restore is lost twice is no signal" % name,
+          not F.fell_back(s.view))
+
+# R3: Find clicked within the typing window, the first keystroke not landed.
+for name, step in (("find_next", 1), ("find_prev", -1)):
+    s = Scene(query="")
+    fallbacks = len(FALLBACKS)
+    s.fake.type("lorem", lands=False)   # a paste into the empty field
+    del s.v.calls[:]
+    s.fake.button(name)                 # before the 180 ms are up
+    with contextlib.redirect_stdout(io.StringIO()):
+        settle()
+    check("%s clicked before the first keystroke landed: acted on, no "
+          "signal (R3)" % name, not F.fell_back(s.view)
+          and len(FALLBACKS) == fallbacks and ("step", step) in s.v.calls,
+          repr(s.v.calls))
+
+# R4, R5, R7: a find of Sublime's own between show_panel and the first
+# letter, under both models of where typing then starts.
+for follows in (False, True):
+    FakeFind.typing_from_last = follows
+    model = "typing from %s" % ("the last hit" if follows
+                                else "rule 1's origin")
+    s = Scene()                         # opened with a query: calibrated
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.fake.type("lorem ")
+        settle()
+    check("reopened with a query, then a letter: no signal (%s, R4)" % model,
+          not F.fell_back(s.view), repr(FALLBACKS[-1:]))
+    s = Scene()
+    view2, v2 = tab(s.window)
+    reader_at(view2, v2)
+    listener.on_activated(view2)        # a tab switch with the panel up
+    with contextlib.redirect_stdout(io.StringIO()):
+        settle()
+        s.fake.type("lorem ")
+        settle()
+    check("a tab switch with the panel up, then a letter: no signal (%s, "
+          "R5)" % model, not F.fell_back(view2), repr(FALLBACKS[-1:]))
+    s = Scene()
+    s.window.run_command("show_panel", {"panel": "incremental_find"})
+    s.view.points["origin"] = max(s.view.selection[0].a,
+                                  s.view.selection[0].b)
+    s.fake.fresh = True                 # incremental find: from the caret
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.fake.type("lorem ")
+        settle()
+    check("ctrl+i in the find field, then a letter: no signal (%s, R7)"
+          % model, not F.fell_back(s.view), repr(FALLBACKS[-1:]))
+FakeFind.typing_from_last = False
+# With a query in the field the calibration has disarmed rule 1 already.
+# The case only _panel_replaced covers: the panel opened on an empty field,
+# a first letter that did not land (step 0, item 6), and then ctrl+i, whose
+# incremental find searches from the caret parked at the current set's end.
+s = Scene(query="")
+s.fake.type("l", lands=False)
+s.window.run_command("show_panel", {"panel": "incremental_find"})
+s.view.points["origin"] = max(s.view.selection[0].a, s.view.selection[0].b)
+s.fake.fresh = True
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("lo")
+    settle()
+check("ctrl+i after a first letter that did not land, then a letter: no "
+      "signal (R7)", not F.fell_back(s.view), repr(FALLBACKS[-1:]))
+
+# R9: the retry entry with the panel still open.
+s = Scene().walking()
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(s.view, "a test")
+P.PdfPaneFindNativeAgainCommand(s.view).run(None)
+settle()
+del s.v.calls[:]
+s.fake.button("find_next")
+settle()
+check("the retry with the panel open: its decoys laid, Find works at once "
+      "(R9)", s.v.host_page is not None and ("step", 1) in s.v.calls,
+      "%r %r" % (s.v.host_page, s.v.calls))
+check("a retry before the tick keeps the panel open",
+      s.window.panel == "find", repr(s.window.panel))
+
+# Guards: a reload of findui, once per signal, told once (M1, M6, M7, R10).
+s = Scene().walking()
+stale = s.tab_state()
+F._TABS.pop(s.view.id())                # findui.py reloaded
+with contextlib.redirect_stdout(io.StringIO()):
+    stale.restore_failed((0.0, 0.0), (0.0, 500.0))
+check("a lost retry of the wiring from before a reload is no signal",
+      not F.fell_back(s.view))
+s = Scene().walking()
+del STATUS[:]
+console = io.StringIO()
+with contextlib.redirect_stdout(console):
+    F.fall_back(s.view, "one")
+    F.fall_back(s.view, "two")
+P.PdfPaneFindCommand(s.view).run(None)
+P.PdfPaneFindCommand(s.view).run(None)
+check("two signals, then ctrl+f twice: the message and the evidence once",
+      len(STATUS) == 1 and signal_message(STATUS[0])
+      and console.getvalue().count("The evidence") == 1, repr(STATUS))
+sublime.version = lambda: "4148"
+s = Scene(open_panel=False)
+del STATUS[:]
+P.PdfPaneFindCommand(s.view).run(None)
+P.PdfPaneFindCommand(s.view).run(None)
+sublime.version = real_version
+check("below 4149, told once per tab why it uses the prompt",
+      len(STATUS) == 1 and "needs build 4149" in STATUS[0], repr(STATUS))
+
+# The vim cache, and decoys a tab keeps when it gains a reason (point 7).
+vintage = lambda pattern: real_find_resources(pattern) + (
+    ["Packages/Vintage/plugin.py"] if pattern == "*.py" else [])
+preferences.set("ignored_packages", [])
+F._vim = None
+s = Scene().walking()                   # no vim: the answer is cached
+sublime.find_resources = vintage        # installed; ignored_packages as it was
+listener.on_activated(s.view)           # the reader looks at the tab
+check("vim installed while the answer was cached: seen at the next "
+      "activation, and the decoys go", F.fallback_reason(s.view)
+      and s.v.host_page is None and s.tab_state().layout is None,
+      repr(s.v.host_page))
+sublime.find_resources = real_find_resources
+F._vim = None
+for route, event in (("a keystroke", lambda s: s.fake.type("lorem i",
+                                                           lands=False)),
+                     ("a Find click", lambda s: s.fake.button("find_next"))):
+    preferences.set("ignored_packages", ["Vintage"])
+    sublime.find_resources = vintage
+    s = Scene().walking()               # Vintage installed and ignored
+    preferences.set("ignored_packages", [])     # switched on, decoys laid
+    del s.v.calls[:]
+    event(s)
+    settle()
+    check("vim switched on with decoys laid: %s takes them away and acts on "
+          "nothing" % route, s.v.host_page is None and s.v.calls == [],
+          "%r %r" % (s.v.host_page, s.v.calls))
+sublime.find_resources = real_find_resources
+preferences.erase("ignored_packages")
+F._vim = None
+
+# -- the second review of step 6 -----------------------------------------------
+
+
+def type_from(s, text, start, reverse=False):
+    """A keystroke whose search starts at `start(s)`, read after our
+    on_modified laid the new suffix: Sublime's typing searching from
+    somewhere rule 1 does not say."""
+    s.widget.text = text
+    listener.on_modified(s.widget)
+    found = s.fake.search(start(s), reverse=reverse)
+    if found:
+        s.fake.fresh = False
+        s.fake.land([found])
+
+
+def outcome(s):
+    return "the prompt" if F.fell_back(s.view) else "native"
+
+
+# B1: the failure the typed signal is for -- the second letter's search
+# starts from the park, not rule 1's origin -- after a first that did not
+# land. It is the signal, never a Find click, and nothing steps.
+for label, start in (("the park's end", lambda s: max(s.park()[0])),
+                     ("the park's caret", lambda s: min(s.park()[0]))):
+    s = Scene(query="")
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.fake.type("l", lands=False)
+        del s.v.calls[:]
+        type_from(s, "lo", start)
+        settle()
+    check("the second letter searched from %s: the signal, and no step (B1)"
+          % label, F.fell_back(s.view)
+          and not any(c[0] == "step" for c in s.v.calls), repr(s.v.calls))
+s = Scene(query="", open_panel=False)       # a reader's reversed binding
+s.window.run_command("show_panel", {"panel": "find", "reverse": True})
+with contextlib.redirect_stdout(io.StringIO()):
+    settle()
+    s.fake.type("l", lands=False)
+    type_from(s, "lo", lambda s: F._TABS[s.view.id()].origin, reverse=True)
+    settle()
+check("a reversed panel arms no rule 1: typing backward is no signal (B1)",
+      not F.fell_back(s.view) and not F._TABS[s.view.id()].rule1,
+      outcome(s))
+
+# B2: Find All clicked in R3's window is Find All.
+s = Scene(query="")
+s.fake.type("lorem", lands=False)
+del s.v.calls[:]
+s.fake.button("find_all")
+with contextlib.redirect_stdout(io.StringIO()):
+    settle()
+check("Find All clicked before the first keystroke landed counts (B2)",
+      ("count",) in s.v.calls and not F.fell_back(s.view), repr(s.v.calls))
+
+# B3, B4: Sublime undoing every set of ours, re-showing the selection --
+# wherever the step has taken it -- or keeping its own x.
+in_apply = [False]
+real_apply = FakeFind._apply
+
+
+def applying(self, regions):
+    in_apply[0] = True
+    try:
+        real_apply(self, regions)
+    finally:
+        in_apply[0] = False
+
+
+def forced(view, y_of=None, x=None):
+    """Every set of ours ends at y_of() / x; Sublime's own scroll is left."""
+    real = type(view).set_viewport_position
+
+    def set_(p, animate=True):
+        if in_apply[0]:
+            return real(view, p, animate)
+        return real(view, (p[0] if x is None else x,
+                           p[1] if y_of is None else y_of()), animate)
+    view.set_viewport_position = set_
+
+
+FakeFind._apply = applying
+for label, walking, rule in (
+        ("at the old host line, the decoys not moved", True, "old"),
+        ("at the current host line, the decoys moved by the step", False,
+         "current")):
+    s = Scene()
+    if walking:
+        s.walking()
+    v = s.v
+    old = v.host_page
+    old_y = max(0.0, v.layout.offsets()[old] - 400.0)
+    forced(s.view, (lambda: old_y) if rule == "old" else
+           (lambda v=v: max(0.0, v.layout.offsets()[
+               v.host_page if v.host_page is not None else old] - 400.0)))
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.fake.button("find_next")
+        settle()
+    unpin(s.view)
+    check("Sublime re-showing the selection %s: the signal (B3)" % label,
+          F.fell_back(s.view), "host %s -> %s" % (old, v.host_page))
+s = Scene().walking()
+forced(s.view, x=250.0)
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.button("find_next")
+    settle()
+unpin(s.view)
+check("a restore lost only across, back at the find's x: the signal (B4)",
+      F.fell_back(s.view), repr(s.view.viewport_position()))
+FakeFind._apply = real_apply
+stays_native("the reader's own horizontal scroll during a restore: no "
+              "signal (B4)", Scene().walking(),
+              lambda s: s.fake.button("find_next"),
+              lambda s: s.view.set_viewport_position((s.view.x + 150.0,
+                                                      s.view.y)))
+
+# Our own moves: a zoom right after a landing ends where the zoom put it.
+s = Scene().walking()
+t0 = sublime._now[0]
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.button("find_next")
+    run_until(t0)
+    s.v.set_zoom(s.v.zoom * 1.25)
+    zoomed = s.view.viewport_position()
+    settle()
+check("a zoom right after a landing ends where the zoom put it",
+      s.view.viewport_position() == zoomed and not F.fell_back(s.view),
+      "%r, zoomed to %r" % (s.view.viewport_position(), zoomed))
+
+# B5: the vim question from the listener's activation only.
+counted_calls = [0]
+
+
+def counted(pattern):
+    counted_calls[0] += 1
+    return real_find_resources(pattern)
+
+
+s = Scene().walking()                   # the answer is cached by now
+sublime.find_resources = counted
+with contextlib.redirect_stdout(io.StringIO()):
+    for _ in range(10):
+        P.PdfPaneFindNextCommand(s.view).run(None, forward=True,
+                                             from_key=True)
+        P.PdfPaneFindCommand(s.view).run(None)
+    settle()
+presses = counted_calls[0]
+for _ in range(10):
+    listener.on_activated(s.view)
+    F.fallback_reason(s.view)
+activations = counted_calls[0] - presses
+sublime.find_resources = real_find_resources
+check("ten F3 and ten ctrl+f ask find_resources nothing; ten activations "
+      "ask ten times (B5)", presses == 0 and activations == 10,
+      "%d, %d" % (presses, activations))
+
+# B7: escape ends rule 1's session.
+s = Scene(query="")
+s.window.run_command("hide_panel", {"cancel": True})
+settle()
+check("escape disarms rule 1 (B7)", not s.tab_state().rule1)
+
+# -- the third review of step 6 ------------------------------------------------
+
+# 1: a field emptied and retyped, or one replacement reported as two
+# changes, then Find inside the typing window: still the button.
+for label, steps in (
+        ("'l', emptied, 'm' (a first keystroke again), then Find",
+         [("l", False), ("", True), ("m", False)]),
+        ("a select-all replacement reported twice, then Find",
+         [("", True), ("x", False)])):
+    s = Scene(query="")
+    with contextlib.redirect_stdout(io.StringIO()):
+        for text, lands in steps:
+            s.fake.type(text, lands=lands)
+        del s.v.calls[:]
+        s.fake.button("find_next")
+        settle()
+    check("%s: acted on, no signal" % label,
+          not F.fell_back(s.view) and ("step", 1) in s.v.calls,
+          repr(s.v.calls))
+
+# M12: a count left from another panel session. Tab A counts a letter that
+# did not land, the panel moves to B and the field is emptied there -- B's
+# count, not A's -- and the panel comes back to A on the empty field.
+s = Scene(query="")
+view_b, b = tab(s.window)
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("l", lands=False)
+    settle()
+    listener.on_activated(view_b)
+    settle()
+    s.fake.type("", lands=True)
+    settle()
+    listener.on_activated(s.view)
+    settle()
+    s.fake.type("m", lands=False)
+    del s.v.calls[:]
+    s.fake.button("find_next")
+    settle()
+check("a count left from an earlier panel session starts over (M12)",
+      not F.fell_back(s.view) and ("step", 1) in s.v.calls, repr(s.v.calls))
+
+
+# 2: our own move inside a restore whose +0 set was lost ends at the reader,
+# never at the host line Sublime's find put the view on.
+class SyncThread:
+    def __init__(self, target=None, daemon=None):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+def reload_same(s):
+    """PdfPane: Reload, the same geometry, its worker run in the call."""
+    v = s.v
+    v.backend.geometry = lambda path, password=None: [Box() for _ in range(N)]
+    v.search = None
+    v.sync_usable = lambda: False
+    for name in ("start_links", "start_annots", "start_outline",
+                 "find_sidecar"):
+        setattr(v, name, lambda *a, **k: None)
+    real_thread = V.threading.Thread
+    V.threading.Thread = SyncThread
+    try:
+        v.reload()
+    finally:
+        V.threading.Thread = real_thread
+
+
+def displaced_then(move):
+    s = Scene(query="")
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.fake.type("l", lands=False)
+        settle()
+    reader = s.view.viewport_position()
+    anchor = s.v.layout.anchor_from(reader[1])
+    s.fake.type("lo")                   # a typed landing: Sublime scrolled
+    displaced = s.view.viewport_position()
+    sublime.drain()                     # +0: our set...
+    s.view.set_viewport_position(displaced)     # ...lost (step 0, item 1)
+    with contextlib.redirect_stdout(io.StringIO()):
+        move(s)
+        settle()
+    return s, reader, anchor
+
+
+def at_reader(s, anchor):
+    """Where the reader was, in the layout as it is now. A refit or a reload
+    lays the pages out again -- here at the width apply_width reads off the
+    view -- so the same place is a different y even with no restore pending
+    (measured: 6080 before, 6616 after, the anchor (5, 0.26) both times)."""
+    end = s.v.layout.anchor_from(s.view.viewport_position()[1])
+    return end[0] == anchor[0] and abs(end[1] - anchor[1]) < 0.02, \
+        "%r, reader %r" % (end, anchor)
+
+
+s, reader, anchor = displaced_then(lambda s: s.v.refit())
+ok, detail = at_reader(s, anchor)
+check("a refit inside the restore, its +0 set lost: ends at the reader",
+      ok, detail)
+s, reader, anchor = displaced_then(lambda s: s.v.set_zoom(1.25))
+ok, detail = at_reader(s, anchor)
+check("a zoom inside the restore, its +0 set lost: ends on the reader's page",
+      ok, detail)
+s, reader, anchor = displaced_then(reload_same)
+ok, detail = at_reader(s, anchor)
+check("a reload inside the restore, its +0 set lost: ends at the reader",
+      ok, detail)
+s, reader, anchor = displaced_then(lambda s: s.v.scroll_by(120.0))
+check("scroll_by inside the restore, its +0 set lost: 120 px below the "
+      "reader", s.view.viewport_position()[1] == reader[1] + 120.0,
+      "%r, reader %r" % (s.view.viewport_position(), reader))
+s, reader, anchor = displaced_then(lambda s: s.v.goto(8))
+s.v.go_back()
+settle()
+check("back after a jump inside the restore, its +0 set lost: at the reader",
+      s.view.viewport_position()[1] == reader[1],
+      "%r, reader %r" % (s.view.viewport_position(), reader))
+
+# (a): the hide waits a tick and asks again.
+s = Scene().walking()
+view_b, b = tab(s.window)
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(s.view, "a test")
+    listener.on_activated(view_b)       # the reader moved to B meanwhile
+    settle()
+check("a signal's hide leaves the panel to the tab now in front",
+      s.window.panel == "find", repr(s.window.panel))
+
+# (b): Find All Under runs F3's search from the first page.
+s = Scene().walking()
+check("Find All Under over a PDF tab: the hook answers it, text and window",
+      listener.on_window_command(s.window, "find_all_under", None)
+      == ("pdf_pane_find_first_window", {})
+      and listener.on_text_command(s.widget, "find_all_under", None)
+      == ("pdf_pane_find_first", {}))
+FIRST = [("start", "lorem", T.PLAIN, 0), ("step", 1)]
+for label, closed in (("with the panel open", False),
+                      ("with it closed", True)):
+    s = Scene().walking()
+    if closed:
+        s.window.run_command("hide_panel")
+        settle()
+    del s.v.calls[:]
+    P.PdfPaneFindFirstCommand(s.view).run(None)
+    settle()
+    check("Find All Under (%s): the field's query from the first page, "
+          "walked to its first match" % label, s.v.calls == FIRST,
+          repr(s.v.calls))
+s = Scene().walking()
+del s.v.calls[:]
+P.PdfPaneFindFirstWindowCommand(s.window).run()
+settle()
+check("Find All Under through the hook's window command: the same",
+      s.v.calls == FIRST, repr(s.v.calls))
+s = Scene().walking()
+s.widget.text = ""
+shown = s.window.commands.count("show_panel")
+del s.v.calls[:]
+P.PdfPaneFindFirstCommand(s.view).run(None)
+settle()
+check("Find All Under with the field empty opens find, as F3 does",
+      s.window.commands.count("show_panel") == shown + 1 and s.v.calls == [],
+      repr(s.v.calls))
+s = Scene().walking()
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(s.view, "a test")
+    settle()
+del s.v.calls[:]
+P.PdfPaneFindFirstCommand(s.view).run(None)
+settle()
+check("Find All Under on a tab on the prompt: the prompt's search from the "
+      "first page", s.v.calls == FIRST, repr(s.v.calls))
+s = Scene()
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(s.view, "a test")
+    settle()
+prompts = len(s.window.prompts)
+P.PdfPaneFindFirstCommand(s.view).run(None)
+check("Find All Under on the prompt with nothing searched opens the prompt",
+      len(s.window.prompts) == prompts + 1 and s.v.calls == [],
+      repr(s.v.calls))
+other = BufferView()
+other._window = s.window
+s.window._views.append(other)
+listener.on_activated(other)
+check("and Find All Under over an ordinary tab is left to Sublime",
+      listener.on_window_command(s.window, "find_all_under", None) is None)
+
+# -- the fourth review of step 6 -----------------------------------------------
+#
+# Another widget -- the console's input -- has the focus while a PDF stays
+# the find panel's target: its alt+f3, ctrl+d and ctrl+h are its own. A
+# real ST4 widget answers element(); the fake says what the console does.
+s = Scene().walking()
+console = BufferView()
+console._window = s.window
+console.settings().set("is_widget", True)
+console.element = lambda: "console:input"
+listener.on_activated(console)
+check("alt+f3 and ctrl+d in another widget are left to Sublime "
+      "(on_text_command)",
+      listener.on_text_command(console, "find_all_under", None) is None
+      and listener.on_text_command(console, "find_under_expand", None)
+      is None)
+s.window.focused = console
+check("and so are they, and ctrl+h, through the window hook",
+      listener.on_window_command(s.window, "find_all_under", None) is None
+      and listener.on_window_command(s.window, "find_under_expand", None)
+      is None and listener.on_window_command(
+          s.window, "show_panel", {"panel": "replace"}) is None)
+s.window.focused = s.widget
+check("while in the find field they are still answered",
+      listener.on_window_command(s.window, "find_all_under", None)
+      == ("pdf_pane_find_first_window", {})
+      and listener.on_text_command(s.widget, "find_all_under", None)
+      == ("pdf_pane_find_first", {}))
 
 # -- Sublime's engine has the last word on a witness ----------------------------
 

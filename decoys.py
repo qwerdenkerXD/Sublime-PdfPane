@@ -144,10 +144,12 @@ Decoded.__doc__ = """What one landing means.
     anomaly    a landing no rule predicts (the current set), for the self-check
     reason     one line for the console
     predicted  for a typed landing, whether the typing starts (rule 1's
-               origin, the previous hit) reproduce it: False is the
-               self-check's signal of a typed landing away from where rule
-               1 predicts it (step 6). None when not typed, or when no
-               single landing was read (Find All).
+               origin, the previous hit) reproduce it. False on the first
+               typed landing after show_panel is the fallback's signal of
+               a landing away from where rule 1 predicts it (step 6); on a
+               later one, whose start is unmeasured, it is only traced.
+               None when not typed, or when no single landing was read
+               (Find All).
     continued  decoded as a search going on from Sublime's own last hit
                (round 9), not from our park: for the self-check's log, since
                rounds 10 to 21 never showed one again

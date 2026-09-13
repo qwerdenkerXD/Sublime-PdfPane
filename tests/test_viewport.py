@@ -99,7 +99,7 @@ class TestSetCheckAndSetOnceMore(unittest.TestCase):
         told = []
         r = restore(view, clock, lambda target, seen: told.append((target,
                                                                   seen)))
-        r.begin((0.0, 1200.0))
+        r.begin((0.0, 1200.0), (0.0, 5000.0))   # where Sublime's find put it
         clock.advance(10 * CHECK_MS)
         self.assertEqual(len(view.writes), 2, "set, and once more")
         self.assertEqual(told, [((0.0, 1200.0), (0.0, 5000.0))])
@@ -250,12 +250,12 @@ class TestTheDocumentsEnd(unittest.TestCase):
         self.assertIsNone(r.target)
 
     def test_but_a_view_left_elsewhere_is_lost(self):
-        view, clock, told = View((0.0, 0.0)), Clock(), []
+        view, clock, told = View((0.0, 500.0)), Clock(), []
         view.lose = 5
         r = ViewportRestore(view.read, view.write, clock.schedule,
                             lambda target, seen: told.append(target),
                             bottom=lambda: 1000.0)
-        r.begin((0.0, 1000.0))
+        r.begin((0.0, 1000.0), (0.0, 500.0))
         clock.advance(3 * CHECK_MS)
         self.assertEqual(told, [(0.0, 1000.0)])
 
@@ -265,7 +265,7 @@ class TestTheDocumentsEnd(unittest.TestCase):
         r = ViewportRestore(view.read, view.write, clock.schedule,
                             lambda target, seen: told.append(target),
                             bottom=lambda: 1000.0)
-        r.begin((0.0, 1000.0))
+        r.begin((0.0, 1000.0), (0.0, 1000.0 - 3 * BOTTOM_SLACK))
         clock.advance(3 * CHECK_MS)
         self.assertEqual(len(told), 1)
 
@@ -274,7 +274,9 @@ class TestNotBelowItsTarget(unittest.TestCase):
     """The slack is for a view the end of the document stopped SHORT of its
     target. One below its target -- a target 20 px above the bottom, the
     view left at the bottom by Sublime's find -- has not held it (review of
-    2026-09-13, X4)."""
+    2026-09-13, X4). Lost, so set once more -- and not reported: a landing
+    at the document's end carries no evidence in y (review of step 6,
+    round 3)."""
 
     def test_a_view_below_its_target_is_lost(self):
         view, clock, told = View((0.0, 1000.0)), Clock(), []
@@ -282,9 +284,202 @@ class TestNotBelowItsTarget(unittest.TestCase):
         r = ViewportRestore(view.read, view.write, clock.schedule,
                             lambda target, seen: told.append(target),
                             bottom=lambda: 1000.0)
-        r.begin((0.0, 980.0))
+        r.begin((0.0, 980.0), (0.0, 1000.0))
         clock.advance(3 * CHECK_MS)
-        self.assertEqual(told, [(0.0, 980.0)])
+        self.assertEqual(len(view.writes), 2, "not held: set once more")
+        self.assertEqual(told, [])
+
+
+class TestOnlySublimeIsASignal(unittest.TestCase):
+    """A lost retry is reported only when the view is back where Sublime's
+    find had put it -- Sublime undoing our set. Anything else moved it: the
+    reader's wheel, a zoom, a reload (review of step 6, R1)."""
+
+    def test_the_view_back_where_the_find_put_it_is_reported(self):
+        view, clock, told = View((0.0, 5000.0)), Clock(), []
+        view.lose = 5
+        r = restore(view, clock, lambda target, seen: told.append(seen))
+        r.begin((0.0, 1200.0), (0.0, 5000.0))
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [(0.0, 5000.0)])
+
+    def test_a_view_moved_elsewhere_meanwhile_is_not(self):
+        view, clock, told = View((0.0, 5000.0)), Clock(), []
+        view.lose = 5
+        r = restore(view, clock, lambda target, seen: told.append(seen))
+        r.begin((0.0, 1200.0), (0.0, 5000.0))
+        clock.advance(0)
+        view.position = (0.0, 5120.0)       # a wheel notch
+        clock.advance(CHECK_MS)             # lost: the retry is written...
+        view.position = (0.0, 5240.0)       # ...and another notch
+        clock.advance(2 * CHECK_MS)
+        self.assertEqual(told, [])
+        self.assertIsNone(r.target)
+
+    def test_an_event_no_find_moved_is_never_reported(self):
+        view, clock, told = View((0.0, 5000.0)), Clock(), []
+        view.lose = 5                       # a keystroke, a stray
+        r = restore(view, clock, lambda target, seen: told.append(seen))
+        r.begin((0.0, 1200.0))
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [])
+        self.assertIsNone(r.target)
+
+
+class TestWhereSublimeShowsTheSelection(unittest.TestCase):
+    """"Where Sublime's find had put the view" also means: the same centring
+    on the line holding the selection NOW -- a step may have moved the
+    decoys to another page since -- and, across, the x it scrolled to
+    (review of step 6, B3 and B4). The centring is read off the landing,
+    never guessed."""
+
+    def restore(self, view, clock, told, line):
+        return ViewportRestore(view.read, view.write, clock.schedule,
+                               lambda target, seen: told.append(seen),
+                               current_line=lambda: line[0])
+
+    def test_back_at_the_centring_on_the_current_line_is_reported(self):
+        view, clock, told, line = View((0.0, 9000.0)), Clock(), [], [3400.0]
+        view.lose = 5
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 1200.0), (0.0, 3000.0), 3400.0)   # 400 above its line
+        line[0] = 9400.0                    # the decoys moved to a later page
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [(0.0, 9000.0)])
+
+    def test_the_line_is_the_one_read_at_the_check(self):
+        view, clock, told, line = View((0.0, 9000.0)), Clock(), [], [3400.0]
+        view.lose = 5
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 1200.0), (0.0, 3000.0), 3400.0)
+        clock.advance(3 * CHECK_MS)         # the line never moved: 3000 only
+        self.assertEqual(told, [])
+
+    def test_across_back_where_the_find_scrolled_is_reported(self):
+        view, clock, told, line = View((250.0, 1200.0)), Clock(), [], [None]
+        view.lose = 5                       # y is where we want it, x is not
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 1200.0), (250.0, 3000.0))
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [(250.0, 1200.0)])
+
+    def test_but_the_readers_own_horizontal_scroll_is_not(self):
+        view, clock, told, line = View((250.0, 1200.0)), Clock(), [], [None]
+        view.lose = 5
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 1200.0), (250.0, 3000.0))
+        clock.advance(0)
+        view.position = (400.0, 1200.0)     # zoomed above fit, scrolled across
+        clock.advance(CHECK_MS)
+        view.position = (550.0, 1200.0)
+        clock.advance(2 * CHECK_MS)
+        self.assertEqual(told, [])
+
+
+class TestTheEndsCarryNoEvidenceInY(unittest.TestCase):
+    """At the top or the document's end the view stops whatever asked for it
+    -- Sublime's centring, clamped, or the reader's Home key or a wheel
+    fling -- so a landing there says nothing in y, and neither does a
+    centring the ends would clamp. The x rule still applies (review of step
+    6, round 3)."""
+
+    BOTTOM = 12 * 1100.0 - 800.0
+
+    def restore(self, view, clock, told, line):
+        return ViewportRestore(view.read, view.write, clock.schedule,
+                               lambda target, seen: told.append(seen),
+                               bottom=lambda: self.BOTTOM,
+                               current_line=lambda: line[0])
+
+    def test_a_landing_clamped_at_the_top(self):
+        view, clock, told, line = View((0.0, 0.0)), Clock(), [], [0.0]
+        view.lose = 5                       # the view stays at the top
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 5000.0), (0.0, 0.0), 0.0)
+        line[0] = 9 * 1100.0                # the step moved the decoys
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [])
+
+    def test_a_landing_clamped_at_the_bottom(self):
+        view, clock, told, line = View((0.0, self.BOTTOM)), Clock(), [], \
+            [11 * 1100.0]
+        view.lose = 5                       # the view stays at the end
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 5000.0), (0.0, self.BOTTOM), 11 * 1100.0)
+        line[0] = 3 * 1100.0
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [])
+
+    def test_a_wheel_fling_to_the_end(self):
+        view, clock, told, line = View((0.0, self.BOTTOM)), Clock(), [], \
+            [11 * 1100.0]
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 5000.0), (0.0, self.BOTTOM), 11 * 1100.0)
+        clock.advance(0)                    # our set takes: the view at 5000
+        view.position = (0.0, self.BOTTOM - 2000.0)     # a fling...
+        clock.advance(CHECK_MS)             # lost: the retry fights it
+        view.position = (0.0, self.BOTTOM)  # ...that reaches the end
+        clock.advance(2 * CHECK_MS)
+        self.assertEqual(told, [])
+
+    def test_a_centring_the_end_would_clamp(self):
+        view, clock, told, line = View((0.0, self.BOTTOM)), Clock(), [], \
+            [4400.0]
+        view.lose = 5
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 5000.0), (0.0, 4000.0), 4400.0)  # unclamped: 400 above
+        line[0] = 13000.0                   # 400 above it is past the end
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [])
+
+    def test_home_after_the_decoys_moved_to_the_first_page(self):
+        view, clock, told, line = View((0.0, 3000.0)), Clock(), [], [3400.0]
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 5000.0), (0.0, 3000.0), 3400.0)   # 400 above its line
+        line[0] = 400.0                     # the centring on it: exactly 0
+        clock.advance(0)                    # our set takes
+        view.position = (0.0, 0.0)          # the reader's Home...
+        view.lose = 5                       # ...which our retry loses to
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [])
+
+    def test_end_with_the_centring_exactly_at_the_bottom(self):
+        view, clock, told, line = View((0.0, 3000.0)), Clock(), [], [3400.0]
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 5000.0), (0.0, 3000.0), 3400.0)
+        line[0] = self.BOTTOM + 400.0       # the centring on it: the bottom
+        clock.advance(0)
+        view.position = (0.0, self.BOTTOM)  # the reader's End
+        view.lose = 5
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [])
+
+    def test_but_across_a_clamped_landing_still_counts(self):
+        view, clock, told, line = View((250.0, 5000.0)), Clock(), [], [0.0]
+        view.lose = 5                       # y where we want it, x is not
+        r = self.restore(view, clock, told, line)
+        r.begin((0.0, 5000.0), (250.0, 0.0), 0.0)
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [(250.0, 5000.0)])
+
+
+class TestAFailingCheckLeavesNothingPending(unittest.TestCase):
+    """current_line() reads the layout and can raise; the restore is
+    resolved before that, so reader_position() never keeps a stale target
+    (review of step 6, round 4)."""
+
+    def test_a_raising_current_line_leaves_no_target(self):
+        view, clock = View((0.0, 9000.0)), Clock()
+        view.lose = 5
+
+        def line():
+            raise IndexError("a host page past the layout")
+        r = ViewportRestore(view.read, view.write, clock.schedule,
+                            lambda target, seen: None, current_line=line)
+        r.begin((0.0, 1200.0), (0.0, 3000.0), 3400.0)
+        with self.assertRaises(IndexError):
+            clock.advance(3 * CHECK_MS)
+        self.assertIsNone(r.target)
 
 
 if __name__ == "__main__":

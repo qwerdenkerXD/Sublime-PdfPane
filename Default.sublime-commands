@@ -42,6 +42,12 @@
     {"caption": "PdfPane: Clear search highlights",
      "command": "pdf_pane_find_clear"},
 
+    // A tab whose find panel stopped behaving the way it was measured
+    // uses PdfPane's find prompt until it is reopened; this brings the
+    // panel back sooner (docs/PLAN.md, item 1, step 6).
+    {"caption": "PdfPane: Try the native find panel again",
+     "command": "pdf_pane_find_native_again"},
+
     // What the find panel's Find All button does over a PDF. It reads the
     // text of every page that might match, which is the one thing the
     // status line otherwise refuses to do -- so it is asked for, never
