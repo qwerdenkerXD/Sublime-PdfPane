@@ -164,8 +164,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
-1. **Plan Sublime's native find panel into PdfPane — next session's task** (his decision,
-   2026-09-12). His design B′, "the decoy line": the panel's buttons dispatch nothing, so
+1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
+   the planning stands (2026-09-13):** steps 1 to 6 are written below under *"The plan,
+   step by step"*; step 7, the docs, follows. Nothing is built. The original entry
+   follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
    a folded, invisible suffix of query variants on the shown page's number line lets the
    LANDING of Sublime's own find say which button or toggle was pressed, and PdfPane's own
    search does the searching. One line per page and PdfPane's engine — its folding and
@@ -409,6 +411,18 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        raised no error. Alpha was never tried before this round: the probe's first scheme
        avoided it *"so no question of how alpha 0 is treated arises"*, I carried that into
        20c, and he asked *"why did the test not include alpha already?"*
+   24. **Round 21, for step 6 (2026-09-13).** *In selection:* its button dispatches
+       nothing, but its click re-searches like any toggle and, with the option on, stays
+       inside the parked selection. It landed in the current set, the decoder read whole
+       word and regex that nobody had set, and the wrong regex then stuck to every later
+       landing. With the option on, Find landed in the next set, Find Prev on the sentinel
+       and enter normally, and the case toggle landed in the current set again; switching
+       it off landed in the prev set like any toggle. So a calibration landing (a Find)
+       cannot detect it, and a landing in the current set must never write the options.
+       *A click on the ellipsis* does not unfold the suffix: it leaves a caret at the fold's
+       end and sends no unfold command. A double-click selected from the page number to
+       the fold's end and a triple-click the whole line, with the suffix still folded; both
+       are strays under rule 10. By eye: *"all fine"*.
 
    **Escape clears the highlights again** (restored 2026-09-12, his *"restore escape
    now"*). Commit 0182fa3 (2026-08-19, *"The input field only"*) rewrote the escape →
@@ -743,6 +757,65 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      opens find with an empty field. In the editor (VERIFY): step 0's scenarios on a real
      PDF, namely typing mid-page, the buttons, the toggles, Find All, F3 in and out of the
      panel, escape then F3, the menu's Find Next, and two PDF tabs.
+
+   **Step 6 — the edge cases.** The safety net for when the model of Sublime's find stops
+   holding, and the panel features and editor habits that do not fit a PDF.
+   - **The self-check, and the fallback to the prompt.** Two signals mean the model is
+     wrong: a view restore that fails its retry (in step 0 the retry always held), and a
+     typed landing away from where rule 1 predicts it. On the first one, that tab uses
+     the prompt, with a status message naming the build and the OS (*"Sublime's find
+     panel behaved in a way build 4200 on Linux was not measured for; this tab uses
+     PdfPane's find prompt"*) and the evidence in the console. It lasts until the tab is
+     reopened; a palette entry, "PdfPane: Try the native find panel again", brings it back
+     sooner. A stray landing (rule 10) is not a signal: that is a click, not Sublime.
+     Builds below 4149 start on the prompt. This is what protects macOS and Linux, where
+     B′ is unmeasured.
+   - **A landing in the current set** (agreed 2026-09-13). "In selection" produces them
+     routinely (item 24), so they are not a fallback signal: the tab says *"In selection
+     means nothing in a PDF"*, the options stay as they were, and the landing is decoded as
+     a re-search. A landing in the current set never writes the options, whatever caused
+     it, because round 21 showed one misread sticking for the rest of the session. The
+     calibration landing cannot detect In selection (Find behaves normally with it on);
+     toggles and typing reveal it. Giving "In selection" a real meaning waits for text
+     selection on a page, a follow-up.
+   - **ctrl+i and shift+ctrl+i** (incremental find), and their macOS keys, are bound in a
+     PDF tab to the command ctrl+f runs: one panel to support, not two.
+   - **The replace panel.** Its `show_panel` is replaced by the find panel and *"PdfPane
+     is a reader; nothing to replace"*. The Find menu's Replace… reaches no hook, but the
+     tab is read-only, so its buttons change nothing.
+   - **`find_under`, `find_all_under` and Quick Add** are refused from the keys with
+     today's messages. From the Find menu they reach no hook: they land, and the decoder
+     reads them by position (several regions → Find All, anything else through rule 10).
+   - **Vim modes** (Vintage, NeoVintageous), whose `n`, `N` and `/` search the buffer
+     themselves: such a tab gets the prompt, detected from each package's settings. He
+     checks it with Vintage enabled.
+   - **Folds.** `unfold`, `unfold_all` and the fold-level commands are intercepted in a PDF
+     tab and do nothing. A click on the ellipsis does not unfold (item 24), so no refold
+     watchdog is needed; double- and triple-clicks across the fold are strays.
+   - **Copy and cut.** Nothing intercepts them today, and Sublime copies the whole line
+     when nothing is selected, so ctrl+c with a caret on the host line, with the park up,
+     or just after a double-click across the fold would put the decoys on the clipboard.
+     In a PDF tab `copy` and `cut` leave the clipboard alone and say *"Nothing is selected
+     on the page; right-click a word to copy a sentence or paragraph"* (his: fine, and it
+     *"could get real use once we have text selection enabled"*). Edit ▸ Copy from the
+     menu reaches no hook and would still copy the host line; accepted, because the caret
+     has to stay where it is for the menu's Find Next to land in the next set.
+   - **Edit ▸ Undo from the menu** can undo a splice. Step 2's repair rewrites the buffer
+     and resets the host; with the panel open and a query, the suffix is laid again at
+     once.
+   - **A restored session.** A tab comes back with an old suffix in its buffer: the size
+     check fails and the buffer is rewritten. Its saved `color_scheme` points at
+     `Packages/User/PdfPane/Pages…`, which PdfPane never deletes, and `plugin_loaded`
+     rewrites those files in place.
+   - **Find in Files over open files** can match the host line's suffix. Rare and
+     harmless; noted, not handled.
+   - **Tests, each revert-checked:** each fallback signal switches the tab and a stray does
+     not; below 4149, the prompt from the start; a current-set landing shows the message
+     and leaves the options alone; ctrl+i, ctrl+h and `find_under` routed as above; the
+     fold commands intercepted; copy and cut leave the clipboard alone; menu undo → repair
+     → the suffix laid again; a restored suffix → rewrite; the retry palette entry. In the
+     editor: In selection on and off, a double-click across the fold, ctrl+c on the host
+     line, a vim mode (his check), and a restart with a PDF tab open.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips — dropped by him on 2026-09-12**, together with
      `docs/VERIFY.md` §4's three presses: the prompt is only a fallback now (item 1), and a
