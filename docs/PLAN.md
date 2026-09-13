@@ -165,9 +165,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 ### The next part is NOT a queue to pick up. It is a decision, in this order
 
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
-   the planning stands (2026-09-13):** steps 1 to 6 are written below under *"The plan,
-   step by step"*; step 7, the docs, follows. Nothing is built. The original entry
-   follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
+   the planning stands (2026-09-13):** the plan is complete. All seven steps are written
+   below under *"The plan, step by step"*. Nothing is built; building it, or shipping
+   step 1 on its own first, is his call. The original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
    a folded, invisible suffix of query variants on the shown page's number line lets the
    LANDING of Sublime's own find say which button or toggle was pressed, and PdfPane's own
    search does the searching. One line per page and PdfPane's engine — its folding and
@@ -816,6 +816,49 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      → the suffix laid again; a restored suffix → rewrite; the retry palette entry. In the
      editor: In selection on and off, a double-click across the fold, ctrl+c on the host
      line, a vim mode (his check), and a restart with a PDF tab open.
+
+   **Step 7 — the docs.** Each step's docs ship with that step: step 1, which can ship on
+   its own, takes its README changes with it (the page title, and one empty line per
+   page where the README says the buffer is page numbers). Step 7 is what is left when
+   the rest of B′ lands, in one pass.
+   - **README.** "What it does": the search bullet describes Sublime's own find panel
+     over the page (Find, Find Prev, Find All, the three toggles and search-as-you-type,
+     the highlights on the page, and PdfPane's matching kept), plus a bullet for the page
+     titles. The keys table: ctrl+f and ctrl+i open the find panel, enter and shift+enter
+     step, alt+r / alt+c / alt+w are the panel's own toggles, F3 re-finds after escape,
+     and escape closes the panel and clears the highlights. Settings: the `find_ui`
+     bullet goes. "What it cannot do": the bullet about the panel's dead buttons goes,
+     and B′'s limits come in (measured on Windows 4200 only, with the fallback to the
+     prompt elsewhere and below 4149; In selection means nothing in a PDF; a faint `…`
+     on the search's page line on light schemes; Edit ▸ Copy from the menu copies the
+     hidden line; Find in Files over open files can match it). "How it works": one
+     paragraph on hearing the panel through landings on an invisible line, pointing here
+     for the measurements. And what PdfPane writes into `Packages/User/PdfPane/`, and
+     that deleting it is harmless.
+   - **The settings file:** `find_ui` and its comment go.
+   - **`messages/install.txt`:** the search paragraph names Sublime's find panel, and
+     beside "Requires Sublime Text 4107" it says the find panel needs 4149 and older
+     builds get PdfPane's prompt. **An update message** (`messages.json` →
+     `messages/<version>.txt`) for the release that ships B′: the find panel, the page
+     titles, and the generated scheme files in the User folder.
+   - **The palette** (his: *"all right"*): out go "Find options", "Find diagnostics (why
+     did enter do nothing?)", "Log keys and commands (then press enter in the find
+     panel)" and the five "Probe … the find input" rows for the dropped chips, with their
+     commands in `selfcheck.py`; in comes "PdfPane: Try the native find panel again"
+     (step 6).
+   - **The self-check** (his: in this step). "PdfPane: Self-check", which
+     `messages/install.txt` asks people to paste into a bug report, names the find UI in
+     use: the native panel, or the prompt and why (the build, the signal that fired, a
+     vim mode). A fallback on macOS or Linux then arrives with its reason.
+   - **`docs/TESTING.md`:** the new test modules (`decoys.py`, `ViewportRestore`), the
+     harness's two realistic fakes (a replace that moves a fold's start; `find_resources`
+     listing a new file only after a delay), and the NativeFindProbe package as where the
+     measurements came from.
+   - **`docs/VERIFY.md`:** one B′ section gathering the editor checks of steps 1 to 6, his
+     vim check included; §3's F3 check becomes *"escape, then F3: it re-finds"*.
+   - **This file:** item 1 closes with a pointer to what shipped, and *"Where 2026-09-11
+     left it"* is rewritten for the new state. The brainstorming proposal is marked as
+     implemented.
 2. **§04, which that plan reshapes.**
    - **The find prompt's mode chips — dropped by him on 2026-09-12**, together with
      `docs/VERIFY.md` §4's three presses: the prompt is only a fallback now (item 1), and a
@@ -856,6 +899,28 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    available for your actual workflow"* — tagged *measure*, not *yes*.
 5. **M5 last, by construction.** Its version floor gains an input from item 1: the
    native panel needs build 4149 for the `FindFlags` it reads options with.
+
+**His follow-ups, once the UX work is done (his list, 2026-09-13):**
+- **File ▸ Print from the menu prints the page-number lines.** A live bug, not a missing
+  feature: `_print_instead` catches a print *command*, and a command chosen from a menu
+  reaches no command hook (measured for File ▸ Save on 2026-08-26). Without PdfPane,
+  Sublime prints the PDF's raw bytes. The README, `_print_instead`'s docstring and the
+  comment above `_PRINT_COMMANDS` all claimed the menu printed the PDF; corrected on
+  2026-09-13, before the fix, so nobody believes them meanwhile.
+- **Text selection on a page**, so the find panel's "In selection" means what it says
+  and ctrl+c gets a real job (step 6 makes it a message until then), *"if we find a good
+  way to integrate the feature"*.
+- **Opening a PDF should feel native.** Today Sublime's own tab opens first, then ours,
+  and Sublime's closes. Wanted: only our tab opens, and Sublime's only if loading fails.
+- **ctrl+click in the side bar** opens a file beside the current tab; for a PDF only the
+  PDF tab shows. It should split like any file.
+- **File ▸ Split View** should give two independently scrollable views of one PDF;
+  PdfPane struggles with loading there.
+- **Adding and removing a PDF's password.** PdfPane reads encrypted PDFs but can neither
+  encrypt nor decrypt one. Both are possible in principle (writing a copy with or
+  without encryption); which tool versions do it is unmeasured.
+- **A signature from the context menu**, for example from an image file. Check the older
+  "signing feature's second look" (2026-08-28) first.
 
 ### The three things this round should be remembered for
 
