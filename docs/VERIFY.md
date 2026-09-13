@@ -17,7 +17,7 @@ Cross things off as you go and add a note under any that misbehaves. That is
 what the last four rounds ran on and it worked — every bug in this file was
 found by opening a tab, and several had a green probe standing over them.
 
-Nothing here can be answered headlessly. **537 tests and 17 probes cannot
+Nothing here can be answered headlessly. **540 tests and 18 probes cannot
 open a window.**
 
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one

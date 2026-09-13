@@ -167,7 +167,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
    the planning stands (2026-09-13):** the plan is complete. All seven steps are written
    below under *"The plan, step by step"*. **Building began 2026-09-13, in the plan's
-   order (his decision): step 1 is built**, each later step following the same routine —
+   order (his decision): steps 1 and 2 are built**, each step following the same routine —
    an implementer agent, my review, an adversarial reviewer agent, then the commit. His
    editor checks wait until every step is built (his choice); VERIFY holds them. The
    original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
@@ -564,8 +564,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      buffer should look wrong until it is repaired no longer weighs: a repair comes within
      a poll tick (125 ms).
    - **Undo.** Keyboard undo in a PDF tab is already intercepted. Edit ▸ Undo from the
-     menu is not, and it can undo a splice; the size check then fails, `ensure_buffer`
-     rewrites, and `_host` resets. The decoys come back with the next `act`, which is the
+     menu is not, and it can undo a splice. `buffer_is_ours` then fails, `ensure_buffer`
+     rewrites, and `_host` resets. *(Corrected at the build: the size alone does not
+     catch an undone splice of the same length, so `buffer_is_ours` also compares the
+     host line's text.)* The decoys come back with the next `act`, which is the
      edge-cases step's business.
    - **Tests, each revert-checked:** the buffer's shape after set, move and clear; a
      refold after every splice, with the fold equal to the suffix region; shifted points
@@ -574,6 +576,33 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      the host; the splice refusing an out-of-range region; and the keystroke cost at 782
      pages, timed in the harness. The harness's fake view must model a replace that moves
      a fold's start (item 19), or the refold test passes for the wrong reason.
+   - **Built 2026-09-13.** `_host = (page, suffix text)` is the one source of truth;
+     `set_suffix`, `clear_suffix`, `suffix_region`, `_splice` and `pdf_pane_splice` as
+     planned. The harness gained `tools/harness/buffer_view.py`, a view with a real buffer
+     that reproduces round 19 exactly (fold (3, 42) → (9, 42)), and `suffix_probe.py`. A
+     keystroke on the same host line at 782 pages costs 0.037 ms of the viewer's own code:
+     one splice, one refold, no `text_point`, no push. The adversarial review found the
+     menu-undo path broken twice. An undone splice of the same length kept the size, so
+     nothing noticed it (the Undo bullet above is corrected for it). And in the up to
+     125 ms before the next repair, a keystroke could make a splice be refused while the
+     fold was still laid, across the next page lines, hiding their titles and pages
+     (item 14). Fixed: `buffer_is_ours` also compares the host line's text,
+     `set_suffix` and `clear_suffix` repair first, and a splice whose size did not move
+     as asked is never folded over. The buffer is rewritten instead and `set_suffix`
+     returns None.
+   - **Choices the plan did not make, open for his confirmation:** `clear_suffix` unfolds
+     the exact region before deleting it, and `write_buffer` unfolds the whole buffer while
+     a host exists, because whether Sublime keeps a fold whose text was all deleted is
+     unmeasured (one left at a line start would hide that page, item 14; the fake assumes
+     it stays, the hostile case). `set_suffix` raises on a newline in the text and on a
+     page out of range. `set_suffix(page, "")` clears. And a wiring test that every
+     `run_command("pdf_pane_…")` in the package names a defined command.
+   - **Carried forward.** To step 5's editor checks: removing the suffix and the repair,
+     watched for a one-frame flash, since unfold and delete are two calls into the
+     editor. To steps 5 and 7: prose that is true until a host exists and false after
+     (the self-check's minimap probe drawing "the page line's newline", README's print
+     line and `pdfpane.py`'s save messages saying "empty lines", the `find_next` comment
+     about "a buffer of empty lines").
 
    **Step 3 — the decoder module.** It turns "where Sublime's find landed" into "what the
    reader pressed, with which options". It reads and decides only: no search, no scroll,

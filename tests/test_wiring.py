@@ -115,6 +115,31 @@ class TestWiring(unittest.TestCase):
                               "%s names %s, which no module defines"
                               % (name, command))
 
+    def test_every_command_the_modules_run_exists(self):
+        """The same check for what the code runs by name. Sublime answers a
+        run_command() for a command nobody defined by doing nothing, and
+        says so nowhere -- and pdf_pane_splice, which every find keystroke
+        will run, is named by no wiring file, only by viewer.py."""
+        defined = defined_commands()
+        modules = sorted(name for name in os.listdir(ROOT)
+                         if name.endswith(".py"))
+        run = []
+        for module in modules:
+            with open(os.path.join(ROOT, module), encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), module)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) \
+                        and isinstance(node.func, ast.Attribute) \
+                        and node.func.attr == "run_command" and node.args \
+                        and isinstance(node.args[0], ast.Constant) \
+                        and isinstance(node.args[0].value, str) \
+                        and node.args[0].value.startswith("pdf_pane"):
+                    run.append((module, node.args[0].value))
+        self.assertIn(("viewer.py", "pdf_pane_splice"), run)
+        for module, command in run:
+            self.assertIn(command, defined, "%s runs %s, which no module "
+                          "defines" % (module, command))
+
     def test_the_class_name_rule_is_the_one_sublime_uses(self):
         self.assertEqual(command_name("PdfPaneOpenCommand"), "pdf_pane_open")
         self.assertEqual(command_name("PdfPaneSynctexStatusCommand"),
@@ -501,11 +526,11 @@ class TestPageSyntax(unittest.TestCase):
 
     It dimmed the page-number lines -- "  3 / 338", one per page -- until
     they went empty on 2026-09-13, when the number moved into a phantom.
-    It scopes nothing now, and it stays assigned for the folded suffix the
-    native find panel will search (docs/PLAN.md, item 1, step 2). What has
-    to hold meanwhile: it ships, it is hidden, it is found rather than
-    spelled, and it never spins on the empty lines that are all the buffer
-    holds.
+    Now it scopes one line: the native find panel's host line, one space
+    and a folded suffix (viewer.set_suffix; docs/PLAN.md, item 1, step 2).
+    What has to hold: it ships, it is hidden, it is found rather than
+    spelled, its rule takes the whole host line and no other, and it never
+    spins on the empty lines every other page line is.
 
     These are file tests: viewer.py imports sublime and can never be
     imported here, so the assignment is read with `ast` like everything else
@@ -527,14 +552,34 @@ class TestPageSyntax(unittest.TestCase):
         unhidden syntax is offered in the syntax menu and the palette."""
         self.assertRegex(self.syntax_text(), r"(?m)^hidden:\s*true\s*$")
 
+    def rules(self):
+        """(pattern, scope) for every match rule, in order."""
+        rules = re.findall(r"(?m)^\s+- match:\s*'([^']+)'\s*\n\s+scope:\s*(\S+)",
+                           self.syntax_text())
+        self.assertTrue(rules, "no match rule in %s" % self.SYNTAX)
+        return rules
+
     def test_no_rule_matches_an_empty_page_line(self):
         """write_buffer() writes nothing but empty lines, and a rule that
         matches the empty string -- `.*`, say -- matches it again at the
         end of every one of them and spins the syntax engine."""
-        rules = re.findall(r"(?m)^\s+- match:\s*'([^']+)'", self.syntax_text())
-        self.assertTrue(rules, "no match rule in %s" % self.SYNTAX)
-        for rule in rules:
+        for rule, _scope in self.rules():
             self.assertIsNone(re.compile(rule).match(""), rule)
+
+    def test_the_host_line_is_scoped_as_the_suffix(self):
+        """All of it, space and suffix, by one rule: the colour-scheme step
+        colours `meta.suffix.pdfpane`, and whatever of the line a rule
+        missed would keep the reader's foreground."""
+        host = u" qlorem ipsum · Lorem, dolor"
+        taken = [(scope, found.end()) for rule, scope in self.rules()
+                 for found in [re.compile(rule).match(host)] if found]
+        self.assertEqual(taken, [("meta.suffix.pdfpane", len(host))])
+
+    def test_and_no_line_without_the_space(self):
+        """set_suffix() writes the space first, always; a line that starts
+        with anything else is not one it wrote."""
+        for rule, _scope in self.rules():
+            self.assertIsNone(re.compile(rule).match("qlorem"), rule)
 
     def test_viewer_finds_it_rather_than_spelling_the_path(self):
         """`Packages/PdfPane/...` is only right when the folder happens to

@@ -337,6 +337,34 @@ class PdfPaneReplaceCommand(sublime_plugin.TextCommand):
         self.view.replace(edit, sublime.Region(0, self.view.size()), text)
 
 
+class PdfPaneSpliceCommand(sublime_plugin.TextCommand):
+    """Internal: replace a..b of a PdfPane buffer, and nothing else.
+
+    pdf_pane_replace stays for writing the whole buffer. This is for the
+    host line of the native find panel, which changes on every keystroke:
+    a splice leaves every phantom where Sublime has moved it (docs/PLAN.md,
+    item 1, step 0, item 19), where a rewrite would re-establish them all.
+    viewer.Viewer._splice is the caller, and keeps its cached points in
+    step. Read-only is lifted for the edit alone, as write_buffer() does.
+    """
+
+    def run(self, edit, a, b, text):
+        view = self.view
+        # Refused, not clamped: a region past the end means the caller's
+        # picture of the buffer is wrong, and writing somewhere near it
+        # would hide that. Viewer._splice sees the size did not move, and
+        # the buffer is rewritten.
+        if not 0 <= a <= b <= view.size():
+            print("PdfPane: refused a splice of %r..%r in a buffer of %d "
+                  "characters" % (a, b, view.size()))
+            return
+        view.set_read_only(False)
+        try:
+            view.replace(edit, sublime.Region(a, b), text)
+        finally:
+            view.set_read_only(True)
+
+
 # ------------------------------------------------------------------ opening
 
 class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
@@ -477,15 +505,18 @@ _PRINT_COMMANDS = ("print", "prompt_print")
 #
 # ALWAYS intercepted there, even with nothing to undo, and that is a guard
 # as much as a feature: the buffer behind the phantoms is written by
-# pdf_pane_replace, so Sublime's own undo would take it back to whatever it
-# was before -- and the phantoms hang off its lines. "Nothing to undo" is
-# the right answer and the safe one.
+# pdf_pane_replace and pdf_pane_splice, so Sublime's own undo would take it
+# back to whatever it was before -- and the phantoms hang off its lines.
+# "Nothing to undo" is the right answer and the safe one.
 #
 # The Edit menu will not come through here. A menu dispatch does not reach
 # on_text_command -- measured for File > Save, 2026-08-26 -- so Edit > Undo
-# is Sublime's own. That is the same limit the save refusal has, and the
-# same answer: the buffer is repaired by ensure_buffer() if it is ever
-# damaged, whatever route did it.
+# is Sublime's own, and it can take back a splice of the host line. That is
+# the same limit the save refusal has, and the same answer: the buffer is
+# repaired by ensure_buffer() if it is ever damaged, whatever route did it,
+# and the rewrite leaves no host line (write_buffer resets it). Not by the
+# size alone: an undone splice of the same length keeps it, so
+# buffer_is_ours() reads the host line's text as well.
 _UNDO_COMMANDS = ("undo", "soft_undo")
 _REDO_COMMANDS = ("redo", "soft_redo", "redo_or_repeat")
 

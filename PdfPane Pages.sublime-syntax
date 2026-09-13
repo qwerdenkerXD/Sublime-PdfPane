@@ -1,24 +1,27 @@
 %YAML 1.2
 ---
-# The syntax a PdfPane tab wears. Since 2026-09-13 it scopes nothing, and it
-# is kept, assigned, for the next step.
+# The syntax a PdfPane tab wears. It scopes one thing: the find panel's
+# suffix.
 #
-# It was written to make the page-number lines -- "  3 / 338", one per page
-# -- take the reader's own colour scheme's COMMENT colour instead of its
-# full-strength foreground. Those lines are empty now: the number is drawn by
-# a phantom on the same line (viewer.title()), so the rule below has nothing
-# left to match. The lines themselves stay, one per page, because their
-# rendered height is Layout.chrome and their strip is where a left click
-# reaches Sublime -- viewer.write_buffer() has the reasons.
+# The buffer is one line per page, and the lines are empty -- each page's
+# title is a phantom on its line (viewer.title()), and the line itself is
+# there because its rendered height is Layout.chrome and its strip is where
+# a left click reaches Sublime; viewer.write_buffer() has the reasons. For
+# Sublime's own find panel (docs/PLAN.md, item 1, B') one line at a time is
+# the host line: one space, then a suffix of text for the panel to land on,
+# folded from the character after the space to the line's end
+# (viewer.set_suffix()). The rule below gives that line the scope
+# `meta.suffix.pdfpane`, for the colour-scheme step to colour; folded text
+# does not paint, so what shows is the fold marker.
 #
-# What comes next (docs/PLAN.md, item 1, step 2): Sublime's own find panel is
-# to search a folded suffix written on one page line, after one space, and
-# this file gets the rule for it -- `^ .*`, scoped `meta.suffix.pdfpane` --
-# for the colour-scheme step to colour. viewer.prepare_view() assigns it by
-# resource path, found through find_resources, so the tab already wears it.
+# Until 2026-09-13 this file dimmed the page-number lines, "  3 / 338", to
+# the reader's comment colour, on the argument that a clobbered buffer
+# should look wrong until it is repaired. That no longer weighs: the size
+# check in poll() repairs one within a tick (125 ms).
 #
-# `hidden: true` keeps it out of the syntax menu and the command palette:
-# nobody should ever choose this for a file.
+# viewer.prepare_view() assigns it by resource path, found through
+# find_resources. `hidden: true` keeps it out of the syntax menu and the
+# command palette: nobody should ever choose this for a file.
 
 name: PdfPane Pages
 hidden: true
@@ -26,10 +29,7 @@ scope: text.pdfpane
 
 contexts:
   main:
-    # The page-number rule, which matches nothing write_buffer() writes any
-    # more. Kept rather than emptied until step 2 replaces it: a context with
-    # no rule at all has never been tried in the editor, and this one is
-    # known to parse. Anchored at both ends and never empty, so it cannot
-    # spin on the empty lines that are all a PdfPane buffer holds.
-    - match: '^ *\d+ / \d+$'
-      scope: comment.line.page-number.pdfpane
+    # The host line, from its space to its end. Never empty, so it cannot
+    # spin on the empty lines that every other page line is.
+    - match: '^ .*'
+      scope: meta.suffix.pdfpane

@@ -76,12 +76,27 @@ job in flight — that is how the links race above was reproduced.
   document built under `/home` whose recorded paths Windows cannot open.
 - `phantom_probe.py` — what `apply_phantoms()` costs at 338, 782 and 1000
   pages, against Sublime's **own** `PhantomSet.update()` copied out of
-  `Lib/python33/sublime.py`. The stub's `PhantomSet` is a one-line no-op, so
+  `Lib/python33/sublime.py` into `buffer_view.py`. The stub's `PhantomSet` is a one-line no-op, so
   the diff — the interesting half of that question — is invisible without
   it. Answers "does the diff already make this cheap": yes for the redraw,
   no for the O(pages) paid to reach it. Also holds the page titles: two
   phantoms per page, the title inline and first, re-titled when the outline
   arrives, the line height changes or a title runs past its page.
+- `suffix_probe.py` — **the find panel's host line** (step 2 of the native
+  find plan): a space and a folded suffix put on one page line, replaced,
+  moved and taken away. The fold must equal the suffix after every splice,
+  no fold may start at a phantom's point, the cached points are shifted
+  rather than rebuilt and still equal a fresh `text_point` list, a keystroke
+  pushes nothing, and Edit ▸ Undo from the menu is repaired with the host
+  reset -- a same-length splice undone included, and a keystroke that
+  comes before the repair. Also times a keystroke at 782 pages.
+- `buffer_view.py` is not a probe: it is the view those checks need, with a
+  real buffer whose `replace` moves phantoms and folds the way the editor
+  was measured moving them (a fold that keeps its start through a replace
+  would let a missing refold pass), and the copy of Sublime's `PhantomSet`
+  that `phantom_probe.py` uses too. The view's side of that PhantomSet is
+  timed as the fake's and taken off every timing, so the numbers stay the
+  viewer's own.
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
   settings writes say anything new. 240 polls, 12.
 - `hits_probe.py` — what a highlight band costs in phantom html at real

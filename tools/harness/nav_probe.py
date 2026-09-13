@@ -181,7 +181,8 @@ check("and a reopen does not walk the page backwards",
 # the pages embedded in the PDF's source.
 #
 # Since 2026-09-13 the lines are EMPTY -- the number is a phantom's -- and
-# buffer_is_ours() is one exact question: is the size n - 1?
+# buffer_is_ours() is one exact question: is the size n - 1, plus the find
+# panel's host line while one is laid? That second half is suffix_probe.py's.
 v.write_buffer()
 n = v.n_pages()
 check("write_buffer gives one EMPTY line per page",
@@ -294,9 +295,9 @@ check("and Forward once there is somewhere forward",
 
 # -- and the syntax the tab wears is actually FOUND -------------------------
 #
-# It scopes nothing since the page lines went empty, and it is kept for the
-# folded suffix of the native find plan, which needs a scope of its own. The
-# part that can silently not happen: Sublime does not report an
+# Since the page lines went empty it scopes one thing, the native find
+# panel's folded suffix on the host line. The part that can silently not
+# happen: Sublime does not report an
 # assign_syntax to a path that does not exist -- the tab simply keeps Plain
 # Text. The harness's find_resources globs the real directory, so this runs
 # the shipped lookup against the real file rather than a canned answer.

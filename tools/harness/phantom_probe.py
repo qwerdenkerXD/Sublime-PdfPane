@@ -3,9 +3,9 @@
 The review asked whether re-pushing a phantom for every page of the document
 three to five times a second is a problem, and said to measure it before
 deciding. It is measured here against Sublime's OWN PhantomSet, copied out of
-`Lib/python33/sublime.py` of the installed ST 4200 -- the harness stub is a
-one-line no-op, so without the real algorithm the interesting half of the
-question is invisible.
+`Lib/python33/sublime.py` of the installed ST 4200 into buffer_view.py -- the
+harness stub is a one-line no-op, so without the real algorithm the
+interesting half of the question is invisible.
 
 What it says:
 
@@ -18,10 +18,12 @@ What it says:
     crossings are on top and cannot be measured from here, which is the
     reason to cut them rather than to argue about them.
 
-So the viewer caches the text points (they move only when the buffer is
-rewritten, and view.size() notices) and skips the push outright when the
-content list is the same objects as the one already up. This probe measures
-both, and then checks that neither changes what is drawn.
+So the viewer caches the text points (they move when the buffer is
+rewritten, which view.size() notices, and when the find panel's host line is
+spliced, which shifts them in place -- suffix_probe.py holds that half) and
+skips the push outright when the content list is the same objects as the one
+already up. This probe measures both, and then checks that neither changes
+what is drawn.
 
 Since 2026-09-13 every page has a second phantom, its title, so the list is
 twice as long. Measured here, three runs each: a push that redraws one page
@@ -40,60 +42,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.viewer as V
 from PdfPane.layout import Layout
+from buffer_view import API, Phantoms, RealPhantom, RealPhantomSet
 
 FAIL = []
-API = {"text_point": 0, "query_phantoms": 0, "add_phantom": 0, "erase": 0}
 
 
 def check(label, ok, detail=""):
     print("%-56s %s %s" % (label, "PASS" if ok else "FAIL", detail))
     if not ok:
         FAIL.append(label)
-
-
-# -- Sublime's own Phantom/PhantomSet, from Lib/python33/sublime.py (4200).
-# Only the three sublime_api calls are replaced, by counters.
-
-class RealPhantom:
-    def __init__(self, region, content, layout, on_navigate=None):
-        self.region = region
-        self.content = content
-        self.layout = layout
-        self.on_navigate = on_navigate
-        self.id = None
-
-    def to_tuple(self):
-        return ((self.region.a, self.region.b), self.content, self.layout,
-                self.on_navigate)
-
-
-class RealPhantomSet:
-    _next_id = [0]
-
-    def __init__(self, view, key=""):
-        self.view = view
-        self.key = key
-        self.phantoms = []
-
-    def update(self, new_phantoms):
-        new_phantoms = {p.to_tuple(): p for p in new_phantoms}
-        API["query_phantoms"] += len(self.phantoms)
-        regions = [p.region for p in self.phantoms]
-        for phantom, region in zip(self.phantoms, regions):
-            phantom.region = region
-        current = {p.to_tuple(): p for p in self.phantoms}
-        for key, p in new_phantoms.items():
-            try:
-                p.id = current[key].id
-            except KeyError:
-                RealPhantomSet._next_id[0] += 1
-                p.id = RealPhantomSet._next_id[0]
-                API["add_phantom"] += 1
-        new_ids = set([p.id for p in new_phantoms.values()])
-        for p in self.phantoms:
-            if p.id not in new_ids:
-                API["erase"] += 1
-        self.phantoms = [p for p in new_phantoms.values()]
 
 
 sublime.Phantom = RealPhantom
@@ -104,11 +61,15 @@ class Box:
         self.w_pt, self.h_pt = 595.0, 842.0
 
 
-class FakeView:
+# A buffer of empty lines whose points never move -- text_point is row * 12
+# -- so the phantoms stay where they were put. buffer_view.BufferView is the
+# view whose text moves them.
+class FakeView(Phantoms):
     line_px = 18.0                      # round 18's line height
     extent = None                       # what layout_extent() answers
 
     def __init__(self):
+        Phantoms.__init__(self)
         self._s = sublime._Settings()
         self._st = {}
         self._size = 0
@@ -162,13 +123,16 @@ def title_of(v, page): return v.ps.phantoms[2 * page]
 def page_of(v, page): return v.ps.phantoms[2 * page + 1]
 
 
-def timed(fn, rounds=20):
+def timed(fn, view, rounds=20):
+    # Less what the view's side of PhantomSet cost: in the editor those are
+    # API calls, and buffer_view.Phantoms charges them to the fake.
     for k in API:
         API[k] = 0
+    view.fake_seconds = 0.0
     t = time.perf_counter()
     for i in range(rounds):
         fn(i)
-    return (time.perf_counter() - t) / rounds * 1000
+    return (time.perf_counter() - t - view.fake_seconds) / rounds * 1000
 
 
 print("Sublime's own PhantomSet.update(), per apply_phantoms() call:")
@@ -185,13 +149,13 @@ for n in (338, 782, 1000):
         v._pushed = None
         v.apply_phantoms()
 
-    ms = timed(uncached)
+    ms = timed(uncached, v.view)
     print("%6d  %-26s %8.2f %8d %8d %8.1f %8.1f"
           % (n, "unchanged, no caching", ms, API["text_point"] / 20,
              API["query_phantoms"] / 20, API["add_phantom"] / 20,
              API["erase"] / 20))
 
-    ms = timed(lambda i, v=v: v.apply_phantoms())
+    ms = timed(lambda i, v=v: v.apply_phantoms(), v.view)
     print("%6d  %-26s %8.2f %8d %8d %8.1f %8.1f"
           % (n, "unchanged, as shipped", ms, API["text_point"] / 20,
              API["query_phantoms"] / 20, API["add_phantom"] / 20,
@@ -202,7 +166,7 @@ for n in (338, 782, 1000):
         v._html.pop(i % n, None)
         v.apply_phantoms()
 
-    ms = timed(one_page)
+    ms = timed(one_page, v.view)
     print("%6d  %-26s %8.2f %8d %8d %8.1f %8.1f"
           % (n, "one page redelivered", ms, API["text_point"] / 20,
              API["query_phantoms"] / 20, API["add_phantom"] / 20,

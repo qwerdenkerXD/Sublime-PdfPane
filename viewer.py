@@ -969,6 +969,9 @@ class Viewer:
         self._pushed = None
         self._points = []
         self._points_size = -1
+        # The page line holding the find panel's folded suffix, as (page,
+        # suffix text), or None while every line is empty. See set_suffix.
+        self._host = None
         # What update_status last wrote, so poll() can stay quiet.
         self._status_line = None
 
@@ -1333,9 +1336,17 @@ class Viewer:
         instead -- see title(). Sublime's find matching the digits, and
         ctrl+a copying them, went with it.
 
-        buffer_is_ours() compares the size this writes, exactly.
+        buffer_is_ours() compares the size this writes, exactly, plus the
+        host line's space and suffix while set_suffix() has laid one.
         """
         n = self.n_pages()
+        # Our fold goes before the text it folded. Nothing measured says
+        # whether a fold outlives a replace of all of its text, and one left
+        # at the host line's start would hide that page's title and page in
+        # the buffer about to be written (step 0, item 14). The whole buffer,
+        # not suffix_region(): a repair runs over a buffer that is not ours.
+        if self._host is not None:
+            self.view.unfold(sublime.Region(0, self.view.size()))
         self.view.set_read_only(False)
         self.view.run_command("pdf_pane_replace", {"text": "\n" * (n - 1)})
         self.view.set_read_only(True)
@@ -1367,6 +1378,12 @@ class Viewer:
         self._points = []
         self._points_size = -1
         self._pushed = None
+        # And no line holds a suffix: what was just written is empty lines.
+        # So every rebuild and every repair starts clean, including the one
+        # after Edit > Undo from the menu took back a splice -- that route
+        # reaches no hook (see _UNDO_COMMANDS in pdfpane.py), and
+        # buffer_is_ours() is what notices it.
+        self._host = None
 
     def buffer_is_ours(self):
         """Is the buffer still one empty line per page?
@@ -1379,13 +1396,16 @@ class Viewer:
 
         Every offset in layout.py is derived from the one-line-per-page
         shape, so that shape is the invariant, and anything that could have
-        disturbed it asks here rather than assuming. One question, and an
-        exact one: write_buffer() writes n - 1 newlines and nothing else,
-        so the buffer is ours when its size is n - 1. It took two while the
-        lines held numbers -- the line count, and whether the last line was
-        the one write_buffer() would have written -- because a clobber could
-        keep the count and lose the text. A PDF of n pages is far longer
-        than n - 1 bytes.
+        disturbed it asks here rather than assuming. write_buffer() writes
+        n - 1 newlines and nothing else, and set_suffix() adds one space and
+        the suffix to one line of them, so the buffer is ours when its size
+        is n - 1 plus that host line's length -- a PDF of n pages is far
+        longer than n - 1 bytes -- and, while there is a host line, when it
+        says what set_suffix() wrote. The second half because a size can be
+        kept while the text is lost: Edit > Undo from the menu takes back a
+        splice of the same length and changes no size (found in review,
+        2026-09-13). The page-number lines needed two questions for the
+        same reason, the line count and the last line's text.
 
         Answers True when it cannot tell. A rebuild replaces the reader's
         buffer, and doing that on a guess is worse than not doing it: the
@@ -1393,8 +1413,20 @@ class Viewer:
         """
         if not self.layout or not self.view.is_valid():
             return True
+        # Read once. poll() asks from the async thread, so it can see the
+        # buffer and the host from either side of a splice and answer False
+        # for a buffer that is ours; the repair it schedules asks again on
+        # the UI thread, where the two agree, and does nothing.
+        host = self._host
         try:
-            return self.view.size() == self.n_pages() - 1
+            if host is None:
+                return self.view.size() == self.n_pages() - 1
+            page, text = host
+            if self.view.size() != self.n_pages() + len(text):
+                return False
+            start = self._line_start(page)
+            return self.view.substr(sublime.Region(
+                start, start + 1 + len(text))) == " " + text
         except Exception:
             return True
 
@@ -1407,8 +1439,13 @@ class Viewer:
         self._repairing = False
         if self.buffer_is_ours():
             return False
-        print("PdfPane: the buffer of %s is not one line per page any more "
-              "-- rebuilding it" % os.path.basename(self.path))
+        self._rewrite_buffer("the buffer of %s is not one line per page any "
+                             "more" % os.path.basename(self.path))
+        return True
+
+    def _rewrite_buffer(self, why):
+        """Write the buffer again because our picture of it was wrong."""
+        print("PdfPane: %s -- rebuilding it" % why)
         # Where the reader was on the last tick at which the buffer still
         # described pages. Overriding whatever self.anchor holds is the
         # point: between the clobber and this repair, anything that takes
@@ -1419,7 +1456,6 @@ class Viewer:
         # exactly where it was.
         self.anchor = self.last_anchor
         self.rebuild_buffer()
-        return True
 
     def rebuild_buffer(self):
         """Put the buffer back after Sublime reloaded the file into it.
@@ -1445,6 +1481,153 @@ class Viewer:
         self._html.clear()
         self.apply_phantoms()
         self.restore_anchor()
+
+    # -- the host line -----------------------------------------------------
+    #
+    # Sublime's own find panel searches the buffer, and a PdfPane buffer is
+    # empty lines. So for the native find panel (docs/PLAN.md, item 1, B')
+    # one page line at a time carries text for it to land on: one space,
+    # then a suffix, folded from the character after the space to the
+    # line's end. What is here knows that shape and nothing about find --
+    # the decoder decides what the suffix says. UI thread only: all of it
+    # writes to the view.
+    #
+    # None of it touches the selection. Folding moves a caret inside the
+    # fold to the fold's end, so whoever calls these re-parks it afterwards.
+
+    def set_suffix(self, page, text):
+        """Put `text` on page `page`'s line, folded. Returns its region.
+
+        On the line that already holds the suffix, one splice replaces it;
+        on another, the old host line is emptied and " " + text inserted at
+        the new line's start. An empty `text` takes the suffix away, as
+        clear_suffix() does, and returns None: a host line of one space
+        would have nothing to fold and nothing to be found.
+
+        None, too, when a splice did not take. The buffer has then been
+        rewritten -- every line empty, no suffix anywhere, every phantom
+        pushed again -- so the caller holds nothing laid, exactly as after
+        clear_suffix(), and lays the suffix again if it still wants one.
+        """
+        if not text:
+            self.clear_suffix()
+            return None
+        # Both are the caller's bugs, and neither would be noticed: a
+        # newline keeps the size buffer_is_ours() compares while moving
+        # every line after it off its page, and text_point() clamps a page
+        # past the end to the last line.
+        if "\n" in text:
+            raise ValueError("a suffix is one line: %r" % (text,))
+        if not 0 <= page < self.n_pages():
+            raise ValueError("no page %r in %d" % (page, self.n_pages()))
+        self.ensure_buffer()
+        if self._host is not None and self._host[0] == page:
+            old = self.suffix_region()
+            done = self._splice(page, old.begin(), old.end(), text)
+            start = old.begin() - 1
+        else:
+            done = self._remove_host()
+            if done:
+                start = self._line_start(page)
+                # At the line's start, where its title and its page are: a
+                # phantom at an insertion point stays there (step 0, item
+                # 19), so both end up in front of the space, and the fold
+                # after the space cannot hide them (item 14).
+                done = self._splice(page, start, start, " " + text)
+        if not done:
+            self._rewrite_buffer("a splice of the host line in %s did not "
+                                 "take" % os.path.basename(self.path))
+            return None
+        self._host = (page, text)
+        region = sublime.Region(start + 1, start + 1 + len(text))
+        # Every time, the exact region, and never "only if lost": a fold
+        # does not follow a replace of its text. Sublime's replace diffs the
+        # old text against the new, and in round 19 (item 19) a suffix at
+        # (3, 42) was left with its fold at (9, 42) -- six characters of it
+        # unfolded -- until a refold in the same call merged it back.
+        self.view.fold(region)
+        return region
+
+    def clear_suffix(self):
+        """Take the host line's space and suffix away: every line empty."""
+        self.ensure_buffer()
+        if not self._remove_host():
+            self._rewrite_buffer("a splice of the host line in %s did not "
+                                 "take" % os.path.basename(self.path))
+
+    def _remove_host(self):
+        """clear_suffix() without its repairs. False if the splice failed.
+
+        Both callers have just run ensure_buffer(), so _host describes the
+        buffer. It did not always: between Edit > Undo from the menu and
+        the next poll() -- up to 125 ms -- it described a line that was not
+        there, and a splice computed from it deleted across the next page
+        lines or was refused and folded over anyway, hiding three pages'
+        titles and pages (found in review, 2026-09-13; item 14).
+        """
+        region = self.suffix_region()
+        if region is None:
+            return True
+        # Unfolded by the exact region before its text goes, rather than
+        # left to go with it: a fold does not follow its text faithfully
+        # (item 19), and one left behind at the line's start would sit
+        # where the title and the page are (item 14).
+        self.view.unfold(region)
+        if not self._splice(self._host[0], region.begin() - 1, region.end(),
+                            ""):
+            return False
+        self._host = None
+        return True
+
+    def suffix_region(self):
+        """Where the suffix is, or None while no line holds one."""
+        if self._host is None:
+            return None
+        page, text = self._host
+        start = self._line_start(page)
+        return sublime.Region(start + 1, start + 1 + len(text))
+
+    def _splice(self, line, a, b, text):
+        """Replace a..b, which lies on page line `line`, with `text`.
+
+        True if the buffer's size moved by what that asks for. A splice that
+        did not take -- pdf_pane_splice refuses a region outside the buffer
+        -- must not be folded over, or the fold lands on lines it was never
+        meant for. A splice of the same length cannot be told by its size,
+        and needs no telling: its region was read from a buffer that
+        ensure_buffer() had just found ours, so it lies inside it.
+
+        The cached line starts are shifted rather than thrown away: nothing
+        up to `line` moved, everything after it moved by the same delta, and
+        Sublime has moved the phantoms with their points already -- round 19
+        found the next push keeping every phantom, adding and erasing none
+        (item 19). So `_pushed` stays, and apply_phantoms, finding the size
+        it expects, calls no text_point() and pushes nothing: a keystroke is
+        one splice, one refold and a shift of integers.
+        """
+        size = self.view.size()
+        fresh = self._points_fresh(size)
+        self.view.run_command("pdf_pane_splice",
+                              {"a": a, "b": b, "text": text})
+        delta = len(text) - (b - a)
+        if self.view.size() != size + delta:
+            return False
+        if fresh:
+            after = self._points[line + 1:]
+            self._points[line + 1:] = [point + delta for point in after]
+            self._points_size += delta
+        return True
+
+    def _points_fresh(self, size=None):
+        """Do apply_phantoms' cached line starts describe the buffer now?"""
+        if size is None:
+            size = self.view.size()
+        return len(self._points) == self.n_pages() \
+            and self._points_size == size
+
+    def _line_start(self, page):
+        return self._points[page] if self._points_fresh() \
+            else self.view.text_point(page, 0)
 
     # -- phantoms ----------------------------------------------------------
 
@@ -1700,10 +1883,13 @@ class Viewer:
         #
         # Two cuts, both of which change nothing about what is drawn:
         #
-        #  * the text points are cached. They move only when the buffer is
+        #  * the text points are cached. They move when the buffer is
         #    rewritten, and view.size() is the one cheap question that
         #    notices -- including the external reload rebuild_buffer() exists
-        #    for, which no flag of ours would have seen.
+        #    for, which no flag of ours would have seen. And they move when
+        #    the host line is spliced, which _splice() shifts in place,
+        #    keeping the size in step, so the find panel's keystrokes cost
+        #    no text_point() and no push.
         #  * a push whose content list is the same objects as the one already
         #    up is skipped. html() and title() are memoised, so unchanged
         #    pages come back identical; PhantomSet would reach the same
@@ -1711,10 +1897,9 @@ class Viewer:
         #    338 phantoms of 200 KB each costs more than the push it would
         #    save. The titles are in the list too, or a title that changed
         #    alone -- the outline arriving -- would never be pushed.
-        size = view.size()
-        if len(self._points) != n or size != self._points_size:
+        if not self._points_fresh():
             self._points = [view.text_point(i, 0) for i in range(n)]
-            self._points_size = size
+            self._points_size = view.size()
             self._pushed = None     # the regions moved; nothing is reusable
         # Two per page, at the same point, in this order: the title, then
         # the page. The order the probe rounds of 2026-09-12 laid out.
@@ -5267,10 +5452,9 @@ def prepare_view(view, path):
         s.set(key, value)
     view.set_scratch(True)
     # OURS, not Plain Text. It dimmed the page-number lines until they went
-    # empty on 2026-09-13, and it scopes nothing now; it stays assigned for
-    # the folded suffix the native find panel will search, which needs a
-    # scope of its own (docs/PLAN.md, item 1, step 2).
-    # `PdfPane Pages.sublime-syntax` carries the rest.
+    # empty on 2026-09-13; now it scopes the host line's folded suffix, the
+    # text the native find panel searches (set_suffix), so a colour scheme
+    # can reach it. `PdfPane Pages.sublime-syntax` carries the rest.
     view.assign_syntax(page_syntax())
     # ONE EMPTY REGION, which is neither of the two obvious answers and is
     # the only one that leaves the status bar alone. Sublime describes the
