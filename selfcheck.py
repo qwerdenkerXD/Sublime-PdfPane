@@ -477,8 +477,10 @@ class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
         for key, scope, fractions, flags, note in self.SETS:
             wanted = sorted({max(1, min(pages, int(round(f * pages))))
                              for f in fractions})
-            # One character: the page line's newline. The lines are empty
-            # since 2026-09-13, and view.line() of an empty line is an empty
+            # One character: the page line's first -- its newline, or on the
+            # line holding the find panel's suffix, the space in front of
+            # it. The lines are empty since 2026-09-13, one of them but for
+            # that line, and view.line() of an empty line is an empty
             # region, which draws nothing -- control included, so every
             # set would read "does not show". DRAW_EMPTY would draw it as a
             # bar, fill or no fill, and lose the DRAW_NO_FILL question.
@@ -746,7 +748,8 @@ def _live_widget(window, surface="prompt"):
     measurement about the chips does: the review's judgement on Sublime's
     panel is that its dead buttons cannot be hidden, so controls of ours
     there would sit beside three inert ones. Ours has no such problem, and
-    ours is what ships by default (`find_ui: "prompt"`).
+    ours was what shipped by default then (`find_ui: "prompt"`, a setting
+    gone since Sublime's panel became the find UI and ours its fallback).
     """
     prompt = findui.bar_for(window)
     ours = prompt.widget if prompt is not None else None

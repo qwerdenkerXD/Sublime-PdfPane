@@ -167,7 +167,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 1. **Plan Sublime's native find panel into PdfPane** (his decision, 2026-09-12). **Where
    the planning stands (2026-09-13):** the plan is complete. All seven steps are written
    below under *"The plan, step by step"*. **Building began 2026-09-13, in the plan's
-   order (his decision): steps 1 to 4 are built**, each step following the same routine —
+   order (his decision): steps 1 to 5 are built**, each step following the same routine —
    an implementer agent, my review, an adversarial reviewer agent, then the commit. His
    editor checks wait until every step is built (his choice); VERIFY holds them. The
    original entry follows. His design B′, "the decoy line": the panel's buttons dispatch nothing, so
@@ -885,6 +885,55 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      opens find with an empty field. In the editor (VERIFY): step 0's scenarios on a real
      PDF, namely typing mid-page, the buttons, the toggles, Find All, F3 in and out of the
      panel, escape then F3, the menu's Find Next, and two PDF tabs.
+   - **Built 2026-09-13**, in five rounds with four adversarial reviews, each of which
+     found real bugs. Everything listed under *"What goes"* is gone, the `find_ui` setting
+     included. `viewport.py` holds `ViewportRestore`: set at +0, check at +16, one retry,
+     per event. At the bottom of the document it counts a view that stopped short of its
+     target and within 32 px of the real bottom as held; the 32 is unmeasured. Beyond the
+     plan:
+     - **The landing handler reads the pending target**, never the last poll, except for
+       a stray shaped like a find match (a non-empty selection that is a real match of
+       the query inside the suffix). Sublime has already scrolled for that one, so it goes
+       back to where the reader was. Anything else stray (a click, a caret) puts back the
+       view as it is now.
+     - **Calibration** reads the selection straight after its own `find_next` returns and
+       takes a predicted landing at once. A later event finds our park and does nothing.
+       Any park of ours, or a landing it did not predict, ends the calibration's mark.
+     - **`_reshow` does the opening itself:** it collapses, and schedules the lay and the
+       calibration, before its `show_panel`. So nothing depends on whether a plugin's
+       `show_panel` reaches `on_window_command`, which is unmeasured. A re-show is marked
+       before the panel shows, so it cannot loop.
+     - **A tab switch with the panel up re-shows** so the toggles read right in the new
+       tab, then hands the focus back to the tab if it was there. Otherwise the next key
+       (space, `n`, `/`) would replace the query. A queued re-show for a tab that is no
+       longer the target is dropped: two tabs activated in one tick ping-ponged 135
+       re-shows. **Open for his confirmation:** this re-show, versus no re-show and a
+       possibly misread toggle in the new tab until the next Find or F3.
+     - **Views are compared by id** (`_same_view`). Sublime hands out a fresh wrapper per
+       call and per callback, so `is` never matched in the editor: ctrl+f laid no decoys
+       and every re-show was dropped. The harness hid it for three review rounds; its
+       stub now hands out fresh wrappers too.
+     - **Decoder: the start `"prev end"`**, backward from the current set's end. From the
+       caret a closed panel leaves (the Find menu's Find Previous) it is a plain `prev`.
+       From the reversed park (In Selection's Find Prev) it is `prev` with
+       `anomaly=True`. `landed()` passes which was ours as `caret`. A differential fuzz
+       (124,512 cases) found no other decoding changed. For step 6: `anomaly` is only
+       traced so far, and In Selection's Find Prev lands on the current set's last copy
+       only in the harness (VERIFY §10).
+     - **`landing_waits()` needs a live watcher.** After a module reload (a Package
+       Control upgrade), a suffix nobody laid is taken away rather than freezing the poll.
+       Escape also empties the queued presses.
+   - **Found in review, not built, his decision:** after a restart, a cloned PDF view has
+     its own Viewer. Once one clone lays a suffix, the other's poll takes the buffer for
+     a foreign one and rewrites it. Restored clones already got two Viewers; the
+     rewriting is new with step 5. The fix is about ten lines (`buffer_is_ours` accepts a
+     host laid by any view on the same `buffer_id()`, and clones share one host). My
+     recommendation: a separate commit before step 6.
+   - **Harness:** late delivery in one-tick, two-tick and "applied late" modes; a
+     time-ordered `advance()` that raises at its limit; fresh View wrappers; a fake
+     bottom 3 px off the formula so the clamp cannot confirm itself. 681 tests, 19
+     probes, and 73 mutations, each failing its named check. The editor-only questions
+     are in VERIFY §10.
 
    **Step 6 — the edge cases.** The safety net for when the model of Sublime's find stops
    holding, and the panel features and editor habits that do not fit a PDF.

@@ -36,18 +36,19 @@ sys.path.insert(0, HERE)
 # `import sublime` in either one turns the whole suite into an ImportError
 # traceback, which is a much worse message than the one below.
 PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py",
-                "synctex.py", "decoys.py", "scheme.py"]
+                "synctex.py", "decoys.py", "scheme.py", "viewport.py"]
 
 RULE = "=" * 72
 
-# Every module of the package, including the three the test suite can never
-# import because they need the plugin host. Those three are 4,000 lines that
-# nothing else checks even for a typo -- and a NameError in one of them is
-# not a failing test, it is a dead thread in someone's editor with a
-# traceback in a console they are not looking at.
-ALL_MODULES = ["decoys.py", "layout.py", "overlay.py", "pdfpane.py",
-               "pdftext.py", "renderer.py", "scheme.py", "selfcheck.py",
-               "synctex.py", "viewer.py"]
+# Every module of the package, including the four the test suite can never
+# import because they need the plugin host. Those four are 14,000 lines
+# that nothing else checks even for a typo -- and a NameError in one of them
+# is not a failing test, it is a dead thread in someone's editor with a
+# traceback in a console they are not looking at. test_wiring.py holds this
+# list to every module there is.
+ALL_MODULES = ["decoys.py", "findui.py", "layout.py", "overlay.py",
+               "pdfpane.py", "pdftext.py", "renderer.py", "scheme.py",
+               "selfcheck.py", "synctex.py", "viewer.py", "viewport.py"]
 
 
 def lint():
@@ -70,7 +71,8 @@ def lint():
     except ImportError:
         print(RULE)
         print("pyflakes is not installed, so the modules that need Sublime")
-        print("(viewer.py, pdfpane.py, selfcheck.py) were not checked at all.")
+        print("(viewer.py, pdfpane.py, selfcheck.py, findui.py) were not")
+        print("checked at all.")
         print("  pip install pyflakes")
         print(RULE)
         print("")

@@ -515,6 +515,10 @@ def starts(layout, suffix_start, origin=None, last_landing=None):
     buffer. Every start is one the probe measured Sublime using:
       next            Find, forward from the parked current set's larger end
       prev            Find Prev, backward from its smaller end
+      prev end        backward from its larger end, onto the current set's
+                      last copy: the Find menu's Find Previous from the
+                      caret a closed panel leaves there, or In Selection's
+                      Find Prev inside the park (review of 2026-09-13)
       research        a toggle's re-search: from rule 1's origin, or wrapped
                       from the current set's start or the buffer's start
       next on         round 9: Find going on from Sublime's own last hit,
@@ -528,6 +532,7 @@ def starts(layout, suffix_start, origin=None, last_landing=None):
     current_end = suffix_start + layout.current.end
     found = {"next": [(current_end, False)],
              "prev": [(current_start, True)],
+             "prev end": [(current_end, True)],
              "research": [(current_start, False), (0, False)],
              "next on": [], "prev on": [], "typed": []}
     if origin is not None:
@@ -550,6 +555,33 @@ def reproduce(find, query, landing, starts):
     """
     begin, end = min(landing), max(landing)
     found = []
+    for toggles, pattern, call in _hypotheses(query):
+        for point, reverse in starts:
+            got = find(pattern, point, call._replace(reverse=reverse))
+            if got is not None and min(got) == begin and max(got) == end:
+                found.append(toggles)
+                break
+    return found
+
+
+def landings(find, query, starts):
+    """Every (begin, end) `find` lands on from `starts`, under any toggles.
+
+    Where a search of Sublime's own can land before it has: the wiring
+    marks its calibration's find_next with them, so the landing is known
+    for its own whenever it arrives (review of 2026-09-13).
+    """
+    found = set()
+    for _toggles, pattern, call in _hypotheses(query):
+        for point, reverse in starts:
+            got = find(pattern, point, call._replace(reverse=reverse))
+            if got is not None:
+                found.add((min(got), max(got)))
+    return found
+
+
+def _hypotheses(query):
+    """(toggles, pattern, call) for each of the eight toggle combinations."""
     for toggles in _TOGGLE_SETS:
         pattern, call = query, toggles
         if toggles.literal and toggles.whole_word:
@@ -558,12 +590,7 @@ def reproduce(find, query, landing, starts):
             # whole word runs as an escaped regex with WHOLEWORD.
             pattern = escape_regex(query)
             call = toggles._replace(literal=False)
-        for point, reverse in starts:
-            got = find(pattern, point, call._replace(reverse=reverse))
-            if got is not None and min(got) == begin and max(got) == end:
-                found.append(toggles)
-                break
-    return found
+        yield toggles, pattern, call
 
 
 def _as_flags(stored, toggles):
@@ -629,7 +656,7 @@ def _fresh_kind(where):
 
 
 def decide(find, layout, suffix_start, selection, stored, command=None,
-           typed=False, origin=None, last_landing=None):
+           typed=False, origin=None, last_landing=None, caret=False):
     """What the reader pressed, from where Sublime's find left `selection`.
 
     `selection` is the view's regions as (a, b) pairs, absolute.
@@ -645,6 +672,9 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
     it to the suffix's start, and Sublime moves its own points through a
     replace by diffing the text (step 0 item 19), which moved() does not
     model. The typed start after a keystroke needs a measurement in step 5.
+    `caret` says the selection the search started from was a caret at the
+    current set's end, what a closed panel leaves: a landing only "prev end"
+    reproduces is then a plain step back, and In Selection's otherwise.
     Returns a Decoded.
 
     The handler's table, in the probe's order: a key's name decides the verb
@@ -669,6 +699,8 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
         if verb == "all":
             return Decoded(verb, stored, False, False, why, None, False)
         found = reproduced(verb)
+        if verb == "prev" and not found and _from_end(where, reproduced):
+            return _end_prev(stored, why, caret)
         going_on = [] if found else reproduced(verb + " on")
         return _read(verb, why, where, stored, found or going_on, None,
                      bool(going_on))
@@ -692,6 +724,8 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
         return _stray(stored, "an empty selection; find always selects "
                               "its match")
     fresh = {kind: reproduced(kind) for kind in _FRESH}
+    if not any(fresh.values()) and _from_end(where, reproduced):
+        return _end_prev(stored, "the current set's last copy", caret)
     going_on = {verb: reproduced(verb + " on") for verb in _CONTINUING}
     if not any(fresh.values()) and not any(going_on.values()):
         # Rule 10, in any area: every real landing is reproduced by
@@ -753,6 +787,33 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
     flags, note = closest(stored, reproduced)
     return Decoded(verb, flags, False, False, "%s; %s" % (why, note),
                    predicted, continued)
+
+
+def _from_end(where, reproduced):
+    """A current-set landing Find Previous makes backward from the current
+    set's end ("prev end" in starts())."""
+    return where.area == CURRENT and bool(reproduced("prev end"))
+
+
+def _end_prev(stored, why, caret):
+    """Find Previous backward from the current set's end: a step back, in
+    the current set, so the options stay either way.
+
+    From the caret a closed panel leaves there it is the Find menu's Find
+    Previous, which a rule predicts: no anomaly. From the park it is In
+    Selection's Find Prev searching inside the parked current set, which no
+    rule predicts: flagged, for the edge-cases step's "In selection" message
+    (review of 2026-09-13, X3). The landing is the same last copy; only
+    where the search started tells them apart.
+    """
+    if caret:
+        return Decoded("prev", stored, False, False,
+                       "%s; Find Previous from a closed panel's caret, so "
+                       "the options stay" % why, None, False)
+    return Decoded("prev", stored, False, True,
+                   "%s; Find Previous inside the parked current set -- In "
+                   "Selection, which no rule predicts -- so the options "
+                   "stay" % why, None, False)
 
 
 def _stray(stored, reason):

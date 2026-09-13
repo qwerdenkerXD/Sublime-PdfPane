@@ -18,7 +18,7 @@ failures this suite exists to catch only appear once a real tool has read a
 real document.
 
 **The purity rule.** `renderer.py`, `layout.py`, `pdftext.py`, `overlay.py`,
-`synctex.py`, `decoys.py` and `scheme.py` must never `import sublime`. `tests/run.py`
+`synctex.py`, `decoys.py`, `scheme.py` and `viewport.py` must never `import sublime`. `tests/run.py`
 refuses to run if one of them does, and a test asserts `sublime` is not in
 `sys.modules`. That is not tidiness — it is what makes the logic that can
 actually be wrong testable at all. When something is hard to test, the answer
@@ -185,8 +185,9 @@ remembered reading place, including the ratchet that walked it backwards one
 page per reopen; `scroll_probe.py` holds the invariant that an on-screen page
 carries a click target for every line of it; `lock_probe.py` drives an
 encrypted document from the prompt to a rendered page; `findui_probe.py`
-drives both find UIs -- Sublime's panel intercepted, and our own bar with
-its phantom and its event listener, none of it reachable from `tests/`.
+drives both find UIs -- Sublime's panel heard through where its find lands
+on a real buffer, and the prompt that is its fallback, none of it reachable
+from `tests/`.
 
 `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to
@@ -200,7 +201,10 @@ the one this machine never takes by itself, and it is where the shipped
 NameError lived.
 
 `sublime.set_timeout(fn, delay)` in the stub keeps a delayed callback out of
-`drain()`; `drain_delayed()` runs those. Without that split a flash that
+`drain()`; `drain_delayed()` runs those, in the order they come due,
+and `advance()` runs everything as the editor's loop would, a zero-delay
+timer that a delayed one queues included, and raises rather than stop
+quietly when its limit leaves timers queued. Without that split a flash that
 clears itself after 1.4 s was cleared by the next drain, and the probe saw
 the state after the timer rather than the state the reader sees.
 

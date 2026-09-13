@@ -1,52 +1,34 @@
-"""PdfPane's find UI: one native input line, and Sublime's panel as an option.
+"""PdfPane's find UI: Sublime's own find panel, and a prompt as its fallback.
 
-`find_ui` chooses:
+Sublime's find panel is the find UI for every reader (docs/PLAN.md, item 1,
+step 5). Its buttons and toggles dispatch no command -- measured three times
+-- so it is heard through what they DO: they move the target view's
+selection. The page line of the search carries a folded, invisible suffix of
+decoys built from the query (decoys.py, laid by Viewer.set_suffix), where
+Sublime's find lands on it says which button or toggle was pressed and with
+which options, and PdfPane's own search does the searching. Design B', "the
+decoy line"; the measured rules it rests on are in
+../PdfPane-Brainstorming/native_find_panel.md, and docs/PLAN.md wins where
+the two differ.
 
-  "prompt"  a native one-line input (the default)
-  "native"  Sublime's own find panel
+Every find action ends in act() -- the panel's keys, F3 in the tab, and the
+landing handler alike -- because "having two paths means they must behave
+the same by construction. If F3 walks differently than 'Find', it is a
+crucial inconsistency."
 
-Four shapes were built to get here, and the three that were discarded are
-worth keeping in writing, because each was discarded for a different reason
-and only one of them was a matter of taste.
-
-1. **Sublime's find panel, adopted.** Its keys can be answered and are:
-   enter, shift+enter, f3 and shift+f3 all reach PdfPane over a PDF tab, and
-   the regex, case and whole-word toggles are honoured. Its BUTTONS cannot
-   be answered at all -- Find, Find Next, Find All and the option toggles
-   dispatch NO command when clicked, nothing prints under
-   sublime.log_commands, so nothing in any package can ever hear them. And
-   nothing in the API reaches panel chrome to hide or grey a control, so
-   they cannot be taken away either. A panel of dead buttons is worse than
-   no panel. It stays available as "native" for anyone who works from the
-   keyboard.
-
-2. **An output panel of ours, carrying minihtml controls.** Possible: four
-   things had to be true and section 14 of the self-check measured all four
-   -- a panel view accepts a phantom, gives a LAYOUT_BLOCK one room,
-   delivers a press on an <a> inside it, and stays open under the press.
-   Rejected on sight all the same: "a Terminal feeling inside a GUI". It is
-   a text buffer with a caret in it.
-
-3. **The same, wearing Sublime's own Widget.sublime-settings and using
-   create_io_panel (4200) for a real input box.** The input field was right.
-   The panel half below it was not.
-
-So: the input field alone. show_input_panel is the native one-line widget --
-the same one Go to Line uses -- it has been in the API since ST3, and there
-is nothing of ours in it to look wrong.
-
-What goes with the panel is the clickable previous/next, and there is
-nowhere left to put them: the API has no button anywhere, and minihtml needs
-a surface. What replaces them is the keyboard, which is where find-next has
-always lived.
-
-**The rule this cost four attempts to learn: a measurement can say a UI is
-possible and never that it is right.** Build what the platform makes native,
-and treat a control surface of your own as the fallback rather than the goal.
+The prompt, show_input_panel's one line, stays as the fallback the
+edge-cases step (step 6) sends a tab to when the model of Sublime's find
+stops holding. How it was the find UI before B', and the three shapes
+rejected on the way to it, is in its docstring. The rule that cost those
+four attempts: a measurement can say a UI is possible and never that it is
+right.
 """
+
+import traceback
 
 import sublime
 
+from . import decoys
 from . import pdftext
 from . import viewer as V
 
@@ -77,7 +59,8 @@ def close_for(window):
 
 
 def forget_view(view):
-    """A PdfPane tab is going away; take its prompt with it."""
+    """A PdfPane tab is going away; take its prompt and its decoys with it."""
+    _TABS.pop(view.id(), None)
     for wid, bar in list(_BARS.items()):
         if bar.target_id == view.id():
             _BARS.pop(wid, None)
@@ -150,32 +133,12 @@ def trace(line):
         del TRACE[:-TRACE_MAX]
 
 
-# "bar" is kept as a spelling of "prompt": it named the output panel that
-# was built and then removed, and someone may have it in their settings.
-MODES = ("prompt", "native", "bar")
-
-
-def mode():
-    chosen = V.settings().get("find_ui", "prompt")
-    if chosen == "bar":
-        return "prompt"
-    return chosen if chosen in MODES else "prompt"
-
-
-# ------------------------------------------------------------------ native
+# ------------------------------------------------------------ the target
 #
-# Sublime's own panel, adopted. Everything it does funnels through a handful
-# of commands -- its Enter, its shift+Enter and its arrow buttons all run
-# find_next and find_prev -- so intercepting those is the whole of driving
-# it, and intercepting the rest is the whole of saying what it cannot do.
-
-# The PdfPane tab each window was last looking at, so the find panel knows
-# what it is searching. Read from a listener rather than from
-# window.active_view(), which is the find WIDGET while the panel has focus.
+# The PdfPane tab each window's find panel is searching, found through a
+# listener rather than window.active_view(), which is the find WIDGET while
+# the panel has focus.
 _ACTIVE = {}
-
-# Coalesced like the bar's, and for the same measured reason.
-_TYPED = {}
 
 # The find panel's input view, per window. Kept rather than looked up:
 # window.views() does not list widgets, so there is no way to find it again
@@ -194,6 +157,16 @@ def note_active(view):
         _FOCUS[window.id()] = "widget"
         trace("activated: the find widget (element=%r)"
               % (view.element() if hasattr(view, "element") else "?"))
+        if not _state(window).hooked and window.active_panel() == "find" \
+                and getattr(view, "element", lambda: None)() == "find:input":
+            # Find > Find... from the menu opens the panel where no hook
+            # sees it, so rule 1's origin stays at whatever caret the tab
+            # had, and a toggle's re-search starts there (review of
+            # 2026-09-13). Shown again by _reshow, it is set. Decided here,
+            # at the activation: _reshow marks the panel before it shows
+            # it, so the activation its own show_panel causes finds it
+            # marked and asks for nothing more.
+            sublime.set_timeout(lambda: _reshow(window), 0)
         return
     if view.settings().get("is_widget"):
         _FOCUS[window.id()] = "other"
@@ -205,12 +178,15 @@ def note_active(view):
         return                              # some other panel; changes nothing
     is_ours = V.for_view(view) is not None
     _FOCUS[window.id()] = "tab"
+    before = _ACTIVE.get(window.id())
     _ACTIVE[window.id()] = view.id() if is_ours else None
     # getattr, because this is a diagnostic and a diagnostic that raises is
     # worse than no diagnostic. Not every view answers every accessor.
     name = getattr(view, "file_name", lambda: None)() or "an untitled view"
     trace("activated: %s -> target is %s"
           % (name, "this tab" if is_ours else "nothing"))
+    if before != _ACTIVE[window.id()]:
+        _target_changed(window, before, view if is_ours else None)
 
 
 def find_widget(window):
@@ -221,10 +197,25 @@ def find_widget(window):
 def forget_window(window):
     if window is not None:
         _ACTIVE.pop(window.id(), None)
-        _TYPED.pop(window.id(), None)
         _WIDGETS.pop(window.id(), None)
         _FOCUS.pop(window.id(), None)
-        _TOGGLES.pop(window.id(), None)
+        _WINDOWS.pop(window.id(), None)
+
+
+def _view_in(window, view_id):
+    for view in window.views():
+        if view.id() == view_id:
+            return view
+    return None
+
+
+def _same_view(a, b):
+    """Are `a` and `b` the same view? By id, never by identity: Sublime
+    hands out a fresh View object from window.views(), active_view() and
+    every listener callback, so `is` is False between two handles to one
+    tab (review of 2026-09-13). View's own == compares ids too; this
+    also answers None safely."""
+    return a is not None and b is not None and a.id() == b.id()
 
 
 def target_of(window):
@@ -234,10 +225,8 @@ def target_of(window):
     view_id = _ACTIVE.get(window.id())
     if view_id is None:
         return None
-    for view in window.views():
-        if view.id() == view_id:
-            return view if V.for_view(view) is not None else None
-    return None
+    view = _view_in(window, view_id)
+    return view if view is not None and V.for_view(view) is not None else None
 
 
 def viewer_of(window):
@@ -258,30 +247,40 @@ def is_find_widget(view):
     return bool(view.settings().get("is_widget"))
 
 
+def widget_text(view):
+    return view.substr(sublime.Region(0, view.size()))
+
+
 def widget_query(view):
-    return view.substr(sublime.Region(0, view.size())).split("\n", 1)[0]
+    return widget_text(view).split("\n", 1)[0]
 
 
-# The find panel's toggles.
+def field_text(window):
+    """All of the find field, what Sublime's own find searches for: the
+    decoys are built from this, and a multi-line paste gets none (rule 8).
+    "" when the field is empty or was never seen."""
+    widget = find_widget(window)
+    return widget_text(widget) if widget is not None else ""
+
+
+def field_query(window):
+    """The find field's first line, what PdfPane's search searches for."""
+    return field_text(window).split("\n", 1)[0]
+
+
+# ------------------------------------------------------------- the options
 #
-# They are NOT settings. Reading them out of the widget's or the window's
-# settings was a guess, and it was measured wrong: "PdfPane: Find options"
-# came back with "nothing that looks like a find flag" on both objects with
-# the toggles on. Nothing in sublime.py reports them either -- the strings
-# case_sensitive, whole_word, preserve_case and in_selection appear zero
-# times in the whole module.
+# ONE state per window, what the search runs with. Under B' the decoder
+# writes it, from where each landing fell (decoys.decide); the prompt's own
+# alt+r, alt+c and alt+w write it too, since the prompt has no landings.
 #
-# They are COMMANDS. Sublime's own keymap binds alt+r, alt+c, alt+w and
-# alt+a to toggle_regex / toggle_case_sensitive / toggle_whole_word /
-# toggle_preserve_case under a find-panel context, and the buttons run the
-# same commands. So the state is tracked by watching those go past, which
-# is the only route that exists.
-#
-# The one thing that cannot be recovered is the state a panel OPENS with:
-# Sublime remembers the toggles across sessions and will not say what it
-# remembered. So tracking starts from off and can be out of step until each
-# toggle has been pressed once -- which is why flipping one says out loud
-# what PdfPane now believes.
+# The toggle COMMANDS -- alt+r, alt+c and alt+w in Sublime's panel run
+# toggle_regex, toggle_case_sensitive and toggle_whole_word -- are no longer
+# a source. They were, by watching them go past, and that could never know
+# the state a panel OPENS with, which Sublime remembers across sessions and
+# tells nobody; and the buttons run no command at all. They are a
+# cross-check now: a toggle that went past is compared with what the next
+# landing read, and the trace says whether the two agree (step 3).
 _TOGGLE_COMMANDS = {
     "toggle_regex": "regex",
     "toggle_case_sensitive": "case",
@@ -295,47 +294,33 @@ _TOGGLE_IGNORED = {
                            "a PDF",
 }
 
-_TOGGLES = {}                           # window id -> {flag: bool}
+
+def options(window):
+    """The search options for this window, a pdftext.Flags."""
+    if window is None:
+        return pdftext.PLAIN
+    return _state(window).options
+
 
 def note_toggle(window, command_name):
     """A find-panel toggle went past. Returns a message, or "".
 
     Called from the command hook and deliberately not replacing anything:
-    the toggle must still happen, this only watches it happen.
+    the toggle must still happen, this only watches it happen. It writes no
+    option (see above), and says nothing about the mode on the status line:
+    "the fact that options are respected is all a user needs" (step 3).
     """
     if window is None:
         return ""
     if command_name in _TOGGLE_IGNORED:
         return "PdfPane: ignoring %s" % _TOGGLE_IGNORED[command_name]
-    flag = _TOGGLE_COMMANDS.get(command_name)
-    if flag is None:
-        return ""
-    state = _TOGGLES.setdefault(window.id(), {})
-    state[flag] = not state.get(flag, False)
-    trace("toggle %s -> %s" % (flag, state[flag]))
-    return "PdfPane: %s %s" % (
-        {"regex": "regular expressions", "case": "case sensitivity",
-         "whole_word": "whole word"}[flag],
-        "ON" if state[flag] else "off")
-
-
-def panel_flags(window):
-    """The search modes for this window. Tracked, and only tracked.
-
-    There used to be a fallback that read the flags out of the widget's and
-    the window's settings. It never returned anything -- the sweep proved
-    the toggles are commands, not settings -- and then it did: something on
-    the window answered `regex` truthy, so the prompt opened saying [regex]
-    before anything had been pressed, and alt+r could not clear it, because
-    toggle() flips the TRACKED value and the tracked value was never the
-    one being read. A fallback that can only be wrong is worse than none.
-    """
-    if window is None:
-        return pdftext.PLAIN
-    tracked = _TOGGLES.get(window.id(), {})
-    return pdftext.Flags(regex=bool(tracked.get("regex")),
-                         case=bool(tracked.get("case")),
-                         whole_word=bool(tracked.get("whole_word")))
+    if command_name in _TOGGLE_COMMANDS and viewer_of(window) is not None:
+        state = _state(window)
+        state.toggled = command_name
+        state.calibration = None        # an event of the reader's
+        trace("toggle %s went past; the landing it causes reads the options"
+              % command_name)
+    return ""
 
 
 def watching(window):
@@ -394,11 +379,10 @@ def diagnostics(window):
     three times: whether the key binding was reached at all.
     """
     asked = [t for t in TRACE if t.startswith("pdf_pane_find_step ran")]
-    steps = [t for t in TRACE if t.startswith("step")]
+    acted = [t for t in TRACE if t.startswith("act ")]
     pre = [t for t in TRACE if t.startswith("pre ")]
-    post = [t for t in TRACE if t.startswith("post ")]
+    landed = [t for t in TRACE if t.startswith("landing ")]
     lines = ["PdfPane: find diagnostics",
-             "  mode                 %s" % mode(),
              "  a PdfPane tab behind %s" % (viewer_of(window) is not None),
              "  the find widget seen %s" % (find_widget(window) is not None),
              "",
@@ -406,11 +390,11 @@ def diagnostics(window):
              % ("YES, %d time(s)" % len(asked) if asked else
                 "NO -- the binding was never even considered"),
              "  Did it reach the PDF's search?         %s"
-             % ("YES, %d time(s)" % len(steps) if steps else "NO"),
+             % ("YES, %d time(s)" % len(acted) if acted else "NO"),
              "  Did the command hooks see find_next?   %s"
              % ("YES, %d time(s)" % len(pre) if pre else "NO"),
-             "  Did it run anyway, after the hook?     %s"
-             % ("YES, %d time(s)" % len(post) if post else "NO"),
+             "  Did Sublime's find land on the decoys? %s"
+             % ("YES, %d time(s)" % len(landed) if landed else "NO"),
              "",
              "  Did anything reach us WHILE THE PANEL",
              "  had the focus?                         %s"
@@ -430,8 +414,8 @@ def diagnostics(window):
              "                                     it: a keymap or",
              "                                     precedence problem, not",
              "                                     a logic one.",
-             "    hooks saw it, post saw it    -> the replacement did not",
-             "                                    take, as with `save`.",
+             "    a button, and no landing      -> Sublime's find found no",
+             "                                    decoys to land on.",
              "",
              "  Trace, oldest first:"]
     lines.extend("    %s" % t for t in TRACE[-60:] or ["(nothing recorded)"])
@@ -457,22 +441,18 @@ def diagnostics(window):
 
 def options_report(window):
     """Which search modes are on, and where they came from."""
-    flags = panel_flags(window)
+    flags = options(window)
     lines = ["PdfPane: search modes",
              "  regular expressions   %s" % ("ON" if flags.regex else "off"),
              "  case sensitivity      %s" % ("ON" if flags.case else "off"),
              "  whole word            %s"
              % ("ON" if flags.whole_word else "off"),
              "",
-             "  These are PdfPane's own, and nothing else can set them.",
-             "  In the prompt they are alt+r, alt+c and alt+w, and the",
-             "  caption says which are on. In \"native\" mode they are",
-             "  tracked by watching Sublime's toggle_regex,",
-             "  toggle_case_sensitive and toggle_whole_word commands go",
-             "  past -- the only route there is, since nothing in the API",
-             "  reports the find panel's state. What that panel OPENS with",
-             "  is remembered by Sublime and told to nobody, so press a",
-             "  toggle twice there if it is out of step.",
+             "  In Sublime's find panel these are read from where its own",
+             "  find lands on the page line holding the search: every",
+             "  landing reads them, and opening the panel runs one find to",
+             "  read them. In the prompt they are alt+r, alt+c and alt+w,",
+             "  and the caption says which are on.",
              "",
              "  There used to be a fallback that read these out of the",
              "  window's and the widget's settings. It was removed: it",
@@ -488,93 +468,770 @@ def open_native(window):
     window.run_command("show_panel", {"panel": "find", "reverse": False})
 
 
-def widget_typed(view):
-    """The find panel's query changed, over a PdfPane tab."""
-    window = view.window()
-    if window is None or viewer_of(window) is None:
-        return
-    gen = _TYPED.get(window.id(), 0) + 1
-    _TYPED[window.id()] = gen
-    text = widget_query(view)
-    sublime.set_timeout(lambda: _native_search(window, gen, text), TYPE_MS)
+# ------------------------------------------------------------------ native
+#
+# Sublime's own panel, heard through its landings (the module's docstring).
+# What arrives, and where it goes:
+#
+#   a key -- enter, shift+enter, F3 in the panel or the tab      act()
+#   a button or toggle, the Find menu, Find All's key            landed()
+#   a keystroke into the field                                   typed()
+#   show_panel, hide_panel, find_next/prev/all going past        command_passing()
+#
+# landed() and typed() decide in the event's own frame -- no vertical
+# scroll, no search -- and hand over to act(), which runs at +0 ms whoever
+# called it.
+
+VERBS = ("next", "prev", "all", "research")
+_STEP = {"next": 1, "prev": -1}
+
+# The hidden output panel Sublime's regex engine is asked in (_engine).
+REGEX_PANEL = "pdfpane_regex"
+
+# decoys.FindCall's fields, and the sublime.FindFlags each one is. By name,
+# never by value (step 3).
+_FIND_FLAGS = (("literal", "LITERAL"), ("ignorecase", "IGNORECASE"),
+               ("whole_word", "WHOLEWORD"), ("reverse", "REVERSE"),
+               ("wrap", "WRAP"))
 
 
-def _native_search(window, gen, text):
-    if _TYPED.get(window.id()) != gen:
-        return
-    viewer = viewer_of(window)
-    trace("search %r (viewer=%s)" % (text, viewer is not None))
-    if viewer is None:
-        return
-    sublime.status_message(viewer.start_search(text, panel_flags(window)) or "")
+class _Window:
+    """The find panel's state in one window."""
+
+    def __init__(self):
+        self.options = pdftext.PLAIN
+        # find_next, find_prev or find_all, seen going past: the next
+        # landing takes its verb from the name wherever it fell (rule 7).
+        self.expect = None
+        # Our own find_next (_calibrate): (generation, the landings it can
+        # make). Its landing reads the options and nothing is acted on,
+        # whenever it arrives; the reader's next event ends it.
+        self.calibration = None
+        self.calibrations = 0
+        # Our own find_next is being dispatched: its name going past is no
+        # key's.
+        self.ours = False
+        # show_panel for find passed the pre-hook since the panel was last
+        # closed or replaced. Find > Find... from the menu reaches no hook.
+        self.hooked = False
+        # _reshow's own show_panel is running: _reshow did its opening, so
+        # the pre-hook, if it sees it at all, has nothing left to do.
+        self.ours_show = False
+        # A keystroke, and the coalesced search it is waiting for. The
+        # typed flag goes with that search, not with a landing: the first
+        # keystroke into an empty field never landed (step 0, item 6).
+        self.typed_gen = 0
+        self.typing = False
+        # What act() has been asked to do, in the order it was asked.
+        self.queue = []
+        self.drain_armed = False
+        # The last toggle command seen going past, for the cross-check.
+        self.toggled = None
+        self._holds = {}
+
+    def hold(self, name, value):
+        """`name` is `value` until the next tick, then None.
+
+        For a key's name -- find_next, find_prev, find_all -- seen going
+        past. Its landing is an event of that command, and if none comes
+        (no decoys, nothing found) the name must not be pinned on the next
+        landing, which may be a click. Whether Sublime delivers the landing
+        before the next tick is not measured; one delivered later is decoded
+        by where it fell, which reads all three from the park, and Find
+        Prev from a closed panel's caret, as the same verbs. The
+        calibration is not held this way: by position its landing reads as
+        Find, and would step (see _calibrate).
+        """
+        setattr(self, name, value)
+        self._holds[name] = self._holds.get(name, 0) + 1
+        mine = self._holds[name]
+
+        def expire():
+            if self._holds.get(name) == mine:
+                setattr(self, name, None)
+        sublime.set_timeout(expire, 0)
 
 
-def native_step(window, forward=True):
-    """What find_next and find_prev become. Returns False if not ours."""
-    viewer = viewer_of(window)
-    trace("step %s: viewer=%s widget=%s"
-          % ("forward" if forward else "back", viewer is not None,
-             find_widget(window) is not None))
-    if viewer is None:
+_WINDOWS = {}           # window id -> _Window
+
+
+def _state(window):
+    state = _WINDOWS.get(window.id())
+    if state is None:
+        state = _WINDOWS[window.id()] = _Window()
+    return state
+
+
+class _Tab:
+    """What the wiring keeps per PDF tab, and the viewer's suffix_watcher.
+
+    The decoys laid on its host line, and two points Sublime keeps too,
+    moved through every splice of ours: rule 1's origin, which Sublime
+    records at show_panel and starts every as-you-type and toggle re-search
+    from, and Sublime's last landing, which a search going on (round 9) and
+    typing's "previous hit" start from.
+    """
+
+    def __init__(self, view):
+        self.view = view
+        self.layout = None          # decoys.Layout on the host line, or None
+        self.origin = None          # absolute
+        self.last_landing = None    # absolute (a, b)
+
+    def spliced(self, a, b, length):
+        """a..b was replaced by `length` characters (Viewer._splice)."""
+        self.origin = decoys.moved(self.origin, a, b, length)
+        if self.last_landing is not None:
+            self.last_landing = tuple(decoys.moved(point, a, b, length)
+                                      for point in self.last_landing)
+
+    def active(self):
+        """Is this still the wiring's tab for its view? Not after a reload
+        of this module, which empties _TABS in place."""
+        return _TABS.get(self.view.id()) is self
+
+    def moved(self):
+        """reveal_hit took the suffix to another page: park it there."""
+        window = self.view.window()
+        viewer = V.for_view(self.view)
+        if window is not None and viewer is not None:
+            _rest(window, viewer, self)
+
+
+_TABS = {}              # view id -> _Tab
+
+
+def _tab(view, viewer):
+    tab = _TABS.get(view.id())
+    if tab is None:
+        tab = _TABS[view.id()] = _Tab(view)
+    # Every time, not once: a reload of the package or the document can
+    # hand the tab a new Viewer.
+    viewer.suffix_watcher = tab
+    viewer.restore.failed = _restore_failed
+    return tab
+
+
+def _restore_failed(target, seen):
+    # Never seen in step 0, whose retry always held. The self-check of the
+    # edge-cases step takes it as the sign that the model of Sublime's find
+    # has stopped being true; until then it is a line in the trace.
+    trace("a view restore lost its retry too: wanted %r, the view is at %r"
+          % (target, seen))
+
+
+def _target(window):
+    """(view, viewer) of the find panel's target, or (None, None)."""
+    view = target_of(window)
+    viewer = V.for_view(view) if view is not None else None
+    if viewer is None or not viewer.layout:
+        return None, None
+    return view, viewer
+
+
+# -- act: where every find action ends ----------------------------------------
+
+def act(window, verb, query=None):
+    """Do what the reader pressed: `verb` is next, prev, all or research.
+
+    Called by every find action and by nothing else: the panel's enter,
+    shift+enter and F3 (pdf_pane_find_step), F3 and shift+F3 in the tab
+    (pdf_pane_find_next), the find input's right-click menu, the landing
+    handler and typing's coalesced search. So a key and a button cannot walk
+    differently. The search runs at +0 ms, in the order asked, whoever
+    asked: two clicks are two steps.
+
+    `query` is pdf_pane_find's own, for a caller that names one; everyone
+    else searches the find field's. A search started with one is not the
+    field's, so the next enter or F3 is a new question -- the field's query
+    searched -- rather than a step of it. Nothing in the package passes one.
+
+    False when no PdfPane tab is behind this window's find, so a key can
+    hand the press back to Sublime.
+    """
+    if window is None or verb not in VERBS or viewer_of(window) is None:
         return False
-    widget = find_widget(window)
-    flags = panel_flags(window)
-    if widget is not None:
-        text = widget_query(widget)
-        live = viewer.search
-        if live is None or live.query != text or live.flags != flags:
-            # Enter straight after typing, before the coalescing timer --
-            # or after a toggle was flipped, which changes the search
-            # without changing a character of it.
-            _TYPED[window.id()] = _TYPED.get(window.id(), 0) + 1
-            message = viewer.start_search(text, flags)
-            if message:
-                sublime.status_message(message)
+    state = _state(window)
+    state.calibration = None            # an event of the reader's
+    state.queue.append((verb, query))
+    if not state.drain_armed:
+        state.drain_armed = True
+        sublime.set_timeout(lambda: _drain(window), 0)
+    return True
+
+
+def _drain(window):
+    state = _state(window)
+    state.drain_armed = False
+    queued, state.queue = state.queue, []
+    for verb, query in queued:
+        # One press that raises must not take the ones queued after it
+        # with it (review of 2026-09-13).
+        try:
+            _perform(window, verb, query)
+        except Exception as e:
+            trace("act %s raised %s: %s" % (verb, type(e).__name__, e))
+            traceback.print_exc()
+
+
+def _perform(window, verb, query):
+    view, viewer = _target(window)
+    trace("act %s: viewer=%s" % (verb, viewer is not None))
+    if viewer is None:
+        return
+    state = _state(window)
+    if query is None:
+        query = field_query(window)
+    if not query and verb in _STEP:
+        # Nothing to find: F3 opens find, as it does in any text file with
+        # nothing searched. Only then -- after escape it re-finds the
+        # field's query instead (his choice, 2026-09-12).
+        open_native(window)
+        return
+    _ensure_suffix(window, view, viewer, field_text(window))
+    flags = state.options
+    live = viewer.search
+    messages = []
+    if verb == "research" or live is None or live.query != query \
+            or live.flags != flags:
+        # A new question: a keystroke's coalesced search, a toggle, the
+        # search escape dropped (F3 re-finds), or enter straight after
+        # typing, before the coalescing timer -- which is moot now.
+        state.typed_gen += 1
+        state.typing = False
+        messages.append(viewer.start_search(query, flags,
+                                            viewer.remembered_page()))
+        if verb in _STEP:
             # Walk to the first match rather than stopping at "searching":
             # the reader pressed enter, and enter means go there.
-            viewer.step_search(1 if forward else -1)
-            return True
-    message = viewer.step_search(1 if forward else -1)
+            messages.append(viewer.step_search(_STEP[verb]))
+    elif verb in _STEP:
+        messages.append(viewer.step_search(_STEP[verb]))
+    if verb == "all":
+        messages.append(viewer.count_all())
+    message = next((m for m in reversed(messages) if m), "")
     if message:
         sublime.status_message(message)
-    return True
 
 
-def native_count(window):
-    """Find All over a PdfPane tab. False if this window has none."""
-    viewer = viewer_of(window)
-    trace("count all: viewer=%s" % (viewer is not None))
+# -- the decoys ----------------------------------------------------------------
+
+def _ensure_suffix(window, view, viewer, text):
+    """The suffix lives as long as the find field has a query (step 5).
+
+    Laid again when it is missing -- a tab that stopped being the target
+    lost it (Q5), and F3 back there lays it -- or when it was laid for other
+    text, on the reader's page unless a line holds it already. `text` is
+    the field's, whoever named the query: the decoys are there for
+    Sublime's own find, which searches the field.
+    """
+    tab = _tab(view, viewer)
+    if viewer.host_page is not None and tab.layout is not None \
+            and tab.layout.query == text:
+        return
+    page = viewer.host_page
+    _lay(window, view, viewer, text,
+         viewer.remembered_page() if page is None else page)
+
+
+def _lay(window, view, viewer, query, page):
+    """The decoys for `query` on page `page`'s line, folded and parked.
+
+    The region laid, or None: an empty or multi-line query gets no decoys
+    (rule 8), and a splice that did not take leaves nothing laid.
+    """
+    tab = _tab(view, viewer)
+    # The calibration's regions describe the decoys it was sent over.
+    _state(window).calibration = None
+    layout = decoys.layout(query, _engine(window))
+    tab.layout = None
+    if not layout.text:
+        viewer.clear_suffix()
+        return None
+    region = viewer.set_suffix(page, layout.text)
+    if region is not None:
+        tab.layout = layout
+        _rest(window, viewer, tab)
+    return region
+
+
+def _rest(window, viewer, tab, panel_open=None):
+    """Refold, then the selection where the next find must start.
+
+    With the panel up, reversed over the current set: Find then lands in
+    the next set and Find Prev in the sentinel. With it down, a caret at
+    the current set's end, where a Find Next from the Find menu still lands
+    in the next set. "Panel visible" decides, never widget focus: Find All
+    can leave the panel open with the focus on the view (rule 7).
+    """
+    # A new park of ours: a calibration mark from the old one would take a
+    # real press that lands where the old find could have (review of
+    # 2026-09-13). _lay, reveal_hit's move and every stray come through.
+    _state(window).calibration = None
+    region = viewer.suffix_region()
+    if region is None or tab.layout is None:
+        return
+    viewer.refold_suffix()
+    start = region.begin() + tab.layout.current.start
+    end = region.begin() + tab.layout.current.end
+    if panel_open is None:
+        panel_open = window.active_panel() == "find"
+    viewer.select([sublime.Region(end, start) if panel_open
+                   else sublime.Region(end)])
+
+
+def _engine(window):
+    """decoys' accept(pattern, text): Sublime's own regex engine has the
+    last word on a witness, since Python's is not Sublime's.
+
+    Sublime has no regex API but View.find on a buffer, so the text goes
+    into a hidden output panel of the window and the pattern is found in
+    it, in regex mode, under either case option; a match must cover the
+    whole text. A call that raises is a rejection -- decoys.witness catches
+    it and keeps no witness.
+    """
+    def accept(pattern, text):
+        panel = V.hidden_panel(window, REGEX_PANEL)
+        panel.run_command("pdf_pane_replace", {"text": text})
+        for flags in (sublime.FindFlags.NONE, sublime.FindFlags.IGNORECASE):
+            found = panel.find(pattern, 0, flags)
+            if found is None or found.begin() != 0 \
+                    or found.end() != len(text):
+                return False
+        return True
+    return accept
+
+
+def _finder(view):
+    """View.find, as decoys' `find(pattern, start, call)` (decoys.FindCall).
+
+    (begin, end), or None for no match -- and None for anything the call
+    raises: a pattern the engine rejects cannot have landed anywhere, and a
+    build without FindFlags reproduces nothing, so its landings decode as
+    strays rather than as a traceback in the selection handler.
+    """
+    def find(pattern, start, call):
+        try:
+            flags = sublime.FindFlags.NONE
+            for field, name in _FIND_FLAGS:
+                if getattr(call, field):
+                    flags |= getattr(sublime.FindFlags, name)
+            found = view.find(pattern, start, flags)
+        except Exception:
+            return None
+        if found is None or found.begin() < 0:
+            return None
+        return (found.begin(), found.end())
+    return find
+
+
+# -- the landing handler -------------------------------------------------------
+
+def landed(view):
+    """on_selection_modified of a PDF tab: did Sublime's find land here?
+
+    In the landing's own frame, with no vertical scroll and no search
+    (rule 3): decoys.decide, rule 10, the options stored, the suffix
+    refolded, x to 0, the park laid again, and the view put back by step
+    0's rules. Then act(verb), at +0 ms and in order. A landing of our own
+    find_next (the calibration) and one right after a keystroke read the
+    options and nothing else.
+    """
+    viewer = V.for_view(view)
+    if viewer is None or viewer.is_busy:
+        return                          # our own edit or park
+    region = viewer.suffix_region()
+    tab = _TABS.get(view.id())
+    window = view.window()
+    if region is None or window is None:
+        return
+    if tab is None or tab.layout is None:
+        # A hidden line nobody here laid: this module was reloaded -- a
+        # Package Control upgrade does that -- and forgot it. Taken away;
+        # the next act or keystroke lays it again. Left, it kept the poll
+        # waiting for a handler for good (review of 2026-09-13).
+        trace("an orphaned hidden line, taken away")
+        viewer.clear_suffix()
+        return
+    selection = [(r.a, r.b) for r in view.sel()]
+    if selection == viewer.selected_by_us:
+        # Where we put it: our own park or collapse, its event arriving
+        # after our call returned, where the busy flag no longer covers it
+        # (review of 2026-09-13). Sublime's find always selects a match,
+        # never the whole current set, nor a caret.
+        return
+    state = _state(window)
+    calibrating = _is_calibration(state, selection)
+    typed = state.typing and not calibrating
+    # The typed start, rule 1's origin for the first keystroke and the
+    # previous hit for later ones, is the plan's and UNMEASURED after a
+    # keystroke: every keystroke replaces the whole suffix, decoys.moved()
+    # sends a landing inside it to the suffix's start, and Sublime moves
+    # its own points through a replace by diffing the text (step 0, item
+    # 19). docs/VERIFY.md asks for it; `predicted` in the trace says which.
+    # The selection the find started from was ours; a caret at the current
+    # set's end is what a closed panel leaves, and only from there does
+    # Find Previous land on the current set's last copy without meaning
+    # In Selection (review of 2026-09-13).
+    current_end = region.begin() + tab.layout.current.end
+    decoded = decoys.decide(
+        _finder(view), tab.layout, region.begin(), selection, state.options,
+        command=None if calibrating else state.expect, typed=typed,
+        origin=tab.origin, last_landing=tab.last_landing,
+        caret=viewer.selected_by_us == [(current_end, current_end)])
+    trace("landing %s: %s -- %s (anomaly=%s predicted=%s continued=%s)%s"
+          % (selection[:2], decoded.verb or "stray", decoded.reason,
+             decoded.anomaly, decoded.predicted, decoded.continued,
+             " [calibration %d]" % state.calibration[0] if calibrating
+             else ""))
+    if decoded.stray:
+        # Rule 10: Sublime's find did not put it there -- a click, an arrow
+        # key. Refold and park again, and act on nothing; the key's name
+        # stays for the landing it waits for, and the new park ends a
+        # calibration's mark (_rest). With the panel up the view is put
+        # back like after any event: Sublime re-shows the selection after
+        # the listeners (rule 3), and the park may be far from the click.
+        # Where to depends on what it looks like. A click, a caret, any
+        # selection that is not a match of the query: the view as it is
+        # now -- nothing has re-shown anything yet -- not the last poll, up
+        # to 125 ms old. A match is a find's landing the decoder could not
+        # place, and Sublime has scrolled for it already: the view from
+        # before it, as for any landing (review of 2026-09-13).
+        # A match of the query where it starts, under any options: not a
+        # click's shape that merely lies inside the suffix, such as round
+        # 16's gap click over the whole of it, or shift+right from the park.
+        find = _finder(view)
+        found_shape = all(
+            a != b and (min(a, b), max(a, b)) in decoys.landings(
+                find, tab.layout.query, [(min(a, b), False)])
+            for a, b in selection)
+        here = viewer.remembered_position() if found_shape \
+            else viewer.reader_position()
+        _rest(window, viewer, tab)
+        if window.active_panel() == "find":
+            viewer.restore.begin(here)
+        return
+    before = viewer.remembered_position()
+    # Consumed -- or a landing of the reader's came first, which ends a
+    # calibration whose own landing never arrived.
+    state.expect = None
+    state.calibration = None
+    _cross_check(state, decoded.flags)
+    state.options = decoded.flags
+    if len(selection) == 1:
+        tab.last_landing = selection[0]
+    # Rule 4: Sublime scrolled across to the match in the unfolded suffix,
+    # and clamps back only later. Across only: a vertical scroll of ours in
+    # this frame is pulled back when Sublime re-shows the selection (rule 3).
+    view.set_viewport_position((0.0, view.viewport_position()[1]), False)
+    _rest(window, viewer, tab)
+    viewer.restore.begin(before)
+    if calibrating or typed:
+        return
+    act(window, decoded.verb)
+
+
+def _is_calibration(state, selection):
+    """Is this the landing of our own find_next? One of those it can make
+    from the park, with no event of the reader's since it was sent."""
+    return state.calibration is not None and len(selection) == 1 \
+        and (min(selection[0]), max(selection[0])) in state.calibration[1]
+
+
+def _cross_check(state, flags):
+    if state.toggled is None:
+        return
+    flag = _TOGGLE_COMMANDS[state.toggled]
+    trace("cross-check: %s went past, and the landing %s %s"
+          % (state.toggled, "changed" if getattr(flags, flag)
+             != getattr(state.options, flag) else "did NOT change", flag))
+    state.toggled = None
+
+
+# -- typing --------------------------------------------------------------------
+
+def typed(widget):
+    """on_modified of the find field: the query changed.
+
+    The decoys are rewritten for it, folded and parked; the viewport is
+    recorded, since this event comes before Sublime's own search; and the
+    typed flag goes up until the coalesced search, act(research), runs. A
+    landing meanwhile only reads the options.
+    """
+    window = widget.window() or sublime.active_window()
+    if window is None:
+        return
+    _WIDGETS[window.id()] = widget
+    view, viewer = _target(window)
     if viewer is None:
-        return False
-    widget = find_widget(window)
-    flags = panel_flags(window)
-    if widget is not None:
-        text = widget_query(widget)
-        live = viewer.search
-        if live is None or live.query != text or live.flags != flags:
-            _TYPED[window.id()] = _TYPED.get(window.id(), 0) + 1
-            viewer.start_search(text, flags)
-    message = viewer.count_all()
-    if message:
-        sublime.status_message(message)
-    return True
+        return
+    state = _state(window)
+    state.calibration = None            # an event of the reader's
+    # While a restore is pending its target, not the view (step 0, item 4).
+    position = viewer.reader_position()
+    page = viewer.host_page
+    if page is None:
+        page = viewer.layout.anchor_from(position[1])[0]
+    _lay(window, view, viewer, widget_text(widget), page)
+    state.typed_gen += 1
+    generation = state.typed_gen
+    state.typing = True
+    # Every event of ours restores, clearing the query included (step 0,
+    # item 2): Sublime moves the view for it without any landing.
+    viewer.restore.begin(position)
+    sublime.set_timeout(lambda: _typing_settled(window, generation), TYPE_MS)
 
 
-def wanted():
-    """Is our own prompt the chosen UI?"""
-    return mode() == "prompt"
+def _typing_settled(window, generation):
+    state = _state(window)
+    if state.typed_gen != generation:
+        return                          # a later keystroke, or a key, took it
+    state.typing = False
+    act(window, "research")
+
+
+# -- the commands going past ---------------------------------------------------
+
+def command_passing(window, command_name, args):
+    """The command hooks' pre-hook for the find panel. Replaces nothing."""
+    if window is None:
+        return
+    args = args or {}
+    if command_name == "show_panel":
+        if args.get("panel") == "find":
+            _panel_opening(window)
+        elif window.active_panel() == "find":
+            _panel_replaced(window)
+    elif command_name == "hide_panel":
+        _panel_closing(window, args)
+    elif command_name in decoys.KEY_VERBS:
+        _expect(window, command_name)
+
+
+def _panel_opening(window):
+    """show_panel for find: collapse the selection to the suffix's start.
+
+    Sublime records the caret here as the origin every as-you-type and
+    toggle re-search starts from (rule 1), and with nothing selected
+    find_selected_text has nothing to prefill. Nothing else: moving the
+    decoys inside this hook stops search-as-you-type for the whole panel
+    session (step 0, item 5), so they are laid one tick later.
+    """
+    state = _state(window)
+    state.hooked = True
+    state.calibration = None            # an event of the reader's
+    if state.ours_show:
+        return                          # _reshow has opened it already
+    view, viewer = _target(window)
+    if viewer is not None:
+        _opening(window, view, viewer)
+
+
+def _opening(window, view, viewer):
+    """Collapse for rule 1's origin now; lay, park and calibrate a tick
+    later. What a show_panel for find needs, whoever shows it."""
+    tab = _tab(view, viewer)
+    page = viewer.remembered_page()
+    region = viewer.suffix_region()
+    # Where the suffix will start: on the reader's page, which is where the
+    # tick after this lays it. A line start is before its space, so the
+    # origin is before the prev set either way.
+    point = region.begin() if region is not None \
+        and viewer.host_page == page else viewer.line_start(page)
+    viewer.select([sublime.Region(point)])
+    tab.origin = point
+    sublime.set_timeout(lambda: _hear(window, view), 0)
+
+
+def _hear(window, view):
+    """Lay the decoys on the reader's page, park, and calibrate.
+
+    One tick after show_panel, and when a tab becomes the target with the
+    panel up. Skipped when the field is empty: nothing to lay, nothing to
+    calibrate against.
+    """
+    viewer = V.for_view(view)
+    if viewer is None or not viewer.layout \
+            or not _same_view(target_of(window), view):
+        return
+    # And only while the panel is up: ctrl+f then escape in one tick left
+    # this to run a calibration find_next over a closed panel (review of
+    # 2026-09-13).
+    if window.active_panel() != "find":
+        return
+    if _lay(window, view, viewer, field_text(window),
+            viewer.remembered_page()) is not None:
+        _calibrate(window, view, viewer, _tab(view, viewer))
+
+
+def _reshow(window, view=None, keep_focus=False):
+    """show_panel for find once more: for a panel no hook saw open, and for
+    `view`, a tab that became the target with the panel up.
+
+    The opening is done here, before the panel is shown -- the selection
+    collapsed where rule 1's origin must be, the decoys laid and the options
+    read a tick later -- so nothing hangs on the pre-hook seeing a plugin's
+    own show_panel, which is unmeasured (review of 2026-09-13).
+
+    Dropped when `view` is no longer the target: two tabs activated in one
+    tick queue two re-shows, and the first one's refocus made its tab the
+    target again, which queued another, without end (review of 2026-09-13,
+    X1). `keep_focus` gives the tab back the focus show_panel takes into
+    the field, where the next key -- space to scroll, `n` or `/` from the
+    Example keymap -- would replace the query. Whether rule 1's origin
+    survives that refocus is unmeasured (docs/VERIFY.md, 10).
+    """
+    target, viewer = _target(window)
+    if window.active_panel() != "find" or viewer is None:
+        return
+    if view is not None and not _same_view(target, view):
+        return
+    state = _state(window)
+    # Marked before the panel is shown: a field that activates again on
+    # being shown finds it marked, and asks for no re-show of its own.
+    state.hooked = True
+    state.calibration = None
+    _opening(window, target, viewer)
+    state.ours_show = True
+    try:
+        open_native(window)
+    finally:
+        state.ours_show = False
+    if keep_focus and _same_view(target_of(window), target):
+        window.focus_view(target)
+
+
+def _calibrate(window, view, viewer, tab):
+    """Sublime's own find_next, once, marked as ours (step 3).
+
+    The toggles belong to the window and are shared with code tabs, and
+    the replaced keys never land, so the stored options can be stale:
+    regex toggled in a .py tab, then enter on the restored query here. The
+    landing reads them; nothing is acted on, and the view is put back like
+    after any landing.
+
+    Marked with every landing a find_next from the park can make, under
+    any options, rather than held for a tick: Sublime may deliver it later,
+    and read by where it fell it is Find, which steps (review of
+    2026-09-13). The reader's next event ends the mark -- a keystroke, a
+    key, a toggle, the panel shown or hidden, a landing of theirs.
+    """
+    state = _state(window)
+    state.calibrations += 1
+    region = viewer.suffix_region()
+    state.calibration = (state.calibrations, decoys.landings(
+        _finder(view), tab.layout.query,
+        decoys.starts(tab.layout, region.begin())["next"]))
+    trace("calibration %d: our own find_next" % state.calibrations)
+    state.ours = True
+    try:
+        window.run_command("find_next")
+    finally:
+        state.ours = False
+    # The command has run, and the selection shows where it landed, but no
+    # event for it may have come: it can come later, or -- coalesced with
+    # ours, dropped -- never, and then the mark would take the reader's
+    # first Find. Taken now (review of 2026-09-13).
+    if _is_calibration(state, [(r.a, r.b) for r in view.sel()]):
+        landed(view)
+
+
+def _panel_closing(window, args):
+    """hide_panel over a PDF tab's find: collapse the selection.
+
+    Escape, {"cancel": true}, also clears the highlights as the prompt's
+    cancel does, and the suffix stays, so F3 re-finds. Any other hide_panel
+    keeps them. Escape moves nothing, so there is nothing to put back (step
+    0, item 7).
+    """
+    if window.active_panel() != "find":
+        return                          # the console, an output panel
+    state = _state(window)
+    state.hooked = False
+    state.calibration = None            # an event of the reader's
+    view, viewer = _target(window)
+    if viewer is None:
+        return
+    if args.get("cancel"):
+        drop_search(window, viewer)
+    _rest(window, viewer, _tab(view, viewer), panel_open=False)
+
+
+def _panel_replaced(window):
+    """Another panel takes find's place -- the console, an output panel --
+    and no hide_panel runs. Collapse as hide_panel does: a park left up
+    could have Find... from the menu prefill the field with the current
+    set's text, and search for the decoys (review of 2026-09-13)."""
+    state = _state(window)
+    state.hooked = False
+    state.calibration = None
+    view, viewer = _target(window)
+    if viewer is not None:
+        _rest(window, viewer, _tab(view, viewer), panel_open=False)
+
+
+def drop_search(window, viewer):
+    """Escape: the highlights go -- over the panel, as the prompt's cancel
+    does, and in the tab (pdf_pane_find_clear). And a coalesced search
+    waiting to run is moot, or it would bring them back (review of
+    2026-09-13)."""
+    if window is not None:
+        state = _state(window)
+        state.typed_gen += 1
+        state.typing = False
+        # And a press queued in the same tick, which would search again.
+        del state.queue[:]
+    viewer.clear_search()
+
+
+def _expect(window, command_name):
+    """find_next, find_prev or find_all going past: no longer replaced.
+    They run and land, and the landing takes the verb from the name."""
+    if viewer_of(window) is None:
+        return
+    state = _state(window)
+    if state.ours:
+        return                          # our own find_next: the calibration
+    state.calibration = None            # an event of the reader's
+    state.hold("expect", command_name)
+    trace("pre %s: the next landing takes its verb from the name"
+          % command_name)
+
+
+def _target_changed(window, before_id, view):
+    """The panel's target moved from tab `before_id` to `view` (or none).
+
+    The tab it left loses its suffix at once (Q5, his: "keeping it in the
+    old one could introduce edge cases that break the search"); F3 there
+    lays it again. The tab it reached hears the panel at once if the panel
+    is up, whose buttons need decoys to land on: through show_panel again,
+    since Sublime recorded rule 1's origin in the tab it left (review of
+    2026-09-13).
+    """
+    old = _view_in(window, before_id) if before_id is not None else None
+    viewer = V.for_view(old) if old is not None else None
+    if viewer is not None and viewer.host_page is not None:
+        viewer.clear_suffix()
+        _tab(old, viewer).layout = None
+    if view is not None and window.active_panel() == "find":
+        sublime.set_timeout(lambda: _reshow(
+            window, view, keep_focus=_FOCUS.get(window.id()) == "tab"), 0)
+
 
 class Prompt:
-    """The find UI: one native input line, and nothing else.
+    """The fallback find UI: one native input line, and nothing else.
 
-    Three shapes were built before this one and each was rejected by the
-    only test that counts, which is looking at it:
+    Sublime's find panel is the find UI since B' (the module's docstring);
+    this is where the edge-cases step sends a tab when the model of
+    Sublime's find stops holding. It was the find UI before that, and three
+    shapes were built before it, each rejected by the only test that
+    counts, which is looking at it:
 
-      - Sublime's find panel, adopted. Its keys can be answered; its
-        BUTTONS dispatch no command at all, so Find, Find Next, Find All
-        and the option toggles can never be made to work, and nothing in
-        the API reaches panel chrome to take them away. A panel of dead
-        buttons is worse than no panel.
+      - Sublime's find panel, adopted through its keys. Its BUTTONS
+        dispatch no command at all, so before B' nothing could answer Find,
+        Find Next, Find All or the option toggles, and nothing in the API
+        reaches panel chrome to take them away. A panel of dead buttons is
+        worse than no panel.
       - An output panel of our own carrying minihtml controls. "A Terminal
         feeling inside a GUI" -- it is a text buffer with a caret in it,
         and no styling changes that.
@@ -637,7 +1294,7 @@ class Prompt:
         this search doing what I think it is", and only the exceptions
         answer that.
         """
-        flags = panel_flags(self.window)
+        flags = options(self.window)
         on = [word for _key, flag, word in self.MODES
               if getattr(flags, flag)]
         return "Find in PDF%s  (alt+r/c/w):" % (
@@ -724,11 +1381,13 @@ class Prompt:
         widget is made and the caption is the only place the mode is
         visible. The query survives; the reader sees the label change.
         """
-        state = _TOGGLES.setdefault(self.window.id(), {})
-        state[flag] = not state.get(flag, False)
+        state = _state(self.window)
+        state.options = state.options._replace(
+            **{flag: not getattr(state.options, flag)})
         sublime.status_message("PdfPane: %s %s"
                                % (self.NAMES[flag],
-                                  "ON" if state[flag] else "off"))
+                                  "ON" if getattr(state.options, flag)
+                                  else "off"))
         viewer = self.viewer()
         view = self.target()
         text = self.text()
@@ -738,7 +1397,7 @@ class Prompt:
         # And the search itself: a mode change is a different question
         # about the same words.
         self.gen += 1
-        message = viewer.start_search(text, panel_flags(self.window))
+        message = viewer.start_search(text, options(self.window))
         if message:
             sublime.status_message(message)
 
@@ -768,7 +1427,7 @@ class Prompt:
         viewer = self.viewer()
         if viewer is None:
             return
-        message = viewer.start_search(text, panel_flags(self.window))
+        message = viewer.start_search(text, options(self.window))
         if message:
             sublime.status_message(message)
 
@@ -784,7 +1443,7 @@ class Prompt:
         if viewer is None:
             return False
         text = self.text()
-        flags = panel_flags(self.window)
+        flags = options(self.window)
         live = viewer.search
         if live is None or live.query != text or live.flags != flags:
             self.gen += 1                   # any coalesced search is moot
@@ -810,7 +1469,7 @@ class Prompt:
         if viewer is None:
             return
         live = viewer.search
-        flags = panel_flags(self.window)
+        flags = options(self.window)
         if live is None or live.query != text or live.flags != flags:
             viewer.start_search(text, flags)
         message = viewer.step_search(1)

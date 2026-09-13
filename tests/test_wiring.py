@@ -751,3 +751,102 @@ class TestExtractSpellsOutLigatures(unittest.TestCase):
                 body = ast.unparse(node)
         self.assertTrue(body, "the extract command is gone")
         self.assertIn("pdftext.expand_ligatures(", body)
+
+
+def _package_modules():
+    return sorted(name for name in os.listdir(ROOT) if name.endswith(".py"))
+
+
+class TestOneEntryPointForFind(unittest.TestCase):
+    """Every find action ends in findui.act (docs/PLAN.md, item 1, step 5).
+
+    His condition for keeping the keys replaced: "having two paths means
+    they must behave the same by construction. If F3 walks differently than
+    'Find', it is a crucial inconsistency." So outside the prompt -- the
+    fallback, which has no landings -- nothing calls the viewer's three
+    search entry points but act's own body, and that body is reached only
+    through act. viewer.py defines them and is left out.
+    """
+
+    SEARCH = ("start_search", "step_search", "count_all")
+
+    def tree(self, module):
+        with open(os.path.join(ROOT, module), encoding="utf-8") as f:
+            return ast.parse(f.read(), module)
+
+    def callers(self, module):
+        """(the enclosing def/class names, the method) for every call."""
+        found = []
+
+        def walk(node, where):
+            for child in ast.iter_child_nodes(node):
+                here = where
+                if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                    here = where + (child.name,)
+                if isinstance(child, ast.Call) \
+                        and isinstance(child.func, ast.Attribute) \
+                        and child.func.attr in self.SEARCH:
+                    found.append((here, child.func.attr))
+                walk(child, here)
+        walk(self.tree(module), ())
+        return found
+
+    def test_act_is_the_only_caller_outside_the_prompt(self):
+        seen = []
+        for module in _package_modules():
+            if module == "viewer.py":
+                continue
+            for where, method in self.callers(module):
+                seen.append((module, where[:1]))
+                self.assertIn((module, where[:1]),
+                              (("findui.py", ("_perform",)),
+                               ("findui.py", ("Prompt",))),
+                              "%s: %s calls %s" % (module, ".".join(where)
+                                                   or "<module>", method))
+        # And the scan still sees what it is meant to see.
+        self.assertIn(("findui.py", ("_perform",)), seen)
+        self.assertIn(("findui.py", ("Prompt",)), seen)
+
+    def test_and_acts_body_is_reached_only_through_act(self):
+        """_perform only from _drain, and _drain only from act: act is the
+        way in, and the queue it keeps is the only way through."""
+        tree = self.tree("findui.py")
+        uses = {"_perform": [], "_drain": []}
+        for func in ast.walk(tree):
+            if not isinstance(func, ast.FunctionDef):
+                continue
+            for node in ast.walk(func):
+                if isinstance(node, ast.Name) and node.id in uses:
+                    uses[node.id].append(func.name)
+        self.assertEqual(sorted(set(uses["_perform"])), ["_drain"])
+        self.assertEqual(sorted(set(uses["_drain"])), ["act"])
+
+
+class TestLintCoversEveryModule(unittest.TestCase):
+    """findui.py was left out of the lint gate while it was being written
+    against (step 3's hand-over). The general form: every module there is."""
+
+    def test_every_module_of_the_package_is_linted(self):
+        import run
+        self.assertEqual(sorted(run.ALL_MODULES), _package_modules())
+
+
+class TestNoFindUiSetting(unittest.TestCase):
+    """The native panel is the find UI for every reader (his decision,
+    2026-09-12): `find_ui` is gone, and nothing may read it."""
+
+    def test_the_settings_file_has_none(self):
+        with open(os.path.join(ROOT, "PdfPane.sublime-settings"),
+                  encoding="utf-8") as f:
+            settings = json.loads(strip_comments(f.read()))
+        self.assertNotIn("find_ui", settings)
+
+    def test_and_no_module_names_it(self):
+        for module in _package_modules():
+            with open(os.path.join(ROOT, module), encoding="utf-8") as f:
+                tree = ast.parse(f.read(), module)
+            for node in ast.walk(tree):
+                self.assertFalse(
+                    isinstance(node, ast.Constant) and node.value == "find_ui",
+                    "%s:%d names find_ui" % (module,
+                                             getattr(node, "lineno", 0)))

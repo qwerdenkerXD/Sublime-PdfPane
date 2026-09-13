@@ -31,12 +31,11 @@ position.
   default: a PDF looks as its author made it unless you ask otherwise
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
-- Search the text and highlight the matches on the page itself, from one
-  native input line that searches as you type. Enter and shift+enter walk
-  the matches without closing it; alt+r, alt+c and alt+w switch on regular
-  expressions, case sensitivity and whole word, and the caption says which
-  are on. `find_ui` also offers Sublime's own find panel, where Find All
-  counts every match in the document. Outside regex mode, typography and
+- Search the text and highlight the matches on the page itself, with
+  Sublime's own find panel. It searches as you type, and its buttons and
+  toggles work -- Find, Find Prev, Find All, regular expressions, case and
+  whole word -- as do enter, shift+enter and f3; Find All counts every match
+  in the document. Outside regex mode, typography and
   spelling do not have to match:
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,
@@ -48,9 +47,10 @@ position.
   it — the right file of a multi-file project, at the right line
 - Print, export the current page as a PNG, or hand the file to your system's
   PDF viewer, from the palette (*PdfPane: Print*). *File > Print* from the
-  menu still prints the buffer behind the pages, one empty line per page,
-  rather than the PDF — a known gap: a
-  command chosen from a menu reaches no package, so PdfPane cannot answer it
+  menu still prints the buffer behind the pages, one empty line per page
+  and while you search the find panel's hidden line, rather than the PDF — a
+  known gap: a command chosen from a menu reaches no package, so PdfPane
+  cannot answer it
 - Asks for the password an encrypted PDF needs, instead of refusing it
 - **Read and make annotations.** A highlight, a note or a shape someone else
   left in the file is drawn by the renderer as part of the page, and PdfPane
@@ -156,11 +156,11 @@ Inside a PdfPane tab:
 | `up` / `down` | Scroll |
 | `pageup` / `pagedown`, `space` / `shift+space` | Scroll a screen |
 | `home` / `end` | Start / end of document |
-| `ctrl+f` | Open the find prompt |
+| `ctrl+f` | Open the find panel |
 | `enter` / `shift+enter` | Next / previous match, without closing it |
 | `alt+r` / `alt+c` / `alt+w` | Regex, case sensitivity, whole word |
 | `f3` / `shift+f3` | Find next / previous, anywhere |
-| `escape` | Close the find prompt, or clear the highlights |
+| `escape` | Close the find panel, or clear the highlights |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
@@ -295,10 +295,6 @@ there. The ones worth knowing:
   MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
   and costs nothing
 - `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
-- `find_ui` — `"prompt"` (the default) is one native input line: enter and
-  shift+enter walk the matches without closing it, alt+r/alt+c/alt+w switch
-  the modes. `"native"` is Sublime's find panel, whose keys work and whose
-  buttons cannot be made to
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
 - `synctex` / `synctex_path` — LaTeX synchronisation, and where the binary
   is
@@ -334,13 +330,6 @@ there. The ones worth knowing:
 These are limits of Sublime's minihtml engine, not of the implementation, and
 they are not going to be fixed:
 
-- **Sublime's find panel has buttons no package can answer.** Find, Find
-  Next, Find All and the option toggles dispatch no command at all when
-  clicked — nothing prints under `sublime.log_commands` — and nothing in the
-  API reaches panel chrome to hide or grey a control. Its *keys* can be
-  answered and are, so `"find_ui": "native"` works from the keyboard; its
-  buttons cannot, which is why PdfPane ships one input line of its own
-  instead — where there are no buttons to be dead.
 - **One tab per document, across every window.** Sublime opens a second view
   on a file you open twice, because two views can share one buffer for
   nothing. Two PdfPane tabs cannot: each carries its own render worker, its

@@ -1,0 +1,291 @@
+"""Tests for viewport.py -- the view put back after Sublime's find moved it.
+
+Each test is one of step 0's four rules (docs/PLAN.md, item 1, step 0,
+items 1-4), run on a clock that is advanced by hand and a view whose sets
+can be told to go missing, which is what item 1 measured about half of the
++0 ms sets doing.
+"""
+
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from viewport import BOTTOM_SLACK, CHECK_MS, ViewportRestore
+
+
+class Clock:
+    """sublime.set_timeout, with time advanced by the test."""
+
+    def __init__(self):
+        self.now = 0
+        self.timers = []                # (due, order, fn)
+        self.order = 0
+
+    def schedule(self, fn, delay):
+        self.order += 1
+        self.timers.append((self.now + delay, self.order, fn))
+
+    def advance(self, ms):
+        end = self.now + ms
+        for _ in range(1000):           # bounded: a timer may set another
+            due = sorted(t for t in self.timers if t[0] <= end)
+            if not due:
+                break
+            timer = due[0]
+            self.timers.remove(timer)
+            self.now = timer[0]
+            timer[2]()
+        self.now = end
+
+
+class View:
+    """A viewport. `lose` sets in a row do not take (step 0, item 1)."""
+
+    def __init__(self, position):
+        self.position = position
+        self.lose = 0
+        self.writes = []
+
+    def read(self):
+        return self.position
+
+    def write(self, position):
+        self.writes.append(position)
+        if self.lose:
+            self.lose -= 1
+            return
+        self.position = position
+
+
+def restore(view, clock, failed=None):
+    return ViewportRestore(view.read, view.write, clock.schedule, failed)
+
+
+class TestSetCheckAndSetOnceMore(unittest.TestCase):
+    """Item 1: set at +0 ms, check at +16, set once more if lost."""
+
+    def test_set_at_zero_and_resolved_when_the_check_sees_it_held(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        r = restore(view, clock)
+        r.begin((0.0, 1200.0))
+        self.assertEqual(view.writes, [], "nothing before the tick")
+        clock.advance(0)
+        self.assertEqual(view.writes, [(0.0, 1200.0)])
+        self.assertEqual(r.target, (0.0, 1200.0), "pending until checked")
+        clock.advance(CHECK_MS)
+        self.assertIsNone(r.target)
+        self.assertEqual(view.writes, [(0.0, 1200.0)], "held: no second set")
+
+    def test_a_lost_set_is_set_once_more_at_the_check(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        view.lose = 1
+        r = restore(view, clock)
+        r.begin((0.0, 1200.0))
+        clock.advance(CHECK_MS - 1)
+        self.assertEqual(view.position, (0.0, 5000.0), "the +0 set was lost")
+        clock.advance(1)
+        self.assertEqual(view.position, (0.0, 1200.0))
+        self.assertEqual(len(view.writes), 2)
+        self.assertIsNotNone(r.target, "resolved only once a check sees it")
+        clock.advance(CHECK_MS)
+        self.assertIsNone(r.target)
+
+    def test_a_retry_that_is_lost_too_is_reported_and_not_retried_again(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        view.lose = 5
+        told = []
+        r = restore(view, clock, lambda target, seen: told.append((target,
+                                                                  seen)))
+        r.begin((0.0, 1200.0))
+        clock.advance(10 * CHECK_MS)
+        self.assertEqual(len(view.writes), 2, "set, and once more")
+        self.assertEqual(told, [((0.0, 1200.0), (0.0, 5000.0))])
+        self.assertIsNone(r.target)
+
+    def test_a_position_within_half_a_pixel_has_held(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        r = restore(view, clock)
+        r.begin((0.0, 1200.0))
+        clock.advance(0)
+        view.position = (0.0, 1200.4)       # Sublime rounding
+        clock.advance(CHECK_MS)
+        self.assertIsNone(r.target)
+        self.assertEqual(len(view.writes), 1)
+
+
+class TestEveryEventOfOurs(unittest.TestCase):
+    """Item 2: every event restores, one after another. The class takes any
+    number of begin()s; that each event of the wiring calls it is held by
+    tools/harness/findui_probe.py."""
+
+    def test_events_one_after_another_each_restore(self):
+        view, clock = View((0.0, 0.0)), Clock()
+        r = restore(view, clock)
+        for y in (100.0, 200.0, 300.0):
+            view.position = (0.0, 9999.0)   # Sublime's scroll to the host
+            r.begin((0.0, y))
+            clock.advance(2 * CHECK_MS)
+            self.assertEqual(view.position, (0.0, y))
+            self.assertIsNone(r.target)
+
+
+class TestPerEventNeverPerTimeWindow(unittest.TestCase):
+    """Item 3: an older restore's bookkeeping must not touch a newer one
+    (round 17f: it suppressed it; fixed in 17g)."""
+
+    def test_an_older_check_neither_resolves_nor_overwrites_a_newer_one(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        r = restore(view, clock)
+        r.begin((0.0, 100.0))
+        clock.advance(0)
+        clock.advance(CHECK_MS - 4)
+        view.position = (0.0, 5000.0)       # the next landing scrolls away
+        r.begin((0.0, 200.0))
+        view.lose = 1                       # and its +0 set is lost
+        clock.advance(4)                    # the OLD check comes due
+        self.assertEqual(r.target, (0.0, 200.0),
+                         "the old event's check resolved the new one")
+        self.assertNotIn((0.0, 100.0), view.writes[1:],
+                         "the old event set its target again")
+        clock.advance(CHECK_MS)             # the new check: set once more
+        clock.advance(CHECK_MS)
+        self.assertEqual(view.position, (0.0, 200.0))
+        self.assertIsNone(r.target)
+
+    def test_an_older_retry_does_not_give_up_on_a_newer_event(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        told = []
+        r = restore(view, clock, lambda target, seen: told.append(target))
+        view.lose = 1
+        r.begin((0.0, 100.0))               # its +0 set is lost...
+        clock.advance(CHECK_MS)             # ...so the check sets it again
+        clock.advance(CHECK_MS - 4)
+        view.position = (0.0, 5000.0)       # the next landing scrolls away
+        view.lose = 1
+        r.begin((0.0, 200.0))               # and its +0 set is lost too
+        clock.advance(4)                    # the OLD retry's check comes due
+        self.assertEqual(r.target, (0.0, 200.0),
+                         "the old event's retry gave up on the new one")
+        self.assertEqual(told, [])
+        clock.advance(2 * CHECK_MS)
+        self.assertEqual(view.position, (0.0, 200.0))
+        self.assertIsNone(r.target)
+
+
+class TestNothingReadsTheViewWhilePending(unittest.TestCase):
+    """Item 4: while a restore is pending, its target is where the reader
+    is; resolved once a check sees it held (round 17h)."""
+
+    def test_the_target_is_there_until_the_check_and_gone_after(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        r = restore(view, clock)
+        self.assertIsNone(r.target)
+        r.begin((0.0, 1200.0))
+        self.assertEqual(r.target, (0.0, 1200.0),
+                         "before the +0 set: the view is still displaced")
+        clock.advance(CHECK_MS)
+        self.assertIsNone(r.target)
+
+    def test_our_own_reveal_while_pending_is_what_is_put_back(self):
+        view, clock = View((0.0, 5000.0)), Clock()
+        r = restore(view, clock)
+        r.begin((0.0, 1200.0))
+        clock.advance(0)
+        r.follow((0.0, 7000.0))             # act revealed a hit
+        view.position = (0.0, 7000.0)
+        clock.advance(CHECK_MS)
+        self.assertEqual(view.position, (0.0, 7000.0))
+        self.assertIsNone(r.target)
+
+    def test_and_follow_starts_nothing_when_none_is_pending(self):
+        view, clock = View((0.0, 0.0)), Clock()
+        r = restore(view, clock)
+        r.follow((0.0, 7000.0))
+        self.assertIsNone(r.target)
+        clock.advance(10 * CHECK_MS)
+        self.assertEqual(view.writes, [])
+
+
+class StopsShort(View):
+    """A view whose last position is a few px above the estimate."""
+
+    def __init__(self, position, stop):
+        View.__init__(self, position)
+        self.stop = stop
+
+    def write(self, position):
+        View.write(self, (position[0], min(position[1], self.stop)))
+
+
+class TestTheDocumentsEnd(unittest.TestCase):
+    """A target clamped at the bottom by an estimate from the extents holds
+    where the view really stops -- checked against the extents read at the
+    check, so a zoom since the reveal changes nothing (review of
+    2026-09-13). Otherwise every restore on the last page is "lost"."""
+
+    def test_the_view_stopping_short_of_the_estimate_has_held(self):
+        view, clock, told = StopsShort((0.0, 0.0), 997.0), Clock(), []
+        r = ViewportRestore(view.read, view.write, clock.schedule,
+                            lambda target, seen: told.append(target),
+                            bottom=lambda: 1000.0)
+        r.begin((0.0, 1000.0))
+        clock.advance(3 * CHECK_MS)
+        self.assertIsNone(r.target)
+        self.assertEqual(told, [])
+        self.assertEqual(len(view.writes), 1, "held: no second set")
+
+    def test_the_bottom_is_the_one_read_at_the_check(self):
+        view, clock, told = StopsShort((0.0, 0.0), 997.0), Clock(), []
+        bottom = [5000.0]
+        r = ViewportRestore(view.read, view.write, clock.schedule,
+                            lambda target, seen: told.append(target),
+                            bottom=lambda: bottom[0])
+        r.begin((0.0, 1400.0))
+        bottom[0] = 1000.0                  # a zoom out, since the reveal
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [])
+        self.assertIsNone(r.target)
+
+    def test_but_a_view_left_elsewhere_is_lost(self):
+        view, clock, told = View((0.0, 0.0)), Clock(), []
+        view.lose = 5
+        r = ViewportRestore(view.read, view.write, clock.schedule,
+                            lambda target, seen: told.append(target),
+                            bottom=lambda: 1000.0)
+        r.begin((0.0, 1000.0))
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [(0.0, 1000.0)])
+
+    def test_nor_does_the_slack_reach_above_the_bottom(self):
+        view, clock, told = StopsShort((0.0, 0.0), 1000.0 - 3 * BOTTOM_SLACK), \
+            Clock(), []
+        r = ViewportRestore(view.read, view.write, clock.schedule,
+                            lambda target, seen: told.append(target),
+                            bottom=lambda: 1000.0)
+        r.begin((0.0, 1000.0))
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(len(told), 1)
+
+
+class TestNotBelowItsTarget(unittest.TestCase):
+    """The slack is for a view the end of the document stopped SHORT of its
+    target. One below its target -- a target 20 px above the bottom, the
+    view left at the bottom by Sublime's find -- has not held it (review of
+    2026-09-13, X4)."""
+
+    def test_a_view_below_its_target_is_lost(self):
+        view, clock, told = View((0.0, 1000.0)), Clock(), []
+        view.lose = 5                       # the sets never take
+        r = ViewportRestore(view.read, view.write, clock.schedule,
+                            lambda target, seen: told.append(target),
+                            bottom=lambda: 1000.0)
+        r.begin((0.0, 980.0))
+        clock.advance(3 * CHECK_MS)
+        self.assertEqual(told, [(0.0, 980.0)])
+
+
+if __name__ == "__main__":
+    unittest.main()

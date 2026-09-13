@@ -670,7 +670,7 @@ check("no panel is pointed at a scheme that is not named",
 # indexed them, and an older PdfPane wrote the one the tab points at.
 for state in (V._scheme_settled, V._scheme_candidate, V._scheme_checked,
               V._scheme_listed, V._scheme_waiting, V._scheme_said,
-              V._scheme_panels):
+              V._hidden_panels):
     state.clear()
 with _open(on_disk(MARIANA), "w", encoding="utf-8") as f:
     f.write('{"globals": {"background": "#303841", "foreground": "#d8dee9"}}')

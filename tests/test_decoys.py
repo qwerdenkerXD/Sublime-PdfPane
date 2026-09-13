@@ -45,55 +45,8 @@ EVERY_OPTION = [Flags(regex, case, whole_word) for regex in (False, True)
 SELF_MISSING = (r"\d+ px", "colou?r", r"a\.c")
 
 
-def search(buffer, pattern, start, literal, ignorecase, whole_word, reverse,
-           wrap=True):
-    """Sublime's find as the panel runs it, emulated with Python's `re`.
-
-    UNREAL BY CONSTRUCTION. Whole word is "no word character on either
-    side", reverse finds the last match ending at or before `start`, wrap
-    goes round the buffer once, and empty matches are skipped. That is
-    enough to put landings where the probe measured them; it says nothing
-    about Sublime's engine itself.
-    """
-    source = re.escape(pattern) if literal else pattern
-    if whole_word:
-        source = r"(?<!\w)(?:%s)(?!\w)" % source
-    try:
-        rx = re.compile(source, re.IGNORECASE if ignorecase else 0)
-    except re.error:
-        return None
-    spans = []
-    pos = 0
-    while pos <= len(buffer):
-        match = rx.search(buffer, pos)
-        if match is None:
-            break
-        if match.end() > match.start():
-            spans.append(match.span())
-        pos = match.start() + 1
-    if reverse:
-        before = [span for span in spans if span[1] <= start]
-        if before:
-            return before[-1]
-    else:
-        after = [span for span in spans if span[0] >= start]
-        if after:
-            return after[0]
-    return (spans[-1] if reverse else spans[0]) if spans and wrap else None
-
-
-def view_find(buffer):
-    """A stand-in for `View.find` over `buffer`, the `find` decoys.py takes.
-
-    UNREAL BY CONSTRUCTION, as search() is, plus rule 6's quirk: LITERAL
-    with WHOLEWORD matches nothing at all.
-    """
-    def find(pattern, start, call):
-        if call.literal and call.whole_word:
-            return None
-        return search(buffer, pattern, start, call.literal, call.ignorecase,
-                      call.whole_word, call.reverse, call.wrap)
-    return find
+# The stand-in for Sublime's find, shared with the harness's BufferView.
+from find_stand_in import search, view_find
 
 
 class Scene:
@@ -520,6 +473,7 @@ class TestStarts(unittest.TestCase):
         self.assertEqual(got, {
             "next": [(145, False)],                   # current set's end
             "prev": [(83, True)],                     # its start, backward
+            "prev end": [(145, True)],                # its end, backward
             "research": [(3, False), (83, False), (0, False)],
             "next on": [(31, False)],                 # round 9
             "prev on": [(24, True)],
@@ -531,6 +485,93 @@ class TestStarts(unittest.TestCase):
         self.assertEqual(got["typed"], [])
         self.assertEqual(got["next on"], [])
         self.assertEqual(got["research"], [(83, False), (0, False)])
+
+
+class TestClosedPanelFindPrev(unittest.TestCase):
+    """The Find menu's Find Previous with the panel closed: the caret sits
+    at the current set's end, and the search lands on its last copy. It is
+    a step back, and it lands in the current set, so the options stay
+    (review of 2026-09-13; it used to be read as a stray every time)."""
+
+    def test_it_decodes_as_prev_and_keeps_the_options(self):
+        scene = Scene("Lorem")
+        stored = Flags(case=True)
+        landing = scene.lands(PLAIN, scene.current_end, reverse=True)
+        self.assertEqual(scene.where(landing).area, CURRENT)
+        got = decide(scene.find, scene.layout, scene.suffix_start,
+                     [landing], stored, caret=True)
+        self.assertEqual(got.verb, "prev")
+        self.assertFalse(got.stray)
+        self.assertEqual(got.flags, stored)
+        # And no anomaly: step 6 reads those as "In selection".
+        self.assertFalse(got.anomaly)
+
+    def test_and_so_from_a_key_s_find_prev(self):
+        scene = Scene("Lorem")
+        landing = scene.lands(PLAIN, scene.current_end, reverse=True)
+        got = decide(scene.find, scene.layout, scene.suffix_start,
+                     [landing], PLAIN, command="find_prev", caret=True)
+        self.assertEqual((got.verb, got.anomaly), ("prev", False))
+
+    def test_in_selection_find_prev_from_the_park_stays_an_anomaly(self):
+        """With the park up, In Selection's Find Prev searches backward
+        inside the current set and lands on its LAST copy -- where the
+        closed panel's caret search lands too. Only the caret tells them
+        apart (review of 2026-09-13, X3)."""
+        scene = Scene("Lorem")
+        stored = Flags(case=True)
+        last = scene.lands(PLAIN, scene.current_end, reverse=True)
+        self.assertEqual(scene.where(last).area, CURRENT)
+        for command in ("find_prev", None):
+            got = decide(scene.find, scene.layout, scene.suffix_start,
+                         [last], stored, command=command)
+            self.assertEqual((got.verb, got.anomaly, got.flags),
+                             ("prev", True, stored), "%s: %r" % (command, got))
+
+    def test_the_last_copies_of_every_variant_alike(self):
+        """Not only the last copy of all: each variant's second copy in the
+        current set, reached backward from the end under the options that
+        stop there, reads the same -- a plain step from a caret, In
+        Selection's from the park."""
+        scene = Scene("Lorem")
+        for flags in EVERY_OPTION:
+            landing = scene.lands(flags, scene.current_end, reverse=True)
+            if landing is None or scene.where(landing).area != CURRENT:
+                continue
+            with_caret = decide(scene.find, scene.layout, scene.suffix_start,
+                                [landing], flags, caret=True)
+            from_park = decide(scene.find, scene.layout, scene.suffix_start,
+                               [landing], flags)
+            self.assertEqual((with_caret.verb, with_caret.anomaly),
+                             ("prev", False), "%r: %r" % (flags, with_caret))
+            self.assertEqual((from_park.verb, from_park.anomaly),
+                             ("prev", True), "%r: %r" % (flags, from_park))
+
+    def test_but_a_current_set_landing_it_does_not_make_is_an_anomaly(self):
+        """In selection lands on the current set's FIRST copies (round
+        21); the caret's search never does."""
+        scene = Scene("Lorem")
+        first = scene.at(scene.layout.current.variants[0])
+        got = decide(scene.find, scene.layout, scene.suffix_start, [first],
+                     PLAIN, typed=False)
+        self.assertTrue(got.anomaly or got.stray, got)
+
+
+class TestLandings(unittest.TestCase):
+
+    def test_find_from_the_park_lands_in_the_next_set_whatever_the_toggles(
+            self):
+        scene = Scene("Lorem")
+        found = decoys.landings(scene.find, "Lorem",
+                                [(scene.current_end, False)])
+        self.assertTrue(found)
+        for landing in found:
+            self.assertEqual(scene.where(landing).area, NEXT)
+        # One per toggle set that tells the variants apart: the flipped,
+        # glued and exact first copies.
+        self.assertIn(scene.lands(PLAIN, scene.current_end), found)
+        self.assertIn(scene.lands(Flags(case=True, whole_word=True),
+                                  scene.current_end), found)
 
 
 class TestClosest(unittest.TestCase):

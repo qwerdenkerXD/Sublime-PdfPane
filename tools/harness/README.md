@@ -107,13 +107,29 @@ job in flight — that is how the links race above was reproduced.
   `sublime.index_resources()`, the scan catching up (about 470 ms in the
   editor): a stub that listed it at once would let a scheme applied too
   early pass.
+- `findui_probe.py` — **Sublime's find panel over a PDF** (step 5 of the
+  native find plan), and the prompt that is its fallback. A fake Sublime
+  lands on the decoys where the probe rounds measured it landing, with the
+  stand-in the decoder's tests use; the checks are that a key and a
+  landing make the same calls and leave the same end state for every verb,
+  that the landing's frame neither scrolls nor searches, that the view is
+  put back after every event, that typing coalesces, that escape and F3
+  behave as planned, that a tab losing the target loses its decoys, and
+  that Sublime's regex engine, not Python's, has the last word on a
+  witness. The checks that depend on when Sublime reports a selection
+  change run twice: with the event during the call that caused it, and on
+  the next tick. Views and windows reach the code as fresh handles, equal
+  by id and never the same object (`sublime.Fresh`), as Sublime hands them
+  out: code comparing them with `is` fails here as in the editor. Where the
+  fake is unreal is in the probe's docstring.
 - `buffer_view.py` is not a probe: it is the view those checks need, with a
-  real buffer whose `replace` moves phantoms and folds the way the editor
-  was measured moving them (a fold that keeps its start through a replace
-  would let a missing refold pass), and the copy of Sublime's `PhantomSet`
-  that `phantom_probe.py` uses too. The view's side of that PhantomSet is
-  timed as the fake's and taken off every timing, so the numbers stay the
-  viewer's own.
+  real buffer whose `replace` moves phantoms, folds, the selection and
+  named points the way the editor was measured moving them (a fold that
+  keeps its start through a replace would let a missing refold pass), a
+  `find` through `tests/find_stand_in.py`, and the copy of Sublime's
+  `PhantomSet` that `phantom_probe.py` uses too. The view's side of that
+  PhantomSet is timed as the fake's and taken off every timing, so the
+  numbers stay the viewer's own.
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
   settings writes say anything new. 240 polls, 12.
 - `hits_probe.py` — what a highlight band costs in phantom html at real

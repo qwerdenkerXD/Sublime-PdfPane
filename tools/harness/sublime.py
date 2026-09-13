@@ -21,21 +21,58 @@ _delayed = []
 # schedules something for *later* (a flash that clears itself, the poll
 # heartbeat) would otherwise have it run on the next drain, and a probe would
 # see the state after the timer instead of the state the user sees.
+#
+# A delayed timer is kept as (due, order, fn) on a clock of its own, and they
+# fire in the order they come DUE: a 16 ms check queued after a 180 ms one
+# fires first, as in the editor. Insertion order made that pair run the
+# wrong way round (review of 2026-09-13).
+_now = [0]
+_order = [0]
 def set_timeout(fn, delay=0):
-    (_pending if not delay else _delayed).append(fn)
-def set_timeout_async(fn, delay=0):
-    (_pending if not delay else _delayed).append(fn)
+    if not delay:
+        _pending.append(fn)
+        return
+    _order[0] += 1
+    _delayed.append((_now[0] + delay, _order[0], fn))
+set_timeout_async = set_timeout
 def drain(limit=200):
     n = 0
     while _pending and n < limit:
         _pending.pop(0)()
         n += 1
     return n
+def advance(limit=1000):
+    """Run every timer as the editor's loop would, until none is left: what
+    is due now first, then the earliest delayed one, the clock moving to it.
+    Unlike drain() + drain_delayed(), a zero-delay timer that a delayed one
+    queues runs before the next delayed one (review of 2026-09-13)."""
+    n = 0
+    while _pending or _delayed:
+        if n >= limit:
+            # A limit reached with timers still queued is a loop, not a
+            # quiet end: said, never truncated (review of 2026-09-13).
+            raise RuntimeError("advance() ran %d timers and %d more are "
+                               "queued: a loop?" % (n, len(_pending)
+                                                    + len(_delayed)))
+        if _pending:
+            _pending.pop(0)()
+        else:
+            timer = min(_delayed)
+            _delayed.remove(timer)
+            _now[0] = max(_now[0], timer[0])
+            timer[2]()
+        n += 1
+    return n
 def drain_delayed(limit=200):
-    """Run what was scheduled with a delay, as if the timers had fired."""
+    """Run what was scheduled with a delay, as if the timers had fired:
+    earliest due first, the clock moving to each. What they queue with no
+    delay waits for the next drain()."""
     n = 0
     while _delayed and n < limit:
-        _delayed.pop(0)()
+        timer = min(_delayed)
+        _delayed.remove(timer)
+        _now[0] = max(_now[0], timer[0])
+        timer[2]()
         n += 1
     return n
 def status_message(msg): pass
@@ -104,6 +141,46 @@ def version(): return "4200"
 def platform(): return "linux"
 def cache_path(): return os.path.join(tempfile.gettempdir(), "pdfpane-harness")
 def arch(): return "x64"
+import enum
+class FindFlags(enum.IntFlag):
+    # PdfPane maps decoys.FindCall to these BY NAME (findui._FIND_FLAGS),
+    # so a probe depends on the names being there, not on the values.
+    NONE = 0
+    LITERAL = 1
+    IGNORECASE = 2
+    WHOLEWORD = 4
+    REVERSE = 8
+    WRAP = 16
+class Fresh:
+    """A new handle on a view or a window, as sublime.py hands them out:
+    window.views(), active_view() and every listener callback build a fresh
+    View for the same id. Equal by id, as the real View is, and never the
+    same object -- so code that compares handles with `is` fails here as it
+    fails in the editor, where the harness used to hide it (review of
+    2026-09-13). Everything else goes through to the object behind it."""
+
+    def __init__(self, target):
+        while isinstance(target, Fresh):
+            target = object.__getattribute__(target, "_target")
+        object.__setattr__(self, "_target", target)
+
+    def __getattr__(self, name):
+        return getattr(object.__getattribute__(self, "_target"), name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_target"), name, value)
+
+    def __eq__(self, other):
+        return hasattr(other, "id") and other.id() == self.id()
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __hash__(self):
+        return hash(self.id())
+def fresh(target):
+    """A fresh handle on `target`, or None."""
+    return None if target is None else Fresh(target)
 class Region:
     def __init__(self, a, b=None): self.a, self.b = a, b if b is not None else a
     def begin(self): return min(self.a, self.b)

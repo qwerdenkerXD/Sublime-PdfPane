@@ -37,6 +37,7 @@ reprioritise when the user jumps from page 3 to page 500 while a batch is in
 flight.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -52,6 +53,7 @@ from . import pdftext
 from .layout import Layout
 from . import scheme
 from . import synctex
+from . import viewport
 from . import renderer as R
 from .renderer import (detect_backend, encode_png, find_tool, parse_color,
                        run, solid_png, translucent_png, win_to_wsl,
@@ -942,6 +944,13 @@ class Viewer:
         self.last_stat = 0.0
         self.last_refit = 0.0
         self.ps = sublime.PhantomSet(view, "pdfpane")
+        # The view put back after Sublime's own find moved it (docs/PLAN.md,
+        # item 1, step 0, items 1-4). See viewport.py.
+        self.restore = viewport.ViewportRestore(
+            view.viewport_position,
+            lambda position: view.set_viewport_position(position, False),
+            sublime.set_timeout,
+            bottom=lambda: view.layout_extent()[1] - view.viewport_extent()[1])
         # Paper until refresh_placeholder has read the scheme, which is one
         # tick away. It was a hardcoded Mariana grey, which meant the very
         # first paint of a document was the one colour it would never be.
@@ -973,6 +982,15 @@ class Viewer:
         # The page line holding the find panel's folded suffix, as (page,
         # suffix text), or None while every line is empty. See set_suffix.
         self._host = None
+        # Told of every splice of the host line and of a move of it, by the
+        # find panel's wiring (findui.py), which tracks points through them
+        # and parks the selection again. None until a find panel needs it.
+        self.suffix_watcher = None
+        # Up while our own edits and parks raise selection events. See busy().
+        self._busy = 0
+        # The selection select() put there last, as (a, b) pairs: an event
+        # finding the selection still there is ours, however late it comes.
+        self.selected_by_us = None
         # What update_status last wrote, so poll() can stay quiet.
         self._status_line = None
 
@@ -1017,6 +1035,7 @@ class Viewer:
         self._repairing = False     # a buffer repair is queued on the UI thread
         self.last_anchor = None     # where the reader was, while the buffer
                                     # still described the pages
+        self.last_position = None   # and the viewport it was read from
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         # Pages split out of a batch that came back unreadable as a batch,
@@ -1315,6 +1334,44 @@ class Viewer:
         """0-based index of the topmost page in the viewport."""
         return self.visible[0]
 
+    # -- where the reader is -----------------------------------------------
+    #
+    # Sublime's own find scrolls to the line it found, and under the native
+    # find panel that is the host line, usually a page away (docs/PLAN.md,
+    # item 1, step 0, item 1). Until the view is put back, the viewport is
+    # not where the reader is, and nothing may read it as that (item 4).
+
+    def reader_position(self):
+        """The viewport, or a pending restore's target instead of it.
+
+        What the poll and every keystroke read. Read once, the target first:
+        poll() asks from the async thread, and a restore resolving between
+        two reads would pair its target with the displaced view.
+        """
+        target = self.restore.target
+        return target if target is not None else \
+            self.view.viewport_position()
+
+    def remembered_position(self):
+        """The viewport from BEFORE an event of Sublime's find.
+
+        A pending restore's target, else the last poll's reading: a landing
+        has scrolled the view by the time its handler runs, so the view
+        cannot say, and the poll is at most one tick old (step 5).
+        """
+        target = self.restore.target
+        if target is not None:
+            return target
+        if self.last_position is not None:
+            return self.last_position
+        return self.view.viewport_position()
+
+    def remembered_page(self):
+        """The page of remembered_position(). Where a search from the find
+        panel starts -- not current_page(), which a landing has just
+        scrolled away -- and where the host line goes when the panel opens."""
+        return self.layout.anchor_from(self.remembered_position()[1])[0]
+
     def write_buffer(self):
         """One EMPTY line per page: scaffolding, and no longer a label.
 
@@ -1348,6 +1405,14 @@ class Viewer:
         # not suffix_region(): a repair runs over a buffer that is not ours.
         if self._host is not None:
             self.view.unfold(sublime.Region(0, self.view.size()))
+        # And no line holds a suffix: what is about to be written is empty
+        # lines. So every rebuild and every repair starts clean, including
+        # the one after Edit > Undo from the menu took back a splice -- that
+        # route reaches no hook (see _UNDO_COMMANDS in pdfpane.py), and
+        # buffer_is_ours() is what notices it. Before the write rather than
+        # after, so the selection events the write raises find no host line
+        # and no find panel reads them as a landing.
+        self._host = None
         self.view.set_read_only(False)
         self.view.run_command("pdf_pane_replace", {"text": "\n" * (n - 1)})
         self.view.set_read_only(True)
@@ -1379,12 +1444,6 @@ class Viewer:
         self._points = []
         self._points_size = -1
         self._pushed = None
-        # And no line holds a suffix: what was just written is empty lines.
-        # So every rebuild and every repair starts clean, including the one
-        # after Edit > Undo from the menu took back a splice -- that route
-        # reaches no hook (see _UNDO_COMMANDS in pdfpane.py), and
-        # buffer_is_ours() is what notices it.
-        self._host = None
 
     def buffer_is_ours(self):
         """Is the buffer still one empty line per page?
@@ -1425,7 +1484,7 @@ class Viewer:
             page, text = host
             if self.view.size() != self.n_pages() + len(text):
                 return False
-            start = self._line_start(page)
+            start = self.line_start(page)
             return self.view.substr(sublime.Region(
                 start, start + 1 + len(text))) == " " + text
         except Exception:
@@ -1493,8 +1552,9 @@ class Viewer:
     # the decoder decides what the suffix says. UI thread only: all of it
     # writes to the view.
     #
-    # None of it touches the selection. Folding moves a caret inside the
-    # fold to the fold's end, so whoever calls these re-parks it afterwards.
+    # Laying, moving and clearing it never touch the selection. Folding
+    # moves a caret inside the fold to the fold's end, so whoever calls
+    # these re-parks it afterwards, through select().
 
     def set_suffix(self, page, text):
         """Put `text` on page `page`'s line, folded. Returns its region.
@@ -1510,6 +1570,10 @@ class Viewer:
         pushed again -- so the caller holds nothing laid, exactly as after
         clear_suffix(), and lays the suffix again if it still wants one.
         """
+        with self.busy():
+            return self._set_suffix(page, text)
+
+    def _set_suffix(self, page, text):
         if not text:
             self.clear_suffix()
             return None
@@ -1529,7 +1593,7 @@ class Viewer:
         else:
             done = self._remove_host()
             if done:
-                start = self._line_start(page)
+                start = self.line_start(page)
                 # At the line's start, where its title and its page are: a
                 # phantom at an insertion point stays there (step 0, item
                 # 19), so both end up in front of the space, and the fold
@@ -1551,10 +1615,11 @@ class Viewer:
 
     def clear_suffix(self):
         """Take the host line's space and suffix away: every line empty."""
-        self.ensure_buffer()
-        if not self._remove_host():
-            self._rewrite_buffer("a splice of the host line in %s did not "
-                                 "take" % os.path.basename(self.path))
+        with self.busy():
+            self.ensure_buffer()
+            if not self._remove_host():
+                self._rewrite_buffer("a splice of the host line in %s did "
+                                     "not take" % os.path.basename(self.path))
 
     def _remove_host(self):
         """clear_suffix() without its repairs. False if the splice failed.
@@ -1585,8 +1650,82 @@ class Viewer:
         if self._host is None:
             return None
         page, text = self._host
-        start = self._line_start(page)
+        start = self.line_start(page)
         return sublime.Region(start + 1, start + 1 + len(text))
+
+    @property
+    def host_page(self):
+        """The page whose line holds the suffix, or None."""
+        return self._host[0] if self._host is not None else None
+
+    def refold_suffix(self):
+        """Fold the suffix again, exactly where it is.
+
+        Sublime unfolds a folded match to show it (rule 2 of
+        ../PdfPane-Brainstorming/native_find_panel.md), so every landing on
+        the decoys leaves it open until this runs.
+        """
+        region = self.suffix_region()
+        if region is None:
+            return
+        # Not when exactly that region is folded already. Folding moves a
+        # selection inside it to its end (rule 2), perhaps even then, and a
+        # park laid after it would come back as one more event to answer.
+        if any(fold.begin() == region.begin() and fold.end() == region.end()
+               for fold in self.view.folded_regions()):
+            return
+        with self.busy():
+            self.view.fold(region)
+
+    def select(self, regions):
+        """Put the selection at `regions`, as an edit of our own (busy()).
+
+        Nothing at all when it is there already: a park that changes nothing
+        raises no event, so none can come back to be parked again.
+        """
+        self.selected_by_us = [(r.a, r.b) for r in regions]
+        selection = self.view.sel()
+        if [(r.a, r.b) for r in selection] == self.selected_by_us:
+            return
+        with self.busy():
+            selection.clear()
+            for region in regions:
+                selection.add(region)
+
+    def landing_waits(self):
+        """Has the selection left where select() put it, on a tab holding
+        the suffix, with a find wiring there to handle it? Then Sublime's
+        find has landed -- and scrolled -- and the handler has not run yet.
+        Without a live watcher nobody will: after a reload of findui.py the
+        poll stayed gated for good (review of 2026-09-13). Read once, from
+        either thread."""
+        ours, host, watcher = self.selected_by_us, self._host, \
+            self.suffix_watcher
+        if ours is None or host is None or watcher is None \
+                or not watcher.active():
+            return False
+        return [(r.a, r.b) for r in self.view.sel()] != ours
+
+    @contextlib.contextmanager
+    def busy(self):
+        """Our own edits of the host line, and our parks, while they run.
+
+        They raise selection events as a landing does, and the find panel's
+        landing handler ignores what arrives while this is up (docs/PLAN.md,
+        item 1, step 5). That assumes Sublime delivers the event during the
+        call that caused it, which nothing has measured (docs/VERIFY.md,
+        section 10); select() changing nothing when nothing moved keeps a
+        late one from looping.
+        """
+        self._busy += 1
+        try:
+            yield
+        finally:
+            self._busy -= 1
+
+    @property
+    def is_busy(self):
+        return self._busy > 0
 
     def _splice(self, line, a, b, text):
         """Replace a..b, which lies on page line `line`, with `text`.
@@ -1617,6 +1756,8 @@ class Viewer:
             after = self._points[line + 1:]
             self._points[line + 1:] = [point + delta for point in after]
             self._points_size += delta
+        if self.suffix_watcher is not None:
+            self.suffix_watcher.spliced(a, b, len(text))
         return True
 
     def _points_fresh(self, size=None):
@@ -1626,7 +1767,7 @@ class Viewer:
         return len(self._points) == self.n_pages() \
             and self._points_size == size
 
-    def _line_start(self, page):
+    def line_start(self, page):
         return self._points[page] if self._points_fresh() \
             else self.view.text_point(page, 0)
 
@@ -2044,7 +2185,7 @@ class Viewer:
         """
         if not self.layout or not self.view.is_valid():
             return
-        y = self.view.viewport_position()[1]
+        y = self.reader_position()[1]
         h = self.view.viewport_extent()[1]
         first, last = self.layout.visible_range(y, h)
         self.visible = (first, last)
@@ -4216,8 +4357,13 @@ class Viewer:
             self._text_wake = True
             self.text_cond.notify()
 
-    def start_search(self, query, flags=None):
-        """Begin a new search. Returns a message for the status line."""
+    def start_search(self, query, flags=None, page=None):
+        """Begin a new search from `page`, current_page() when None. Returns
+        a message for the status line.
+
+        The find panel passes the page the reader was on before Sublime's
+        own find scrolled the view away (Viewer.remembered_page).
+        """
         if not self.layout:
             return "PdfPane: nothing loaded"
         if not self.backend.supports_stext:
@@ -4243,8 +4389,9 @@ class Viewer:
             return ""
         previous = set(self.text_rects)
         self._counting = False              # a new query is a new question
-        session = pdftext.SearchSession(query, self.n_pages(),
-                                        self.current_page(), flags)
+        session = pdftext.SearchSession(
+            query, self.n_pages(),
+            self.current_page() if page is None else page, flags)
         # Whatever has been indexed so far belongs to the document, so the
         # new query starts from it rather than from nothing. This is a
         # substring scan over strings already in memory.
@@ -4486,7 +4633,13 @@ class Viewer:
         return text
 
     def reveal_hit(self, page, hit):
-        """Scroll so the hit is on screen, and repaint the pages involved."""
+        """Scroll so the hit is on screen, and repaint the pages involved.
+
+        The only place a search scrolls, and the only place the find panel's
+        host line moves (docs/PLAN.md, item 1, step 5): a hit on another page
+        takes the suffix there. This runs outside Sublime's own find command,
+        where moving the decoys does not scroll (step 0, item 8).
+        """
         was = getattr(self, "_cursor_page", None)
         self._cursor_page = page
         pages = set(p for p in (was, page) if p is not None)
@@ -4498,6 +4651,10 @@ class Viewer:
             self.repaint_pages(pages)
         if not self.layout:
             return
+        if self._host is not None and self._host[0] != page:
+            self.set_suffix(page, self._host[1])
+            if self._host is not None and self.suffix_watcher is not None:
+                self.suffix_watcher.moved()
         y = self.layout.offsets()[page]
         rects = self.text_rects.get(page)
         if rects and hit is not None:
@@ -4509,8 +4666,22 @@ class Viewer:
                 if scaled:
                     y += self.layout.chrome + scaled[0][1]
         height = self.view.viewport_extent()[1]
-        x = self.view.viewport_position()[0]
-        self.view.set_viewport_position((x, max(0.0, y - height / 3.0)), False)
+        # Clamped at the bottom as well as the top: scroll_past_end is off,
+        # so the view stops at the layout's height less the viewport's. A
+        # target past that is one Sublime never reaches, and a pending
+        # restore's check would read it as lost (review of 2026-09-13).
+        bottom = max(0.0, self.view.layout_extent()[1] - height)
+        position = (self.reader_position()[0],
+                    min(max(0.0, y - height / 3.0), bottom))
+        # A pending restore puts back the hit, not the view from before the
+        # landing: the reveal is where the reader is now (step 0, item 4).
+        # And with none pending the hit is the remembered viewport from now
+        # on: the poll reads it at the next tick, and a landing before that
+        # tick must put back the hit, not the page the reveal left (found by
+        # findui_probe's key-against-landing check).
+        self.restore.follow(position)
+        self.last_position = position
+        self.view.set_viewport_position(position, False)
 
     def clear_search(self):
         pages = set(self.text_rects)
@@ -5258,8 +5429,16 @@ class Viewer:
         # And where the reader is, while the buffer still means something.
         # A repair restores to this: the tick before the clobber is at most
         # an eighth of a second old, and it is the last moment at which the
-        # viewport describes pages rather than somebody else's lines.
-        self.last_anchor = self.layout.anchor_from(view.viewport_position()[1])
+        # viewport describes pages rather than somebody else's lines. And
+        # while a restore is pending, its target is where the reader is, not
+        # the host line Sublime's find scrolled to (step 0, item 4).
+        position = self.reader_position()
+        # But not while a landing waits for its handler: Sublime's find has
+        # scrolled the view away, and a reading taken now is what the
+        # landing's restore would put back (review of 2026-09-13).
+        if not self.landing_waits():
+            self.last_position = position
+            self.last_anchor = self.layout.anchor_from(position[1])
 
         # A width change means a refit. The threshold and the cooldown both
         # matter: an appearing scrollbar moves the width by a few pixels, and
@@ -5290,7 +5469,7 @@ class Viewer:
         if measured != self.last_layout:
             self.last_layout = measured
             before = self.layout.chrome
-            anchor = self.layout.anchor_from(view.viewport_position()[1])
+            anchor = self.layout.anchor_from(position[1])
             if self.layout.calibrate(measured[1]) != before:
                 self.anchor = anchor
                 sublime.set_timeout(self.restore_anchor, 0)
@@ -5428,16 +5607,17 @@ _scheme_settled = {}        # window id -> (mode, pairs) last acted on
 _scheme_candidate = {}      # window id -> ((mode, pairs), settle gen)
 _scheme_gen = 0             # the last settle timer armed
 _scheme_fired = 0           # the last settle timer that ran
-_scheme_panels = {}         # (window id, name) -> hidden panel
+_hidden_panels = {}         # (window id, name) -> hidden panel
 _scheme_checked = set()     # resource paths compared with scheme.text()
 _scheme_listed = set()      # resource paths find_resources has listed
 _scheme_waiting = set()     # resource paths _await_listing looks for
 _scheme_said = set()        # paths a console line has been printed for
 
 
-def _scheme_panel(window, name):
+def hidden_panel(window, name):
     """One of the window's hidden panels, created unlisted on first use and
-    never shown.
+    never shown: the three the scheme is read through, and the one the find
+    panel's wiring asks Sublime's regex engine in (findui.py).
 
     Kept here once made. Whether find_output_panel finds an UNLISTED panel
     has not been measured; if it does not, a panel made again on every call
@@ -5446,12 +5626,18 @@ def _scheme_panel(window, name):
     a second for ever.
     """
     key = (window.id(), name)
-    panel = _scheme_panels.get(key)
+    panel = _hidden_panels.get(key)
     if panel is None or not panel.is_valid():
         panel = window.find_output_panel(name) \
             or window.create_output_panel(name, unlisted=True)
-        _scheme_panels[key] = panel
+        _hidden_panels[key] = panel
     return panel
+
+
+def is_hidden_panel(view):
+    """Is `view` one of the hidden panels above? Nothing the reader did
+    happens in one."""
+    return any(panel.id() == view.id() for panel in _hidden_panels.values())
 
 
 def reader_colours(window):
@@ -5471,7 +5657,7 @@ def reader_colours(window):
     after a set may still answer the old scheme. Taking our scheme off the
     tab to read it flickered (item 21).
     """
-    first = _scheme_panel(window, SCHEME_PANEL)
+    first = hidden_panel(window, SCHEME_PANEL)
     worn = scheme.colours(first.style())
     if worn is None:
         return None
@@ -5480,7 +5666,7 @@ def reader_colours(window):
         return ("fixed", (worn,), worn)
     panels, moved = [], False
     for which in ("light", "dark"):
-        panel = _scheme_panel(window, "%s_%s" % (SCHEME_PANEL, which))
+        panel = hidden_panel(window, "%s_%s" % (SCHEME_PANEL, which))
         wanted = reader.get("%s_color_scheme" % which)
         if not wanted:
             return None                 # nothing to point the panel at
@@ -5791,9 +5977,9 @@ def prepare_view(view, path):
     # than a sentence in a bar shared with every other package, and quieter
     # than either of the alternatives above.
     #
-    # NOT permanent, and must not be: `_find_afterwards` in pdfpane.py puts
-    # a saved selection back deliberately, after Sublime's own find has run
-    # over this buffer. This only decides what a tab starts with.
+    # NOT permanent, and must not be: the find panel's wiring (findui.py)
+    # parks the selection on the hidden line of the search and collapses it
+    # again, all the time. This only decides what a tab starts with.
     try:
         view.sel().clear()
         view.sel().add(sublime.Region(0))

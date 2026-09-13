@@ -32,15 +32,57 @@ it takes the case that would hurt:
     view, so the command under test is the shipped one.
   * `undo()` is Edit > Undo from the menu as step 2 of the plan takes it:
     the last edit taken back, and no hook of PdfPane's told.
+  * `find()` is View.find through tests/find_stand_in.py, the stand-in the
+    decoder's own tests land with, with rule 6's quirk (LITERAL|WHOLEWORD
+    finds nothing). UNREAL BY CONSTRUCTION: Python's `re`, not Sublime's
+    engine, whose one check is in docs/VERIFY.md.
+  * The selection and the named `points` (a probe's stand-in for the points
+    Sublime keeps itself, rule 1's origin and its last landing) move through
+    an edit like a phantom does. Round 19 measured that for phantoms and
+    folds only; step 0, item 9 found both readings of a point at a replaced
+    region's start reproducing the same landings.
+  * A change of the selection calls `selection.changed()`, once per
+    clear() or add() and once per edit or fold that moved it: Sublime's
+    on_selection_modified. When and how is unmeasured, so a probe can have
+    it either way: during the call that caused it (the default, what the
+    find wiring's busy flag assumes), or with `selection.late = N` that many
+    ticks after the call -- two ticks put it after the timers queued in the
+    same frame (review of 2026-09-13). Never re-entrant: an event raised while
+    one is being handled is dropped, as the busy flag would drop it, so a
+    wiring without the flag fails a check rather than recursing.
+  * `fold()` moves a selection inside the folded region to the fold's end
+    (rule 2 of the native find proposal), and does so even when that exact
+    region is folded already: unmeasured, and the hostile choice.
+  * With `extent` set, a scroll stops at the last position the view can
+    take: `extent` less the viewport's height (`scroll_past_end` is off in
+    a PdfPane tab), less `bottom_margin` -- a probe sets a few px there, so
+    that code estimating the bottom from the extents is not simply told it
+    was right.
 
 `RealPhantomSet` is PhantomSet.update() copied out of `Lib/python33/sublime.py`
 of ST 4200, moved here from phantom_probe.py so that two probes share one
 copy. Its three sublime_api calls go to the view, as the real ones do, and
 are counted in API.
 """
+import importlib.util
+import os
 import time
 
 import sublime
+
+
+def _load_stand_in():
+    """tests/find_stand_in.py, by path: tests/ is not a package, and putting
+    it on sys.path would put the purity-checked suite beside this stub."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PdfPane",
+                        "tests", "find_stand_in.py")
+    spec = importlib.util.spec_from_file_location("find_stand_in", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+STAND_IN = _load_stand_in()
 
 API = {"text_point": 0, "query_phantoms": 0, "add_phantom": 0, "erase": 0}
 
@@ -134,20 +176,59 @@ class Phantoms:
 # -- a view with a real buffer ------------------------------------------------
 
 
+def later(fn, ticks):
+    """`fn` `ticks` turns of the event loop from now: one set_timeout hop
+    each, so two land after the timers queued in this frame."""
+    if ticks <= 1:
+        sublime.set_timeout(fn, 0)
+    else:
+        sublime.set_timeout(lambda: later(fn, ticks - 1), 0)
+
+
 class Selection(list):
+    changed = None                      # on_selection_modified, when set
+    late = 0                            # ticks to wait; 0: during the call
+    _handling = False
+
     def clear(self):
         del self[:]
+        self.tell()
 
     def add(self, region):
         self.append(region)
+        self.tell()
+
+    def tell(self):
+        if self.changed is None:
+            return
+        if self.late:
+            later(self._deliver, self.late)
+        else:
+            self._deliver()
+
+    def _deliver(self):
+        if self._handling:
+            return                      # never re-entrant (see the docstring)
+        self._handling = True
+        try:
+            self.changed()
+        finally:
+            self._handling = False
 
 
 class BufferView(Phantoms):
     line_px = 18.0                      # round 18's line height
     extent = None                       # what layout_extent() answers
+    bottom_margin = 0.0                 # see the module's docstring
+    _view_ids = [1]                     # BufferView ids, one per view
 
     def __init__(self):
         Phantoms.__init__(self)
+        self._id = BufferView._view_ids[0]
+        BufferView._view_ids[0] += 1
+        self._window = None
+        self.x = 0.0
+        self.points = {}                # name -> point, moved by every edit
         self._s = sublime._Settings()
         self._st = {}
         self.text = ""
@@ -168,14 +249,20 @@ class BufferView(Phantoms):
 
     # -- what every probe's view answers
 
-    def id(self): return 1
+    def id(self): return self._id
     def is_valid(self): return True
-    def window(self): return None
+    def window(self): return self._window
     def line_height(self): return self.line_px
     def layout_extent(self): return self.extent
-    def viewport_position(self): return (0.0, self.y)
+    def viewport_position(self): return (self.x, self.y)
     def viewport_extent(self): return (900.0, 800.0)
-    def set_viewport_position(self, p, animate=True): self.y = p[1]
+
+    def set_viewport_position(self, p, animate=True):
+        y = max(0.0, float(p[1]))
+        if self.extent is not None:
+            y = min(y, max(0.0, self.extent[1] - self.viewport_extent()[1]
+                           - self.bottom_margin))
+        self.x, self.y = float(p[0]), y
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
     def set_status(self, k, v): self._st[k] = v
@@ -269,6 +356,16 @@ class BufferView(Phantoms):
 
         for phantom_id, point in self.phantom_at.items():
             self.phantom_at[phantom_id] = moved(point)
+        for name, point in self.points.items():
+            self.points[name] = moved(point)
+        # The same Region where nothing moved: a probe may compare them.
+        shifted = [region if (moved(region.a), moved(region.b))
+                   == (region.a, region.b)
+                   else sublime.Region(moved(region.a), moved(region.b))
+                   for region in self.selection]
+        if any(a is not b for a, b in zip(shifted, self.selection)):
+            self.selection[:] = shifted
+            self.selection.tell()
         folds = []
         for begin, end in self.folds:
             if end <= start:
@@ -289,6 +386,7 @@ class BufferView(Phantoms):
         begin, end = region.begin(), region.end()
         if begin == end:
             return False
+        self._to_fold_end(begin, end)
         if any(a <= begin and end <= b for a, b in self.folds):
             return False
         kept = []
@@ -300,6 +398,18 @@ class BufferView(Phantoms):
         kept.append([begin, end])
         self.folds = sorted(kept)
         return True
+
+    def _to_fold_end(self, begin, end):
+        """Rule 2: a point inside the folded region goes to its end."""
+        def moved(point):
+            return end if begin < point < end else point
+        shifted = [region if (moved(region.a), moved(region.b))
+                   == (region.a, region.b)
+                   else sublime.Region(moved(region.a), moved(region.b))
+                   for region in self.selection]
+        if any(a is not b for a, b in zip(shifted, self.selection)):
+            self.selection[:] = shifted
+            self.selection.tell()
 
     @_fake_time
     def unfold(self, region):
@@ -313,6 +423,19 @@ class BufferView(Phantoms):
 
     def folded_regions(self):
         return [sublime.Region(a, b) for a, b in self.folds]
+
+    # -- find
+
+    def find(self, pattern, start, flags=0):
+        """View.find, through the stand-in (see the module's docstring)."""
+        F = sublime.FindFlags
+        literal, whole_word = bool(flags & F.LITERAL), bool(flags & F.WHOLEWORD)
+        if literal and whole_word:
+            return sublime.Region(-1, -1)       # rule 6's quirk
+        found = STAND_IN.search(self.text, pattern, start, literal,
+                                bool(flags & F.IGNORECASE), whole_word,
+                                bool(flags & F.REVERSE), bool(flags & F.WRAP))
+        return sublime.Region(*found) if found else sublime.Region(-1, -1)
 
     def hidden_phantoms(self):
         """Phantoms a fold starts at or covers (step 0, item 14)."""

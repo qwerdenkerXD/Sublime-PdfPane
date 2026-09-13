@@ -289,7 +289,7 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
 
     A tab that reports a filename is a tab Sublime will happily write to,
     and what it would write is the buffer behind the phantoms -- one empty
-    line per page.
+    line per page, and the find panel's hidden line while a search is up.
 
     *"The document on disk is the document"* was the reason given for this
     until phase 3, and it is not true any more: a tab can hold annotations
@@ -460,8 +460,9 @@ class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
 # routes through the same commands, so the mouse gesture every PDF reader has
 # starts working without a mousemap.
 #
-# It is not only a convenience. In a PdfPane tab the buffer holds nothing but
-# empty lines, so changing the font does nothing a reader can see -- except
+# It is not only a convenience. In a PdfPane tab the buffer holds nothing a
+# reader can see -- empty lines, and while a search is up the find panel's
+# folded, hidden line -- so changing the font does nothing visible -- except
 # move line_height, which is exactly what layout.py calibrates its per-page
 # chrome against. Letting it through would quietly skew every page offset.
 _FONT_COMMANDS = {
@@ -474,7 +475,8 @@ _FONT_COMMANDS = {
 # A PdfPane tab reports the PDF as its file name, so ${file} bindings work --
 # and so Sublime believes the buffer belongs to that path. The buffer is one
 # line per page, so saving it would replace the reader's PDF with a few bytes
-# of whitespace. These two never reach it.
+# of empty lines and, while a search is up, the find panel's hidden line.
+# These two never reach it.
 #
 # save_all is deliberately NOT in this list, and the reason changed with
 # phase 3. It used to be "a scratch view never reports as dirty, so save_all
@@ -492,7 +494,8 @@ _FONT_COMMANDS = {
 _SAVE_COMMANDS = ("save",)
 
 # Sublime's own printing, which in a PdfPane tab would spool the buffer --
-# one empty line per page and nothing else. Both spellings, because the
+# one empty line per page, and while a search is up the find panel's hidden
+# line on one of them. Both spellings, because the
 # built-in has been dispatched under either and a wrong guess here fails
 # silently by printing the buffer.
 #
@@ -520,17 +523,13 @@ _PRINT_COMMANDS = ("print", "prompt_print")
 _UNDO_COMMANDS = ("undo", "soft_undo")
 _REDO_COMMANDS = ("redo", "soft_redo", "redo_or_repeat")
 
-# Sublime's find panel, driven rather than replaced. Its Enter, its
-# shift+Enter and its two arrow buttons all run these, so intercepting the
-# pair is the whole of making the panel search a PDF.
-_FIND_STEP = {"find_next": True, "find_prev": False}
-
-# And the rest of what that panel and its keys can start, none of which
-# means anything over a buffer holding one line per page. They cannot be
-# greyed -- no API reaches panel chrome -- so they say what they cannot do,
-# which is the closest thing to a disabled button available here.
-# Find All is NOT in here: see _FIND_COUNT. It is the one button whose
-# meaning survives the translation to a PDF.
+# What Sublime's find panel and its keys can start that means nothing over
+# a buffer holding one line per page. They cannot be greyed -- no API
+# reaches panel chrome -- so they say what they cannot do, which is the
+# closest thing to a disabled button available here. find_next, find_prev
+# and find_all are not replaced at all since B' (docs/PLAN.md, item 1, step
+# 5): they run, land on the find panel's hidden line, and findui.landed()
+# hears them.
 _FIND_UNSUPPORTED = {
     "find_under": "Find Under, which needs a text selection",
     "find_under_prev": "Find Under, which needs a text selection",
@@ -543,13 +542,15 @@ _FIND_UNSUPPORTED = {
     "replace_all": "Replace All -- PdfPane is a reader",
 }
 
-# Find All, and the keys and menu items that reach it. In a text buffer it
-# selects every match; over a PDF the nearest honest thing is to COUNT every
-# match, which is the one number this viewer has always refused to produce
-# because it means reading the text of every candidate page. Refusing on
-# every keystroke is right; refusing when someone presses the button that
-# says Find All is not.
-_FIND_COUNT = ("find_all", "find_all_under")
+# Find All Under, counted as Find All is. In a text buffer Find All selects
+# every match; over a PDF the nearest honest thing is to COUNT every match,
+# which is the one number this viewer has always refused to produce because
+# it means reading the text of every candidate page. Refusing on every
+# keystroke is right; refusing when someone presses Find All is not. Find
+# All itself lands like the other find commands; this one, which would
+# search for a selection, is answered before it runs. The edge-cases step
+# (step 6) decides what it becomes.
+_FIND_COUNT = ("find_all_under",)
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -564,7 +565,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_text_command", command_name)
-        self._watch_toggle(window, command_name)
+        self._find_passing(window, command_name, args)
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
             return refuse
@@ -574,10 +575,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         instead = self._print_instead(view, command_name, "pdf_pane_print")
         if instead is not None:
             return instead
-        instead = self._find_instead(
-            window, command_name,
-            "pdf_pane_find_step", "pdf_pane_find_unsupported",
-            "pdf_pane_find_all")
+        instead = self._find_instead(window, command_name,
+                                     "pdf_pane_find_unsupported",
+                                     "pdf_pane_find_all")
         if instead is not None:
             return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom")
@@ -587,7 +587,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # this hands back the wrapper rather than the TextCommand itself.
         view = window.active_view() if window else None
         self._seen(window, "on_window_command", command_name)
-        self._watch_toggle(window, command_name)
+        self._find_passing(window, command_name, args)
         refuse = self._refuse_save(view, command_name,
                                    "pdf_pane_refuse_save_window")
         if refuse is not None:
@@ -597,7 +597,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if instead is not None:
             return instead
         instead = self._find_instead(window, command_name,
-                                     "pdf_pane_find_step_window",
                                      "pdf_pane_find_unsupported_window",
                                      "pdf_pane_find_all_window")
         if instead is not None:
@@ -669,7 +668,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         no on_text_command or on_window_command -- measured for File > Save
         on 2026-08-26, and confirmed for Print on 2026-09-13: the menu item
         prints the buffer -- the page-number lines then, one empty line per
-        page since they went the same day. What reaches here is a print command
+        page since they went the same day, and on one of them the find
+        panel's hidden line while a search is up. What reaches here is a print command
         sent by a key binding, a macro or another package. The menu route
         is on the list of follow-ups in docs/PLAN.md.
         """
@@ -681,14 +681,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return None
         return (replacement, {})
 
-    def _watch_toggle(self, window, command_name):
-        """A find-panel toggle, watched and not touched.
+    def _find_passing(self, window, command_name, args):
+        """The find panel's commands, watched and never touched.
 
-        Watched because there is no other way: the toggles are commands and
-        nothing in the API reports their state. Not touched because the
-        toggle still has to happen -- this returns None always, so the
-        command runs exactly as it would have.
+        show_panel and hide_panel for find, find_next, find_prev and
+        find_all, and the toggles: findui reads what each means for the
+        landing that follows (findui.command_passing). Nothing is replaced
+        -- this returns None always, so the command runs exactly as it would
+        have, and it has to: under B' their landings are how PdfPane hears
+        them.
         """
+        findui.command_passing(window, command_name, args)
         message = findui.note_toggle(window, command_name)
         if message:
             sublime.status_message(message)
@@ -726,7 +729,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                         if findui.panel_focused(window) else "",
                         where, command_name))
 
-    def _seen_effect(self, view, what):
+    def _seen_effect(self, view, what, modified=False):
         """Something CHANGED while a find panel is up -- not a command.
 
         The question never asked about the buttons was not "what did this
@@ -742,81 +745,49 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # Only in the find widget or the PDF tab. The palette, Go to Line
         # and every other panel are somebody else's business, and counting
         # them is what produced the false YES.
-        if not (findui.is_find_widget(view)
+        if V.is_hidden_panel(view) or not (
+                findui.is_find_widget(view)
                 or view.settings().get("pdf_pane")):
             return
+        # Nor our own doing in the tab: its buffer changes only by our
+        # splices of the hidden line, and the selection we set there is
+        # recorded. Counted, they made the button line read YES on every
+        # run (review of 2026-09-13).
+        if view.settings().get("pdf_pane"):
+            viewer = V.for_view(view)
+            if modified or viewer is None or viewer.is_busy \
+                    or [(r.a, r.b) for r in view.sel()] \
+                    == viewer.selected_by_us:
+                return
         findui.trace("%s%s: %s%s"
                      % ("while the panel had focus: "
                         if findui.panel_focused(window) else "",
                         what, _describe(view),
                         "" if not view.sel() else " sel=%r" % (view.sel()[0],)))
 
-    def _find_instead(self, window, command_name, step, unsupported, count):
-        """Sublime's find panel, over a PdfPane tab.
+    def _find_instead(self, window, command_name, unsupported, count):
+        """What Sublime's find panel starts over a PdfPane tab that PdfPane
+        answers itself: a sentence for what it cannot honour, and a count
+        for Find All Under (_FIND_COUNT).
 
         Both hooks, like the others, because a keypress and a button press
         do not necessarily arrive the same way -- and here the view Sublime
         hands to on_text_command is the find WIDGET, not the tab, so the
         tab is looked up through the window either way.
         """
-        if window is None or findui.mode() != "native":
+        if window is None:
             return None
-        if command_name not in _FIND_STEP \
-                and command_name not in _FIND_UNSUPPORTED \
+        if command_name not in _FIND_UNSUPPORTED \
                 and command_name not in _FIND_COUNT:
             return None
         if findui.viewer_of(window) is None:
-            findui.trace("pre %s: not over a PdfPane tab, left alone"
+            findui.trace("%s: not over a PdfPane tab, left alone"
                          % command_name)
             return None                     # not our tab; leave it alone
-        findui.trace("pre %s: answered with a replacement" % command_name)
+        findui.trace("%s: answered with a replacement" % command_name)
         if command_name in _FIND_COUNT:
             return (count, {})
-        if command_name in _FIND_STEP:
-            # And a snapshot, because the replacement may not take. A
-            # built-in is not always dispatched through these hooks in a way
-            # a package can veto -- `save` is not, and find_next appears not
-            # to be either -- so Sublime's own search may run over the
-            # buffer behind the panel, which holds one line per page. It
-            # finds nothing and says so, or it finds a page NUMBER and drags
-            # the caret to it. The post hook puts the selection back and
-            # answers the press properly; see _find_afterwards.
-            view = findui.target_of(window)
-            if view is not None:
-                self._find_sel[window.id()] = [
-                    (r.a, r.b) for r in view.sel()]
-            return (step, {"forward": _FIND_STEP[command_name]})
         return (unsupported, {"what": _FIND_UNSUPPORTED[command_name]})
-
-    def _find_afterwards(self, window, command_name):
-        """A find command that ran anyway. Undo it, then answer it.
-
-        Reaching here at all means the replacement did not take: had it
-        taken, the name arriving here would be the replacement's.
-        """
-        if window is None or findui.mode() != "native":
-            return
-        if command_name not in _FIND_STEP \
-                and command_name not in _FIND_UNSUPPORTED \
-                and command_name not in _FIND_COUNT:
-            return
-        view = findui.target_of(window)
-        if view is None:
-            return
-        findui.trace("post %s: it ran anyway -- the replacement did not take"
-                     % command_name)
-        saved = self._find_sel.pop(window.id(), None)
-        if saved is not None:
-            view.sel().clear()
-            for a, b in saved:
-                view.sel().add(sublime.Region(a, b))
-        if command_name in _FIND_COUNT:
-            findui.native_count(window)
-        elif command_name in _FIND_STEP:
-            findui.native_step(window, _FIND_STEP[command_name])
-        else:
-            sublime.status_message(
-                "PdfPane: %s" % _FIND_UNSUPPORTED[command_name])
 
     def _zoom_instead(self, view, command_name, replacement):
         """Replace a font-size command with a page zoom, inside our tabs only.
@@ -839,9 +810,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Only that one: the prompt is a show_input_panel widget and reports
         its own changes through the on_change callback it was given.
         """
-        self._seen_effect(view, "buffer modified in")
-        if findui.mode() == "native" and findui.is_find_widget(view):
-            findui.widget_typed(view)
+        self._seen_effect(view, "buffer modified in", modified=True)
+        if findui.is_find_widget(view):
+            findui.typed(view)
 
     def on_activated(self, view):
         """Which tab a find panel would belong to, and where the panel is.
@@ -867,14 +838,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_post_text_command", command_name)
-        self._find_afterwards(window, command_name)
 
     def on_post_window_command(self, window, command_name, args):
         self._seen(window, "on_post_window_command", command_name)
-        self._find_afterwards(window, command_name)
 
     def on_selection_modified(self, view):
+        """Where Sublime's find landed, if it landed on the hidden line of a
+        PdfPane tab -- how the find panel's buttons are heard (findui.py)."""
         self._seen_effect(view, "selection moved in")
+        findui.landed(view)
 
     def on_query_context(self, view, key, operator, operand, match_all):
         """Context keys, so escape is only ours when it means something.
@@ -963,7 +935,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
     # The command interception above is the guard; this is what happens if it
     # ever fails. Sublime is being told the buffer belongs to the PDF, and the
     # buffer is one line per page -- so a save that gets through replaces a
-    # document with a few bytes of whitespace, and the reader loses work that
+    # document with a few bytes of buffer, and the reader loses work that
     # PdfPane never had a right to touch. on_pre_save keeps the bytes,
     # on_post_save puts them back if what is on disk is no longer a PDF.
     #
@@ -975,9 +947,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
     # Save As targets whose write is waiting for Sublime to finish. See
     # _save_as_copy: the copy is written in on_post_save, not on_pre_save.
     _saving_as = {}
-    # Per window, the PDF tab's selection before a find command that might
-    # run over its buffer. See _find_instead.
-    _find_sel = {}
     RESCUE_LIMIT = 256 * 1024 * 1024
 
     def _pdf_of(self, view):
@@ -1165,7 +1134,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         it. What the two orders cost is different and the difference is
         the point: diverting risks Sublime's write landing on the ORIGINAL,
         and this risks a file the reader has just named holding the
-        buffer's empty lines for the length of one write. The original is
+        tab's buffer for the length of one write. The original is
         never opened for writing either way, which is the guarantee this
         package exists for; the new file is recoverable by doing it again.
         """
@@ -1225,7 +1194,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 pass
             message = ("PdfPane: could not write %s (%s) -- %s is unchanged "
                        "and your marks are still unsaved. The file at the "
-                       "path you named holds the tab's empty lines, not a "
+                       "path you named holds the buffer behind the tab's "
+                       "pages, not a "
                        "PDF."
                        % (os.path.basename(target), e,
                           os.path.basename(ours)))
@@ -1356,7 +1326,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # and reporting it as a rescue would be a lie.
         if view.file_name() != path:
             message = ("PdfPane: this tab was saved as %s -- that file now "
-                       "holds the tab's empty lines, not a PDF. %s itself "
+                       "holds the buffer behind the tab's pages, not a PDF. "
+                       "%s itself "
                        "is untouched."
                        % (os.path.basename(view.file_name() or "another file"),
                           os.path.basename(path)))
@@ -1678,24 +1649,21 @@ class PdfPaneFindCommand(PdfPaneBase):
         viewer = self.loaded()
         if not viewer:
             return
-        if query is not None:
-            self._start(viewer, query)
-            return
         window = self.view.window()
         if window is None:
             return
-        if findui.mode() == "native":
-            # Sublime's own panel. Its keys reach us; its buttons reach
-            # nobody -- see findui.py.
-            findui.note_active(self.view)
-            findui.open_native(window)
+        # This tab is what the panel searches from now on -- including for
+        # a `query` handed in by another package, which searches through
+        # the one entry point every find action ends in. Such a search is
+        # not the find field's, so the next F3 searches the field's query
+        # rather than stepping it (findui.act). No caller in the package.
+        findui.note_active(self.view)
+        if query is not None:
+            findui.act(window, "research", query)
             return
-        findui.bar_for(window, create=True).open(self.view, viewer)
-
-    def _start(self, viewer, text):
-        message = viewer.start_search(text)
-        if message:
-            sublime.status_message(message)
+        # Sublime's own panel, always. The prompt is the fallback the
+        # edge-cases step sends a tab to (docs/PLAN.md, item 1, step 6).
+        findui.open_native(window)
 
 
 class PdfPaneFindNextCommand(PdfPaneBase):
@@ -1704,22 +1672,20 @@ class PdfPaneFindNextCommand(PdfPaneBase):
     `from_key` is what the key bindings pass, and it exists because Sublime
     consults is_enabled before running a bound command: a False there
     hands the key to the next binding, and for f3 that is Sublime's own
-    find_next over a buffer of empty lines. So a key is always enabled and
-    run() decides -- including the branch below that opens find when
-    nothing has been searched yet, which the key could never reach before.
+    find_next, which searches the buffer behind the pages rather than the
+    PDF. So a key is always enabled and findui.act decides: it walks, it
+    re-finds the find field's query after escape dropped the search, and it
+    opens find only when the field is empty (docs/PLAN.md, item 1, step 5).
     The palette passes no `from_key` and keeps the greying.
     """
 
     def run(self, edit, forward=True, from_key=False):
         viewer = self.loaded()
-        if not viewer:
+        window = self.view.window()
+        if not viewer or window is None:
             return
-        if viewer.search is None:
-            self.view.run_command("pdf_pane_find")
-            return
-        message = viewer.step_search(1 if forward else -1)
-        if message:
-            sublime.status_message(message)
+        findui.note_active(self.view)
+        findui.act(window, "next" if forward else "prev")
 
     def is_enabled(self, forward=True, from_key=False):
         if from_key:
@@ -1751,13 +1717,13 @@ class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
         if findui.stale_mark(self.view):
             # Some other panel -- Go to page, Go to line, New Name -- is
             # wearing a mark we left behind. Take it off so the next press
-            # reaches its own panel, and STOP: native_step below answers
-            # for the whole window and would walk the PDF's search from a
-            # panel that is asking for something else entirely.
+            # reaches its own panel, and STOP: act below answers for the
+            # whole window and would walk the PDF's search from a panel that
+            # is asking for something else entirely.
             findui.trace("a stale find-prompt mark on this widget -- erased")
             findui.unmark(self.view)
             return
-        if findui.native_step(window, forward):
+        if findui.act(window, "next" if forward else "prev"):
             return
         # Not a PdfPane tab behind the panel, so this press was never ours.
         # The binding is gated on Sublime's own two context keys and nothing
@@ -1796,24 +1762,12 @@ class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
         return True
 
 
-class PdfPaneFindStepWindowCommand(sublime_plugin.WindowCommand):
-    """Window-command face of pdf_pane_find_step, for the same reason the
-    zoom and print ones exist."""
-
-    def run(self, forward=True):
-        if not findui.native_step(self.window, forward):
-            self.window.run_command("find_next" if forward else "find_prev")
-
-    def is_enabled(self, forward=True):
-        return True
-
-
 class PdfPaneFindAllCommand(sublime_plugin.TextCommand):
     """Find All: count every match in the document."""
 
     def run(self, edit):
         window = self.view.window() or sublime.active_window()
-        if not findui.native_count(window):
+        if not findui.act(window, "all"):
             sublime.status_message(
                 "PdfPane: Find All counts the matches in a PDF -- open one "
                 "first")
@@ -1825,7 +1779,7 @@ class PdfPaneFindAllCommand(sublime_plugin.TextCommand):
 class PdfPaneFindAllWindowCommand(sublime_plugin.WindowCommand):
 
     def run(self):
-        if not findui.native_count(self.window):
+        if not findui.act(self.window, "all"):
             sublime.status_message(
                 "PdfPane: Find All counts the matches in a PDF -- open one "
                 "first")
@@ -1961,7 +1915,7 @@ class PdfPaneMenuFindCommand(sublime_plugin.TextCommand):
         if kind != "toggle":
             return False
         window = self.view.window() or sublime.active_window()
-        flags = findui.panel_flags(window)
+        flags = findui.options(window)
         return bool(getattr(flags, arg, False))
 
     def run(self, edit, do="next"):
@@ -1971,18 +1925,19 @@ class PdfPaneMenuFindCommand(sublime_plugin.TextCommand):
         if kind == "step":
             if prompt is not None:
                 prompt.step(arg)
-            elif not findui.native_step(window, arg):
+            elif not findui.act(window, "next" if arg else "prev"):
                 sublime.status_message("PdfPane: no PDF behind this panel")
         elif kind == "all":
-            if not findui.native_count(window):
+            if not findui.act(window, "all"):
                 sublime.status_message("PdfPane: no PDF behind this panel")
         elif kind == "toggle":
             if prompt is not None:
                 prompt.toggle(arg)
             else:
-                # Sublime's own panel owns its toggles; ours only watches
-                # them go past. Running Sublime's command keeps the two in
-                # step, which is the whole of how that state is tracked.
+                # Sublime's own panel owns its toggles. Running its command
+                # flips the one the panel shows, and the re-search that
+                # follows lands on the decoys, where the new options are
+                # read (findui.landed).
                 window.run_command({"regex": "toggle_regex",
                                     "case": "toggle_case_sensitive",
                                     "whole_word": "toggle_whole_word"}[arg])
@@ -2099,7 +2054,7 @@ class PdfPaneFindClearCommand(PdfPaneBase):
     def run(self, edit):
         viewer = self.viewer()
         if viewer:
-            viewer.clear_search()
+            findui.drop_search(self.view.window(), viewer)
 
     def is_enabled(self):
         viewer = self.viewer()

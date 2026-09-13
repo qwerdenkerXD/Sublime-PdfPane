@@ -31,6 +31,9 @@ class FakeView:
     def is_valid(self): return self.valid
     def viewport_position(self): return (0.0, 0.0)
     def viewport_extent(self): return (1000.0, 800.0)
+    # reveal_hit clamps to it; this fake never scrolls, so any height
+    # taller than the pages will do.
+    def layout_extent(self): return (1000.0, 1e9)
     def set_viewport_position(self, pos, animate): pass
     def text_point(self, row, col): return row
     def set_status(self, k, v): self._status[k] = v
