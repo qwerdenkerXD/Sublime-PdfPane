@@ -466,6 +466,10 @@ _SAVE_COMMANDS = ("save",)
 # one line per page, the page numbers and nothing else. Both spellings,
 # because the built-in has been dispatched under either and a wrong guess
 # here fails silently by printing the page numbers.
+#
+# Caught only when it arrives as a COMMAND -- a key binding, a macro,
+# another package. File > Print from the menu never comes through here and
+# does print the page numbers; see _print_instead.
 _PRINT_COMMANDS = ("print", "prompt_print")
 
 # Undo and redo, which mean the reader's own marks in a PdfPane tab.
@@ -623,11 +627,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
         return None
 
     def _print_instead(self, view, command_name, replacement):
-        """File > Print in a PdfPane tab means print the PDF.
+        """A print COMMAND in a PdfPane tab means print the PDF.
 
         Without this it means print the buffer, and the buffer is one line
-        per page holding the page number -- so the one thing the menu item
-        obviously ought to do was the one thing it did not do.
+        per page holding the page number.
+
+        It does NOT cover File > Print. This docstring used to say it did,
+        and the README repeated it, but a command chosen from a menu reaches
+        no on_text_command or on_window_command -- measured for File > Save
+        on 2026-08-26, and confirmed for Print on 2026-09-13: the menu item
+        prints the page-number lines. What reaches here is a print command
+        sent by a key binding, a macro or another package. The menu route
+        is on the list of follow-ups in docs/PLAN.md.
         """
         if view is None or command_name not in _PRINT_COMMANDS:
             return None

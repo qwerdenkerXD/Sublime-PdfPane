@@ -44,8 +44,9 @@ position.
   typeset, and click a line of the page to open the source that produced
   it — the right file of a multi-file project, at the right line
 - Print, export the current page as a PNG, or hand the file to your system's
-  PDF viewer. *File > Print* in a PdfPane tab prints the PDF, not the buffer
-  behind it
+  PDF viewer, from the palette (*PdfPane: Print*). *File > Print* from the
+  menu still prints the page-number lines behind the pages — a known gap: a
+  command chosen from a menu reaches no package, so PdfPane cannot answer it
 - Asks for the password an encrypted PDF needs, instead of refusing it
 - **Read and make annotations.** A highlight, a note or a shape someone else
   left in the file is drawn by the renderer as part of the page, and PdfPane
