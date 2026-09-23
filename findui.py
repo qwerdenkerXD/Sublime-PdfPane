@@ -729,6 +729,7 @@ def try_native_again(view):
 #   a button or toggle, the Find menu, Find All's key            landed()
 #   a keystroke into the field                                   typed()
 #   show_panel, hide_panel, find_next/prev/all going past        command_passing()
+#   a caret move going past -- move, move_to                     command_passing()
 #
 # landed() and typed() decide in the event's own frame -- no vertical
 # scroll, no search -- and hand over to act(), which runs at +0 ms whoever
@@ -765,6 +766,10 @@ class _Window:
         # find_next, find_prev or find_all, seen going past: the next
         # landing takes its verb from the name wherever it fell (rule 7).
         self.expect = None
+        # A caret move seen going past -- `move`, `move_to`. Sublime shows
+        # the caret BEFORE it tells a listener, so the next landing carries
+        # a viewport that is not the reader's (_REVEALING_COMMANDS).
+        self.revealed = None
         # Our own find_next (_calibrate): (generation, the landings it can
         # make). Its landing reads the options and nothing is acted on,
         # whenever it arrives; the reader's next event ends it.
@@ -799,14 +804,34 @@ class _Window:
         """`name` is `value` until the next tick, then None.
 
         For a key's name -- find_next, find_prev, find_all -- seen going
-        past. Its landing is an event of that command, and if none comes
-        (no decoys, nothing found) the name must not be pinned on the next
-        landing, which may be a click. Whether Sublime delivers the landing
-        before the next tick is not measured; one delivered later is decoded
-        by where it fell, which reads all three from the park, and Find
-        Prev from a closed panel's caret, as the same verbs. The
-        calibration is not held this way: by position its landing reads as
-        Find, and would step (see _calibrate).
+        past, and for a caret move's (`revealed`). Its landing is an event
+        of that command, and if none comes (no decoys, nothing found) the
+        name must not be pinned on the next landing, which may be a click.
+        The calibration is not held this way: by position its landing reads
+        as Find, and would step (see _calibrate).
+
+        ONE TICK IS THE WHOLE GUARANTEE, and the two holds do not degrade
+        alike when it runs out:
+
+          `expect` degrades. A landing delivered later is decoded by where
+          it fell, which reads all three verbs from the park, and Find Prev
+          from a closed panel's caret, as the same verbs. The name is a
+          shortcut, not the only route.
+
+          `revealed` does NOT. It is the only thing that says Sublime
+          scrolled before telling us, and a landing that arrives after it
+          has expired restores to the post-scroll view -- which is the
+          2026-09-23 jump, whole. There is no second route for it: the
+          shape test only covers a landing that looks like a find.
+
+        So same-frame delivery is load-bearing for `revealed`, and it is
+        MEASURED, not assumed: with the frame counter on (../PdfPane-Rig,
+        run `20260923-093440`), shift+right's command, its selection event
+        and the landing all carry the SAME frame number, 2.39 ms with no
+        return to the message pump; PdfPane's own 0 ms timer is the next
+        frame. That rules the late landing out on 4213 -- it does not make
+        it impossible, which is why it is written down here rather than
+        assumed away.
         """
         setattr(self, name, value)
         self._holds[name] = self._holds.get(name, 0) + 1
@@ -1242,21 +1267,86 @@ def landed(view):
         # calibration's mark (_rest). With the panel up the view is put
         # back like after any event: Sublime re-shows the selection after
         # the listeners (rule 3), and the park may be far from the click.
-        # Where to depends on what it looks like. A click, a caret, any
-        # selection that is not a match of the query: the view as it is
-        # now -- nothing has re-shown anything yet -- not the last poll, up
-        # to 125 ms old. A match is a find's landing the decoder could not
-        # place, and Sublime has scrolled for it already: the view from
-        # before it, as for any landing (review of 2026-09-13).
-        # A match of the query where it starts, under any options: not a
-        # click's shape that merely lies inside the suffix, such as round
-        # 16's gap click over the whole of it, or shift+right from the park.
+        #
+        # Where to is ONE question: did Sublime scroll for this landing
+        # before telling us? It did exactly when the event revealed
+        # something (_REVEALING_COMMANDS), and then the view is Sublime's,
+        # so the reader's is the one from before -- the pending restore's
+        # target, else the last poll. It did not when nothing was revealed,
+        # and then the view IS the reader's and the poll, up to 125 ms old,
+        # would undo their last scroll.
+        #
+        # Two signals answer it, and each covers what the other cannot:
+        #
+        #   the command that preceded the landing. `move` or `move_to` is
+        #   a caret the reader moved, and Sublime scrolled to show it --
+        #   the jump he reported on 2026-09-23, in both panel states, with
+        #   the landing carrying y=0.0 while the view had been at 11779.
+        #   `drag_select` is a click and reveals nothing, which is the
+        #   default here. The strongest signal, and blind to a route that
+        #   reaches no hook: the Find menu is one.
+        #
+        #   the SHAPE: a match of the query where it starts, under any
+        #   options. That is a find's landing the decoder could not place,
+        #   whatever route dispatched it -- the menu included -- and a find
+        #   has scrolled to its match already. Not a click's shape that
+        #   merely lies inside the suffix, such as round 16's gap click
+        #   over the whole of it, or shift+right from the park.
+        #
+        # What is NOT used, and was measured to be usable: the viewport at
+        # the landing against the last poll. "Sublime has already scrolled"
+        # and "the reader scrolled and no poll has run yet" are the same
+        # reading, and the second is a real case -- a wheel, then a click
+        # inside the poll's 125 ms (the checks at findui_probe.py's "a
+        # stray just after a scroll" and the two round-16 shapes). A
+        # signal that cannot tell the reader's own scroll from Sublime's
+        # would undo it.
+        #
+        # WHAT `revealed` COSTS, measured in review on 2026-09-23 and kept
+        # on purpose. `remembered_position()` answers a pending restore's
+        # target, else the LAST POLL -- so when no restore is pending it is
+        # up to one poll interval old (`poll_ms`, 120 ms by default). Two
+        # ways that is visibly wrong, and both were reproduced:
+        #
+        #   the command revealed nothing after all. The park sits on the
+        #   host line, which is usually on the reader's own page and so ON
+        #   SCREEN: shift+left and shift+right walk the caret inside it and
+        #   Sublime has nothing to scroll to. Measured: a wheel of 600 px
+        #   with no poll in between, then shift+right, and the reader is
+        #   pulled back those 600 px. Arming on the command cannot see
+        #   this, because "did it actually scroll" is the question that has
+        #   no answer here (above).
+        #
+        #   the reader's own wheel inside the same 120 ms, with a command
+        #   that DID reveal. The restore puts back the poll, not the wheel.
+        #
+        # A key of PdfPane's own is no longer in that list: _scroll_to()
+        # writes `last_position` now, so a destination this package set is
+        # the reader's from the moment it is set (viewer.py).
+        #
+        # Kept, because the asymmetry is not close: this costs at most one
+        # poll interval of the reader's own scrolling, and getting it wrong
+        # the other way costs the jump -- pages, and it sticks. The way to
+        # remove the cost rather than bound it is to record the viewport in
+        # the PRE-hook, where Sublime has not scrolled yet; that is a change
+        # to the rule and wants its own measurement first (see the report of
+        # 2026-09-23).
         find = _finder(view)
         found_shape = all(
             a != b and (min(a, b), max(a, b)) in decoys.landings(
                 find, tab.layout.query, [(min(a, b), False)])
             for a, b in selection)
-        here = viewer.remembered_position() if found_shape \
+        # Consumed HERE and nowhere else, so every early return above leaves
+        # it armed for the rest of the tick -- `_expect` has the same shape,
+        # and by design. A landing of ours swallows it only when PdfPane is
+        # mid-edit (`is_busy`) or re-hears its own park (`selected_by_us`),
+        # and clearing it there would be worse than leaving it: those two
+        # returns fire for events that are NOT the move's landing -- a park
+        # of ours delivered late is the one the guard exists for -- so
+        # clearing would disarm a reveal that is still coming, which is the
+        # expensive side of the asymmetry. It expires a tick later anyway.
+        revealed, state.revealed = state.revealed is not None, None
+        here = viewer.remembered_position() if found_shape or revealed \
             else viewer.reader_position()
         _rest(window, viewer, tab)
         # WITH THE PANEL CLOSED TOO (2026-09-23). Rule 10 re-parks after
@@ -1312,6 +1402,7 @@ def landed(view):
     # Consumed -- or a landing of the reader's came first, which ends a
     # calibration whose own landing never arrived.
     state.expect = None
+    state.revealed = None
     state.calibration = None
     state.note = None
     if decoded.anomaly:
@@ -1434,8 +1525,13 @@ def _typing_settled(window, generation):
 
 # -- the commands going past ---------------------------------------------------
 
-def command_passing(window, command_name, args):
-    """The command hooks' pre-hook for the find panel. Replaces nothing."""
+def command_passing(window, command_name, args, view=None):
+    """The command hooks' pre-hook for the find panel. Replaces nothing.
+
+    `view` is the one on_text_command was given, where there is one: a
+    caret move has to be told apart by WHOSE caret moved, and the view the
+    hook hands over for a find-panel press is the WIDGET, not the tab.
+    """
     if window is None:
         return
     args = args or {}
@@ -1448,6 +1544,8 @@ def command_passing(window, command_name, args):
         _panel_closing(window, args)
     elif command_name in decoys.KEY_VERBS:
         _expect(window, command_name)
+    elif command_name in _REVEALING_COMMANDS:
+        _moved_caret(window, view, command_name)
 
 
 def _panel_opening(window, reverse=False):
@@ -1652,6 +1750,83 @@ def drop_search(window, viewer):
     viewer.clear_search()
 
 
+# The commands whose whole job is to move the selection, and which Sublime
+# therefore REVEALS the result of before any listener hears about it.
+#
+# Measured in a running 4213 on 2026-09-23 (../PdfPane-Rig, ANSWERS.md,
+# "which order 4213 uses"): what decides whether Sublime has already
+# scrolled when PdfPane hears the event is whether the event reveals
+# something. A find reveals its match -- 447 px away, and 695 px across for
+# a menu find. A caret-moving arrow reveals the caret -- the landing
+# carried vp y=0.0 while the view had been at 11779. **A click reveals
+# nothing** -- vp was exactly where the reader was -- because the reader
+# clicked what they could already see.
+#
+# So the signal is the COMMAND, not the shape of the selection and not the
+# viewport. The default for a landing no command was seen for is unchanged
+# -- the view as it stands, which is the click's answer.
+#
+# **THE RULE IS NOT ABOUT THE KIND OF EVENT. It is about whether the
+# command REVEALS something.** That sentence is the whole test, and it is
+# what keeps this tuple from being extended by guesswork: a command that
+# leaves Sublime with something to show scrolls before any listener hears
+# about it, and a command that does not, does not -- however much the two
+# look alike from the plugin's side.
+#
+# Measured on 4213, all of it (../PdfPane-Rig, ANSWERS.md; the arrow and
+# the click in the §8h rows, the two 2026-09-23 runs `20260923-093311` and
+# `-093357` for the rest):
+#
+#   move            YES -- `right`: the landing carried y=0.0 while the
+#                   view had been at 11779.
+#   move_to         YES.
+#   expand_selection YES -- ctrl+l, and it JUMPS: the landing carried
+#                   vp=[0.0, 975.0] with the reader at 11700. 10,725 px,
+#                   the same shape as the arrow. Bound by Sublime's own
+#                   default keymap, and PdfPane refuses neither it nor the
+#                   selection it makes.
+#   find_next       YES -- 447 px, and 695 px ACROSS from the menu.
+#   select_all      **NO.** ctrl+a reaches Sublime's select_all, the
+#                   selection becomes the whole buffer, and the landing
+#                   carries vp=[0.0, 11700.0] -- exactly where the reader
+#                   was. Sublime does not scroll to the caret at the
+#                   buffer's end, so there is nothing to undo. Named here
+#                   so nobody adds it back on the reasoning that it "moves
+#                   a selection too": that inference was made in review,
+#                   and the measurement contradicted it. Arming for it
+#                   would cost a restore to a poll up to poll_ms old on
+#                   every ctrl+a, for no jump.
+#   drag_select     NO -- vp exactly where the reader was; a click reveals
+#                   nothing, because the reader clicked what they could see.
+#
+# A command joins this tuple on a MEASUREMENT of that question, not on a
+# resemblance to one that is in it.
+_REVEALING_COMMANDS = ("move", "move_to", "expand_selection")
+
+
+def _moved_caret(window, view, command_name):
+    """A caret move going past: Sublime scrolls to show the caret before
+    the landing, so the viewport inside that landing is Sublime's and not
+    the reader's.
+
+    Only the TARGET TAB's own caret. Left and right in the find field are
+    `move` as well, and that caret is in the query -- nothing is revealed
+    in the tab and no landing follows, but a name held for the tab is a
+    name the next event there could be read by. The view the hook hands
+    over for a press in the panel is the widget, which is what makes them
+    tellable apart at all.
+
+    Held for one tick, like _expect's verb and for the same reason: a
+    caret that could not move makes no landing, and the name must not be
+    pinned on the next event, which may be a click.
+    """
+    if viewer_of(window) is None or not _same_view(target_of(window), view):
+        return
+    _state(window).hold("revealed", command_name)
+    trace("pre %s: the next landing is a caret Sublime has shown already"
+          % command_name)
+
+
 def _expect(window, command_name):
     """find_next, find_prev or find_all going past: no longer replaced.
     They run and land, and the landing takes the verb from the name."""
@@ -1665,6 +1840,15 @@ def _expect(window, command_name):
     state.hold("expect", command_name)
     trace("pre %s: the next landing takes its verb from the name"
           % command_name)
+
+
+# The find-family panels a PDF tab can become the target of while one of
+# them is up: Sublime's own panel names, as show_panel takes them and
+# active_panel() gives them back. "find" is NOT here -- _target_changed
+# shows that one again for the new tab. find_in_files IS, although its own
+# panel is not "find": it can replace across the OPEN files, so over a tab
+# whose keys PdfPane answers it is as foreign as replace (his call).
+FOREIGN_PANELS = ("replace", "incremental_find", "find_in_files")
 
 
 def _target_changed(window, before_id, view):
@@ -1685,14 +1869,50 @@ def _target_changed(window, before_id, view):
     if view is not None and window.active_panel() == "find":
         sublime.set_timeout(lambda: _reshow(
             window, view, keep_focus=_FOCUS.get(window.id()) == "tab"), 0)
-    # SEAM (his call, open 2026-09-23): the OTHER half of the hole found
-    # that day. When the panel up is replace, incremental find or find in
-    # files and a PDF tab becomes its target, nothing here re-runs the
-    # ctrl+h / ctrl+i decision for the new target: the foreign panel stays
-    # up over a tab whose keys PdfPane answers, and no decoys are laid, so
-    # its buttons land on nothing. Swapping it for the find panel would go
-    # exactly here, as the branch above does for find. Not built: it takes
-    # a panel away from the reader without them asking.
+    elif view is not None and window.active_panel() in FOREIGN_PANELS:
+        # HIS CALL, 2026-09-23: "swap". The other half of the hole found
+        # that day -- a foreign find-family panel left up when a PDF tab
+        # becomes its target, over a tab whose keys PdfPane answers, with
+        # no decoys for its buttons to land on. It is swapped for the find
+        # panel, exactly as ctrl+h's show_panel is, and the tab says why.
+        sublime.set_timeout(lambda: _swap_panel(window, view), 0)
+
+
+def _swap_panel(window, view):
+    """A foreign find-family panel, swapped for the find panel (his call,
+    2026-09-23: "swap"). One tick after the activation, like _reshow.
+
+    Through pdf_pane_no_replace, which is what ctrl+h already runs: one
+    place opens the find panel -- Sublime's, or the prompt for a tab on the
+    fallback, through open_find -- and says one thing on the tab's keyed
+    status, where the park Sublime describes a tick later cannot paint over
+    it. `panel` names what was up, for the message and the trace.
+
+    Dropped when the panel or the target moved in that tick: two tabs
+    activated in one tick queue two swaps, as they queue two re-shows
+    (_reshow, review of 2026-09-13, X1), and the second must not swap a
+    panel the first already replaced. And dropped for a tab with no layout
+    yet, so a swap is never announced that open_find would not perform.
+
+    No loop: the show_panel it causes is for "find", which the pre-hook
+    takes as a panel opening (_panel_opening) and no arm here, and it moves
+    no target, so nothing brings this back. The focus goes back to the tab
+    the reader just clicked, for the reason _reshow's `keep_focus` gives:
+    they asked for a tab, not for a field, and the next key would otherwise
+    land in the query.
+    """
+    panel = window.active_panel()
+    if panel not in FOREIGN_PANELS or not _same_view(target_of(window), view):
+        return
+    viewer = V.for_view(view)
+    if viewer is None or not viewer.layout:
+        return
+    keep_focus = _FOCUS.get(window.id()) == "tab"
+    trace("%s was up when this tab became the target: swapped for find"
+          % panel)
+    window.run_command("pdf_pane_no_replace", {"swapped": panel})
+    if keep_focus and _same_view(target_of(window), view):
+        window.focus_view(view)
 
 
 class Prompt:

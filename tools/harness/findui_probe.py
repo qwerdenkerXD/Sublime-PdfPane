@@ -237,6 +237,26 @@ class Window:
         panel = self.panels[name] = Panel(self)
         return panel
 
+    # Sublime's OTHER find-family panels, each a surface of its own: ONE
+    # panel slot, and one input per panel, spelled as element() spells it
+    # (findui._FIND_FAMILY). Modelled since the swap of 2026-09-23, whose
+    # whole case is "one of these is up over a code tab".
+    PANEL_INPUTS = {"replace": "replace:input:find",
+                    "incremental_find": "incremental_find:input",
+                    "find_in_files": "find_in_files:input:find"}
+
+    def open_find_family(self, name, text=""):
+        """One of them opened: through run_command, so the hooks see it,
+        and with its own input focused, as the editor focuses it. Returns
+        the input, or None when a hook replaced the show_panel."""
+        self.run_command("show_panel", {"panel": name})
+        if self.panel != name:
+            return None
+        widget = Widget(self, text)
+        widget.element = lambda: Window.PANEL_INPUTS[name]
+        self.focus_view(widget)
+        return widget
+
     def run_command(self, name, args=None):
         """A command from a key or a plugin: the hooks see it first."""
         self.commands.append(name)
@@ -255,6 +275,13 @@ class Window:
                     listener.on_activated(self.fake.widget)
         elif name == "hide_panel":
             self.panel = None
+        elif name == "pdf_pane_no_replace":
+            # A window command of OURS, dispatched by name as Sublime
+            # dispatches one: findui._swap_panel runs it through the
+            # window, so what the probe measures has to be the command
+            # running and not its name in a list.
+            P.PdfPaneNoReplaceCommand(sublime.fresh(self)).run(
+                **(args or {}))
         elif name in D.KEY_VERBS:
             self.fake.find(name)
 
@@ -1733,6 +1760,215 @@ check("and ctrl+h does not wipe a held line that is still true",
       BAR.reads(HELD, s.view) and BAR.reads(P.NOTHING_TO_REPLACE, s.view),
       repr(BAR.keyed(s.view)))
 settle()
+
+# THE SWAP (his call, 2026-09-23: "swap"). The other door into the same
+# command: a find-family panel opened over a CODE tab and left up when a
+# PDF tab becomes the find panel's target. Nothing was pressed over the
+# PDF, so nothing reached a hook, and the panel stayed up over a tab whose
+# keys PdfPane answers with no decoys under its buttons. It is swapped for
+# the find panel, through pdf_pane_no_replace, and the tab says what
+# happened -- on the keyed status, because a swap is exactly the moment
+# PdfPane is about to park a non-empty selection.
+
+
+def foreign(panel, query="lorem"):
+    """A PDF tab, a code tab activated in front of it, and `panel` up over
+    the code tab: the reader one click away from the PDF."""
+    scene = Scene(query=query, open_panel=False)
+    code = BufferView()
+    code._window = scene.window
+    scene.window._views.append(code)
+    listener.on_activated(code)
+    settle()
+    return scene, code, scene.window.open_find_family(panel)
+
+
+check("the harness has a surface for every panel findui calls foreign",
+      set(F.FOREIGN_PANELS) == set(Window.PANEL_INPUTS),
+      "%r vs %r" % (F.FOREIGN_PANELS, tuple(Window.PANEL_INPUTS)))
+check("find in files counts as foreign, although its panel is not \"find\"",
+      "find_in_files" in F.FOREIGN_PANELS and "find" not in F.FOREIGN_PANELS,
+      repr(F.FOREIGN_PANELS))
+# The harness's own surfaces, so a panel findui stopped calling foreign is
+# still opened here and the checks below fail by name rather than vanish.
+for panel in Window.PANEL_INPUTS:
+    fs, code, widget = foreign(panel)
+    check("%s opens over a code tab unreplaced, with an input of its own"
+          % panel, fs.window.panel == panel and widget is not None
+          and not F.is_find_widget(widget)
+          and F.is_find_family_widget(widget),
+          "panel=%r element=%r" % (fs.window.panel, widget
+                                   and widget.element()))
+    BAR.clear()
+    del fs.window.commands[:]
+    fallbacks = len(FALLBACKS)
+    listener.on_activated(fs.view)      # the reader clicks the PDF tab
+    check("%s: nothing happens inside the activation itself" % panel,
+          fs.window.panel == panel and not fs.window.commands,
+          "panel=%r %r" % (fs.window.panel, fs.window.commands))
+    # The zero-delay ticks only, as the ctrl+h checks above run them: the
+    # keyed status's own expiry is seconds away, and a message that went
+    # away on time is not a message that was painted over.
+    for _ in range(10):
+        if not sublime.drain() and any(a != b for a, b in fs.selection()):
+            break
+    check("%s up when a PDF tab becomes the target: the find panel instead,"
+          " with the tab's decoys" % panel,
+          fs.window.panel == "find" and fs.v.host_page is not None
+          and fs.folded_right(),
+          "panel=%r host_page=%r" % (fs.window.panel, fs.v.host_page))
+    check("...and the reader can read why, after the park Sublime describes",
+          BAR.reads(P.SWAPPED_FOR_FIND, fs.view)
+          and BAR.showing_writer == "sublime",
+          "showing=%r keyed=%r" % (BAR.showing, BAR.keyed(fs.view)))
+    check("...through ONE swap, whose one show_panel is the find panel's",
+          fs.window.commands.count("pdf_pane_no_replace") == 1
+          and fs.window.commands.count("show_panel") == 1,
+          repr(fs.window.commands))
+    check("...the focus back in the tab the reader clicked, not the field",
+          same(fs.window.focused, fs.view), repr(fs.window.focused))
+    # .get, so a swap that never happened fails this check by name instead
+    # of raising out of the probe and taking every check after it with it.
+    state = F._TABS.get(fs.view.id())
+    check("...no fallback, and rule 1 not left armed as if they had typed",
+          len(FALLBACKS) == fallbacks and not F.fell_back(fs.view)
+          and state is not None and not state.rule1,
+          "%r %r" % (FALLBACKS[fallbacks:], state and state.rule1))
+    settle()
+    del fs.v.calls[:]
+    fs.fake.toggle("regex")
+    settle()
+    check("...and a toggle in the panel it left searches again",
+          any(c[0] == "start" for c in fs.v.calls), repr(fs.v.calls))
+    # The origin is Sublime's, recorded when it showed the panel, so having
+    # one is part of what this asserts: without a swap there is no panel to
+    # type into, and this must say so rather than raise out of the probe.
+    opened = "origin" in fs.view.points
+    if opened:
+        with contextlib.redirect_stdout(io.StringIO()):
+            fs.fake.type("lorem ")
+            settle()
+    check("...and a letter typed after it is no fallback signal either",
+          opened and len(FALLBACKS) == fallbacks and not F.fell_back(fs.view),
+          "opened=%r %r" % (opened, FALLBACKS[fallbacks:]))
+
+# A tab on the fallback is swapped the same way: open_find is the one place
+# that decides what "the find panel" means for a tab, so it gets the prompt.
+fs, code, widget = foreign("replace")
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(fs.view, "a test")
+BAR.clear()
+prompts = len(fs.window.prompts)
+listener.on_activated(fs.view)
+for _ in range(10):                     # the zero-delay ticks only, as above
+    if not sublime.drain():
+        break
+check("a tab on the prompt is swapped too, into the prompt it uses",
+      len(fs.window.prompts) == prompts + 1 and fs.window.panel == "input"
+      and BAR.reads(P.SWAPPED_FOR_FIND, fs.view),
+      "panel=%r prompts=%d keyed=%r" % (fs.window.panel,
+                                        len(fs.window.prompts),
+                                        BAR.keyed(fs.view)))
+
+# Two PDF tabs activated in one tick: the second swap is dropped, as the
+# second re-show is (_reshow, X1), and the one that happens is the tab in
+# front's.
+fs, code, widget = foreign("replace")
+view2, v2 = tab(fs.window)
+reader_at(view2, v2)
+del fs.window.commands[:]
+listener.on_activated(fs.view)
+listener.on_activated(view2)
+settle()
+check("two PDF tabs activated in one tick: one swap, for the tab in front",
+      fs.window.commands.count("pdf_pane_no_replace") == 1
+      and fs.window.panel == "find" and v2.host_page is not None
+      and fs.v.host_page is None, repr(fs.window.commands))
+
+# Clicked into a PDF tab and away again in one tick: the swap is dropped
+# whole. A message about a swap that did not happen is worse than none.
+fs, code, widget = foreign("replace")
+del fs.window.commands[:]
+BAR.clear()
+listener.on_activated(fs.view)
+listener.on_activated(code)
+settle()
+check("clicked into a PDF tab and away again in one tick: no swap, and "
+      "nothing said about one",
+      fs.window.panel == "replace" and not fs.window.commands
+      and not BAR.messages and not BAR.reads(P.SWAPPED_FOR_FIND, fs.view),
+      "panel=%r %r %r" % (fs.window.panel, fs.window.commands, BAR.messages))
+
+# A swap belongs to the window it happened in: window 2 keeps its panel.
+fs, code, widget = foreign("replace")
+w2 = Window()
+view2, v2 = tab(w2)
+widget2 = Widget(w2, "lorem")
+fake2 = FakeFind(w2, widget2)
+reader_at(view2, v2)
+code2 = BufferView()
+code2._window = w2
+w2._views.append(code2)
+listener.on_activated(code2)            # window 2's reader is in a code tab
+w2.open_find_family("replace")          # with a replace panel of its own
+BAR.clear()
+listener.on_activated(fs.view)          # window 1's reader clicks its PDF
+for _ in range(10):
+    if not sublime.drain() and any(a != b for a, b in fs.selection()):
+        break
+check("a swap is its own window's: window 2's panel and tab are untouched",
+      fs.window.panel == "find" and w2.panel == "replace"
+      and v2.host_page is None and BAR.reads(P.SWAPPED_FOR_FIND, fs.view)
+      and not BAR.reads(P.SWAPPED_FOR_FIND, view2),
+      "window 1 %r, window 2 %r" % (fs.window.panel, w2.panel))
+settle()
+
+# A panel that is NOT find's family -- the console, an output panel -- is
+# not swapped: nothing about it lands on the page, and the reader is
+# reading it (findui.FOREIGN_PANELS, and the "find" branch beside it).
+fs, code, widget = foreign("replace")
+fs.window.run_command("hide_panel")
+fs.window.panel = "console"
+del fs.window.commands[:]
+BAR.clear()
+listener.on_activated(fs.view)
+settle()
+check("the console up when a PDF tab becomes the target: left alone",
+      fs.window.panel == "console" and not fs.window.commands
+      and fs.v.host_page is None
+      and not BAR.reads(P.SWAPPED_FOR_FIND, fs.view),
+      "panel=%r %r" % (fs.window.panel, fs.window.commands))
+
+# A PDF tab whose document has not laid out yet: no swap at all, rather
+# than a message about a find panel pdf_pane_no_replace would not open.
+fs, code, widget = foreign("replace")
+fs.v.layout = None
+del fs.window.commands[:]
+BAR.clear()
+listener.on_activated(fs.view)
+settle()
+check("a PDF tab with no layout yet: the panel is left as it is",
+      fs.window.panel == "replace" and not fs.window.commands
+      and not BAR.reads(P.SWAPPED_FOR_FIND, fs.view),
+      "panel=%r %r" % (fs.window.panel, fs.window.commands))
+
+# And with no PDF in the window at all, the replace panel is nobody's
+# business: the reader gets the panel they asked for.
+w3 = Window()
+plain = BufferView()
+plain._window = w3
+w3._views.append(plain)
+listener.on_activated(plain)
+BAR.clear()
+del w3.commands[:]
+w3.open_find_family("replace")
+listener.on_activated(plain)
+settle()
+check("the replace panel over a code tab with no PDF in the window: "
+      "untouched", w3.panel == "replace" and w3.commands == ["show_panel"]
+      and not BAR.messages and not BAR.keyed(plain),
+      "%r %r" % (w3.commands, BAR.messages))
+BAR.clear()
 refused = []
 for name in ("find_under", "find_under_prev", "find_under_expand",
              "find_under_expand_skip"):
@@ -2794,6 +3030,217 @@ for panel_open in (True, False):
           not FALLBACKS and not F.fell_back(s.view), repr(FALLBACKS))
 
 
+# (2, the other half, 2026-09-23): THE ARROW AFTER THAT CLICK -- his jump.
+#
+# The chain, measured in a running 4213 (../PdfPane-Rig, ANSWERS.md, "the
+# arrow after it -- and WHICH arrow"): the click re-parks the caret on the
+# MATCH's page, the reader is pages away, and `right` -- which reached no
+# binding of PdfPane's -- ran Sublime's own `move` on that caret. Sublime
+# scrolled to the match's page to SHOW the caret and only then told the
+# plugin, so the landing carried y=0.0 while the view had been at 11779,
+# and the stray branch read that as the reader's position and put it back
+# there. Both panel states, and whichever side of the listeners the scroll
+# falls on.
+
+
+def click_then_arrow(panel_open, scrolls_first):
+    """The reported case end to end. Returns the scene, the reader's y and
+    the match's page, so a check can name all three."""
+    s = Scene().walking()
+    view, v = s.view, s.v
+    if not panel_open:
+        s.window.run_command("hide_panel")
+        settle()
+    match_y = max(0.0, v.layout.offsets()[v.host_page] - 400.0)
+    view.set_viewport_position((0.0, v.layout.offsets()[2] + 300.0))
+    v.poll()
+    settle()
+    reader = view.viewport_position()
+    view.selection[:] = [sublime.Region(v.line_start(2))]   # beside a title
+    view.selection.tell()
+    view.set_viewport_position((0.0, match_y))  # Sublime shows the new park
+    settle()
+    v.poll()
+    del FALLBACKS[:]
+    # `right`: Sublime's own move, which DOES reach the command hook --
+    # `on_text_command saw move` is in the ring before every one of these.
+    caret = max(s.park()[0]) + 1
+    listener.on_text_command(view, "move", {"by": "characters",
+                                            "forward": True})
+    if scrolls_first:                   # Sublime shows the caret, then tells
+        view.set_viewport_position((0.0, match_y))
+        view.selection[:] = [sublime.Region(caret)]
+        view.selection.tell()
+    else:                               # ... or tells, then shows (rule 3)
+        view.selection[:] = [sublime.Region(caret)]
+        view.selection.tell()
+        view.set_viewport_position((0.0, match_y))
+    settle()
+    return s, reader[1], match_y
+
+
+for panel_open in (True, False):
+    for scrolls_first in (True, False):
+        s, reader_y, match_y = click_then_arrow(panel_open, scrolls_first)
+        where = "panel %s, Sublime scrolls %s" % (
+            "up" if panel_open else "CLOSED",
+            "first" if scrolls_first else "after")
+        check("a caret move Sublime scrolled for leaves the reader where "
+              "he was (%s)" % where, abs(s.view.y - reader_y) < 1.0,
+              "y=%.1f, the reader at %.1f, the match's page at %.1f"
+              % (s.view.y, reader_y, match_y))
+        check("and it makes no fallback signal (%s)" % where,
+              not FALLBACKS and not F.fell_back(s.view)
+              and s.v.restore.displaced is None,
+              "%r displaced=%r" % (FALLBACKS, s.v.restore.displaced))
+
+# The click itself is untouched by that: it reveals nothing, so the view it
+# arrives with IS the reader's -- including the 125 ms in which the poll has
+# not caught up with their wheel yet. The name of a caret move that never
+# landed must not be pinned on it.
+s = Scene().walking()
+view, v = s.view, s.v
+listener.on_text_command(view, "move", {"by": "characters", "forward": True})
+settle()                                # the tick the hold expires on
+y = view.y + 600.0
+view.set_viewport_position((0.0, y))    # the reader scrolls; no poll yet
+view.selection[:] = [sublime.Region(v.line_start(2))]   # ... then clicks
+view.selection.tell()
+settle()
+check("a caret move that never landed does not follow the next click",
+      view.y == y, "%r, the reader at %r" % (view.y, y))
+
+# And a click that follows a caret move IN THE SAME TICK -- drag_select is
+# not `move`, and the hold is consumed by the landing it belongs to.
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+y = view.y + 600.0
+view.set_viewport_position((0.0, y))
+listener.on_text_command(view, "drag_select", {"event": {"x": 1, "y": 1}})
+view.selection[:] = [sublime.Region(v.line_start(2))]
+view.selection.tell()
+settle()
+check("a click's own command is no reveal either", view.y == y,
+      "%r, the reader at %r" % (view.y, y))
+
+# And left/right IN THE FIELD are `move` too -- of the query's caret, which
+# reveals nothing in the tab. The hook is handed the widget, not the tab.
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+y = view.y + 600.0
+view.set_viewport_position((0.0, y))
+listener.on_text_command(s.widget, "move", {"by": "characters",
+                                            "forward": True})
+view.selection[:] = [sublime.Region(v.line_start(2))]   # a click, same tick
+view.selection.tell()
+settle()
+check("a caret move in the find FIELD is not the tab's caret", view.y == y,
+      "%r, the reader at %r" % (view.y, y))
+
+# A KEY OF OURS, then a caret key inside one poll (review, 2026-09-23).
+# `remembered_position()` falls back on the last poll, and the poll runs
+# eight times a second -- so until _scroll_to() started writing
+# last_position, a landing inside that window put back the view from
+# BEFORE the scroll key the reader had just pressed. Down, then shift+down
+# 10 ms later, and the page came back up.
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+settle()
+polled = view.y
+P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15)
+settle()
+after_key = view.y
+check("our own scroll key is where the reader is, before any poll",
+      v.remembered_position()[1] == after_key and after_key != polled,
+      "remembered %r, the key left him at %r, the poll had %r"
+      % (v.remembered_position()[1], after_key, polled))
+park = s.park()[0]
+listener.on_text_command(view, "move", {"by": "lines", "forward": True,
+                                        "extend": True})
+view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
+view.selection.tell()
+settle()
+check("a key of ours, then a caret key inside one poll: our key survives",
+      abs(view.y - after_key) < 1.0,
+      "y=%.1f, our key left him at %.1f, the poll had %.1f"
+      % (view.y, after_key, polled))
+
+# The same for the sideways key, which moves x and must not let a landing
+# put the old x back.
+s = Scene().walking()
+view, v = s.view, s.v
+view.extent = (4000.0, view.extent[1])          # wide enough to scroll
+v.poll()
+settle()
+P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15,
+                                 across=True)
+settle()
+after_key = (view.x, view.y)
+check("and the sideways key is remembered too",
+      v.remembered_position() == after_key and view.x > 0.0,
+      "remembered %r, the key left him at %r"
+      % (v.remembered_position(), after_key))
+
+# ctrl+a and ctrl+l, the two selection commands Sublime's own keymap binds
+# in a PDF tab and PdfPane refuses neither. The rig measured them on 4213
+# (../PdfPane-Rig, runs 20260923-093311 and -093357) and they are OPPOSITE,
+# which is the whole reason the list is measured rather than reasoned:
+#
+#   ctrl+a  select_all -- the selection becomes the whole buffer and
+#           Sublime does NOT scroll to the caret at its end. The landing
+#           carried the reader's own y. Nothing to undo, nothing armed.
+#   ctrl+l  expand_selection -- it DOES reveal, and the landing carried
+#           vp=[0.0, 975.0] with the reader at 11700: a 10,725 px jump,
+#           the same shape as the arrow.
+for panel_open in (True, False):
+    s = Scene().walking()
+    view, v = s.view, s.v
+    if not panel_open:
+        s.window.run_command("hide_panel")
+        settle()
+    v.poll()
+    settle()
+    reader = view.y
+    listener.on_text_command(view, "select_all", {})
+    check("select_all arms nothing: it was measured NOT to reveal (panel %s)"
+          % ("up" if panel_open else "CLOSED"),
+          F._state(s.window).revealed is None,
+          repr(F._state(s.window).revealed))
+    # And the event it makes, with the view where the reader left it --
+    # which is what the rig read inside the landing.
+    view.selection[:] = [sublime.Region(0, view.size())]
+    view.selection.tell()
+    settle()
+    check("...and the reader stays where he was (panel %s)"
+          % ("up" if panel_open else "CLOSED"),
+          abs(view.y - reader) < 1.0,
+          "y=%.1f reader=%.1f" % (view.y, reader))
+
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+settle()
+reader = view.y
+park = s.park()[0]
+listener.on_text_command(view, "expand_selection", {"to": "line"})
+check("expand_selection DOES arm: measured to reveal, and to jump",
+      F._state(s.window).revealed == "expand_selection",
+      repr(F._state(s.window).revealed))
+# ctrl+l takes the whole line the caret is on -- here, the host line.
+start = view.text.rfind("\n", 0, min(park)) + 1
+stop = view.text.find("\n", min(park))
+stop = len(view.text) if stop < 0 else stop
+view.set_viewport_position((0.0, max(0.0, v.layout.offsets()[v.host_page])))
+view.selection[:] = [sublime.Region(start, stop)]
+view.selection.tell()
+settle()
+check("...and the reader stays where he was", abs(view.y - reader) < 1.0,
+      "y=%.1f reader=%.1f" % (view.y, reader))
+
+
 # (5): incremental find has a field of its own, and it is not ours.
 s = Scene(query="lorem").walking()
 check("ctrl+i in the field reaches the hook and is not intercepted",
@@ -2883,6 +3330,8 @@ s.window.panel = "find"
 # message it says (tests/test_wiring.py pins the README to it).
 check("NOTHING_TO_REPLACE says who is talking",
       P.NOTHING_TO_REPLACE.startswith("PdfPane: "), P.NOTHING_TO_REPLACE)
+check("and so does the swap's own message",
+      P.SWAPPED_FOR_FIND.startswith("PdfPane: "), P.SWAPPED_FOR_FIND)
 
 
 # ======================================================================

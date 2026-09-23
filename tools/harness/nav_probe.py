@@ -30,6 +30,11 @@ class FakeView:
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
         self._s = sublime._Settings(); self._st = {}; self.y = 0.0
+        # x, and NOT clamped on the way in: measured in a running 4213
+        # (../PdfPane-Rig, ANSWERS.md item 11) -- asked for an x nothing
+        # can scroll to, Sublime hands it straight back. A fake that
+        # clamped would pass a viewer that does not.
+        self.x = 0.0
         # A real buffer, not a stub that answers 0. The one-line-per-page
         # shape is what every offset in layout.py is derived from, and
         # `size() -> 0` cannot tell a correct buffer from a clobbered one.
@@ -37,9 +42,10 @@ class FakeView:
     def id(self): return 1
     def is_valid(self): return True
     def window(self): return None
-    def viewport_position(self): return (0.0, self.y)
+    def viewport_position(self): return (self.x, self.y)
     def viewport_extent(self): return (900.0, 800.0)
-    def layout_extent(self): return (900.0, 40000.0)
+    def layout_extent(self): return (self.width, 40000.0)
+    width = 900.0                       # fit-width: the layout is no wider
     def set_read_only(self, ro): pass
     def run_command(self, name, args=None):
         if name == "pdf_pane_replace":
@@ -48,7 +54,7 @@ class FakeView:
     def assign_syntax(self, s): pass
     def retarget(self, path): pass
     def set_scratch(self, v): pass
-    def set_viewport_position(self, p, a): self.y = p[1]
+    def set_viewport_position(self, p, a): self.x, self.y = p[0], p[1]
     def text_point(self, r, c): return r
     def set_status(self, k, v): self._st[k] = v
     def erase_status(self, k): self._st.pop(k, None)
@@ -88,6 +94,87 @@ v.scroll_by(200)
 check("scrolling does not stack up", len(v.back) == depth, "%d entries" % len(v.back))
 check("nothing to go forward to after a new jump",
       (v.goto(3) or True) and not v.forward)
+
+# -- left and right: scrolling ACROSS the page (2026-09-23) -----------------
+#
+# New: every scroll in this package was vertical until his "we could even
+# bind left and right to scroll left and right". The two measurements it
+# rests on are in ../PdfPane-Rig, ANSWERS.md item 11, and both are here --
+# the furthest x is `layout - viewport + SIDE_SLACK`, and **Sublime does
+# not clamp x itself**, so a viewer that forgets to would scroll the page
+# out of the window with no key that brings it back.
+from PdfPane.viewer import SIDE_SLACK
+
+view.x = 0.0
+view.width = 2000.0                     # zoomed in: a page wider than the
+limit = 2000.0 - 900.0 + SIDE_SLACK     # window, so there is travel
+v.scroll_by(135.0, across=True)
+check("right scrolls across the page", abs(view.x - 135.0) < 0.5,
+      "x=%.1f" % view.x)
+before = view.y
+v.scroll_by(-135.0, across=True)
+check("left comes back, and neither touches y",
+      abs(view.x) < 0.5 and view.y == before, "x=%.1f y=%.1f" % (view.x, view.y))
+v.scroll_by(-135.0, across=True)
+check("and left at the left edge stays there", view.x == 0.0, "x=%.1f" % view.x)
+for _ in range(40):                     # bounded: 40 * 135 px > the layout
+    v.scroll_by(135.0, across=True)
+check("right stops at the last x the view can take",
+      abs(view.x - limit) < 0.5, "x=%.1f, the limit %.1f" % (view.x, limit))
+
+# Fit-width, where the layout is NARROWER than the viewport: the arithmetic
+# alone says there is nothing to scroll, and the measurement says there are
+# SIDE_SLACK px past it. The key takes them and then does nothing more --
+# the same answer `down` gives at the end of the document.
+#
+# 4.0 px is the rig's OWN number, at the rig's own fit-width, which is why
+# the fake is set 13 px narrower to reproduce it.
+view.x = 0.0
+view.width = 887.0                      # 13 px narrower, as the rig
+                                        # measured at fit-width: 4 px left
+for _ in range(5):
+    v.scroll_by(135.0, across=True)
+check("at fit-width right stops at the few px there are",
+      abs(view.x - 4.0) < 0.5, "x=%.1f, the rig measured 4.0" % view.x)
+# And the case NOBODY has measured, which is OURS and not Sublime's: a
+# layout more than SIDE_SLACK narrower than the viewport, where the limit
+# comes out negative. Sublime has no opinion -- it does not clamp x at all
+# -- so what happens is whatever scroll_by's `max(0.0, ...)` says, and this
+# check states that choice rather than reporting a measurement: x stays 0,
+# the page is never pushed off to the left.
+view.x = 0.0
+view.width = 700.0                      # 200 px narrower: the limit is < 0
+v.scroll_by(135.0, across=True)
+check("and a negative limit is OUR choice: x stays at 0",
+      view.x == 0.0, "x=%.1f" % view.x)
+view.width = 900.0
+view.x = 0.0
+
+# And the key itself: pdf_pane_scroll with "across", which is what the three
+# keymaps bind left and right to. The fraction is of the viewport's WIDTH
+# here and of its HEIGHT otherwise, and the two extents differ in this fake
+# (900 x 800) precisely so that a command taking the wrong one is visible.
+import PdfPane.pdfpane as P
+V.VIEWERS[view.id()] = v
+view.width = 2000.0
+view.x = 0.0
+P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15,
+                                 across=True)
+check("the key moves 0.15 of the viewport's WIDTH, not its height",
+      abs(view.x - 0.15 * 900.0) < 0.5, "x=%.1f" % view.x)
+before = view.y
+P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=-0.15,
+                                 across=True)
+check("and back again, with y untouched",
+      view.x == 0.0 and view.y == before, "x=%.1f y=%.1f" % (view.x, view.y))
+x = view.x
+P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15)
+check("without it the same command still scrolls DOWN, and not across",
+      view.x == x and view.y == before + 0.15 * 800.0,
+      "x=%.1f y=%.1f" % (view.x, view.y))
+view.set_viewport_position((0.0, before), False)
+view.width = 900.0
+del V.VIEWERS[view.id()]
 
 v.update_status()
 check("the reading position is remembered",

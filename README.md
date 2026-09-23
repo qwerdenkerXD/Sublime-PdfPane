@@ -154,6 +154,7 @@ Inside a PdfPane tab:
 | `ctrl+0` | Fit to width |
 | `ctrl+g` | Go to page |
 | `up` / `down` | Scroll |
+| `left` / `right` | Scroll sideways, when the page is wider than the window |
 | `pageup` / `pagedown`, `space` / `shift+space` | Scroll a screen |
 | `home` / `end` | Start / end of document |
 | `ctrl+f`, `ctrl+i`, `ctrl+shift+i` | Open the find panel |
@@ -205,6 +206,11 @@ rather than doing nothing:
   selection; if In selection is on, that is why"*.
 - **`ctrl+h`** opens the find panel, not the replace panel: *"this is a
   reader; nothing to replace"*.
+- **A replace, incremental find or *Find in Files* panel left open** over
+  another tab is swapped for the find panel when you click into a PDF tab,
+  for the same reason: *"that panel cannot search a PDF page; the find panel
+  took its place"*. Opened from the *Find* menu while the PDF tab is already
+  in front, it stays — the tab is read-only, so its buttons change nothing.
 - **Find Under, Quick Add** (`ctrl+d`) and **Use Selection for Find** say
   that they need a text selection, and select nothing.
 - **`ctrl+c` and `ctrl+x`** leave the clipboard alone: *"Nothing is selected

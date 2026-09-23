@@ -217,6 +217,89 @@ class TestEscapeClearsTheSearch(unittest.TestCase):
                              "%s binds nothing to these context keys" % name)
 
 
+class TestNoKeyInAPdfTabMovesACaret(unittest.TestCase):
+    """Every plain navigation key in a PDF tab scrolls the PAGE.
+
+    The reason is a jump he reported and the rig reproduced on 2026-09-23
+    (../PdfPane-Rig, ANSWERS.md, "the arrow after it -- and WHICH arrow"):
+    up, down, pageup, pagedown, home and end were all pdf_pane_scroll, but
+    **left and right were bound to nothing**, so they reached Sublime's own
+    `move` and walked the caret parked on the find panel's hidden line --
+    pages away from the reader, who then got scrolled there to be shown it.
+
+    A caret the reader cannot see must not be reachable by a bare key, so
+    these are the eight, on every OS keymap. This does NOT cover the
+    modified keys -- shift+arrow, ctrl+arrow, ctrl+home -- which still
+    reach `move` and `move_to`; those are answered where the landing is
+    read instead (findui._REVEALING_COMMANDS), because binding a key
+    nobody asked for is a worse answer than reading the one they pressed.
+    """
+
+    #: key -> the args pdf_pane_scroll must carry. Sideways is the same
+    #: command with "across", and the same 0.15 step as up and down.
+    NAVIGATION = {
+        "down": {"by": "viewport", "amount": 0.15},
+        "up": {"by": "viewport", "amount": -0.15},
+        "right": {"by": "viewport", "amount": 0.15, "across": True},
+        "left": {"by": "viewport", "amount": -0.15, "across": True},
+        "pagedown": {"by": "viewport", "amount": 0.92},
+        "pageup": {"by": "viewport", "amount": -0.92},
+        "home": {"to": "start"},
+        "end": {"to": "end"},
+    }
+
+    def test_every_os_keymap_scrolls_with_all_eight(self):
+        for name in OS_KEYMAPS:
+            for key, args in self.NAVIGATION.items():
+                found = [b for b in keymap(name) if b.get("keys") == [key]]
+                self.assertEqual(len(found), 1, "%s: %s" % (name, key))
+                self.assertEqual(found[0].get("command"), "pdf_pane_scroll",
+                                 "%s: %s" % (name, key))
+                self.assertEqual(found[0].get("args"), args,
+                                 "%s: %s" % (name, key))
+
+    def test_and_only_inside_a_pdf_tab(self):
+        """The gate every binding in these files carries, and the whole of
+        it: ONE entry per key, whose context is EXACTLY the PDF tab.
+
+        Both halves are load-bearing and neither is decoration. Without the
+        gate, left and right would stop working in every other buffer in
+        the editor. Without "exactly", a second context key could appear
+        beside it -- and the one that would hurt is the find field's
+        (`panel_has_focus`, or the prompt's `setting.pdf_pane_find_prompt`),
+        which would take left and right away from the query the reader is
+        typing. A separate test for that field case was here until
+        2026-09-23 and could not fail: the equality below already forbids
+        every context but this one, and the count forbids a second entry
+        that might carry another. It is folded in here instead of standing
+        as a check that always passes.
+        """
+        for name in OS_KEYMAPS:
+            for key in self.NAVIGATION:
+                found = [b for b in keymap(name) if b.get("keys") == [key]]
+                self.assertEqual(len(found), 1, "%s: %s" % (name, key))
+                self.assertEqual(
+                    found[0].get("context"),
+                    [{"key": "setting.pdf_pane", "operand": True}],
+                    "%s: %s" % (name, key))
+
+    def test_the_scroll_command_takes_across(self):
+        """The keymaps pass it; Sublime hands a binding's args straight to
+        run(), so a parameter missing here is a TypeError on every press."""
+        source = open(os.path.join(ROOT, "pdfpane.py"),
+                      encoding="utf-8").read()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.ClassDef) \
+                    and node.name == "PdfPaneScrollCommand":
+                run = dict((f.name, f) for f in node.body
+                           if isinstance(f, ast.FunctionDef))["run"]
+                params = set(a.arg for a in run.args.args)
+                self.assertLessEqual({"by", "amount", "to", "across"},
+                                     params)
+                return
+        self.fail("PdfPaneScrollCommand is gone")
+
+
 class TestF3WalksInAPdfTab(unittest.TestCase):
     """f3 / shift+f3 walk the matches in a PdfPane tab, prompt open or not.
 
@@ -1017,6 +1100,7 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
 
     QUOTED = (("findui.py", "IN_SELECTION"),
               ("pdfpane.py", "NOTHING_TO_REPLACE"),
+              ("pdfpane.py", "SWAPPED_FOR_FIND"),
               ("pdfpane.py", "NOTHING_SELECTED"))
 
     def test_readme_quotes_the_messages_as_the_code_says_them(self):

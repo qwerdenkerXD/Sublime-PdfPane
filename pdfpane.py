@@ -557,6 +557,15 @@ _FIND_UNSUPPORTED = {
 # its buttons change nothing.
 NOTHING_TO_REPLACE = "PdfPane: this is a reader; nothing to replace"
 
+# And the other door into the same swap (his call, 2026-09-23: "swap"): a
+# replace, incremental find or find in files panel already up when a PDF
+# tab becomes the find panel's target (findui._swap_panel). The reader did
+# not press anything here -- they clicked a tab -- so the message says what
+# happened as well as why, and it is said on the same keyed status for the
+# same reason: the park is described over the transient line a tick later.
+SWAPPED_FOR_FIND = ("PdfPane: that panel cannot search a PDF page; the find "
+                    "panel took its place")
+
 # What Sublime would do to the buffer behind the pages, answered in a
 # PdfPane tab instead (step 6). The fold commands would unfold the find
 # panel's hidden line, or fold what is not ours; they do nothing. Copy and
@@ -589,7 +598,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_text_command", command_name)
-        self._find_passing(window, command_name, args)
+        self._find_passing(window, command_name, args, view)
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
             return refuse
@@ -614,7 +623,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # this hands back the wrapper rather than the TextCommand itself.
         view = window.active_view() if window else None
         self._seen(window, "on_window_command", command_name)
-        self._find_passing(window, command_name, args)
+        self._find_passing(window, command_name, args, view)
         refuse = self._refuse_save(view, command_name,
                                    "pdf_pane_refuse_save_window")
         if refuse is not None:
@@ -711,17 +720,22 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return None
         return (replacement, {})
 
-    def _find_passing(self, window, command_name, args):
+    def _find_passing(self, window, command_name, args, view=None):
         """The find panel's commands, watched and never touched.
 
         show_panel and hide_panel for find, find_next, find_prev and
-        find_all, and the toggles: findui reads what each means for the
-        landing that follows (findui.command_passing). Nothing is replaced
-        -- this returns None always, so the command runs exactly as it would
-        have, and it has to: under B' their landings are how PdfPane hears
-        them.
+        find_all, the toggles, and a caret move -- move, move_to: findui
+        reads what each means for the landing that follows
+        (findui.command_passing). Nothing is replaced -- this returns None
+        always, so the command runs exactly as it would have, and it has
+        to: under B' their landings are how PdfPane hears them.
+
+        `view` goes with it because a caret move is told apart by whose
+        caret moved, and on_text_command hands over the find WIDGET for a
+        press in the panel. on_window_command has no view of its own, so
+        it passes the window's active one.
         """
-        findui.command_passing(window, command_name, args)
+        findui.command_passing(window, command_name, args, view)
         message = findui.note_toggle(window, command_name)
         if message:
             sublime.status_message(message)
@@ -1718,9 +1732,17 @@ class PdfPaneScrollCommand(PdfPaneBase):
       {"by": "viewport", "amount": f}  f viewport heights, signed
       {"by": "page", "amount": n}      n whole pages, signed
       {"to": "start"} / {"to": "end"}
+      "across": true                   f viewport WIDTHS instead, sideways
+
+    `across` is left and right (his call, 2026-09-23: *"We could even bind
+    left and right to scroll left and right"*), and it is the same command
+    with the other extent: the fraction, the clamp and the pending-restore
+    rule are all viewer.scroll_by's, which is the one way this package
+    moves the view. Only "viewport" takes it -- there is no page and no
+    document end sideways.
     """
 
-    def run(self, edit, by="viewport", amount=1.0, to=None):
+    def run(self, edit, by="viewport", amount=1.0, to=None, across=False):
         viewer = self.loaded()
         if not viewer:
             return
@@ -1729,6 +1751,9 @@ class PdfPaneScrollCommand(PdfPaneBase):
         elif by == "page":
             viewer.goto(viewer.current_page() + 1 + int(amount),
                         remember=False)
+        elif across:
+            viewer.scroll_by(float(amount) * self.view.viewport_extent()[0],
+                             across=True)
         else:
             viewer.scroll_by(float(amount) * self.view.viewport_extent()[1])
 
@@ -1885,9 +1910,19 @@ class PdfPaneFindAllCommand(sublime_plugin.TextCommand):
 class PdfPaneNoReplaceCommand(sublime_plugin.WindowCommand):
     """The replace panel over a PdfPane tab: its find panel instead -- the
     prompt, for a tab on the fallback -- and NOTHING_TO_REPLACE. A window
-    command, because a window command may only be replaced by one."""
+    command, because a window command may only be replaced by one.
 
-    def run(self):
+    THE ONE PLACE A PANEL IS SWAPPED for the find panel, so both doors into
+    that leave the reader in the same state and say one thing. `swapped`
+    names the panel that was up when a PDF tab BECAME the find panel's
+    target (findui._swap_panel, his call 2026-09-23), where nothing was
+    pressed and the message has to say what happened: SWAPPED_FOR_FIND.
+    Without it this is ctrl+h, whose show_panel was replaced here, and the
+    word is NOTHING_TO_REPLACE.
+    """
+
+    def run(self, swapped=None):
+        message = NOTHING_TO_REPLACE if swapped is None else SWAPPED_FOR_FIND
         view = findui.target_of(self.window)
         viewer = V.for_view(view) if view is not None else None
         if viewer is not None and viewer.layout is not None:
@@ -1902,9 +1937,9 @@ class PdfPaneNoReplaceCommand(sublime_plugin.WindowCommand):
             # the reader could read it. The find panel's own key, so this
             # cannot wipe a held line that is still true (viewer.py,
             # FIND_STATUS_KEY).
-            viewer.set_find_status(NOTHING_TO_REPLACE)
+            viewer.set_find_status(message)
         else:
-            sublime.status_message(NOTHING_TO_REPLACE)
+            sublime.status_message(message)
 
     def is_enabled(self):
         return True

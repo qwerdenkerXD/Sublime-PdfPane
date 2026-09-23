@@ -11,6 +11,7 @@
     //   {"by": "viewport", "amount": f}  -- move by f viewport heights, signed
     //   {"by": "page", "amount": n}      -- move by n whole pages, signed
     //   {"to": "start"} / {"to": "end"}  -- jump to the document ends
+    //   "across": true                   -- f viewport WIDTHS instead, sideways
     // Scrolling has to be a command of ours because the buffer holds one line
     // per page: Sublime's own "move" by lines would jump a whole page at a
     // time, and there is no continuous keyboard scrolling at all.
@@ -118,6 +119,29 @@
     {
         "keys": ["up"], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": -0.15},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    // Sideways, in the same step and by the same command -- and these two
+    // keys are the only ones in a PDF tab that used to reach a command of
+    // SUBLIME's. Measured 2026-09-23 (../PdfPane-Rig, ANSWERS.md, "the
+    // arrow after it -- and WHICH arrow"): up, down, pageup, pagedown,
+    // home and end are all pdf_pane_scroll here, but left and right were
+    // bound to nothing, so they ran Sublime's own `move` on the caret
+    // parked on the find panel's hidden line -- pages away from the reader
+    // -- and Sublime scrolled there to show it. A key in a PDF tab must
+    // not move a caret the reader cannot see.
+    //
+    // At fit-width there are only a few pixels to scroll across (17 px
+    // past layout - viewport, measured): the key takes them and then does
+    // nothing more, as `down` does at the end of the document.
+    {
+        "keys": ["right"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": 0.15, "across": true},
+        "context": [{"key": "setting.pdf_pane", "operand": true}]
+    },
+    {
+        "keys": ["left"], "command": "pdf_pane_scroll",
+        "args": {"by": "viewport", "amount": -0.15, "across": true},
         "context": [{"key": "setting.pdf_pane", "operand": true}]
     },
     {

@@ -120,7 +120,8 @@ the round it started"* below; every box he ticked is one row in `docs/VERIFY.md`
 | §6 *"`¨a` is not being handled in copy"* | mutool emits a standalone accent BEFORE its letter on a page with no composed glyph | `pdftext.for_export`, at both copy exits |
 | §8c *"not reacting on it. Instead, The buttons don't act anymore, as (I guess) Sublime is stuck in the current selection"* | In Selection clamps every search into the park, and a typed landing there was read as a fallback signal | `findui.IN_SELECTION`'s wording, the note the search defers to, and the `anomaly` guard in `landed()` |
 | §8c ctrl+h *"nothing in status bar"* | Sublime's own *"N characters selected"* painted the transient line over a tick later | `viewer.set_find_status`, on a key of its own |
-| §8c the click *"jumps"* | rule 10's re-park had no restore with the panel closed | `findui.landed` restores either way — **the click only**; an arrow key after it still jumps |
+| §8c the click *"jumps"* | rule 10's re-park had no restore with the panel closed | `findui.landed` restores either way |
+| §8c the arrow after it *"jumps"* | `left`/`right` reached Sublime's own `move` on a caret pages away, and the stray branch read Sublime's post-reveal viewport as the reader's | the three keymaps bind them to `pdf_pane_scroll`, and `findui._REVEALING_COMMANDS` decides the restore — item 1's *"the arrow after a stray click"* below |
 
 **A rig exists now** (`../PdfPane-Rig`): it drives a real, portable build 4213 from
 outside and answered ten of `docs/VERIFY.md` §8d's fourteen measurements — two of them in
@@ -131,19 +132,23 @@ down below; everything in that class is his sitting's for good.
 
 **Next, and all of it in his hands:**
 
-* **The ten boxes left in `docs/VERIFY.md` §8c**: two that confirm a fix with one press,
-  the arrow key that is still a defect, five the round opened, and two standing requests.
-  §8d keeps six, all of them things a rig cannot reach.
+* **The boxes left in `docs/VERIFY.md` §8c**: the ones that confirm a fix with one
+  press — the arrow key among them now, as a fix to confirm rather than a defect to
+  report — the five the round opened, and two standing requests. §8d keeps six, all of
+  them things a rig cannot reach.
 * **One copy, off `verify.pdf`'s OT1 page** (VERIFY §6). The accent fix is green in the
   harness and has never run in an editor, which is where his `¨a` came from.
-* **The arrow key after a stray click** — the open half of his *"jumps"*. It turns on a
-  rule (`reader_position()` against `remembered_position()`), so it gets designed before
-  it is written.
-* **One decision left**, under *"Waiting on him"* below: whether copied text composes the
-  two accents OT1 also writes a literal `^` and `~` as. He settled the other four on
-  2026-09-23, under *"Decided by him"* — In Selection stays as it is (his reasoning names
-  the real gap: page text selection), a foreign panel is swapped for the find panel, ctrl+i
-  in the field stays Sublime's, and `fold`'s accent rule is a follow-up.
+* **The arrow key after a stray click is BUILT** (2026-09-23, item 1 below), both halves:
+  the keys bound and the restore rule. It was designed first, as a rule should be — the
+  rig measured which commands Sublime reveals for, and the answer is not guessable from
+  the kind of event (`expand_selection` reveals, `select_all` does not).
+* **Nothing is waiting on him.** He settled all five on 2026-09-23, under *"Decided by
+  him"* and *"Decided too"*: In Selection stays as it is (his reasoning names the real gap,
+  page text selection), a foreign panel is swapped for the find panel, ctrl+i in the field
+  stays Sublime's, copied text leaves the two ambiguous accents standing, and `fold`'s
+  accent rule is a follow-up. He then asked for both halves of the arrow-key jump — the
+  keys bound, and the restore rule — and for `left`/`right` to scroll the page while we
+  were there; **all three are built and green** (item 1 below).
 
 Then his follow-ups (the list after item 5, with *Find All as a list of every match* the
 newest), item 2's note editor, item 3's decisions, and M5.
@@ -1184,6 +1189,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        - ctrl+h opens the find panel instead, with *"PdfPane: this is a reader; nothing
          to replace"* — on the tab's keyed status since 2026-09-23, because Sublime's
          description of the park paints over the transient line a tick later.
+       - **The same swap without a press** (his call, 2026-09-23: *"swap"*, built the same
+         day): a replace, incremental find or find in files panel left up when a PDF tab
+         BECOMES the panel's target, through the same command and onto the same keyed
+         status, with *"PdfPane: that panel cannot search a PDF page; the find panel took
+         its place"*. See *"Decided by him, 2026-09-23"*, item 2.
        - find_under and Quick Add are refused with the existing messages, and only
          over a PDF tab or **a find-family input**: `find:input`, the replace panel's
          `replace:input:find` and `replace:input:replace`, and the three
@@ -1355,8 +1365,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   one layer: the ligature table is consulted before normalisation, so a copied `ǣ` no
   longer finds its own page, and the digraph branch looks backwards as well as forwards, so
   `na¨ıve` offers `naeive`. Both only ADD hits. Plan it beside the geometry question under
-  *"Waiting on him"* item 4 — composing an accent from the glyph boxes instead of the
-  string is the same layer, and it is the only thing that can fix `` \`a ``.
+  *"Decided too, 2026-09-23: the fifth"* — composing an accent from the glyph boxes instead
+  of the string is the same layer, and it is the only thing that can fix `` \`a ``.
 - **Find All as a list of every match (his, 2026-09-13).** A quick panel with one row per
   match: the page number and a snippet of the text around it. Moving through the rows
   previews each match, Enter jumps there, and Escape puts the view back. It is bound to the
@@ -1492,16 +1502,79 @@ False whatever happens and the restore can never fire the fallback's *"lost its 
 too"* signal. A stray with the panel CLOSED had no check of any kind before this day; it
 has two now, one per panel state.
 
-**The half that is still open is the arrow key after the click** — it still jumps to the
-search's page in three of the four orders tried. It turns on which position a stray is put
-back to: `reader_position()` (the view as it is now, right for a click, which Sublime has
-not re-shown yet) or `remembered_position()` (the last poll, right when Sublime has
-already scrolled — as it has for a caret move). That is a rule, so it is designed before
-it is written, and VERIFY §8c asks him to say what he sees in both panel states first.
-Two things about this finding are worth keeping honest: his note does not say whether he
-saw the jump with the panel open, closed or both, and the "three of four orders" came out
-of the fix round without a probe or a rig row to pin it — it needs its conditions written
-down before anyone reproduces it.
+**The other half was the arrow key after the click, and it is BUILT (2026-09-23).** Both
+of the honest caveats this paragraph used to carry are now answered by the rig rather than
+argued about: his note did not say which panel state, and the "three of four orders" had
+no probe or rig row behind it. The rig reproduced the whole chain on a live 4213, in
+**both** panel states — and found the cause the fix round had not: in a PDF tab `up`,
+`down`, `pageup`, `pagedown`, `home` and `end` are all `pdf_pane_scroll`, so they never
+move a caret, but **`left` and `right` were bound to nothing** and reached Sublime's own
+`move` on the caret parked on the match's page. Right arrow, panel closed: the view went
+from 11779 to **y = 0.0**; panel open, from 11774 to **(4.0, 0.0)** — sideways as well,
+because with the panel up Sublime scrolls across to the decoy line too.
+
+**Two halves, and the second is the one that generalises.**
+
+*The keys.* The three `Default (<os>).sublime-keymap` files bind `left` and `right` to
+`pdf_pane_scroll` with `"across": true`, beside `up`/`down` and in their idiom (0.15 of
+the viewport, signed). Sideways scrolling is new, so it is the same method and the same
+clamp rather than a second path: `viewer.scroll_by(delta, across=False)`, ending in
+`_scroll_to()` like everything else here, so it still follows a pending restore instead of
+fighting it. The two extents clamp differently and both numbers are the rig's:
+y stops at `layout - viewport` to 0.0 px and Sublime clamps it there itself; x stops
+`viewer.SIDE_SLACK` (17) px past that, and **Sublime does not clamp x at all** — asked for
+an x nothing can scroll to it answers with it — so `scroll_by` has to. At fit-width the
+whole sideways travel is about 4 px: the key takes them and then does nothing more, which
+is what `down` already does at the end of the document, and the reason there is no bounce,
+no beep and no console line. Now *every* bare navigation key in a PDF tab scrolls the page.
+
+*The restore rule.* The stray branch used to ask what the selection LOOKED like — a match
+of the query meant "a find, which has already scrolled", anything else meant "a click,
+which has not". That shape test cannot cover a caret move, which is exactly the jump. It
+asks the right question now: **did Sublime scroll for this landing before telling us?**
+The rig's answer is that Sublime scrolls exactly when the event REVEALS something, so the
+signal is the command, held for one tick beside `expect` (`findui._REVEALING_COMMANDS`,
+`_moved_caret`, `_Window.revealed`). The shape test stays as the second route, for the
+finds that reach no hook — the Find menu above all. A landing Sublime scrolled for restores
+to where the reader was; a landing nobody scrolled for restores to the view as it is.
+
+**The list is measured, and it is not guessable.** Review inferred that `select_all` must
+reveal too, since it moves a selection and leaves the caret at the buffer's end; the rig
+measured it and the inference was wrong — ctrl+a's landing carries the reader's own y
+(`vp=[0.0, 11700.0]`), Sublime does not scroll, there is no jump. `expand_selection` —
+ctrl+l, bound by Sublime's own keymap and refused by nothing here — **does** reveal, and
+jumps 10,725 px. So: `move`, `move_to`, `expand_selection`, and `find_next` through the
+shape test; `select_all` and `drag_select` measured NOT to reveal. Runs
+`20260923-093311` and `-093357`. The rule written beside the tuple is the sentence that
+keeps it from growing by resemblance: *it is not about the kind of event, it is about
+whether the command reveals something.*
+
+**What it costs, kept on purpose.** `remembered_position()` answers the last poll when no
+restore is pending, so it is up to one poll interval old (`poll_ms`, 120 ms). Review
+reproduced two ways that shows: a command that revealed nothing after all (the park sits
+on the host line, usually on screen, so shift+left and shift+right scroll nothing) and the
+reader's own wheel inside the same 120 ms. Either pulls him back by what he wheeled. Kept,
+because the asymmetry is not close — this costs at most one poll interval of scrolling,
+and being wrong the other way costs the jump, which is pages and sticks. A key of
+PdfPane's own is no longer in that list: `_scroll_to()` writes `last_position` now, so a
+destination this package sets is the reader's from the moment it is set. The way to remove
+the cost rather than bound it is to read the viewport in the PRE-hook, where Sublime has
+not scrolled yet; that is a change to the rule and wants its own measurement first.
+
+**The one-tick hold is measured, not assumed.** `hold()` expires on the next tick, and
+unlike `expect` — which still decodes by position when it is late — a late `revealed`
+restores the bug whole, because the shape test only covers a landing that looks like a
+find. With the frame counter on (run `20260923-093440`) shift+right's command, its
+selection event and the landing all carry the **same frame number**, 2.39 ms with no
+return to the message pump; PdfPane's own 0 ms timer is the next frame.
+
+**Left open, and named:** the modified caret keys — `shift+`arrow, `ctrl+left/right`,
+`ctrl+home/end`, `ctrl+m` — still reach `move`/`move_to`, which is what the rule is for
+and why it was worth building rather than binding eight more keys. But **with no find ever
+opened there is no suffix**, `landed()` returns at its first guard, and nothing restores:
+those keys still jump in a tab that has never been searched. Closing that means the viewer
+hearing a caret move outside `findui`, which is new machinery and a new rule about where
+the reader is when nothing is parked. His call. VERIFY §8c asks him what he sees there.
 
 ### And two more, out of the same notes
 
@@ -1690,6 +1763,37 @@ Four of the five, put to him with what each would cost. Each was marked in the c
    all count as foreign; find in files can replace across open files, which is why it does
    even though its panel is not "find". The cost he accepted: a panel opened in another tab
    goes away when he clicks a PDF tab, which is what ctrl+h has always done.
+
+   **BUILT, 2026-09-23.** `findui.FOREIGN_PANELS` names the three, an `elif` beside the
+   `"find"` branch in `_target_changed` arms it, and `_swap_panel` runs one tick later, as
+   the re-show does. It runs **`pdf_pane_no_replace`**, the command ctrl+h's `show_panel`
+   is already replaced by, so ONE place opens the find panel (`findui.open_find` —
+   Sublime's, or the prompt for a tab on the fallback) and says one thing; its new
+   `swapped` argument names the panel that was up and picks the message. The reader
+   pressed nothing here, so the message has to say what happened as well as why:
+   **`SWAPPED_FOR_FIND`**, *"PdfPane: that panel cannot search a PDF page; the find panel
+   took its place"*, on `viewer.set_find_status` for the reason above. What the earlier
+   rounds measured, held: the swap's own `show_panel` is for `"find"`, so the pre-hook
+   takes it as an ordinary panel opening — rule 1 armed as for any ctrl+f and disarmed
+   again by the calibration a tick later, the session state, calibration and one-shot note
+   reset there as always — and it moves no target, so nothing brings the arm back. The
+   swap is dropped when the panel or the target moved inside that tick (two tabs activated
+   in one tick queue two swaps, as they queue two re-shows — X1) and for a tab with no
+   layout, so nothing is announced that `open_find` would not perform; the focus goes back
+   to the tab the reader clicked, for the reason `_reshow`'s `keep_focus` gives. **What it
+   does not touch:** a find-family panel opened from the *Find* menu while the PDF tab is
+   already in front — no target changes, so nothing swaps, and the tab being read-only is
+   what stops its buttons. That is now the only route to the state `docs/VERIFY.md` §8c's
+   Replace / Replace All and alt+F3 boxes ask for, whose recipe ("open the replace panel
+   over a code tab, switch to a PDF tab") the swap has taken away. **37 checks** in
+   `findui_probe.py`, each revert-checked against ten mutations — no arm, no target guard,
+   no `keep_focus`, the transient line instead of the keyed status, `"find"` counted
+   foreign, find in files not counted, no layout guard, any panel counted foreign, no
+   tick, and ctrl+h's message used for a swap — every one noticed by name. The harness
+   grew the three panels as surfaces of their own (`Window.PANEL_INPUTS`,
+   `Window.open_find_family`) and dispatches `pdf_pane_no_replace` by name. The README
+   bullet beside ctrl+h's quotes the message, and `TestTheDocsSayWhatTheFindPanelDoes`
+   pins it to the code like the other three.
 3. **ctrl+i in the find field stays Sublime's: LEAVE IT.** Since the query field narrowed
    to `find:input` (2026-09-23) incremental find can no longer poison the query PdfPane
    reads, so the key does nothing useful over a PDF and nothing harmful. Binding it would

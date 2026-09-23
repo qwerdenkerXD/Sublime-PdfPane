@@ -73,6 +73,20 @@ from .renderer import (detect_backend, encode_png, find_tool, parse_color,
 
 SETTINGS_FILE = "PdfPane.sublime-settings"
 
+# The furthest x a view will take is `layout_extent - viewport_extent + 17`,
+# and that 17 is a constant, not slack: measured at five zooms in a running
+# 4213 (../PdfPane-Rig, ANSWERS.md item 11) -- -13 -> 4.0 at fit-width,
+# 647 -> 664.0 at zoom 2.0. So a PDF tab scrolls sideways by a few pixels
+# even at fit-width, where the arithmetic alone says it cannot.
+#
+# The other half of that measurement is why anything setting x must do this
+# arithmetic itself: **Sublime does not clamp x**. Asked for 1e9 where
+# nothing scrolls sideways it answers 1e9, and the page is gone out of the
+# window with no key that brings it back. y IS clamped by Sublime, and stops
+# at layout - viewport to 0.0 px (item 12) -- the asymmetry is measured, not
+# explained, and viewport.BOTTOM_SLACK is where the y half of it lives.
+SIDE_SLACK = 17.0
+
 # Pages per index chunk. Small enough that the first pages become searchable
 # while the rest are still being read, large enough that the ~130 ms of
 # subprocess spawn is amortised.
@@ -1430,8 +1444,30 @@ class Viewer:
         puts back THIS from now on, rather than writing back the position
         from before and fighting it (review of step 6, B3) -- a zoom inside
         its 32 ms used to end on the pre-zoom position. What it watches for
-        as Sublime's undoing is unchanged."""
+        as Sublime's undoing is unchanged.
+
+        AND THIS IS WHERE THE READER IS, from this moment (2026-09-23).
+        `last_position` is what remembered_position() answers when no
+        restore is pending, and only poll() wrote it -- eight times a
+        second -- so for up to `poll_ms` after any destination this package
+        set, "where the reader was" meant "where he was before the key he
+        just pressed". A landing inside that window then put the key's own
+        scroll back: measured in review as `down`, then shift+down in the
+        same window, snapping back.
+
+        Here rather than in each caller, because this method IS the
+        definition of PdfPane moving the view on purpose -- that is why
+        restore.follow() lives here too -- and every one of its callers is
+        a destination of the reader's: a scroll key, goto, back, forward,
+        the end keys, a forward search's reveal, and restore_anchor putting
+        the same content back at a new width. A second line each caller had
+        to remember is a line a caller eventually forgets, which is exactly
+        what happened: reveal_hit() remembered it, and scroll_by(), added
+        later, did not. reveal_hit() now calls this and keeps nothing of
+        its own.
+        """
         self.restore.follow(position)
+        self.last_position = position
         self.view.set_viewport_position(position, False)
 
     def reader_position(self):
@@ -4907,10 +4943,10 @@ class Viewer:
         # And with none pending the hit is the remembered viewport from now
         # on: the poll reads it at the next tick, and a landing before that
         # tick must put back the hit, not the page the reveal left (found by
-        # findui_probe's key-against-landing check).
-        self.restore.follow(position)
-        self.last_position = position
-        self.view.set_viewport_position(position, False)
+        # findui_probe's key-against-landing check). Both are _scroll_to's
+        # now -- this was the one caller that did it by hand, and its two
+        # lines were the precedent the rest of them were missing.
+        self._scroll_to(position)
 
     def clear_search(self):
         pages = set(self.text_rects)
@@ -5346,14 +5382,44 @@ class Viewer:
         # remember_page() is a dict lookup on the unchanged tick.
         remember_page(self.path, page)
 
-    def scroll_by(self, dy):
-        """Move the viewport by `dy` layout units, clamped to the document."""
+    def scroll_by(self, delta, across=False):
+        """Move the viewport by `delta` layout units, clamped to the document.
+
+        `across` is the same key sideways -- left and right, bound since
+        2026-09-23. One method and one clamp rather than a second path,
+        because every viewport move in here goes through _scroll_to() and a
+        second one would be a second thing to keep following a pending
+        restore. What differs is the limit, and both are measured in a
+        running 4213 (../PdfPane-Rig, ANSWERS.md items 11 and 12):
+
+          y stops at `layout_extent - viewport_extent`, to 0.0 px, and
+            Sublime clamps it there itself;
+          x stops SIDE_SLACK px past that -- and Sublime does NOT clamp x,
+            so this has to. Asked for an x nothing can scroll to, the view
+            takes it and the page leaves the window.
+
+        At fit-width the layout is narrower than the viewport and the whole
+        sideways travel is those few pixels. The key moves the view to the
+        clamp once and then does nothing more -- which is exactly what
+        `down` already does at the end of the document, and the reason
+        there is no bounce, no beep and no line on the console: a key that
+        answered back at one zoom and not at another would be reporting the
+        zoom, not the press.
+        """
         if not self.layout:
             return
         x, y = self.reader_position()
+        if across:
+            limit = max(0.0, self.view.layout_extent()[0] -
+                        self.view.viewport_extent()[0] + SIDE_SLACK)
+            self._scroll_to((min(max(0.0, x + delta), limit), y))
+            # No sync_wanted and no update_status: which pages are visible is
+            # read off y alone (sync_wanted), and so is the page the status
+            # line names. Nothing sideways changes either.
+            return
         limit = max(0.0, self.view.layout_extent()[1] -
                     self.view.viewport_extent()[1])
-        self._scroll_to((x, min(max(0.0, y + dy), limit)))
+        self._scroll_to((x, min(max(0.0, y + delta), limit)))
         self.sync_wanted()
         self.update_status()
 

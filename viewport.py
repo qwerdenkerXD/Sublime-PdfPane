@@ -46,9 +46,10 @@ TOLERANCE = 0.5
 #
 # What is left for the slack is rounding, and extents that moved under a
 # target computed before a zoom; neither has been measured, so the 32 stays
-# until one of them is. Sideways it is not slack but a constant: the furthest
-# x is layout - viewport + 17, and when nothing scrolls sideways Sublime does
-# not clamp x at all (it answers with whatever was set).
+# until one of them is. Sideways there is no slack to match this: the
+# furthest x is layout - viewport PLUS a constant 17, and Sublime does not
+# clamp x at all -- see viewer.SIDE_SLACK, which is where that fact is
+# written down and where its users are. Nothing here reads it.
 BOTTOM_SLACK = 32.0
 
 
