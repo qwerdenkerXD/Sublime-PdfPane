@@ -62,6 +62,10 @@ it takes the case that would hurt:
     end, or `Buffer.per_view_folds = True` before the buffer is made, where
     each view folds for itself. `buffer().views()` answers every view on
     the buffer, as fresh handles, as View.buffer().views() does.
+  * The STATUS BAR is one surface (`StatusBar`, `BAR`): `status_message`,
+    `view.set_status` and Sublime's own "N characters selected" all write
+    to it, the way the editor does, so a check can ask what the reader can
+    actually read rather than what the package tried to say.
   * With `extent` set, a scroll stops at the last position the view can
     take: `extent` less the viewport's height (`scroll_past_end` is off in
     a PdfPane tab), less `bottom_margin` -- a probe sets a few px there, so
@@ -194,9 +198,91 @@ def later(fn, ticks):
         sublime.set_timeout(lambda: later(fn, ticks - 1), 0)
 
 
+class StatusBar:
+    """Sublime's status bar: ONE surface, and PdfPane is not its only writer.
+
+    Until 2026-09-23 the harness kept `sublime.status_message` in a list
+    nothing could clear and `view.set_status` in a per-view dict, and
+    `update_status` was stubbed out, so a message the editor paints over
+    looked exactly like a message the reader reads. Three of the bugs of
+    that day were messages nobody could see. The editor has one bar:
+
+      * `status_message(text)` writes a transient line;
+      * SUBLIME ITSELF writes over that line whenever the selection becomes
+        non-empty -- "N characters selected" -- which is MEASURED, and is
+        the fact viewer.write_buffer had to be taught ("279 characters
+        selected for the life of the tab", viewer.py). It is modelled here
+        as the hostile case: the transient line it covers does not come
+        back when the selection collapses again;
+      * `view.set_status(key, text)` keeps a KEYED part that composes
+        beside the transient line and stays until it is erased -- which is
+        why a message that has to survive a park belongs there.
+
+    `showing` is the transient part, last writer wins. `keyed(view)` is
+    that view's keys. `reads(text, view)` is the question a check asks: can
+    the reader see this now? `log` is every write, newest last, each with
+    the name of the writer, so a check can say WHO painted over what.
+    """
+
+    def __init__(self):
+        self.showing = ""
+        self.showing_writer = None
+        self.messages = []              # every status_message, newest last
+        self.log = []                   # (writer, text), newest last
+        self._keys = {}                 # view id -> {key: text}
+
+    def message(self, text):
+        """sublime.status_message: the plugin's transient line."""
+        self.messages.append(text)
+        self.showing, self.showing_writer = text, "status_message"
+        self.log.append(("status_message", text))
+
+    def describe(self, view):
+        """Sublime's own writer, on every selection change of `view`."""
+        selected = sum(abs(r.b - r.a) for r in view.selection)
+        if selected:
+            self.showing = "%d characters selected" % selected
+            self.showing_writer = "sublime"
+            self.log.append(("sublime", self.showing))
+        elif self.showing_writer == "sublime":
+            self.showing, self.showing_writer = "", None
+            self.log.append(("sublime", ""))
+
+    def set_status(self, view, key, text):
+        self._keys.setdefault(view.id(), {})[key] = text
+        self.log.append(("set_status/%s" % key, text))
+
+    def erase_status(self, view, key):
+        self._keys.get(view.id(), {}).pop(key, None)
+        self.log.append(("erase_status/%s" % key, ""))
+
+    def keyed(self, view):
+        return dict(self._keys.get(view.id(), {}))
+
+    def reads(self, text, view=None):
+        """Is `text` on the bar right now -- transient or keyed?"""
+        if text == self.showing:
+            return True
+        return view is not None and text in self.keyed(view).values()
+
+    def clear(self):
+        self.showing, self.showing_writer = "", None
+        del self.messages[:]
+        del self.log[:]
+        self._keys.clear()
+
+
+BAR = StatusBar()
+# One surface for the whole harness. A probe that wants only its own
+# messages still reads BAR.messages (or replaces this, as twin_probe and
+# save_probe do); a probe that asks what the READER sees asks BAR.reads().
+sublime.status_message = BAR.message
+
+
 class Selection(list):
     changed = None                      # on_selection_modified, when set
     late = 0                            # ticks to wait; 0: during the call
+    owner = None                        # the view, for Sublime's describer
     _handling = False
 
     def clear(self):
@@ -208,6 +294,10 @@ class Selection(list):
         self.tell()
 
     def tell(self):
+        # Sublime's own writer first, and whether or not a plugin listens:
+        # the bar is repainted by the editor, not by on_selection_modified.
+        if self.owner is not None:
+            BAR.describe(self.owner)
         if self.changed is None:
             return
         if self.late:
@@ -293,6 +383,7 @@ class BufferView(Phantoms):
         self.read_only = False
         self.refused_edits = 0          # edits a read-only view turned away
         self.selection = Selection([sublime.Region(0)])
+        self.selection.owner = self
         self.y = 0.0
         self.calls = {}                 # API name -> how often it was called
         # Commands that do nothing when run: a probe's way to make a splice
@@ -333,8 +424,13 @@ class BufferView(Phantoms):
         self.x, self.y = float(p[0]), y
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
-    def set_status(self, k, v): self._st[k] = v
-    def erase_status(self, k): self._st.pop(k, None)
+    def set_status(self, k, v):
+        self._st[k] = v
+        BAR.set_status(self, k, v)
+
+    def erase_status(self, k):
+        self._st.pop(k, None)
+        BAR.erase_status(self, k)
     def set_read_only(self, flag): self.read_only = flag
     def is_read_only(self): return self.read_only
 

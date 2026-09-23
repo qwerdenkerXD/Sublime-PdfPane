@@ -254,16 +254,58 @@ def viewer_of(window):
     return V.for_view(view) if view is not None else None
 
 
+# TWO predicates, and the difference is the point (2026-09-23). The query
+# field is the ONE input PdfPane reads a query out of, and it must name
+# exactly one thing; the family below is every find-panel input a refused
+# key can be pressed in, which is wider. Sublime's element() spellings are
+# its API reference's (View.element in Lib/python314/sublime.py).
+FIND_FIELD = "find:input"
+_FIND_FAMILY = (FIND_FIELD, "incremental_find:input",
+                "replace:input:find", "replace:input:replace",
+                "find_in_files:input:find", "find_in_files:input:location",
+                "find_in_files:input:replace")
+
+
 def is_find_widget(view):
-    """The find panel's own input, however this build spells it.
+    """Is `view` THE find field, the input PdfPane takes the query from?
+
+    Only find:input. Incremental find spells its own input
+    incremental_find:input, and accepting that here poisoned _WIDGETS with
+    it: PdfPane laid decoys for the incremental query, searched it, and --
+    because _panel_closing returns at once when the active panel is not
+    "find" -- kept it as "the find field" after escape, so F3 in the tab
+    searched a query the reader could no longer see (2026-09-23).
 
     element() is ST4 (4050+) and is what Sublime's own history_list.py uses
-    to recognise these; the settings fallback is for anything older, where
-    the worst case is that incremental search does not run.
+    to recognise these; the settings fallback is for anything older, which
+    cannot tell one widget from another and so takes any of them for the
+    field.
     """
     element = getattr(view, "element", None)
     if element is not None:
-        return element() in ("find:input", "incremental_find:input")
+        return element() == FIND_FIELD
+    return bool(view.settings().get("is_widget"))
+
+
+def is_find_family_widget(view):
+    """Is `view` a find-family input whose find keys PdfPane answers?
+
+    For the refusals only -- never for reading a query. The replace panel's
+    two inputs are replace:input:find and replace:input:replace, and with
+    the focus in either of them Replace and Replace All reached Sublime
+    unrefused: only the tab being read-only stopped them, silently, which
+    is what a broken button looks like (2026-09-23).
+
+    Incremental find's field IS here, although PdfPane never reads a query
+    from it: a refused key pressed there is still a key PdfPane answers for
+    the tab behind it. What must NOT follow from that is an ACTION -- see
+    the find_all_under guard in pdfpane._find_instead, which is where
+    widening this predicate would otherwise have re-made the bug it was
+    widened to fix.
+    """
+    element = getattr(view, "element", None)
+    if element is not None:
+        return element() in _FIND_FAMILY
     return bool(view.settings().get("is_widget"))
 
 
@@ -695,8 +737,15 @@ def try_native_again(view):
 VERBS = ("next", "prev", "all", "research", "first")
 _STEP = {"next": 1, "prev": -1}
 
-# A landing in the current set (step 6, agreed 2026-09-13).
-IN_SELECTION = "PdfPane: In selection means nothing in a PDF"
+# A landing in the current set (step 6, agreed 2026-09-13). WHAT WAS SEEN,
+# and the explanation named as one (his decision, 2026-09-23): PdfPane
+# cannot read the In Selection option -- its button dispatches nothing --
+# so the old line, "In selection means nothing in a PDF", told the reader
+# their option was on even when the landing had another cause, which is a
+# confident lie on the bar. The observation is always true; the cause is
+# offered.
+IN_SELECTION = ("PdfPane: the search stayed inside the selection; if In "
+                "selection is on, that is why")
 
 # The hidden output panel Sublime's regex engine is asked in (_engine).
 REGEX_PANEL = "pdfpane_regex"
@@ -740,6 +789,10 @@ class _Window:
         self.drain_armed = False
         # The last toggle command seen going past, for the cross-check.
         self.toggled = None
+        # A message a landing posted that the search it starts must not
+        # paint over: the next _perform says this instead of the search's
+        # own line, once (see landed() and _perform).
+        self.note = None
         self._holds = {}
 
     def hold(self, name, value):
@@ -895,12 +948,23 @@ def act(window, verb, query=None):
     False when no PdfPane tab is behind this window's find, or one on the
     prompt, so a key can hand the press back to Sublime.
     """
-    if window is None or verb not in VERBS or viewer_of(window) is None \
-            or fallback_reason(target_of(window)):
+    if window is None:
         return False
     state = _state(window)
+    # A landing's note belongs to the search THIS press starts and to no
+    # later one, so it leaves the window here -- even when the press is
+    # handed back below, which a tab on the prompt does (review,
+    # 2026-09-23: act() returning False left the note sitting on the
+    # window, and the next search the reader ran posted it instead of its
+    # own line). Carried in the queue rather than read again in _perform,
+    # because the coalesced search of a keystroke runs a whole tick later
+    # and nothing may be able to tell the two apart by then.
+    note, state.note = state.note, None
+    if verb not in VERBS or viewer_of(window) is None \
+            or fallback_reason(target_of(window)):
+        return False
     state.calibration = None            # an event of the reader's
-    state.queue.append((verb, query))
+    state.queue.append((verb, query, note))
     if not state.drain_armed:
         state.drain_armed = True
         sublime.set_timeout(lambda: _drain(window), 0)
@@ -911,22 +975,29 @@ def _drain(window):
     state = _state(window)
     state.drain_armed = False
     queued, state.queue = state.queue, []
-    for verb, query in queued:
+    for verb, query, note in queued:
         # One press that raises must not take the ones queued after it
         # with it (review of 2026-09-13).
         try:
-            _perform(window, verb, query)
+            _perform(window, verb, query, note)
         except Exception as e:
             trace("act %s raised %s: %s" % (verb, type(e).__name__, e))
             traceback.print_exc()
 
 
-def _perform(window, verb, query):
+def _perform(window, verb, query, note=None):
+    """`note` is the landing's own message, handed over by act().
+
+    landed() says what it saw and then asks act() for the re-search; act
+    drains at +0 ms, and the message this search writes went straight over
+    it, so the reader was told nothing about what had changed what they saw
+    (2026-09-23).
+    """
     view, viewer = _target(window)
+    state = _state(window)
     trace("act %s: viewer=%s" % (verb, viewer is not None))
     if viewer is None:
         return
-    state = _state(window)
     if query is None:
         query = field_query(window)
     if not query and (verb in _STEP or verb == "first"):
@@ -965,7 +1036,11 @@ def _perform(window, verb, query):
     if verb == "all":
         messages.append(viewer.count_all())
     message = next((m for m in reversed(messages) if m), "")
-    if message:
+    if note:
+        # The landing's note wins: it says why the search behaved oddly,
+        # which the search's own line ("no match for ...") does not.
+        sublime.status_message(note)
+    elif message:
         sublime.status_message(message)
 
 
@@ -1184,8 +1259,15 @@ def landed(view):
         here = viewer.remembered_position() if found_shape \
             else viewer.reader_position()
         _rest(window, viewer, tab)
-        if window.active_panel() == "find":
-            viewer.restore.begin(here)
+        # WITH THE PANEL CLOSED TOO (2026-09-23). Rule 10 re-parks after
+        # every stray, and the park is on the search's page line, which
+        # after a click several pages away is somewhere else entirely:
+        # gating the restore on the panel being up left that re-park to
+        # scroll the reader to the search's page. Nothing about the restore
+        # needs the panel: `displaced` stays None, so ViewportRestore's
+        # _undone answers False whatever happens and this restore can never
+        # fire the fallback's "lost its retry too" signal.
+        viewer.restore.begin(here)
         return
     before = viewer.remembered_position()
     if not typed:
@@ -1195,13 +1277,32 @@ def landed(view):
         # unmeasured, so rule 1 no longer predicts it (review of step 6,
         # R4 and R5).
         tab.rule1 = False
-    if typed and tab.rule1:
+    if typed and tab.rule1 and not decoded.anomaly:
+        # The shot is spent only on a landing this can actually read. A
+        # landing in the current set is never predicted BY CONSTRUCTION
+        # (decoys._read), so it says nothing either way -- and disarming
+        # rule 1 on it threw the tab's ONE chance away: In Selection on for
+        # one keystroke and off for the next left a genuine violation
+        # unseen for the rest of that tab's life (review, 2026-09-23).
         tab.rule1 = False
         if decoded.predicted is False:
             # The fallback's typed signal (step 6): the first keystroke's
             # search starts at rule 1's origin, measured, and this landing
             # is not where that start puts it. Nothing is read from it; the
             # view goes back as after any landing, x included (rule 4).
+            #
+            # A landing in the parked current set never gets this far
+            # (the guard above): it is never predicted BY CONSTRUCTION --
+            # decoys._read returns predicted=False for that area whatever
+            # reproduced it -- and "In selection" makes such landings
+            # routinely. Step 6 decided on 2026-09-13 that they are no
+            # fallback signal (docs/PLAN.md, "A landing in the current
+            # set"); `decide` was changed then and this branch was not, so
+            # a keystroke with In Selection on sent the tab to the prompt
+            # (2026-09-23). It falls through to the current-set branch
+            # below, as a landing that was not typed already does -- and
+            # rule 1 stays armed, so if Sublime really is starting the
+            # typed search at the park's caret the NEXT keystroke says so.
             view.set_viewport_position((0.0, view.viewport_position()[1]),
                                        False)
             fall_back(view, "a typed landing at %r, which rule 1's origin "
@@ -1212,11 +1313,27 @@ def landed(view):
     # calibration whose own landing never arrived.
     state.expect = None
     state.calibration = None
+    state.note = None
     if decoded.anomaly:
         # A landing in the current set: "In selection" makes them routinely
-        # (step 0, item 24). Not a signal; decoys.decide has kept the
-        # options, and the verb is still acted on (step 6).
+        # -- his 2026-09-23 run on 4213 found Find, Find Prev and enter
+        # clamped inside the park with the option on, not only a toggle's
+        # re-search as round 21 read it (step 0, item 24). Not a signal;
+        # decoys.decide has kept the options, and the verb is still acted
+        # on (step 6).
+        #
+        # Posted AND remembered: act() below, and a keystroke's coalesced
+        # search, run at +0 ms and _perform's own line would be the last
+        # thing written (2026-09-23).
+        state.note = IN_SELECTION
         sublime.status_message(IN_SELECTION)
+        # SEAM (his call, open 2026-09-23): the message tells the reader
+        # the option means nothing, but the option is still ON, and while
+        # it is the panel's buttons are dead -- every search is clamped to
+        # the park. Turning it off from here would be one window command
+        # ("toggle_in_selection") run at this point, and nothing else in
+        # the wiring would change. Not built: it is a press of the
+        # reader's, undone behind their back.
     _cross_check(state, decoded.flags)
     state.options = decoded.flags
     if len(selection) == 1:
@@ -1285,6 +1402,7 @@ def typed(widget):
         return
     state = _state(window)
     state.calibration = None            # an event of the reader's
+    state.note = None                   # ... and so is its note
     # While a restore is pending its target, not the view (step 0, item 4).
     position = viewer.reader_position()
     page = viewer.host_page
@@ -1348,6 +1466,7 @@ def _panel_opening(window, reverse=False):
     state = _state(window)
     state.hooked = True
     state.calibration = None            # an event of the reader's
+    state.note = None                   # ... and so is its note
     if state.ours_show:
         return                          # _reshow has opened it already
     view, viewer = _target(window)
@@ -1480,6 +1599,7 @@ def _panel_closing(window, args):
     state = _state(window)
     state.hooked = False
     state.calibration = None            # an event of the reader's
+    state.note = None                   # ... and so is its note
     view, viewer = _target(window)
     if viewer is None:
         return
@@ -1500,11 +1620,20 @@ def _panel_replaced(window):
     state = _state(window)
     state.hooked = False
     state.calibration = None
+    state.note = None
     view, viewer = _target(window)
     if viewer is not None:
         # Incremental find, ctrl+i with the focus in the field, takes the
         # panel's place and searches from the caret parked here, not from
         # rule 1's origin (review of step 6, R7).
+        #
+        # SEAM (his call, open 2026-09-23): in a PDF TAB ctrl+i is bound to
+        # what ctrl+f runs -- one panel to support, not two -- but in the
+        # FIELD it is Sublime's, and this is where that lands. A binding
+        # that made ctrl+i in the find field mean PdfPane's find would be a
+        # keymap entry with a context on the widget, and would reach the
+        # pre-hook instead of here. Not built: a key that means one thing
+        # in the tab and another in its own panel is his call.
         _tab(view, viewer).rule1 = False
         _rest(window, viewer, _tab(view, viewer), panel_open=False)
 
@@ -1532,6 +1661,7 @@ def _expect(window, command_name):
     if state.ours:
         return                          # our own find_next: the calibration
     state.calibration = None            # an event of the reader's
+    state.note = None                   # ... and so is its note
     state.hold("expect", command_name)
     trace("pre %s: the next landing takes its verb from the name"
           % command_name)
@@ -1555,6 +1685,14 @@ def _target_changed(window, before_id, view):
     if view is not None and window.active_panel() == "find":
         sublime.set_timeout(lambda: _reshow(
             window, view, keep_focus=_FOCUS.get(window.id()) == "tab"), 0)
+    # SEAM (his call, open 2026-09-23): the OTHER half of the hole found
+    # that day. When the panel up is replace, incremental find or find in
+    # files and a PDF tab becomes its target, nothing here re-runs the
+    # ctrl+h / ctrl+i decision for the new target: the foreign panel stays
+    # up over a tab whose keys PdfPane answers, and no decoys are laid, so
+    # its buttons land on nothing. Swapping it for the find panel would go
+    # exactly here, as the branch above does for find. Not built: it takes
+    # a panel away from the reader without them asking.
 
 
 class Prompt:

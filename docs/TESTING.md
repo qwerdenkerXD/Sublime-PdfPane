@@ -12,7 +12,7 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-704 tests, no Sublime and no third-party packages. Many of them spawn real
+728 tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
@@ -68,7 +68,9 @@ verified nothing against a real PDF is worse than a red one.
 | `synctex/main.pdf` | 3 pages built by `pdflatex -synctex=1` from `main.tex` + an `\input`-ed `chapter.tex`, so forward search has a multi-file case and inverse search has a right answer to be wrong about |
 | `synctex/cropped.pdf` | the same body with `/CropBox [30 90 520 760]` inset into an A4 MediaBox. SyncTeX coordinates are MediaBox-relative and the rasteriser draws the CropBox: skip the offset and the band is **200 px** out — still on the page, which is the failure mode that reads as a rounding error |
 | `synctex/rotated.pdf` | that page plus `/Rotate 90`. synctex is blind to page attributes and returns byte-identical records, so the rotated band must be the upright one turned a quarter turn |
-| `verify.pdf` | 70 pages, 113 KB, one edge case per page, each named by an outline entry: unpunctuated lists, German abbreviations and hyphens, ligatures, a table, a figure, a blank page, two columns, links, annotations with authors and dates, roman-then-arabic page labels, landscape, `/Rotate 90`, A5 and dark paper. `verify.json` says which page is which. Page **69** is the only page in the corpus that `mutool draw` refuses while the pages either side of it draw — 65 `/Separation` colour spaces, one more than MuPDF keeps — and mutool stops at it for text as well — `stext` and `text` resume after it, leaving that page empty and marked `unreadable` |
+| `verify.pdf` | 70 pages, 116 KB, one edge case per page, each named by an outline entry: unpunctuated lists, German abbreviations and hyphens, ligatures, standalone accents on a page set without `fontenc`, a table, a figure, a blank page, two columns, links, annotations with authors and dates, roman-then-arabic page labels, landscape, `/Rotate 90`, A5 and dark paper. `verify.json` says which page is which. Page **69** is the only page in the corpus that `mutool draw` refuses while the pages either side of it draw — 65 `/Separation` colour spaces, one more than MuPDF keeps — and mutool stops at it for text as well — `stext` and `text` resume after it, leaving that page empty and marked `unreadable` |
+
+The `standalone-accents` page is the newest of those and the odd one out: the rest of `verify.tex` is set with `[T1]{fontenc}`, which has a composed glyph for every accented letter, so until 2026-09-23 no fixture in the corpus carried a standalone accent at all — the same blind spot that hid the ligature bug. That page drops back to OT1 for one group, where TeX has to build “ö” with `\accent` and the text layer really contains U+00A8 followed by `o`. Eleven of the twelve accents `pdftext.for_export` composes are on it; the twelfth, the ogonek, cannot be, because `\k` is undefined in OT1. Adding it cost no page: the padding loop pads to a fixed page number, so the document is still 70 pages and the failed page is still 69.
 
 The `.tex` sources are beside the PDFs; rebuild with
 `pdflatex -synctex=1 -interaction=nonstopmode <name>.tex`, twice.

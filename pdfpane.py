@@ -537,8 +537,10 @@ _FIND_UNSUPPORTED = {
     "find_under_expand_skip": "Quick Skip Next, which needs a text selection",
     "slurp_find_string": "Use Selection for Find, which needs a text "
                          "selection",
-    "replace_next": "Replace -- PdfPane is a reader",
-    "replace_all": "Replace All -- PdfPane is a reader",
+    # These are rendered as "PdfPane: %s" by the replacement commands, so
+    # they do not say the name again (2026-09-23, with NOTHING_TO_REPLACE).
+    "replace_next": "Replace -- this is a reader",
+    "replace_all": "Replace All -- this is a reader",
 }
 # Find All Under -- alt+f3, ctrl+super+g on macOS -- is not refused: in a
 # PDF tab it searches the find field's query from the FIRST page and walks
@@ -553,7 +555,7 @@ _FIND_UNSUPPORTED = {
 # The replace panel over a PdfPane tab: the find panel instead (step 6).
 # The Find menu's Replace... reaches no hook, but the tab is read-only, so
 # its buttons change nothing.
-NOTHING_TO_REPLACE = "PdfPane is a reader; nothing to replace"
+NOTHING_TO_REPLACE = "PdfPane: this is a reader; nothing to replace"
 
 # What Sublime would do to the buffer behind the pages, answered in a
 # PdfPane tab instead (step 6). The fold commands would unfold the find
@@ -796,12 +798,20 @@ class PdfPaneListener(sublime_plugin.EventListener):
     @staticmethod
     def _find_applies(view):
         """Is `view` -- the one the command was run in, or the window's
-        active view -- somewhere a find command of ours applies: the find
-        field, a PdfPane tab, or unknown? Not another widget, the console's
-        input or a quick panel: its alt+f3, ctrl+d or ctrl+h is its own,
-        although a PDF stays the find panel's target behind it (review of
-        step 6, round 4)."""
-        return view is None or findui.is_find_widget(view) \
+        active view -- somewhere a find command of ours applies: a
+        find-family input, a PdfPane tab, or unknown? Not another widget,
+        the console's input or a quick panel: its alt+f3, ctrl+d or ctrl+h
+        is its own, although a PDF stays the find panel's target behind it
+        (review of step 6, round 4).
+
+        The FAMILY predicate, not the query field's: this asks where a key
+        was pressed, and Replace and Replace All are pressed in the replace
+        panel's own inputs, which spell themselves replace:input:find and
+        replace:input:replace. Asking findui.is_find_widget here left them
+        unrefused -- only the tab being read-only stopped them, and
+        silently (2026-09-23). Reading a query stays with the narrow one.
+        """
+        return view is None or findui.is_find_family_widget(view) \
             or V.for_view(view) is not None
 
     def _find_instead(self, window, view, command_name, unsupported, first):
@@ -824,14 +834,39 @@ class PdfPaneListener(sublime_plugin.EventListener):
             findui.trace("%s: not over a PdfPane tab, left alone"
                          % command_name)
             return None                     # not our tab; leave it alone
-        findui.trace("%s: answered with a replacement" % command_name)
         if command_name == "find_all_under":
+            # THE ONE ACTION AMONG THESE, and an action needs a query the
+            # reader can see. It searches the FIND PANEL'S query (his
+            # decision (b), 2026-09-13), so from a find-family input that
+            # is not the query field -- incremental find's, the replace
+            # panel's two, find in files' three -- it would search
+            # something other than the text under the cursor: alt+f3 in
+            # incremental find's field searching the find panel's `lorem`
+            # while the reader is looking at `zz`, which is bug 5 of
+            # 2026-09-23 through the other door. Left to Sublime there.
+            # The refusals stay wide: refusing a key changes nothing but
+            # what the reader is told.
+            if view is not None and findui.is_find_family_widget(view) \
+                    and not findui.is_find_widget(view):
+                findui.trace("find_all_under: in a find-family input that "
+                             "is not the query field, left alone")
+                return None
+            findui.trace("%s: answered with a replacement" % command_name)
             return (first, {})
+        findui.trace("%s: answered with a replacement" % command_name)
         return (unsupported, {"what": _FIND_UNSUPPORTED[command_name]})
 
     def _replace_instead(self, window, view, command_name, args):
         """The replace panel -- ctrl+h -- over a PdfPane tab: the find panel,
-        and NOTHING_TO_REPLACE. A window command, so only this hook."""
+        and NOTHING_TO_REPLACE. A window command, so only this hook.
+
+        Answered from incremental find's field too, since the refusal
+        family took it in (2026-09-23): ctrl+h there would swap incremental
+        find for the replace panel over a tab that cannot replace anything,
+        and answering with the find panel is what it means everywhere else
+        over a PDF tab. It is a swap either way; this one leaves the reader
+        with a panel PdfPane can drive.
+        """
         if window is None or command_name != "show_panel" \
                 or (args or {}).get("panel") != "replace" \
                 or not self._find_applies(view) \
@@ -1857,7 +1892,19 @@ class PdfPaneNoReplaceCommand(sublime_plugin.WindowCommand):
         viewer = V.for_view(view) if view is not None else None
         if viewer is not None and viewer.layout is not None:
             findui.open_find(view, viewer)
-        sublime.status_message(NOTHING_TO_REPLACE)
+        if viewer is not None:
+            # ON A KEYED VIEW STATUS, not the transient line (2026-09-23).
+            # open_find lays the decoys and parks a NON-EMPTY selection one
+            # tick later, and Sublime then describes that selection in the
+            # status bar -- the same writer viewer.py's write_buffer had to
+            # be taught about ("279 characters selected for the life of the
+            # tab"). A transient status_message posted here was gone before
+            # the reader could read it. The find panel's own key, so this
+            # cannot wipe a held line that is still true (viewer.py,
+            # FIND_STATUS_KEY).
+            viewer.set_find_status(NOTHING_TO_REPLACE)
+        else:
+            sublime.status_message(NOTHING_TO_REPLACE)
 
     def is_enabled(self):
         return True
@@ -3201,9 +3248,10 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
                 sublime.set_timeout(
                     lambda: sublime.status_message("PdfPane: %s" % error), 0)
                 return
-            # Spelled out, because this is text to copy from and Poppler's
-            # pdftotext keeps "ﬁ" as it is -- see pdftext.expand_ligatures.
-            body = pdftext.expand_ligatures("\n".join(
+            # This is text to copy from, so it gets what the clipboard gets:
+            # ligatures spelled out and standalone accents back on their
+            # letters -- see pdftext.for_export.
+            body = pdftext.for_export("\n".join(
                 "=== page %d ===\n%s" % (n, text.get(n, "")) for n in pages))
             sublime.set_timeout(lambda: self._show(window, viewer, body), 0)
 

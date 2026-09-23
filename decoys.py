@@ -778,11 +778,16 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
 def _read(verb, why, where, stored, reproduced, predicted, continued):
     """The Decoded for a verb, with the options its landing reads."""
     if where.area == CURRENT:
-        # No rule predicts a landing here, and "In selection" makes them
-        # routinely: its re-search stays inside the parked current set
-        # (round 21, step 0 item 24). The decoder read whole word and regex
-        # from one, and the misread stuck for the rest of the session. So a
-        # landing here never writes the options, whatever caused it.
+        # No rule predicts a landing here -- `predicted` stays whatever it
+        # was, and the caller must not read this False as "not where the
+        # search would have gone" (findui.landed) -- and "In selection"
+        # makes such landings routinely: it clamps the search to the parked
+        # current set (round 21, step 0 item 24, for a toggle's re-search;
+        # his 2026-09-23 run on 4213 found Find, Find Prev and enter
+        # clamped the same way, so round 21's "Find lands normally with it
+        # on" is false). The decoder read whole word and regex from one,
+        # and the misread stuck for the rest of the session. So a landing
+        # here never writes the options, whatever caused it.
         return Decoded(verb, stored, False, True,
                        "%s; the current set, which no rule predicts, so "
                        "the options stay" % why, predicted, continued)

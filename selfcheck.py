@@ -546,8 +546,9 @@ def _live_widget(window, surface="prompt"):
     surface being developed for is ours. Two reasons it was wrong:
 
     * `findui.find_widget` only ever returns SUBLIME's panel -- its
-      `is_find_widget` gate matches `element()` of "find:input" /
-      "incremental_find:input", and our prompt is "input:input".
+      `is_find_widget` gate matches `element()` of "find:input" alone
+      (narrowed 2026-09-23; incremental find's own field used to be taken
+      for it), and our prompt is "input:input".
     * and `_WIDGETS` is **sticky**. It is filled when a find widget is
       activated and cleared only when the window closes, so it keeps
       answering with Sublime's panel long after the reader dismissed it. A

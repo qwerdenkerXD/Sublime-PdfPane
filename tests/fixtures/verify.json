@@ -5,7 +5,7 @@
    "chars": 26,
    "kind": "Highlight",
    "line_breaks": 0,
-   "page": 15,
+   "page": 16,
    "rect": [
     313.6,
     160.7,
@@ -18,7 +18,7 @@
    "chars": 13,
    "kind": "Text",
    "line_breaks": 0,
-   "page": 15,
+   "page": 16,
    "rect": [
     521.0,
     182.0,
@@ -31,7 +31,7 @@
    "chars": 732,
    "kind": "Text",
    "line_breaks": 0,
-   "page": 15,
+   "page": 16,
    "rect": [
     521.0,
     206.4,
@@ -44,7 +44,7 @@
    "chars": 71,
    "kind": "Text",
    "line_breaks": 4,
-   "page": 15,
+   "page": 16,
    "rect": [
     521.0,
     230.8,
@@ -57,7 +57,7 @@
    "chars": 57,
    "kind": "Highlight",
    "line_breaks": 0,
-   "page": 15,
+   "page": 16,
    "rect": [
     241.2,
     258.2,
@@ -67,23 +67,23 @@
   }
  ],
  "cases": {
-  "a5": 18,
+  "a5": 19,
   "after-failed": 70,
-  "annotations": 15,
-  "blank": 12,
+  "annotations": 16,
+  "blank": 13,
   "chunk-two": 65,
-  "dark-paper": 19,
+  "dark-paper": 20,
   "failed": 69,
   "failed-page": 69,
-  "figure": 11,
+  "figure": 12,
   "front": 1,
-  "geometry": 16,
-  "hyphen-search": 9,
-  "landscape": 16,
-  "layout": 10,
+  "geometry": 17,
+  "hyphen-search": 10,
+  "landscape": 17,
+  "layout": 11,
   "ligatures": 8,
-  "links": 14,
-  "links-annotations": 14,
+  "links": 15,
+  "links-annotations": 15,
   "list-asterisk": 4,
   "list-bullet": 3,
   "list-dash": 3,
@@ -97,28 +97,29 @@
   "lists-control": 6,
   "lists-ordered": 5,
   "lists-symbols": 4,
-  "padding": 20,
+  "padding": 21,
   "page-labels": 2,
-  "rotate-90": 17,
+  "rotate-90": 18,
   "sentences": 7,
-  "table": 10,
+  "standalone-accents": 9,
+  "table": 11,
   "text": 7,
   "title": 1,
-  "two-columns": 13
+  "two-columns": 14
  },
  "failed_page": 69,
  "geometry": {
-  "16": [
+  "17": [
    841.89,
    595.28,
    0
   ],
-  "17": [
+  "18": [
    841.89,
    595.28,
    90
   ],
-  "18": [
+  "19": [
    419.53,
    595.28,
    0
@@ -139,7 +140,7 @@
  ],
  "links": [
   {
-   "page": 14,
+   "page": 15,
    "rect": [
     288.2,
     164.4,
@@ -150,7 +151,7 @@
    "uri": "#nameddest=sentences"
   },
   {
-   "page": 14,
+   "page": 15,
    "rect": [
     202.6,
     188.8,
@@ -161,29 +162,29 @@
    "uri": "https://example.org/pdfpane-fixture"
   },
   {
-   "page": 14,
+   "page": 15,
    "rect": [
     392.6,
     213.2,
     477.5,
     224.8
    ],
-   "target": 19,
+   "target": 20,
    "uri": "#nameddest=dark-paper"
   },
   {
-   "page": 14,
+   "page": 15,
    "rect": [
     116.8,
     226.8,
     184.6,
     238.4
    ],
-   "target": 19,
+   "target": 20,
    "uri": "#nameddest=dark-paper"
   },
   {
-   "page": 15,
+   "page": 16,
    "rect": [
     240.1,
     262.0,
@@ -312,90 +313,96 @@
   [
    1,
    9,
+   "standalone-accents",
+   "Standalone accents: a page set without fontenc"
+  ],
+  [
+   1,
+   10,
    "hyphen-search",
    "Search: a word hyphenated across a row"
   ],
   [
    0,
-   10,
+   11,
    "layout",
    "Layout"
   ],
   [
    1,
-   10,
+   11,
    "table",
    "Table: five columns"
   ],
   [
    1,
-   11,
+   12,
    "figure",
    "Figure: an image and no text"
   ],
   [
    1,
-   12,
+   13,
    "blank",
    "Blank page: no text at all"
   ],
   [
    1,
-   13,
+   14,
    "two-columns",
    "Two columns"
   ],
   [
    0,
-   14,
+   15,
    "links-annotations",
    "Links and annotations"
   ],
   [
    1,
-   14,
+   15,
    "links",
    "Links: internal and external"
   ],
   [
    1,
-   15,
+   16,
    "annotations",
    "Annotations: notes, highlight, note over a link"
   ],
   [
    0,
-   16,
+   17,
    "geometry",
    "Geometry"
   ],
   [
    1,
-   16,
+   17,
    "landscape",
    "Landscape page (A4 turned)"
   ],
   [
    1,
-   17,
+   18,
    "rotate-90",
    "Rotated page (/Rotate 90)"
   ],
   [
    1,
-   18,
+   19,
    "a5",
    "A5 page among A4 pages"
   ],
   [
    1,
-   19,
+   20,
    "dark-paper",
    "Dark paper: light text on a dark page"
   ],
   [
    0,
-   20,
+   21,
    "padding",
    "Padding (to cross the 64-page index chunk)"
   ],

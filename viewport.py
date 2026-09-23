@@ -36,10 +36,19 @@ TOLERANCE = 0.5
 
 # At the document's end a target is clamped to an estimate of the last
 # position the view can take, from the extents. The view's real bottom can
-# sit a little above it -- a horizontal scrollbar, rounding, extents that
-# moved with a zoom -- and a view stopped there has held its target. How
-# much a little is was never measured: a scrollbar is some 15 px at 100 %,
-# so twice that (review of 2026-09-13; docs/VERIFY.md, section 8).
+# sit a little above it, and a view stopped there has held its target.
+#
+# Measured 2026-09-23 in a portable 4213 (../PdfPane-Rig, ANSWERS.md): the
+# furthest y the view takes IS layout_extent - viewport_extent, to 0.0 px, at
+# five zooms and with a horizontal scrollbar present -- the scrollbar costs
+# exactly 15 px of viewport_extent()[1], so the extents already account for
+# it. The scrollbar reason this comment used to give was wrong.
+#
+# What is left for the slack is rounding, and extents that moved under a
+# target computed before a zoom; neither has been measured, so the 32 stays
+# until one of them is. Sideways it is not slack but a constant: the furthest
+# x is layout - viewport + 17, and when nothing scrolls sideways Sublime does
+# not clamp x at all (it answers with whatever was set).
 BOTTOM_SLACK = 32.0
 
 

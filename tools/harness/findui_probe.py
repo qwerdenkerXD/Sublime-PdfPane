@@ -97,9 +97,13 @@ def _counted_fall_back(view, evidence):
 
 
 F.fall_back = _counted_fall_back
-# What reached the status bar, newest last.
-STATUS = []
-sublime.status_message = STATUS.append
+# What reached the status bar, newest last. buffer_view.BAR is the bar
+# itself -- ONE surface, with Sublime writing to it too (see StatusBar) --
+# and STATUS is its transient messages, which is what these checks asked
+# for before the bar was modelled. A check about what the READER SEES asks
+# BAR.reads(); a check about what PdfPane SAID asks STATUS.
+BAR = buffer_view.BAR
+STATUS = BAR.messages
 
 
 def settle():
@@ -256,7 +260,15 @@ class Window:
 
 
 class Widget:
-    """The find panel's input. Not in window.views(), like the real one."""
+    """A panel's input. Not in window.views(), like the real one.
+
+    `is_widget` is set, as Sublime sets it on every widget: without it
+    findui.note_active fell through to its TAB branch for any widget whose
+    element() it did not know, made the window's target None and pulled the
+    suffix out from under the tab -- so a check about a foreign panel was
+    measuring a target change instead (review, 2026-09-23). `element()` is
+    the find panel's here; a probe overrides it for another panel's input.
+    """
     _next = [500]
 
     def __init__(self, window, text=""):
@@ -264,6 +276,7 @@ class Widget:
         self._id = Widget._next[0]
         Widget._next[0] += 1
         self._s = sublime._Settings()
+        self._s.set("is_widget", True)
     def id(self): return self._id
     def window(self): return self._window
     def is_valid(self): return True
@@ -301,11 +314,35 @@ class FakeFind:
     def view(self):
         return F.target_of(self.window)
 
-    def search(self, start, reverse=False, wrap=True):
+    # "In Selection", the one find-panel option PdfPane cannot see: the
+    # button dispatches no command, and nothing reaches a hook. Round 21
+    # measured a TOGGLE's re-search staying inside the parked selection;
+    # his 2026-09-23 run on build 4213 found Find, Find Prev and enter
+    # clamped the same way, which falsifies round 21's "Find lands
+    # normally with it on". So it clamps every search here, and wraps
+    # inside the park, which is what makes a landing in the current set the
+    # ordinary case rather than a curiosity.
+    in_selection = False
+
+    def _plain(self, start, reverse, wrap):
         o = self.options
         return STAND_IN.search(self.view().text, self.widget.text, start,
                                not o.regex, not o.case, o.whole_word,
                                reverse, wrap)
+
+    def search(self, start, reverse=False, wrap=True):
+        if not self.in_selection:
+            return self._plain(start, reverse, wrap)
+        sel = self.view().selection[0]
+        lo, hi = min(sel.a, sel.b), max(sel.a, sel.b)
+        tries = [min(start, hi) if reverse else max(start, lo)]
+        if wrap:
+            tries.append(hi if reverse else lo)
+        for pos in tries:
+            found = self._plain(pos, reverse, False)
+            if found and found[0] >= lo and found[1] <= hi:
+                return found
+        return None
 
     # Where as-you-type starts after a find of Sublime's own -- our
     # calibration, a button -- is unmeasured. False: still from rule 1's
@@ -421,7 +458,11 @@ def tab(window, clone_of=None):
     view.bottom_margin = 3.0
     v.visible = (0, 3)                  # current_page() is 0: not the reader's
     v.mtime = float("inf")
-    v.sync_wanted = v.update_status = lambda: None
+    # update_status is NOT stubbed out any more (2026-09-23): it is what
+    # writes the page/zoom line, a keyed status, and the bar has to carry
+    # the real thing for a check about a message surviving beside it to
+    # mean anything.
+    v.sync_wanted = lambda: None
     if clone_of is None:
         v.write_buffer()
     v.apply_phantoms()
@@ -1179,16 +1220,17 @@ check("a find landing read as a stray is put back where the reader was (X2)",
 
 s = Scene().walking()
 view, v = s.view, s.v
-region = v.suffix_region()
-current_end = region.begin() + s.tab_state().layout.current.end
-last = STAND_IN.search(view.text, "lorem", current_end, True, True, False,
-                       True, wrap=False)   # In Selection's Find Prev
+# THE option's one model (FakeFind.in_selection), not a landing built by
+# hand to look like one: two models of the same thing drift, and this one
+# had the clamp written into the check rather than into the panel.
+s.fake.in_selection = True
 del F.TRACE[:]
-s.fake.land([last])
+s.fake.find("find_prev")
 settle()
 lines = [t for t in F.TRACE if t.startswith("landing")]
 check("In Selection's Find Prev with the panel open stays an anomaly (X3)",
       lines and "anomaly=True" in lines[0], repr(lines[:1]))
+s.fake.in_selection = False
 
 s = Scene().walking()
 s.window.run_command("hide_panel")
@@ -1650,13 +1692,47 @@ check("ctrl+h's show_panel over a PDF tab is replaced",
       == ("pdf_pane_no_replace", {}))
 s.window.run_command("hide_panel")
 settle()
-del STATUS[:]
+BAR.clear()
 P.PdfPaneNoReplaceCommand(s.window).run()
-settle()
-check("by the find panel, and \"nothing to replace\"",
+# What the COMMAND said, before any tick: "in the log somewhere" would pass
+# on a message posted and instantly buried, which is the bug (2026-09-23).
+in_run = [text for _, text in BAR.log]
+# The zero-delay ticks only: `settle()` would also run the keyed status's
+# own expiry, seconds away, and a message that has gone away on time is not
+# a message that was painted over.
+for _ in range(10):
+    if not sublime.drain() and any(a != b for a, b in s.selection()):
+        break
+check("by the find panel, and \"nothing to replace\" as its last word",
       s.window.panel == "find" and s.v.host_page is not None
-      and STATUS[-1:] == ["PdfPane is a reader; nothing to replace"],
-      repr(STATUS[-1:]))
+      and in_run[-1:] == [P.NOTHING_TO_REPLACE], repr(in_run))
+# AND THE READER CAN STILL READ IT (2026-09-23). The tick after the command
+# lays the decoys and parks a non-empty selection, which Sublime describes
+# in the bar; a transient status_message posted in run() is gone by then.
+check("and it is still on the bar after the park Sublime describes",
+      BAR.reads(P.NOTHING_TO_REPLACE, s.view),
+      "showing=%r keyed=%r" % (BAR.showing, BAR.keyed(s.view)))
+check("which is Sublime's writer, over the transient line",
+      BAR.showing_writer == "sublime" and any(a != b for a, b in
+                                              s.selection()),
+      "%r %r" % (BAR.showing, s.selection()))
+# AND IT DOES NOT STEAL A HELD LINE (2026-09-23). `pdfpane_sync` also
+# carries four state lines that pass hold=True -- "reading the text...",
+# "looking up the source...", a warning that is still true -- and a held
+# line has no timer to bring it back, so writing this message on that key
+# blanked something that had not finished being true.
+settle()
+BAR.clear()
+HELD = "PdfPane: reading the text..."
+s.v._set_sync_status(HELD, hold=True)
+P.PdfPaneNoReplaceCommand(s.window).run()
+for _ in range(10):
+    if not sublime.drain():
+        break
+check("and ctrl+h does not wipe a held line that is still true",
+      BAR.reads(HELD, s.view) and BAR.reads(P.NOTHING_TO_REPLACE, s.view),
+      repr(BAR.keyed(s.view)))
+settle()
 refused = []
 for name in ("find_under", "find_under_prev", "find_under_expand",
              "find_under_expand_skip"):
@@ -2116,17 +2192,67 @@ def outcome(s):
 # B1: the failure the typed signal is for -- the second letter's search
 # starts from the park, not rule 1's origin -- after a first that did not
 # land. It is the signal, never a Find click, and nothing steps.
-for label, start in (("the park's end", lambda s: max(s.park()[0])),
-                     ("the park's caret", lambda s: min(s.park()[0]))):
+#
+# From the park's END the search leaves the park and lands in the next set:
+# a landing a rule does predict somewhere else, so it is the signal. From
+# the park's CARET it lands in the parked current set, and THAT is the one
+# area no rule ever predicts, by construction (decoys._read): step 6
+# decided on 2026-09-13 that a current-set landing is not a fallback signal
+# -- "In selection" makes them routinely -- and until 2026-09-23 this
+# branch of landed() still read its predicted=False as one, so the first
+# keystroke with the option on sent the tab to the prompt.
+s = Scene(query="")
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("l", lands=False)
+    del s.v.calls[:]
+    type_from(s, "lo", lambda s: max(s.park()[0]))
+    settle()
+check("the second letter searched from the park's end: the signal, and no "
+      "step (B1)", F.fell_back(s.view)
+      and not any(c[0] == "step" for c in s.v.calls), repr(s.v.calls))
+# A current-set landing has TWO causes, and the wiring cannot tell them
+# apart: "In Selection" clamping the search (routine), and Sublime really
+# starting the typed search at the park's caret (the violation the signal
+# is for). Both are checked here, and the line the reader gets has to be
+# true of both -- which is why it says what was SEEN and offers the option
+# as the explanation rather than asserting it (his decision, 2026-09-23).
+check("the line says what was seen, and does not claim the option is on",
+      F.IN_SELECTION.startswith("PdfPane: ")
+      and "stayed inside the selection" in F.IN_SELECTION
+      and "if In selection is on" in F.IN_SELECTION, F.IN_SELECTION)
+for cause in ("In Selection on", "the park's caret, the option OFF"):
     s = Scene(query="")
     with contextlib.redirect_stdout(io.StringIO()):
         s.fake.type("l", lands=False)
-        del s.v.calls[:]
-        type_from(s, "lo", start)
         settle()
-    check("the second letter searched from %s: the signal, and no step (B1)"
-          % label, F.fell_back(s.view)
-          and not any(c[0] == "step" for c in s.v.calls), repr(s.v.calls))
+        del s.v.calls[:]
+        del FALLBACKS[:]
+        BAR.clear()
+        if cause == "In Selection on":
+            s.fake.in_selection = True
+            s.fake.type("lo")
+        else:
+            type_from(s, "lo", lambda s: min(s.park()[0]))
+        settle()
+    check("a keystroke landing in the current set (%s) is no signal" % cause,
+          not F.fell_back(s.view) and not FALLBACKS
+          and not any(c[0] == "step" for c in s.v.calls),
+          "%s %r" % (outcome(s), s.v.calls))
+    check("and the reader is told what was seen (%s)" % cause,
+          BAR.reads(F.IN_SELECTION, s.view),
+          "showing=%r messages=%r" % (BAR.showing, STATUS[-2:]))
+    # And the tab's ONE rule-1 shot is not spent on a landing that says
+    # nothing: with the option off for the next keystroke, a landing the
+    # origin really does not predict is still the signal.
+    check("rule 1 is still armed after it (%s)" % cause,
+          s.tab_state().rule1 is True, repr(s.tab_state().rule1))
+    s.fake.in_selection = False
+    del FALLBACKS[:]
+    with contextlib.redirect_stdout(io.StringIO()):
+        type_from(s, "lox", lambda s: max(s.park()[0]))
+        settle()
+    check("so the NEXT keystroke's real violation is still caught (%s)"
+          % cause, F.fell_back(s.view) and bool(FALLBACKS), outcome(s))
 s = Scene(query="", open_panel=False)       # a reader's reversed binding
 s.window.run_command("show_panel", {"panel": "find", "reverse": True})
 with contextlib.redirect_stdout(io.StringIO()):
@@ -2505,6 +2631,259 @@ Panel.engine = staticmethod(posix_engine)
 d = F.diagnostics(s.window)
 check("the diagnostics say whether Sublime's find landed",
       "Did Sublime's find land on the decoys?" in d)
+
+# -- the six of 2026-09-23 -----------------------------------------------------
+#
+# Every one of these passed the 361 checks this probe shipped with, because
+# the fake was kinder than the editor in four places: it had no status bar
+# Sublime could write to, no "In Selection", no incremental-find widget,
+# and no stray while the panel was closed. Those four are modelled above
+# and in buffer_view.StatusBar; these are the checks they buy.
+
+
+def landed_area(s):
+    """Which area of the decoy line the selection is in now."""
+    region = s.v.suffix_region()
+    tab = F._TABS.get(s.view.id())
+    if region is None or tab is None or tab.layout is None or not s.selection():
+        return "-"
+    a, b = s.selection()[0]
+    return D.classify(tab.layout,
+                      (a - region.begin(), b - region.begin())).area
+
+
+def searches_out_loud(s):
+    """The viewer's searches answer a SENTENCE, as a live session does.
+
+    viewer.start_search and step_search return "" in this fake, so
+    findui._perform had nothing to write and a message it would have
+    painted over looked safe. _drive_search never returns "" for a live
+    session (viewer.py), and findui.py writes whatever it gets.
+    """
+    real_start, real_step = s.v.start_search, s.v.step_search
+
+    def start(query, flags=None, page=None):
+        real_start(query, flags, page)
+        return "PdfPane: no match for %r" % query
+
+    def step(direction):
+        real_step(direction)
+        return "PdfPane: match 3 of 9"
+    s.v.start_search, s.v.step_search = start, step
+
+
+# (1) and (3): a landing in the parked current set, which "In Selection"
+# makes routinely -- no fallback signal (his decision, 2026-09-13), and the
+# tab says so where the reader can still read it.
+s = Scene().walking()
+searches_out_loud(s)
+s.fake.in_selection = True              # the reader clicked In Selection
+stored = F.options(s.window)
+BAR.clear()
+del s.v.calls[:]
+s.fake.toggle("case")                   # a toggle re-searches, clamped
+settle()
+check("with In Selection on a toggle's re-search lands in the current set",
+      landed_area(s) == D.CURRENT, landed_area(s))
+check("the options are left exactly as they were (round 21's misread)",
+      F.options(s.window) == stored, repr(F.options(s.window)))
+check("and the search it starts does not paint over \"In selection\"",
+      BAR.reads(F.IN_SELECTION, s.view),
+      "showing=%r said=%r" % (BAR.showing, STATUS[-2:]))
+
+s = Scene().walking()
+searches_out_loud(s)
+s.fake.in_selection = True
+BAR.clear()
+del s.v.calls[:]
+del FALLBACKS[:]
+s.window.run_command("find_next")       # the key, whose name PdfPane sees
+settle()
+check("Find with In Selection on lands in the current set and still steps",
+      landed_area(s) == D.CURRENT and ("step", 1) in s.v.calls,
+      "%s %r" % (landed_area(s), s.v.calls))
+check("and the step's own line does not paint over \"In selection\" either",
+      BAR.reads(F.IN_SELECTION, s.view),
+      "showing=%r said=%r" % (BAR.showing, STATUS[-2:]))
+check("no press with the option on is a fallback signal", not FALLBACKS
+      and not F.fell_back(s.view), repr(FALLBACKS))
+
+s = Scene(query="")
+listener.on_activated(s.widget)
+searches_out_loud(s)
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("l", lands=False)       # the first keystroke never lands
+    settle()
+s.fake.in_selection = True              # ... and now the option goes on
+del FALLBACKS[:]
+BAR.clear()
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("lo")                   # the second: clamped into the park
+    settle()
+check("a KEYSTROKE with In Selection on lands in the current set",
+      landed_area(s) == D.CURRENT, landed_area(s))
+check("and rule 1 does not read that as the typed fallback signal",
+      not F.fell_back(s.view) and not FALLBACKS, repr(FALLBACKS))
+check("the coalesced search's own line does not paint over it",
+      BAR.reads(F.IN_SELECTION, s.view),
+      "showing=%r said=%r" % (BAR.showing, STATUS[-2:]))
+
+
+# (1, second half): a note whose search never ran must not sit on the
+# window. landed() returns without act() when the landing was typed or a
+# calibration, and act() hands the press back on a tab that is on the
+# prompt -- so the note could still be on the window when the reader ran
+# something else, which then said "the search stayed inside the selection"
+# instead of its own line.
+s = Scene(query="")
+listener.on_activated(s.widget)
+searches_out_loud(s)
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("l", lands=False)
+    settle()
+    s.fake.in_selection = True
+    s.fake.type("lo")                   # lands in the park; the note is set
+    # Escape before the coalescing timer runs: the search it belonged to is
+    # dropped and never happens.
+    s.window.run_command("hide_panel", {"cancel": True})
+    settle()
+s.fake.in_selection = False
+BAR.clear()
+del s.v.calls[:]
+F.act(s.window, "next")                 # ... and, much later, Find
+settle()
+check("a landing's note does not outlive the search it belonged to",
+      BAR.showing == "PdfPane: match 3 of 9", BAR.showing)
+
+s = Scene().walking()
+with contextlib.redirect_stdout(io.StringIO()):
+    F.fall_back(s.view, "a probe's own reason, to reach the handed-back act")
+    settle()
+F._state(s.window).note = F.IN_SELECTION
+check("and act() takes it even when it hands the press back",
+      F.act(s.window, "next") is False and F._state(s.window).note is None,
+      repr(F._state(s.window).note))
+
+
+# (2): a stray with the panel CLOSED -- which no check had ever covered.
+for panel_open in (True, False):
+    s = Scene().walking()
+    if not panel_open:
+        s.window.run_command("hide_panel")
+        settle()
+    host_y = max(0.0, s.v.layout.offsets()[s.v.host_page] - 400.0)
+    s.view.set_viewport_position((0.0, s.v.layout.offsets()[2] + 300.0))
+    s.v.poll()
+    settle()
+    reader = s.view.viewport_position()
+    del FALLBACKS[:]
+    # A click in the strip beside a title, several pages from the match;
+    # then Sublime shows the new park after the listeners (rule 3), which
+    # is the search's page line and not where the reader is.
+    s.view.selection[:] = [sublime.Region(s.v.line_start(2))]
+    s.view.selection.tell()
+    s.view.set_viewport_position((0.0, host_y))
+    settle()
+    check("a stray with the panel %s leaves the view with the reader"
+          % ("up" if panel_open else "CLOSED"),
+          abs(s.view.y - reader[1]) < 1.0,
+          "y=%.1f, the reader at %.1f, the search's page at %.1f"
+          % (s.view.y, reader[1], host_y))
+    check("and re-parking after it is no fallback signal (panel %s)"
+          % ("up" if panel_open else "CLOSED"),
+          not FALLBACKS and not F.fell_back(s.view), repr(FALLBACKS))
+
+
+# (5): incremental find has a field of its own, and it is not ours.
+s = Scene(query="lorem").walking()
+check("ctrl+i in the field reaches the hook and is not intercepted",
+      listener.on_window_command(s.window, "show_panel",
+                                 {"panel": "incremental_find"}) is None)
+s.window.panel = "incremental_find"
+inc = Widget(s.window, "")
+inc.element = lambda: "incremental_find:input"
+listener.on_activated(inc)
+check("incremental_find:input is not taken for the find field",
+      not F.is_find_widget(inc))
+check("and activating it leaves the PDF tab as the panel's target",
+      F.target_of(s.window) is not None
+      and F.target_of(s.window).id() == s.view.id()
+      and s.v.host_page is not None,
+      "target=%r host_page=%r" % (F.target_of(s.window), s.v.host_page))
+check("so the field PdfPane reads a query from is still the find panel's",
+      F.find_widget(s.window) is not None
+      and F.find_widget(s.window).id() == s.widget.id(),
+      repr(F.field_query(s.window)))
+del s.v.calls[:]
+inc.text = "zz"
+listener.on_modified(inc)
+settle()
+check("typing in it lays no decoys for the incremental query",
+      getattr(s.tab_state().layout, "query", None) != "zz",
+      repr(getattr(s.tab_state().layout, "query", None)))
+check("and starts no search for it", not any(
+    c[0] == "start" and c[1] == "zz" for c in s.v.calls), repr(s.v.calls))
+listener.on_window_command(s.window, "hide_panel", {"cancel": True})
+s.window.panel = None
+del s.v.calls[:]
+P.PdfPaneFindNextCommand(s.view).run(None, forward=True, from_key=True)
+settle()
+check("so F3 in the tab afterwards searches the FIND panel's query, which "
+      "the reader can still see", F.field_query(s.window) == "lorem"
+      and not any("zz" in repr(c) for c in s.v.calls), repr(s.v.calls))
+
+
+# (6): the refusals cover the whole family -- TWO predicates, not one.
+FAMILY = ("find:input", "replace:input:find", "replace:input:replace",
+          "find_in_files:input:find", "find_in_files:input:location",
+          "find_in_files:input:replace")
+s = Scene(query="lorem").walking()
+s.window.panel = "replace"
+missed, named, acted = [], [], []
+for element in FAMILY:
+    w = Widget(s.window, "lorem")
+    w.element = lambda e=element: e
+    s.window.focus_view(w)              # as the editor focuses one
+    if F.is_find_widget(w) != (element == "find:input"):
+        named.append(element)
+    for name in ("replace_next", "replace_all"):
+        what = P._FIND_UNSUPPORTED[name]
+        if listener.on_window_command(s.window, name, None) \
+                != ("pdf_pane_find_unsupported_window", {"what": what}):
+            missed.append((element, name, "window"))
+        if listener.on_text_command(w, name, None) \
+                != ("pdf_pane_find_unsupported", {"what": what}):
+            missed.append((element, name, "text"))
+    # An ACTION is not a refusal: Find All Under searches the FIND
+    # panel's query, so anywhere but the query field it would search text
+    # the reader cannot see -- bug 5 through the other door.
+    answered = (listener.on_window_command(s.window, "find_all_under", None),
+                listener.on_text_command(w, "find_all_under", None))
+    wanted = (("pdf_pane_find_first_window", {}), ("pdf_pane_find_first", {})) \
+        if element == "find:input" else (None, None)
+    if answered != wanted:
+        acted.append((element, answered))
+check("Replace and Replace All are refused from every find-family input",
+      not missed, repr(missed))
+check("while the QUERY field stays narrow: only find:input names it",
+      not named, repr(named))
+check("and Find All Under is ACTED on from the query field alone",
+      not acted, repr(acted))
+other = Widget(s.window, "x")
+other.element = lambda: "console:input"
+s.window.focus_view(other)
+check("and a widget outside the family is still left alone",
+      listener.on_window_command(s.window, "replace_next", None) is None
+      and listener.on_text_command(other, "replace_next", None) is None)
+s.window.focus_view(s.widget)
+s.window.panel = "find"
+
+
+# (4): "nothing to replace" carries the package's prefix, like every other
+# message it says (tests/test_wiring.py pins the README to it).
+check("NOTHING_TO_REPLACE says who is talking",
+      P.NOTHING_TO_REPLACE.startswith("PdfPane: "), P.NOTHING_TO_REPLACE)
+
 
 # ======================================================================
 # prompt: one native input line, the fallback

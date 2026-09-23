@@ -737,11 +737,13 @@ class TestGeneratedSchemeFiles(unittest.TestCase):
 
 
 class TestExtractSpellsOutLigatures(unittest.TestCase):
-    """Extract text is text to copy from, and Poppler's pdftotext keeps "ﬁ"
-    as it is (measured 2026-09-11). pdfpane.py imports sublime, so this reads
-    its source rather than running it."""
+    """Extract text is text to copy from, so it goes through the same
+    function as the clipboard: Poppler's pdftotext keeps "ﬁ" as it is
+    (measured 2026-09-11), and a page set without fontenc hands its umlaut
+    over as a standalone accent (measured 2026-09-23). pdfpane.py imports
+    sublime, so this reads its source rather than running it."""
 
-    def test_the_extracted_body_goes_through_expand_ligatures(self):
+    def test_the_extracted_body_goes_through_for_export(self):
         with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "pdfpane.py")
         body = ""
@@ -750,7 +752,20 @@ class TestExtractSpellsOutLigatures(unittest.TestCase):
                     and node.name == "PdfPaneExtractTextCommand":
                 body = ast.unparse(node)
         self.assertTrue(body, "the extract command is gone")
-        self.assertIn("pdftext.expand_ligatures(", body)
+        self.assertIn("pdftext.for_export(", body)
+
+    def test_the_clipboard_goes_through_it_too(self):
+        """viewer._copy_done is the other exit, and the only one whose text
+        a reader pastes. It imports sublime as well."""
+        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "viewer.py")
+        body = ""
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "_copy_done":
+                body = ast.unparse(node)
+        self.assertTrue(body, "_copy_done is gone")
+        self.assertIn("pdftext.for_export(", body)
+        self.assertNotIn("pdftext.expand_ligatures(", body)
 
 
 def _package_modules():

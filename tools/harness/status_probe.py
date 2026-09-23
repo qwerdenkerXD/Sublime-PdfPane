@@ -20,6 +20,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+# The shared status bar, so a check here can ask what the READER sees rather
+# than what this file's own dict was handed. Importing it also puts
+# sublime.status_message on the same surface, which is the point: the two
+# doors a message can go through become comparable (buffer_view.StatusBar).
+from buffer_view import BAR
 import PdfPane.viewer as V
 from PdfPane.layout import Layout
 
@@ -46,12 +51,21 @@ class CountingSettings(sublime._Settings):
 
 class FakeView:
     def line_height(self): return 18.0      # what round 18 measured at
+
+    _next_id = 0
+
     def __init__(self):
         self._s = CountingSettings()
         self._st = {}
         self.y = 0.0
+        # Its OWN id: nine of these are built below, and both VIEWERS in
+        # viewer.py and the keyed part of the status bar are keyed by it.
+        # They all answered 1 until 2026-09-23, so nine distinct tabs were
+        # one as far as either map could tell.
+        FakeView._next_id += 1
+        self._id = FakeView._next_id
 
-    def id(self): return 1
+    def id(self): return self._id
     def is_valid(self): return True
     def window(self): return None
     def viewport_position(self): return (0.0, self.y)
@@ -67,7 +81,10 @@ class FakeView:
     # it, called 0 a clobbered buffer, and poll() stopped at the repair.
     _text = ""
     def size(self): return len(self._text)
-    def erase_status(self, k): self._st.pop(k, None)
+    def erase_status(self, k):
+        self._st.pop(k, None)
+        BAR.erase_status(self, k)
+
     def set_read_only(self, ro): pass
     def run_command(self, n, a=None):
         if n == "pdf_pane_replace":
@@ -77,6 +94,10 @@ class FakeView:
         if k == "pdfpane":
             COUNT["status"] += 1
         self._st[k] = v
+        # ...and onto the one surface the reader actually has. `_st` stays:
+        # the write-counting checks above read it, and it is this view's
+        # own record. BAR is the question "can the reader see it".
+        BAR.set_status(self, k, v)
 
 
 class FakeBackend:
@@ -578,12 +599,15 @@ check("scrolling to a page that drew fine clears it",
       repr(broke.view._st.get("pdfpane", "")))
 
 # ----------------------------------------------------------------------
-# copied text spells its ligatures out, whatever the backend handed over
+# copied text reads like the page, whatever the backend handed over
 # ----------------------------------------------------------------------
 # Measured 2026-09-11: Poppler's pdftotext keeps U+FB01 where a font maps its
 # glyph there, and MuPDF does not -- so on Poppler, "All text on this page"
-# pasted "deﬁned". _copy_done is the one door every PDF-text Copy unit goes
-# through, so this drives it rather than the pure function.
+# pasted "deﬁned". Measured 2026-09-23: a pdflatex page set without fontenc
+# has no composed "ö" glyph, so mutool reports U+00A8 and then "o", and a
+# copy pasted "Gr¨oße". _copy_done is the one door every PDF-text Copy unit
+# goes through -- and the status echo is built from the string it puts on
+# the clipboard -- so this drives it rather than the pure function.
 #
 # At the END: it builds its own viewer.
 import sublime
@@ -595,6 +619,29 @@ check("a copied page spells its ligatures out",
 lig._copy_done("word", ("Straße", (0.0, 0.0, 1.0, 1.0)), None)
 check("and leaves a letter that is a letter alone",
       sublime.get_clipboard() == "Straße", repr(sublime.get_clipboard()))
+
+lig._copy_done("page", "Die Gr¨oße der Maße. G¨anse, ¨Uber, na¨ıve.", None)
+check("a copied page puts a standalone accent back on its letter",
+      sublime.get_clipboard() == "Die Größe der Maße. Gänse, Über, naïve.",
+      repr(sublime.get_clipboard()))
+
+# The echo, asked of the BAR and not of this file's own dict. A copy always
+# leaves a selection behind, and Sublime describes it -- "N characters
+# selected" -- over the transient line, so an echo posted with
+# status_message would be gone before the reader could read it. That is not
+# a hypothetical: it is what ctrl+h did until 2026-09-23. A check that reads
+# a dict cannot tell the two doors apart; BAR.reads() and BAR.keyed() can.
+lig._copy_done("word", ("Gr¨oße", (0.0, 0.0, 1.0, 1.0)), None)
+echo = lig.view._st.get("pdfpane_sync", "")
+check("and the status echo says what the clipboard holds",
+      "“Größe”" in echo and BAR.reads(echo, lig.view),
+      "%r showing=%r" % (echo, BAR.showing))
+lig.view.selection = [sublime.Region(0, 279)]
+BAR.describe(lig.view)
+check("and the reader still has it after Sublime describes the selection",
+      BAR.reads(echo, lig.view) and BAR.keyed(lig.view).get("pdfpane_sync")
+      == echo,
+      "showing=%r keyed=%r" % (BAR.showing, BAR.keyed(lig.view)))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

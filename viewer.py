@@ -538,6 +538,16 @@ FLASH_MS = 1400
 # something else.
 SYNC_STATUS_MS = 6000
 
+# The find panel's answers get a key of their own, and the same lifetime.
+# Not `pdfpane_sync`: four of that key's writers pass hold=True -- "reading
+# the text...", "looking up the source...", a warning that is still true --
+# and a held line has NO timer that would bring it back, so a ctrl+h
+# arriving in the middle of one wiped something that had not finished being
+# true and left the bar blank (measured 2026-09-23). Two keys compose; one
+# key is a race.
+FIND_STATUS_KEY = "pdfpane_find"
+FIND_STATUS_MS = SYNC_STATUS_MS
+
 # How much of a section title the status bar will carry. A LaTeX section can
 # be a sentence long, and the bar is shared with every other package. Cut by
 # overlay.shorten, which the page titles share.
@@ -1015,6 +1025,7 @@ class Viewer:
         self.tint = None            # (ink, paper) for scheme-matched dark mode
         self.h_anchor = None        # where the viewport sat ACROSS the page
         self.sync_status_gen = 0    # stamps a transient message's expiry
+        self.find_status_gen = 0    # the same, for the find panel's key
         self.cond = threading.Condition()
         self._wake = False
         self._stopped = False
@@ -1883,9 +1894,13 @@ class Viewer:
         They raise selection events as a landing does, and the find panel's
         landing handler ignores what arrives while this is up (docs/PLAN.md,
         item 1, step 5). That assumes Sublime delivers the event during the
-        call that caused it, which nothing has measured (docs/VERIFY.md,
-        section 8); select() changing nothing when nothing moved keeps a
-        late one from looping.
+        call that caused it, and it does: measured 2026-09-23 in a portable
+        4213 (../PdfPane-Rig, ANSWERS.md), a keystroke's whole dispatch --
+        the modification, PdfPane's typing handler, the landing and its
+        decode -- happens inside ONE turn of the main loop, 5.85 ms with no
+        return to the message pump, and the next turn is PdfPane's own 0 ms
+        timer. select() changing nothing when nothing moved keeps a late one
+        from looping anyway.
         """
         self._shared.busy += 1
         try:
@@ -3202,11 +3217,13 @@ class Viewer:
             return self._set_sync_status(
                 "PdfPane: could not read that text -- %s" % error)
         text = found[0] if isinstance(found, tuple) else found
-        # Spelled out whatever the backend did. Every Copy unit that reads
-        # the PDF comes through here -- a note or a link does not, and is
-        # left as its author wrote it. Poppler hands "ﬁ" over as it is,
-        # MuPDF does not: see pdftext.expand_ligatures.
-        text = pdftext.expand_ligatures(text) if text else text
+        # What the page reads, whatever the backend did with it: ligatures
+        # spelled out, and a standalone accent back on its letter, so the
+        # clipboard says "Größe" and not "Gr¨oße". Every Copy unit that
+        # reads the PDF comes through here -- a note or a link does not, and
+        # is left as its author wrote it -- and the status echo below is
+        # built from this same string. See pdftext.for_export.
+        text = pdftext.for_export(text) if text else text
         if not text:
             return self._set_sync_status(
                 "PdfPane: no text there to copy")
@@ -4046,6 +4063,32 @@ class Viewer:
             return
         if self.view.is_valid():
             self.view.erase_status("pdfpane_sync")
+
+    def set_find_status(self, text):
+        """What the find panel answers, on FIND_STATUS_KEY, and it goes away.
+
+        A keyed status rather than sublime.status_message, because the find
+        wiring parks a non-empty selection a tick later and Sublime writes
+        "N characters selected" over the transient line -- the same writer
+        write_buffer had to be taught about. Its own key, for the reason at
+        FIND_STATUS_KEY. Public, unlike _set_sync_status: this is what the
+        panel's commands in pdfpane.py are meant to call.
+        """
+        if not self.view.is_valid():
+            return text
+        self.view.set_status(FIND_STATUS_KEY, text)
+        self.find_status_gen += 1
+        gen = self.find_status_gen
+        sublime.set_timeout(lambda: self.clear_find_status(gen),
+                            FIND_STATUS_MS)
+        return text
+
+    def clear_find_status(self, gen=None):
+        """Take it down, unless a newer one has replaced it."""
+        if gen is not None and gen != self.find_status_gen:
+            return
+        if self.view.is_valid():
+            self.view.erase_status(FIND_STATUS_KEY)
 
     def prepare_sync(self):
         """Index the document for inverse search, if it can be used at all.

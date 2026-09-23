@@ -75,6 +75,57 @@ _ACCENTS = "\u00a8\u00b4\u00b8\u02c6\u02c7\u02d8\u02d9\u02da\u02db" \
 # The dotless forms LaTeX uses under an accent, which a reader types as i/j.
 _DOTLESS = {"\u0131": "i", "\u0237": "j"}
 
+# The combining mark each standalone accent IS, for putting it back on its
+# letter -- see for_export. Written out rather than derived from NFKD,
+# because two of them have no compatibility decomposition at all: U+02C6 and
+# U+02C7 are letters to Unicode, and NFKD hands them back unchanged.
+#
+# "`" is left out, and it is the one exclusion that protects anything.
+# Measured 2026-09-23 on lmodern: OT1 sets BOTH the grave accent (\`a) and a
+# literal backtick (\textasciigrave, \verb) as U+0060, so the string cannot
+# tell "`a" from "`q`" and a copy has to hand over what the page says. The
+# cost is that "`a" stays "`a" where every other accent composes.
+#
+# "^" and "~" are left out too, but they protect nothing: a document that
+# reaches this function with a literal U+005E or U+007E in it was set with
+# fontenc, and a fontenc document has no standalone accents to begin with.
+# What an OT1 document sets a literal "^" and "~" as is _AMBIGUOUS_IN_OT1
+# below.
+_COMBINING = {
+    "\u00a8": "\u0308",                 # diaeresis     ¨a -> ä
+    "\u00af": "\u0304",                 # macron        ¯a -> ā
+    "\u00b4": "\u0301",                 # acute         ´e -> é
+    "\u00b8": "\u0327",                 # cedilla       ¸c -> ç
+    "\u02c7": "\u030c",                 # caron         ˇs -> š
+    "\u02d8": "\u0306",                 # breve         ˘a -> ă
+    "\u02d9": "\u0307",                 # dot above     ˙z -> ż
+    "\u02da": "\u030a",                 # ring above    ˚a -> å
+    "\u02db": "\u0328",                 # ogonek        ˛a -> ą
+    "\u02dd": "\u030b",                 # double acute  ˝o -> ő
+}
+
+# And the two the choice is open on. Measured 2026-09-23 on lmodern: an OT1
+# document sets a literal "^" and "~" as U+02C6 and U+02DC -- the accents'
+# own code points -- and so does \verb, and so does \lstinline. A T1
+# document sets them as ASCII, but a T1 document has no standalone accent to
+# confuse them with. So in the one encoding this whole function is for, the
+# string cannot tell an accent from a literal, and either answer loses
+# something real:
+#
+#   composing them, as today:  ˆıle -> île and ˜nombre -> ñombre,
+#                             but ˜user/notes -> ũser/notes
+#   leaving them standing:    ˜user/notes intact, but ˆıle and
+#                             ˜nombre stay as the page spells them
+#
+# Deleting the update below is the whole of the second answer;
+# TestTheTwoAmbiguousAccents pins both, so flipping it costs one line here
+# and one branch there.
+_AMBIGUOUS_IN_OT1 = {
+    "\u02c6": "\u0302",                 # circumflex    ˆı -> î
+    "\u02dc": "\u0303",                 # small tilde   ˜n -> ñ
+}
+_COMBINING.update(_AMBIGUOUS_IN_OT1)
+
 # A diaeresis, however the page spells it: composed into the letter (NFKD
 # gives U+0308 back), decomposed already, or standing alone in front of the
 # letter the way a pdflatex document without fontenc writes it.
@@ -101,8 +152,89 @@ def expand_ligatures(text):
     pdftotext hands over "deﬁned the ﬂow". So on the Poppler backend "All
     text on this page" and Extract text pasted ligatures, and this is what
     makes every backend agree -- including one that changes its mind.
+
+    for_export() is what the two exits actually call: this is the ligature
+    half of it, kept separate because its table is also search's.
     """
     return text.translate(_SPELL_OUT)
+
+
+def for_export(text):
+    """`text` as the page reads it: what goes to the clipboard, or to a
+    scratch buffer of extracted text.
+
+    Everything that leaves PdfPane as text goes through here -- viewer's
+    _copy_done, which is the one door every Copy unit and the status echo
+    share, and PdfPaneExtractTextCommand. Three steps, in this order:
+
+    1. The ligatures, spelled out; see expand_ligatures.
+    2. A standalone accent put back on the letter after it.
+    3. NFC, which finishes step 2 and also composes a backend that handed
+       the accent over already decomposed.
+
+    Step 2 is the one this function was added for. Measured 2026-09-23 on
+    mutool 1.23.10: a pdflatex page whose text was NOT set with fontenc
+    carries the accent as its own character, U+00A8 DIAERESIS rather than a
+    combining mark, BEFORE the letter it belongs to -- "Gr¨oße", "na¨ıve",
+    "¨Uber" -- and at stext level the two characters share one quad. That
+    is the page's real text, so a copy pasted "Gr¨oße" where the reader saw
+    "Größe". Accent-then-letter is the only order measured: lmodern,
+    Computer Modern, Times and Palatino all emit it, and the reverse order
+    an older comment here claimed was never reproduced in any probe.
+
+    Every accent pdflatex has behaves this way, not only the umlaut -- see
+    _COMBINING -- and the letter under one is often a dotless i or j, which
+    _DOTLESS turns back into the letter a reader means.
+
+    Three rules this must not break:
+
+    NFC, never NFKC. NFKC asks what a character MEANS, which is
+    search's question and not this one: it would take U+00BD apart
+    into "1/2", U+00B2 into a plain "2", U+2026 into three full
+    stops, and a lone U+00A8 into a space and a combining mark. This
+    is a quotation, not a search key.
+
+    NFC is not free either, and the scope is worth naming: 1120 code
+    points are not their own NFC (measured against Python 3.14.7's
+    Unicode tables), so step 3 moves more than accents -- 1002 CJK
+    compatibility ideographs, the Greek oxia letters to their tonos
+    spellings, U+2126 OHM SIGN to a Greek capital omega, U+212A KELVIN
+    SIGN to "K", U+212B ANGSTROM SIGN to "Å". All of that is canonical
+    equivalence: nothing renders differently and nothing changes what the
+    text says. 85 of the 1120 go the other way and stay apart -- the
+    Devanagari, Bengali and Gurmukhi nukta letters, and U+0344 -- because
+    their composed form is excluded from composition by Unicode itself,
+    not by anything here.
+
+    An accent that composes with nothing is left exactly as it was. "¨z"
+    and "5´ end" have no precomposed letter behind them, and emitting a
+    bare combining mark instead would be worse than the input: invisible,
+    unsearchable, and it would land on whatever character precedes it.
+    "Composes" means "composes into a LETTER", which is not the same as
+    "composes into one character": a swept comparison over every code
+    point found three pairs that make a single non-letter, all of them
+    from the acute, and the worst is U+00B4 + U+0308 -> U+0385 GREEK
+    DIALYTIKA TONOS. An accent set on top of another accent is exactly
+    how a page produces that pair, so "´¨o" has to come out "´ö" and
+    never "΅o": a Greek symbol in the middle of a German word, which also
+    folds to a stray space and so stops the page finding itself.
+    """
+    text = expand_ligatures(text)
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        mark = _COMBINING.get(text[i])
+        if mark is not None and i + 1 < n:
+            base = _DOTLESS.get(text[i + 1], text[i + 1])
+            composed = unicodedata.normalize("NFC", base + mark)
+            if len(composed) == 1 \
+                    and unicodedata.category(composed).startswith("L"):
+                out.append(composed)
+                i += 2
+                continue
+        out.append(text[i])
+        i += 1
+    return unicodedata.normalize("NFC", "".join(out))
 
 
 def fold(text, digraph=False, lower=True):
@@ -117,12 +249,21 @@ def fold(text, digraph=False, lower=True):
     French document is otherwise unsearchable in every spelling of its own
     words. mutool reports accented text two different ways depending on the
     document's encoding -- as a composed character (U+00F6), or as a
-    standalone accent glyph followed by the base letter -- and a reader types
+    standalone accent glyph BEFORE the base letter -- and a reader types
     a third thing ("Grosse" for "Größe"). Folding to NFKD, dropping the
     combining marks and dropping the standalone accents makes all three the
     same string. The index_map contract survives because a dropped mark
     contributes nothing and a decomposed letter maps every piece back to the
     one source character.
+
+    Which side the standalone accent sits on, measured rather than assumed:
+    mutool 1.23.10 over a pdflatex document built without fontenc, in
+    lmodern, Computer Modern, Times and Palatino, puts the accent BEFORE
+    its letter in all four -- "Gr¨oße", "G¨anse", "na¨ıve" (2026-09-23).
+    A comment here used to say the two orders were both real output for the
+    same construct; no probe ever reproduced the second, and for_export
+    composes the measured order only. Form A below drops the mark whichever
+    side it is on, so nothing here depends on the answer.
 
     `digraph` writes an umlaut the other way German does when one cannot be
     typed -- "oe" for ö, "ae" for ä, "ue" for ü -- instead of dropping the
@@ -154,11 +295,12 @@ def fold(text, digraph=False, lower=True):
             rep = _DOTLESS.get(ch)
         if rep is None:
             if ch in _ACCENTS:
-                # Which side of its letter a standalone accent sits on is
-                # not fixed: "Gr¨oße" and "Ga¨nse" are both real pdflatex
-                # output for the same construct, so form B has to look both
-                # ways. Form A drops the mark either way and neither order
-                # matters to it.
+                # Measured, the accent comes BEFORE its letter -- "Gr¨oße"
+                # -- which is the `pending` branch below. Form B keeps
+                # looking the other way as well: it costs one comparison,
+                # and a query the reader typed is not mutool's output and
+                # may hold anything. Form A drops the mark either way, so
+                # neither order matters to it.
                 if digraph and ch == "\u00a8":
                     if out and out[-1] in "aou":
                         out.append("e")

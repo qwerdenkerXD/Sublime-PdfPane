@@ -193,6 +193,30 @@ und endet erst im nächsten Block.
 The official flow of different efficient offline workflows baffled the
 staff: affine suffixes, fluffy waffles and fifty fine fields.
 
+% The rest of this document is set with [T1]{fontenc}, which has a glyph for
+% every accented letter, so nowhere else in the corpus is there a standalone
+% accent -- the same blind spot that hid the ligature bug until 2026-09-11.
+% This page drops back to OT1 for one group. OT1 has no composed "ö": TeX
+% sets it with \accent, and the text layer then really contains U+00A8
+% followed by "o", which is what a copy used to paste. Eleven of the twelve
+% accents for_export composes are here; the twelfth, the ogonek, cannot be:
+% \k is undefined in OT1, and pdflatex stops on it.
+% One accent per source line, with \\ rather than filled text, so mutool
+% cannot break a line between an accent and its letter.
+\case{1}{Standalone accents: a page set without fontenc}{standalone-accents}
+\begingroup\fontencoding{OT1}\selectfont
+
+This page is set in OT1, the encoding a pdflatex document has when it does
+not load fontenc. Every accent below is a character of its own, standing in
+front of the letter it belongs to; on screen there is no accent to be seen.
+
+Die Gr\"o\ss e der Ma\ss e in F\"u\ss en.\\
+G\"anse, \"Uber, \"Apfel, na\"\i ve.\\
+caf\'e \quad Fran\c cois \quad Se\~nor \quad \^\i le\\
+\v s \quad \=a \quad \.z \quad \u a \quad \H o \quad \r a
+
+\endgroup
+
 \case{1}{Search: a word hyphenated across a row}{hyphen-search}
 
 The next sentence breaks one word at the end of a row, the way a typesetter

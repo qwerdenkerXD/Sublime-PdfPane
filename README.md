@@ -199,9 +199,11 @@ palette.
 What the panel offers that means nothing over a page of pixels says so
 rather than doing nothing:
 
-- **In selection** — *"In selection means nothing in a PDF"*, and the search
-  runs without it.
-- **`ctrl+h`** opens the find panel, not the replace panel: *"PdfPane is a
+- **In selection** — PdfPane cannot see the option (its button dispatches
+  nothing) and Sublime keeps the search inside the selection while it is on,
+  so a landing there says what it saw: *"the search stayed inside the
+  selection; if In selection is on, that is why"*.
+- **`ctrl+h`** opens the find panel, not the replace panel: *"this is a
   reader; nothing to replace"*.
 - **Find Under, Quick Add** (`ctrl+d`) and **Use Selection for Find** say
   that they need a text selection, and select nothing.

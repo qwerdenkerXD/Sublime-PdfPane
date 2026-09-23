@@ -17,17 +17,20 @@ import array
 import os
 import sys
 import unittest
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import pdftext
 from pdftext import (BadPattern, Flags, Hit, Line, Page, candidate_pages,
-                     compile_query, fold, hit_rects,
+                     compile_query, fold, for_export, hit_rects,
                      page_numbers, parse_json, parse_xml, scale_rects,
                      search_page)
 from test_renderer import (INHERITED, ROTATED, ROTATED_PAGE, SLIDES,
-                           UPRIGHT_PAGE, MUPDF, decode_rgb_png, needs_mupdf)
+                           UPRIGHT_PAGE, MUPDF, POPPLER, VERIFY,
+                           decode_rgb_png, needs_mupdf, needs_poppler,
+                           verify_manifest)
 
 # The two fixtures with no font in them, kept here rather than in
 # test_renderer.py because the text model is the only thing that reads them:
@@ -93,6 +96,417 @@ class TestExpandLigatures(unittest.TestCase):
         """The copy table was split out of search's, and search must have
         lost nothing in the split."""
         self.assertEqual(pdftext.fold("ﬁ ß æ")[0], "fi ss ae")
+
+
+def composing_the_ambiguous_pair():
+    """Is U+02C6/U+02DC composed today? See pdftext._AMBIGUOUS_IN_OT1 and
+    TestTheTwoAmbiguousAccents. Every test that would otherwise have to be
+    edited when that one line in pdftext.py changes asks this instead, so
+    flipping the answer costs exactly that line and nothing here."""
+    return all(ch in pdftext._COMBINING
+               for ch in pdftext._AMBIGUOUS_IN_OT1)
+
+
+class TestCopiedTextIsComposed(unittest.TestCase):
+    """What a reader pastes has to be what the page shows.
+
+    Reported from the editor: copying "Größe" out of a PDF pasted
+    "Gr¨oße". The backend splits it, not PdfPane -- a pdflatex page set
+    without fontenc has no composed "ö" glyph, so TeX draws U+00A8 and then
+    "o", and that really is the page's text. Measured 2026-09-23 on mutool
+    1.23.10, in lmodern, Computer Modern, Times and Palatino: the accent
+    comes BEFORE its letter in all four, and at stext level the two
+    characters share one quad. Poppler's pdftotext 24.02.0 reads the same
+    page as the base letter followed by a COMBINING mark.
+
+    It is not only the umlaut. Every accent pdflatex has behaves this way,
+    and the letter under one is often a dotless i.
+
+    Copy is the only exit that was wrong: search folds the accents away on
+    both sides already, a page title and the outline come from the PDF's
+    own strings, and a decoy line is built from the reader's query. The
+    last test here is the guard on that -- it fails if composing the copy
+    half ever moves the search half.
+    """
+
+    # The bug as reported, and as mutool hands it over.
+    MUTOOL_OT1 = "Die Gr¨oße der Maße in F¨ußen. G¨anse, ¨Uber, ¨Apfel."
+    # The same page through Poppler: composed on the wire or not, the
+    # combining mark comes after its letter.
+    POPPLER_OT1 = "Die Größe der Maße in Füßen. " \
+                  "Gänse, Über, Äpfel."
+    # What the reader sees, and what the clipboard has to end up with.
+    COMPOSED = "Die Größe der Maße in Füßen. Gänse, Über, Äpfel."
+
+    def test_the_three_spellings_really_are_three(self):
+        """Pin the premise, because it is invisible.
+
+        All three constants above LOOK the same in an editor and in a
+        traceback: a combining U+0308 after its letter renders as the
+        umlaut it is. A tool that normalised this file -- or a paste
+        through something that composes -- would collapse two of them into
+        the third and leave every test below passing on nothing.
+        """
+        self.assertIn("¨", self.MUTOOL_OT1)        # standalone
+        self.assertIn("̈", self.POPPLER_OT1)       # combining
+        self.assertNotIn("¨", self.POPPLER_OT1)
+        self.assertNotIn("̈", self.COMPOSED)
+        self.assertNotIn("¨", self.COMPOSED)
+        self.assertEqual(len({self.MUTOOL_OT1, self.POPPLER_OT1,
+                              self.COMPOSED}), 3)
+
+    def test_the_standalone_accent_goes_back_on_its_letter(self):
+        self.assertEqual(for_export(self.MUTOOL_OT1), self.COMPOSED)
+
+    def test_the_decomposed_spelling_composes(self):
+        """The other backend's spelling of the same page. NFC does this
+        one; step 2 leaves it alone because U+0308 is not U+00A8."""
+        self.assertEqual(for_export(self.POPPLER_OT1), self.COMPOSED)
+
+    def test_text_that_is_already_composed_is_untouched(self):
+        self.assertEqual(for_export(self.COMPOSED), self.COMPOSED)
+
+    def test_every_accent_pdflatex_emits_is_put_back(self):
+        """The ten settled accents, from the OT1 probe of 2026-09-23,
+        plus the ogonek -- which OT1 cannot set (\\k is undefined
+        there) and which only this test covers.
+
+        Two accents are NOT here. "`a" is absent because OT1 sets the
+        grave and a literal backtick as the same U+0060. U+02C6 and
+        U+02DC are absent because the answer for them is an open
+        choice, and TestTheTwoAmbiguousAccents holds both sides of it.
+        """
+        self.assertEqual(
+            for_export("caf´e na¨ıve Fran¸cois, "
+                       "ˇs ¯a ˙z ˘a ˝o ˚a ˛a"),
+            "café naïve François, š ā ż ă ő å ą")
+
+    def test_the_table_covers_every_accent_search_drops(self):
+        """_ACCENTS is search's list and _COMBINING is copy's. An accent
+        added to the first and forgotten in the second would be dropped by
+        search and pasted raw, which is the bug this fixes, one character
+        at a time. The two of _AMBIGUOUS_IN_OT1 are the exception, and only
+        because there is an open question about them -- see
+        TestTheTwoAmbiguousAccents."""
+        missing = {ch for ch in pdftext._ACCENTS
+                   if ord(ch) > 127 and ch not in pdftext._COMBINING}
+        self.assertLessEqual(missing, set(pdftext._AMBIGUOUS_IN_OT1),
+                             "an accent search drops is not composed, and "
+                             "is not one of the two the choice is open on")
+
+    def test_the_backtick_is_the_one_exclusion_that_protects_anything(self):
+        """Measured 2026-09-23, lmodern: OT1 sets the grave accent (\\`a)
+        and a literal backtick (\\textasciigrave, and \\verb) as the SAME
+        character, U+0060. Nothing in the string can tell them apart, so a
+        copy hands over what the page says and "`a" does not compose. That
+        is the cost of the protection, and it is the one accent that has
+        it."""
+        self.assertIn("`", pdftext._ACCENTS)
+        self.assertNotIn("`", pdftext._COMBINING)
+        self.assertEqual(for_export("`q` and `a"), "`q` and `a")
+
+    def test_the_ascii_caret_and_tilde_protect_nothing_known_limitation(self):
+        """Pinned, not endorsed -- and the pin is the point, because the
+        comment this replaced claimed a protection that does not exist.
+
+        Leaving U+005E and U+007E out of the table reads like it keeps a
+        path or an exponent safe. It does not. Measured 2026-09-23 on
+        lmodern: a document that puts a literal "^" or "~" on the page in
+        OT1 -- the one encoding with standalone accents in it -- sets them
+        as U+02C6 and U+02DC, the accents' own code points, and so do
+        \\verb and \\lstinline. A T1 document does set real ASCII, and a T1
+        document has no standalone accent to confuse it with. So these two
+        exclusions cost nothing and buy nothing. The ASCII assertion
+        below carries a settled accent as well, because on its own
+        it would pass for the identity function too.
+        """
+        for ch in "^~":
+            self.assertIn(ch, pdftext._ACCENTS)
+            self.assertNotIn(ch, pdftext._COMBINING)
+        # Not vacuous: a settled accent in the same string still
+        # composes, so the identity function fails this line.
+        self.assertEqual(for_export("a^b ~c x~y \u00a8o"),
+                         "a^b ~c x~y \u00f6")
+        # And here is the limitation itself, which holds under EITHER
+        # answer to the open question about U+02DC: what the author
+        # typed as "~user/notes" never comes back as "~user/notes".
+        # Composed it is a plausible-looking wrong word; uncomposed it
+        # is a visibly odd one. TestTheTwoAmbiguousAccents says which
+        # one is live.
+        self.assertNotEqual(for_export("\u02dcuser/notes"),
+                            "~user/notes")
+
+    def test_an_accent_that_composes_with_nothing_is_left_alone(self):
+        for text in ("¨", "¨ a", "¨z", "˛q", "5´ end", "x¯2",
+                     "na¨", "caf´", "ˇ ¯ ˚"):
+            self.assertEqual(for_export(text), text, repr(text))
+
+    def test_an_accent_on_an_accent_never_makes_a_non_letter(self):
+        """A single character is not the same thing as a letter.
+
+        "\u00b4\u00a8o" is an acute set on a diaeresis set on an "o", which
+        is what \\\'{\\"o} puts on the page. U+00B4 + U+0308 composes to one
+        character -- U+0385 GREEK DIALYTIKA TONOS, a MODIFIER SYMBOL -- so
+        a length test alone dropped a Greek symbol into the middle of a
+        German word, and it folds to a stray space, which breaks the guard
+        at the end of this class. A sweep over every code point in Unicode
+        found three such pairs, all from the acute; requiring a letter
+        rules out all three.
+
+        The outer accent is then left standing, which is the honest
+        answer: a page that stacks two accents has no precomposed letter
+        to offer, and the inner one still composes.
+        """
+        for text, want in (("\u00b4\u00a8o", "\u00b4\u00f6"),
+                           ("\u00a8\u00b4e", "\u00a8\u00e9"),
+                           ("\u02c7\u02d8a", "\u02c7\u0103"),
+                           ("Gr\u00b4\u00a8o\u00dfe",
+                            "Gr\u00b4\u00f6\u00dfe")):
+            got = for_export(text)
+            self.assertEqual(got, want, repr(text))
+            self.assertNotIn("\u0385", got)
+            for ch in got:
+                if ch not in pdftext._COMBINING:
+                    self.assertFalse(
+                        unicodedata.category(ch) == "Sk"
+                        and ch not in "`^~",
+                        "%r made a modifier symbol: %r" % (text, got))
+
+    def test_a_bare_combining_mark_is_never_emitted(self):
+        """The failure mode worth naming: an accent turned into its
+        combining form and left there is invisible, unsearchable, and it
+        lands on whatever character happens to precede it -- worse than the
+        input it replaced. Every accent, against every base that has no
+        precomposed letter behind it."""
+        for accent, mark in pdftext._COMBINING.items():
+            for base in ("", " ", "q", "7", "-", "\n"):
+                got = for_export(accent + base)
+                self.assertNotIn(mark, got,
+                                 "%r + %r -> %r" % (accent, base, got))
+                self.assertEqual(got, accent + base,
+                                 "%r + %r" % (accent, base))
+
+    def test_the_ligature_table_still_runs_and_nfc_does_not_undo_it(self):
+        self.assertEqual(for_export("deﬁned the ﬂow"), "defined the flow")
+        # NFKC would have taken all of these apart as well; NFC must not.
+        self.assertEqual(for_export("½ x² … – “q”"), "½ x² … – “q”")
+        # And a letter that IS a letter still survives a copy.
+        for word in ("Straße", "Æble", "cœur", "ĳs"):
+            self.assertEqual(for_export(word), word)
+
+    def test_search_still_finds_every_spelling(self):
+        """The guard between the two halves. fold() already drops the
+        accent on both sides, so composing the copy cannot change what is
+        found -- in either form, for every spelling of the page."""
+        for text in (self.MUTOOL_OT1, self.POPPLER_OT1, self.COMPOSED,
+                     "Gr¨oße", "G¨anse", "Ga¨nse", "caf´e", "Fran¸cois",
+                     # accent on accent, which used to make U+0385 and
+                     # fold to a stray space
+                     "´¨o", "Gr´¨oße", "ˇ˘a"):
+            for digraph in (False, True):
+                self.assertEqual(fold(text, digraph=digraph)[0],
+                                 fold(for_export(text), digraph=digraph)[0],
+                                 "%r digraph=%s" % (text, digraph))
+
+    def test_the_one_spelling_the_guard_does_not_hold_for_yet(self):
+        """Found by the test above, and it is search's half that is wrong.
+
+        fold()'s digraph form looks BACKWARDS as well as forwards for the
+        letter a standalone diaeresis belongs to, on the strength of a
+        comment claiming both orders were real pdflatex output. The
+        2026-09-23 measurement says only accent-then-letter is, and
+        "na¨ıve" is what it costs: the "a" in front of the accent takes the
+        digraph "e" that was meant for the letter behind it, so form B
+        offers "naeive" for a French word that has no German digraph in it.
+        It can only ADD hits, which is why nobody noticed.
+
+        Pinned, not endorsed. Dropping the backward branch is a change to
+        the search half and a rule of its own; when it is made, this test
+        is the one to delete and "na¨ıve" joins the list above.
+        """
+        self.assertEqual(fold("na¨ıve", digraph=True)[0], "naeive")
+        self.assertEqual(fold("naïve", digraph=True)[0], "naive")
+        self.assertEqual(for_export("na¨ıve"), "naïve")
+        # Form A, which every search runs first and which decides whether
+        # a page is a candidate at all, is indifferent as it should be.
+        self.assertEqual(fold("na¨ıve")[0], fold(for_export("na¨ıve"))[0])
+
+    def test_the_other_spelling_the_guard_does_not_hold_for_yet(self):
+        """The second break, same family as the one above, also search's.
+
+        "\u00af\u00e6" -- a macron on an "ae" -- is real Old English, and it
+        composes to U+01E3 LATIN SMALL LETTER AE WITH MACRON. fold() looks
+        _LIGATURES up BEFORE it normalises (pdftext.py, the head of its
+        loop), so the precomposed letter never reaches the "\u00e6" -> "ae"
+        entry: NFKD gives it back as "\u00e6" plus a mark, the mark is dropped,
+        and a raw "\u00e6" lands in the folded haystack where "ae" should be.
+
+        What that costs a reader: copy the word out of the page, paste it
+        into find, and the page no longer finds itself. It is a rule in
+        the search half -- fold the composed letter too, or normalise
+        before the table -- so it is pinned here, not fixed here.
+        """
+        self.assertEqual(for_export("\u00af\u00e6"), "\u01e3")
+        self.assertEqual(fold("\u00e6")[0], "ae")          # the table runs
+        self.assertEqual(fold("\u01e3")[0], "\u00e6")       # and is skipped
+        for text in ("\u00af\u00e6r", "sc\u00af\u00e6ft"):
+            self.assertNotEqual(fold(text)[0], fold(for_export(text))[0],
+                                "%r: the guard now holds, so delete this "
+                                "test and add it to the list above" % text)
+
+
+class TestTheTwoAmbiguousAccents(unittest.TestCase):
+    """U+02C6 and U+02DC, where the answer is a decision and not a fact.
+
+    Measured 2026-09-23 on lmodern: an OT1 document sets a literal "^" and
+    "~" as U+02C6 and U+02DC -- the accents' own code points -- and so do
+    \\verb and \\lstinline. A T1 document sets real ASCII, but a T1
+    document has no standalone accent to confuse them with. So in the one
+    encoding this fix is for, the string cannot tell the accent from the
+    literal, and both answers lose something a reader would notice:
+
+      composing them, as today
+          "ˆıle" -> "île" and "Se˜nor" -> "Señor",
+          but "˜user/notes" -> "ũser/notes"
+      leaving them standing
+          "˜user/notes" intact, but the other two stay as the page
+          spells them
+
+    Whichever is chosen, this class asserts the whole of it: the change is
+    the `_COMBINING.update(_AMBIGUOUS_IN_OT1)` line in pdftext.py and the
+    branch below, and nothing else in the suite.
+
+    The escapes below are deliberate. A literal U+02DC and a literal "~"
+    are the same shape in most fonts, and this whole question is about
+    telling them apart.
+    """
+
+    def test_the_pair_moves_together(self):
+        """Half of the pair is the worst answer: the circumflex composing
+        while the tilde does not is a rule nobody could state."""
+        inside = [ch for ch in pdftext._AMBIGUOUS_IN_OT1
+                  if ch in pdftext._COMBINING]
+        self.assertIn(len(inside), (0, len(pdftext._AMBIGUOUS_IN_OT1)),
+                      "only one of the two is composed")
+
+    def test_whichever_answer_is_live_is_the_whole_answer(self):
+        if composing_the_ambiguous_pair():
+            self.assertEqual(for_export("\u02c6\u0131le"), "\u00eele")
+            self.assertEqual(for_export("Se\u02dcnor"), "Se\u00f1or")
+            self.assertEqual(for_export("\u02dcnombre"), "\u00f1ombre")
+            # And this is the price, in full view.
+            self.assertEqual(for_export("\u02dcuser/notes"),
+                             "\u0169ser/notes")
+        else:
+            for text in ("\u02c6\u0131le", "Se\u02dcnor", "\u02dcnombre",
+                         "\u02dcuser/notes"):
+                self.assertEqual(for_export(text), text, repr(text))
+        # Either way: no letter behind the accent, no change at all.
+        self.assertEqual(for_export("x\u02c62"), "x\u02c62")
+        self.assertEqual(for_export("\u02dcdir"), "\u02dcdir")
+
+    def test_the_other_ten_are_not_part_of_the_question(self):
+        """Nothing about the open choice may move an accent that has no
+        literal spelling of its own."""
+        settled = [ch for ch in pdftext._COMBINING
+                   if ch not in pdftext._AMBIGUOUS_IN_OT1]
+        self.assertEqual(len(settled), 10)
+        self.assertEqual(for_export("Die Gr\u00a8o\u00dfe"),
+                         "Die Gr\u00f6\u00dfe")
+        self.assertEqual(for_export("caf\u00b4e"), "caf\u00e9")
+        self.assertEqual(
+            for_export("\u02c7s \u00afa \u02d9z \u02d8a "
+                       "\u02ddo \u02daa \u02dba"),
+            "\u0161 \u0101 \u017c \u0103 \u0151 \u00e5 \u0105")
+
+
+class TestCopiedTextAgainstTheFixture(unittest.TestCase):
+    """The same thing against a real page, because the spelling under test
+    is the backend's and not this suite's.
+
+    verify.pdf page "standalone-accents" is set in a group that drops back
+    to OT1 -- everything else in the corpus uses [T1]{fontenc} and so has a
+    composed glyph for every accented letter, which is why no fixture here
+    carried a standalone accent until 2026-09-23. That is the same blind
+    spot that hid the ligature bug.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        manifest = verify_manifest()
+        cls.page = manifest["cases"]["standalone-accents"]
+        cls.pages = manifest["pages"]
+
+    def lines(self, backend):
+        text = backend.text(VERIFY, [self.page],
+                            page_count=self.pages)[self.page]
+        return [l for l in text.splitlines() if l.strip()]
+
+    # The eleven OT1 can set, written out rather than read from
+    # pdftext._COMBINING: a premise that consults the table it is there to
+    # guard would go quiet the moment the table lost an entry.
+    ON_THE_PAGE = ("¨", "¯", "´", "¸", "ˆ",
+                   "ˇ", "˘", "˙", "˚", "˜",
+                   "˝")
+
+    @needs_mupdf
+    def test_the_page_really_carries_standalone_accents(self):
+        """Pin the premise. Without this the tests below would pass just as
+        well against a page that never had the defect on it."""
+        text = "".join(self.lines(MUPDF))
+        missing = [ch for ch in self.ON_THE_PAGE if ch not in text]
+        self.assertEqual(missing, [], "the OT1 page lost an accent")
+        self.assertIn("Gr¨o", text)
+        self.assertIn("na¨ıve", text)
+
+    @needs_mupdf
+    def test_the_page_copies_as_it_reads(self):
+        got = [for_export(line) for line in self.lines(MUPDF)]
+        wanted = ["Die Größe der Maße in Füßen.",
+                  "Gänse, Über, Äpfel, naïve.",
+                  "café", "François",
+                  "š", "ā", "ż", "ă", "ő", "å"]
+        # The page carries one word for each of the two accents the
+        # choice is open on, and they follow whatever is chosen.
+        wanted += (["Se\u00f1or", "\u00eele"]
+                   if composing_the_ambiguous_pair()
+                   else ["Se\u02dcnor", "\u02c6\u0131le"])
+        for want in wanted:
+            self.assertIn(want, got, "%r not in %r" % (want, got))
+        # Every accent this build undertakes to compose is gone.
+        undertaken = [ch for ch in self.ON_THE_PAGE
+                      if ch in pdftext._COMBINING]
+        left = [ch for line in got for ch in line if ch in undertaken]
+        self.assertEqual(left, [], "an accent survived the copy")
+
+    @needs_poppler
+    def test_the_other_backend_needs_the_same_page_composed(self):
+        """pdftotext reads the same page as base + combining mark, and
+        keeps the "fl" of "pdflatex" as U+FB02 where MuPDF does not. Both
+        are for_export's job, and one function has to cover both."""
+        lines = self.lines(POPPLER)
+        raw = "".join(lines)
+        self.assertIn("̈", raw, "poppler stopped decomposing")
+        self.assertIn("ﬂ", raw, "poppler stopped keeping ligatures")
+        got = [for_export(line) for line in lines]
+        for want in ("Die Größe der Maße in Füßen.", "pdflatex"):
+            self.assertIn(want, "\n".join(got))
+
+    @needs_poppler
+    def test_what_poppler_still_leaves_decomposed_and_why(self):
+        """Pinned rather than endorsed, so the gap is visible.
+
+        Poppler writes "naïve" as U+0131 DOTLESS I plus U+0308, and there
+        is no precomposed letter for that pair, so NFC leaves it as two
+        characters: the clipboard shows the right thing and a byte
+        comparison with MuPDF's "naïve" fails. Fixing it means a rule --
+        "a dotless i carrying a combining mark is an i" -- and a rule is
+        designed before it is implemented. Change this test then, not
+        before.
+        """
+        got = "\n".join(for_export(l) for l in self.lines(POPPLER))
+        self.assertIn("naı̈ve", got)
+        self.assertNotIn("naïve", got)
 
 class TestSearch(unittest.TestCase):
 
@@ -668,7 +1082,12 @@ class TestDiacritics(unittest.TestCase):
             self.assertEqual(fold(text)[0], "grosse", text)
 
     def test_a_standalone_accent_is_dropped(self):
-        # "Ga¨nse" is what an unencoded pdflatex page really contains.
+        # "G¨anse" is what an unencoded pdflatex page really contains:
+        # measured 2026-09-23, the accent comes before its letter, in all
+        # four fonts probed. "Ga¨nse" is kept here anyway -- a query is not
+        # mutool's output, and dropping the mark whichever side it fell on
+        # is what makes fold() indifferent to the order at all.
+        self.assertEqual(fold("G¨anse")[0], "ganse")
         self.assertEqual(fold("Ga¨nse")[0], "ganse")
         self.assertEqual(fold("Gänse")[0], "ganse")
 
