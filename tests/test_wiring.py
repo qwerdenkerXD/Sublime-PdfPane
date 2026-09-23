@@ -1098,6 +1098,72 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
         for name in ("README.md", os.path.join("messages", "install.txt")):
             self.assertRegex(_read(name), r"\b%s\b" % build, name)
 
+    #: How README spells each find-family panel that can be up when a PDF
+    #: tab becomes the find panel's target.
+    PANEL_WORDS = {"replace": "replace",
+                   "incremental_find": "incremental find",
+                   "find_in_files": "Find in Files"}
+
+    #: The two promises the bullets make about such a panel. Held to
+    #: `findui.FOREIGN_PANELS`, which decides which one is true, because
+    #: the second is now UNCONDITIONAL (his call, 2026-09-23: *"find in
+    #: files is not tab-only, so it should not be replaced"*) and a
+    #: promise nothing checks is how the last stale sentence got here --
+    #: the bullet it replaced had a "unless you opened it from the menu"
+    #: escape clause and outlived the code that needed one.
+    SWAPPED = "is swapped for the find panel when you click into a PDF tab"
+    STAYS = "is never taken away"
+
+    def panel_bullets(self):
+        """The bullets of README's "What the panel offers ..." list, each
+        flattened to one line."""
+        text = _read("README.md")
+        start = text.index("What the panel offers that means nothing")
+        stop = text.index("**PdfPane's own find prompt**", start)
+        bullets, current = [], None
+        for line in text[start:stop].splitlines():
+            if line.startswith("- "):
+                if current is not None:
+                    bullets.append(" ".join(current.split()))
+                current = line[2:]
+            elif current is not None and line.strip():
+                current += " " + line.strip()
+            elif current is not None:
+                bullets.append(" ".join(current.split()))
+                current = None
+        if current is not None:
+            bullets.append(" ".join(current.split()))
+        self.assertGreater(len(bullets), 4, "the bullet scan found too little")
+        return bullets
+
+    def test_the_readme_names_exactly_the_panels_the_swap_takes_away(self):
+        """One bullet says what a swap takes away, and it names the panels
+        `findui.FOREIGN_PANELS` names -- no more, so a panel the reader is
+        promised to keep cannot quietly be swapped, and no fewer, so one
+        that IS swapped cannot go unmentioned."""
+        foreign = _constant("findui.py", "FOREIGN_PANELS")
+        swapped = [b for b in self.panel_bullets() if self.SWAPPED in b]
+        self.assertEqual(len(swapped), 1,
+                         "exactly one bullet says what a swap takes away")
+        for panel, word in self.PANEL_WORDS.items():
+            self.assertEqual(word in swapped[0], panel in foreign,
+                             "README's swap bullet and findui.FOREIGN_PANELS "
+                             "disagree about %s" % panel)
+
+    def test_a_panel_the_swap_leaves_alone_is_promised_to_stay(self):
+        """And the other half, which nothing held before: a panel findui
+        does NOT swap needs a bullet promising it stays. Deleting that
+        bullet used to leave the suite green."""
+        foreign = _constant("findui.py", "FOREIGN_PANELS")
+        bullets = self.panel_bullets()
+        for panel, word in self.PANEL_WORDS.items():
+            if panel in foreign:
+                continue
+            self.assertTrue([b for b in bullets
+                             if self.STAYS in b and word in b],
+                            "findui leaves %s alone and no README bullet "
+                            "promises the reader it stays" % panel)
+
     QUOTED = (("findui.py", "IN_SELECTION"),
               ("pdfpane.py", "NOTHING_TO_REPLACE"),
               ("pdfpane.py", "SWAPPED_FOR_FIND"),

@@ -206,11 +206,18 @@ rather than doing nothing:
   selection; if In selection is on, that is why"*.
 - **`ctrl+h`** opens the find panel, not the replace panel: *"this is a
   reader; nothing to replace"*.
-- **A replace, incremental find or *Find in Files* panel left open** over
-  another tab is swapped for the find panel when you click into a PDF tab,
-  for the same reason: *"that panel cannot search a PDF page; the find panel
-  took its place"*. Opened from the *Find* menu while the PDF tab is already
-  in front, it stays — the tab is read-only, so its buttons change nothing.
+- **A replace or incremental find panel left open** over another tab is
+  swapped for the find panel when you click into a PDF tab, for the same
+  reason: *"that panel cannot search a PDF page; the find panel took its
+  place"*. Opened from the *Find* menu while the PDF tab is already in
+  front, it stays — the tab is read-only, so its buttons change nothing.
+- ***Find in Files* is never taken away.** It is aimed at files on disk and
+  writes its own results tab, so it is not this tab's panel in the way the
+  two above are: open it from a PDF tab, look at a code tab and click back,
+  and it is still there with what you typed in it. Over the *open* files it
+  can match the hidden line the find panel uses (*What it cannot do*,
+  below) — a hit on a line you are not reading, and the tab is read-only,
+  so a replace there changes nothing either.
 - **Find Under, Quick Add** (`ctrl+d`) and **Use Selection for Find** say
   that they need a text selection, and select nothing.
 - **`ctrl+c` and `ctrl+x`** leave the clipboard alone: *"Nothing is selected

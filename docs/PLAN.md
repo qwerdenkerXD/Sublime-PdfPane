@@ -1190,10 +1190,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
          to replace"* — on the tab's keyed status since 2026-09-23, because Sublime's
          description of the park paints over the transient line a tick later.
        - **The same swap without a press** (his call, 2026-09-23: *"swap"*, built the same
-         day): a replace, incremental find or find in files panel left up when a PDF tab
+         day): a replace or incremental find panel left up when a PDF tab
          BECOMES the panel's target, through the same command and onto the same keyed
          status, with *"PdfPane: that panel cannot search a PDF page; the find panel took
-         its place"*. See *"Decided by him, 2026-09-23"*, item 2.
+         its place"*. **Find in Files is NOT swapped** (his call, later the same day:
+         *"find in files is not tab-only, so it should not be replaced"*). See
+         *"Decided by him, 2026-09-23"*, item 2.
        - find_under and Quick Add are refused with the existing messages, and only
          over a PDF tab or **a find-family input**: `find:input`, the replace panel's
          `replace:input:find` and `replace:input:replace`, and the three
@@ -1211,7 +1213,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        - copy and cut leave the clipboard alone, with the planned message.
        - After a menu-undo repair, the owner re-lays the decoys one tick later.
        - `write_buffer` also removes a fold left from the last session.
-     - **Find in Files:** noted, nothing built.
+     - **Find in Files:** noted, and then DECIDED — it is never swapped (his call,
+       2026-09-23: *"find in files is not tab-only, so it should not be replaced"*), so
+       nothing is built for it and nothing takes it away. Item 2 above.
    - **Tests:** 699 tests, 19 probes; the findui probe has 361 checks and runs in every
      delivery mode, and 90 mutations each fail their named check.
      The editor questions are in VERIFY §8.
@@ -1549,26 +1553,73 @@ shape test; `select_all` and `drag_select` measured NOT to reveal. Runs
 keeps it from growing by resemblance: *it is not about the kind of event, it is about
 whether the command reveals something.*
 
-**What it costs, kept on purpose.** `remembered_position()` answers the last poll when no
-restore is pending, so it is up to one poll interval old (`poll_ms`, 120 ms). Review
-reproduced two ways that shows: a command that revealed nothing after all (the park sits
-on the host line, usually on screen, so shift+left and shift+right scroll nothing) and the
-reader's own wheel inside the same 120 ms. Either pulls him back by what he wheeled. Kept,
-because the asymmetry is not close — this costs at most one poll interval of scrolling,
-and being wrong the other way costs the jump, which is pages and sticks. A key of
-PdfPane's own is no longer in that list: `_scroll_to()` writes `last_position` now, so a
-destination this package sets is the reader's from the moment it is set. The way to remove
-the cost rather than bound it is to read the viewport in the PRE-hook, where Sublime has
-not scrolled yet — and **that is now measured, not inferred** (rig run `20260923-095654`,
-4213): at `on_text_command` for a `move` the viewport is the reader's to the pixel
-(11700.0), 0.9 ms later the selection event carries 0.0, the top of the document. Two
-readings taken independently — the target tab found by `target_of`, and the view the hook
-was handed — agree, so it is not an artefact of which view was asked. So a follow-up can
-hold that reading beside the command name and restore to it, which removes the staleness
-for this path instead of bounding it. It is still a change to a reviewed rule, so it gets
-designed, not slipped in. What the run does NOT show is the cost itself: the reader had
-been still, so the poll had caught up. Demonstrating that end to end needs a wheel verb in
-the rig, which does not exist yet.
+**What it cost, and the PRE-HOOK READING that removed it (BUILT, 2026-09-23).**
+
+*What was measured.* `remembered_position()` answers the last poll when no restore is
+pending, so it is up to one poll interval old (`poll_ms`, 120 ms). Review reproduced two
+ways that shows: a command that revealed nothing after all (the park sits on the host
+line, usually on screen, so shift+left and shift+right scroll nothing) and the reader's
+own wheel inside the same 120 ms. Either pulls him back by what he wheeled. That was kept
+for one round, because the asymmetry is not close — one poll interval of scrolling against
+a jump that is pages and sticks.
+
+*What removed it.* The rig then measured the one place where "has Sublime scrolled yet"
+has an answer (run `20260923-095654`, 4213): at `on_text_command` for a `move` the
+viewport is the reader's to the pixel (11700.0), and 0.9 ms later, inside the selection
+event, it is 0.0 — Sublime scrolls BETWEEN the hook and the event. Two readings taken
+independently, the target tab found by `target_of` and the view the hook was handed,
+agree, so it is not an artefact of which view was asked. So `_moved_caret` reads
+`viewer.reader_position()` **at hook entry** and holds it beside the command name, in one
+record with the same one-tick life (`findui._Revealed`: the name, the tab, the reading);
+the stray branch restores to that instead of `remembered_position()`. `reader_position()`
+and not the raw viewport, so a pending restore's target still wins — the rule everywhere
+else in the package, and the two-moves-in-one-tick case is exactly it: the second hook
+runs while the first landing's restore is in the air, and reads the target rather than the
+view that restore is on its way to undo.
+
+**`move_to` gains exactly the same accuracy as `move`**, and it is worth naming because
+nobody wrote it down: `ctrl+End` after a wheel is a `move_to`, it goes through the same
+hook and the same hold, and the reader keeps the wheel. The probe drives `move` and
+`move_to` as two different commands in one tick for that reason.
+
+*What is left, and why the paths differ.* The SHAPE route — a find that reaches no hook,
+the Find menu above all — has no pre-hook to read, so it keeps `remembered_position()` and
+keeps that route's own staleness, up to one poll interval, undone by a menu find. **It is
+now the ONLY stale case left in the stray branch:** the caret route reads its own position
+and the un-revealed stray reads the live view, so the poll is nobody else's answer any
+more. Bounded, not removed; there is no signal in that handler that could remove it. The
+probe pins it rather than arguing it: the same wheel-with-no-poll that the caret path now
+survives is driven at a menu find, and the check asserts it goes back to the POLL. The
+caret path falls back to exactly this whenever the hold expired, when the reading belongs
+to another tab, or when this package overtook it — today's behaviour, not an invented one.
+
+*The two guards on the reading, and what each is for.* A read number cannot refresh itself,
+which is the one thing `remembered_position()` has over it, so the record carries what it
+needs to know whether it is still the reader's:
+
+- **the tab.** The reading is one view's viewport, so a landing in a SECOND PDF tab of the
+  same window must not spend it. No route reaches that today — `_moved_caret` arms only for
+  the target, and a target change clears the tab it left, so the other tab's landings
+  return early on `tab.layout is None` — so it is an invariant asserted cheaply, and its
+  probe check sets the hold by hand and says so rather than pretending to be a scene.
+- **`viewer.destinations`**, a counter bumped in `_scroll_to()` and nowhere else (review
+  found this one). If this package sends the view somewhere between the hook and the
+  landing — a scroll key, goto, a reveal — the frozen reading is of a view nobody is
+  looking at, while `remembered_position()` follows `_scroll_to` and is right again. The
+  chain needs a swallowed landing and a key of ours inside one ~2.4 ms frame, so no reader
+  reaches it; it is the same class that `_scroll_to` writing `last_position` was added to
+  close the same day, and a frozen number is exactly the thing that class bites.
+  **A COUNT and never the position:** `poll()` rewrites `last_position` from the async
+  thread eight times a second, so "the position moved" fires on the reader sitting still
+  and would disarm the fix on every landing.
+
+*Revert-checked both ways.* Restoring to `remembered_position()` again fails ten checks by
+name; reading the raw viewport instead of `reader_position()` fails four; dropping the tab
+guard fails one; dropping the `destinations` guard fails one; dropping the shape
+fall-through fails two (X2 among them); arming for `drag_select` and `select_all` fails the
+two `select_all` checks; never calling `reader_position()` at all fails six, the round-16
+shapes among them; and keeping the FIRST of two holds fails the two-moves check, which was
+rewritten to use two different commands and two wheels after review showed it could not.
 
 **The one-tick hold is measured, not assumed.** `hold()` expires on the next tick, and
 unlike `expect` — which still decodes by position when it is late — a late `revealed`
@@ -1768,12 +1819,37 @@ Four of the five, put to him with what each would cost. Each was marked in the c
 2. **A foreign panel is SWAPPED for the find panel** when a PDF tab becomes the panel's
    target (`findui._target_changed`), exactly where the find branch already goes, with the
    keyed message — the transient one cannot be seen at that moment, because a swap happens
-   just as PdfPane parks a non-empty selection. Replace, incremental find and find in files
-   all count as foreign; find in files can replace across open files, which is why it does
-   even though its panel is not "find". The cost he accepted: a panel opened in another tab
-   goes away when he clicks a PDF tab, which is what ctrl+h has always done.
+   just as PdfPane parks a non-empty selection.
 
-   **BUILT, 2026-09-23.** `findui.FOREIGN_PANELS` names the three, an `elif` beside the
+   **WHICH PANELS, and it is TWO — replace and incremental find (his call, later the same
+   day).** The round that built this counted find in files as foreign too, reasoning that
+   it can replace across the OPEN files. He reversed that: ***"find in files is not
+   tab-only, so it should not be replaced."*** That sentence is the rule, and it is the
+   right cut. Replace and incremental find are TAB-SCOPED — they act on the tab in front,
+   which over a PDF is a page of pixels with no buffer their buttons could touch, so a
+   panel of theirs left up over a PDF tab is dead chrome and taking it away costs the
+   reader nothing they had. Find in Files is aimed at files on DISK and writes its own
+   results tab, so becoming this tab's panel does not point it at this tab.
+
+   **And the reason is NOT "it can never reach the page" — it can, and this file has said
+   so since step 6:** *"Find in Files over open files can match the host line's suffix.
+   Rare and harmless; noted, not handled"* (above, and README's *"The find panel leaves a
+   trace"*). What makes that harmless is what makes the *Find* menu's own Replace…
+   harmless: the reach is cosmetic — a hit on a hidden line nobody looks at — and the tab
+   is READ-ONLY, so a replace across the open files changes nothing here. The swap was
+   never what stopped it, which is exactly why removing the swap costs nothing. Written
+   down because the invented justification ("its buttons never reach the page") is the
+   sentence a later round would reason from, and it contradicts the record.
+
+   **What a swap costs, in general.** A panel the reader opened somewhere ELSE goes away
+   the moment they click a PDF tab, with whatever they had typed in it. That is the price,
+   he accepted it, and it is what ctrl+h has always done — acceptable for the two, because
+   what is taken away is a panel that could not have worked here anyway. For Find in Files
+   the same price bought nothing and took something real, which review measured: open Find
+   in Files from the PDF tab, glance at a code tab, click back, and the swap takes the
+   panel away with the *Where* path in it.
+
+   **BUILT, 2026-09-23.** `findui.FOREIGN_PANELS` names the two, an `elif` beside the
    `"find"` branch in `_target_changed` arms it, and `_swap_panel` runs one tick later, as
    the re-show does. It runs **`pdf_pane_no_replace`**, the command ctrl+h's `show_panel`
    is already replaced by, so ONE place opens the find panel (`findui.open_find` —
@@ -1794,15 +1870,31 @@ Four of the five, put to him with what each would cost. Each was marked in the c
    already in front — no target changes, so nothing swaps, and the tab being read-only is
    what stops its buttons. That is now the only route to the state `docs/VERIFY.md` §8c's
    Replace / Replace All and alt+F3 boxes ask for, whose recipe ("open the replace panel
-   over a code tab, switch to a PDF tab") the swap has taken away. **37 checks** in
-   `findui_probe.py`, each revert-checked against ten mutations — no arm, no target guard,
+   over a code tab, switch to a PDF tab") the swap has taken away. Checks in
+   `findui_probe.py`, each revert-checked against mutations — no arm, no target guard,
    no `keep_focus`, the transient line instead of the keyed status, `"find"` counted
-   foreign, find in files not counted, no layout guard, any panel counted foreign, no
-   tick, and ctrl+h's message used for a swap — every one noticed by name. The harness
-   grew the three panels as surfaces of their own (`Window.PANEL_INPUTS`,
-   `Window.open_find_family`) and dispatches `pdf_pane_no_replace` by name. The README
-   bullet beside ctrl+h's quotes the message, and `TestTheDocsSayWhatTheFindPanelDoes`
-   pins it to the code like the other three.
+   foreign, no layout guard, any panel counted foreign, no
+   tick, and ctrl+h's message used for a swap — every one noticed by name. **And the
+   NEGATIVE, since his call:** find in files up over a code tab, the PDF tab clicked, and
+   the panel is still up with what was typed in it — no `pdf_pane_no_replace`, no decoys,
+   nothing said. It is driven through the harness surface `findui` no longer names, so
+   putting `find_in_files` back in `FOREIGN_PANELS` fails five checks by name (and the
+   inverse, swapping only find in files, fails eight). The harness keeps all three panels
+   as surfaces of their own (`Window.PANEL_INPUTS`, `Window.open_find_family`) and
+   dispatches `pdf_pane_no_replace` by name; the swap loop is driven off
+   `findui.FOREIGN_PANELS` itself, so a panel it stops calling foreign is noticed rather
+   than quietly losing its checks. The README bullet beside ctrl+h's quotes the message
+   and a second bullet promises Find in Files stays, unconditionally;
+   `TestTheDocsSayWhatTheFindPanelDoes` pins the message to the code like the other three —
+   **and the two bullets as well, which nothing held before.** Review caught that: the
+   class pins quoted status lines, the new bullet quotes none, so deleting it left the
+   suite green. Two tests now read `findui.FOREIGN_PANELS` and hold the list to the prose
+   in both directions — the swap bullet must name exactly the panels that are swapped (no
+   more, so a panel the reader was promised to keep cannot quietly start being swapped; no
+   fewer, so one that is swapped cannot go unmentioned), and a panel findui does NOT swap
+   must have a bullet promising it stays. The promise is unconditional now, and an
+   unconditional promise nothing checks is exactly how the sentence this round replaced
+   went stale.
 3. **ctrl+i in the find field stays Sublime's: LEAVE IT.** Since the query field narrowed
    to `find:input` (2026-09-23) incremental find can no longer poison the query PdfPane
    reads, so the key does nothing useful over a PDF and nothing harmful. Binding it would

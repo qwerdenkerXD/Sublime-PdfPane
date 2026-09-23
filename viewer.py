@@ -1117,6 +1117,14 @@ class Viewer:
         self.last_anchor = None     # where the reader was, while the buffer
                                     # still described the pages
         self.last_position = None   # and the viewport it was read from
+        # How many destinations this package has set with _scroll_to(), ever.
+        # A number somebody else's frozen reading can be compared against to
+        # ask "is that reading still current?", which the POSITION cannot
+        # answer: poll() writes last_position from the async thread eight
+        # times a second, so a position that changed says nothing about
+        # whether a key of ours moved the view. Only _scroll_to bumps this.
+        # See findui._Revealed, its only reader.
+        self.destinations = 0
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         # Pages split out of a batch that came back unreadable as a batch,
@@ -1465,9 +1473,21 @@ class Viewer:
         what happened: reveal_hit() remembered it, and scroll_by(), added
         later, did not. reveal_hit() now calls this and keeps nothing of
         its own.
+
+        AND IT COUNTS ITSELF (`destinations`), for the same reason and in
+        the same one place. `last_position` self-refreshes: a reader who
+        holds a stale position can at least read the current one again.
+        A reading somebody FROZE cannot -- findui's pre-hook takes one at
+        on_text_command and restores to it a frame later -- so it needs to
+        ask "has this package set a destination since I read?" and only a
+        counter answers that. Not the position: poll() writes that from
+        the async thread eight times a second, so "it changed" would fire
+        on the reader sitting still, and a fallback armed by the poll
+        would undo the very fix the pre-hook is.
         """
         self.restore.follow(position)
         self.last_position = position
+        self.destinations += 1
         self.view.set_viewport_position(position, False)
 
     def reader_position(self):

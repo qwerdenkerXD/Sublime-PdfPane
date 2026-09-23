@@ -1784,14 +1784,21 @@ def foreign(panel, query="lorem"):
 
 
 check("the harness has a surface for every panel findui calls foreign",
-      set(F.FOREIGN_PANELS) == set(Window.PANEL_INPUTS),
+      set(F.FOREIGN_PANELS) <= set(Window.PANEL_INPUTS),
       "%r vs %r" % (F.FOREIGN_PANELS, tuple(Window.PANEL_INPUTS)))
-check("find in files counts as foreign, although its panel is not \"find\"",
-      "find_in_files" in F.FOREIGN_PANELS and "find" not in F.FOREIGN_PANELS,
+# HIS CALL, 2026-09-23: *"find in files is not tab-only, so it should not
+# be replaced."* The harness keeps a surface for it all the same -- the
+# negative below drives it -- so the list findui swaps is named here and
+# nowhere else.
+check("find in files is NOT foreign: it is not tab-only (his call)",
+      "find_in_files" not in F.FOREIGN_PANELS
+      and "find" not in F.FOREIGN_PANELS
+      and set(F.FOREIGN_PANELS) == {"replace", "incremental_find"},
       repr(F.FOREIGN_PANELS))
-# The harness's own surfaces, so a panel findui stopped calling foreign is
-# still opened here and the checks below fail by name rather than vanish.
-for panel in Window.PANEL_INPUTS:
+# The two that are swapped. Driven off findui's own list, so a panel it
+# stopped calling foreign fails the check above by name rather than
+# quietly dropping its checks here.
+for panel in F.FOREIGN_PANELS:
     fs, code, widget = foreign(panel)
     check("%s opens over a code tab unreplaced, with an input of its own"
           % panel, fs.window.panel == panel and widget is not None
@@ -1851,6 +1858,47 @@ for panel in Window.PANEL_INPUTS:
     check("...and a letter typed after it is no fallback signal either",
           opened and len(FALLBACKS) == fallbacks and not F.fell_back(fs.view),
           "opened=%r %r" % (opened, FALLBACKS[fallbacks:]))
+
+# THE NEGATIVE, and it is the same door (his call, 2026-09-23: *"find in
+# files is not tab-only, so it should not be replaced"*). Exactly the scene
+# above -- find in files up over a code tab, the reader clicks the PDF tab
+# -- and NOTHING happens: the panel is still up, still with its own input
+# and what was typed in it, no pdf_pane_no_replace ran, and nothing was
+# said. It searches files on disk and writes its own results tab, so its
+# buttons never reach the page; swapping it away cost the *Where* path for
+# no gain. Driven through the harness surface findui no longer names, so
+# this fails by name if find_in_files is ever put back in FOREIGN_PANELS.
+fs, code, widget = foreign("find_in_files")
+widget.text = "/home/franz/notes"       # what the reader typed in *Where*
+check("find in files opens over a code tab with an input of its own",
+      fs.window.panel == "find_in_files" and widget is not None
+      and not F.is_find_widget(widget) and F.is_find_family_widget(widget),
+      "panel=%r element=%r" % (fs.window.panel, widget and widget.element()))
+BAR.clear()
+del fs.window.commands[:]
+fallbacks = len(FALLBACKS)
+listener.on_activated(fs.view)          # the reader clicks the PDF tab back
+for _ in range(10):                     # the zero-delay ticks, as above
+    if not sublime.drain():
+        break
+check("find in files up when a PDF tab becomes the target: STILL UP",
+      fs.window.panel == "find_in_files"
+      and same(fs.window.focused, widget) and widget.text
+      == "/home/franz/notes",
+      "panel=%r focused=%r text=%r" % (fs.window.panel, fs.window.focused,
+                                       widget.text))
+check("...no pdf_pane_no_replace, and no show_panel of ours either",
+      not fs.window.commands, repr(fs.window.commands))
+check("...and nothing is said about a swap that did not happen",
+      not BAR.messages and not BAR.reads(P.SWAPPED_FOR_FIND, fs.view)
+      and not BAR.keyed(fs.view),
+      "%r %r" % (BAR.messages, BAR.keyed(fs.view)))
+check("...no decoys laid for a panel PdfPane is not answering",
+      fs.v.host_page is None, repr(fs.v.host_page))
+check("...and no fallback came of leaving it alone",
+      len(FALLBACKS) == fallbacks and not F.fell_back(fs.view),
+      repr(FALLBACKS[fallbacks:]))
+settle()
 
 # A tab on the fallback is swapped the same way: open_find is the one place
 # that decides what "the find panel" means for a tab, so it gets the prompt.
@@ -3138,6 +3186,235 @@ view.selection.tell()
 settle()
 check("a caret move in the find FIELD is not the tab's caret", view.y == y,
       "%r, the reader at %r" % (view.y, y))
+check("...and nothing was read for it either: no view, no reading",
+      F._state(s.window).revealed is None,
+      repr(F._state(s.window).revealed))
+
+
+# THE PRE-HOOK'S READING (2026-09-23, rig run `20260923-095654`). At
+# on_text_command for a `move` the viewport is still the reader's to the
+# pixel; 0.9 ms later, inside the selection event, Sublime has scrolled.
+# So the hook reads it there and the landing restores to THAT, instead of
+# remembered_position(), which is the last poll and up to poll_ms stale.
+#
+# THE CASE IS THE WHEEL WITH NO POLL IN BETWEEN. The reader wheels 600 px,
+# presses a revealing caret key, and must stay where he wheeled. Both
+# shapes of it: the key that reveals NOTHING (shift+right inside the host
+# line, which is on screen -- the view never moves, and the old rule pulled
+# him back to the poll all the same), and the key that DOES reveal
+# (Sublime scrolls to the match's page, and the restore has to undo exactly
+# that much and no more).
+for reveals in (False, True):
+    for panel_open in (True, False):
+        s = Scene().walking()
+        view, v = s.view, s.v
+        if not panel_open:
+            s.window.run_command("hide_panel")
+            settle()
+        v.poll()                        # the poll's reading, then stale
+        settle()
+        polled = view.y
+        view.set_viewport_position((0.0, polled + 600.0))   # THE WHEEL
+        wheeled = view.y
+        park = s.park()[0]
+        host_y = max(0.0, v.layout.offsets()[v.host_page] - 400.0)
+        listener.on_text_command(view, "move", {"by": "characters",
+                                                "forward": True,
+                                                "extend": not reveals})
+        view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
+        if reveals:                     # Sublime scrolls to show the caret
+            view.set_viewport_position((0.0, host_y))
+        view.selection.tell()
+        settle()
+        where = "%s, panel %s" % ("it reveals" if reveals else "it reveals "
+                                  "nothing", "up" if panel_open else "CLOSED")
+        check("a wheel with no poll, then a caret key: the wheel stands "
+              "(%s)" % where, abs(view.y - wheeled) < 1.0,
+              "y=%.1f, the wheel left him at %.1f, the poll had %.1f"
+              % (view.y, wheeled, polled))
+
+# TWO MOVES IN ONE TICK. The second hook overwrites the first's hold, and
+# what it reads is right either way: before the first landing nothing has
+# scrolled, and after it a restore of ours is pending -- so
+# reader_position() answers that restore's TARGET rather than the view it
+# is on its way to undo. Both orders, in one scene each.
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+settle()
+view.set_viewport_position((0.0, view.y + 600.0))       # the wheel
+wheeled = view.y
+park = s.park()[0]
+host_y = max(0.0, v.layout.offsets()[v.host_page] - 400.0)
+# TWO DIFFERENT commands, and a second wheel between them, so that keeping
+# the FIRST hold is visible in both fields. Two `move`s from one position
+# are indistinguishable, and a check that cannot tell them apart is a
+# check a mutant walks through (review, 2026-09-23).
+listener.on_text_command(view, "move", {"by": "characters", "forward": True})
+first = F._state(s.window).revealed
+view.set_viewport_position((0.0, wheeled + 300.0))      # he wheels again
+wheeled = view.y
+listener.on_text_command(view, "move_to", {"to": "eof"})
+check("two moves before any landing: the hold is the SECOND one's, name "
+      "and reading both",
+      first is not None and first.command == "move"
+      and F._state(s.window).revealed.command == "move_to"
+      and abs(F._state(s.window).revealed.position[1] - wheeled) < 1.0
+      and abs(first.position[1] - wheeled) > 1.0,
+      "first %r, then %r, the second wheel left him at %.1f"
+      % (first, F._state(s.window).revealed, wheeled))
+view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
+view.set_viewport_position((0.0, host_y))
+view.selection.tell()
+settle()
+check("...and the one landing that follows them puts the wheel back",
+      abs(view.y - wheeled) < 1.0,
+      "y=%.1f wheel=%.1f" % (view.y, wheeled))
+
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+settle()
+view.set_viewport_position((0.0, view.y + 600.0))
+wheeled = view.y
+park = s.park()[0]
+host_y = max(0.0, v.layout.offsets()[v.host_page] - 400.0)
+listener.on_text_command(view, "move", {"by": "characters", "forward": True})
+view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
+view.set_viewport_position((0.0, host_y))       # Sublime shows the caret
+view.selection.tell()                           # ... the first landing
+# The restore it began is still PENDING here: the view is Sublime's, the
+# reader's is the restore's target. The second hook must read the target.
+listener.on_text_command(view, "move", {"by": "characters", "forward": True})
+check("a move read while the first one's restore is pending reads that "
+      "restore's TARGET, not the view it is undoing",
+      abs(F._state(s.window).revealed.position[1] - wheeled) < 1.0
+      and abs(view.y - host_y) < 1.0,
+      "%r, the wheel left him at %.1f, the view is at %.1f"
+      % (F._state(s.window).revealed, wheeled, view.y))
+view.selection[:] = [sublime.Region(min(park) + 1, min(park) + 2)]
+view.set_viewport_position((0.0, host_y))
+view.selection.tell()                           # ... the second landing
+settle()
+check("...and after both landings the reader is back at his wheel",
+      abs(view.y - wheeled) < 1.0,
+      "y=%.1f wheel=%.1f host=%.1f" % (view.y, wheeled, host_y))
+
+# A READING THAT BELONGS TO ANOTHER TAB. The hold names the view whose
+# caret moved, because the reading is THAT view's viewport: spending it on
+# a landing in a second PDF tab of the same window would write one tab's y
+# into the other. NO ROUTE REACHES THIS TODAY -- _moved_caret arms only for
+# the target, and a target change clears the tab it left (_target_changed),
+# so the other tab's landings return early on `tab.layout is None`. So this
+# is the guard's own check, with the hold set by hand and said so, not a
+# scene: an invariant that is cheap to assert and silent to lose.
+s = Scene().walking()
+view, v = s.view, s.v
+view2, v2 = tab(s.window)               # a second PDF tab, never the target
+v.poll()
+settle()
+polled = view.y
+view.set_viewport_position((0.0, polled + 600.0))       # the wheel
+park = s.park()[0]
+host_y = max(0.0, v.layout.offsets()[v.host_page] - 400.0)
+F._state(s.window).hold("revealed",
+                        F._Revealed("move", view2.id(), (0.0, 0.0),
+                                    v.destinations))
+view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
+view.set_viewport_position((0.0, host_y))
+view.selection.tell()
+settle()
+check("a reading belonging to another tab is not spent here: the fallback",
+      abs(view.y - polled) < 1.0,
+      "y=%.1f, the fallback is the poll at %.1f, the other tab's reading "
+      "was 0.0" % (view.y, polled))
+
+# A READING THIS PACKAGE OVERTOOK (review, 2026-09-23). The one thing
+# remembered_position() has over a read one is that it REFRESHES: it
+# follows _scroll_to, so a destination of ours is the reader's from the
+# moment it is set. A frozen reading cannot do that, so it carries the
+# destination COUNT it was taken at and stands down when that has moved.
+# The chain: poll, `move` arms, the landing is swallowed by an edit of
+# ours so the hold survives its tick, one of our own scroll keys sets a
+# destination, and the next stray must go to the DESTINATION and not to
+# where the reader was before the key. Not reachable by hand -- it needs a
+# swallowed landing and a key inside one ~2.4 ms frame -- but it is the
+# same class `_scroll_to` writing last_position was added to close.
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+settle()
+polled = view.y
+listener.on_text_command(view, "move", {"by": "characters", "forward": True})
+before = v.destinations
+v._shared.busy += 1                     # our own edit swallows the landing
+park = s.park()[0]
+view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
+view.selection.tell()
+v._shared.busy -= 1
+P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15)
+destination = view.y
+check("a scroll key of ours counts itself, so a frozen reading can tell",
+      v.destinations > before and abs(destination - polled) > 1.0,
+      "destinations %d -> %d, y %.1f -> %.1f"
+      % (before, v.destinations, polled, destination))
+view.selection[:] = [sublime.Region(v.line_start(2))]   # ... then a click
+view.selection.tell()
+settle()
+check("a reading this package overtook stands down: the DESTINATION wins",
+      abs(view.y - destination) < 1.0,
+      "y=%.1f, our key left him at %.1f, the frozen reading was %.1f"
+      % (view.y, destination, polled))
+
+# THE HOLD EXPIRING WITH NO LANDING, read for its reading this time: the
+# caret could not move, nothing landed, and the tick took the whole record
+# away -- not just the name.
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+listener.on_text_command(view, "move", {"by": "characters", "forward": True})
+check("a move that never landed holds a reading for the tick",
+      F._state(s.window).revealed is not None,
+      repr(F._state(s.window).revealed))
+settle()
+check("...and the tick takes the reading away with the name",
+      F._state(s.window).revealed is None,
+      repr(F._state(s.window).revealed))
+
+# THE MENU ROUTE, AND WHY THE TWO PATHS DIFFER. Find > Find Next reaches
+# no command hook, so there was no pre-hook and nothing to read; the
+# landing is placed by its SHAPE instead and restores to
+# remembered_position() -- exactly as it did before this change, WITH that
+# route's own staleness. Driven here with the same wheel-and-no-poll the
+# caret path now survives, so the check says which of the two answers this
+# route gives: it goes back to the POLL, not to the wheel. That is the cost
+# that is left, pinned rather than argued about, and a route that started
+# answering reader_position() instead would bring the menu jump back.
+s = Scene().walking()
+view, v = s.view, s.v
+v.poll()
+settle()
+polled = view.y
+view.set_viewport_position((0.0, polled + 600.0))       # the wheel, no poll
+wheeled = view.y
+# X2's recipe: a real find landing the decoder cannot place, so it is a
+# stray whose SHAPE is a match -- the Find menu's own route, which reaches
+# no command hook at all.
+region = v.suffix_region()
+second = [p for p in s.tab_state().layout.next.variants if p.copy == 2][0]
+s.tab_state().last_landing = None       # a start the decoder does not model
+s.fake.land([STAND_IN.search(view.text, "lorem",
+                             region.begin() + second.start,
+                             True, True, False, False, wrap=False)])
+check("the menu's find reaches no hook, so nothing is held for it",
+      F._state(s.window).revealed is None,
+      repr(F._state(s.window).revealed))
+settle()
+check("a menu find's landing restores by SHAPE, to the POLL -- the "
+      "staleness this route keeps", abs(view.y - polled) < 1.0
+      and abs(wheeled - polled) > 1.0,
+      "y=%.1f, the poll had %.1f, the wheel left him at %.1f"
+      % (view.y, polled, wheeled))
 
 # A KEY OF OURS, then a caret key inside one poll (review, 2026-09-23).
 # `remembered_position()` falls back on the last poll, and the poll runs
@@ -3223,12 +3500,23 @@ s = Scene().walking()
 view, v = s.view, s.v
 v.poll()
 settle()
+polled = view.y
+# The wheel first, so the reading and the poll DISAGREE: without it both
+# answers are the same number and the check sees nothing (review).
+view.set_viewport_position((0.0, polled + 600.0))
 reader = view.y
 park = s.park()[0]
 listener.on_text_command(view, "expand_selection", {"to": "line"})
 check("expand_selection DOES arm: measured to reveal, and to jump",
-      F._state(s.window).revealed == "expand_selection",
+      getattr(F._state(s.window).revealed, "command", None)
+      == "expand_selection",
       repr(F._state(s.window).revealed))
+check("...and the arm carries the reader's WHEEL, not the poll behind it",
+      F._state(s.window).revealed.position == (view.x, reader)
+      and F._state(s.window).revealed.view_id == view.id()
+      and abs(reader - polled) > 1.0,
+      "%r, the wheel left him at %r, the poll had %r"
+      % (F._state(s.window).revealed, reader, polled))
 # ctrl+l takes the whole line the caret is on -- here, the host line.
 start = view.text.rfind("\n", 0, min(park)) + 1
 stop = view.text.find("\n", min(park))

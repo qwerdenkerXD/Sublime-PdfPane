@@ -758,6 +758,61 @@ _FIND_FLAGS = (("literal", "LITERAL"), ("ignorecase", "IGNORECASE"),
                ("wrap", "WRAP"))
 
 
+class _Revealed:
+    """What a caret move going past leaves behind for its landing.
+
+    FOUR facts that have to agree, so they travel as one value rather
+    than as four holds that could expire apart:
+
+      `command` -- the name, as the trace and the probes read it.
+      `view_id` -- the tab whose caret moved. The reading below is that
+                   tab's viewport and nobody else's, so a landing in a
+                   SECOND PDF tab of the same window must not spend it
+                   (it falls back instead).
+      `position` -- what viewer.reader_position() answered AT HOOK ENTRY,
+                   before Sublime scrolled to show the caret. This is the
+                   whole point of the pre-hook: measured on 4213 (rig run
+                   `20260923-095654`), the viewport at `on_text_command`
+                   for a `move` is the reader's to the pixel, and 0.9 ms
+                   later, inside the selection event, it is the top of the
+                   document. reader_position() and not the raw viewport,
+                   so a pending restore's target still wins -- the rule
+                   everywhere else in this package.
+      `destinations` -- viewer.destinations when that reading was taken.
+                   A FROZEN NUMBER CANNOT REFRESH ITSELF, which is the one
+                   thing remembered_position() had over it: if this package
+                   sets a destination of its own between the hook and the
+                   landing -- a scroll key, goto, a reveal -- the reading
+                   is of a view nobody is looking at any more, and the
+                   landing must go back to remembered_position(), which
+                   follows _scroll_to. Compared as a COUNT and never as a
+                   position: poll() rewrites last_position from the async
+                   thread eight times a second, so "the position moved"
+                   fires on the reader sitting still and would disarm the
+                   fix on every landing (review, 2026-09-23).
+    """
+
+    def __init__(self, command, view_id, position, destinations):
+        self.command = command
+        self.view_id = view_id
+        self.position = position
+        self.destinations = destinations
+
+    def stands(self, view, viewer):
+        """Is this reading still the reader's, for a landing in `view`?
+
+        No, if it was taken in another tab, or if `viewer` has been sent
+        somewhere since. Either way the caller falls back to today's
+        answer rather than inventing one.
+        """
+        return self.view_id == view.id() \
+            and self.destinations == viewer.destinations
+
+    def __repr__(self):
+        return "<revealed %s in view %r at %r after %d destinations>" \
+            % (self.command, self.view_id, self.position, self.destinations)
+
+
 class _Window:
     """The find panel's state in one window."""
 
@@ -768,7 +823,9 @@ class _Window:
         self.expect = None
         # A caret move seen going past -- `move`, `move_to`. Sublime shows
         # the caret BEFORE it tells a listener, so the next landing carries
-        # a viewport that is not the reader's (_REVEALING_COMMANDS).
+        # a viewport that is not the reader's (_REVEALING_COMMANDS). A
+        # _Revealed: the name, the tab, and where the reader was when the
+        # hook ran, which is what the landing restores to.
         self.revealed = None
         # Our own find_next (_calibrate): (generation, the landings it can
         # make). Its landing reads the options and nothing is acted on,
@@ -822,7 +879,10 @@ class _Window:
           scrolled before telling us, and a landing that arrives after it
           has expired restores to the post-scroll view -- which is the
           2026-09-23 jump, whole. There is no second route for it: the
-          shape test only covers a landing that looks like a find.
+          shape test only covers a landing that looks like a find. It
+          carries the pre-hook's reading of where the reader is as well
+          (_Revealed), and that too exists only inside the tick: nothing
+          re-reads it afterwards, because by then Sublime has scrolled.
 
         So same-frame delivery is load-bearing for `revealed`, and it is
         MEASURED, not assumed: with the frame counter on (../PdfPane-Rig,
@@ -1271,8 +1331,9 @@ def landed(view):
         # Where to is ONE question: did Sublime scroll for this landing
         # before telling us? It did exactly when the event revealed
         # something (_REVEALING_COMMANDS), and then the view is Sublime's,
-        # so the reader's is the one from before -- the pending restore's
-        # target, else the last poll. It did not when nothing was revealed,
+        # so the reader's is the one from before -- the pre-hook's reading
+        # where there is one, else the pending restore's target or the last
+        # poll. It did not when nothing was revealed,
         # and then the view IS the reader's and the poll, up to 125 ms old,
         # would undo their last scroll.
         #
@@ -1302,35 +1363,48 @@ def landed(view):
         # signal that cannot tell the reader's own scroll from Sublime's
         # would undo it.
         #
-        # WHAT `revealed` COSTS, measured in review on 2026-09-23 and kept
-        # on purpose. `remembered_position()` answers a pending restore's
-        # target, else the LAST POLL -- so when no restore is pending it is
-        # up to one poll interval old (`poll_ms`, 120 ms by default). Two
-        # ways that is visibly wrong, and both were reproduced:
+        # WHERE THE RESTORE TAKES ITS NUMBER FROM, and what that still
+        # costs (2026-09-23, after the pre-hook measurement).
         #
-        #   the command revealed nothing after all. The park sits on the
-        #   host line, which is usually on the reader's own page and so ON
-        #   SCREEN: shift+left and shift+right walk the caret inside it and
-        #   Sublime has nothing to scroll to. Measured: a wheel of 600 px
-        #   with no poll in between, then shift+right, and the reader is
-        #   pulled back those 600 px. Arming on the command cannot see
-        #   this, because "did it actually scroll" is the question that has
-        #   no answer here (above).
+        # WHAT WAS MEASURED, and what it cost. `remembered_position()`
+        # answers a pending restore's target, else the LAST POLL -- so with
+        # no restore pending it is up to one poll interval old (`poll_ms`,
+        # 120 ms by default). Review reproduced two ways that shows: a
+        # wheel of 600 px with no poll in between and then shift+right,
+        # which reveals nothing because the park sits on the host line and
+        # that line is usually on screen; and the reader's own wheel inside
+        # the same 120 ms with a command that DID reveal. Either pulls him
+        # back by what he wheeled. "Did it actually scroll" has no answer
+        # in this handler (above), so neither could be fixed by arming
+        # differently.
         #
-        #   the reader's own wheel inside the same 120 ms, with a command
-        #   that DID reveal. The restore puts back the poll, not the wheel.
+        # WHAT THE PRE-HOOK REMOVES. The rig then measured the one place
+        # where the question does have an answer: at `on_text_command` for
+        # a `move`, on 4213, the viewport is the reader's to the pixel
+        # (11700.0), and 0.9 ms later the selection event carries 0.0 --
+        # Sublime scrolls BETWEEN the hook and the event (run
+        # `20260923-095654`, two independent readings agreeing). So
+        # _moved_caret reads `reader_position()` there and holds it beside
+        # the command name, and this branch restores to that reading. Both
+        # cases above are gone for the caret route: the reading is the
+        # reader's own, taken after his wheel and before Sublime's scroll,
+        # whether or not anything was revealed and whether or not a poll
+        # has run.
         #
-        # A key of PdfPane's own is no longer in that list: _scroll_to()
-        # writes `last_position` now, so a destination this package set is
-        # the reader's from the moment it is set (viewer.py).
-        #
-        # Kept, because the asymmetry is not close: this costs at most one
-        # poll interval of the reader's own scrolling, and getting it wrong
-        # the other way costs the jump -- pages, and it sticks. The way to
-        # remove the cost rather than bound it is to record the viewport in
-        # the PRE-hook, where Sublime has not scrolled yet; that is a change
-        # to the rule and wants its own measurement first (see the report of
-        # 2026-09-23).
+        # WHAT IS LEFT, AND IT IS ONE CASE. The SHAPE route -- a find that
+        # reached no hook, the Find menu above all -- has no pre-hook to
+        # read, so it keeps `remembered_position()` and keeps that route's
+        # own staleness: up to one poll interval of the reader's scrolling,
+        # undone by a menu find. Bounded, not removed, and removing it
+        # would need a signal this handler does not have. It is now the
+        # ONLY stale reading in this branch: the caret route reads its own
+        # position, and the un-revealed stray reads the live view. A key of
+        # PdfPane's own is in neither: _scroll_to() writes `last_position`,
+        # so a destination this package set is the reader's from the moment
+        # it is set (viewer.py). And the caret route falls back to exactly
+        # this whenever the hold expired, its reading belongs to another
+        # tab, or this package overtook it -- today's behaviour, rather
+        # than an invented one (below, and _Revealed.stands).
         find = _finder(view)
         found_shape = all(
             a != b and (min(a, b), max(a, b)) in decoys.landings(
@@ -1345,9 +1419,38 @@ def landed(view):
         # of ours delivered late is the one the guard exists for -- so
         # clearing would disarm a reveal that is still coming, which is the
         # expensive side of the asymmetry. It expires a tick later anyway.
-        revealed, state.revealed = state.revealed is not None, None
-        here = viewer.remembered_position() if found_shape or revealed \
-            else viewer.reader_position()
+        reveal, state.revealed = state.revealed, None
+        if reveal is not None and reveal.stands(view, viewer):
+            # THE PRE-HOOK'S OWN READING. Taken at on_text_command, before
+            # Sublime scrolled, so it is the reader's position and not a
+            # remembered one -- no poll interval to be stale by.
+            here = reveal.position
+        elif reveal is not None or found_shape:
+            # No reading to use, so today's behaviour rather than an
+            # invented one. THREE WAYS TO GET HERE, and they differ:
+            #
+            #   the SHAPE route -- a find that reached no hook, the Find
+            #   menu above all. There was no pre-hook, so there is nothing
+            #   to have read; remembered_position() is all this route has
+            #   ever had, and the staleness below is its own, not a
+            #   leftover of the caret path.
+            #
+            #   a reveal whose reading is not this view's. The hold names
+            #   the TAB whose caret moved, and a landing in a second PDF
+            #   tab of the same window would be restored to the first
+            #   tab's viewport -- a jump this cannot see. Its own
+            #   remembered position is the honest answer.
+            #
+            #   a reveal whose reading has been OVERTAKEN: this package
+            #   sent the view somewhere between the hook and the landing
+            #   (viewer.destinations). The frozen number is then of a view
+            #   nobody is looking at, while remembered_position() follows
+            #   _scroll_to and is right again -- which is the one thing
+            #   the remembered answer has over a read one, and the reason
+            #   it is still the fallback rather than an older reading.
+            here = viewer.remembered_position()
+        else:
+            here = viewer.reader_position()
         _rest(window, viewer, tab)
         # WITH THE PANEL CLOSED TOO (2026-09-23). Rule 10 re-parks after
         # every stray, and the park is on the search's page line, which
@@ -1779,7 +1882,11 @@ def drop_search(window, viewer):
 #
 #   move            YES -- `right`: the landing carried y=0.0 while the
 #                   view had been at 11779.
-#   move_to         YES.
+#   move_to         YES -- ctrl+Home / ctrl+End. It goes through the same
+#                   hook and the same hold as `move`, so it gains the
+#                   pre-hook's reading with it: ctrl+End after a wheel
+#                   keeps the wheel (2026-09-23, and nobody had written
+#                   this down).
 #   expand_selection YES -- ctrl+l, and it JUMPS: the landing carried
 #                   vp=[0.0, 975.0] with the reader at 11700. 10,725 px,
 #                   the same shape as the arrow. Bound by Sublime's own
@@ -1819,12 +1926,28 @@ def _moved_caret(window, view, command_name):
     Held for one tick, like _expect's verb and for the same reason: a
     caret that could not move makes no landing, and the name must not be
     pinned on the next event, which may be a click.
+
+    AND WHERE THE READER IS, READ HERE (2026-09-23). This hook is the last
+    moment before Sublime scrolls, so it is the only place the reader's
+    position can still be asked for rather than remembered: the rig read
+    11700.0 here and 0.0 inside the selection event 0.9 ms later (run
+    `20260923-095654`, two independent readings agreeing). The landing
+    restores to THIS instead of remembered_position(), which is the last
+    poll and so up to `poll_ms` stale -- see landed().
+
+    `reader_position()`, not the raw viewport: a restore of ours still
+    pending is the reader's destination, and reading around it would put
+    back the view it is on its way to undo.
     """
-    if viewer_of(window) is None or not _same_view(target_of(window), view):
+    viewer = viewer_of(window)
+    if viewer is None or not _same_view(target_of(window), view):
         return
-    _state(window).hold("revealed", command_name)
-    trace("pre %s: the next landing is a caret Sublime has shown already"
-          % command_name)
+    reading = viewer.reader_position()
+    _state(window).hold("revealed",
+                        _Revealed(command_name, view.id(), reading,
+                                  viewer.destinations))
+    trace("pre %s: the next landing is a caret Sublime has shown already, "
+          "and the reader is at %r" % (command_name, reading))
 
 
 def _expect(window, command_name):
@@ -1843,12 +1966,37 @@ def _expect(window, command_name):
 
 
 # The find-family panels a PDF tab can become the target of while one of
-# them is up: Sublime's own panel names, as show_panel takes them and
-# active_panel() gives them back. "find" is NOT here -- _target_changed
-# shows that one again for the new tab. find_in_files IS, although its own
-# panel is not "find": it can replace across the OPEN files, so over a tab
-# whose keys PdfPane answers it is as foreign as replace (his call).
-FOREIGN_PANELS = ("replace", "incremental_find", "find_in_files")
+# them is up, and that a swap takes away: Sublime's own panel names, as
+# show_panel takes them and active_panel() gives them back.
+#
+# "find" is NOT here -- _target_changed shows that one again for the new
+# tab. Nor is find_in_files, and that is HIS CALL of 2026-09-23: *"find in
+# files is not tab-only, so it should not be replaced."* The cut is
+# TAB-SCOPED or not. Replace and incremental find act on the tab that is
+# IN FRONT, so over a PDF tab they are aimed straight at a page of pixels
+# with no buffer their buttons could touch: dead chrome, and taking it
+# away costs the reader nothing they had. Find in Files is aimed at files
+# on disk and writes its own results tab, so becoming this tab's panel
+# does not point it at this tab.
+#
+# AND IT IS NOT "it can never reach the page" -- it can, and the package
+# has always said so. Find in Files over the OPEN files matches the hidden
+# line's suffix (README's "The find panel leaves a trace"; docs/PLAN.md,
+# "Find in Files over open files can match the host line's suffix. Rare
+# and harmless; noted, not handled"). What makes that harmless is what
+# makes the Find menu's own Replace... harmless: the reach is cosmetic --
+# a hit shown on a line nobody looks at -- and the tab is READ-ONLY, so a
+# replace across the open files changes nothing here. A swap was never
+# what was stopping it, which is why removing the swap costs nothing.
+#
+# WHAT A SWAP COSTS, in general: a panel the reader opened somewhere else
+# goes away the moment they click a PDF tab, with whatever they had typed
+# in it. That is the price of the two tab-scoped panels being useless
+# here, and it is what ctrl+h has always done. For Find in Files the same
+# price buys nothing and takes something real: review measured it -- open
+# Find in Files from the PDF tab, glance at a code tab, click back, and
+# the swap takes the panel away with the *Where* path in it.
+FOREIGN_PANELS = ("replace", "incremental_find")
 
 
 def _target_changed(window, before_id, view):

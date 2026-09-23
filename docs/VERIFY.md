@@ -20,7 +20,7 @@ The §8 sitting made it five rounds: four notes of yours, and the round they
 started found six more in the find wiring — with 361 green checks standing
 over them.
 
-Nothing here can be answered headlessly. **728 tests and 19 probes cannot
+Nothing here can be answered headlessly. **733 tests and 19 probes cannot
 open a window.** A rig that opens one exists since 2026-09-23
 (`../PdfPane-Rig`): it drives a portable build 4213 and answered ten of §8d's fourteen
 measurements, two of them in half. What it can *never* answer — a panel button or toggle, In
@@ -255,9 +255,15 @@ ctrl+f.
       strip beside a title several pages from the match, press one of them,
       once with the panel open and once with it closed. **Working:** the view
       stays where you clicked. Sublime scrolls to the caret before it tells
-      PdfPane, and that reading is no longer taken for yours. **Log:** `pre
-      move: the next landing is a caret Sublime has shown already` (or `pre
-      expand_selection: …`), then a `stray` landing, and no `act`.
+      PdfPane, and that reading is no longer taken for yours.
+      **And the case this was built for:** scroll with the wheel and press
+      `shift+right` at once, inside a tenth of a second, before the poll has
+      caught up — the view must stay exactly where you wheeled, not snap back
+      a fraction of a second's scrolling. `ctrl+End` and `ctrl+Home` after a
+      wheel are the same question for `move_to`. **Log:** `pre move: the next
+      landing is a caret Sublime has shown already, and the reader is at
+      (x, y)` — the position is the evidence the reading was taken — then a
+      `stray` landing, and no `act`.
 - [ ] **ctrl+a is the counter-example, and should do nothing to the view.**
       Measured on 4213: `select_all` selects the whole buffer and Sublime
       does NOT scroll to the caret at its end, so nothing is revealed and
@@ -283,13 +289,23 @@ ctrl+f.
       is written. Until 2026-09-23 only the tab being read-only stopped them,
       silently. **Log:** `replace_next: answered with a replacement`.
 - [ ] **alt+f3 from the replace panel's inputs and from incremental find's**
-      (new, 2026-09-23). Same changed recipe as the box above: reach those
-      fields through the Find menu with the PDF tab already in front, or
-      ctrl+i with the focus already in the find field. **Working:** nothing of PdfPane's runs there —
+      (new, 2026-09-23). Same changed recipe as the box above for the replace
+      fields: the Find menu with the PDF tab already in front, or ctrl+i with
+      the focus already in the find field. **Find in Files is easier now:**
+      open it over a code tab and click back into the PDF tab — it stays up
+      (it is not swapped), so its three inputs are reachable the old way. **Working:** nothing of PdfPane's runs there —
       Sublime's own Find All Under gets the key, because ours searches the
       FIND panel's query and in those fields that is text you are not looking
       at. **Log:** `find_all_under: in a find-family input that is not the
       query field, left alone`.
+- [ ] **Find in Files is never taken away** (new, 2026-09-23, your rule:
+      *"find in files is not tab-only, so it should not be replaced"*). Open
+      Find in Files from a PDF tab, type something into *Where*, click a code
+      tab, then click the PDF tab back. **Working:** the panel is still up
+      with your *Where* path still in it, and nothing is said. Replace and
+      incremental find do the opposite on purpose: they are swapped for the
+      find panel, with a line saying so. **Log:** nothing at all — no
+      `was up when this tab became the target: swapped for find`.
 - [ ] **ctrl+i in the find field: what came back?** Your note was *"inside
       the find panel it opens the original again"*, and which "the original"
       was decides whether anything has to change: Sublime's find panel with

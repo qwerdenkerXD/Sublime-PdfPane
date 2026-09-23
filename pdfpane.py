@@ -558,8 +558,9 @@ _FIND_UNSUPPORTED = {
 NOTHING_TO_REPLACE = "PdfPane: this is a reader; nothing to replace"
 
 # And the other door into the same swap (his call, 2026-09-23: "swap"): a
-# replace, incremental find or find in files panel already up when a PDF
-# tab becomes the find panel's target (findui._swap_panel). The reader did
+# replace or incremental find panel already up when a PDF tab becomes the
+# find panel's target (findui._swap_panel, findui.FOREIGN_PANELS, which
+# says why find in files is not one of them). The reader did
 # not press anything here -- they clicked a tab -- so the message says what
 # happened as well as why, and it is said on the same keyed status for the
 # same reason: the park is described over the transient line a tick later.
