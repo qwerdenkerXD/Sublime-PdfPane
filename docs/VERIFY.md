@@ -241,26 +241,51 @@ ctrl+f.
       press ctrl+h. **Working:** both lines are readable and the held one is
       not wiped — they are two keys, `pdfpane_sync` and `pdfpane_find`.
       **Log:** the bar, and both `get_status` values.
-- [ ] [panel] **An arrow key after a stray click** — the open half of your
-      *"jumps"*. The click itself is fixed: with the panel open and with it
-      closed the view stays where you clicked. An arrow key after it still
-      jumps to the search's page in three of the four orders tried, so this
-      box records what it does rather than what it should do. Click in the
-      strip beside a title several pages from the match, press left or right,
-      and tell me where the view ends up — once with the panel open and once
-      with it closed (the closed case had no check of any kind before
-      2026-09-23). **Log:** a `stray` landing at most, and no `act`.
+- [ ] **left and right scroll the page** (new, 2026-09-23, and the reason
+      your *"jumps"* cannot happen from a bare key any more). In a PDF tab
+      press `left` and `right`: the page moves sideways, a sixth of a window
+      per press. Zoom past fit-width first so there is something to scroll;
+      at fit-width there are about 4 px, the key takes them and then does
+      nothing more, which is what it should do. **Working:** the view moves
+      across and never down, the last press stops at the edge instead of
+      running past it, and nothing is printed or said. **Log:** none.
+- [ ] [panel] **A caret key that is still Sublime's, after a stray click.**
+      The bare arrows are PdfPane's now, so the old recipe cannot reproduce
+      the jump: use `shift+right`, or `ctrl+left`, or `ctrl+l`. Click in the
+      strip beside a title several pages from the match, press one of them,
+      once with the panel open and once with it closed. **Working:** the view
+      stays where you clicked. Sublime scrolls to the caret before it tells
+      PdfPane, and that reading is no longer taken for yours. **Log:** `pre
+      move: the next landing is a caret Sublime has shown already` (or `pre
+      expand_selection: …`), then a `stray` landing, and no `act`.
+- [ ] **ctrl+a is the counter-example, and should do nothing to the view.**
+      Measured on 4213: `select_all` selects the whole buffer and Sublime
+      does NOT scroll to the caret at its end, so nothing is revealed and
+      nothing is restored. **Working:** the view does not move at all.
+      **Log:** a `stray` landing with no `pre select_all` line before it —
+      `select_all` is deliberately not in the revealing list.
+- [ ] **A caret key with no search ever opened** — the gap left open on
+      2026-09-23. With nothing parked there is nothing to restore, so
+      `ctrl+home` or `shift+right` may still jump. Tell me whether it does:
+      closing it means the viewer hearing caret moves on its own, which is a
+      design step and not a patch. **Log:** none (nothing is laid, so nothing
+      traces).
 - [ ] **Replace and Replace All from the replace panel's own two inputs**
       (new, 2026-09-23, from your note: *"nothing prevents me from opening it
       in a non-PdfPane Tab and switching to the pdf tab then, same for
-      replacement"*). Open the replace panel over a code tab, switch to a PDF
-      tab, and press each of them with the focus in the query field and again
-      in the replace field. **Working:** *"PdfPane: Replace -- this is a
+      replacement"*). **The recipe changed on 2026-09-23:** opening the panel
+      over a code tab and switching to the PDF tab now SWAPS it for the find
+      panel, so that route no longer reaches this state. Use Find ▸ Replace…
+      from the menu with the PDF tab already in front — a menu reaches no
+      hook and no target changes, so nothing swaps. Then press each of them
+      with the focus in the query field and again in the replace field. **Working:** *"PdfPane: Replace -- this is a
       reader"* and *"PdfPane: Replace All -- this is a reader"*, and nothing
       is written. Until 2026-09-23 only the tab being read-only stopped them,
       silently. **Log:** `replace_next: answered with a replacement`.
 - [ ] **alt+f3 from the replace panel's inputs and from incremental find's**
-      (new, 2026-09-23). **Working:** nothing of PdfPane's runs there —
+      (new, 2026-09-23). Same changed recipe as the box above: reach those
+      fields through the Find menu with the PDF tab already in front, or
+      ctrl+i with the focus already in the find field. **Working:** nothing of PdfPane's runs there —
       Sublime's own Find All Under gets the key, because ours searches the
       FIND panel's query and in those fields that is text you are not looking
       at. **Log:** `find_all_under: in a find-family input that is not the
@@ -550,7 +575,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Emptying the field: a one-frame flash? | **None.** |
 | Edit ▸ Undo from the menu with a search up? | **The tab repairs itself, the `…` is back at once, and the panel still works without typing first** — one *"is not one line per page any more -- rebuilding it"* line. |
 | Does anything step by itself while PdfPane edits the hidden line? | **No.** |
-| A click far from the search's page line, then an arrow key? | **It jumps** — *"jumps"*, without saying whether the panel was open, closed or both. The click is fixed both ways (2026-09-23); the arrow key is open, in §8c. |
+| A click far from the search's page line, then an arrow key? | **It jumped, and both halves are fixed (2026-09-23).** The rig reproduced it on a running 4213 and named the cause: `left` and `right` were the only bare keys in a PDF tab reaching a command of Sublime's, the caret is parked on the match's page, and Sublime scrolls to reveal it *before* telling the plugin, so the post-scroll reading was taken for yours. Now `left`/`right` are `pdf_pane_scroll`, and a landing after a revealing command (`move`, `move_to`, `expand_selection` — measured; `select_all` measured NOT to reveal) restores to where you were. Re-check open in §8c, with the two cases left: a modified caret key, and a tab with no search up. |
 | A match in the lower half of the last page? | **The view goes there once and stays**, with no *"a view restore lost its retry too"*. |
 | In selection, on and off? | **It bit:** *"not reacting on it. Instead, The buttons don't act anymore, as (I guess) Sublime is stuck in the current selection"* — the guess was right, and both halves are fixed (what the tab says, and the fallback it must not fire). Re-check open in §8c. |
 | A double-click across the fold, and a triple-click on the host line? | **Strays, no `act`, and the `…` stays one `…`.** |

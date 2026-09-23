@@ -1559,7 +1559,16 @@ and being wrong the other way costs the jump, which is pages and sticks. A key o
 PdfPane's own is no longer in that list: `_scroll_to()` writes `last_position` now, so a
 destination this package sets is the reader's from the moment it is set. The way to remove
 the cost rather than bound it is to read the viewport in the PRE-hook, where Sublime has
-not scrolled yet; that is a change to the rule and wants its own measurement first.
+not scrolled yet — and **that is now measured, not inferred** (rig run `20260923-095654`,
+4213): at `on_text_command` for a `move` the viewport is the reader's to the pixel
+(11700.0), 0.9 ms later the selection event carries 0.0, the top of the document. Two
+readings taken independently — the target tab found by `target_of`, and the view the hook
+was handed — agree, so it is not an artefact of which view was asked. So a follow-up can
+hold that reading beside the command name and restore to it, which removes the staleness
+for this path instead of bounding it. It is still a change to a reviewed rule, so it gets
+designed, not slipped in. What the run does NOT show is the cost itself: the reader had
+been still, so the poll had caught up. Demonstrating that end to end needs a wheel verb in
+the rig, which does not exist yet.
 
 **The one-tick hold is measured, not assumed.** `hold()` expires on the next tick, and
 unlike `expect` — which still decodes by position when it is late — a late `revealed`
