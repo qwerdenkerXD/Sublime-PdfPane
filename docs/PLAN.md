@@ -105,7 +105,17 @@ output and the two self-check views. Nothing else to do.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**728 tests, 19 probes.** (705 on 2026-09-13; the 23 new ones are the accent fix's.)
+**733 tests, 19 probes.** (705 on 2026-09-13; the accent fix added 23, the keymap 4, the
+README pins 2.) **HEAD `2119695`.** The commits of this round, newest first:
+
+| | |
+| --- | --- |
+| `2119695` | the restore reads the reader's position in the pre-hook; Find in Files leaves the swap list |
+| `be65c5b` | VERIFY follows the code: two recipes it made unreachable, four new boxes |
+| `c3874e6` | `left`/`right` scroll the page; a revealed caret is not the reader; the panel swap |
+| `d460839` | copied text leaves the two ambiguous accents standing |
+| `e93ffce` | the §8 sitting recorded, and what a portable 4213 could measure |
+| `8deb5b0` | what his sitting found: composed copies, six find-panel fixes |
 
 **His §8 sitting happened, and it paid for the wait.** He worked through §8b and §8c in
 the editor and ticked them with notes beside the boxes. **Four of those notes were
