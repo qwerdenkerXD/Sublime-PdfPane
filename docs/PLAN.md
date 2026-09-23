@@ -139,9 +139,11 @@ down below; everything in that class is his sitting's for good.
 * **The arrow key after a stray click** — the open half of his *"jumps"*. It turns on a
   rule (`reader_position()` against `remembered_position()`), so it gets designed before
   it is written.
-* **Five decisions**, under *"Waiting on him"* below. Each is marked in the code with a
-  `SEAM` comment, and each would undo a press of his behind his back, which is why none
-  was built.
+* **One decision left**, under *"Waiting on him"* below: whether copied text composes the
+  two accents OT1 also writes a literal `^` and `~` as. He settled the other four on
+  2026-09-23, under *"Decided by him"* — In Selection stays as it is (his reasoning names
+  the real gap: page text selection), a foreign panel is swapped for the find panel, ctrl+i
+  in the field stays Sublime's, and `fold`'s accent rule is a follow-up.
 
 Then his follow-ups (the list after item 5, with *Find All as a list of every match* the
 newest), item 2's note editor, item 3's decisions, and M5.
@@ -1340,6 +1342,21 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   without encryption); which tool versions do it is unmeasured.
 - **A signature from the context menu**, for example from an image file. Check the older
   "signing feature's second look" (2026-08-28) first.
+- **Compose an accent from the page's geometry, not from the string (his, 2026-09-23).**
+  A PDF draws glyphs at coordinates: an accent is drawn with almost no advance and overlaps
+  the letter after it, while a literal `~` or `^` has its own advance — and the font's
+  encoding maps both to the same code point, so the extracted string cannot tell them apart
+  while the page plainly can. Composing in the structured-text layer, from the quads, fixes
+  `ˆıle` and `˜nombre` AND keeps `˜user/notes`, and it is the only thing that can ever fix
+  `` \`a ``, which arrives as an ASCII backtick. It moves `Line.text`, so every hit offset,
+  `index_map` entry, highlight rectangle and index probe moves with it: plan it in one pass
+  with the `fold` item below, which is the same layer.
+- **`fold`'s accent rule, one design pass (his, 2026-09-23: "follow up").** Two symptoms,
+  one layer: the ligature table is consulted before normalisation, so a copied `ǣ` no
+  longer finds its own page, and the digraph branch looks backwards as well as forwards, so
+  `na¨ıve` offers `naeive`. Both only ADD hits. Plan it beside the geometry question under
+  *"Waiting on him"* item 4 — composing an accent from the glyph boxes instead of the
+  string is the same layer, and it is the only thing that can fix `` \`a ``.
 - **Find All as a list of every match (his, 2026-09-13).** A quick panel with one row per
   match: the page number and a snippet of the text around it. Moving through the rows
   previews each match, Enter jumps there, and Escape puts the view back. It is bound to the
@@ -1653,35 +1670,68 @@ but not the main loop, while a menu freezes neither and never takes the foregrou
   sentinel"* — falsified by his own run, and marked at step 0 item 24 and at *"A landing
   in the current set"*.
 
-### Waiting on him
+### Decided by him, 2026-09-23
 
-Five decisions, each marked in the code with a `SEAM` comment beside the place it would be
-made, and each one a press of his undone behind his back — which is why none was built:
+Four of the five, put to him with what each would cost. Each was marked in the code with a
+`SEAM` comment beside the place it would be made.
 
-1. **In Selection, turned off on a current-set landing** (`findui.landed`). One window
-   command, `toggle_in_selection`, and nothing else in the wiring changes. It would make
-   the panel's buttons work again; it would also undo his own click.
-2. **A foreign panel left up when a PDF tab becomes the panel's target**
-   (`findui._target_changed`). Replace, incremental find or find in files stays up over a
-   tab whose keys PdfPane answers, and no decoys are laid, so its buttons land on nothing.
-   Swapping it for the find panel goes exactly where the find branch already does — and
-   takes a panel away from a reader who did not ask.
-3. **ctrl+i in the find field** (`findui._panel_replaced`). In a PDF tab it runs what
-   ctrl+f runs, one panel to support; in the FIELD it is Sublime's, and that is where it
-   lands. A keymap entry with a context on the widget would reach the pre-hook instead —
-   and would make one key mean two things, in the tab and in its own panel.
-4. **The two accents OT1 also uses for a literal `^` and `~`** (`pdftext._AMBIGUOUS_IN_OT1`).
+1. **In Selection stays as it is: LEAVE IT** — the message explains it and nothing is
+   undone behind his back. **His reasoning, and it is better than the question:** *"There
+   is no selection, so it's actually correct behaviour with a meaningful status hint. Would
+   be a gap if we were able to select the PDF text."* So the defect is not in the find
+   panel at all: it is the missing feature, and it is already his follow-up **text
+   selection on a page** (the list after item 5). When that lands, In Selection stops
+   meaning nothing and this branch becomes a real search inside a real selection. Until
+   then the honest line is the whole answer. The `SEAM` goes; this paragraph replaces it.
+2. **A foreign panel is SWAPPED for the find panel** when a PDF tab becomes the panel's
+   target (`findui._target_changed`), exactly where the find branch already goes, with the
+   keyed message — the transient one cannot be seen at that moment, because a swap happens
+   just as PdfPane parks a non-empty selection. Replace, incremental find and find in files
+   all count as foreign; find in files can replace across open files, which is why it does
+   even though its panel is not "find". The cost he accepted: a panel opened in another tab
+   goes away when he clicks a PDF tab, which is what ctrl+h has always done.
+3. **ctrl+i in the find field stays Sublime's: LEAVE IT.** Since the query field narrowed
+   to `find:input` (2026-09-23) incremental find can no longer poison the query PdfPane
+   reads, so the key does nothing useful over a PDF and nothing harmful. Binding it would
+   have made one key mean two things and still not have caught the Find menu's own
+   Incremental Find, which reaches no hook.
+5. **The `fold` rule behind `na¨ıve` and `ǣ` is a FOLLOW-UP** (his: *"follow up"*), and it
+   goes on the list after item 5 as one design pass over both, not two patches: the
+   ligature table is consulted BEFORE normalisation, so a copied `ǣ` no longer finds its
+   own page, and the digraph branch looks backwards as well as forwards, so `na¨ıve` offers
+   `naeive`. Both only ever ADD hits, which is why neither surfaced. Worth planning beside
+   the geometry question in item 4 below: they are the same layer.
+
+### Decided too, 2026-09-23: the fifth
+
+4. **The two accents OT1 also uses for a literal `^` and `~`** (`pdftext._AMBIGUOUS_IN_OT1`)
+   — **his decision: DROP them** (*"drop it and add the follow-up"*), so `˜user/notes`
+   survives and `ˆıle` keeps its accent standing. One line: the `_COMBINING.update(...)`
+   that composed the pair is gone, `TestTheTwoAmbiguousAccents` pins the answer that is
+   live, and the suite stayed at 728.
    They are composed as it stands, which fixes *"ˆıle"* and *"Se˜nor"* and turns
    *"˜user/notes"* into *"ũser/notes"*. Dropping them is deleting one line, and
    `TestTheTwoAmbiguousAccents` asserts the whole of either answer, so the flip costs that
    line and one branch — proved by the thirteenth break, which must leave the suite green
    and does.
-5. **The `fold` rule behind `na¨ıve` and `ǣ`** — one bug and one design question, both in
-   the search half, both spelled out under *"Standalone accents in copied text"*: the
-   ligature table is consulted BEFORE normalisation, so a copied `ǣ` no longer finds its
-   own page, and the digraph branch looks backwards as well as forwards, so `na¨ıve` offers
-   `naeive`. A rule gets designed before it is implemented, so neither was touched inside
-   the fix round.
+
+   **His question, 2026-09-23: *"how is it being rendered if they can't be distinguished?"***
+   Because a PDF does not render text, it draws glyphs at coordinates. The content stream
+   says *put glyph N of font F here*; for `ñ` TeX draws the tilde with (almost) no advance
+   and then the `n`, so the two overlap, and for `˜user` it draws the same glyph with its
+   own advance, standing alone. **The character only appears at extraction**, where the
+   font's encoding maps that glyph to a code point — and it maps both to U+02DC. So the
+   PAGE distinguishes them by geometry and the extracted STRING cannot, which is the whole
+   of this item.
+   - **So there is a third answer, and it is the honest one:** compose in the text layer,
+     from the geometry — an accent's box overlaps its letter's, a spacing tilde's does not
+     (measured 2026-09-23; the two share one quad in `stext`). That fixes `ñ` AND keeps
+     `˜user/notes`, and it is the only thing that can ever fix `` \`a ``, which arrives as
+     an ASCII backtick. The cost is why it is not in the fix round: it changes
+     `Line.text`, so every hit offset, `index_map` entry, highlight rectangle and index
+     probe moves with it. **That is the same layer as item 5 above**, so the two want one
+     design pass, not two.
+   - Until then the flip above is the whole choice: compose (as it stands) or drop the pair.
 
 ### Still unexercised
 

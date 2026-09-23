@@ -104,7 +104,11 @@ _COMBINING = {
     "\u02dd": "\u030b",                 # double acute  ˝o -> ő
 }
 
-# And the two the choice is open on. Measured 2026-09-23 on lmodern: an OT1
+# And the two that are NOT composed -- his decision, 2026-09-23: "drop it".
+# A plausible wrong word reads as real and a detached accent does not, so
+# "˜user/notes" survives and "ˆıle" keeps its accent standing.
+#
+# Measured 2026-09-23 on lmodern: an OT1
 # document sets a literal "^" and "~" as U+02C6 and U+02DC -- the accents'
 # own code points -- and so does \verb, and so does \lstinline. A T1
 # document sets them as ASCII, but a T1 document has no standalone accent to
@@ -112,19 +116,25 @@ _COMBINING = {
 # string cannot tell an accent from a literal, and either answer loses
 # something real:
 #
-#   composing them, as today:  ˆıle -> île and ˜nombre -> ñombre,
+#   composing them:  ˆıle -> île and ˜nombre -> ñombre,
 #                             but ˜user/notes -> ũser/notes
 #   leaving them standing:    ˜user/notes intact, but ˆıle and
 #                             ˜nombre stay as the page spells them
 #
-# Deleting the update below is the whole of the second answer;
-# TestTheTwoAmbiguousAccents pins both, so flipping it costs one line here
-# and one branch there.
+# We leave them standing (his decision).
+#
+# Adding `_COMBINING.update(_AMBIGUOUS_IN_OT1)` back is the whole of the other
+# answer; TestTheTwoAmbiguousAccents pins whichever is live, so the flip costs
+# that one line here and one branch there.
+#
+# What would end the trade is the page's own geometry: an accent's box overlaps
+# its letter's and a spacing tilde's does not. That belongs where the structured
+# text is read, not here, because it moves every hit offset with it -- the
+# follow-up after item 5 in docs/PLAN.md.
 _AMBIGUOUS_IN_OT1 = {
     "\u02c6": "\u0302",                 # circumflex    ˆı -> î
     "\u02dc": "\u0303",                 # small tilde   ˜n -> ñ
 }
-_COMBINING.update(_AMBIGUOUS_IN_OT1)
 
 # A diaeresis, however the page spells it: composed into the letter (NFKD
 # gives U+0308 back), decomposed already, or standing alone in front of the

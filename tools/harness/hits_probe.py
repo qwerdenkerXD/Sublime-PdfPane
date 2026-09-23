@@ -97,13 +97,25 @@ def make(backend):
     return v
 
 
-def settle(v, rounds=60):
+def settle(v, rounds=60, until=None):
+    """Let the text worker run. `rounds` is a BOUND, not a duration.
+
+    A fixed number of ticks is a sleep by another name: this probe reads
+    real pages through mutool over /mnt/c, and on a loaded machine half a
+    second of ticks is not enough for a search to have a cursor -- which
+    used to surface as a KeyError three sections further down instead of a
+    named failure (2026-09-23). So a caller that needs a state says so, and
+    `settled` says whether it got there.
+    """
     for _ in range(rounds):
         with v.text_cond:
             v._text_wake = True
             v.text_cond.notify()
         time.sleep(0.008)
         sublime.drain()
+        if until is not None and until(v):
+            return True
+    return until is None or until(v)
 
 
 real = detect_backend("mupdf")
@@ -184,8 +196,13 @@ check("a page under the cap records nothing", dense not in v._hits_capped)
 
 v2 = make(real)
 v2.start_search("the")
-settle(v2)
+found = settle(v2, rounds=600, until=lambda v: v.search.cursor is not None
+               and v.search.cursor[0] in v.text_rects)
+check("a search for 'the' has a cursor and its page's rects", found,
+      "cursor=%r pages=%d" % (v2.search.cursor, len(v2.text_rects)))
 page = v2.search.cursor[0] if v2.search.cursor else 0
+if not found:                           # nothing below can mean anything
+    raise SystemExit(1)
 v2.text_rects[page] = (v2.text_rects[page][0],
                        v2.text_rects[page][1] * 40)
 v2._html.pop(page, None)
