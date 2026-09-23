@@ -16,9 +16,18 @@ questions arose.
 Cross things off as you go and add a note under any that misbehaves. That is
 what the last four rounds ran on and it worked — every bug in this file was
 found by opening a tab, and several had a green probe standing over them.
+The §8 sitting made it five rounds: four notes of yours, and the round they
+started found six more in the find wiring — with 361 green checks standing
+over them.
 
-Nothing here can be answered headlessly. **704 tests and 19 probes cannot
-open a window.**
+Nothing here can be answered headlessly. **728 tests and 19 probes cannot
+open a window.** A rig that opens one exists since 2026-09-23
+(`../PdfPane-Rig`): it drives a portable build 4213 and answered ten of §8d's fourteen
+measurements, two of them in half. What it can *never* answer — a panel button or toggle, In
+Selection in any form, anything whose evidence is a transient status line,
+anything needing your eye, anything about your keymap or your packages — is
+written down in `docs/PLAN.md`, and what is left in this file is in one of
+those classes or waiting for a sitting.
 
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
 of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
@@ -31,10 +40,12 @@ wrote its docs. Section 8 gathers every editor check it needs, in the order
 of one sitting; it replaces what were sections 8 to 11, whose numbers are
 retired. Section 4, the presses in the find prompt, was dropped on
 2026-09-12 when the native panel became the only find UI; the numbers of
-the other sections are kept, so references to sections 5 to 7 stay right.
-Everything else can be done in any order: section 5 checks the failed page
-and search on `tests/fixtures/verify.pdf` page 69, and section 6 checks
-Sentence over a real list.
+the other sections are kept, so references to section 7 stay right.
+**You worked through §8b and §8c**, and what that found is in `PLAN.md`,
+*"§8 in the editor, and the round it started"*. Section 5 is gone with it —
+the failed page, its sheet and its search are all confirmed — and so are
+section 6's two list checks; what is left of section 6 is the one box the
+`¨a` you found put there.
 
 ---
 
@@ -94,35 +105,28 @@ save refusal. Two consequences reach ordinary reading:
       are the margin strip (one block to put back) or a wider page gap —
       and the gap was rejected: *"we want a pdf view, not a gap view"*.
 
-## 5. The failed page — new, 2026-09-07
+## 6. Copy, after the accent fix — new, 2026-09-23
 
-- [ ] **A page the backend cannot draw — `tests/fixtures/verify.pdf`, page
-  69** (`ctrl+r` → *Failed page*). It must look different from a page still
-  loading, and the bar must say *"this page could not be drawn"* while you
-  are on it and stop saying it when you scroll off. The fixture exists since
-  2026-09-11: 65 unused `/Separation` colour spaces, one more than MuPDF
-  keeps, so `mutool draw` refuses page 69 and draws 68 and 70.
-- [ ] And the failed sheet in **plain and in `invert: "on"`**, which both go
-  through `mutool draw`. NOT in scheme-matched dark mode: that renderer never
-  counts separations and simply draws page 69 — right, and it means there is
-  no failed sheet to see there. The sheet is derived from the paper, so it
-  should be visible in both and never look like a hole.
-- [ ] **And search still works in that document** (new, 2026-09-11). Search
-  a phrase from page 70, *"After the failed page"*: it must be found. Then
-  search for nonsense: the bar must say *no match* and add *"(page 69's text
-  could not be read)"* — once, and short. Extract text over the whole
-  document must show page 70's text, and page 69 empty.
+Copy ▸ Sentence over a real list, and the prose beside it, are answered. The fix your
+`¨a` note started has never run in an editor: the harness drives it through `_copy_done`
+and the fixture has a page for it, and that is all.
 
-## 6. Copy over a list — new, 2026-09-11
-
-- [ ] **Copy ▸ Sentence on a list without full stops gives ONE item**, on the
-  document where it handed over several. The bullet should be gone from the
-  copied text and a number (`2.`) should stay; a wrapped item should come
-  back with both of its rows.
-- [ ] **And prose is not broken by it:** a paragraph in which a row happens
-  to start with a spaced dash (`– und dann`) must still come back as one
-  sentence. Once `tests/fixtures/verify.pdf` exists it has pages built for
-  exactly these, a symbol-font bullet included.
+- [ ] **Copy an accented word off a page with no composed glyphs.**
+      `tests/fixtures/verify.pdf` page 9, *Standalone accents: a page set
+      without fontenc* (`ctrl+r` jumps to it), which is set in OT1 on
+      purpose. Copy with Word, Sentence, Paragraph and *All text on this
+      page*, and paste each. **Working:** *"Größe"*, *"Füßen"*, *"Gänse"*,
+      *"Über"*, *"naïve"*, *"café"*, *"François"*, *"Señor"*, *"île"* —
+      never *"Gr¨oße"* — and the status echo says what the clipboard
+      holds. Then **Extract text** over the
+      document: the same page reads composed there too. Two things it must
+      NOT do, both pinned by tests and worth your eye all the same: an accent
+      that composes with nothing stays exactly as it was, and `½`, `²` and
+      `…` are untouched. *"Señor"* and *"île"* rest on an open decision —
+      the two accents OT1 also uses for a literal `^` and `~`
+      (`PLAN.md`, *"Waiting on him"*, 4); if that one flips, those two stop
+      composing and nothing else on the page changes. **Log:** none; the
+      paste is the answer.
 
 ## 8. Sublime's find panel over a PDF, and what came with it — new, 2026-09-13
 
@@ -136,6 +140,16 @@ with it: the page-number lines are empty and each page has a title instead
 which hides what Sublime paints on the hidden line (step 4). Every piece was
 measured on Windows, build 4200, in the NativeFindProbe rounds; this is the
 first time it runs inside PdfPane.
+
+**Your sitting, and what is left of it.** §8b and §8c are worked through but
+for the boxes still open in them; every tick and every note of yours is in
+`docs/PLAN.md`, *"§8 in the editor, and the round it started"*. Four of your
+notes were defects, all four are fixed, and three of them need one press each
+from you — those are the §8c boxes. **A condition your sitting carries:** the
+fallback line you pasted reads *build 4200*, and PdfPane builds that string
+from `sublime.version()` as it prints it (`findui.fall_back`), so those notes
+are 4200's behaviour, while every number the rig took is 4213's. Where the two
+disagree, the build is the reason and neither is wrong.
 
 This section gathers what were sections 8 to 11, in the order of one
 sitting, grouped by what you have open. **8a** needs an old checkout, so do
@@ -177,61 +191,10 @@ answers it; *none* means your eye is the answer.
 
 ### 8b. One PDF tab, nothing searched: the titles and the scheme
 
-`tests/fixtures/verify.pdf`, which has an outline, and `slides.pdf`, which
-has none. Start on Breakers.
+`tests/fixtures/verify.pdf`, which has an outline, and `truncated.pdf`, which
+has none — your correction of the sitting: `slides.pdf` HAS one (four
+entries, *"Folie 1: Techniques"* and its three siblings).
 
-- [ ] **Breakers, then Mariana.** **Working:** a PDF tab looks exactly as
-      before, the same colour around and between the pages and the same
-      title colour. **Log:**
-      `window.active_view().settings().get("color_scheme")` names a file
-      in `Packages/User/PdfPane/`, and the console has no *"Unable to
-      find"*.
-- [ ] **The titles sit at the bottom of the strip**, just above the paper,
-      and **follow a change of the editor's font size**: `font_size` in
-      your Preferences, not ctrl+plus, which zooms the PDF. At a small font
-      (line height 13) the title drops to 10 px. **Working:** nothing jumps,
-      and no gap between pages changes. **Log:** none.
-- [ ] **A dark scheme**, and scheme-matched dark mode. **Working:** the
-      title reads as quieter than the page and is still legible. **Log:**
-      none.
-- [ ] **A document with no outline** (`slides.pdf`). **Working:** every
-      title reads `page N of M` alone, with no `·`. **Log:** none.
-- [ ] **A very long section title**, or a window narrowed until one is cut.
-      **Working:** it ends at a word with `…`, raises no horizontal
-      scrollbar at fit-width, and shows whole as a tooltip on hover. The
-      tooltip is a `title` on a `div`, which has never been measured (only
-      on an `<a>` and a bare `<img>`); if none appears, that is the answer,
-      and README's *"shown whole on hover"* (What it does) changes.
-      **Log:** none.
-- [ ] **A cut keeps the last whole word that fits** (fixed 2026-09-13), in a
-      title and in the status bar's section. **Working:** when a word ends
-      right where the room runs out, it stays: *"2.1 Estimation of the
-      parameters under uncertainty"* on a page with room for exactly *"2.1
-      Estimation of the parameters"* reads that, not *"2.1 Estimation of
-      the…"*. **Log:** none.
-- [ ] **A narrow centred page** (Fit page, or a portrait page in a wide
-      window). **Working:** the title starts at the paper's left edge, not
-      the window's. **Log:** none.
-- [ ] **With `"debug": true`, an ordinary document at fit-width.**
-      **Working:** no console line *"a page title ran … px past its page"*.
-      One there means the layout measured wider than the paper and its pad
-      for a reason that is not a title, and every title is being cut
-      shorter than it needs to be. **Log:** that line; send it.
-- [ ] **Nothing is printed on every activation.** Move between a PDF tab
-      and another tab a few times. **Log:** no PdfPane line for it.
-- [ ] **A switch between schemes** with a PDF tab open. **Working:** the tab
-      follows about a second after you settle on a scheme, a second and a
-      half the first time that scheme is used; in scheme-matched dark mode
-      the paper follows in the same moment. **Log:** nothing in the
-      console.
-- [ ] **UI: Select Color Scheme does not list the generated files** (they
-      are `.hidden-color-scheme` since the second build of step 4). The
-      first build wrote `.sublime-color-scheme` files into the same folder,
-      and those DO show there: delete them by hand, once. **Log:** none.
-- [ ] **Hovering schemes in the picker**, then keeping one. **Working:**
-      `Packages/User/PdfPane/` gains at most the file of the scheme kept,
-      not one per scheme hovered, and none at all after escape. **Log:**
-      the folder's listing.
 - [ ] **`"auto"` with an OS switch** (`"color_scheme": "auto"` in your
       Preferences). **Working:** the tab follows the OS like any other tab;
       in scheme-matched dark mode the paper follows once the tab is next
@@ -241,221 +204,140 @@ has none. Start on Breakers.
 - [ ] **The panel switcher** lists no `pdfpane_scheme` panel: the scheme is
       read through output panels created unlisted and never shown. **Log:**
       none.
-- [ ] **`PdfPane: Probe the minimap`** on a PDF tab. **Working:** the four
-      sets still show in their four colours. The generated scheme has no
-      rule for `region.bluish` and the others, and what Sublime draws then
-      has not been looked at. **Log:** none.
 
 ### 8c. The find panel over one PDF tab
 
-A long document at fit-width, the panel opened with ctrl+f.
+Worked through in the §8 sitting. What is left is what the three panel fixes of
+2026-09-23 need from you — the fourth, the accents, is section 6 — plus the
+doors that round opened. A long document at fit-width, the panel opened with
+ctrl+f.
 
-- [ ] [panel] **Opening the panel moves nothing.** ctrl+f with a query already in
-      the field. **Working:** no match is stepped to and the view stays
-      where it is. **Log:** a `landing …` line ending `[calibration N]`
-      right after opening (the one find PdfPane runs to read the toggles),
-      and no `act` line after it.
-- [ ] [panel] **Typing mid-page.** Scroll to the middle of a page, so that no gap
-      between pages is on screen, and type a word, slowly, then fast.
-      **Working:** the view does not move, not even for one frame; once you
-      stop, the first match from that page on is highlighted and scrolled
-      to. **Log:** `landing … right after a keystroke`, then `act
-      research`.
-- [ ] [panel] **The buttons.** Find and Find Prev. **Working:** each click one match
-      forward or back, two quick clicks two matches, in the order clicked;
-      the view goes to the match and never visibly to a gap first. **Log:**
-      one `landing …: next` or `: prev` per click.
-- [ ] [panel] **The toggles.** Case, whole word, and regex on a query with a
-      metacharacter: `colou?r` finds nothing literally in ordinary prose,
-      and *colour* and *color* as a regex. **Working:** each click searches
-      again with the option, from the page you are on. It is also the check
-      that Sublime's regex engine agrees with the one PdfPane builds the
-      decoys with. **Log:** `landing …: research`; if the regex toggle does
-      not change what is found, send the diagnostics.
-- [ ] [panel] **Options set elsewhere.** Turn regex on in the find panel of a code
-      tab, go back to the PDF, press enter on the same query. **Working:**
-      the search is a regex search. **Log:** the `[calibration N]` landing
-      when the panel opened.
-- [ ] [panel] **Find All**, the button and its key. **Working:** the status bar
-      counts every match in the document. **Log:** `landing …: all`, and
-      for the key a `pre find_all` line before it.
-- [ ] [panel] **enter, shift+enter and F3 in the panel, F3 and shift+F3 in the
-      tab.** **Working:** they walk exactly as Find and Find Prev do: the
-      same matches, in the same order. **Log:** `pdf_pane_find_step ran`
-      for a key in the panel, and `act next` or `act prev` for each.
-- Escape, then F3, is section 3's F3 check: do it here.
-- [ ] **The Find menu's Find Next and Find Previous**, the panel closed.
-      **Working:** each press one match forward or back, like F3 and
-      shift+F3, Find Previous too from its first press. **Log:** `landing
-      …: next` or `: prev`, with no `pre` line: a menu reaches no hook.
-- [ ] [panel] **Find ▸ Find… from the menu**, with nothing searched yet in the tab,
-      then a toggle and Find Prev. **Working:** the toggle searches again,
-      Find Prev steps back. **Log:** `landing …: research`, then `: prev`.
-- [ ] **The console in the find panel's place.** Search, open the console
-      (View ▸ Show Console) while the panel is up, close it, then Find ▸
-      Find… from the menu. **Working:** the field shows your query, never a
-      string of look-alike copies of it. **Log:** none.
-- [ ] [panel] **The hidden line stays hidden.** After every kind of press above.
-      **Working:** a `…` after the title of the page holding the search,
-      on that one line (three faint dots on a dark scheme, grey ones on a
-      light one), and nothing else of it: no highlight, no selection, no
-      caret. **Log:** none.
-- [ ] [panel] **Removing it, watched for a one-frame flash.** With the search's
-      page line on screen, empty the find field. **Working:** the `…` goes,
-      and the title and the page beside it never blink. **Log:** none.
-- [ ] [panel] **Edit ▸ Undo from the menu, the panel open and a search up** (it can
-      take back the hidden line). **Working:** the tab repairs itself within
-      an eighth of a second, without a visible flash, the `…` is back at
-      once, and Find and the toggles still work without typing anything
-      first. **Log:** `PdfPane: the buffer of … is not one line per page any
-      more -- rebuilding it`, once.
-- [ ] [panel] **Nothing steps by itself.** PdfPane's own edits of the hidden line
-      also move the selection. **Working:** while typing, and when the
-      search moves to another page, no step you did not ask for. **Log:** no
-      `act next` or `act prev` you did not press.
-- [ ] [panel] **A click far from the search's page line.** With the panel open,
-      click in the strip beside a title several pages from the match, and
-      press left or right arrow. **Working:** the view does not jump to the
-      page holding the search. Then the same with the panel closed, and
-      tell me what it does. **Log:** a `stray` landing at most, and no
-      `act`.
-- [ ] [panel] **The last page.** A match in the lower half of the last page.
-      **Working:** the view goes there once and stays. **Log:** the
-      diagnostics hold no line *"a view restore lost its retry too"*.
-- [ ] [panel] **In selection, on and off.** Turn In Selection on, then press a
-      toggle (case, say) and type a letter. **Working:** the status bar
-      says *"PdfPane: In selection means nothing in a PDF"*, the search runs
-      again, and the options stay as they were; turned off, no message, and
-      the toggles work as before. **Log:** a `landing …` line whose reason
-      says `the current set`.
-- [ ] [panel] **A double-click across the fold**, and a triple-click on the page
-      line holding the `…`. **Working:** nothing is searched or stepped, and
-      the `…` stays one `…`. **Log:** `stray` landings, and no `act`.
-- [ ] **ctrl+c, then ctrl+x, on the host line.** Click beside the title of
-      the page holding the `…` so the caret is there. **Working:** the
-      status bar says *"PdfPane: Nothing is selected on the page;
-      right-click a word to copy a sentence or paragraph"*, and the
-      clipboard holds what it held. That needs Sublime to let the command
-      hook replace `copy` and `cut`, measured for `undo` and not for these;
-      if the decoys land on the clipboard, that is the answer, and README's
-      ctrl+c / ctrl+x bullet (The find panel) changes. Edit ▸ Copy from the
-      menu is known to copy the hidden line. **Log:**
-      `sublime.get_clipboard()` in the console.
-- [ ] **The fold keys**, with a search up: ctrl+shift+[ (fold) and
-      ctrl+shift+] (unfold), each with the caret on the host line and on
-      another page line; ctrl+k ctrl+1 (fold by level), ctrl+k ctrl+j
-      (unfold all) and ctrl+k ctrl+t (fold tag attributes). **Working:**
-      none of them does anything: the `…` stays folded, nothing else
-      folds, and no page moves; if one does, README's fold bullet (The
-      find panel) changes. The same hook question as copy. Edit ▸ Code
-      Folding from the menu reaches no hook and is not part of this.
-      **Log:** none.
-- [ ] **ctrl+h** in a PDF tab. **Working:** the find panel opens, not the
-      replace panel, and the status bar says *"PdfPane is a reader; nothing
-      to replace"*. The same hook question, for `show_panel`; if the
-      replace panel opens, README's ctrl+h bullet changes. **Log:** the
-      status bar.
-- [ ] **ctrl+i and shift+ctrl+i** in a PDF tab. **Working:** they open the
-      find panel, as ctrl+f does. With the focus in the find field they are
-      Sublime's own and open its incremental find over the PDF: tell me
-      what that does. **Log:** none.
-- [ ] [panel] **alt+f3 (Find All Under)**, once with the focus in the tab and once
-      in the find field, with the panel open and closed. **Working:** the
-      field's query is searched from the FIRST page and its first match
-      shown (your decision of 2026-09-13); with the field empty, find opens,
-      as F3 does. The press in the field reaches PdfPane only if Sublime
-      lets the hook replace `find_all_under`, the same hook question as
-      copy. Find All, the count, stays on the panel's button and in the
-      palette. **Log:** `act first`; from the field, `find_all_under: answered
-      with a replacement` before it.
+- [ ] [panel] **In selection, on and off — with the message it says now.**
+      Your note was *"not reacting on it. Instead, The buttons don't act
+      anymore, as (I guess) Sublime is stuck in the current selection"*, and
+      the guess was right: while the option is on Sublime clamps every
+      search — Find, Find Prev, enter and a keystroke — into the parked
+      selection, and nothing in PdfPane can read the option. Turn In
+      Selection on, press a toggle, type a letter, then press Find.
+      **Working:** the bar says *"PdfPane: the search stayed inside the
+      selection; if In selection is on, that is why"*, the search that
+      follows does not paint over it, and no tab goes to the prompt. What it
+      will still NOT do is step: a button carries no command name, so its
+      verb comes from where Sublime's find landed, and with the option on
+      that is always the park — which reads as a re-search from the page you
+      are on. The keys (enter, F3, shift+F3) do step, because PdfPane sees
+      their names first. Turned off, no message and the toggles work as
+      before. **Log:** a `landing …` line whose reason says `the current
+      set`, and no `fallback to the prompt` line.
+- [ ] **ctrl+h** in a PDF tab — your note was *"nothing in status bar"*.
+      Sublime's own *"N characters selected"* took the line as soon as the
+      decoys were parked, so it is on the tab's own keyed status now.
+      **Working:** the find panel opens, not the replace panel, and the bar
+      says *"PdfPane: this is a reader; nothing to replace"* — still there to
+      read after the park, for some six seconds. **Log:** the status bar, and
+      `window.active_view().get_status("pdfpane_find")` in the console.
+- [ ] **ctrl+h while a held line is up** (new, 2026-09-23). With *"reading
+      the text…"*, *"looking up the source…"* or a warning still on the bar,
+      press ctrl+h. **Working:** both lines are readable and the held one is
+      not wiped — they are two keys, `pdfpane_sync` and `pdfpane_find`.
+      **Log:** the bar, and both `get_status` values.
+- [ ] [panel] **An arrow key after a stray click** — the open half of your
+      *"jumps"*. The click itself is fixed: with the panel open and with it
+      closed the view stays where you clicked. An arrow key after it still
+      jumps to the search's page in three of the four orders tried, so this
+      box records what it does rather than what it should do. Click in the
+      strip beside a title several pages from the match, press left or right,
+      and tell me where the view ends up — once with the panel open and once
+      with it closed (the closed case had no check of any kind before
+      2026-09-23). **Log:** a `stray` landing at most, and no `act`.
+- [ ] **Replace and Replace All from the replace panel's own two inputs**
+      (new, 2026-09-23, from your note: *"nothing prevents me from opening it
+      in a non-PdfPane Tab and switching to the pdf tab then, same for
+      replacement"*). Open the replace panel over a code tab, switch to a PDF
+      tab, and press each of them with the focus in the query field and again
+      in the replace field. **Working:** *"PdfPane: Replace -- this is a
+      reader"* and *"PdfPane: Replace All -- this is a reader"*, and nothing
+      is written. Until 2026-09-23 only the tab being read-only stopped them,
+      silently. **Log:** `replace_next: answered with a replacement`.
+- [ ] **alt+f3 from the replace panel's inputs and from incremental find's**
+      (new, 2026-09-23). **Working:** nothing of PdfPane's runs there —
+      Sublime's own Find All Under gets the key, because ours searches the
+      FIND panel's query and in those fields that is text you are not looking
+      at. **Log:** `find_all_under: in a find-family input that is not the
+      query field, left alone`.
+- [ ] **ctrl+i in the find field: what came back?** Your note was *"inside
+      the find panel it opens the original again"*, and which "the original"
+      was decides whether anything has to change: Sublime's find panel with
+      your query, or PdfPane's own prompt? **Log:** `window.active_panel()`
+      right after it, and the diagnostics.
+- [ ] **One landing per keystroke, in YOUR editor** (new, 2026-09-23). One
+      letter typed into the find field is written into FOUR of Sublime's
+      widgets, and PdfPane heard two of them until `is_find_widget` was
+      narrowed — `findui.typed` ran twice per letter, 1.8 ms apart, and on
+      the tree before the fix the first letter sent the tab to the prompt.
+      It hears one now in a clean 4213 with no other packages and no find
+      history; yours has both. ctrl+f on an empty field, type a word slowly,
+      then send the diagnostics. **Working:** one `landing … right after a
+      keystroke` per letter, and no `fallback to the prompt`. **Log:** the
+      `landing` lines, and any `fallback` line.
 - [ ] **Find ▸ Quick Find All from the menu** in a PDF tab. It reaches no
       hook: Sublime runs its own Find All Under over the hidden line, and
       if that selects several matches, PdfPane counts them as Find All.
-      Tell me what it does. **Log:** `landing …: all`, or a `stray`.
-- [ ] **ctrl+d (Quick Add).** **Working:** the status bar says *"PdfPane:
-      Quick Add Next, which needs a text selection"* and nothing is
-      selected; if Sublime's Quick Add runs instead, README's Find Under /
-      Quick Add bullet changes. **Log:** `find_under_expand: answered with a replacement`.
+      Tell me what it does — it was ticked in the sitting without saying
+      which, and which is the only thing it asks. **Log:** `landing …: all`,
+      or a `stray`.
+- [ ] **A fallback while you read normally.** If a tab ever goes to the
+      prompt by itself, send the diagnostics: the trace is the whole
+      diagnosis. The one in your §8 notes — *"I don't know what I did, as I
+      can't repro"* — is explained (a typed landing inside the park, which no
+      longer falls back), but nobody has reproduced your sequence.
+- Escape, then F3, is section 3's F3 check: do it here.
 
 ### 8d. Measurements with the panel open: send me the lines
 
 None of these has a right look; each is a question about Sublime that
 decides whether a fallback signal can fire, or fires when it should not.
+**Ten of the fourteen were answered on 2026-09-23** — two of them in half — by a rig
+that drives a real build 4213 (`../PdfPane-Rig`, `ANSWERS.md`); those rows are in
+*Answered*, and
+`docs/PLAN.md` records what that rig can never answer. What is left here is
+what only a sitting can reach.
 
-- [ ] [panel] **Where does typing search from?** ctrl+f on an EMPTY field, type a
-      word slowly, one letter at a time, and send the `landing … right after
-      a keystroke` lines. The first letter never lands. On the second,
-      `predicted=True` means it searched from the caret PdfPane put down
-      when the panel opened (rule 1's origin); `predicted=False` there sends
-      the tab to the prompt, which is the signal working or the model being
-      wrong. On later letters `predicted=False` is only recorded: Sublime
-      then searches somewhere the plan did not predict. Opened with a
-      query, no letter is a signal. If a tab falls back while you type
-      normally, send the diagnostics. **Log:** the `landing … right after a
-      keystroke` lines, one per letter after the first.
-- [ ] [panel] **When does Sublime report a selection change?** Run
-      `sublime.log_commands(True)` in the console first, close it, then
-      ctrl+f and search; then send the diagnostics. Its `landing
-      …` lines show whether an event of PdfPane's own edits and parks ever
-      reached the handler (it should not), and whether the calibration's
-      landing arrived at all (a `[calibration N]` line right after opening
-      the panel). **Log:** the `landing …` lines, and the `[calibration N]`
-      one.
-- [ ] [panel] **A find that never reports its landing.** Press Find five times.
-      **Log:** five `landing …: next` lines; fewer means Sublime sometimes
-      applies a find without telling the plugin.
 - [ ] [panel] **In Selection and Find Prev.** Turn In Selection on and press Find
       Prev. **Log:** the `landing …` line should end in `anomaly=True`; `:
       prev --` with `anomaly=False` means the closed-panel reading took it.
-- [ ] [panel] **Has Sublime scrolled already when PdfPane hears the landing?**
-      Mid-page, press Find. PdfPane records `view.viewport_position()`
-      inside the landing's event as where Sublime's find put the view; if
-      Sublime centres the found line only after the event, that reading is
-      your own position and the restore signal can never fire. **Log:** the
-      `landing …` line.
+      **Only you can do this:** In Selection's state is readable by nobody,
+      not by PdfPane (its button dispatches nothing) and not by the rig, so a
+      run cannot even show that the option went on rather than off. The rig's
+      attempt produced no landing at all, which is equally consistent with
+      "nothing to search inside" and with "a find applied without reporting".
 - [ ] [panel] **When a set of ours is lost, what does Sublime show?** Only if you
       ever see the view jump back to the page holding the `…` after a Find:
       is it Sublime's own landing again, or the selection where PdfPane
       parked it since (which moves to the page of the match)? PdfPane counts
       both as Sublime undoing it. **Log:** the diagnostics, right after.
-- [ ] [panel] **Does `on_modified` fire once per change?** A select-all then one
-      typed letter, a paste, ctrl+z in the field, an IME commit if you use
-      one, and the history arrows ↑/↓. **Log:** for each, how many `buffer
-      modified in` lines it made, and whether a history recall shows a
-      `landing …` line.
-- [ ] [panel] **After the field is emptied, does the next letter never land?** Type
-      a letter, delete it, type another. **Log:** no `landing …` right
-      after the second letter means it behaves like the very first
-      keystroke, which the typed signal's count assumes.
+- [ ] [panel] **Does `on_modified` fire once per change — for the changes that are
+      not a typed letter?** A typed letter is answered (four widgets, one
+      `findui.typed` since 2026-09-23). Left: a select-all then one typed
+      letter, a paste, ctrl+z in the field, an IME commit if you use one, and
+      the history arrows ↑/↓. **Log:** for each, how many `buffer modified
+      in` lines it made, and whether a history recall shows a `landing …`
+      line.
 - [ ] [panel] **A keystroke between the field activating and the next tick.** Open
       Find ▸ Find… from the menu and type at once, as fast as you can.
       **Working:** the query comes out as typed. PdfPane shows the panel
       again a tick after the field activates, which selects the field's
       text; a keystroke landing before that would be overwritten. **Log:**
       none.
-- [ ] **Folding what is folded already.** With a search up, run
-      `v = window.active_view(); r = v.folded_regions()[0]; s = list(v.sel()); v.fold(r); print(s, list(v.sel()))`
-      and send the line: do the two selections differ? PdfPane no longer
-      folds a region that is folded already, in case they do. Opening the
-      console parks the selection first, which does not matter here: both
-      selections are read after it. **Log:** the printed line.
-- [ ] [panel] **Can a PDF tab scroll horizontally?** Zoom in (ctrl+=) until the page
-      is wider than the tab, then scroll sideways. If it can, press Find and
-      scroll sideways at once: the tab must stay on Sublime's panel, since a
-      view left at the x Sublime's find scrolled to counts as its undoing,
-      and your own sideways scroll as nothing. And zoomed past fit-width:
-      does the view keep its x after a Find, or jump sideways? PdfPane puts
-      x back like y. **Log:** no `fallback to the prompt` line.
-- [ ] **The real bottom**, at fit-width and zoomed in (with a horizontal
-      scrollbar):
-      `v = window.active_view(); v.set_viewport_position((0, 1e9), False); print(v.viewport_position()[1], v.layout_extent()[1] - v.viewport_extent()[1])`
-      Are the two numbers equal, and within how many px? Then zoom (ctrl+=)
-      and run it again at once: has `layout_extent` moved yet? **Log:** the
-      printed numbers.
-- [ ] **Is a View a new object every time?**
-      `window.views()[0] is window.views()[0]` should print `False`, and
-      `==` should print `True`. PdfPane compares tabs by id because of it.
-      **Log:** the two printed values.
+- [ ] [panel] **Can a PDF tab scroll horizontally, with a find in the middle of
+      it?** The platform half is answered: the furthest x is `layout_extent −
+      viewport_extent + 17`, so even at fit-width there are 4 px to scroll.
+      Left is the `[panel]` half: press Find and scroll sideways at once —
+      the tab must stay on Sublime's panel, since a view left at the x
+      Sublime's find scrolled to counts as its undoing, and your own sideways
+      scroll as nothing. And zoomed past fit-width: does the view keep its x
+      after a Find, or jump sideways? PdfPane puts x back like y. **Log:** no
+      `fallback to the prompt` line.
 - [ ] [panel] **Does typing in a reversed find panel search backward?** Only if you
       have a binding with `"reverse": true` for the find panel: type a word
       into it over a PDF. PdfPane arms no typed signal for such a panel.
@@ -475,9 +357,12 @@ decides whether a fallback signal can fire, or fires when it should not.
 - [ ] [panel] **Two PDFs side by side**, the panel open. **Working:** every click
       between them leaves the focus in the tab clicked, never in the find
       field. **Log:** none.
-- [ ] [panel] **Does PdfPane's own show_panel reach the command hooks?** With the
-      panel open, click into the other PDF tab, then send the diagnostics.
-      **Log:** is there an `on_window_command saw show_panel` line right
+- [ ] [panel] **Does the tab switch's own show_panel reach the command hooks?**
+      With the panel open, click into the other PDF tab, then send the
+      diagnostics. PdfPane's own `show_panel` does reach them — every ctrl+f
+      over a PDF tab logs `on_post_window_command saw show_panel` (the rig,
+      one window and one tab) — but the re-show after a switch has never been
+      seen. **Log:** is there an `on_window_command saw show_panel` line right
       after the tab switch? PdfPane no longer depends on it, but a "no"
       means the diagnostics miss those.
 - [ ] [panel] **A tab closed in front of others.** With the panel open and three
@@ -633,6 +518,59 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| A page `mutool draw` refuses (`verify.pdf` page 69): does it look different from a page still loading, and does the bar say so only while you are on it? | **Yes** — confirmed in the editor, the §8 sitting. |
+| And the failed sheet in plain and in `invert: "on"`? | **Yes**, and there is none in scheme-matched dark mode, which is right: that renderer never counts separations and simply draws the page. |
+| Does search still work in a document with an unreadable page? | **Yes** — page 70's phrase is found, the *no match* line carries *"(page 69's text could not be read)"*, and Extract text shows page 70's text with page 69 empty. |
+| Does Copy ▸ Sentence on a list without full stops give ONE item now? | **Yes** — and the run found the next bug: *"`¨a` is not being handled in copy"*. Fixed 2026-09-23 at the same two exits as the ligatures (`pdftext.for_export`); `PLAN.md`, *"Standalone accents in copied text"*. |
+| And is prose with a spaced dash not broken by it? | **Yes** — one sentence. |
+| Do the pages, the gaps and the title colour look as they did before steps 1 and 4? | **Yes**, on Breakers and on Mariana, with the generated scheme named in `Packages/User/PdfPane/` and no *"Unable to find"*. |
+| Do the titles sit at the bottom of the strip and follow the editor's font size? | **Yes**, and nothing jumps. |
+| A dark scheme, and scheme-matched dark mode? | **Yes** — quieter than the page and still legible. |
+| A document with no outline: does every title read `page N of M` alone? | **Yes, on `truncated.pdf`** — and the check named the wrong fixture: *"slides.pdf has titles"*, four outline entries, verified with `mutool show`. |
+| A very long title: cut at a word with `…`, no horizontal scrollbar, and shown whole as a tooltip? | **Yes, all three** — *"works. I zoomed out until it has been shortened. Tooltip correct, ellipsis appears in bounds"*. So a `title` on a minihtml `div` does show a tooltip, and README's *"shown whole on hover"* stands. |
+| Does a cut keep the last whole word that fits? | **It fits the bounds and sometimes drops one word more than it must** — his case at 26 %: *"Symbol-font list (MarVoSym, extracts..."* where *"extracts as..."* would have fitted. His verdict: *"is fine, in my opinion. But if you expected something different, I want you to know."* `PLAN.md` has the numbers; the direction that was the bug is gone. |
+| A narrow centred page: does the title start at the paper's left edge? | **Yes.** |
+| With `"debug": true`, any *"a page title ran … px past its page"*? | **None.** |
+| Is anything printed on every activation? | **No.** |
+| Does a scheme switch reach a PDF tab, and silently? | **Yes** — the only console lines were his own Terminus fork's *"Theme adaptive generated"*, twice; nothing of PdfPane's. |
+| Does UI: Select Color Scheme list the generated files? | **No** — they are `.hidden-color-scheme`; the first build's `.sublime-color-scheme` files did show, and were deleted by hand once. |
+| Hovering schemes in the picker: one file per scheme hovered? | **No** — at most the one kept, and none after escape. |
+| `PdfPane: Probe the minimap` on a PDF tab: do the four sets still show? | **The probe cannot answer any more:** *"funny bro, they can't show at all, as we don't have the literal 'X / Y' text anymore, so nothing to highlight"* — the page lines are empty since step 1, and an empty line's region draws nothing, control included. What that costs, and the one way left to draw it, are in `PLAN.md`. |
+| Does opening the find panel move anything? | **No** — the calibration landing right after it, and no `act` line. |
+| Typing mid-page: does the view move before you stop? | **No, not even for a frame**, and then the first match from that page on is highlighted and scrolled to. |
+| Find and Find Prev, the panel's own buttons? | **One match each, in the order clicked** — so the buttons do report their landings in his editor, which is what the whole design rests on. |
+| The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. |
+| Options set in another tab's find panel? | **Read by the calibration landing when the panel opens.** |
+| Find All, the button and its key? | **It counts every match in the document.** |
+| enter, shift+enter and F3 in the panel, F3 and shift+F3 in the tab? | **They walk exactly as the buttons do**, the same matches in the same order. |
+| The Find menu's Find Next and Find Previous with the panel closed? | **One match each, Find Previous from its first press** — and the rig measured five presses giving five landings, panel open and closed. |
+| Find ▸ Find… from the menu, then a toggle and Find Prev? | **A re-search, then a step back.** |
+| Does the console in the find panel's place leave the query alone? | **Yes** — no string of look-alike copies. |
+| Does the hidden line stay hidden after every kind of press? | **Yes** — a `…` after the title of the search's page, and nothing else of it. |
+| Emptying the field: a one-frame flash? | **None.** |
+| Edit ▸ Undo from the menu with a search up? | **The tab repairs itself, the `…` is back at once, and the panel still works without typing first** — one *"is not one line per page any more -- rebuilding it"* line. |
+| Does anything step by itself while PdfPane edits the hidden line? | **No.** |
+| A click far from the search's page line, then an arrow key? | **It jumps** — *"jumps"*, without saying whether the panel was open, closed or both. The click is fixed both ways (2026-09-23); the arrow key is open, in §8c. |
+| A match in the lower half of the last page? | **The view goes there once and stays**, with no *"a view restore lost its retry too"*. |
+| In selection, on and off? | **It bit:** *"not reacting on it. Instead, The buttons don't act anymore, as (I guess) Sublime is stuck in the current selection"* — the guess was right, and both halves are fixed (what the tab says, and the fallback it must not fire). Re-check open in §8c. |
+| A double-click across the fold, and a triple-click on the host line? | **Strays, no `act`, and the `…` stays one `…`.** |
+| ctrl+c and ctrl+x on the host line? | **Refused with the sentence, and the clipboard kept what it held** — so Sublime does let the hook replace `copy` and `cut`, and README's bullet stands. |
+| The five fold keys with a search up? | **None of them does anything** — the ring shows `fold` and `fold_by_level` answered with `pdf_pane_ignore`, so README's fold bullet stands. The same run caught a fallback he could not reproduce; `PLAN.md` explains it. |
+| ctrl+h in a PDF tab? | **The find panel opens — and the bar said nothing:** *"nothing in status bar"*. Sublime's own *"N characters selected"* took the transient line as soon as the decoys were parked; on a keyed status since 2026-09-23. Re-check open in §8c. |
+| ctrl+i and shift+ctrl+i in a PDF tab? | **They open the find panel.** In the field they are Sublime's own: *"inside the find panel it opens the original again"*, and *"nothing prevents me from opening it in a non-PdfPane Tab and switching to the pdf tab then, same for replacement"* — two seams, both his call, in `PLAN.md`; what "the original" was is open in §8c. |
+| alt+f3 with the focus in the tab and in the field, panel open and closed? | **The field's query from the first page**, and `find_all_under: answered with a replacement` for the press in the field. |
+| ctrl+d (Quick Add)? | **Refused with its sentence, and nothing selected.** |
+| Where does typing search from — does the first letter land? | **It lands, on 4213**: one landing per letter, decoded `predicted=True`, at `(4, 5)` (the rig, candidate runs `20260923-013031` and `-013142`). §8d's premise *"The first letter never lands"* was 4200's, and two boxes rested on it. |
+| When does Sublime report a selection change? | **Inside the same turn of the main loop as the keystroke** — the modification, `findui.typed`, all four widgets' selection moves, the tab's own move and the decoded landing share one frame over 5.85 ms; the next frame is 12.1 ms later and starts with PdfPane's 0 ms restore (rig `20260923-013313`). That retires `Viewer.busy()`'s *"which nothing has measured"*. |
+| Does Sublime ever apply a find without reporting its landing? | **No** — five Find ▸ Find Next presses, five landings, panel open (`20260923-014547`) and closed (`20260923-015414`); his own button clicks in §8c agree. The same menu item arrives as a **window** command when the panel has the focus and as a **text** command when the tab has it. |
+| Has Sublime scrolled already when PdfPane hears the landing? | **Yes** — 447 px away vertically for a typed landing, and 695 px ACROSS for a menu Find Next. What PdfPane reads inside the landing is Sublime's post-find position, not the reader's. |
+| Does `on_modified` fire once per typed letter? | **No — the letter is written into FOUR of Sublime's buffers**, and PdfPane heard two of them (`find:input` and `incremental_find:input`) until 2026-09-23, so `findui.typed` ran twice per letter, 1.8 ms apart. All twelve panel widgets exist before ctrl+f is ever pressed. The other changes (a paste, ctrl+z, an IME commit, the history arrows) are still open in §8d. |
+| After the field is emptied, does the next letter land? | **Yes, exactly as the first one does** (rig `20260923-013410`). |
+| Folding what is folded already: do the two selections differ? | **No.** `view.fold()` on a folded region returns `False` and moves no selection — caret inside it, or spanning it — and `unfold()` answers a list of Regions, not a bool. Measured with no find panel open. |
+| Can a PDF tab scroll horizontally, and how far? | **The furthest x is `layout_extent − viewport_extent + 17`** — 4 px even at fit-width, where the arithmetic says none — and where nothing scrolls sideways Sublime does not clamp x at all. The `[panel]` half is open in §8d. |
+| The real bottom, and does `layout_extent` lag a zoom? | **`viewport_position()[1]` equals `layout_extent − viewport_extent` to 0.0 px**, at five zooms and with a horizontal scrollbar present (which costs exactly 15 px of viewport height), and `layout_extent` has already moved when the zoom command returns. `viewport.py`'s *"How much a little is was never measured"* is corrected. |
+| Is a View a new object every time? | **Yes** — `is` is False, `==` is True, `hash()` agrees, and a set of the two holds one element. |
+| Does PdfPane's own `show_panel` reach the command hooks? | **Yes** — every ctrl+f over a PDF tab logs `on_post_window_command saw show_panel`, right after the find widget activates. Measured with one window and one tab; the re-show after a tab switch is still open in §8e. |
 | Does the right-click menu drop the text entries over BLANK paper? | **Yes** — confirmed 2026-09-11. Word, Line, Sentence, Paragraph, Highlight and *Open the source* are all gone there; Copy keeps *All text on this page* and the note is still offered. |
 | …and bring them back in the gap between two rows? | **Yes** — the gate uses the same snap as the press. |
 | Does that gate work on an ordinary PDF, not only a SyncTeX one? | **Yes** — every document has indexed on open since 2026-08-29. |
@@ -711,8 +649,20 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 ## Standing platform facts
 
-Not checks — facts about minihtml on one build, which is why they stay:
+Not checks — facts about minihtml and about Sublime's own surfaces on
+one build, which is why they stay:
 
+- **A `title` on a minihtml `div` shows a tooltip.** Measured in the editor
+  in the §8 sitting, on a page title cut with `…`: *"Tooltip correct,
+  ellipsis appears in bounds"*. Until then it had only ever been measured on
+  an `<a>` and on a bare `<img>`, and README's *"shown whole on hover"* rested
+  on the gap.
+- **Sublime's own writer owns the transient status line.** As soon as a
+  non-empty selection is parked it writes *"N characters selected"* over
+  whatever `status_message` put there, and the line does not come back when
+  the selection collapses. A message that has to survive a park belongs on a
+  keyed `view.set_status` — measured again on 2026-09-23, from ctrl+h saying
+  nothing at all.
 - The later of two overlapping click targets takes the press. Since M8 a
   press carries its own coordinates, so this no longer decides *what is
   clicked* — it still decides which **tooltip** shows, because a `title`

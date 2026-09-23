@@ -103,7 +103,54 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Where 2026-09-13 left it — READ THIS FIRST
+## Where 2026-09-23 left it — READ THIS FIRST
+
+**728 tests, 19 probes.** (705 on 2026-09-13; the 23 new ones are the accent fix's.)
+
+**His §8 sitting happened, and it paid for the wait.** He worked through §8b and §8c in
+the editor and ticked them with notes beside the boxes. **Four of those notes were
+defects**, the round that followed found **two more of the same kind** in the find
+wiring, and it found the reason 361 green checks had stood over all six. Everything is
+fixed, in the tree, and green. Each one, with his words, is in *"§8 in the editor, and
+the round it started"* below; every box he ticked is one row in `docs/VERIFY.md`'s
+*Answered*.
+
+| his note | what it was | where the fix sits |
+| --- | --- | --- |
+| §6 *"`¨a` is not being handled in copy"* | mutool emits a standalone accent BEFORE its letter on a page with no composed glyph | `pdftext.for_export`, at both copy exits |
+| §8c *"not reacting on it. Instead, The buttons don't act anymore, as (I guess) Sublime is stuck in the current selection"* | In Selection clamps every search into the park, and a typed landing there was read as a fallback signal | `findui.IN_SELECTION`'s wording, the note the search defers to, and the `anomaly` guard in `landed()` |
+| §8c ctrl+h *"nothing in status bar"* | Sublime's own *"N characters selected"* painted the transient line over a tick later | `viewer.set_find_status`, on a key of its own |
+| §8c the click *"jumps"* | rule 10's re-park had no restore with the panel closed | `findui.landed` restores either way — **the click only**; an arrow key after it still jumps |
+
+**A rig exists now** (`../PdfPane-Rig`): it drives a real, portable build 4213 from
+outside and answered ten of `docs/VERIFY.md` §8d's fourteen measurements — two of them in
+half — including the two this
+file was waiting on — the one beside `Viewer.busy()` and the one beside
+`viewport.BOTTOM_SLACK`. What it can **never** answer is a limit on automation, written
+down below; everything in that class is his sitting's for good.
+
+**Next, and all of it in his hands:**
+
+* **The ten boxes left in `docs/VERIFY.md` §8c**: two that confirm a fix with one press,
+  the arrow key that is still a defect, five the round opened, and two standing requests.
+  §8d keeps six, all of them things a rig cannot reach.
+* **One copy, off `verify.pdf`'s OT1 page** (VERIFY §6). The accent fix is green in the
+  harness and has never run in an editor, which is where his `¨a` came from.
+* **The arrow key after a stray click** — the open half of his *"jumps"*. It turns on a
+  rule (`reader_position()` against `remembered_position()`), so it gets designed before
+  it is written.
+* **Five decisions**, under *"Waiting on him"* below. Each is marked in the code with a
+  `SEAM` comment, and each would undo a press of his behind his back, which is why none
+  was built.
+
+Then his follow-ups (the list after item 5, with *Find All as a list of every match* the
+newest), item 2's note editor, item 3's decisions, and M5.
+
+## Where 2026-09-13 left it — the build record
+
+**Overtaken on 2026-09-23 by the block above**, in two lines only: the count was 705 that
+day and is 728 now, and *"None of it has been confirmed in the editor yet"* was true then
+and is not now. Everything else here is what that date built, and stands.
 
 **705 tests, 19 probes.**
 
@@ -177,7 +224,9 @@ so both controls landed on the left and the question was never tested; where a c
 the right of a phantom lands; and the label readout.
 
 **Fixed 2026-09-11 on his go-ahead:** Sentence over a list without full stops now gives
-one item — see the next section; `docs/VERIFY.md` §6 asks for it on a real document.
+one item — see the next section; `docs/VERIFY.md` §6 asked for it on a real document, and
+it came back confirmed with the `¨a` finding beside it (2026-09-23); §6 is gone with the
+tick.
 
 **Also fixed 2026-09-11, on his request: ligatures in copied text.** Measured first — only
 Poppler ever passed a ligature code point on, and MuPDF never did — then spelled out where
@@ -321,6 +370,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       landed (Sublime highlighted the matches and moved no selection). The typing flag has
       to expire on its own, and the self-check cannot demand a landing per keystroke.
       Highlight matches on or off made no difference.
+      **On 4213 it DOES land** — one landing per letter, decoded `predicted=True` (the rig,
+      2026-09-23, `../PdfPane-Rig/ANSWERS.md` item 1). This item was measured on 4200 and
+      both readings stand: the builds differ. What survives is the rule — a landing per
+      keystroke cannot be demanded, so the flag still expires on its own — and what moves
+      is where the typed signal is judged (step 5, *"The typed signal"*).
    7. **Escape** (`hide_panel {"cancel": true}`) puts nothing back: selection and view are
       unchanged.
    8. **Moving the decoys outside a find command's frame does not scroll** (*"no move"*), so
@@ -453,6 +507,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        and enter normally, and the case toggle landed in the current set again; switching
        it off landed in the prev set like any toggle. So a calibration landing (a Find)
        cannot detect it, and a landing in the current set must never write the options.
+       **Falsified in part, 2026-09-23** (his run on 4213): Find and enter are clamped to
+       the park too, so with the option on *every* search lands in the current set, not
+       only a toggle's re-search. The conclusions above survive — a calibration landing
+       still cannot detect the option, and a landing in the current set must still never
+       write the options — but *"Find landed in the next set, Find Prev on the sentinel"*
+       is not what the editor does.
        *A click on the ellipsis* does not unfold the suffix: it leaves a caret at the fold's
        end and sends no unfold command. A double-click selected from the page number to
        the fold's end and a triple-click the whole line, with the suffix still folded; both
@@ -837,6 +897,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      scheme is set (the design no longer depends on it); whether `find_output_panel`
      finds an unlisted panel; whether an output panel inherits a project's scheme; and
      the minimap's colours on a PDF tab, since the scheme has no `region.*` rules.
+     **The minimap half is answered, and cannot be asked again in a PDF tab:** the page
+     lines are empty since step 1, an empty line's region draws nothing, and his run
+     found nothing there at all — *"funny bro, they can't show at all, as we don't have
+     the literal 'X / Y' text anymore, so nothing to highlight"* (§8 sitting; see
+     *"§8 in the editor, and the round it started"*).
 
    **Step 5 — the wiring.** It connects the decoder (step 3), the groundwork (step 2)
    and the scheme (step 4) to the viewer's search and to Sublime's panel, and retires
@@ -865,7 +930,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    - **Typing** (`on_modified` of the find field): rewrite the suffix for the new query,
      fold and park; record the viewport, since this event comes before Sublime's own
      search; and set the typed flag, which expires with the 180 ms coalescing, because
-     the first keystroke into an empty field never lands (step 0 item 6). After the
+     a first keystroke's landing cannot be counted on (step 0 item 6: on 4200 it never
+     landed, on 4213 it does). After the
      coalescing, `act(research)`; a typed landing only reads the options. A multi-line
      paste clears the suffix (rule 8).
    - **The pre-hooks.** `show_panel` for find over a PDF tab only collapses the
@@ -947,9 +1013,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        caret a closed panel leaves (the Find menu's Find Previous) it is a plain `prev`.
        From the reversed park (In Selection's Find Prev) it is `prev` with
        `anomaly=True`. `landed()` passes which was ours as `caret`. A differential fuzz
-       (124,512 cases) found no other decoding changed. For step 6: `anomaly` is only
-       traced so far, and In Selection's Find Prev lands on the current set's last copy
-       only in the harness (VERIFY §8).
+       (124,512 cases) found no other decoding changed. Since step 6 `anomaly` is not only
+       traced: it says what was seen on the status bar and keeps the options. And it is no
+       longer harness-only — his 2026-09-23 run on 4213 measured every search clamped to
+       the park with the option on, Find Prev included.
      - **`landing_waits()` needs a live watcher.** After a module reload (a Package
        Control upgrade), a suffix nobody laid is taken away rather than freezing the poll.
        Escape also empties the queued presses.
@@ -999,18 +1066,33 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      Builds below 4149 start on the prompt. This is what protects macOS and Linux, where
      B′ is unmeasured.
    - **A landing in the current set** (agreed 2026-09-13). "In selection" produces them
-     routinely (item 24), so they are not a fallback signal: the tab says *"In selection
-     means nothing in a PDF"*, the options stay as they were, and the landing is decoded as
-     a re-search. A landing in the current set never writes the options, whatever caused
-     it, because round 21 showed one misread sticking for the rest of the session. The
-     calibration landing cannot detect In selection (Find behaves normally with it on);
-     toggles and typing reveal it. Giving "In selection" a real meaning waits for text
-     selection on a page, a follow-up.
+     routinely (item 24), so they are not a fallback signal: the tab says what it saw --
+     *"the search stayed inside the selection; if In selection is on, that is why"*, the
+     honest wording of 2026-09-23, because nothing here can read the option -- the options
+     stay as they were, and the landing is decoded as a re-search. A landing in the
+     current set never writes the options, whatever caused it, because round 21 showed one
+     misread sticking for the rest of the session.
+     **Round 21's reading of Find is falsified** (his 4213 run, 2026-09-23): with the
+     option on Find, Find Prev and enter are clamped to the parked selection too, not only
+     a toggle's re-search, so they land in the current set like everything else. What
+     follows: the calibration landing still cannot detect In selection (it now looks like
+     a landing that changes no option either way), and a **typed** landing in the current
+     set is not a fallback signal — `landed()` was still treating `predicted=False` there
+     as one, and sent the tab to the prompt on the first keystroke with the option on
+     (fixed 2026-09-23). Giving "In selection" a real meaning waits for text selection on
+     a page, a follow-up.
    - **ctrl+i and shift+ctrl+i** (incremental find), and their macOS keys, are bound in a
      PDF tab to the command ctrl+f runs: one panel to support, not two.
-   - **The replace panel.** Its `show_panel` is replaced by the find panel and *"PdfPane
-     is a reader; nothing to replace"*. The Find menu's Replace… reaches no hook, but the
-     tab is read-only, so its buttons change nothing.
+   - **The replace panel.** Its `show_panel` is replaced by the find panel and *"PdfPane:
+     this is a reader; nothing to replace"*, said on the tab's own keyed status — the
+     transient line is painted over by Sublime's description of the park one tick later
+     (2026-09-23). The Find menu's Replace… reaches no hook, but the tab is read-only, so
+     its buttons change nothing. Replace and Replace All pressed **in the replace panel's
+     own inputs** are refused as well since 2026-09-23: `PdfPaneListener._find_applies`
+     asks `findui.is_find_family_widget`, which knows `replace:input:find`,
+     `replace:input:replace` and the three `find_in_files:input:*` besides `find:input`.
+     The query field's predicate, `findui.is_find_widget`, stays narrow: `find:input`
+     alone.
    - **`find_under`, `find_all_under` and Quick Add** are refused from the keys with
      today's messages. From the Find menu they reach no hook: they land, and the decoder
      reads them by position (several regions → Find All, anything else through rule 10).
@@ -1060,8 +1142,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
          `reader_position()`. This also fixed an older bug: a zoom inside the 32 ms got
          the pre-zoom position written back.
      - **The typed signal** fires only where rule 1 was measured: the first letter into
-       a panel opened on an empty field, judged at the second letter, since the first
-       never lands.
+       a panel opened on an empty field. On 4200 it was judged at the second letter,
+       since the first never landed; on 4213 the first letter lands and is the one judged
+       — `predicted=True` there, so nothing fires (the rig, 2026-09-23). Since that day
+       the shot is spent only on a landing this can read at all: a landing in the parked
+       current set is skipped, because it is never predicted BY CONSTRUCTION.
        - Rule 1 is disarmed by any landing that isn't typed (the calibration included),
          by a replaced panel (ctrl+i in the field), by escape, and never armed for a
          reversed panel.
@@ -1083,17 +1168,25 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      - **Vim modes:** Vintage or NeoVintageous counts as on when it isn't in
        `ignored_packages` and has `.py` files under `find_resources`. It is re-checked at
        every PDF tab's activation, and the message names the package.
-     - **A current-set landing:** it shows the In selection message, never writes the
-       options, and is acted on. **Deviation, judged sound in review:** In Selection's
-       Find Prev decodes as `prev`, not as the re-search this bullet says. Since step 5's
-       `"prev end"` start, the decoder knows that press, and round 21 measured it landing
-       in the sentinel anyway.
+     - **A current-set landing:** it says what was seen — *"the search stayed inside the
+       selection; if In selection is on, that is why"* (the honest wording of 2026-09-23;
+       nothing here can read the option) — never writes the options, and is acted on. It
+       is also **not** a fallback signal, typed or not: `landed()` was still reading its
+       `predicted=False` as one until 2026-09-23. **Deviation, judged sound in review:**
+       In Selection's Find Prev decodes as `prev`, not as the re-search this bullet says.
+       Since step 5's `"prev end"` start, the decoder knows that press. (Round 21 read it
+       as landing in the sentinel; that reading is falsified — see item 24 — so the
+       deviation stands on the `"prev end"` start alone.)
      - **The keys:**
        - ctrl+i and shift+ctrl+i (super+ on macOS) run `pdf_pane_find`.
-       - ctrl+h opens the find panel instead, with *"PdfPane is a reader; nothing to
-         replace"*.
+       - ctrl+h opens the find panel instead, with *"PdfPane: this is a reader; nothing
+         to replace"* — on the tab's keyed status since 2026-09-23, because Sublime's
+         description of the park paints over the transient line a tick later.
        - find_under and Quick Add are refused with the existing messages, and only
-         over a PDF tab or its find field: never in the console or another widget.
+         over a PDF tab or **a find-family input**: `find:input`, the replace panel's
+         `replace:input:find` and `replace:input:replace`, and the three
+         `find_in_files:input:*` (`findui.is_find_family_widget`, 2026-09-23). Never in
+         the console, incremental find's own field, or another widget.
      - **Find All Under** (alt+F3, and ctrl+super+g on macOS, a key from memory that
        VERIFY asks about): **his decision, 2026-09-13:** F3's search, started from the
        first page, through `act` as a new verb `first`.
@@ -1123,7 +1216,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      and escape closes the panel and clears the highlights. Settings: the `find_ui`
      bullet goes. "What it cannot do": the bullet about the panel's dead buttons goes,
      and B′'s limits come in (measured on Windows 4200 only, with the fallback to the
-     prompt elsewhere and below 4149; In selection means nothing in a PDF; a faint `…`
+     prompt elsewhere and below 4149; a search that stayed inside the selection; a faint `…`
      on the search's page line on light schemes; Edit ▸ Copy from the menu copies the
      hidden line; Find in Files over open files can match it). "How it works": one
      paragraph on hearing the panel through landings on an invisible line, pointing here
@@ -1289,9 +1382,313 @@ before deciding how big changing it is.
 - **The page syntax parses** — answered 2026-09-11: the console is silent when a PDF
   opens, and the lines carry `comment.line.page-number.pdfpane`. `pyyaml` would still let
   the suite catch a future break; offered, not decided.
-- **The failed page** — `VERIFY.md` §5's two checks wait on a fixture. This section used
+- **The failed page** — `VERIFY.md` §5's two checks wait on a fixture. *(All three were
+  confirmed in the §8 sitting and §5 is gone with them, 2026-09-23.)* This section used
   to say *"a truncated PDF is the cheapest way to make one"*, and that was never tried. It
   is probably wrong: see *"How to make a page that will not draw"* in the next section.
+
+## §8 in the editor, and the round it started  *(2026-09-23)*
+
+He worked through `docs/VERIFY.md` §8b and §8c in his editor and ticked them with notes.
+The notes are the record: four defects, two more the round found in the same wiring, and
+the reason a probe with 361 green checks had stood over all of them. Every tick is a row
+in VERIFY's *Answered*; this is what they changed.
+
+**The build his sitting ran on was 4200, and nobody wrote that down** — his own paste
+carries it. The fallback line he pasted reads *"build 4200 on Windows was not measured
+for"*, and `findui.fall_back` builds that string from `sublime.version()` as it prints
+it. Every rig number below is **4213**'s. Where the two disagree, the build is the
+difference and neither reading is wrong; the first letter of a typed search is exactly
+such a case.
+
+### The four he found
+
+**1. `¨a` in a copy** — his note under §6, *"`¨a` is not being handled in copy"*, written
+beside a box that was otherwise a pass. mutool hands over the accent BEFORE its letter
+whenever the page has no composed glyph, and Copy was the only exit that passed it on.
+Measured first, then fixed at the same two doors as the ligatures: see *"Standalone
+accents in copied text"* below for the whole of it, including the three limitations
+pinned by tests and the one question left for him. **It is the one fix of the four that
+has never run in an editor** — `status_probe` drives it through `_copy_done` and the
+fixture has an OT1 page now, and that is all — so VERIFY keeps one box for it (§6).
+
+**2. In Selection: the buttons go dead, and the message nobody saw.** His note:
+
+> not reacting on it. Instead, The buttons don't act anymore, as (I guess) Sublime is
+> stuck in the current selection
+
+**The guess was right, and it falsifies round 21.** With the option on, Sublime clamps
+*every* search into the parked selection — Find, Find Prev, enter and a keystroke alike —
+not only a toggle's re-search, which is what round 21 had read (step 0, item 24, now
+marked). Three things were wrong on top of it, and all three are fixed:
+
+* **The message was a confident lie.** *"In selection means nothing in a PDF"* told the
+  reader their option was on, and nothing in PdfPane can read that option — its button
+  dispatches nothing. It says what it SAW now: *"PdfPane: the search stayed inside the
+  selection; if In selection is on, that is why"*. The observation is always true; the
+  cause is offered.
+* **The message was painted over by its own search.** `landed()` posts it and then asks
+  `act()` for the re-search, which drains at +0 ms and wrote its own line last. The
+  landing's note now travels with the queued press (`_Window.note`, handed to `_perform`),
+  wins over the search's line, and is cleared on every route that ends the press — a
+  keystroke, a command's pre-hook, the panel opening or closing (escape included), a
+  replaced panel, and `act()` itself even when it hands the press back, which a tab on the
+  prompt does.
+* **A typed landing in the park was read as a fallback signal.** Step 6 decided on
+  2026-09-13 that a current-set landing is no signal and changed `decoys.decide`; the
+  branch in `landed()` was not changed with it, so the first keystroke with the option on
+  sent the tab to PdfPane's prompt. The shot is now spent only on a landing that can be
+  read at all (`typed and tab.rule1 and not decoded.anomaly`) — a current-set landing is
+  never predicted BY CONSTRUCTION, so disarming rule 1 on it also threw the tab's one
+  chance away.
+
+**Why the buttons looked dead, which his words name exactly.** A button carries no
+command name, so its verb is decoded by position — and a landing in the current set reads
+`research` (`decoys._fresh_kind`: `CURRENT -> "research"`). Clamped into the park, Find
+and Find Prev therefore re-search the page he was already on instead of stepping, which
+from the outside is a button that does nothing. The keys are not affected: their command
+name reaches the pre-hook first and the verb comes from the name.
+
+**What is NOT fixed, and is his to decide:** that is what the option does while it is on,
+and the tab can only say so. That is Sublime's doing, and the only lever PdfPane has is one window
+command (`toggle_in_selection`) run from the landing path — a press of his, undone behind
+his back. Seam 1 below.
+
+**3. ctrl+h says nothing.** His note: *"nothing in status bar"*. `PdfPaneNoReplaceCommand`
+opens the find panel and posts a transient `status_message`; `open_find` parks a non-empty
+selection one tick later, and Sublime describes that selection over the transient line —
+the same writer `viewer.write_buffer` already had to be taught about (*"279 characters
+selected for the life of the tab"*). The line was gone before he could read it. It is on
+the tab's own keyed status now (`viewer.set_find_status`, `FIND_STATUS_KEY`), with the
+same lifetime as `pdfpane_sync` and **not** that key: four of `pdfpane_sync`'s writers
+pass `hold=True`, and a held line has no timer to bring it back, so a ctrl+h landing in
+the middle of one wiped something that had not finished being true. Two keys compose; one
+key is a race. The wording took the package's prefix with it — *"PdfPane: this is a
+reader; nothing to replace"* — and README's ctrl+h bullet follows.
+
+**4. The stray click jumps.** His note on the click-far-from-the-search check, in one
+word: *"jumps"*. Rule 10 re-parks after every stray, and the park sits on the search's
+page line, which after a click several pages away is somewhere else entirely; the restore
+that should have put the view back was gated on the panel being open. It is not any more:
+nothing about that restore needs the panel, `displaced` stays `None`, so `_undone` answers
+False whatever happens and the restore can never fire the fallback's *"lost its retry
+too"* signal. A stray with the panel CLOSED had no check of any kind before this day; it
+has two now, one per panel state.
+
+**The half that is still open is the arrow key after the click** — it still jumps to the
+search's page in three of the four orders tried. It turns on which position a stray is put
+back to: `reader_position()` (the view as it is now, right for a click, which Sublime has
+not re-shown yet) or `remembered_position()` (the last poll, right when Sublime has
+already scrolled — as it has for a caret move). That is a rule, so it is designed before
+it is written, and VERIFY §8c asks him to say what he sees in both panel states first.
+Two things about this finding are worth keeping honest: his note does not say whether he
+saw the jump with the panel open, closed or both, and the "three of four orders" came out
+of the fix round without a probe or a rig row to pin it — it needs its conditions written
+down before anyone reproduces it.
+
+### And two more, out of the same notes
+
+**5. Incremental find's field was taken for the find field.** `is_find_widget` accepted
+`element()` of both `find:input` and `incremental_find:input`, and everything downstream
+believed it: PdfPane laid decoys for the incremental query and searched it, and because
+`_panel_closing` returns at once when the active panel is not `find`, it kept that widget
+as "the find field" after escape — so F3 in the tab searched a query the reader could no
+longer see. The rig measured the other half of the same gate on the live tree: one letter
+typed into the find field is written into FOUR of Sublime's buffers, PdfPane heard two of
+them, `findui.typed` ran twice per letter 1.8 ms apart, and the **first letter sent the
+tab to the prompt** — four runs, deterministic, with a query that matches and one that
+matches nothing. On the fixed tree each letter produces exactly one landing,
+`predicted=True`. His own note pointed at the same door: *"inside the find panel it opens
+the original again"*. The fix is two predicates, and the difference between them is the
+point: `is_find_widget` names the ONE input a query is read from (`find:input`), and
+`is_find_family_widget` names every find-panel input a refused key can be pressed in.
+
+**6. Replace and Replace All were not refused where they are pressed.** His note, under
+ctrl+i: *"also, nothing prevents me from opening it in a non-PdfPane Tab and switching to
+the pdf tab then, same for replacement"*. `PdfPaneListener._find_applies` asked the query
+field's predicate, so with the focus in `replace:input:find` or `replace:input:replace`
+both commands reached Sublime unrefused — and only the tab being read-only stopped them,
+silently, which is what a broken button looks like. The refusals ask the family predicate
+now. **Widening it needed one guard**: Find All Under is the one ACTION among those
+commands and it searches the find panel's query, so from any other family input it would
+search text the reader is not looking at — bug 5 through the other door. It is answered
+from the query field alone; the refusals stay wide, because refusing a key changes nothing
+but what the reader is told.
+
+### Why 361 green checks stood over them: the fake was kinder than the editor
+
+Every one of the six passed the whole of `findui_probe.py` as it shipped on 2026-09-13.
+The fake was kinder than the editor in four places, and each kindness hid at least one
+of them:
+
+* **no status bar Sublime could write to** — `status_message` went into a list nothing
+  could clear and `view.set_status` into a per-view dict, so a message the editor paints
+  over looked exactly like a message the reader reads. Three of the six were messages
+  nobody could see;
+* **no "In Selection"** — nothing in the fake could clamp a search into the park;
+* **no incremental-find widget** — so nothing could be mistaken for the find field;
+* **no stray while the panel was closed** — the one state the click bug lives in.
+
+And `status_probe.py` had nine `FakeView`s all answering `id()` 1, so nine distinct tabs
+were one as far as `VIEWERS` or any keyed status could tell. All five are modelled now:
+`buffer_view.StatusBar` is ONE bar with Sublime's own writer on it (hostile: the line it
+covers does not come back when the selection collapses), the fake find has In Selection
+and an incremental-find widget, the strays run in both panel states, and the fake views
+have ids of their own. This is the lemma again, in its second direction: **a fixture that
+is kinder than the real thing invents passes**, and the probe that says so is worth more
+than the fix.
+
+### The notes that were not defects
+
+* **`slides.pdf` HAS titles** — his correction, and he is right: it carries a four-entry
+  outline (*"Folie 1: Techniques"* and its siblings, `mutool show slides.pdf outline`).
+  The fixture VERIFY should have named is `truncated.pdf`, which shows *"only `page N of
+  M`"*, and it does. The check is fixed there, and `docs/TESTING.md` never claimed
+  otherwise.
+* **The long title's tooltip works** — *"works. I zoomed out until it has been shortened.
+  Tooltip correct, ellipsis appears in bounds"*. So **a `title` on a minihtml `div` does
+  show a tooltip**, which had only ever been measured on an `<a>` and a bare `<img>`, and
+  README's *"shown whole on hover"* stands. It is in VERIFY's standing platform facts now,
+  where facts live.
+* **The word cut fits the bounds, and is sometimes one word shorter than it has to be.**
+  His case, at 26 % on `verify.pdf` page 4: the header *could* read *"Symbol-font list
+  (MarVoSym, extracts as..."* and reads *"Symbol-font list (MarVoSym, extracts..."*. His
+  verdict: *"is fine, in my opinion. But if you expected something different, I want you
+  to know."* Taken as a pass: the direction that was the 2026-09-13 bug — a whole word
+  dropped where it ended exactly at the edge — is gone, and what is left errs inside the
+  bounds. Why one more word went at that zoom is **not measured**, so nothing here
+  explains it.
+* **A scheme switch is silent for PdfPane.** The two console lines he saw are his own
+  Terminus fork's theme generator (*"Theme adaptive generated: …Terminus.hidden-color-scheme"*,
+  twice, one of them into the `Terminus/` subfolder). The check asked for nothing in the
+  console; nothing of ours was there.
+* **The minimap probe cannot answer any more, and he found it in one line:** *"funny bro,
+  they can't show at all, as we don't have the literal 'X / Y' text anymore, so nothing to
+  highlight"*. Step 1 emptied the page lines, so the probe marks the one character a page
+  line still has — its newline — and an empty line's region draws nothing on the minimap,
+  the `HIDE_ON_MINIMAP` control included. So every set reads "does not show" and the
+  control cannot disprove anything. The probe's own comment names the only way left,
+  `DRAW_EMPTY`, which draws a bar and costs the `DRAW_NO_FILL` question. Whether
+  `PdfPane: Probe the minimap` is worth keeping in a package whose page lines are empty is
+  his call; the question it was built for — can a PdfPane tab carry a document map? — was
+  already closed twice over (*"The minimap in a PdfPane tab"*).
+* **The fallback he could not reproduce is diagnosed, not confirmed.** Under the fold-key
+  check he pasted a whole fallback report with *"I don't know what I did, as I can't
+  repro"*. Two things are in it. The fold keys themselves are answered — the ring shows
+  `on_text_command saw fold` and `saw fold_by_level`, each followed by
+  `pdf_pane_ignore`, so the hook does replace them and README's fold bullet stands. And
+  the fallback: after a `drag_select` over the page, a keystroke landed at `(84, 85)`,
+  decoded *"the current set, which no rule predicts"* with `anomaly=True predicted=False`,
+  and the old branch read that as the typed signal. It is bug 2's shape exactly — a
+  non-empty selection of his own, parked, and Sublime clamping the typed search into it —
+  and the guard added on 2026-09-23 skips precisely that decode. Nobody has re-run his
+  sequence, so this is the diagnosis and not the proof; VERIFY keeps a standing box for a
+  fallback nobody asked for.
+
+### The rig, and what it is allowed to claim  *(`../PdfPane-Rig`)*
+
+A test rig that drives a real Sublime from outside: a pristine profile, a portable build
+**4213**, PdfPane junctioned in, AutoHotkey for the keystrokes and the menus, a guarded
+step protocol, and a watchdog. Two trees were measured — **live**, `sublime-pdfpane` at
+`983d4d0`, and **candidate**, the pinned fix tree — and every run carries its full stamp
+in `meta.json`. `ANSWERS.md` has one row per VERIFY item with its run ids and conditions;
+`NOTES.md` has the platform facts. What matters here is that each row says whether it is a
+fact about **Sublime** or about a **clean Sublime** — no find history, no other packages,
+every widget made in that session, one window, one tab, and none of his keymap — and that
+distinction travels with the number wherever it is used.
+
+**What it answered** (the ten §8d rows are in VERIFY's *Answered*, with their run ids):
+a keystroke's whole dispatch happens in ONE turn of the main loop; Sublime has already
+scrolled when the landing arrives (447 px down for a typed find, 695 px ACROSS for a menu
+one); five Find ▸ Find Next presses give five landings, panel open and closed, so Sublime
+does not apply a find without reporting it; the first letter into the panel DOES land on
+4213, and so does the letter after the field is emptied; one letter is mirrored into four
+widgets and all twelve panel widgets exist before ctrl+f; a `View` is a new object per
+call; the bottom of a document is exactly `layout_extent − viewport_extent` (0.0 px, five
+zooms, scrollbar present), the furthest x is that plus 17, and x is not clamped at all
+when nothing scrolls; a horizontal scrollbar costs exactly 15 px of viewport height;
+`layout_extent` can be read mid-reflow; folding a folded region returns False and moves no
+selection; `ui_info()` carries no DPI; a plugin's own `show_panel` does reach
+`on_window_command`; the same menu item arrives through `on_window_command` or
+`on_text_command` depending on where the focus is; and a modal freezes the worker thread
+but not the main loop, while a menu freezes neither and never takes the foreground.
+
+**What it can never answer, which is a limit on automation and not a gap in this rig:**
+
+* **anything whose control is a panel button or toggle.** Sublime draws that chrome
+  itself: a window survey finds two `ScrollBar` children and no Win32 control to click,
+  and `text_to_window` has no view to convert from. The menu reaches `find_next` and
+  `find_prev`; it reaches no toggle;
+* **In Selection, in any form.** Its state is readable by nobody — not by PdfPane, not by
+  the rig — so a run cannot even show that the option went on rather than off. §8d's
+  *"In Selection and Find Prev"* is recorded unanswered for exactly that reason: the
+  attempt produced no landing at all, which is equally consistent with "nothing to search
+  inside" and with "a find applied without reporting";
+* **anything whose evidence is a transient status line.** `status_message` is write-only;
+  only keyed `view.get_status` values can be read back. Every check that says *"the status
+  bar says …"* is his;
+* **anything whose evidence is the eye** — a one-frame flash, "dim enough to read", a
+  tooltip on hover, crisp stripes against grey mush;
+* **anything about his keymap or his packages.** His bindings load last and win, and
+  command hooks stop at the first listener that answers, so in the rig PdfPane is always
+  first and always alone: every "the hook holds" check is green there by construction.
+
+### The sentences it retired
+
+* `viewer.py`, `Viewer.busy()`: *"That assumes Sublime delivers the event during the call
+  that caused it, **which nothing has measured**"*. It is measured: one turn of the main
+  loop, 5.85 ms, with no return to the message pump, and the next turn begins with
+  PdfPane's own 0 ms restore. The `select()`-changes-nothing guard stays anyway.
+* `viewport.py`, beside `BOTTOM_SLACK = 32.0`: *"a scrollbar is some 15 px at 100 %, so
+  twice that"* and *"**How much a little is was never measured**"*. Vertically it is
+  **0.0 px** — the scrollbar does cost exactly 15 px, but of `viewport_extent`, so the
+  extents already account for it, and the reason the comment gave was wrong. The slack
+  that is real is sideways, and it is a constant: **+17 px**. The 32 stays, because what
+  is left for it — rounding, and extents that moved under a target computed before a zoom
+  — is still unmeasured.
+* `docs/VERIFY.md` §8d's own premise, *"The first letter never lands"*, and this file's
+  *"judged at the second letter, since the first never lands"*: 4200's behaviour, not
+  4213's. Two boxes rested on it.
+* Round 21's reading of In Selection — *"Find landed in the next set, Find Prev on the
+  sentinel"* — falsified by his own run, and marked at step 0 item 24 and at *"A landing
+  in the current set"*.
+
+### Waiting on him
+
+Five decisions, each marked in the code with a `SEAM` comment beside the place it would be
+made, and each one a press of his undone behind his back — which is why none was built:
+
+1. **In Selection, turned off on a current-set landing** (`findui.landed`). One window
+   command, `toggle_in_selection`, and nothing else in the wiring changes. It would make
+   the panel's buttons work again; it would also undo his own click.
+2. **A foreign panel left up when a PDF tab becomes the panel's target**
+   (`findui._target_changed`). Replace, incremental find or find in files stays up over a
+   tab whose keys PdfPane answers, and no decoys are laid, so its buttons land on nothing.
+   Swapping it for the find panel goes exactly where the find branch already does — and
+   takes a panel away from a reader who did not ask.
+3. **ctrl+i in the find field** (`findui._panel_replaced`). In a PDF tab it runs what
+   ctrl+f runs, one panel to support; in the FIELD it is Sublime's, and that is where it
+   lands. A keymap entry with a context on the widget would reach the pre-hook instead —
+   and would make one key mean two things, in the tab and in its own panel.
+4. **The two accents OT1 also uses for a literal `^` and `~`** (`pdftext._AMBIGUOUS_IN_OT1`).
+   They are composed as it stands, which fixes *"ˆıle"* and *"Se˜nor"* and turns
+   *"˜user/notes"* into *"ũser/notes"*. Dropping them is deleting one line, and
+   `TestTheTwoAmbiguousAccents` asserts the whole of either answer, so the flip costs that
+   line and one branch — proved by the thirteenth break, which must leave the suite green
+   and does.
+5. **The `fold` rule behind `na¨ıve` and `ǣ`** — one bug and one design question, both in
+   the search half, both spelled out under *"Standalone accents in copied text"*: the
+   ligature table is consulted BEFORE normalisation, so a copied `ǣ` no longer finds its
+   own page, and the digraph branch looks backwards as well as forwards, so `na¨ıve` offers
+   `naeive`. A rule gets designed before it is implemented, so neither was touched inside
+   the fix round.
+
+### Still unexercised
+
+**Step 6's `"prev end"` decoder branch** — the caret a closed panel leaves. The rig's five
+closed-panel menu finds did not reach it, and neither has anything else: the decoder takes
+the verb from the command name that preceded the landing, so it never has to read the
+caret. It is the one path in the decoder that has no live exercise behind it.
 
 ## The VERIFY round of 2026-09-11
 
@@ -1365,7 +1762,10 @@ pasted ligatures.
 
 **The fix sits where text leaves PdfPane, not in a backend**, so it holds whatever a
 backend, or a future mutool, does: `pdftext.expand_ligatures` at `_copy_done`, the one
-door every PDF-text Copy unit goes through, and on Extract text's body. A note or a link
+door every PDF-text Copy unit goes through, and on Extract text's body. (Both sites
+now call `pdftext.for_export`, which runs `expand_ligatures` first and then composes
+standalone accents — see the next section. `expand_ligatures` is unchanged, and this
+paragraph describes what it still does inside it.) A note or a link
 is copied as its author wrote it. It spells out the seven typographic ligatures and
 nothing else: `_LIGATURES` was split into `TYPOGRAPHIC_LIGATURES` and the letter folds
 only search wants, because `ß`, `æ`, `œ` and `ĳ` are letters, and a copy that turned
@@ -1377,6 +1777,93 @@ Extract text — and was not: the runner stops at its lint pass (`pdfpane.py:22:
 imported but unused`, exit 4) before any test runs, so there was no test name to count,
 and the wiring test fails on that break when run alone. The harness read names and not
 the exit code. That gap was mine, not the check's.
+
+### Standalone accents in copied text — the same exit, the same blind spot
+
+Reported from the editor, 2026-09-2x: copying "Größe" out of a PDF pasted
+"Gr¨oße". Measured before fixing, 2026-09-23, mutool 1.23.10 and pdftotext 24.02.0:
+
+* **The backend splits it, not PdfPane.** A pdflatex page set without `fontenc` has no
+  composed "ö" glyph at all — TeX builds it with `\accent` — so the text layer really
+  contains **U+00A8 DIAERESIS, a spacing character and not a combining mark, BEFORE its
+  letter**. At stext level the two characters share one quad. Accent-then-letter is the
+  only order there is: lmodern, Computer Modern, Times and Palatino all emit it, and the
+  reverse order a comment in `fold` claimed was **never reproduced in any probe**. That
+  comment is corrected; `fold`'s behaviour is not, because dropping the mark either way
+  costs nothing.
+* It is not only the umlaut. Acute, cedilla, caron, breve, dot, ring, ogonek, tilde,
+  double acute, macron and modifier circumflex all behave the same, and the letter under
+  one is often **U+0131 DOTLESS I** — "na¨ıve".
+* Poppler reads the same page the other way: base letter followed by a **combining**
+  mark, and it keeps "ﬂ" where MuPDF does not. One function has to cover both.
+
+**Copy was the only exit that was wrong.** Search already folds the accents away on both
+sides, page titles and the outline come from the PDF's own strings, and the decoys are
+built from the reader's query.
+
+**The fix sits at the same two doors as the ligature one**: `pdftext.for_export` at
+`viewer._copy_done` — every Copy unit, and the status echo is built from the same string
+— and on Extract text's body. It runs `expand_ligatures`, then re-attaches a standalone
+accent to the letter after it, then **NFC, never NFKC**: NFKC asks what a character means,
+which is search's question, and would take "½", "²", "…" and a lone "¨" apart in a
+quotation. `_DOTLESS` is reused, so "na¨ıve" becomes "naïve".
+
+Two rules it must not break, each found by trying to break it:
+
+* **Never emit a bare combining mark.** An accent that composes with nothing is left
+  exactly as it was. A bare mark is invisible, unsearchable, and lands on whatever
+  character precedes it — worse than the input.
+* **"Composes" means "composes into a LETTER."** A length test alone is not enough: a
+  sweep over every code point found three pairs that make a single **non-letter**, all
+  from the acute, the worst being U+00B4 + U+0308 → **U+0385 GREEK DIALYTIKA TONOS**. An
+  accent stacked on an accent — `\'{\"o}` — is exactly how a page produces it, and it also
+  folds to a stray space, so the page stops finding itself. `unicodedata.category(...)
+  .startswith("L")` rules out all three.
+
+**The fixture had the same blind spot that hid the ligature bug**: `verify.tex` is set
+with `[T1]{fontenc}`, which has a composed glyph for every accented letter, so no page in
+the corpus carried a standalone accent at all. `verify.pdf` now has a
+`standalone-accents` page built in a group that drops back to OT1. It cost no page — the
+padding loop pads to a fixed page *number*, so the document is still 70 pages and the
+failed page is still 69 — and the rebuild is still byte-identical, checked twice.
+Eleven of the twelve accents are on it; the twelfth, the ogonek, cannot be, because `\k`
+is undefined in OT1 and pdflatex halts on it.
+
+**Three limitations are pinned by tests rather than fixed**, because each is a rule in
+the search half or a design question, and a rule gets designed before it is implemented:
+
+* **`na¨ıve`.** `fold`'s digraph form looks *backwards* as well as forwards for the
+  letter a standalone diaeresis belongs to — the branch the unmeasured comment justified.
+  On "na¨ıve" the "a" in front of the accent takes the digraph "e", so form B offers
+  **"naeive"** for a French word with no German digraph in it. It only ever *adds* hits,
+  which is why nobody saw it.
+* **`¯æ` → `ǣ`.** A macron on an "ae" is real Old English, and it composes. `fold`
+  looks `_LIGATURES` up *before* it normalises, so the precomposed U+01E3 never reaches
+  the `æ → "ae"` entry and a raw "æ" lands in the folded haystack. Copy the word, paste
+  it into find, and **the page no longer finds itself**.
+* **Poppler's dotless i.** `pdftotext` reads "naïve" as U+0131 + U+0308, for which there
+  is no precomposed letter, so NFC leaves two characters. It renders correctly but is not
+  byte-equal to MuPDF's. Fixing it means the rule "a dotless i carrying a combining mark
+  is an i".
+
+**And one question left open for the owner rather than answered here.** U+02C6 and U+02DC
+are both the circumflex and small-tilde accents *and* what an OT1 document sets a literal
+"^" and "~" as — including inside `\verb` and `\lstinline`, which was measured and is
+**not** what the review assumed. So composing them fixes "ˆıle" and "Se˜nor" and turns
+"˜user/notes" into "ũser/notes": a plausible-looking wrong word where the input was a
+visibly odd one. They are composed today, in `_AMBIGUOUS_IN_OT1`; dropping them is
+deleting one line, and `TestTheTwoAmbiguousAccents` asserts the whole of either answer,
+so flipping it costs that line and one branch. The ASCII backtick is a different case and
+stays out: OT1 sets **both** `\`a` and a literal backtick as U+0060, so that exclusion is
+real protection, paid for by "`a" not composing.
+
+23 new tests. **Twelve** ways of breaking the shipped code were applied one at a time and
+every one was caught by a named test, plus a thirteenth that is not a break at all —
+dropping `_COMBINING.update(_AMBIGUOUS_IN_OT1)` — which must leave the suite **green**,
+and does: that is the proof that the open question above costs one line and no test edit.
+Reverting the fixture to the pre-OT1 corpus is caught too. Baseline and restored runs are
+both green. The suite went from 705 to 728, all 19 harness probes pass, and `status_probe`
+drives the umlaut through `_copy_done` itself rather than through the pure function.
 
 ### A tick is not always a pass
 
@@ -1817,7 +2304,9 @@ rather than reasoned about. *"Good to verify before dropping."*
 measurements on 2026-09-08 reported *"surface: Sublime's find panel"*, because
 `_live_widget` asked `findui.find_widget` first — and that helper only ever returns
 Sublime's panel: its gate is `element()` in `("find:input", "incremental_find:input")`
-(`findui.py:257`), while our prompt is `"input:input"`. Worse, `_WIDGETS` is **sticky** —
+(`findui.py:257`), while our prompt is `"input:input"`. (That gate was **narrowed to
+`find:input` alone on 2026-09-23** — its width was bug 5 of that day — so the quoted
+pair and the line number are the state of 2026-09-08, not of today.) Worse, `_WIDGETS` is **sticky** —
 filled when a find widget is activated, cleared only when the window closes — so a probe
 could measure a panel the reader had already dismissed. `Prompt.widget` has neither
 problem: `release()` nulls it on every close route, so non-None means genuinely open.
