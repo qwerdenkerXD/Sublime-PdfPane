@@ -324,11 +324,38 @@ def failure_reason(rc, err):
     return None
 
 
+# A page the tint script could not draw: "E <page> <what was thrown>". A
+# thrown Error stringifies with its stack trace on the lines after it
+# ("\tat PDFPage.toPixmap (native)"), which this never matches.
+_SCRIPT_ERROR_RE = re.compile(r"^E (\d+) (.+)$")
+
+
+def _script_errors(out):
+    """page -> the reason the tint script printed for it.
+
+    The first line of what was thrown, its stack left behind, and with the
+    plain "Error: " prefix dropped as mutool's "error: " is -- a named class
+    ("TypeError: ...") is kept, because the name says something.
+    """
+    said = {}
+    for line in (out or "").splitlines():
+        m = _SCRIPT_ERROR_RE.match(line)
+        if not m:
+            continue
+        text = m.group(2).strip()
+        if text.startswith("Error: "):
+            text = text[len("Error: "):]
+        if text:
+            said.setdefault(int(m.group(1)), text)
+    return said
+
+
 class Rendered(dict):
     """render()'s answer: page -> PNG, as a plain dict has always been.
 
-    Plus `reasons`, page -> failure_reason() for a requested page that did
-    not come back and whose tool said why. A dict still, so every caller
+    Plus `reasons`, page -> why a requested page did not come back, where
+    its tool said: failure_reason() of a draw, or the tint script's own
+    line (_script_errors). A dict still, so every caller
     that reads it as one is untouched; a backend that returns a plain dict
     simply has no reasons to give.
     """
@@ -1842,7 +1869,7 @@ class MuPdfBackend(Backend):
             rc, out, err = self._run_js(_TINT_JS, pdf, args, password=password)
             _raise_for_stderr(err, os.path.basename(pdf), password)
             self._raise_for_lock(out, pdf, password)
-            found = {}
+            found = Rendered()
             for n in wanted:
                 path = os.path.join(outdir, "p%d.png" % n)
                 try:
@@ -1852,6 +1879,19 @@ class MuPdfBackend(Backend):
                     continue            # the page failed; the caller marks it
                 if data.startswith(_PNG_SIG):
                     found[n] = data
+            # Why the others did not come: the script's own "E <page>" line,
+            # else -- only when the run itself failed, a timeout or a death,
+            # so a line from one page is never pinned on another -- what
+            # failure_reason makes of the run.
+            said = _script_errors(out)
+            for n in wanted:
+                if n in found:
+                    continue
+                reason = said.get(n)
+                if reason is None and (rc != 0 or timed_out(err)):
+                    reason = failure_reason(rc, err)
+                if reason:
+                    found.reasons[n] = reason
             return found
         finally:
             _rmtree(outdir)

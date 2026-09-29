@@ -2128,6 +2128,18 @@ class TestResumeShort(unittest.TestCase):
 
 # ------------------------------------------------ why a page did not come back
 
+def _overcommit_always():
+    """Does this kernel promise any allocation (vm.overcommit_memory=1)?"""
+    try:
+        with open("/proc/sys/vm/overcommit_memory") as f:
+            return f.read().strip() == "1"
+    except OSError:
+        return False
+
+
+_OVERCOMMIT_ALWAYS = _overcommit_always()
+
+
 class TestFailureReason(unittest.TestCase):
     """renderer.failure_reason, and render() carrying it out of the single-
     page fallback, where a page that fails is the only place its tool's
@@ -2207,6 +2219,69 @@ class TestFailureReason(unittest.TestCase):
         self.assertEqual(got.reasons, {1: "Syntax Error: bad page",
                                        2: "Syntax Error: bad page",
                                        4: "Syntax Error: bad page"})
+
+    # -- the tinted path: the script says why on stdout, "E <page> <error>"
+
+    # A width no pixmap can have. With no pixel bound, toPixmap asks for
+    # 6.75 TB for a slide at this width and malloc refuses at once -- so the
+    # JS path really fails, on a page that draws at any sane width. verify.pdf
+    # page 69 is no use here: toPixmap never counts separations. It needs a
+    # kernel that refuses the allocation instead of promising it;
+    # overcommit_memory=1 would promise it and then kill whoever touches it.
+    ABSURD_WIDTH = 2000000
+
+    @needs_mupdf
+    @unittest.skipIf(_OVERCOMMIT_ALWAYS,
+                     "vm.overcommit_memory=1 would grant the 6.75 TB")
+    def test_the_tint_script_s_own_error_is_the_reason(self):
+        """A real failure of the JS path, from real mutool: its E line,
+        stack trace and "Error: " prefix left behind."""
+        got = MUPDF.render_tinted(SLIDES, [1], self.ABSURD_WIDTH, 0xd8dee9,
+                                  0x303841, page_count=4, max_pixels=0)
+        self.assertEqual(dict(got), {})
+        self.assertRegex(got.reasons.get(1, ""),
+                         r"^malloc of \d+ bytes failed$")
+
+    def _faking_run_js(self, answer):
+        """Replace MUPDF._run_js for the rest of the test with one that
+        always answers `answer`, (rc, stdout, stderr)."""
+        MUPDF._run_js = lambda *a, **kw: answer
+        self.addCleanup(delattr, MUPDF, "_run_js")     # back to the method
+
+    @needs_mupdf
+    def test_each_tint_error_names_its_own_page(self):
+        """The first line of what was thrown, per page; a named error class
+        keeps its name, a plain Error loses the prefix as mutool's "error: "
+        does; a page the script said nothing about has no reason when the
+        run itself ended well -- stderr is not pinned on it."""
+        self._faking_run_js((
+            0,
+            "E 1 Error: cannot open file 'p1.png': No such file\n"
+            "\tat Pixmap.saveAsPNG (native)\n"
+            "\tat /tmp/pdfpane-x.js:74\n"
+            "E 2 TypeError: page.getBounds is not a function\n"
+            "\tat /tmp/pdfpane-x.js:12\n",
+            "error: something about another page\n"))
+        got = MUPDF.render_tinted(SLIDES, [1, 2, 3], 120, 0, 0,
+                                  page_count=4)
+        self.assertEqual(dict(got), {})
+        self.assertEqual(got.reasons, {
+            1: "cannot open file 'p1.png': No such file",
+            2: "TypeError: page.getBounds is not a function"})
+
+    @needs_mupdf
+    def test_a_tint_run_that_times_out_says_so_for_every_page(self):
+        self._faking_run_js((-1, "", "TIMED OUT after 120s: mutool"))
+        got = MUPDF.render_tinted(SLIDES, [1, 2], 120, 0, 0, page_count=4)
+        self.assertEqual(got.reasons, {1: "timed out after 120s",
+                                       2: "timed out after 120s"})
+
+    @needs_mupdf
+    def test_a_tint_run_that_dies_blames_only_the_pages_it_left_unsaid(self):
+        self._faking_run_js((-11, "E 1 Error: bad page\n", ""))
+        got = MUPDF.render_tinted(SLIDES, [1, 2], 120, 0, 0, page_count=4)
+        self.assertEqual(got.reasons, {1: "bad page",
+                                       2: "killed by signal 11"})
 
 
 # ------------------------------------------------------ the verify fixture

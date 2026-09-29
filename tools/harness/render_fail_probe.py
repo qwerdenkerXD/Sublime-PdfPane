@@ -8,7 +8,8 @@ timeout were one and the same line. Now the reason rides along to the
 console -- and ONLY to the console: the status bar says what it always said.
 
 Driven through the real render worker and deliver(), with the real MuPDF
-backend on verify.pdf's refused page, and with stub backends for the cases
+backend on verify.pdf's refused page, the real tint script failing a page
+on the scheme-matched dark-mode path, and with stub backends for the cases
 a real tool will not produce on demand (a timeout, a mixed batch).
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
@@ -18,6 +19,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import time
 
@@ -227,6 +229,49 @@ for label, backend in (("a plain dict", StubBackend({3: None, 4: None},
     check("no reason (%s): the status bar agrees" % label,
           v.view.err_writes() == ["PdfPane: could not render pages 3, 4"],
           repr(v.view.err_writes()))
+    stop(v)
+
+# ----------------------------------------------------------------------
+# the tinted path: the script's own "E <page>" line is the reason
+# ----------------------------------------------------------------------
+# verify.pdf page 69 draws on this path (toPixmap never counts separations),
+# so it is no fixture here. What really fails the JS path is a width no
+# pixmap can have: with no pixel bound toPixmap asks for 6.75 TB for a slide
+# at 2,000,000 px and malloc refuses at once. The viewer never asks for that
+# -- it passes the default bound -- so this wrapper forwards the viewer's
+# call to the REAL backend with that width; mutool and the parsing are real.
+# (Skipped where vm.overcommit_memory=1, which would grant the 6.75 TB.)
+
+
+class AbsurdTintBackend(StubBackend):
+    def __init__(self):
+        StubBackend.__init__(self, {})
+
+    def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
+                      password=None, max_pixels=R.MAX_RASTER_PIXELS):
+        return real.render_tinted(SLIDES, pages, 2000000, ink, paper,
+                                  page_count=4, max_pixels=0)
+
+
+try:
+    with open("/proc/sys/vm/overcommit_memory") as f:
+        overcommit_always = f.read().strip() == "1"
+except OSError:
+    overcommit_always = False
+if overcommit_always:
+    print("tinted path: SKIPPED, vm.overcommit_memory=1")
+else:
+    v = stub_viewer(AbsurdTintBackend(), n=4)
+    v.tint = (0xd8dee9, 0x303841)
+    lines = failure_lines(run_batch(v, [0]))
+    check("tinted: the console carries the script's own error",
+          len(lines) == 1 and re.match(
+              r"^PdfPane: could not render page 1: malloc of \d+ bytes "
+              r"failed$", lines[0]) is not None, repr(lines))
+    check("tinted: and the status bar does not change",
+          v.view.err_writes() == ["PdfPane: could not render page 1"],
+          repr(v.view.err_writes()))
+    check("tinted: the page is failed, as before", 0 in v.failed)
     stop(v)
 
 # ----------------------------------------------------------------------

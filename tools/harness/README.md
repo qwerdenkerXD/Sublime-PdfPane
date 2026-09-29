@@ -212,7 +212,8 @@ job in flight — that is how the links race above was reproduced.
 - `render_fail_probe.py` — **why a page did not come back.** Through the
   real render worker and `deliver()`: verify.pdf's page 69 with the real
   mutool prints `could not render page 69: too many separations` in the
-  console while the status bar keeps its old line; stub backends cover a
+  console while the status bar keeps its old line; the tint script's own
+  error reaches it on the dark-mode path too; stub backends cover a
   timeout, a batch with mixed reasons, no reason at all (the line exactly
   as before), and the 6-page cap with a bounded line.
 
