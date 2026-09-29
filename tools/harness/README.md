@@ -209,6 +209,13 @@ job in flight — that is how the links race above was reproduced.
   original bytes intact at the head, a failed write keeps the marks, and a
   plugin reload does not lose them.
 
+- `render_fail_probe.py` — **why a page did not come back.** Through the
+  real render worker and `deliver()`: verify.pdf's page 69 with the real
+  mutool prints `could not render page 69: too many separations` in the
+  console while the status bar keeps its old line; stub backends cover a
+  timeout, a batch with mixed reasons, no reason at all (the line exactly
+  as before), and the 6-page cap with a bounded line.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

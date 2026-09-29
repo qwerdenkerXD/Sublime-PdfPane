@@ -2126,6 +2126,89 @@ class TestResumeShort(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+# ------------------------------------------------ why a page did not come back
+
+class TestFailureReason(unittest.TestCase):
+    """renderer.failure_reason, and render() carrying it out of the single-
+    page fallback, where a page that fails is the only place its tool's
+    stderr is still in hand."""
+
+    def test_mutool_s_reason_is_the_line_before_its_generic_one(self):
+        err = ("warning: ICC support is not available\n"
+               "error: too many separations\n"
+               "error: cannot draw 'tests/fixtures/verify.pdf'\n")
+        self.assertEqual(renderer.failure_reason(1, err),
+                         "too many separations")
+
+    def test_a_timeout_reads_as_a_timeout(self):
+        self.assertEqual(renderer.failure_reason(
+            -1, "TIMED OUT after 120s: mutool"), "timed out after 120s")
+        self.assertEqual(renderer.failure_reason(
+            -1, "TIMED OUT after 0.5s: wsl.exe"), "timed out after 0.5s")
+
+    def test_warnings_alone_are_no_reason(self):
+        self.assertIsNone(renderer.failure_reason(
+            0, "warning: ICC support is not available\n"))
+        self.assertIsNone(renderer.failure_reason(0, ""))
+        self.assertIsNone(renderer.failure_reason(0, None))
+        self.assertIsNone(renderer.failure_reason(
+            0, "Syntax Warning (1234): something odd\n"))
+
+    def test_poppler_s_error_is_kept_as_it_wrote_it(self):
+        err = ("Syntax Warning (12): odd\n"
+               "I/O Error: Couldn't open file 'x.pdf': No such file.\n")
+        self.assertEqual(renderer.failure_reason(1, err),
+                         "I/O Error: Couldn't open file 'x.pdf': No such file.")
+
+    def test_several_lines_are_said_once_each(self):
+        err = "error: bad a\nerror: bad b\nerror: bad a\n"
+        self.assertEqual(renderer.failure_reason(1, err), "bad a; bad b")
+
+    def test_a_silent_death_is_described_by_how_it_ended(self):
+        self.assertEqual(renderer.failure_reason(-11, ""),
+                         "killed by signal 11")
+        self.assertEqual(renderer.failure_reason(3, "warning: x\n"),
+                         "exited with status 3")
+
+    def _faking_run_bytes(self, answers):
+        """Replace run_bytes for the rest of the test with one that hands
+        out `answers` in turn and repeats the last."""
+        real = renderer.run_bytes
+        calls = []
+
+        def fake(argv, timeout=120):
+            calls.append(argv)
+            return answers[min(len(calls), len(answers)) - 1]
+
+        renderer.run_bytes = fake
+        self.addCleanup(setattr, renderer, "run_bytes", real)
+        return calls
+
+    @needs_mupdf
+    def test_a_page_that_times_out_alone_says_so(self):
+        """The batch came back short without timing out, so render falls
+        back to one call per page -- and that call runs out of clock."""
+        calls = self._faking_run_bytes([
+            (1, b"", "error: something else\n"),
+            (-1, b"", "TIMED OUT after 120s: mutool")])
+        got = MUPDF.render(SLIDES, [2], 200, page_count=4)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(dict(got), {})
+        self.assertEqual(got.reasons, {2: "timed out after 120s"})
+
+    @needs_poppler
+    def test_poppler_s_fallback_carries_its_reasons_out(self):
+        """PopplerBackend.render gathers its runs into one answer; the
+        reasons of every run's fallback have to survive that."""
+        self._faking_run_bytes([(1, b"", "Syntax Error: bad page\n")])
+        got = POPPLER.render(SLIDES, [1, 2, 4], 200, page_count=4,
+                             max_pixels=0)
+        self.assertEqual(dict(got), {})
+        self.assertEqual(got.reasons, {1: "Syntax Error: bad page",
+                                       2: "Syntax Error: bad page",
+                                       4: "Syntax Error: bad page"})
+
+
 # ------------------------------------------------------ the verify fixture
 
 VERIFY = os.path.join(FIXTURES, "verify.pdf")
@@ -2207,6 +2290,14 @@ class TestVerifyFixture(unittest.TestCase):
         self.assertEqual(got[after], alone[after],
                          "the page after the failed one came back as some "
                          "other page's image")
+
+    @needs_mupdf
+    def test_the_refused_page_comes_back_with_mutool_s_reason(self):
+        """What the console says about the page: mutool's own words, with
+        its ICC warning, its "error: " prefix and its closing "cannot draw
+        'verify.pdf'" left out -- and only for the page that failed."""
+        got = MUPDF.render(VERIFY, self.batch(), 200, page_count=self.pages)
+        self.assertEqual(got.reasons, {self.failed: "too many separations"})
 
     @needs_mupdf
     def test_the_tinted_renderer_draws_the_page_mutool_draw_refuses(self):

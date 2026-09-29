@@ -627,6 +627,46 @@ def _failed_paper(paper, shift=28):
     return tuple(max(0, min(255, c + step)) for c in paper)
 
 
+# How much of one tool's reason the console line carries. A reason is one
+# line of stderr and normally a few words ("too many separations"); this is
+# only the bound on one that is not, so six pages with six different
+# reasons still make a line that can be read.
+REASON_CHARS = 100
+
+
+def _could_not_render(missing, reasons=None):
+    """The console line for pages that did not arrive, with no exception.
+
+    `missing` is 1-based and sorted; `reasons` maps a 1-based page to what
+    its tool said (renderer.failure_reason). Pages are grouped by reason in
+    the order they first appear, so each reason is said once and names its
+    own pages: "pages 3, 5: too many separations; page 4: timed out after
+    120s". Without any reason the line is the one the status bar shows.
+    """
+    shown = missing[:6]
+    reasons = reasons or {}
+
+    def pages(group):
+        return "page%s %s" % ("" if len(group) == 1 else "s",
+                              ", ".join(str(p) for p in group))
+
+    if not any(reasons.get(p) for p in shown):
+        return "PdfPane: could not render " + pages(shown)
+    groups = {}                         # reason -> pages, in first-seen order
+    for p in shown:
+        groups.setdefault(reasons.get(p) or None, []).append(p)
+    parts = []
+    for reason, group in groups.items():
+        if reason is None:
+            continue
+        if len(reason) > REASON_CHARS:
+            reason = reason[:REASON_CHARS - 3] + "..."
+        parts.append("%s: %s" % (pages(group), reason))
+    if None in groups:                  # the pages whose tool said nothing
+        parts.append(pages(groups[None]))
+    return "PdfPane: could not render " + "; ".join(parts)
+
+
 def band_palette(dark_paper):
     """The painted bands, tuned for the paper they will lie on."""
     return DARK_PAPER_BANDS if dark_paper else LIGHT_PAPER_BANDS
@@ -2515,7 +2555,7 @@ class Viewer:
             if not batch:
                 continue
 
-            data, error = {}, None
+            data, error, reasons = {}, None, {}
             # The file as it was when this batch started. deliver() rejects
             # the result if it has moved since -- a LaTeX build rewrites the
             # PDF in place, and a batch that begins mid-write renders pages
@@ -2537,6 +2577,9 @@ class Viewer:
                         password=self.password)
                 for page, png in rendered.items():
                     data[page - 1] = encode_png(png)
+                # Why a page did not come back, where the tool said
+                # (renderer.Rendered); a plain dict has nothing to add.
+                reasons = dict(getattr(rendered, "reasons", None) or {})
             except Exception as e:
                 error = str(e)
             # Every one of these is bound as a default argument, gen/width/
@@ -2547,7 +2590,8 @@ class Viewer:
             # a render made at the old width or the old inversion as current.
             sublime.set_timeout(
                 lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data,
-                e=error, m=started: self.deliver(g, w, iv, t, b, d, e, m), 0)
+                e=error, m=started, r=reasons:
+                self.deliver(g, w, iv, t, b, d, e, m, r), 0)
             # Re-check immediately: the batch is out of the picture as far as
             # _next_batch is concerned (it is in `inflight`), so the worker can
             # start the next one without waiting for the delivery to land.
@@ -2555,7 +2599,7 @@ class Viewer:
                 self._wake = True
 
     def deliver(self, gen, width, invert, tint, batch, data, error,
-                mtime=None):
+                mtime=None, reasons=None):
         # Under the lock so that the worker, which reads these three
         # collections while deciding what to render next, never sees a batch
         # half-retired.
@@ -2616,12 +2660,16 @@ class Viewer:
             if not os.path.exists(self.path):
                 message = ("PdfPane: %s is no longer on disk"
                            % os.path.basename(self.path))
+                console = message
             else:
-                message = ("PdfPane: could not render page%s %s"
-                           % ("" if len(missing) == 1 else "s",
-                              ", ".join(str(p) for p in missing[:6])))
+                # The status bar says THAT; the console also says WHY, which
+                # is what tells "too many separations" from a timeout from a
+                # crashed tool -- identical in the status bar. Keys are
+                # 1-based, as the backend's were.
+                message = _could_not_render(missing)
+                console = _could_not_render(missing, reasons)
             self.view.set_status("pdfpane_err", message)
-            print(message)
+            print(console)
         else:
             self.view.erase_status("pdfpane_err")
 

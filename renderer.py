@@ -287,6 +287,57 @@ def timed_out(err):
     return bool(err) and err.startswith("TIMED OUT")
 
 
+# A line that says nothing about why THIS page failed: a warning, whoever
+# prints it ("warning: ICC support is not available" is on every mutool run,
+# poppler writes "Syntax Warning (1234): ..."), and mutool's closing
+# "error: cannot draw 'x.pdf'", which names the file, not the cause -- the
+# cause is the line before it.
+_NOT_A_REASON_RE = re.compile(
+    r"^[\w ]*warning\b[^:]*:|^error: cannot draw '", re.I)
+
+
+def failure_reason(rc, err):
+    """Why a tool drew nothing, in one line; None when it did not say.
+
+    What the render call's stderr says, less warnings and mutool's generic
+    closing line, with mutool's "error: " prefix dropped:
+    "too many separations". A timeout reads as one ("timed out after 120s"),
+    and a tool that died without a word is described by how it ended.
+    """
+    if timed_out(err):
+        return err.split(":", 1)[0].lower()     # "TIMED OUT after 120s: ..."
+    said = []
+    for line in (err or "").splitlines():
+        line = line.strip()
+        if not line or _NOT_A_REASON_RE.match(line):
+            continue
+        if line.startswith("error: "):
+            line = line[len("error: "):]
+        if line not in said:
+            said.append(line)
+    if said:
+        return "; ".join(said)
+    if rc and rc < 0:
+        return "killed by signal %d" % -rc
+    if rc:
+        return "exited with status %d" % rc
+    return None
+
+
+class Rendered(dict):
+    """render()'s answer: page -> PNG, as a plain dict has always been.
+
+    Plus `reasons`, page -> failure_reason() for a requested page that did
+    not come back and whose tool said why. A dict still, so every caller
+    that reads it as one is untouched; a backend that returns a plain dict
+    simply has no reasons to give.
+    """
+
+    def __init__(self, *args, **kwargs):
+        dict.__init__(self, *args, **kwargs)
+        self.reasons = {}
+
+
 def run_bytes(argv, timeout=120):
     """Run a command silently. Returns (rc, stdout bytes, stderr str).
 
@@ -1754,13 +1805,19 @@ class MuPdfBackend(Backend):
                                    max_pixels)
 
     def _render_singly(self, pdf, pages, width, invert, password, max_pixels):
-        found = {}
+        found = Rendered()
         for n in pages:
             rc, out, err = run_bytes(self._draw_argv(
                 pdf, str(n), width, invert, password, max_pixels))
             pngs = split_pngs(out)
             if len(pngs) == 1:
                 found[n] = pngs[0]
+            else:
+                # The one place the tool's reason exists: keep it, so the
+                # console can say why rather than only that.
+                reason = failure_reason(rc, err)
+                if reason:
+                    found.reasons[n] = reason
         return found
 
     def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
@@ -2280,7 +2337,7 @@ class PopplerBackend(Backend):
             return {}
         if invert:
             raise RendererError("poppler cannot invert; use the MuPDF backend")
-        found = {}
+        found = Rendered()
         for w, group in self._by_width(pdf, wanted, width, max_pixels,
                                        password):
             for a, b in contiguous_runs(group):
@@ -2294,18 +2351,23 @@ class PopplerBackend(Backend):
                 elif timed_out(err):
                     raise RendererError(err)    # see MuPdfBackend.render
                 else:
-                    found.update(self._render_singly(pdf, run_pages, w,
-                                                     password))
+                    singly = self._render_singly(pdf, run_pages, w, password)
+                    found.update(singly)
+                    found.reasons.update(singly.reasons)
         return found
 
     def _render_singly(self, pdf, pages, width, password):
-        found = {}
+        found = Rendered()
         for n in pages:
             rc, out, err = run_bytes(self._draw_argv(pdf, n, n, width,
                                                      password))
             pngs = split_pngs(out)
             if len(pngs) == 1:
                 found[n] = pngs[0]
+            else:
+                reason = failure_reason(rc, err)    # see MuPdfBackend's
+                if reason:
+                    found.reasons[n] = reason
         return found
 
     def text(self, pdf, pages, page_count=None, password=None):
