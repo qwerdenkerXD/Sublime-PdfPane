@@ -236,11 +236,12 @@ for label, backend in (("a plain dict", StubBackend({3: None, 4: None},
 # ----------------------------------------------------------------------
 # verify.pdf page 69 draws on this path (toPixmap never counts separations),
 # so it is no fixture here. What really fails the JS path is a width no
-# pixmap can have: with no pixel bound toPixmap asks for 6.75 TB for a slide
-# at 2,000,000 px and malloc refuses at once. The viewer never asks for that
-# -- it passes the default bound -- so this wrapper forwards the viewer's
-# call to the REAL backend with that width; mutool and the parsing are real.
-# (Skipped where vm.overcommit_memory=1, which would grant the 6.75 TB.)
+# pixmap can have -- tests/absurd_width.py says what, and where it is safe.
+# The viewer never asks for that width (it passes the default bound), so
+# this wrapper forwards the viewer's call to the REAL backend with it;
+# mutool and the parsing are real.
+sys.path.append(os.path.join(REPO, "tests"))       # appended: no shadowing
+import absurd_width
 
 
 class AbsurdTintBackend(StubBackend):
@@ -249,30 +250,40 @@ class AbsurdTintBackend(StubBackend):
 
     def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
                       password=None, max_pixels=R.MAX_RASTER_PIXELS):
-        return real.render_tinted(SLIDES, pages, 2000000, ink, paper,
-                                  page_count=4, max_pixels=0)
+        return real.render_tinted(SLIDES, pages, absurd_width.ABSURD_WIDTH,
+                                  ink, paper, page_count=4, max_pixels=0)
 
 
-try:
-    with open("/proc/sys/vm/overcommit_memory") as f:
-        overcommit_always = f.read().strip() == "1"
-except OSError:
-    overcommit_always = False
-if overcommit_always:
-    print("tinted path: SKIPPED, vm.overcommit_memory=1")
+sure, why = absurd_width.refusal_guaranteed()
+if not sure:
+    print("tinted path: SKIPPED, %s" % why)
 else:
     v = stub_viewer(AbsurdTintBackend(), n=4)
     v.tint = (0xd8dee9, 0x303841)
     lines = failure_lines(run_batch(v, [0]))
+    prefix = "PdfPane: could not render page 1: "
     check("tinted: the console carries the script's own error",
-          len(lines) == 1 and re.match(
-              r"^PdfPane: could not render page 1: malloc of \d+ bytes "
-              r"failed$", lines[0]) is not None, repr(lines))
+          len(lines) == 1 and lines[0].startswith(prefix)
+          and absurd_width.MALLOC_REFUSED.search(lines[0][len(prefix):])
+          is not None, repr(lines))
     check("tinted: and the status bar does not change",
           v.view.err_writes() == ["PdfPane: could not render page 1"],
           repr(v.view.err_writes()))
     check("tinted: the page is failed, as before", 0 in v.failed)
     stop(v)
+
+# ----------------------------------------------------------------------
+# a death survives the cut: said first, however long the line beside it
+# ----------------------------------------------------------------------
+killed = R.failure_reason(-9, "Syntax Error (1234): Illegal character "
+                          + "x" * 300 + "\n")
+v = stub_viewer(StubBackend({3: killed}))
+lines = failure_lines(run_batch(v, [2]))
+check("a killed tool says so first, past a long line",
+      len(lines) == 1 and lines[0].startswith(
+          "PdfPane: could not render page 3: killed by signal 9 | "
+          "Syntax Error") and lines[0].endswith("..."), repr(lines))
+stop(v)
 
 # ----------------------------------------------------------------------
 # the 6-page cap still holds, and a long reason is bounded

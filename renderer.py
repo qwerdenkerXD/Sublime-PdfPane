@@ -296,16 +296,54 @@ _NOT_A_REASON_RE = re.compile(
     r"^[\w ]*warning\b[^:]*:|^error: cannot draw '", re.I)
 
 
+# What run_bytes returns when the tool never started: rc -1 and the OSError
+# as "FileNotFoundError: ...". That -1 is not SIGHUP, and the text is not the
+# tool's -- it is the whole story of the run.
+_LAUNCH_FAILED_RE = re.compile(r"^\w*Error: ")
+
+# Between the lines of ONE reason. Not "; ", which the console line already
+# uses between page groups ("page 3: ...; page 4: ...").
+REASON_SEP = " | "
+
+
+def run_ending(rc, err):
+    """How a run ended, as a reason, from rc and run_bytes' own words only.
+
+    "timed out after 120s", the launch failure run_bytes reports, "killed by
+    signal 9", "exited with status 1" -- or None for a clean exit. Never a
+    line the tool wrote: this is what may be said about a page the tool did
+    not mention, where its stderr may be about another page.
+    """
+    if timed_out(err):
+        return err.split(":", 1)[0].lower()     # "TIMED OUT after 120s: ..."
+    if rc == -1 and err and _LAUNCH_FAILED_RE.match(err):
+        return err.strip().splitlines()[0]
+    if rc and rc < 0:
+        return "killed by signal %d" % -rc
+    if rc:
+        return "exited with status %d" % rc
+    return None
+
+
 def failure_reason(rc, err):
     """Why a tool drew nothing, in one line; None when it did not say.
 
     What the render call's stderr says, less warnings and mutool's generic
     closing line, with mutool's "error: " prefix dropped:
-    "too many separations". A timeout reads as one ("timed out after 120s"),
-    and a tool that died without a word is described by how it ended.
+    "too many separations"; several lines are joined with REASON_SEP.
+
+    A timeout reads as one ("timed out after 120s"). A death is always said,
+    and FIRST, so that no non-fatal line can hide it and the console's cut
+    never takes it: killed by a signal (rc < 0), or an exit status of 128 and
+    up, which is how a shell or wsl.exe reports a child killed by a signal
+    (128 + N) and how Windows reports a crash (0xC0000005 and kin). A lower
+    status with a line beside it is the tool failing on purpose -- mutool
+    exits 1 for every refused page -- and the line says more than the 1.
+    Without any line, the ending alone.
     """
-    if timed_out(err):
-        return err.split(":", 1)[0].lower()     # "TIMED OUT after 120s: ..."
+    ending = run_ending(rc, err)
+    if timed_out(err) or (rc == -1 and err and _LAUNCH_FAILED_RE.match(err)):
+        return ending
     said = []
     for line in (err or "").splitlines():
         line = line.strip()
@@ -315,13 +353,11 @@ def failure_reason(rc, err):
             line = line[len("error: "):]
         if line not in said:
             said.append(line)
+    if rc and (rc < 0 or rc >= 128):
+        return REASON_SEP.join([ending] + said)
     if said:
-        return "; ".join(said)
-    if rc and rc < 0:
-        return "killed by signal %d" % -rc
-    if rc:
-        return "exited with status %d" % rc
-    return None
+        return REASON_SEP.join(said)
+    return ending
 
 
 # A page the tint script could not draw: "E <page> <what was thrown>". A
@@ -1880,16 +1916,16 @@ class MuPdfBackend(Backend):
                 if data.startswith(_PNG_SIG):
                     found[n] = data
             # Why the others did not come: the script's own "E <page>" line,
-            # else -- only when the run itself failed, a timeout or a death,
-            # so a line from one page is never pinned on another -- what
-            # failure_reason makes of the run.
+            # else how the run ended (run_ending) -- never a line of stderr,
+            # which may be about another page, and nothing at all after a
+            # clean exit. A timeout loses the E lines already printed, since
+            # run_bytes keeps no stdout from a run it had to kill, so every
+            # page of that run reads as the timeout.
             said = _script_errors(out)
             for n in wanted:
                 if n in found:
                     continue
-                reason = said.get(n)
-                if reason is None and (rc != 0 or timed_out(err)):
-                    reason = failure_reason(rc, err)
+                reason = said.get(n) or run_ending(rc, err)
                 if reason:
                     found.reasons[n] = reason
             return found

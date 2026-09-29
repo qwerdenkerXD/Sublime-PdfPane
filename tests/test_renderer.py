@@ -19,6 +19,7 @@ Ground truth, measured from the fixtures themselves:
 
 import ast
 import base64
+import io
 import json
 import os
 import re
@@ -2128,16 +2129,9 @@ class TestResumeShort(unittest.TestCase):
 
 # ------------------------------------------------ why a page did not come back
 
-def _overcommit_always():
-    """Does this kernel promise any allocation (vm.overcommit_memory=1)?"""
-    try:
-        with open("/proc/sys/vm/overcommit_memory") as f:
-            return f.read().strip() == "1"
-    except OSError:
-        return False
+import absurd_width
 
-
-_OVERCOMMIT_ALWAYS = _overcommit_always()
+_REFUSAL_SURE, _REFUSAL_WHY = absurd_width.refusal_guaranteed()
 
 
 class TestFailureReason(unittest.TestCase):
@@ -2174,13 +2168,48 @@ class TestFailureReason(unittest.TestCase):
 
     def test_several_lines_are_said_once_each(self):
         err = "error: bad a\nerror: bad b\nerror: bad a\n"
-        self.assertEqual(renderer.failure_reason(1, err), "bad a; bad b")
+        self.assertEqual(renderer.failure_reason(1, err), "bad a | bad b")
+
+    def test_a_reason_s_lines_are_not_joined_like_page_groups(self):
+        """"; " separates page groups in the console line, so one reason
+        of several lines must not use it."""
+        self.assertNotIn("; ", renderer.failure_reason(
+            1, "error: bad a\nerror: bad b\n"))
 
     def test_a_silent_death_is_described_by_how_it_ended(self):
         self.assertEqual(renderer.failure_reason(-11, ""),
                          "killed by signal 11")
         self.assertEqual(renderer.failure_reason(3, "warning: x\n"),
                          "exited with status 3")
+
+    def test_a_death_is_said_first_whatever_else_was_said(self):
+        """An OOM-killed pdftoppm on a messy page must not read as the
+        syntax error it printed on the way: the kill comes first, where the
+        console's 100-character cut cannot reach it."""
+        long_line = "Syntax Error (1234): Illegal character " + "x" * 300
+        got = renderer.failure_reason(-9, long_line + "\n")
+        self.assertTrue(got.startswith("killed by signal 9 | Syntax Error"),
+                        got)
+        # 128 + N is a signal death through a shell or wsl.exe; a Windows
+        # crash is 0xC0000005 and kin. Both come first too.
+        self.assertEqual(renderer.failure_reason(137, "error: bad a\n"),
+                         "exited with status 137 | bad a")
+        self.assertEqual(renderer.failure_reason(3221225477, "error: a\n"),
+                         "exited with status 3221225477 | a")
+
+    def test_a_deliberate_exit_lets_its_line_speak(self):
+        """mutool exits 1 for every page it refuses; the status says
+        nothing the line does not."""
+        self.assertEqual(renderer.failure_reason(1, "error: bad a\n"),
+                         "bad a")
+        self.assertEqual(renderer.failure_reason(127, "error: bad a\n"),
+                         "bad a")
+
+    def test_a_tool_that_never_started_is_not_a_signal(self):
+        """run_bytes reports an OSError as rc -1 -- which is not SIGHUP."""
+        err = "FileNotFoundError: [Errno 2] No such file or directory: 'x'"
+        self.assertEqual(renderer.failure_reason(-1, err), err)
+        self.assertEqual(renderer.run_ending(-1, err), err)
 
     def _faking_run_bytes(self, answers):
         """Replace run_bytes for the rest of the test with one that hands
@@ -2222,31 +2251,65 @@ class TestFailureReason(unittest.TestCase):
 
     # -- the tinted path: the script says why on stdout, "E <page> <error>"
 
-    # A width no pixmap can have. With no pixel bound, toPixmap asks for
-    # 6.75 TB for a slide at this width and malloc refuses at once -- so the
-    # JS path really fails, on a page that draws at any sane width. verify.pdf
-    # page 69 is no use here: toPixmap never counts separations. It needs a
-    # kernel that refuses the allocation instead of promising it;
-    # overcommit_memory=1 would promise it and then kill whoever touches it.
-    ABSURD_WIDTH = 2000000
-
     @needs_mupdf
-    @unittest.skipIf(_OVERCOMMIT_ALWAYS,
-                     "vm.overcommit_memory=1 would grant the 6.75 TB")
+    @unittest.skipUnless(_REFUSAL_SURE, _REFUSAL_WHY)
     def test_the_tint_script_s_own_error_is_the_reason(self):
-        """A real failure of the JS path, from real mutool: its E line,
-        stack trace and "Error: " prefix left behind."""
-        got = MUPDF.render_tinted(SLIDES, [1], self.ABSURD_WIDTH, 0xd8dee9,
-                                  0x303841, page_count=4, max_pixels=0)
+        """A real failure of the JS path, from real mutool (absurd_width.py
+        says what and where): its E line, with its stack trace and the
+        "Error: " prefix left behind."""
+        got = MUPDF.render_tinted(SLIDES, [1], absurd_width.ABSURD_WIDTH,
+                                  0xd8dee9, 0x303841, page_count=4,
+                                  max_pixels=0)
         self.assertEqual(dict(got), {})
-        self.assertRegex(got.reasons.get(1, ""),
-                         r"^malloc of \d+ bytes failed$")
+        reason = got.reasons.get(1, "")
+        self.assertRegex(reason, absurd_width.MALLOC_REFUSED)
+        self.assertFalse(reason.startswith("Error"), reason)
+        self.assertNotIn("\tat ", reason)
+
+    def test_the_absurd_width_runs_only_where_refusal_is_sure(self):
+        """Never on a Mac, never where overcommit promises everything, never
+        where the setting cannot be read; always on Windows."""
+        import builtins
+        real_open, real_platform = builtins.open, absurd_width.sys.platform
+        self.addCleanup(setattr, absurd_width.sys, "platform", real_platform)
+        self.addCleanup(setattr, builtins, "open", real_open)
+
+        def reading(mode):
+            def fake_open(path, *a, **kw):
+                if path == "/proc/sys/vm/overcommit_memory":
+                    if mode is None:
+                        raise OSError("no /proc here")
+                    return io.StringIO(mode + "\n")
+                return real_open(path, *a, **kw)
+            return fake_open
+
+        for platform, mode, sure in (("linux", "0", True),
+                                     ("linux", "2", True),
+                                     ("linux", "1", False),
+                                     ("linux", None, False),
+                                     ("darwin", "0", False),
+                                     ("freebsd14", "0", False),
+                                     ("win32", None, True)):
+            absurd_width.sys.platform = platform
+            builtins.open = reading(mode)
+            got, why = absurd_width.refusal_guaranteed()
+            builtins.open = real_open
+            self.assertEqual(got, sure, (platform, mode, why))
+            self.assertEqual(bool(why), not sure, (platform, mode))
+
+    def test_either_malloc_wording_is_recognised(self):
+        for said in ("malloc of 6750000000000 bytes failed",
+                     "malloc (6750000000000 bytes) failed"):
+            self.assertRegex(said, absurd_width.MALLOC_REFUSED)
+        self.assertNotRegex("too many separations",
+                            absurd_width.MALLOC_REFUSED)
 
     def _faking_run_js(self, answer):
         """Replace MUPDF._run_js for the rest of the test with one that
         always answers `answer`, (rc, stdout, stderr)."""
+        if "_run_js" not in vars(MUPDF):                # once per test
+            self.addCleanup(delattr, MUPDF, "_run_js")  # back to the method
         MUPDF._run_js = lambda *a, **kw: answer
-        self.addCleanup(delattr, MUPDF, "_run_js")     # back to the method
 
     @needs_mupdf
     def test_each_tint_error_names_its_own_page(self):
@@ -2282,6 +2345,19 @@ class TestFailureReason(unittest.TestCase):
         got = MUPDF.render_tinted(SLIDES, [1, 2], 120, 0, 0, page_count=4)
         self.assertEqual(got.reasons, {1: "bad page",
                                        2: "killed by signal 11"})
+
+    @needs_mupdf
+    def test_a_dying_tint_run_pins_no_stderr_on_a_page_it_left_unsaid(self):
+        """Its stderr may be about any page -- here page 1's -- so page 2
+        gets how the run ended and nothing else, whether it was killed or
+        exited."""
+        for rc, ending in ((-9, "killed by signal 9"),
+                           (1, "exited with status 1")):
+            self._faking_run_js((rc, "E 1 Error: bad page\n",
+                                 "error: about page 1\n"))
+            got = MUPDF.render_tinted(SLIDES, [1, 2], 120, 0, 0,
+                                      page_count=4)
+            self.assertEqual(got.reasons, {1: "bad page", 2: ending}, rc)
 
 
 # ------------------------------------------------------ the verify fixture
