@@ -302,6 +302,19 @@ check("through wsl.exe the kill's status survives the cut",
       + V.REASON_CHARS, repr(lines))
 stop(v)
 
+# a core dump through wsl.exe is 128 + N: a status of several digits must
+# survive the cut just as whole
+wsl_dumped = R.failure_reason(139, "Syntax Error (1234): Illegal character "
+                              + "x" * 300 + "\n", wsl=True,
+                              refusals=(1, 2, 3, 99))
+v = stub_viewer(StubBackend({3: wsl_dumped}))
+lines = failure_lines(run_batch(v, [2]))
+check("through wsl.exe a status of several digits survives the cut",
+      len(lines) == 1 and lines[0].endswith("... (exit 139)")
+      and len(lines[0]) <= len("PdfPane: could not render page 3: ")
+      + V.REASON_CHARS, repr(lines))
+stop(v)
+
 # ----------------------------------------------------------------------
 # the 6-page cap still holds, and a long reason is bounded
 # ----------------------------------------------------------------------

@@ -353,6 +353,9 @@ def failure_reason(rc, err, wsl=False, refusals=(1,)):
     core (SEGV 139, ABRT 134, BUS 135). So nothing is named a signal; a
     status other than 0 and the tool's own `refusals` is shown beside the
     line, " (exit 9)", so a kill cannot pass for the line it interrupted.
+    One blind spot stays: SIGHUP and SIGINT come back as 1 and 2, which are
+    refusal statuses too, so those two read as the tool's own verdict --
+    neither is how a background render gets killed.
     """
     ending = run_ending(rc, err, wsl)
     if timed_out(err) or (rc == -1 and err and _LAUNCH_FAILED_RE.match(err)):
