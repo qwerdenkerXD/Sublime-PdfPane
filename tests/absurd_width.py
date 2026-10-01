@@ -12,10 +12,14 @@ refusal is certain:
 
   Linux with vm.overcommit_memory 0 (heuristic: an allocation beyond RAM
   plus swap is refused) or 2 (strict accounting);
-  Windows, which commits against RAM plus page file and refuses the rest.
+  Windows with a NATIVE mutool, which commits against RAM plus page file
+  and refuses the rest.
 
 macOS overcommits by design, 1 on Linux promises everything, and a setting
-that cannot be read is a setting that cannot be trusted: all skipped.
+that cannot be read is a setting that cannot be trusted: all skipped. So is
+a mutool reached through wsl.exe, on any host: the allocation then happens
+in the WSL kernel, under whatever overcommit the distro has, which is
+neither the host's rule nor one this file can read.
 
 Shared by tests/test_renderer.py and tools/harness/render_fail_probe.py, so
 the rule is written once.
@@ -31,8 +35,14 @@ ABSURD_WIDTH = 2000000
 MALLOC_REFUSED = re.compile(r"\bmalloc\b\D*\d+ bytes\b")
 
 
-def refusal_guaranteed():
-    """(True, "") where a 6.75 TB malloc is refused, else (False, why)."""
+def refusal_guaranteed(mode):
+    """(True, "") where a 6.75 TB malloc is refused, else (False, why).
+
+    `mode` is the mupdf backend's, "native" or "wsl" (Backend.mode).
+    """
+    if mode == "wsl":
+        return False, ("mutool runs through wsl.exe: the allocation is the "
+                       "WSL kernel's, under the distro's overcommit")
     if sys.platform == "win32":
         return True, ""
     if not sys.platform.startswith("linux"):

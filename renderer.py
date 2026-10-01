@@ -306,42 +306,55 @@ _LAUNCH_FAILED_RE = re.compile(r"^\w*Error: ")
 REASON_SEP = " | "
 
 
-def run_ending(rc, err):
+def run_ending(rc, err, wsl=False):
     """How a run ended, as a reason, from rc and run_bytes' own words only.
 
     "timed out after 120s", the launch failure run_bytes reports, "killed by
     signal 9", "exited with status 1" -- or None for a clean exit. Never a
     line the tool wrote: this is what may be said about a page the tool did
     not mention, where its stderr may be about another page.
+
+    `wsl`: the tool ran through wsl.exe, whose status cannot be read as a
+    signal (see failure_reason), so any non-zero rc is only a status.
     """
     if timed_out(err):
         return err.split(":", 1)[0].lower()     # "TIMED OUT after 120s: ..."
     if rc == -1 and err and _LAUNCH_FAILED_RE.match(err):
         return err.strip().splitlines()[0]
-    if rc and rc < 0:
+    if rc and rc < 0 and not wsl:
         return "killed by signal %d" % -rc
     if rc:
         return "exited with status %d" % rc
     return None
 
 
-def failure_reason(rc, err):
+def failure_reason(rc, err, wsl=False, refusals=(1,)):
     """Why a tool drew nothing, in one line; None when it did not say.
 
     What the render call's stderr says, less warnings and mutool's generic
     closing line, with mutool's "error: " prefix dropped:
     "too many separations"; several lines are joined with REASON_SEP.
 
-    A timeout reads as one ("timed out after 120s"). A death is always said,
-    and FIRST, so that no non-fatal line can hide it and the console's cut
-    never takes it: killed by a signal (rc < 0), or an exit status of 128 and
-    up, which is how a shell or wsl.exe reports a child killed by a signal
-    (128 + N) and how Windows reports a crash (0xC0000005 and kin). A lower
-    status with a line beside it is the tool failing on purpose -- mutool
-    exits 1 for every refused page -- and the line says more than the 1.
-    Without any line, the ending alone.
+    A timeout reads as one ("timed out after 120s"). Without any line, the
+    ending alone ("killed by signal 9", "exited with status 3").
+
+    Natively, a death is always said, and FIRST, so that no non-fatal line
+    can hide it and the console's cut never takes it: killed by a signal,
+    which subprocess reports as rc < 0 and nothing else can, or an exit
+    status of 128 and up, which is how Windows reports a crash (0xC0000005
+    and kin) and how a shell wrapper set as the tool's path reports a child
+    killed by signal N. A lower status with a line beside it is the tool
+    failing on purpose -- mutool exits 1 for every refused page -- and the
+    line says more than the 1.
+
+    Through wsl.exe (`wsl`), rc says nothing reliable about a signal.
+    Measured: wsl.exe returns N itself for SIGKILL (9) and SIGTERM (15) --
+    an OOM kill comes back as 9 -- and 128 + N only for a signal that dumps
+    core (SEGV 139, ABRT 134, BUS 135). So nothing is named a signal; a
+    status other than 0 and the tool's own `refusals` is shown beside the
+    line, " (exit 9)", so a kill cannot pass for the line it interrupted.
     """
-    ending = run_ending(rc, err)
+    ending = run_ending(rc, err, wsl)
     if timed_out(err) or (rc == -1 and err and _LAUNCH_FAILED_RE.match(err)):
         return ending
     said = []
@@ -353,6 +366,10 @@ def failure_reason(rc, err):
             line = line[len("error: "):]
         if line not in said:
             said.append(line)
+    if wsl:
+        if said and rc and rc not in refusals:
+            return REASON_SEP.join(said) + " (exit %d)" % rc
+        return REASON_SEP.join(said) if said else ending
     if rc and (rc < 0 or rc >= 128):
         return REASON_SEP.join([ending] + said)
     if said:
@@ -1692,6 +1709,10 @@ if (locked) {
 class MuPdfBackend(Backend):
 
     name = "mupdf"
+    # The exit status of a page mutool refuses on purpose ("error: too many
+    # separations" and the like): its line explains it, so failure_reason
+    # adds no "(exit 1)" through wsl.exe.
+    refusal_statuses = (1,)
     supports_outline = True
     supports_invert = True
     supports_links = True
@@ -1878,7 +1899,8 @@ class MuPdfBackend(Backend):
             else:
                 # The one place the tool's reason exists: keep it, so the
                 # console can say why rather than only that.
-                reason = failure_reason(rc, err)
+                reason = failure_reason(rc, err, self.mode == "wsl",
+                                        self.refusal_statuses)
                 if reason:
                     found.reasons[n] = reason
         return found
@@ -1925,7 +1947,8 @@ class MuPdfBackend(Backend):
             for n in wanted:
                 if n in found:
                     continue
-                reason = said.get(n) or run_ending(rc, err)
+                reason = said.get(n) or run_ending(rc, err,
+                                                   self.mode == "wsl")
                 if reason:
                     found.reasons[n] = reason
             return found
@@ -2253,6 +2276,10 @@ class MuPdfBackend(Backend):
 class PopplerBackend(Backend):
 
     name = "poppler"
+    # pdftoppm(1), EXIT CODES: 1 opening the PDF, 2 opening an output file,
+    # 3 PDF permissions, 99 any other error -- every one the tool's own
+    # verdict, explained by its line (see MuPdfBackend.refusal_statuses).
+    refusal_statuses = (1, 2, 3, 99)
     # poppler-utils ships no outline dumper, so the sidebar is MuPDF-only
     # and the viewer must ask rather than assume.
     supports_outline = False
@@ -2441,7 +2468,8 @@ class PopplerBackend(Backend):
             if len(pngs) == 1:
                 found[n] = pngs[0]
             else:
-                reason = failure_reason(rc, err)    # see MuPdfBackend's
+                reason = failure_reason(            # see MuPdfBackend's
+                    rc, err, self.mode == "wsl", self.refusal_statuses)
                 if reason:
                     found.reasons[n] = reason
         return found

@@ -254,7 +254,7 @@ class AbsurdTintBackend(StubBackend):
                                   ink, paper, page_count=4, max_pixels=0)
 
 
-sure, why = absurd_width.refusal_guaranteed()
+sure, why = absurd_width.refusal_guaranteed(real.mode)
 if not sure:
     print("tinted path: SKIPPED, %s" % why)
 else:
@@ -283,6 +283,23 @@ check("a killed tool says so first, past a long line",
       len(lines) == 1 and lines[0].startswith(
           "PdfPane: could not render page 3: killed by signal 9 | "
           "Syntax Error") and lines[0].endswith("..."), repr(lines))
+stop(v)
+
+# ----------------------------------------------------------------------
+# through wsl.exe a kill is only a status, " (exit 9)" -- and it too
+# survives the cut, at the end where failure_reason puts it
+# ----------------------------------------------------------------------
+wsl_killed = R.failure_reason(9, "Syntax Error (1234): Illegal character "
+                              + "x" * 300 + "\n", wsl=True,
+                              refusals=(1, 2, 3, 99))
+v = stub_viewer(StubBackend({3: wsl_killed}))
+lines = failure_lines(run_batch(v, [2]))
+check("through wsl.exe the kill's status survives the cut",
+      len(lines) == 1 and lines[0].startswith(
+          "PdfPane: could not render page 3: Syntax Error (1234)")
+      and lines[0].endswith("... (exit 9)")
+      and len(lines[0]) <= len("PdfPane: could not render page 3: ")
+      + V.REASON_CHARS, repr(lines))
 stop(v)
 
 # ----------------------------------------------------------------------

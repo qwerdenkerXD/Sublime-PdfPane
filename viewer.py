@@ -632,6 +632,7 @@ def _failed_paper(paper, shift=28):
 # only the bound on one that is not, so six pages with six different
 # reasons still make a line that can be read.
 REASON_CHARS = 100
+_EXIT_TAIL_RE = re.compile(r" \(exit \d+\)$")
 
 
 def _could_not_render(missing, reasons=None):
@@ -660,7 +661,12 @@ def _could_not_render(missing, reasons=None):
         if reason is None:
             continue
         if len(reason) > REASON_CHARS:
-            reason = reason[:REASON_CHARS - 3] + "..."
+            # A " (exit 9)" that wsl.exe's status put at the end is the one
+            # sign of a kill on that route (renderer.failure_reason): the
+            # cut takes the words before it, never it.
+            tail = _EXIT_TAIL_RE.search(reason)
+            tail = tail.group(0) if tail else ""
+            reason = reason[:REASON_CHARS - 3 - len(tail)] + "..." + tail
         parts.append("%s: %s" % (pages(group), reason))
     if None in groups:                  # the pages whose tool said nothing
         parts.append(pages(groups[None]))

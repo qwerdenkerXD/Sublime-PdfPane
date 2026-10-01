@@ -2131,7 +2131,8 @@ class TestResumeShort(unittest.TestCase):
 
 import absurd_width
 
-_REFUSAL_SURE, _REFUSAL_WHY = absurd_width.refusal_guaranteed()
+_REFUSAL_SURE, _REFUSAL_WHY = absurd_width.refusal_guaranteed(
+    MUPDF.mode if MUPDF else "native")
 
 
 class TestFailureReason(unittest.TestCase):
@@ -2205,6 +2206,97 @@ class TestFailureReason(unittest.TestCase):
         self.assertEqual(renderer.failure_reason(127, "error: bad a\n"),
                          "bad a")
 
+    # -- through wsl.exe, whose status is not a signal's. Measured with
+    # PowerShell's $LASTEXITCODE: `kill -9 $$` comes back as 9, -15 as 15,
+    # and only a core-dumping signal as 128 + N (SEGV 139).
+
+    def test_through_wsl_a_kill_shows_beside_the_line_it_interrupted(self):
+        """An OOM kill (9) or a SIGTERM (15) must not pass for the line the
+        tool printed on its way out."""
+        for rc in (9, 15):
+            self.assertEqual(
+                renderer.failure_reason(rc, "Syntax Error: bad\n", wsl=True,
+                                        refusals=(1, 2, 3, 99)),
+                "Syntax Error: bad (exit %d)" % rc)
+            self.assertEqual(
+                renderer.failure_reason(rc, "error: too many separations\n"
+                                        "error: cannot draw 'x.pdf'\n",
+                                        wsl=True),
+                "too many separations (exit %d)" % rc)
+
+    def test_through_wsl_a_silent_kill_is_a_status_not_a_signal(self):
+        for rc in (9, 15, 139):
+            self.assertEqual(renderer.failure_reason(rc, "", wsl=True),
+                             "exited with status %d" % rc)
+            self.assertEqual(renderer.run_ending(rc, "", wsl=True),
+                             "exited with status %d" % rc)
+        # Windows hands back an unsigned status, so a negative one cannot
+        # come through wsl.exe -- but if it ever did, it is not a signal.
+        self.assertEqual(renderer.run_ending(-9, "", wsl=True),
+                         "exited with status -9")
+
+    def test_through_wsl_the_tool_s_own_refusal_adds_nothing(self):
+        self.assertEqual(renderer.failure_reason(
+            1, "error: too many separations\n", wsl=True), "too many separations")
+        for rc in (1, 2, 3, 99):
+            self.assertEqual(renderer.failure_reason(
+                rc, "I/O Error: Couldn't open file 'x.pdf'\n", wsl=True,
+                refusals=(1, 2, 3, 99)), "I/O Error: Couldn't open file 'x.pdf'")
+
+    def test_through_wsl_a_core_dump_is_a_status_beside_the_line(self):
+        """139 is SIGSEGV dumping core -- but through wsl.exe it is only a
+        number, said after the line rather than before it as a signal."""
+        self.assertEqual(renderer.failure_reason(
+            139, "Syntax Error: bad\n", wsl=True, refusals=(1, 2, 3, 99)),
+            "Syntax Error: bad (exit 139)")
+
+    def test_natively_the_signal_naming_is_unchanged(self):
+        self.assertEqual(renderer.failure_reason(-9, "Syntax Error: bad\n"),
+                         "killed by signal 9 | Syntax Error: bad")
+        self.assertEqual(renderer.failure_reason(1, "error: bad\n"), "bad")
+        self.assertEqual(renderer.failure_reason(9, "error: bad\n"), "bad")
+
+    def test_the_backend_says_which_route_it_took(self):
+        """render() passes its own route and refusals, so a WSL-routed
+        mutool's kill shows; the fake run stands in for wsl.exe."""
+        self._faking_run_bytes([(9, b"", "error: too many separations\n")])
+        wsl_mupdf = MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", ["mutool"], "wsl", "mutool 1.23")})
+        wsl_mupdf.path = lambda p: p
+        got = wsl_mupdf.render(SLIDES, [2], 200, page_count=4)
+        self.assertEqual(got.reasons, {2: "too many separations (exit 9)"})
+        # mutool's own refusal status, 1, is the line's and adds nothing.
+        self._faking_run_bytes([(1, b"", "error: too many separations\n")])
+        got = wsl_mupdf.render(SLIDES, [2], 200, page_count=4)
+        self.assertEqual(got.reasons, {2: "too many separations"})
+        native = MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", ["mutool"], "native", "mutool 1.23")})
+        got = native.render(SLIDES, [2], 200, page_count=4)
+        self.assertEqual(got.reasons, {2: "too many separations"})
+
+    def test_poppler_through_wsl_knows_its_own_statuses(self):
+        """pdftoppm's documented 1, 2, 3 and 99 are its verdicts; a 9 is
+        not one of them."""
+        wsl_poppler = PopplerBackend({"pdftoppm": renderer.ToolSpec(
+            "pdftoppm", ["pdftoppm"], "wsl", "pdftoppm 24")})
+        wsl_poppler.path = lambda p: p
+        for rc, want in ((99, "Syntax Error: bad"),
+                         (9, "Syntax Error: bad (exit 9)")):
+            self._faking_run_bytes([(rc, b"", "Syntax Error: bad\n")])
+            got = wsl_poppler.render(SLIDES, [1], 200, page_count=4,
+                                     max_pixels=0)
+            self.assertEqual(got.reasons, {1: want}, rc)
+
+    def test_the_tint_path_takes_its_route_too(self):
+        """A page the script never mentioned gets the run's ending -- never
+        a signal's name through wsl.exe."""
+        wsl_mupdf = MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", ["mutool"], "wsl", "mutool 1.23")})
+        wsl_mupdf.path = lambda p: p
+        wsl_mupdf._run_js = lambda *a, **kw: (-9, "", "")
+        got = wsl_mupdf.render_tinted(SLIDES, [1], 120, 0, 0, page_count=4)
+        self.assertEqual(got.reasons, {1: "exited with status -9"})
+
     def test_a_tool_that_never_started_is_not_a_signal(self):
         """run_bytes reports an OSError as rc -1 -- which is not SIGHUP."""
         err = "FileNotFoundError: [Errno 2] No such file or directory: 'x'"
@@ -2268,7 +2360,9 @@ class TestFailureReason(unittest.TestCase):
 
     def test_the_absurd_width_runs_only_where_refusal_is_sure(self):
         """Never on a Mac, never where overcommit promises everything, never
-        where the setting cannot be read; always on Windows."""
+        where the setting cannot be read, never through wsl.exe (the WSL
+        kernel allocates, under the distro's overcommit); on Windows with a
+        native mutool, always."""
         import builtins
         real_open, real_platform = builtins.open, absurd_width.sys.platform
         self.addCleanup(setattr, absurd_width.sys, "platform", real_platform)
@@ -2283,19 +2377,22 @@ class TestFailureReason(unittest.TestCase):
                 return real_open(path, *a, **kw)
             return fake_open
 
-        for platform, mode, sure in (("linux", "0", True),
-                                     ("linux", "2", True),
-                                     ("linux", "1", False),
-                                     ("linux", None, False),
-                                     ("darwin", "0", False),
-                                     ("freebsd14", "0", False),
-                                     ("win32", None, True)):
+        for platform, mode, route, sure in (
+                ("linux", "0", "native", True),
+                ("linux", "2", "native", True),
+                ("linux", "1", "native", False),
+                ("linux", None, "native", False),
+                ("darwin", "0", "native", False),
+                ("freebsd14", "0", "native", False),
+                ("win32", None, "native", True),
+                ("win32", None, "wsl", False),
+                ("linux", "0", "wsl", False)):
             absurd_width.sys.platform = platform
             builtins.open = reading(mode)
-            got, why = absurd_width.refusal_guaranteed()
+            got, why = absurd_width.refusal_guaranteed(route)
             builtins.open = real_open
-            self.assertEqual(got, sure, (platform, mode, why))
-            self.assertEqual(bool(why), not sure, (platform, mode))
+            self.assertEqual(got, sure, (platform, mode, route, why))
+            self.assertEqual(bool(why), not sure, (platform, mode, route))
 
     def test_either_malloc_wording_is_recognised(self):
         for said in ("malloc of 6750000000000 bytes failed",
