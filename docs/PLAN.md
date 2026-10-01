@@ -1310,7 +1310,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      beside the input (which would bring VERIFY §4's dropped presses back).
 3. **Decisions waiting for him:** whether a recompile should keep the previous build's
    pixels until the new ones land (the zoom fix deliberately left it); pyyaml as a test
-   dependency; three ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo;
+   dependency; **whether an annotation lying on a link should own the tooltip** (moved
+   here from `docs/VERIFY.md` §2 on 2026-10-01, because it is a decision and not a check:
+   the press is fixed — `click()` asks `annot_at` before `_link_at` — but the tooltip is
+   still the link's, since bands sort by `(top, rank, area)` and rank breaks only an exact
+   tie; owning it needs the band emitted after every link it overlaps regardless of
+   vertical order, which is the order top-to-bottom exists to keep); three ideas for later — Copy ▸ Table, Copy ▸ Image, a better undo/redo;
    and, once a fourth and now in item 1's plan, **a thin header line above each page** (his, 2026-09-12, from the native-find
    probe's grey banner: *"I like it"*). A one-line phantom row that says which page this
    is, the outline section it starts in, maybe more — so the gaps between pages can become
