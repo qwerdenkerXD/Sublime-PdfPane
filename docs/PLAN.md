@@ -105,8 +105,13 @@ output and the two self-check views. Nothing else to do.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**733 tests, 19 probes.** (705 on 2026-09-13; the accent fix added 23, the keymap 4, the
-README pins 2.) **HEAD `2119695`.** The commits of this round, newest first:
+**761 tests, 20 probes** since 2026-10-01: a page the backend cannot draw now says WHY
+in the console — `could not render page 69: too many separations` — on the plain and the
+tinted path, with a death or timeout said first natively and ` (exit N)` beside the line
+through wsl.exe, which reports SIGKILL/SIGTERM as a bare 9/15 (measured); the status bar is
+unchanged (his decision: console only). Commits `9ca4071`..`06f1c4e`, three review rounds;
+`render_fail_probe.py` is the new probe. **733 tests, 19 probes** before it (705 on
+2026-09-13; the accent fix added 23, the keymap 4, the README pins 2.) **HEAD `2119695`.** The commits of this round, newest first:
 
 | | |
 | --- | --- |

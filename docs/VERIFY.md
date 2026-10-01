@@ -20,7 +20,7 @@ The §8 sitting made it five rounds: four notes of yours, and the round they
 started found six more in the find wiring — with 361 green checks standing
 over them.
 
-Nothing here can be answered headlessly. **733 tests and 19 probes cannot
+Nothing here can be answered headlessly. **761 tests and 20 probes cannot
 open a window.** A rig that opens one exists since 2026-09-23
 (`../PdfPane-Rig`): it drives a portable build 4213 and answered ten of §8d's fourteen
 measurements, two of them in half. What it can *never* answer — a panel button or toggle, In
