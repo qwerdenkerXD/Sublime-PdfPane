@@ -548,12 +548,15 @@ _FIND_UNSUPPORTED = {
 # 2026-09-13; findui.act's "first"). The key is bound in a PDF tab; this
 # hook is the net for the key with the focus in the find field. Find All,
 # the count, stays on the panel's button and in the palette. From the Find
-# menu all of these reach no hook: they land, and the decoder reads them by
+# menu these were taken to reach no hook (measured only for File > Save on
+# 4200; on 4213 the rig saw Find > Find Next reach the hooks; the rest is
+# unmeasured there): they land, and the decoder reads them by
 # position -- several regions are Find All, anything else goes through
 # rule 10.
 
 # The replace panel over a PdfPane tab: the find panel instead (step 6).
-# The Find menu's Replace... reaches no hook, but the tab is read-only, so
+# The Find menu's Replace... was taken to reach no hook (unmeasured on 4213),
+# but the tab is read-only either way, so
 # its buttons change nothing.
 NOTHING_TO_REPLACE = "PdfPane: this is a reader; nothing to replace"
 

@@ -157,7 +157,7 @@ down below; everything in that class is his sitting's for good.
   the keys bound and the restore rule. It was designed first, as a rule should be — the
   rig measured which commands Sublime reveals for, and the answer is not guessable from
   the kind of event (`expand_selection` reveals, `select_all` does not).
-* **Nothing is waiting on him.** He settled all five on 2026-09-23, under *"Decided by
+* **Nothing from the §8 round is waiting on him** (item 3 still holds older decisions of his: the recompile pixels, pyyaml, the annotation-on-a-link tooltip). He settled all five on 2026-09-23, under *"Decided by
   him"* and *"Decided too"*: In Selection stays as it is (his reasoning names the real gap,
   page text selection), a foreign panel is swapped for the find panel, ctrl+i in the field
   stays Sublime's, copied text leaves the two ambiguous accents standing, and `fold`'s
@@ -361,7 +361,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      This amends the "lands" bullet above: F3 with focus in the tab — panel closed, or
      open but unfocused — is a REPLACED key through that binding, not a landing. What
      still lands: the panel's buttons and toggles, typing, Find All's key, and the Find
-     MENU's entries (a menu dispatch reaches no hook). The suffix's lifetime is unchanged,
+     MENU's entries (a menu dispatch was taken to reach no hook (measured only for File ▸ Save, on 4200, 2026-08-26; on 4213 the rig saw Find ▸ Find Next REACH the command hooks, 2026-09-23 — whether the other menu entries do on 4213 is unmeasured)). The suffix's lifetime is unchanged,
      but its reason narrows to those last two: without decoys, a menu Find Next finds
      nothing — cleanly "Unable to find" once the header has emptied the lines.
 
@@ -1116,7 +1116,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      The query field's predicate, `findui.is_find_widget`, stays narrow: `find:input`
      alone.
    - **`find_under`, `find_all_under` and Quick Add** are refused from the keys with
-     today's messages. From the Find menu they reach no hook: they land, and the decoder
+     today's messages. From the Find menu they were taken to reach no hook (measured only for File ▸ Save, on 4200, 2026-08-26; on 4213 the rig saw Find ▸ Find Next REACH the command hooks, 2026-09-23 — whether the other menu entries do on 4213 is unmeasured): they land, and the decoder
      reads them by position (several regions → Find All, anything else through rule 10).
    - **Vim modes** (Vintage, NeoVintageous), whose `n`, `N` and `/` search the buffer
      themselves: such a tab gets the prompt, detected from each package's settings. He
@@ -1358,7 +1358,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 **His follow-ups, once the UX work is done (his list, 2026-09-13):**
 - **File ▸ Print from the menu prints the page-number lines.** A live bug, not a missing
   feature: `_print_instead` catches a print *command*, and a command chosen from a menu
-  reaches no command hook (measured for File ▸ Save on 2026-08-26). Without PdfPane,
+  reaches no command hook (measured for File ▸ Save on 2026-08-26, on 4200; unmeasured for Print on 4213, where the rig saw Find ▸ Find Next reach the hooks). Without PdfPane,
   Sublime prints the PDF's raw bytes. The README, `_print_instead`'s docstring and the
   comment above `_PRINT_COMMANDS` all claimed the menu printed the PDF; corrected on
   2026-09-13, before the fix, so nobody believes them meanwhile.
@@ -1559,7 +1559,7 @@ asks the right question now: **did Sublime scroll for this landing before tellin
 The rig's answer is that Sublime scrolls exactly when the event REVEALS something, so the
 signal is the command, held for one tick beside `expect` (`findui._REVEALING_COMMANDS`,
 `_moved_caret`, `_Window.revealed`). The shape test stays as the second route, for the
-finds that reach no hook — the Find menu above all. A landing Sublime scrolled for restores
+finds that reach no hook (on 4213 the Find menu's Find Next does reach it; the rest of the menu is unmeasured). A landing Sublime scrolled for restores
 to where the reader was; a landing nobody scrolled for restores to the view as it is.
 
 **The list is measured, and it is not guessable.** Review inferred that `select_all` must
