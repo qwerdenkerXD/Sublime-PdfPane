@@ -77,7 +77,8 @@ save refusal. Two consequences reach ordinary reading:
 - [ ] [rig] Delete `places.json` from the cache directory while a tab is open.
 - [ ] [rig] A document over the save-rescue limit says so instead of pretending.
 - [ ] [rig] Copy the single-key bindings out of `Example.sublime-keymap` (it
-      follows `less`: `/`, `n`, `N`, `s`) and check they stay confined to
+      follows `less`: `/`, `n`, `shift+n`, `j`, `k`, `g`, `o`, `r`, `i`, `+`,
+      `-`) and check they stay confined to
       PDF tabs.
 - [ ] [rig] **Escape clears the highlights again** (restored 2026-09-12; lost in
       0182fa3). Search, then click into the page's margin so the focus is in
@@ -236,7 +237,7 @@ ctrl+f.
       **Log:** the bar, and both `get_status` values.
 - [ ] [rig] **left and right scroll the page** (new, 2026-09-23, and the reason
       your *"jumps"* cannot happen from a bare key any more). In a PDF tab
-      press `left` and `right`: the page moves sideways, a sixth of a window
+      press `left` and `right`: the page moves sideways, 0.15 of a window
       per press. Zoom past fit-width first so there is something to scroll;
       at fit-width there are about 4 px, the key takes them and then does
       nothing more, which is what it should do. **Working:** the view moves
@@ -426,8 +427,9 @@ Sublime restarts, or *PdfPane: Try the native find panel again* is run.
       `import PdfPane.findui as F; v = window.active_view(); sublime.set_timeout(lambda: F.fall_back(v, "a test"), 5000)`
       in the console, close it, and press ctrl+f within the five seconds.
       **Working:** the status bar says *"PdfPane: Sublime's
-      find panel behaved in a way build 4200 on Windows was not measured
-      for; this tab uses PdfPane's find prompt"*, the `…` goes, and the
+      find panel behaved in a way build N on Windows was not measured
+      for; this tab uses PdfPane's find prompt"*, with N your build
+      (`sublime.version()`: 4200 in your sitting, 4213 in the rig), the `…` goes, and the
       find panel over that tab closes at once with the highlights still up
       (your decision of 2026-09-13). Then ctrl+f and ctrl+i open the prompt,
       F3 walks the search that was up, and alt+f3 walks the prompt's search
@@ -466,8 +468,8 @@ Sublime restarts, or *PdfPane: Try the native find panel again* is run.
 ### 8i. A restart, and clones
 
 Before restarting: search in a PDF tab, keep two other PDF tabs open (8e's
-restart half), and make a clone of the searched one with File ▸ New View
-into File.
+restart half), and make a clone of the searched one with File ▸ Split View (4213's name;
+build 4200 called it New View into File).
 
 - [ ] [rig] **A clone, before any restart** — a measurement. What does the clone
       show? PdfPane attaches its viewer to a tab only when it opens a PDF
