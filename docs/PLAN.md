@@ -145,6 +145,13 @@ file was waiting on — the one beside `Viewer.busy()` and the one beside
 `viewport.BOTTOM_SLACK`. What it can **never** answer is a limit on automation, written
 down below; everything in that class is his sitting's for good.
 
+**The rig's stage 1b began on 2026-10-10.** Its first batch answered five of VERIFY's
+`[rig]` boxes and narrowed two, and it found one live bug: a PDF tab never wears a
+project's colour scheme, because an output panel does not inherit a project's settings.
+It also measured that the Find menu's rows reach the command hooks on 4213. That retires
+a premise this file and the code's comments rest on in many places. All of it is in
+*"Stage 1b, batch 1"* below.
+
 **Next, and all of it in his hands:**
 
 * **The boxes left in `docs/VERIFY.md` §8c**: the ones that confirm a fix with one
@@ -361,7 +368,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      This amends the "lands" bullet above: F3 with focus in the tab — panel closed, or
      open but unfocused — is a REPLACED key through that binding, not a landing. What
      still lands: the panel's buttons and toggles, typing, Find All's key, and the Find
-     MENU's entries (a menu dispatch was taken to reach no hook (measured only for File ▸ Save, on 4200, 2026-08-26; on 4213 the rig saw Find ▸ Find Next REACH the command hooks, 2026-09-23 — whether the other menu entries do on 4213 is unmeasured)). The suffix's lifetime is unchanged,
+     MENU's entries (a menu dispatch was taken to reach no hook (measured only for File ▸ Save, on 4200, 2026-08-26; on 4213 Find Next, Quick Find, Quick Find All, Quick Add Next and Replace… all reach a pre-hook, measured 2026-10-10 — *"Stage 1b, batch 1"*; the rest of the menu is unmeasured there)). The suffix's lifetime is unchanged,
      but its reason narrows to those last two: without decoys, a menu Find Next finds
      nothing — cleanly "Unable to find" once the header has emptied the lines.
 
@@ -862,8 +869,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      light-scheme titles prove too faint in daily use, the dimming changes for every
      scheme alike.
    - **The reader's colours come from one hidden output panel per window** (item 21),
-     created when needed and never shown. Its `style()` gives the scheme a normal tab in
-     that window would have, including a project's. For `"auto"`, the panel is set in turn
+     created when needed and never shown. Its `style()` was taken to give the scheme a normal
+     tab in that window would have, including a project's. **It does not: an output panel
+     does not inherit a project's settings on 4213**, so a PDF tab never wears a project's
+     scheme (2026-10-10, *"Stage 1b, batch 1"*; a live bug). For `"auto"`, the panel is set in turn
      to the reader's `light_color_scheme` and `dark_color_scheme` and read each time (item
      22), so the tab is never touched. From now on `view.style()` on a PDF tab reports OUR
      scheme, so every scheme-change check in `restyle()` compares the panel's colours with
@@ -917,7 +926,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      shows that scheme unmodified for about a second.
    - **Unmeasured, in VERIFY §8:** whether a tab's or a panel's `style()` lags after its
      scheme is set (the design no longer depends on it); whether `find_output_panel`
-     finds an unlisted panel; whether an output panel inherits a project's scheme; and
+     finds an unlisted panel; and
      the minimap's colours on a PDF tab, since the scheme has no `region.*` rules.
      **The minimap half is answered, and cannot be asked again in a PDF tab:** the page
      lines are empty since step 1, an empty line's region draws nothing, and his run
@@ -962,7 +971,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      never inside the pre-hook (step 0 item 5). `find_next`, `find_prev` and `find_all`
      going past are no longer replaced: their name is recorded as the expected verb, they
      run, they land, and the handler takes the verb from the name. That covers Find All's
-     key; the Find menu reaches no hook, and its landings are decoded by where they fell.
+     key; the Find menu was taken to reach no hook, and its landings are decoded by where they fell (on 4213 its Find Next does reach a pre-hook, 2026-10-10 — *"Stage 1b, batch 1"*).
      Escape (`hide_panel {"cancel": true}`) runs `clear_search()` as the prompt's cancel
      does, collapses the selection and leaves the suffix; step 0 item 7 showed escape
      moves nothing, so the restore once planned for it goes. Any other `hide_panel`
@@ -1108,16 +1117,19 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    - **The replace panel.** Its `show_panel` is replaced by the find panel and *"PdfPane:
      this is a reader; nothing to replace"*, said on the tab's own keyed status — the
      transient line is painted over by Sublime's description of the park one tick later
-     (2026-09-23). The Find menu's Replace… reaches no hook, but the tab is read-only, so
-     its buttons change nothing. Replace and Replace All pressed **in the replace panel's
+     (2026-09-23). The Find menu's Replace… reaches the hook on 4213 and is swapped for the
+     find panel like the key (2026-10-10, *"Stage 1b, batch 1"*); the tab is read-only
+     either way, so the replace panel's buttons change nothing. Replace and Replace All pressed **in the replace panel's
      own inputs** are refused as well since 2026-09-23: `PdfPaneListener._find_applies`
      asks `findui.is_find_family_widget`, which knows `replace:input:find`,
      `replace:input:replace` and the three `find_in_files:input:*` besides `find:input`.
      The query field's predicate, `findui.is_find_widget`, stays narrow: `find:input`
      alone.
    - **`find_under`, `find_all_under` and Quick Add** are refused from the keys with
-     today's messages. From the Find menu they were taken to reach no hook (measured only for File ▸ Save, on 4200, 2026-08-26; on 4213 the rig saw Find ▸ Find Next REACH the command hooks, 2026-09-23 — whether the other menu entries do on 4213 is unmeasured): they land, and the decoder
-     reads them by position (several regions → Find All, anything else through rule 10).
+     today's messages. From the Find menu they were taken to reach no hook and land, the decoder reading them
+     by position (several regions → Find All, anything else through rule 10). On 4213 all
+     three reach the hook from the menu and are answered as their keys are (2026-10-10,
+     *"Stage 1b, batch 1"*).
    - **Vim modes** (Vintage, NeoVintageous), whose `n`, `N` and `/` search the buffer
      themselves: such a tab gets the prompt, detected from each package's settings. He
      checks it with Vintage enabled.
@@ -1130,7 +1142,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      In a PDF tab `copy` and `cut` leave the clipboard alone and say *"Nothing is selected
      on the page; right-click a word to copy a sentence or paragraph"* (his: fine, and it
      *"could get real use once we have text selection enabled"*). Edit ▸ Copy from the
-     menu reaches no hook and would still copy the host line; accepted, because the caret
+     menu was taken to reach no hook (unmeasured on 4213) and would then copy the host line; accepted, because the caret
      has to stay where it is for the menu's Find Next to land in the next set.
    - **Edit ▸ Undo from the menu** can undo a splice. Step 2's repair rewrites the buffer
      and resets the host; with the panel open and a query, the suffix is laid again at
@@ -1222,7 +1234,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        - At HEAD it counted every match. That count stays on the panel's Find All
          button and in the palette.
        - He then asked for Find All to become a list of every match (follow-ups).
-       - From the Find menu it reaches no hook, so several regions decode as Find All.
+       - From the Find menu it reaches the hook on 4213 and is answered as alt+f3 is
+         (2026-10-10, *"Stage 1b, batch 1"*).
      - **Folds, copy and cut, undo, a restored session:**
        - `unfold`, `unfold_all` and `fold_by_level` do nothing in a PDF tab.
        - copy and cut leave the clipboard alone, with the planned message.
@@ -1293,7 +1306,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        `fall_back` now keeps per tab; his OK). The pasteable one-liner carries `find=…`.
      - **Every fold command in Sublime's keymaps is intercepted** (his OK): `fold`,
        `unfold`, `unfold_all`, `fold_by_level` and `fold_tag_attributes`. Edit ▸ Code
-       Folding from the menu reaches no hook, which README says.
+       Folding from the menu was taken to reach no hook (unmeasured on 4213), which README says.
      - **Where the plan's claims were wrong,** the docs follow the code instead:
        - the faint `…` is on dark schemes (grey on light);
        - a clone made mid-session has no pages until a restart;
@@ -1358,7 +1371,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 **His follow-ups, once the UX work is done (his list, 2026-09-13):**
 - **File ▸ Print from the menu prints the page-number lines.** A live bug, not a missing
   feature: `_print_instead` catches a print *command*, and a command chosen from a menu
-  reaches no command hook (measured for File ▸ Save on 2026-08-26, on 4200; unmeasured for Print on 4213, where the rig saw Find ▸ Find Next reach the hooks). Without PdfPane,
+  reaches no command hook (measured for File ▸ Save on 2026-08-26, on 4200; unmeasured for Print on 4213, where the Find menu's rows do reach the hooks). On 4213 the bug is at
+  least a wrong name: File ▸ Print, and the palette's *File: Print*, run `html_print`, which
+  `_PRINT_COMMANDS = ("print", "prompt_print")` does not name (read from 4213's `Default`
+  package, 2026-10-10), so `_print_instead` cannot fire by any route. `html_print` writes the
+  buffer to a temporary HTML file and opens it in the browser. Without PdfPane,
   Sublime prints the PDF's raw bytes. The README, `_print_instead`'s docstring and the
   comment above `_PRINT_COMMANDS` all claimed the menu printed the PDF; corrected on
   2026-09-13, before the fix, so nobody believes them meanwhile.
@@ -1559,7 +1576,7 @@ asks the right question now: **did Sublime scroll for this landing before tellin
 The rig's answer is that Sublime scrolls exactly when the event REVEALS something, so the
 signal is the command, held for one tick beside `expect` (`findui._REVEALING_COMMANDS`,
 `_moved_caret`, `_Window.revealed`). The shape test stays as the second route, for the
-finds that reach no hook (on 4213 the Find menu's Find Next does reach it; the rest of the menu is unmeasured). A landing Sublime scrolled for restores
+finds that reach no hook (on 4213 the Find menu's Find Next, Quick Find, Quick Find All, Quick Add Next and Replace… reach it, 2026-10-10; the rest of the menu is unmeasured). A landing Sublime scrolled for restores
 to where the reader was; a landing nobody scrolled for restores to the view as it is.
 
 **The list is measured, and it is not guessable.** Review inferred that `select_all` must
@@ -1603,7 +1620,8 @@ hook and the same hold, and the reader keeps the wheel. The probe drives `move` 
 `move_to` as two different commands in one tick for that reason.
 
 *What is left, and why the paths differ.* The SHAPE route — a find that reaches no hook,
-the Find menu above all — has no pre-hook to read, so it keeps `remembered_position()` and
+which was taken to be the Find menu above all (on 4213 its Find Next reaches a pre-hook,
+2026-10-10) — has no pre-hook to read, so it keeps `remembered_position()` and
 keeps that route's own staleness, up to one poll interval, undone by a menu find. **It is
 now the ONLY stale case left in the stray branch:** the caret route reads its own position
 and the un-revealed stray reads the live view, so the poll is nobody else's answer any
@@ -1823,6 +1841,104 @@ but not the main loop, while a menu freezes neither and never takes the foregrou
   sentinel"* — falsified by his own run, and marked at step 0 item 24 and at *"A landing
   in the current set"*.
 
+### Stage 1b, batch 1: eight boxes on the rig  *(2026-10-10)*
+
+Rig `main` at `8c0b142`, this tree at `19c05ae`, build 4213 on a clean profile. Every
+job ran at least three times: once for the implementer and twice for a separate
+verifier, who also wrote two probes of its own. The runs, the readings and the
+photographs are in the rig's scratch evidence. Each answer is a row in VERIFY's
+*Answered*.
+
+**Working as VERIFY says:**
+- **F3 walks** (VERIFY §3). One `act next` per f3 and `act prev` per shift+f3. After
+  escape, f3 re-finds rather than steps. With the field emptied, f3 opens find.
+- **A caret key after a stray click** (§8c). The click does not move the caret, and
+  `shift+right` and `ctrl+l` leave the view where it was, with the panel open and
+  closed. Inside each landing Sublime had scrolled (y 17576 against the reader's 28301),
+  and the restore put back the pre-hook's reading. A wheel and `shift+right` together
+  end exactly where the wheel left the view (+108 px, two notches), both times.
+  `ctrl+left`, `ctrl+home` and `ctrl+end` are not yet chords the rig may send.
+- **ctrl+a** (§8c). The view does not move, one `stray` landing, and no `pre select_all`.
+- **x is kept after Sublime's find** (§8d, the zoomed half). At zoom 2.0, Find ▸ Find
+  Next scrolled x to 681.7 and then 656.7, and the view came back to exactly 520 both
+  times, with no fallback. That was measured once, in the verifier's probe. The rig's
+  own job for the box takes the wrong route: f3 in the field is `pdf_pane_find_step`,
+  PdfPane's own search, which never lands. The job is to be fixed, and the race half
+  of the box stays open.
+
+**Answered differently from what VERIFY expected:**
+- **A caret key with no search** (§8c) jumps: y 11700 to 975, page 1. Its log is not
+  *"none"*: the pre-hook traces `pre move: … the reader is at (0.0, 11700.0)`, because
+  `target_of(window)` is set on activation, and `landed()` stops at
+  `suffix_region() is None` (`findui.py:1262`). So the reader's position is already in
+  hand when no search is up. That helps the design step the box asked about.
+- **Find ▸ Quick Find All from the menu** (§8c) reaches the hook. With the focus in the
+  tab it arrives through `on_text_command`, and with the focus in the field through
+  `on_window_command`. Either way it is answered with `pdf_pane_find_first`, exactly
+  as alt+f3 is: the reader goes from page 12 back to the match on page 0.
+- **A clone made mid-session** (§8i) is no PdfPane tab: `pdf_pane` is None, and
+  `color_scheme` is `Mariana.sublime-color-scheme` where A's is ours. But it does NOT
+  show empty lines. Its photograph shows page 1 drawn, no title line, a gutter, and
+  *"Line 1, Column 1"* in the bar. Its `layout_extent` height is A's, 67302. The
+  clone wears the pages without the viewer behind them.
+
+**A live bug: a PDF tab never wears a project's scheme** (§8f). In a window whose
+project sets Monokai, an ordinary tab is Monokai and the PDF tab is Mariana, the
+application's scheme. The cause was measured, not read. PdfPane's hidden scheme panel
+in that window answers `color_scheme` Mariana, None for a setting only the project
+sets, and background `#303841`, while an ordinary view in the same window reads the
+project's setting. **An output panel does not inherit a project's settings on 4213.**
+`reader_colours` (`viewer.py:6026-6061`) rests on the premise that it does: *"its
+style() is the scheme a normal tab in that window has, a project's included"*. That
+premise is false, so every project's scheme is ignored. Not fixed; the fix is a code
+change and waits on him.
+
+**What the Find menu reaches on 4213.** Every row measured reaches a pre-hook, under
+three conditions: the panel closed, the panel open with the focus in the tab, and the
+focus in the field. Each is answered as its key is:
+
+| row | command | answered with |
+| --- | --- | --- |
+| Find Next | `find_next` | a landing, `act next` |
+| Quick Find | `find_under` | `pdf_pane_find_unsupported` |
+| Quick Find All | `find_all_under` | `pdf_pane_find_first`, `act first` |
+| Quick Add Next | `find_under_expand` | a replacement |
+| Replace… | `show_panel` replace | `pdf_pane_no_replace`: the find panel, the view kept |
+
+Find…, Find Previous, Incremental Find and Find in Files are unmeasured: the rig's menu
+step presses Down before its first commit, so it cannot reach the first item, and the
+others were not in this batch. Nothing outside the Find menu was measured.
+
+**What that retires, and what it leaves stale.** The prose below and the code's comments
+said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ Save on
+4200. For the five rows above it is false on 4213.
+- **This file:** corrected in place for those rows. The claims about other menus
+  (Edit ▸ Copy, Edit ▸ Code Folding, File ▸ Print, Incremental Find) stay, marked as
+  unmeasured on 4213.
+- **VERIFY:** the recipe of *"Replace and Replace All from the replace panel's own two
+  inputs"* and the replace half of the *alt+f3* box go through Find ▸ Replace…, which is
+  now measured to be swapped for the find panel. No route to those inputs over a PDF
+  tab is known.
+- **The code's comments, not edited** (they go with whatever code change follows):
+  - `pdfpane.py:545-560`;
+  - `pdfpane.py:515-523`, whose *"A menu dispatch does not reach on_text_command"* is
+    general (it is about Edit ▸ Undo, which is unmeasured on 4213);
+  - `findui.py:166-174` (Find… itself is still unmeasured);
+  - the stray branch's *"blind to a route that reaches no hook: the Find menu is one"*
+    (`findui.py:1348`), and the SHAPE route's *"the Find menu above all"* (`findui.py:1395`,
+    `:1432`).
+- **README:52** gives *"a command chosen from a menu reaches no package"* as the reason
+  File ▸ Print prints the buffer. On 4213 a reason is known without it: the menu's Print
+  is `html_print`, which `_PRINT_COMMANDS` does not name.
+
+**Questions this batch leaves for him:**
+- F3 with a live search walks from the current match, not from the reader's page. With
+  the reader on page 12, the first f3 went to page 4. The comment at `pdfpane.py:556`
+  (*"as F3 does from the reader's page"*) holds only for a new search, after escape.
+  Which one is meant?
+- The clone shows pages it has no viewer for. Is that what a mid-session Split View
+  should look like, or should the clone become a PdfPane tab?
+
 ### Decided by him, 2026-09-23
 
 Four of the five, put to him with what each would cost. Each was marked in the code with a
@@ -1919,7 +2035,7 @@ Four of the five, put to him with what each would cost. Each was marked in the c
    to `find:input` (2026-09-23) incremental find can no longer poison the query PdfPane
    reads, so the key does nothing useful over a PDF and nothing harmful. Binding it would
    have made one key mean two things and still not have caught the Find menu's own
-   Incremental Find, which reaches no hook.
+   Incremental Find, which was taken to reach no hook (unmeasured on 4213).
 5. **The `fold` rule behind `na¨ıve` and `ǣ` is a FOLLOW-UP** (his: *"follow up"*), and it
    goes on the list after item 5 as one design pass over both, not two patches: the
    ligature table is consulted BEFORE normalisation, so a copied `ǣ` no longer finds its

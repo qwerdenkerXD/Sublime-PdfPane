@@ -29,9 +29,11 @@ anything needing your eye, anything about your keymap or your packages — is
 written down in `docs/PLAN.md`, and what is left in this file is in one of
 those classes or waiting for a sitting.
 
-**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 34 of
+**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 29 of
 them, each answerable by a run on its clean profile once its next build step
-(stage 1b) is in. Skip them in a sitting; a run that settles one moves it to
+(stage 1b) is in. Its first batch (2026-10-10) answered five, narrowed two, and
+found that a PDF tab never wears a project's scheme.
+Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
 decision, not a check, and is in `docs/PLAN.md`, item 3.
 
@@ -87,13 +89,6 @@ save refusal. Two consequences reach ordinary reading:
       nothing of ours. With the find panel open and the focus in the tab,
       the first escape clears the highlights and leaves the panel open, and
       a second closes it; with the focus in the panel, one escape does both.
-- [ ] [rig] **F3 walks in a PDF tab again** (restored 2026-09-12, lost in the same
-      commit). Search, then click the page's margin so the focus is in the
-      tab, and press f3 / shift+f3 there: next / previous match. Then escape,
-      and f3 once more: it re-finds — the find field's query is searched
-      again and its first match highlighted (since the native find panel,
-      your choice of 2026-09-12). With the find field emptied, f3 opens find.
-      **Log:** in the diagnostics (section 8), `act next` for each f3.
 - [ ] **Does right-click-to-focus become reflex?** Live with it a few days.
       A left click reaches us only through an anchor, so the alternatives
       are the margin strip (one block to put back) or a wider page gap —
@@ -243,33 +238,13 @@ ctrl+f.
       nothing more, which is what it should do. **Working:** the view moves
       across and never down, the last press stops at the edge instead of
       running past it, and nothing is printed or said. **Log:** none.
-- [ ] [panel] [rig] **A caret key that is still Sublime's, after a stray click.**
-      The bare arrows are PdfPane's now, so the old recipe cannot reproduce
-      the jump: use `shift+right`, or `ctrl+left`, or `ctrl+l`. Click in the
-      strip beside a title several pages from the match, press one of them,
-      once with the panel open and once with it closed. **Working:** the view
-      stays where you clicked. Sublime scrolls to the caret before it tells
-      PdfPane, and that reading is no longer taken for yours.
-      **And the case this was built for:** scroll with the wheel and press
-      `shift+right` at once, inside a tenth of a second, before the poll has
-      caught up — the view must stay exactly where you wheeled, not snap back
-      a fraction of a second's scrolling. `ctrl+End` and `ctrl+Home` after a
-      wheel are the same question for `move_to`. **Log:** `pre move: the next
-      landing is a caret Sublime has shown already, and the reader is at
-      (x, y)` — the position is the evidence the reading was taken — then a
-      `stray` landing, and no `act`.
-- [ ] [rig] **ctrl+a is the counter-example, and should do nothing to the view.**
-      Measured on 4213: `select_all` selects the whole buffer and Sublime
-      does NOT scroll to the caret at its end, so nothing is revealed and
-      nothing is restored. **Working:** the view does not move at all.
-      **Log:** a `stray` landing with no `pre select_all` line before it —
-      `select_all` is deliberately not in the revealing list.
-- [ ] [rig] **A caret key with no search ever opened** — the gap left open on
-      2026-09-23. With nothing parked there is nothing to restore, so
-      `ctrl+home` or `shift+right` may still jump. Tell me whether it does:
-      closing it means the viewer hearing caret moves on its own, which is a
-      design step and not a patch. **Log:** none (nothing is laid, so nothing
-      traces).
+- [ ] [rig] **`ctrl+home` and `ctrl+end` straight after a wheel** — the half of
+      *"a caret key after a stray click"* the rig has not run (the rest is answered,
+      2026-10-10). Scroll with the wheel and press one of them at once, inside a tenth of
+      a second. **Working:** the view stays exactly where you wheeled; this is the same
+      question as `shift+right`'s for `move_to`. The rig needs both chords on its list
+      first. **Log:** the same `pre …: … the reader is at (x, y)` line as
+      `shift+right`'s, then a `stray` landing, and no `act`.
 - [ ] [rig] **Replace and Replace All from the replace panel's own two inputs**
       (new, 2026-09-23, from your note: *"nothing prevents me from opening it
       in a non-PdfPane Tab and switching to the pdf tab then, same for
@@ -282,6 +257,9 @@ ctrl+f.
       reader"* and *"PdfPane: Replace All -- this is a reader"*, and nothing
       is written. Until 2026-09-23 only the tab being read-only stopped them,
       silently. **Log:** `replace_next: answered with a replacement`.
+      *Note, 2026-10-10 (the rig):* the recipe's route is closed too. On 4213 Find ▸
+      Replace… reaches the hook and is swapped for the find panel like ctrl+h, so no route
+      to these two inputs over a PDF tab is known. Until one is, this box cannot be run.
 - [ ] [rig] **alt+f3 from the replace panel's inputs and from incremental find's**
       (new, 2026-09-23). Same changed recipe as the box above for the replace
       fields: the Find menu with the PDF tab already in front, or ctrl+i with
@@ -292,6 +270,9 @@ ctrl+f.
       FIND panel's query and in those fields that is text you are not looking
       at. **Log:** `find_all_under: in a find-family input that is not the
       query field, left alone`.
+      *Note, 2026-10-10 (the rig):* the replace fields' route through the Find menu is
+      closed: Find ▸ Replace… is swapped for the find panel on 4213. Incremental find's and
+      Find in Files' halves stand.
 - [ ] [rig] **Find in Files is never taken away** (new, 2026-09-23, your rule:
       *"find in files is not tab-only, so it should not be replaced"*). Open
       Find in Files from a PDF tab, type something into *Where*, click a code
@@ -315,18 +296,11 @@ ctrl+f.
       then send the diagnostics. **Working:** one `landing … right after a
       keystroke` per letter, and no `fallback to the prompt`. **Log:** the
       `landing` lines, and any `fallback` line.
-- [ ] [rig] **Find ▸ Quick Find All from the menu** in a PDF tab. It reaches no
-      hook: Sublime runs its own Find All Under over the hidden line, and
-      if that selects several matches, PdfPane counts them as Find All.
-      Tell me what it does — it was ticked in the sitting without saying
-      which, and which is the only thing it asks. **Log:** `landing …: all`,
-      or a `stray`.
 - [ ] **A fallback while you read normally.** If a tab ever goes to the
       prompt by itself, send the diagnostics: the trace is the whole
       diagnosis. The one in your §8 notes — *"I don't know what I did, as I
       can't repro"* — is explained (a typed landing inside the park, which no
       longer falls back), but nobody has reproduced your sequence.
-- Escape, then F3, is section 3's F3 check: do it here.
 
 ### 8d. Measurements with the panel open: send me the lines
 
@@ -364,15 +338,14 @@ what only a sitting can reach.
       again a tick after the field activates, which selects the field's
       text; a keystroke landing before that would be overwritten. **Log:**
       none.
-- [ ] [panel] [rig] **Can a PDF tab scroll horizontally, with a find in the middle of
-      it?** The platform half is answered: the furthest x is `layout_extent −
-      viewport_extent + 17`, so even at fit-width there are 4 px to scroll.
-      Left is the `[panel]` half: press Find and scroll sideways at once —
-      the tab must stay on Sublime's panel, since a view left at the x
-      Sublime's find scrolled to counts as its undoing, and your own sideways
-      scroll as nothing. And zoomed past fit-width: does the view keep its x
-      after a Find, or jump sideways? PdfPane puts x back like y. **Log:** no
-      `fallback to the prompt` line.
+- [ ] [panel] [rig] **Find and a sideways scroll at once.** The platform half and the
+      zoomed half are answered: the furthest x is `layout_extent − viewport_extent + 17`,
+      and PdfPane puts x back after Sublime's find (2026-10-10). Left: press Find and
+      scroll sideways at once. The tab must stay on Sublime's panel, since a view left at
+      the x Sublime's find scrolled to counts as its undoing, and your own sideways scroll
+      as nothing. PdfPane's restore runs 2 to 19 ms after the menu's commit, and no rig
+      verb can put a wheel inside that window yet. **Log:** no `fallback to the prompt`
+      line.
 - [ ] [panel] **Does typing in a reversed find panel search backward?** Only if you
       have a binding with `"reverse": true` for the find panel: type a word
       into it over a PDF. PdfPane arms no typed signal for such a panel.
@@ -415,6 +388,11 @@ what only a sitting can reach.
       neither: the reason the files are named by colour rather than one
       `Pages` file. **Log:** each tab's `settings().get("color_scheme")`
       names a different file.
+      *Note, 2026-10-10 (the rig): it misbehaves.* With the project set to Monokai,
+      an ordinary tab in that window is Monokai and the PDF tab wears Mariana, the
+      application's scheme. The cause is measured: PdfPane's hidden scheme panel does
+      not inherit the project's settings on 4213. A live bug, in `docs/PLAN.md`,
+      *"Stage 1b, batch 1"*; run this box again once it is fixed.
 
 ### 8g. The fallback to the prompt, forced
 
@@ -471,15 +449,6 @@ Before restarting: search in a PDF tab, keep two other PDF tabs open (8e's
 restart half), and make a clone of the searched one with File ▸ Split View (4213's name;
 build 4200 called it New View into File).
 
-- [ ] [rig] **A clone, before any restart** — a measurement. What does the clone
-      show? PdfPane attaches its viewer to a tab only when it opens a PDF
-      and when the plugin loads, so a clone made during a session is
-      expected to show the empty page lines and no pages until the next
-      restart. And with the clone in front, in the console,
-      `view.settings().get("pdf_pane"), view.settings().get("color_scheme")`:
-      both should come back as the first tab's; if not, the clone is no
-      PdfPane tab even after a restart. **Log:** that line's answer; the
-      look answers the rest.
 - [ ] **The restart.** **Working:** every tab comes back with its pages, its
       titles and its scheme, no `…` left from the last session, and the
       panel, if open, ends on the tab in front once, the focus in it, with
@@ -573,6 +542,13 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Hovering schemes in the picker: one file per scheme hovered? | **No** — at most the one kept, and none after escape. |
 | `PdfPane: Probe the minimap` on a PDF tab: do the four sets still show? | **The probe cannot answer any more:** *"funny bro, they can't show at all, as we don't have the literal 'X / Y' text anymore, so nothing to highlight"* — the page lines are empty since step 1, and an empty line's region draws nothing, control included. What that costs, and the one way left to draw it, are in `PLAN.md`. |
 | Does opening the find panel move anything? | **No** — the calibration landing right after it, and no `act` line. |
+| F3 in a PDF tab, the focus in the tab (the rig, 2026-10-10): next, previous, a re-find after escape, and find opened with the field empty? | **Yes, all four** — one `act next` per f3 and `act prev` per shift+f3; after escape f3 re-finds instead of stepping. With a live search it walks from the current match, not the reader's page: `PLAN.md`, *"Stage 1b, batch 1"*. |
+| A caret key after a stray click, the panel open and closed, and a wheel with `shift+right` at once (the rig)? | **The view stays put**, for `shift+right` and `ctrl+l`; Sublime had scrolled inside each landing, and the restore put the reader back. The wheel race ends exactly where the wheel left it, twice. `ctrl+home`/`ctrl+end` stay open. |
+| ctrl+a in a PDF tab (the rig)? | **Nothing moves** — one `stray` landing and no `pre select_all`. |
+| A caret key with no search ever opened (the rig)? | **It jumps** — y 11700 to 975, page 1. The log is not *"none"*: `pre move: … the reader is at (0.0, 11700.0)` is traced, so the position is in hand. The design step is his: `PLAN.md`, *"Stage 1b, batch 1"*. |
+| Find ▸ Quick Find All from the menu in a PDF tab (the rig)? | **It reaches the hook** and does what alt+f3 does: `pdf_pane_find_first`, the reader back to the first match. So do the menu's Find Next, Quick Find, Quick Add Next and Replace… on 4213. |
+| Zoomed past fit-width, does the view keep its x after a Find (the rig)? | **Yes** — Find ▸ Find Next scrolled x to 681.7 and 656.7, and PdfPane put it back to 520 both times, with no fallback. Measured once; the rig's own job for it took the wrong route and is to be fixed. |
+| A clone made mid-session with Split View: what does it show, and is it a PdfPane tab (the rig)? | **No PdfPane tab** — `pdf_pane` None, `color_scheme` Mariana. But it is not empty: page 1 is drawn, with no title line, a gutter and *"Line 1, Column 1"* in the bar. Photograph kept; `PLAN.md`, *"Stage 1b, batch 1"*. |
 | Typing mid-page: does the view move before you stop? | **No, not even for a frame**, and then the first match from that page on is highlighted and scrolled to. |
 | Find and Find Prev, the panel's own buttons? | **One match each, in the order clicked** — so the buttons do report their landings in his editor, which is what the whole design rests on. |
 | The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. |
