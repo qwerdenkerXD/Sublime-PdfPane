@@ -1932,10 +1932,11 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
   is `html_print`, which `_PRINT_COMMANDS` does not name.
 
 **Questions this batch leaves for him:**
-- F3 with a live search walks from the current match, not from the reader's page. With
-  the reader on page 12, the first f3 went to page 4. The comment at `pdfpane.py:556`
-  (*"as F3 does from the reader's page"*) holds only for a new search, after escape.
-  Which one is meant?
+- ~~Which is meant for F3 with a live search?~~ **Decided by him, 2026-10-10:** *"it should
+  behave the same as in usual text files, so it continues from the current match"*. That
+  is what it does: with the reader on page 12, the first f3 went to page 4, the next
+  match. The code stands; the comment at `pdfpane.py:556` (*"as F3 does from the reader's
+  page"*) is wrong outside a new search and is corrected with the next code change.
 - The clone shows pages it has no viewer for. Is that what a mid-session Split View
   should look like, or should the clone become a PdfPane tab?
 
