@@ -1937,6 +1937,21 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
   is what it does: with the reader on page 12, the first f3 went to page 4, the next
   match. The code stands; the comment at `pdfpane.py:556` (*"as F3 does from the reader's
   page"*) is wrong outside a new search and is corrected with the next code change.
+- **Where a find's restore takes its number from** (read-only check, 2026-10-10, at
+  `2571820`). Every find that lands restores to `before = viewer.remembered_position()`
+  (`findui.py:1465`, used at `:1503` and `:1546`): a pending restore's target, else the
+  last poll, up to `poll_ms` (120 ms) old. That holds whatever dispatched it, hooked or
+  not. The pre-hook for `find_next`, `find_prev` and `find_all` (`_expect`,
+  `findui.py:1953`) holds only the command's name. It is the caret moves alone
+  (`_moved_caret`, `:1914`) that also hold `reader_position()` from the hook. So the menu's
+  Find Next, now measured to reach that hook, is not on the SHAPE route, yet it keeps
+  that route's staleness. So do the field's enter and shift+enter. A wheel inside the last
+  120 ms before such a find is partly undone, x above all (rule 4). `_expect` could hold
+  the reading the way `_moved_caret` does. That first needs one measurement: is the
+  viewport inside `on_text_command`/`on_window_command` for `find_next` still the
+  reader's? It is measured only for `move`. The comments that call the SHAPE route the
+  ONLY stale reading (`findui.py:1395-1405`) understate it. The panel's buttons still reach
+  no hook, so the SHAPE route stays.
 - The clone shows pages it has no viewer for. Is that what a mid-session Split View
   should look like, or should the clone become a PdfPane tab?
 
