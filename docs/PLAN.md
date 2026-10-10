@@ -1387,7 +1387,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 - **ctrl+click in the side bar** opens a file beside the current tab; for a PDF only the
   PDF tab shows. It should split like any file.
 - **File ▸ Split View** should give two independently scrollable views of one PDF;
-  PdfPane struggles with loading there.
+  PdfPane struggles with loading there. **This is the mid-session clone** (his
+  confirmation, 2026-10-10): measured by the rig on 4213, the clone draws page 1 but is no
+  PdfPane tab (no viewer, no titles, the application's scheme), because a viewer is
+  attached only when a PDF opens and when the plugin loads. The fix is a viewer for a
+  clone the moment it is made; *"Stage 1b, batch 1"*.
 - **Adding and removing a PDF's password.** PdfPane reads encrypted PDFs but can neither
   encrypt nor decrypt one. Both are possible in principle (writing a copy with or
   without encryption); which tool versions do it is unmeasured.
@@ -1952,8 +1956,8 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
   reader's? It is measured only for `move`. The comments that call the SHAPE route the
   ONLY stale reading (`findui.py:1395-1405`) understate it. The panel's buttons still reach
   no hook, so the SHAPE route stays.
-- The clone shows pages it has no viewer for. Is that what a mid-session Split View
-  should look like, or should the clone become a PdfPane tab?
+- ~~Is the clone his Split View follow-up?~~ **Yes** (his, 2026-10-10: *"I mean exactly
+  this split view feature"*): one item, in his follow-ups as *File ▸ Split View*.
 
 ### Decided by him, 2026-09-23
 
