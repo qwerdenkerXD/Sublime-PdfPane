@@ -930,10 +930,36 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      at once and at 0–2000 ms, primed or not, and none flipped back. `get` sees a set and
      an erase at once; `has("color_scheme")` is true on a panel with no key of its own (it
      sees the parents, so it cannot tell an own key). `find_output_panel` finds an unlisted
-     panel, and returns None once it is destroyed. Not measured: a scheme file just
-     written, `"auto"`, and a project's scheme.
-   - **Unmeasured, in VERIFY §8:** whether a tab's `style()` lags after its scheme is set
-     (the design no longer depends on it); and
+     panel, and returns None once it is destroyed.
+   - **Measured on the rig, second batch (4213, 2026-10-11, 3–6 runs each, HEAD plus
+     prints):** no lag on the other routes either, 0 stale readings. A Pages file
+     PdfPane has just written is on the PDF tab's `style()` in the same call as the set
+     (24/24) and on fresh panels at 0–2000 ms (32/32); `"auto"` own, swapped and
+     inherited (64 trials); a project's scheme on ordinary tabs after
+     `set_project_data` (24 trials). So a tab's `style()` does not lag either.
+     Further, per question of the box-25 design (`~/.claude-scratch/pdfpane/box25/measure2/`):
+     - `project_data()` is already filled at `plugin_loaded` after a restart into a
+       project window, and **`on_load_project(_async)` does not fire** for restored
+       windows (it fires on opening a project and after a buffer save of the file).
+     - **Output panels do not survive a restart**, listed or unlisted, so neither do
+       their own keys.
+     - `set_project_data` in a window **without** a project file reaches the tabs in the
+       same call and fires no project event; **with** a file it updates in the same call
+       and fires `on_pre/post_save_project(_async)`, not `on_load_project`. A buffer save
+       of the file fires `on_load_project(_async)`, not the save-project events.
+     - A project `"color_scheme": null` **masks Preferences**: the tab's `get()` is None
+       and it draws `#ffffff` whatever Preferences is.
+     - A panel's syntax is Plain Text, but an in-memory `Plain text.sublime-settings`
+       layer does **not** reach it (it does reach a Plain Text tab). A settings file was
+       not tried.
+     - A PDF tab's `add_on_change` fires inside every `set_project_data`, after a buffer
+       save of the project file, and on Preferences changes. At HEAD none of these
+       re-themes the tab.
+     - `"auto"` took the OS's dark key everywhere (a light OS and a switch not covered).
+     - `project_data()` costs ~0.005 ms on a small project, ~3.3 ms with 2000 folders.
+     - Not measurable on the rig: a missing scheme (a dialog can't be ruled out),
+       Distraction Free (no rig route), a cross-window move (no drag).
+   - **Unmeasured, in VERIFY §8:**
      the minimap's colours on a PDF tab, since the scheme has no `region.*` rules.
      **The minimap half is answered, and cannot be asked again in a PDF tab:** the page
      lines are empty since step 1, an empty line's region draws nothing, and his run
