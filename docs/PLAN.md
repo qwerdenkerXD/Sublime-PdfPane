@@ -924,9 +924,16 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      tab after a restart wears the reader's scheme for about a second, with the same
      colours but a visible caret. A project that goes from `"auto"` to a fixed scheme
      shows that scheme unmodified for about a second.
-   - **Unmeasured, in VERIFY §8:** whether a tab's or a panel's `style()` lags after its
-     scheme is set (the design no longer depends on it); whether `find_output_panel`
-     finds an unlisted panel; and
+   - **Measured on the rig (4213, 2026-10-11, 3 runs):** an unlisted output panel's
+     `style()` follows a `set` or an `erase` of its own `color_scheme`, and an in-memory
+     Preferences change, **in the same call**: 0 stale readings in 330 + 330 + 198, read
+     at once and at 0–2000 ms, primed or not, and none flipped back. `get` sees a set and
+     an erase at once; `has("color_scheme")` is true on a panel with no key of its own (it
+     sees the parents, so it cannot tell an own key). `find_output_panel` finds an unlisted
+     panel, and returns None once it is destroyed. Not measured: a scheme file just
+     written, `"auto"`, and a project's scheme.
+   - **Unmeasured, in VERIFY §8:** whether a tab's `style()` lags after its scheme is set
+     (the design no longer depends on it); and
      the minimap's colours on a PDF tab, since the scheme has no `region.*` rules.
      **The minimap half is answered, and cannot be asked again in a PDF tab:** the page
      lines are empty since step 1, an empty line's region draws nothing, and his run
