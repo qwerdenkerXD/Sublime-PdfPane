@@ -930,7 +930,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      at once and at 0–2000 ms, primed or not, and none flipped back. `get` sees a set and
      an erase at once; `has("color_scheme")` is true on a panel with no key of its own (it
      sees the parents, so it cannot tell an own key). `find_output_panel` finds an unlisted
-     panel, and returns None once it is destroyed.
+     panel, and returns None once it is destroyed. "The same call" means read after the
+     `set` returns.
+   - **But a read INSIDE a Preferences `add_on_change` callback is stale** (second batch,
+     re-read from its raw trace 2026-10-12): the callback fires inside the `set` call, and
+     PdfPane's `reader_colours` there read the panel's OLD pair in 36 of 36 Preferences
+     changes (4 kinds × 5 runs, +0.7 to +3.3 ms into a 3.6–6.9 ms call); its own timer
+     about 1 s later read the new pair in all 36. So HEAD's `_settle_later()` in
+     `preferences_changed` is what brings a Preferences change in, not a debounce extra.
    - **Measured on the rig, second batch (4213, 2026-10-11, 3–6 runs each, HEAD plus
      prints):** no lag on the other routes either, 0 stale readings. A Pages file
      PdfPane has just written is on the PDF tab's `style()` in the same call as the set
