@@ -93,6 +93,9 @@ class FakeWindow:
     # scheme_probe.py is where that is tested.
     def find_output_panel(self, name): return None
     def create_output_panel(self, name, unlisted=False): return FakeView(self)
+    # The panel takes the window project's scheme keys since box 25, so the
+    # reading asks for them; these windows have no project.
+    def project_data(self): return None
 
     def new_file(self, flags=0):
         view = FakeView(self)

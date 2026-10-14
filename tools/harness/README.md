@@ -93,20 +93,41 @@ job in flight — that is how the links race above was reproduced.
 - `scheme_probe.py` — **the colour scheme a PDF tab wears** (step 4 of the
   native find plan): the file written where `packages_path()` says -- a
   path with a space, away from the harness -- and nowhere else, as a
-  `.hidden-color-scheme` the scheme picker does not list; a reading acted
-  on only when a second one a settle timer later agrees, so hovering
-  thirty schemes in the picker leaves no file; never applied before
-  `find_resources` lists it, and one poll per file; nothing opened,
-  written or set while the reader's colours stand still; a switch noticed
-  through the hidden panels although the tab's own `style()` reports ours;
-  with views whose `style()` answers the old scheme once after a set, the
-  pages still follow the scheme just applied and `"auto"` still reads
-  right; an OS switch; two windows with two schemes; a tab still loading;
-  a restored tab; a console line said once; and no file ever deleted. The
-  stub lists a file under `User/` only when the probe calls
-  `sublime.index_resources()`, the scan catching up (about 470 ms in the
-  editor): a stub that listed it at once would let a scheme applied too
-  early pass.
+  `.hidden-color-scheme` the scheme picker does not list; a window's first
+  reading acted on at once, any later change only when a second reading a
+  settle timer later agrees, so hovering thirty schemes in the picker
+  leaves no file; never applied before `find_resources` lists it, and one
+  poll per file; nothing opened, written or set while the reader's colours
+  stand still; a switch noticed through the hidden panels although the
+  tab's own `style()` reports ours; with views whose `style()` answers the
+  old scheme once after a set (refuted on 4213, kept to show the cost), the
+  pages still follow the scheme just applied, `"auto"` still reads right
+  and no stale file is set; an OS switch through the real activation; two
+  windows with two schemes; a tab still loading; a restored tab; a console
+  line said once; and no file ever deleted. The stub lists a file under
+  `User/` only when the probe calls `sublime.index_resources()`, the scan
+  catching up (about 470 ms in the editor): a stub that listed it at once
+  would let a scheme applied too early pass.
+- `scheme_follow_probe.py` — **box 25: a PDF tab wears its own window's
+  scheme.** A project's scheme through the three project hooks and the
+  move hook; the Preferences hook that reads nothing inside the set;
+  Select Color Scheme's hovers, Enter and Esc through a model of
+  `Default/ui.py`'s picker line by line, in a project window (the PDF tab
+  does not preview) and without one (Enter and Esc wear the right scheme
+  at once, the pages never take a paper from a hovered or foreign scheme);
+  a scheme someone else puts on a tab put back, at once or a timer later,
+  and a plugin that fights for it bounded; and a file PdfPane gives up on.
+  About 130 checks, each under four models (whether a Preferences set
+  fires every PDF tab's own callback, measured yes, and whether a
+  same-value set fires the hook, unmeasured), with a real clock, the tab
+  activated when the palette closes, a listing that lags and a 300-history
+  fuzz. Each label starts with its id in the box-25 design, which names
+  the revert it must fail under.
+- `scheme_fixture.py` is not a probe: it is the fake Sublime both scheme
+  probes drive. Views resolve their scheme as Sublime does, the
+  Preferences hook runs inside the set with every inheriting view still on
+  the old scheme, a view's own callbacks fire inside its set, and an output
+  panel does not inherit the project -- each as measured on 4213.
 - `findui_probe.py` — **Sublime's find panel over a PDF** (step 5 of the
   native find plan), and the prompt that is its fallback. A fake Sublime
   lands on the decoys where the probe rounds measured it landing, with the

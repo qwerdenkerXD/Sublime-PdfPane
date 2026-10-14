@@ -97,3 +97,20 @@ def file_name(background, foreground):
     """
     return "Pages %s %s%s" % (background.lstrip("#"), foreground.lstrip("#"),
                               EXTENSION)
+
+
+# The keys a window's scheme is made of, in this order (plain, light, dark).
+SCHEME_KEYS = ("color_scheme", "light_color_scheme", "dark_color_scheme")
+COLOR_SCHEME, LIGHT_COLOR_SCHEME, DARK_COLOR_SCHEME = SCHEME_KEYS
+
+
+def project_keys(project_data):
+    """{key: value} for each of SCHEME_KEYS that a project's `settings`
+    names, null included (a project null masks Preferences, PLAN item 1
+    step 4); {} for no project, no settings, or anything not a dict."""
+    if not isinstance(project_data, dict):
+        return {}
+    settings = project_data.get("settings")
+    if not isinstance(settings, dict):
+        return {}
+    return {key: settings[key] for key in SCHEME_KEYS if key in settings}

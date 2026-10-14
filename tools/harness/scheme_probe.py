@@ -4,11 +4,13 @@
 Every PDF tab wears a scheme generated from the reader's own (scheme.py).
 The reader's colours come from hidden output panels, because the tab's own
 style() reports OURS as soon as it is on. What has to hold, with Sublime
-faked as it was measured (step 0, items 21 to 23):
+faked as it was measured (step 0, items 21 to 23; the fake is
+scheme_fixture.py):
 
   * the file goes where sublime.packages_path() says -- here a path with a
     space, somewhere the harness is not -- and nowhere else;
-  * a reading is acted on only when a second one, a settle timer later,
+  * a window's first reading is acted on in the call that took it (P18);
+    any later change only when a second reading, a settle timer later,
     agrees: hovering thirty schemes in the picker leaves no file, and
     keeping one leaves one;
   * a NEW file is never applied before find_resources lists it (Sublime
@@ -18,11 +20,15 @@ faked as it was measured (step 0, items 21 to 23):
   * nothing is read, written or set while the reader's colours stand
     still, and a switch IS noticed although the tab's own style() does not
     show it;
-  * with a view whose style() answers the old scheme for one read after
-    its scheme is set (LAG): the pages follow the scheme the tab was just
-    given, and "auto" still reads the reader's light and dark schemes;
-  * "auto" and an OS switch; two windows with two schemes; a tab still
-    loading; a restored tab; a tab on the first build's
+  * the Preferences hook reads nothing (inside it every inheriting view
+    still answers the old scheme, as measured), so a switch is read once
+    the set has returned and acted on a timer later; LAG, a view whose
+    style() answers the old scheme for one read after its scheme is set,
+    is refuted on 4213 and kept for two sections here: with it the pages
+    still follow the scheme just applied, "auto" still reads the reader's
+    light and dark schemes, and no stale file is ever set (T5);
+  * "auto" and an OS switch (P19); two windows with two schemes; a tab
+    still loading; a restored tab; a tab on the first build's
     `.sublime-color-scheme` file;
   * a reading left behind never blocks its window: a tab reopened after
     its window's timer ran without it (S1), a project taking a scheme once
@@ -32,9 +38,8 @@ faked as it was measured (step 0, items 21 to 23):
     in the console once;
   * no file is ever deleted.
 
-The fake views resolve their scheme the way Sublime does: their own
-setting over the window's project over Preferences, "auto" by the OS, a
-named scheme from a table and one of ours read back from the disk.
+Box 25's own checks -- a window's project, the picker's Enter and Esc, a
+scheme someone else puts on a tab -- are scheme_follow_probe.py's.
 
 `second()` stands for about a second passing: every timer queued fires
 once, and whatever they queue waits for the next second. The stub queues
@@ -44,317 +49,32 @@ timers in order rather than by delay, so a 100 ms listing look and a
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 scheme_probe.py
 """
-import atexit
 import builtins
 import contextlib
 import io
-import json
 import os
-import shutil
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import sublime
-import PdfPane.viewer as V
-from PdfPane import scheme
-from PdfPane.layout import Layout
-
-FAIL = []
-
-
-def check(label, ok, detail=""):
-    print("%-70s %s %s" % (label, "PASS" if ok else "FAIL", detail))
-    if not ok:
-        FAIL.append(label)
-
-
-HARNESS = os.path.dirname(os.path.abspath(__file__))
-SCRATCH = tempfile.mkdtemp(prefix="pdfpane scheme ")
-# Gone however the run ends: a check that raises must not leave it.
-atexit.register(shutil.rmtree, SCRATCH, True)
-PACKAGES = os.path.join(SCRATCH, "Sublime Text", "Packages")
-os.makedirs(PACKAGES)
-sublime._packages[0] = PACKAGES
-FOLDER = os.path.join(PACKAGES, "User", "PdfPane")
-
-# The schemes Sublime finds by name, with what style() reads (round 20c).
-MARIANA, BREAKERS = "Mariana.sublime-color-scheme", "Breakers.sublime-color-scheme"
-SIXTEEN, NEVER = "Sixteen.sublime-color-scheme", "Never.sublime-color-scheme"
-BLOCKED = "Blocked.sublime-color-scheme"
-NAMED = {MARIANA: ("#303841", "#d8dee9"),
-         BREAKERS: ("#fcfdfd", "#333333"),
-         SIXTEEN: ("#f5f5f5", "#474b4f"),
-         NEVER: ("#123456", "#abcdef"),
-         BLOCKED: ("#654321", "#fedcba")}
-HOVERED = ["Hover%02d.sublime-color-scheme" % i for i in range(30)]
-NAMED.update((name, ("#10%02x%02x" % (i, i), "#e0e0e0"))
-             for i, name in enumerate(HOVERED))
-
-
-def resource(name):
-    """Where the plan puts one of ours, as a resource path."""
-    return "Packages/User/PdfPane/" + scheme.file_name(*NAMED[name])
-
-
-def on_disk(name):
-    return os.path.join(FOLDER, scheme.file_name(*NAMED[name]))
-
-
-ERRORS = []         # what Sublime would log
-OS = ["light"]      # the OS appearance "auto" follows
-LAG = [False]       # style() answers the old scheme once after a set
-
-# Every file opened under the fake Packages/, counted at open().
-WRITES, READS = [], []
-WRITTEN = set()
-_open = builtins.open
-
-
-def counting_open(file, mode="r", *args, **kwargs):
-    opened = _open(file, mode, *args, **kwargs)      # counted if it opens
-    if str(file).startswith(PACKAGES):
-        if "w" in mode:
-            WRITES.append(os.path.basename(file))
-            WRITTEN.add(str(file))
-        else:
-            READS.append(os.path.basename(file))
-    return opened
-
-
-builtins.open = counting_open
-
-
-def contents(name):
-    """One of our files as it is on the disk, or None if it is not there."""
-    try:
-        with _open(on_disk(name), encoding="utf-8") as f:
-            return f.read()
-    except OSError:
-        return None
-
-
-def ours():
-    return sorted(os.listdir(FOLDER)) if os.path.isdir(FOLDER) else []
-
-
-class Settings(sublime._Settings):
-    """A view's own settings over its window's project over Preferences."""
-
-    def __init__(self, parent=None, view=None):
-        sublime._Settings.__init__(self)
-        self.parent = parent
-        self.view = view
-        self.keys_set = []
-
-    def get(self, k, d=None):
-        if k in self:
-            return dict.get(self, k)
-        return self.parent.get(k, d) if self.parent is not None else d
-
-    def set(self, k, v):
-        self.keys_set.append(k)
-        view = self.view
-        if view is not None and k.endswith("color_scheme"):
-            # Round 20c: a scheme file applied before Sublime has listed it.
-            if view.tab and str(v).startswith("Packages/") \
-                    and v not in sublime.find_resources(v.rsplit("/", 1)[1]):
-                ERRORS.append("Unable to find %s" % v)
-            if LAG[0] and view.stale is None:
-                view.stale = view.style_now()
-        dict.__setitem__(self, k, v)
-
-    def put(self, **values):
-        """As the reader, a project, or a restored session sets them."""
-        for k, v in values.items():
-            dict.__setitem__(self, k, v)
-
-
-PREFS = Settings()
-PREFS.put(color_scheme=MARIANA, light_color_scheme=BREAKERS,
-          dark_color_scheme=MARIANA)
-
-
-def style_of(own):
-    name = own.get("color_scheme")
-    if name == "auto":
-        name = own.get("%s_color_scheme" % OS[0])
-    if name is None:
-        return {}                           # a scheme set to nothing
-    if name in NAMED:
-        bg, fg = NAMED[name]
-    else:
-        try:
-            with _open(os.path.join(PACKAGES, *name.split("/")[1:]),
-                       encoding="utf-8") as f:
-                made = json.load(f)["globals"]
-            bg, fg = made["background"], made["foreground"]
-        except OSError:
-            # Gone from the disk: Sublime says so, and draws something
-            # else. Magenta, so no check can mistake it for a scheme.
-            ERRORS.append("Unable to find %s" % name)
-            bg, fg = "#ff00ff", "#ff00ff"
-    return {"background": bg, "foreground": fg, "caret": "#fac863"}
-
-
-class Selection(list):
-    def clear(self): del self[:]
-    def add(self, region): self.append(region)
-
-
-VIEWS = []          # every view made, for switch() under LAG
-
-
-class FakeView:
-    _next = [300]
-
-    def __init__(self, window, tab=True):
-        VIEWS.append(self)
-        FakeView._next[0] += 1
-        self._id = FakeView._next[0]
-        self._w = window
-        self.tab = tab
-        self.stale = None       # the old style, for one read after a set
-        self.frozen = None      # the old style, until the next second()
-        self._s = Settings(window.project, view=self)
-        self._st = {}
-        self._sel = Selection()
-        self._text = ""
-        self.y = 0.0
-
-    def own(self, key):
-        """The view's OWN value, not what it inherits."""
-        return dict.get(self._s, key)
-
-    def style_now(self):
-        return style_of(self._s)
-
-    def style(self):
-        if self.frozen is not None:
-            return self.frozen
-        if self.stale is not None:
-            answer, self.stale = self.stale, None
-            return answer
-        return self.style_now()
-
-    def id(self): return self._id
-    def is_valid(self): return True
-    def window(self): return self._w
-    def settings(self): return self._s
-    def line_height(self): return 18.0
-    def viewport_position(self): return (0.0, self.y)
-    def viewport_extent(self): return (900.0, 700.0)
-    def layout_extent(self): return (900.0, 40000.0)
-    def set_viewport_position(self, p, a=True): self.y = p[1]
-    def text_point(self, r, c): return r
-    def set_status(self, k, v): self._st[k] = v
-    def erase_status(self, k): self._st.pop(k, None)
-    def size(self): return len(self._text)
-    def set_read_only(self, ro): pass
-    def set_scratch(self, v): pass
-    def assign_syntax(self, s): pass
-    def retarget(self, p): pass
-    def sel(self): return self._sel
-
-    def run_command(self, n, a=None):
-        if n == "pdf_pane_replace":
-            self._text = a["text"]
-
-
-class FakeWindow:
-    _next = [10]
-
-    def __init__(self, **project):
-        FakeWindow._next[0] += 1
-        self._id = FakeWindow._next[0]
-        self.project = Settings(PREFS)
-        self.project.put(**project)
-        self.panels = {}
-        self.created = []
-        self.shown = []
-
-    def id(self): return self._id
-
-    def find_output_panel(self, name):
-        return self.panels.get(name)
-
-    def create_output_panel(self, name, unlisted=False):
-        self.created.append((name, unlisted))
-        panel = self.panels[name] = FakeView(self, tab=False)
-        return panel
-
-    def run_command(self, name, args=None):
-        self.shown.append((name, args))
-
-
-class Box:
-    def __init__(self):
-        self.w_pt, self.h_pt = 595.0, 842.0
-
-
-class FakeBackend:
-    name = "mupdf"
-    supports_invert = supports_tint = supports_links = supports_stext = True
-    speed_factor = 1.0
-
-
-PUSHED = []
-
-
-def open_tab(window, loaded=True):
-    """What _open_pdf does, down to the Viewer; its layout is set by hand,
-    or left unset for a tab still loading."""
-    view = FakeView(window)
-    V.prepare_view(view, "/tmp/x.pdf")
-    viewer = V.Viewer(view, "/tmp/x.pdf", FakeBackend())
-    V.VIEWERS[view.id()] = viewer
-    viewer.apply_phantoms = lambda: PUSHED.append(("phantoms", view.id()))
-    viewer.invalidate = lambda: PUSHED.append(("invalidate", view.id()))
-    viewer.prepare_sync = lambda: None
-    if loaded:
-        viewer.layout = Layout([Box() for _ in range(4)], chrome=24.0)
-        viewer.layout.set_width(800)
-        viewer.width = 800
-        viewer.refresh_placeholder()
-    return view, viewer
-
-
-def tint(name):
-    bg, fg = (int(c[1:], 16) for c in NAMED[name])
-    return (fg, bg)
-
-
-def second():
-    """About a second passes: every timer queued now fires, once."""
-    for view in VIEWS:
-        view.frozen = None
-    for _ in range(len(sublime._delayed)):
-        sublime.drain_delayed(limit=1)
-
-
-def switch(**prefs):
-    """The reader changes Preferences; the hook runs. Under LAG a view
-    that inherits its scheme sees the change only once control is back in
-    the event loop, so every reading the hook itself takes is the old one."""
-    if LAG[0]:
-        for view in VIEWS:
-            if view.own("color_scheme") is None:
-                view.frozen = view.style_now()
-    PREFS.put(**prefs)
-    V.preferences_changed()
-
-
-def looks_queued():
-    return len(sublime._delayed)
-
+from scheme_fixture import *            # noqa: F401,F403 -- the fake Sublime
+from scheme_fixture import _open
 
 # ----------------------------------------------------------------------
 # the first tab: a reading that settles, and a new file that waits
 # ----------------------------------------------------------------------
 W1 = FakeWindow()
 tab, viewer = open_tab(W1)
-check("nothing is written before a second reading agrees",
-      ours() == [] and tab.own("color_scheme") is None, repr(ours()))
+# Rule S1b (box 25): a window's first reading is acted on in the call that
+# took it. Until 2026-10-14 this said "nothing is written before a second
+# reading agrees".
+check("P18 the first tab in a no-project window: its file is written in the "
+      "first call, and no settle timer is armed",
+      ours() == [scheme.file_name(*NAMED[MARIANA])]
+      and tab.own("color_scheme") is None and V._scheme_gen == 0
+      and [timer[2].__qualname__ for timer in sublime._delayed]
+      == ["_await_listing.<locals>.<lambda>"],
+      repr((ours(), V._scheme_gen,
+            [timer[2].__qualname__ for timer in sublime._delayed])))
 second()
 check("the file is written where packages_path() says, a second later",
       os.path.isfile(on_disk(MARIANA)), FOLDER)
@@ -447,6 +167,7 @@ check("the first file is still there", os.path.isfile(on_disk(BREAKERS)))
 # wears: only the settle timer the hook arms reads again and sees the switch.
 LAG[0] = True
 del PUSHED[:]
+first_set = len(tab._s.sets)
 switch(color_scheme=BREAKERS)
 second()
 second()
@@ -456,8 +177,14 @@ check("a switch the hook reads a moment late is still acted on",
 check("and the pages follow it in the same pass, not the next activation",
       viewer.tint == tint(BREAKERS) and ("invalidate", tab.id()) in PUSHED,
       repr(viewer.tint))
+# T5 (box 25): what the tab was set to while the views lagged.
+lagged_sets = [value for key, value in tab._s.sets[first_set:]
+               if key in scheme.SCHEME_KEYS]
+check("T5 under LAG no stale file is ever set on the tab",
+      set(lagged_sets) <= {resource(BREAKERS)}, repr(lagged_sets))
 LAG[0] = False
-tab.stale = None
+for view in VIEWS:          # T7: no stale answer outlives its LAG section
+    view.stale = None
 
 # ----------------------------------------------------------------------
 # the scheme picker's preview
@@ -506,6 +233,7 @@ check("and both wear it once listed",
 # "auto", read through panels that lag
 # ----------------------------------------------------------------------
 LAG[0] = True
+first_set = len(tab._s.sets)
 switch(color_scheme="auto", light_color_scheme=BREAKERS,
        dark_color_scheme=MARIANA)
 OS[0] = "light"
@@ -524,33 +252,60 @@ check("from two more unlisted panels, set to the reader's two schemes",
       and W1.panels[V.SCHEME_PANEL + "_light"].own("color_scheme") == BREAKERS
       and W1.panels[V.SCHEME_PANEL + "_dark"].own("color_scheme") == MARIANA,
       repr(W1.created))
-check("the reader's own panel is never set",
-      W1.panels[V.SCHEME_PANEL].own("color_scheme") is None)
+# The first panel holds the window project's scheme keys as its own (box
+# 25), and W1's project names none. Until 2026-10-14: "the reader's own
+# panel is never set".
+first_panel = W1.panels[V.SCHEME_PANEL]
+check("P2 the reader's own panel holds no scheme key of its own in a window "
+      "whose project names none",
+      all(key not in first_panel._s for key in scheme.SCHEME_KEYS),
+      repr({key: first_panel.own(key) for key in scheme.SCHEME_KEYS}))
 check("the tab shows the light one, and the pages with it",
       tab.style_now()["background"] == "#fcfdfd"
       and viewer.tint == tint(BREAKERS), repr(viewer.tint))
-del WRITES[:], READS[:], tab._s.keys_set[:], PUSHED[:]
-OS[0] = "dark"
-viewer.restyle()                            # the activation after it
-check("an OS switch opens, writes and sets nothing",
-      WRITES == [] and READS == [] and tab._s.keys_set == [],
-      repr((WRITES, READS, tab._s.keys_set)))
-check("and the pages follow it", viewer.tint == tint(MARIANA)
-      and ("invalidate", tab.id()) in PUSHED, repr(viewer.tint))
+lagged_sets = [value for key, value in tab._s.sets[first_set:]
+               if key in scheme.SCHEME_KEYS]
+check('T5 "auto" under LAG: no stale file is ever set on the tab',
+      set(lagged_sets) <= {"auto", resource(BREAKERS), resource(MARIANA)},
+      repr(lagged_sets))
+LAG[0] = False              # LAG ends here since box 25 (see the twin below)
+for view in VIEWS:
+    view.stale = None
+
+
+def p19():
+    """HEAD's OS switch, through the real activation (box 25 T22)."""
+    del WRITES[:], READS[:], tab._s.keys_set[:], PUSHED[:]
+    OS[0] = "dark"
+    listener.on_activated_async(tab)            # the activation after it
+    sublime.drain()
+    check("P19 an OS switch opens, writes and sets nothing",
+          WRITES == [] and READS == [] and tab._s.keys_set == [],
+          repr((WRITES, READS, tab._s.keys_set)))
+    check("and the pages follow it", viewer.tint == tint(MARIANA)
+          and ("invalidate", tab.id()) in PUSHED, repr(viewer.tint))
+
+
+p19()
 # A project's dark scheme, which reaches PdfPane through an activation and
-# no Preferences hook: the panel is moved, and read only on a later call.
+# no hook (set_project_data with no project file). Until 2026-10-14 this ran
+# under LAG and the panel was read only on a later call; the stale read a
+# hook pass would act on is P0 now (scheme_follow_probe.py), and this is its
+# twin with LAG off: found at the activation, acted on one timer later (S2).
 W1.project.put(dark_color_scheme=SIXTEEN)
-viewer.restyle()
-for _ in range(4):
-    second()
-check("a dark scheme changed without the hook is read right through the lag",
+listener.on_activated_async(tab)
+sublime.drain()
+check("a dark scheme changed without a hook is not acted on at the activation",
+      tab.own("dark_color_scheme") == resource(MARIANA),
+      repr(tab.own("dark_color_scheme")))
+second()
+check("but one settle timer later, the pages with it",
       tab.own("dark_color_scheme") == resource(SIXTEEN)
-      and tab.own("light_color_scheme") == resource(BREAKERS),
-      repr((tab.own("light_color_scheme"), tab.own("dark_color_scheme"))))
-check("and the pages follow it", viewer.tint == tint(SIXTEEN),
-      repr(viewer.tint))
+      and tab.own("light_color_scheme") == resource(BREAKERS)
+      and viewer.tint == tint(SIXTEEN),
+      repr((tab.own("light_color_scheme"), tab.own("dark_color_scheme"),
+            viewer.tint)))
 check("Sublime never logged Unable to find", ERRORS == [], repr(ERRORS))
-LAG[0] = False
 W1.project.put(dark_color_scheme=MARIANA)
 OS[0] = "light"
 switch(color_scheme=MARIANA)
@@ -670,8 +425,16 @@ check("no panel is pointed at a scheme that is not named",
 # indexed them, and an older PdfPane wrote the one the tab points at.
 for state in (V._scheme_settled, V._scheme_candidate, V._scheme_checked,
               V._scheme_listed, V._scheme_waiting, V._scheme_said,
-              V._hidden_panels):
+              V._hidden_panels, V._scheme_worn, V._scheme_foreign,
+              V._scheme_read_lately, V._scheme_given_up, V._scheme_woken):
     state.clear()
+# Box 25 (T11, M14): a restart drops every Viewer and every tab's settings
+# callback; only W1's tabs are restored here, as rebuild_views would.
+for view_id, kept in list(V.VIEWERS.items()):
+    if kept.view.window() is not W1:
+        del V.VIEWERS[view_id]
+for view in VIEWS:
+    view._s.clear_on_change(V.SCHEME_WATCH)
 with _open(on_disk(MARIANA), "w", encoding="utf-8") as f:
     f.write('{"globals": {"background": "#303841", "foreground": "#d8dee9"}}')
 sublime.index_resources()

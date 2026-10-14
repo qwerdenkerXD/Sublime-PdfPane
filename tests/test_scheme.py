@@ -97,6 +97,51 @@ class TestFileName(unittest.TestCase):
         self.assertFalse(name.endswith(".sublime-color-scheme"), name)
 
 
+class TestSchemeKeys(unittest.TestCase):
+    """The keys a window's scheme is made of (box 25), spelled out here: a
+    key dropped from the module would otherwise drop out of the test."""
+
+    def test_the_three_keys_in_order(self):
+        self.assertEqual(scheme.SCHEME_KEYS,
+                         ("color_scheme", "light_color_scheme",
+                          "dark_color_scheme"))
+
+    def test_the_three_names_are_those_keys(self):
+        self.assertEqual((scheme.COLOR_SCHEME, scheme.LIGHT_COLOR_SCHEME,
+                          scheme.DARK_COLOR_SCHEME), scheme.SCHEME_KEYS)
+
+
+class TestProjectKeys(unittest.TestCase):
+    """What a project's `settings` says about the scheme. A project null
+    masks Preferences (PLAN item 1, step 4), so it is a value, not an
+    absence."""
+
+    def test_each_scheme_key_the_project_names_and_nothing_else(self):
+        data = {"settings": {"color_scheme": "Monokai.sublime-color-scheme",
+                             "dark_color_scheme": "Mariana.sublime-color-scheme",
+                             "tab_size": 2},
+                "folders": [{"path": "."}]}
+        self.assertEqual(scheme.project_keys(data),
+                         {"color_scheme": "Monokai.sublime-color-scheme",
+                          "dark_color_scheme": "Mariana.sublime-color-scheme"})
+
+    def test_a_null_is_kept(self):
+        self.assertEqual(scheme.project_keys({"settings": {"color_scheme": None}}),
+                         {"color_scheme": None})
+
+    def test_auto_and_both_files(self):
+        data = {"settings": {"color_scheme": "auto",
+                             "light_color_scheme": "Breakers.sublime-color-scheme",
+                             "dark_color_scheme": "Mariana.sublime-color-scheme"}}
+        self.assertEqual(scheme.project_keys(data), data["settings"])
+
+    def test_nothing_for_no_project_or_any_other_shape(self):
+        for data in (None, {}, {"folders": []}, {"settings": None},
+                     {"settings": []}, {"settings": "x"}, "x", [], 7,
+                     {"settings": {"tab_size": 2}}):
+            self.assertEqual(scheme.project_keys(data), {}, repr(data))
+
+
 class TestColours(unittest.TestCase):
 
     def test_read_from_a_style(self):

@@ -1026,6 +1026,26 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if view.is_valid() and not view.is_dirty():
             view.close()
 
+    # A window's PDF tabs follow its project (box 25): V.SCHEME_ROUTES names
+    # these three, and each hands one pass to the UI thread, where the
+    # scheme code runs.
+    def on_load_project_async(self, window):
+        # A project opened into this window, or its file saved from a
+        # buffer (measured, 4213): its PDF tabs follow it in this pass.
+        sublime.set_timeout(lambda: V.project_changed(window), 0)
+
+    def on_post_save_project_async(self, window):
+        # set_project_data in a window with a project file (4213). Without a
+        # file no event fires; the next activation picks it up (S2).
+        sublime.set_timeout(lambda: V.project_changed(window), 0)
+
+    def on_post_move(self, view):
+        # A PDF tab moved to another window. The synchronous move event
+        # (4213, sublime_plugin.py:918): the async one waits behind every
+        # plugin's async work. A move is not measurable on the rig (M8).
+        if V.for_view(view):
+            sublime.set_timeout(lambda: V.project_changed(view.window()), 0)
+
     def on_activated_async(self, view):
         viewer = V.for_view(view)
         if viewer:
@@ -1038,15 +1058,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # ahead of the restyle below, so the repair comes first.
             sublime.set_timeout(viewer.ensure_buffer, 0)
             # The same shape, for colour. The Preferences hook catches a
-            # scheme changed through the settings file, but not one that
-            # arrives another way -- an OS light/dark switch driving `auto`,
-            # or a per-project `color_scheme` that takes effect when a
-            # window is focused. Handed to the UI thread, where the colour
-            # scheme's half has to run (viewer.sync_scheme talks to
-            # Sublime). When nothing moved, which is every activation but
-            # the rare one: one style() read of the window's hidden panel
-            # (three for "auto"), a compare of the tab's scheme settings and
-            # a string compare; no file is opened.
+            # scheme changed through the settings file and the project hooks
+            # a project opened or saved, but not one that arrives another
+            # way -- an OS light/dark switch driving `auto`, a project
+            # changed with no project file, or one edited outside Sublime.
+            # Handed to the UI thread, where the colour scheme's half has to
+            # run (viewer.sync_scheme talks to Sublime). When nothing moved,
+            # which is every activation but the rare one: one project_data()
+            # read, one style() read of the window's hidden panel (three for
+            # "auto"), a compare of the tab's scheme settings and a string
+            # compare; no file is opened.
             sublime.set_timeout(viewer.restyle, 0)
 
     # The command interception above is the guard; this is what happens if it
@@ -3494,9 +3515,11 @@ def plugin_loaded():
     # path in this package at all: a re-theme left every page sitting on the
     # old scheme's colour until something unrelated redrew it. There is no
     # event for a scheme change -- it is a Preferences key like any other,
-    # so this is the only way to hear about it. preferences_changed also
-    # reads the scheme again a second later, and acts on that reading: the
-    # scheme picker's preview changes Preferences on every entry hovered.
+    # so this is the only way to hear about it. preferences_changed reads
+    # nothing inside this callback, where the scheme is still the old one
+    # (36 of 36); it queues a first reading for when the set has returned
+    # and arms the settle timer, whose pass acts on the reading that stays:
+    # the picker's preview changes Preferences on every entry it rests on.
     sublime.load_settings(PREFERENCES).add_on_change(
         "pdfpane", V.preferences_changed)
 
@@ -3504,6 +3527,8 @@ def plugin_loaded():
 PREFERENCES = "Preferences.sublime-settings"
 
 
+# restyle_all inside this callback is safe: a PdfPane setting is not a
+# scheme input, so the scheme read here is the current one.
 def _settings_changed():
     V.discover_backend(force=True)
     # Someone who has just installed synctex, or just filled in its path,
