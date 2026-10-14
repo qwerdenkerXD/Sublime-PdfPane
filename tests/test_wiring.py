@@ -1194,3 +1194,539 @@ class TestTheSelfCheckNamesTheFindUi(unittest.TestCase):
 
     def test_and_the_one_liner_carries_it(self):
         self.assertIn("find_label", self.function("one_liner"))
+
+
+# ------------------------------------------------------------------ box 25
+
+def _tree(name):
+    return ast.parse(_read(name), name)
+
+
+def _defs(tree):
+    """{name: def} for the module's functions, and {"Class.method": def}
+    for its methods."""
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            found[node.name] = node
+        elif isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef):
+                    found["%s.%s" % (node.name, item.name)] = item
+    return found
+
+
+def _code(node):
+    """A def's source without its docstring."""
+    body = node.body
+    if body and isinstance(body[0], ast.Expr) \
+            and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        body = body[1:]
+    return "\n".join(ast.unparse(statement) for statement in body)
+
+
+def _refs(node):
+    """Every name and attribute a node refers to."""
+    out = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name):
+            out.add(sub.id)
+        elif isinstance(sub, ast.Attribute):
+            out.add(sub.attr)
+    return out
+
+
+def _scheme_section():
+    """viewer.py's colour-scheme section, banner to `# NO quiet_view`."""
+    lines = _read("viewer.py").splitlines()
+    start = [i for i, line in enumerate(lines)
+             if line.startswith("# ---") and "colour scheme" in line]
+    end = [i for i, line in enumerate(lines) if line.startswith("# NO quiet_view")]
+    assert len(start) == len(end) == 1, "the scheme section's two markers"
+    return start[0] + 1, end[0] + 1
+
+
+def _viewer_constant(name):
+    """A module-level constant of viewer.py, by its literal."""
+    for node in _tree("viewer.py").body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == name
+                for target in node.targets):
+            return ast.literal_eval(node.value)
+    raise AssertionError("viewer.py has no %s" % name)
+
+
+# Sublime 4213's callback names, Lib/python314/sublime_plugin.py:43-97
+# (all_callbacks). The headless tests have no 4213 sublime_plugin, so they
+# are written out; a hook spelled otherwise is never called, and says so
+# nowhere (box 25: on_post_move, not on_post_move_async).
+CALLBACKS_4213 = {
+    "on_init", "on_new", "on_clone", "on_load", "on_revert", "on_reload",
+    "on_pre_close", "on_close", "on_pre_save", "on_post_save", "on_pre_move",
+    "on_post_move", "on_modified", "on_selection_modified", "on_activated",
+    "on_deactivated", "on_query_context", "on_query_completions", "on_hover",
+    "on_text_command", "on_window_command", "on_post_text_command",
+    "on_post_window_command", "on_modified_async",
+    "on_selection_modified_async", "on_pre_save_async", "on_post_save_async",
+    "on_post_move_async", "on_activated_async", "on_deactivated_async",
+    "on_new_async", "on_load_async", "on_revert_async", "on_reload_async",
+    "on_clone_async", "on_new_buffer", "on_new_buffer_async",
+    "on_associate_buffer", "on_associate_buffer_async", "on_close_buffer",
+    "on_close_buffer_async", "on_new_project", "on_new_project_async",
+    "on_load_project", "on_load_project_async", "on_pre_save_project",
+    "on_post_save_project", "on_post_save_project_async",
+    "on_pre_close_project", "on_new_window", "on_new_window_async",
+    "on_pre_close_window", "on_exit"}
+
+# The project hooks: each hands one pass to the UI thread, and nothing else.
+PROJECT_HOOKS = ("on_load_project_async", "on_post_save_project_async",
+                 "on_post_move")
+
+
+class TestSchemeRoutes(unittest.TestCase):
+    """Every route by which a window's scheme can change is named once, in
+    viewer.SCHEME_ROUTES, with what wakes PdfPane for it and the probe
+    checks that drive it (box 25, design v3 to v3.2). This holds the list
+    against the code (both ways), the probes and docs/PLAN.md, so a route
+    cannot be added, dropped or renamed in one place only."""
+
+    ROUTES = _viewer_constant("SCHEME_ROUTES")
+
+    def wakes(self):
+        return {wake for _, wake, _ in self.ROUTES}
+
+    def test_the_scheme_keys_are_spelled_once(self):
+        """No string ending in color_scheme in scheme.py or the scheme
+        section but the SCHEME_KEYS tuple; the code uses its three names."""
+        start, end = _scheme_section()
+        trees = [("scheme.py", _tree("scheme.py"))]
+        section = "\n".join(_read("viewer.py").splitlines()[start - 1:end])
+        trees.append(("viewer.py", ast.parse(section)))
+        for where, tree in trees:
+            keys_tuple = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign) and any(
+                        isinstance(t, ast.Name) and t.id == "SCHEME_KEYS"
+                        for t in node.targets):
+                    keys_tuple = {id(c) for c in ast.walk(node.value)}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                        and node.value.endswith("color_scheme"):
+                    self.assertIn(id(node), keys_tuple,
+                                  "%s spells %r" % (where, node.value))
+        defs = _defs(_tree("viewer.py"))
+        for name in ("_follow_project", "reader_colours", "sync_scheme"):
+            refs = _refs(defs[name])
+            self.assertTrue(refs & {"SCHEME_KEYS", "COLOR_SCHEME",
+                                    "LIGHT_COLOR_SCHEME", "DARK_COLOR_SCHEME"},
+                            name)
+
+    def test_each_route_wakes_where_its_kind_says(self):
+        pdfpane = _defs(_tree("pdfpane.py"))
+        viewer = _defs(_tree("viewer.py"))
+        listener = [node for node in _tree("pdfpane.py").body
+                    if isinstance(node, ast.ClassDef)
+                    and node.name == "PdfPaneListener"]
+        self.assertEqual(len(listener), 1)
+        self.assertIn("sublime_plugin.EventListener",
+                      [ast.unparse(base) for base in listener[0].bases])
+        for _, wake, _ in self.ROUTES:
+            if wake.startswith("on_"):
+                hook = pdfpane.get("PdfPaneListener." + wake)
+                self.assertIsNotNone(hook, wake)
+                body = _code(hook)
+                if wake in PROJECT_HOOKS:
+                    calls = [n for n in ast.walk(hook) if isinstance(n, ast.Call)
+                             and ast.unparse(n.func) == "sublime.set_timeout"]
+                    self.assertEqual(len(calls), 1, wake)
+                    handed = calls[0].args
+                    self.assertTrue(isinstance(handed[0], ast.Lambda)
+                                    and "V.project_changed" in ast.unparse(handed[0].body)
+                                    and ast.unparse(handed[1]) == "0", wake)
+                    statements = [s for s in hook.body
+                                  if not (isinstance(s, ast.Expr)
+                                          and isinstance(s.value, ast.Constant))]
+                    if wake == "on_post_move":
+                        self.assertTrue(len(statements) == 1
+                                        and isinstance(statements[0], ast.If)
+                                        and "V.for_view" in ast.unparse(statements[0].test)
+                                        and len(statements[0].body) == 1, wake)
+                    else:
+                        self.assertEqual(len(statements), 1, wake)
+                else:
+                    self.assertIn("sublime.set_timeout(viewer.restyle, 0)", body, wake)
+            elif wake == "preferences_changed":
+                self.assertIn("add_on_change('pdfpane', V.preferences_changed)",
+                              _code(pdfpane["plugin_loaded"]))
+                self.assertIn("_settle_later", _refs(viewer[wake]))
+            elif wake == "plugin_loaded":
+                self.assertIn("rebuild_views", _refs(pdfpane["plugin_loaded"]))
+                self.assertIn("prepare_view", _refs(viewer["rebuild_views"]))
+            elif wake == "_tab_scheme_changed":
+                body = _code(viewer["_watch_tab"])
+                self.assertIn("settings.add_on_change(SCHEME_WATCH, lambda: "
+                              "_tab_scheme_changed(view))", body)
+                self.assertLess(body.index("clear_on_change(SCHEME_WATCH)"),
+                                body.index("add_on_change(SCHEME_WATCH"))
+            else:
+                self.fail("a wake-up of no known kind: %s" % wake)
+
+    # What moves the scheme, and the functions allowed to reach it besides
+    # the wake-ups SCHEME_ROUTES names (design v3.2 check 3, with v3.5's
+    # and v3.6's reading and gate).
+    MOVERS = {"restyle_all", "restyle", "sync_scheme", "_settle_later",
+              "project_changed", "_note_readings", "_tab_scheme_changed",
+              "_read_after_own_file", "reader_colours",
+              "_paper_from_tab_allowed"}
+    SCHEME_INTERNAL = {"Viewer.restyle", "restyle_all", "project_changed",
+                       "_settle", "_await_listing", "prepare_view",
+                       "_settings_changed", "_scheme_settles", "_watch_tab",
+                       "_read_after_own_file", "_paper_from_tab_allowed",
+                       "sync_scheme", "_note_readings"}
+
+    def test_nothing_wakes_the_scheme_off_the_list(self):
+        """Every reference to what moves the scheme, in every module of the
+        package, sits in a wake-up SCHEME_ROUTES names or in a function on
+        SCHEME_INTERNAL: nothing wakes the scheme off the list."""
+        allowed = set(self.SCHEME_INTERNAL)
+        for wake in self.wakes():
+            allowed.add(("PdfPaneListener." + wake) if wake.startswith("on_")
+                        else wake)
+        seen = set()
+        for module in _package_modules():
+            tree = _tree(module)
+            for node in tree.body:
+                if not isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                    self.assertFalse(_refs(node) & self.MOVERS,
+                                     "%s, line %d" % (module, node.lineno))
+            for name, node in _defs(tree).items():
+                for used in _refs(node) & self.MOVERS:
+                    seen.add(name)
+                    self.assertIn(name, allowed,
+                                  "%s: %s reaches %s" % (module, name, used))
+        for name in ("PdfPaneListener.on_activated_async", "_settings_changed",
+                     "preferences_changed", "_tab_scheme_changed"):
+            self.assertIn(name, seen, "the scan lost %s" % name)
+
+    def test_each_route_names_a_check_that_drives_it(self):
+        """Each id a route names is the first word of a check's label in a
+        scheme probe, and the function holding that check calls the route's
+        own wake-up (the real listener method, the hook, prepare_view, or a
+        set on a tab)."""
+        labelled = {}
+        for probe in ("scheme_probe.py", "scheme_follow_probe.py"):
+            tree = _tree(os.path.join("tools", "harness", probe))
+
+            def walk(node, holder):
+                for child in ast.iter_child_nodes(node):
+                    here = child if isinstance(child, ast.FunctionDef) else holder
+                    if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) \
+                            and child.func.id == "check" and child.args:
+                        label = child.args[0]
+                        if isinstance(label, ast.BinOp):
+                            label = label.left
+                        if isinstance(label, ast.Constant) and isinstance(label.value, str):
+                            labelled.setdefault(label.value.split()[0], []).append(here)
+                    walk(child, here)
+            walk(tree, None)
+        evidence = {"preferences_changed": {"preferences_changed"},
+                    "plugin_loaded": {"prepare_view"},
+                    "_tab_scheme_changed": {"set", "picker_hover",
+                                            "picker_confirm", "Picker"}}
+        for _, wake, ids in self.ROUTES:
+            if ids is None:
+                continue
+            for check_id in ids.split(", "):
+                holders = labelled.get(check_id)
+                self.assertTrue(holders, "no check is labelled %s" % check_id)
+                wanted = evidence.get(wake, {wake})
+                self.assertTrue(any(holder is not None and _refs(holder) & wanted
+                                    for holder in holders),
+                                "%s does not call %s" % (check_id, wake))
+
+    def test_the_plan_lists_the_same_routes(self):
+        plan = _read(os.path.join("docs", "PLAN.md"))
+        start, end = "<!-- SCHEME_ROUTES -->", "<!-- /SCHEME_ROUTES -->"
+        self.assertEqual((plan.count(start), plan.count(end)), (1, 1))
+        table = plan[plan.index(start) + len(start):plan.index(end)]
+        rows = []
+        for line in table.strip().splitlines():
+            cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
+            if cells[0] in ("route", "") or set(cells[0]) <= set("- "):
+                continue
+            rows.append((cells[0], cells[1], None if cells[2] == "none" else cells[2]))
+        self.assertEqual(rows, list(self.ROUTES))
+
+    def test_every_hook_is_one_sublime_calls(self):
+        listener = [node for node in _tree("pdfpane.py").body
+                    if isinstance(node, ast.ClassDef)
+                    and node.name == "PdfPaneListener"][0]
+        hooks = [item.name for item in listener.body
+                 if isinstance(item, ast.FunctionDef) and item.name.startswith("on_")]
+        self.assertIn("on_post_move", hooks)
+        for hook in hooks:
+            self.assertIn(hook, CALLBACKS_4213)
+
+
+class TestSchemeFollowsTheWindow(unittest.TestCase):
+    """The rules of box 25 that the probes cannot see break, read off the
+    code (designs v3.2 to v3.6.1, "wiring"); scheme_follow_probe.py runs
+    the behaviour. Each test names the mutation it is there to catch."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.defs = _defs(_tree("viewer.py"))
+
+    def code(self, name):
+        return _code(self.defs[name])
+
+    def test_the_preferences_hook_reads_nothing(self):
+        """S6: inside the set every inheriting view still answers the old
+        scheme. Mutation: re-adding restyle_all()."""
+        hook = self.defs["preferences_changed"]
+        statements = [ast.unparse(s) for s in hook.body
+                      if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant)
+                              and isinstance(s.value.value, str))]
+        self.assertEqual(statements, ["sublime.set_timeout(_note_readings, 0)",
+                                      "_settle_later()"])
+
+    def test_the_note_never_acts(self):
+        """It names a candidate and nothing else. Mutation: restyle_all in
+        its place."""
+        refs = _refs(self.defs["_note_readings"])
+        for acting in ("_scheme_settles", "sync_scheme", "restyle", "restyle_all",
+                       "_scheme_file", "_put_on_tab", "set"):
+            self.assertNotIn(acting, refs)
+
+    def test_reader_colours_follows_the_project_before_any_style_read(self):
+        """The panel takes the project's keys before it is read, and a light
+        or dark panel pointed is never a move (QD ii). Mutation: `moved =
+        True` on a point."""
+        body = self.code("reader_colours")
+        self.assertLess(body.index("_follow_project(window, first)"),
+                        body.index(".style()"))
+        assigned = [n for n in ast.walk(self.defs["reader_colours"])
+                    if isinstance(n, (ast.Assign, ast.AugAssign))
+                    and "moved" in [ast.unparse(t) for t in
+                                    (n.targets if isinstance(n, ast.Assign) else [n.target])]]
+        self.assertEqual(len(assigned), 1)
+
+    def test_sync_scheme_acts_at_once_only_in_a_hook_pass(self):
+        """S1a: a move acts at once only in a project hook's pass.
+        Mutation: `at_once = moved` (v3.1's broad rule). The record comes
+        before PdfPane's own set."""
+        body = self.code("sync_scheme")
+        self.assertIn("at_once = moved and window.id() in _scheme_woken", body)
+        self.assertLess(body.index("_watch_tab(view, wanted)"),
+                        body.index("_put_on_tab(view, wanted)"))
+
+    def test_a_reading_is_forgotten_only_with_its_windows_last_tab(self):
+        """S5: _scheme_settled is stored by subscript, read with .get, `in`
+        or a loop, and deleted by name only in _forget_empty_windows: a
+        forgotten reading makes the next one a first reading, acted on at
+        once, a hover included. Mutation: HEAD's pop."""
+        for module in _package_modules():
+            for name, func in _defs(_tree(module)).items():
+                parents = {}
+                for node in ast.walk(func):
+                    for child in ast.iter_child_nodes(node):
+                        parents[child] = node
+                for node in ast.walk(func):
+                    if not (isinstance(node, ast.Name) and node.id == "_scheme_settled"):
+                        continue
+                    up = parents.get(node)
+                    where = "%s: %s" % (module, name)
+                    if isinstance(up, ast.Attribute):
+                        self.assertEqual(up.attr, "get", where)
+                    elif isinstance(up, ast.Subscript):
+                        if isinstance(up.ctx, ast.Del):
+                            self.assertEqual(name, "_forget_empty_windows", where)
+                        else:
+                            self.assertIsInstance(up.ctx, ast.Store, where)
+                    elif isinstance(up, ast.Compare):
+                        self.assertTrue(all(isinstance(op, (ast.In, ast.NotIn))
+                                            for op in up.ops), where)
+                    elif isinstance(up, ast.comprehension):
+                        self.assertEqual(name, "_forget_empty_windows", where)
+                    else:
+                        self.fail("%s uses _scheme_settled as %s"
+                                  % (where, type(up).__name__))
+        self.assertIn("del _scheme_settled[window_id]",
+                      self.code("_forget_empty_windows"))
+
+    def test_the_woken_window_is_cleared_in_a_finally(self):
+        """A hook pass that raised must not leave its window woken, or every
+        later reading there would act at once. Mutation: no discard."""
+        func = self.defs["project_changed"]
+        adds = [n for n in ast.walk(func) if isinstance(n, ast.Call)
+                and ast.unparse(n.func) == "_scheme_woken.add"]
+        tries = [n for n in ast.walk(func) if isinstance(n, ast.Try)]
+        self.assertEqual(len(adds), 1)
+        self.assertEqual(len(tries), 1)
+        self.assertIn("restyle_all(only=window.id())",
+                      "\n".join(ast.unparse(s) for s in tries[0].body))
+        self.assertEqual([ast.unparse(s) for s in tries[0].finalbody],
+                         ["_scheme_woken.discard(window.id())"])
+        everywhere = _read("viewer.py")
+        self.assertEqual(everywhere.count("_scheme_woken.add("), 1)
+        self.assertEqual(everywhere.count("_scheme_woken.discard("), 1)
+
+    def test_one_setter_for_a_tabs_scheme_keys(self):
+        """Every set of a scheme key on a tab is _put_on_tab's, so PdfPane's
+        own sets are unheard; _follow_project and reader_colours set hidden
+        panels. The flag gives back what it held. Mutations: a set loop of
+        sync_scheme's own; `finally` assigning None (K6 runs it)."""
+        keys = {"SCHEME_KEYS", "COLOR_SCHEME", "LIGHT_COLOR_SCHEME", "DARK_COLOR_SCHEME"}
+        for name, func in self.defs.items():
+            for node in ast.walk(func):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "set" and node.args):
+                    continue
+                key = node.args[0]
+                literal = isinstance(key, ast.Constant)
+                if literal and not str(key.value).endswith("color_scheme"):
+                    continue
+                if not literal and not (_refs(key) & keys) and name == "prepare_view":
+                    continue                # VIEW_SETTINGS, below
+                self.assertIn(name, ("_put_on_tab", "_follow_project", "reader_colours"),
+                              "%s sets %s" % (name, ast.unparse(key)))
+        self.assertFalse(set(_viewer_constant("VIEW_SETTINGS"))
+                         & {"color_scheme", "light_color_scheme", "dark_color_scheme"})
+        put = self.defs["_put_on_tab"]
+        stores = [n for n in ast.walk(_tree("viewer.py"))
+                  if isinstance(n, ast.Name) and n.id == "_scheme_setting"
+                  and isinstance(n.ctx, ast.Store)]
+        in_put = [n for n in ast.walk(put)
+                  if isinstance(n, ast.Name) and n.id == "_scheme_setting"
+                  and isinstance(n.ctx, ast.Store)]
+        self.assertEqual(len(stores), len(in_put) + 1)     # + its module default
+        tries = [n for n in ast.walk(put) if isinstance(n, ast.Try)]
+        self.assertEqual([ast.unparse(s) for s in tries[0].finalbody],
+                         ["_scheme_setting = prior"])
+
+    def test_the_markers_writers(self):
+        """_scheme_foreign is written in four places only: the watcher's
+        store, _put_on_tab's store or pop, the watcher's pop when the tab
+        agrees again, and _unwatch_tab. Mutation: the agreeing pop deleted
+        -- only this test sees it (box 25 v3.5, call 4)."""
+        writes = {}
+        for name, func in self.defs.items():
+            for node in ast.walk(func):
+                if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) \
+                        and ast.unparse(node.value) == "_scheme_foreign":
+                    writes.setdefault(name, []).append("store")
+                elif isinstance(node, ast.Call) \
+                        and ast.unparse(node.func) == "_scheme_foreign.pop":
+                    writes.setdefault(name, []).append("pop")
+        self.assertEqual({name: sorted(kinds) for name, kinds in writes.items()},
+                         {"_tab_scheme_changed": ["pop", "store"],
+                          "_put_on_tab": ["pop", "store"],
+                          "_unwatch_tab": ["pop"]})
+        body = self.code("_tab_scheme_changed")
+        self.assertLess(body.index("if not changed:"),
+                        body.index("_scheme_foreign.pop(view.id(), None)"))
+
+    def test_the_arm(self):
+        """Where the watcher does not undo: one `if` whose test is `all` of
+        PdfPane's files and the limit; its arm marks the tab read lately and
+        queues two timers, the limit's end and the 0 ms reading; its else is
+        the settle timer. Nothing read here. Mutations: `any` for `all`;
+        the limit clause deleted."""
+        func = self.defs["_tab_scheme_changed"]
+        arms = [n for n in ast.walk(func) if isinstance(n, ast.If)
+                and "_is_pages" in ast.unparse(n.test)]
+        self.assertEqual(len(arms), 1)
+        test = ast.unparse(arms[0].test)
+        self.assertRegex(test, r"^all\(\(?_is_pages\(", test)
+        self.assertIn("view.id() not in _scheme_read_lately", test)
+        self.assertNotIn("window", test)
+        arm = "\n".join(ast.unparse(s) for s in arms[0].body)
+        self.assertIn("_scheme_read_lately.add(tab)", arm)
+        self.assertIn("sublime.set_timeout(lambda: _scheme_read_lately.discard(tab), "
+                      "SCHEME_SETTLE_MS)", arm)
+        self.assertIn("sublime.set_timeout(lambda: _read_after_own_file(view), 0)", arm)
+        self.assertEqual([ast.unparse(s) for s in arms[0].orelse], ["_settle_later()"])
+        for read in ("style", "reader_colours", "sync_scheme", "restyle_all"):
+            self.assertNotIn(read, _refs(func))
+
+    def test_the_limit(self):
+        """_scheme_read_lately is written in the arm only: an add, and a
+        discard inside its timer. Mutation: the discard timer deleted
+        (P41a and P41b run it)."""
+        everywhere = _read("viewer.py")
+        self.assertEqual(everywhere.count("_scheme_read_lately.add("), 1)
+        self.assertEqual(everywhere.count("_scheme_read_lately.discard("), 1)
+        self.assertNotIn("_scheme_read_lately.clear(", everywhere)
+        self.assertIn("_scheme_read_lately.discard(", self.code("_tab_scheme_changed"))
+
+    def test_the_reading(self):
+        """The 0 ms reading: restyle_all when a reading can be taken, else
+        the settle timer, in the two arms of one `if`."""
+        func = self.defs["_read_after_own_file"]
+        ifs = [n for n in func.body if isinstance(n, ast.If)]
+        self.assertEqual(len(ifs), 1)
+        self.assertIn("reader_colours(window) is not None", ast.unparse(ifs[0].test))
+        self.assertEqual([ast.unparse(s) for s in ifs[0].body], ["restyle_all()"])
+        self.assertEqual([ast.unparse(s) for s in ifs[0].orelse], ["_settle_later()"])
+        self.assertEqual(_code(func).count("reader_colours("), 1)
+
+    def test_one_prefix(self):
+        """PdfPane's files are written and recognised by one prefix."""
+        for name in ("_scheme_file", "_is_pages", "_paper_from_tab_allowed"):
+            self.assertIn("SCHEME_RESOURCES", _refs(self.defs[name]), name)
+        tree = _tree("viewer.py")
+        docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                      if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))
+                      and node.body and isinstance(node.body[0], ast.Expr)
+                      and isinstance(node.body[0].value, ast.Constant)}
+        spelled = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)
+                   and isinstance(n.value, str) and "User/PdfPane" in n.value
+                   and id(n) not in docstrings]
+        self.assertEqual(spelled, [], "spelled out: %r" % spelled)
+
+    def test_the_close_order(self):
+        """A tab's scheme record goes after its workers are told to stop,
+        and a view already gone is no error."""
+        body = self.code("Viewer.close")
+        self.assertLess(body.index("self.ps.update([])"), body.index("_unwatch_tab(self.view)"))
+        unwatch = self.defs["_unwatch_tab"]
+        guarded = [n for n in ast.walk(unwatch) if isinstance(n, ast.Try)
+                   and "clear_on_change(SCHEME_WATCH)" in ast.unparse(n.body[0])]
+        self.assertEqual(len(guarded), 1)
+        self.assertEqual(ast.unparse(guarded[0].handlers[0].type), "Exception")
+        self.assertIn("_unwatch_tab(view)", self.code("_open_failed"))
+
+    def test_the_gate(self):
+        """Every restyle goes through one check before it takes the pages'
+        paper from the tab: restyle() calls _paper_from_tab_allowed once,
+        when sync_scheme reports nothing, before any _tab_style read; nothing
+        else calls it. Mutation: the call deleted."""
+        func = self.defs["Viewer.restyle"]
+        body = _code(func)
+        self.assertEqual(body.count("_paper_from_tab_allowed(self.view)"), 1)
+        self.assertIn("if worn is None and (not _paper_from_tab_allowed(self.view)):", body)
+        self.assertLess(body.index("_paper_from_tab_allowed"), body.index("_tab_style()"))
+        callers = [name for name, node in self.defs.items()
+                   if "_paper_from_tab_allowed" in _refs(node)]
+        self.assertEqual(callers, ["Viewer.restyle"])
+        self.assertIn("_scheme_worn.get(view.id())", self.code("_paper_from_tab_allowed"))
+
+    def test_the_give_up(self):
+        """v3.6.1: a file given up on is recorded where the give-up happens
+        -- a file that cannot be written, a listing poll that ran out -- and
+        read only by the gate; the poll's give-up re-evaluates the pages
+        once, before it stops waiting, so it starts no new poll."""
+        writers = [name for name, node in self.defs.items()
+                   if "_scheme_given_up" in _code(node) and name != "_paper_from_tab_allowed"]
+        self.assertEqual(sorted(writers), ["_await_listing", "_scheme_file"])
+        self.assertRegex(self.code("_scheme_file"),
+                         r"_scheme_given_up\.add\(resource\)\s+return None")
+        look = [n for n in ast.walk(self.defs["_await_listing"])
+                if isinstance(n, ast.FunctionDef) and n.name == "look"][0]
+        give_up = "\n".join(ast.unparse(s) for s in look.body[0].orelse[0].orelse)
+        self.assertLess(give_up.index("_scheme_given_up.add(resource)"),
+                        give_up.index("restyle_all()"))
+        self.assertLess(give_up.index("restyle_all()"),
+                        give_up.index("_scheme_waiting.discard(resource)"))
+        self.assertIn("_scheme_given_up", self.code("_paper_from_tab_allowed"))

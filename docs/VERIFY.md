@@ -393,6 +393,67 @@ what only a sitting can reach.
       application's scheme. The cause is measured: PdfPane's hidden scheme panel does
       not inherit the project's settings on 4213. A live bug, in `docs/PLAN.md`,
       *"Stage 1b, batch 1"*; run this box again once it is fixed.
+      *Note, 2026-10-14:* box 25's fix is on the candidate branch `box25`, not yet in
+      main (`docs/PLAN.md`, item 1, step 4, *"Box 25"*). Rig job 25 runs this box
+      again on it, and the four lines below are for your eye.
+
+"Redraw" in the lines below means the pages visibly repaint; it shows only with
+tint or inversion on, so every line starts with the PDF tab tinted or inverted.
+
+- [ ] **The picker over a project window.** *Do:* a window whose project names a
+      colour scheme; the PDF tab **tinted or inverted** and a code tab visible in two
+      groups. *UI: Select Color Scheme*, Down five entries about half a second apart,
+      then Esc. Again, ending with Enter. **Working:** the code tab previews each
+      entry. The PDF tab keeps the project's colours throughout, with no flash of a
+      hovered scheme, no caret and no redraw; Esc and Enter change nothing on it.
+      Afterwards the code tab keeps the project's scheme as its own and no longer
+      follows edits to the project: that is Sublime's picker, not PdfPane. **Log:** no
+      `PdfPane:` line, and no new file in `Packages/User/PdfPane/`. A line "a colour
+      scheme above this tab's own wins" means PdfPane stopped putting the project's
+      back: report it.
+- [ ] **Esc after a rest, no project.** *Do:* a window without a project, Preferences
+      on Mariana, the PDF tab tinted or inverted, and a code tab visible in a second
+      group; a second window with a PDF tab visible. *UI: Select Color Scheme*, Down to
+      Breakers, **rest at least two seconds on it**, then Esc. **Working:** about a
+      quarter of a second after you reach Breakers, the colours around the pages (and
+      the code tab) change to it; about a second later the pages take its light paper,
+      with one redraw. That lag is PdfPane waiting for the entry to settle: expected.
+      The second window's PDF tab takes Breakers during the rest too. On Esc the
+      colours **and** the pages are back to Mariana at once (one more redraw), with
+      nothing of Breakers left; the second window's PDF tab comes back about a second
+      later. **Then** the same, with Esc pressed straight after the last Down: the code
+      tab stays on that entry (Sublime's picker, not PdfPane); the PDF tab is back for
+      a moment, then takes the entry a second later. **Log:** none. Report any colour
+      that is neither Mariana nor the entry.
+- [ ] **Enter, in both layouts.** *Do:* no project, Preferences on Mariana (dark), the
+      PDF tab tinted or inverted. Layout (i): the PDF tab on the left, a code tab
+      focused on the right. Layout (ii): the PDF tab alone in its group, focused. In
+      each layout:
+      (a) Down to Breakers, rest two seconds, Enter. **Working:** the PDF tab keeps
+      Breakers through Enter with no drop back (at most a flicker) and no redraw at
+      Enter.
+      (b) Rest two seconds on Breakers, then press Down until Monokai is highlighted,
+      each press less than a quarter of a second after the last (so only Monokai
+      previews), and **press Enter within half a second of the last Down**.
+      **Working:** for about a second the colours around the pages are Mariana's while
+      the pages keep Breakers' light paper; then Monokai, with one redraw. **Broken
+      looks like:** the dark paper comes back at Enter for about a second, then
+      Monokai: two redraws.
+      (c) Set Preferences to Auto first: *UI: Select Color Scheme*, Auto, then Enter in
+      its Light list and in its Dark list. Then as (a). **Working:** in layout (i), for
+      about a second the colours around the pages are the scheme Auto shows for your OS
+      appearance while the pages keep Breakers' paper; then Breakers. In layout (ii)
+      the same, **or** Breakers at once: **record which** — it says whether closing the
+      palette re-activates the PDF tab on your build, which nothing has measured. If
+      you press Esc inside Auto's Light or Dark list, Sublime may leave Preferences on a
+      scheme you never confirmed, and the PDF tab follows it: that is Sublime's picker,
+      not PdfPane.
+      **Log:** none. Report a second redraw, or in (b) the dark paper at any point after
+      Enter.
+- [ ] **A project file edited outside Sublime** (a record, not a pass). *Do:* change the
+      `.sublime-project`'s `color_scheme` in another editor while a PDF tab is visible.
+      **Record:** does the code tab follow; does the PDF tab follow at once, after you
+      click it, or not at all? **Log:** none expected; copy any `PdfPane:` line.
 
 ### 8g. The fallback to the prompt, forced
 

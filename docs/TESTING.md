@@ -12,7 +12,7 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-761 tests, no Sublime and no third-party packages. Many of them spawn real
+788 tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
@@ -42,7 +42,8 @@ in three of those modules, and each has its own test file:
   per rule step 0 measured, including the half of the +0 ms sets that the
   editor lost.
 - `scheme.py` — the colour scheme every PDF tab wears, a function of two
-  colours. `test_scheme.py`.
+  colours, and the keys a window's scheme is made of (`SCHEME_KEYS`,
+  `project_keys`). `test_scheme.py`.
 
 `test_wiring.py` holds the files that name things to the code that has
 to answer them: every command a palette entry, menu or key names; the keys
@@ -209,7 +210,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Nineteen probes ship with it, and they are the only coverage the parts of
+Twenty-one probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -253,6 +254,15 @@ behind the kinder version.
   calls `sublime.index_resources()`, as Sublime lists one about half a
   second after it is written. A stub that listed it at once would let a
   colour scheme applied too early pass.
+- The scheme probes' fake (`scheme_fixture.py`) runs the Preferences hook
+  inside the set, where every view that inherits its scheme still answers
+  the old one, as measured on 4213 (36 of 36). Its first version answered
+  the new scheme there, and kept a synchronous restyle in the hook green
+  that the editor showed as a second of the old scheme (box 25's sweep). A
+  view's own settings callbacks fire inside its set, an output panel does
+  not inherit the project, and Default/ui.py's picker is modelled line by
+  line on a real clock: each as measured, or modelled both ways where it
+  is not.
 - Views and windows reach the code as fresh wrappers, equal by id and never
   the same object (`sublime.Fresh`), because that is what Sublime hands
   out. Code comparing tabs with `is` passed three review rounds against a
