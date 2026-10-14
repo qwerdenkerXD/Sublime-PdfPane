@@ -1299,6 +1299,7 @@ def fuzz_one(seed, two_tabs):
     tabs = [t]
     if two_tabs:
         t2, v2 = open_tab(W)
+        v2.invert = True; v2.refresh_placeholder()
         quiet()
         tabs.append(t2)
     picker = None
@@ -1336,6 +1337,11 @@ def fuzz_one(seed, two_tabs):
             bad.append("tab %d on %s, prefs %s" % (
                 x.id(), name_of(x.own("color_scheme")),
                 name_of(PREFS.get("color_scheme"))))
+    for x in tabs:          # the paper too, after an activation (review 1, F4)
+        listener.on_activated_async(x); quiet()
+        if paper(V.VIEWERS[x.id()]) != tab_paper(x):
+            bad.append("tab %d paper %s around %s" % (
+                x.id(), paper(V.VIEWERS[x.id()]), tab_paper(x)))
     for val in ["Raw.sublime-color-scheme"] + sorted(f for f in foreigns if f) \
             + [resource(n) for n in FUZZ_NAMES]:
         for x in tabs:
@@ -1371,7 +1377,7 @@ def x2(two_tabs):
     swallow = [f for f in fails if any(b.startswith("foreign ") for b in f[1])]
     turns = [f for f in fails if any(b.startswith("a page turn") for b in f[1])]
     check("X2 fuzz, %d histories (%s): every tab ends on Preferences' scheme, "
-          "quiet" % (FUZZ_RUNS, what), not end_bad, "%d bad %r" % (len(end_bad), end_bad[:2]))
+          "its pages on that scheme's paper, quiet" % (FUZZ_RUNS, what), not end_bad, "%d bad %r" % (len(end_bad), end_bad[:2]))
     check("X2 then every foreign value is put back within 1.2 s (%s)" % what,
           not swallow, "%d bad %r" % (len(swallow), swallow[:2]))
     check("X2 then a page turn arms nothing (%s)" % what, not turns,
@@ -2164,8 +2170,8 @@ checking("P43b")(lambda: p43_blocked(False))
 
 @checking("P43c")
 def p43c():
-    SWITCH["LIST_MS"] = 7000
     W, t, v = setup()
+    SWITCH["LIST_MS"] = 7000                 # after setup: its own files are listed
     p = Picker(W, [t])
     p.highlight(BREAKERS); tick(250 + 1500)          # Breakers committed
     p.highlight(HOVERED[21]); tick(1300)             # a NEW entry rested, listed late
@@ -2219,6 +2225,112 @@ def p45():
     quiet()
     check("P45 no reading can be taken at the gate: the pages keep their paper",
           then == "Mariana", "paper then=%s end=%s" % (then, paper(v)))
+
+
+@checking("RV1")
+def rv1():
+    """While a new file's listing is merely pending (up to the poll's 5 s)
+    the gate keeps the paper; only the give-up lets the pages follow the
+    tab (v3.6.1 sec. 2; review 1, F1)."""
+    W, t, v = setup()
+    SWITCH["LIST_MS"] = 7000                 # after setup: its own files are listed
+    p = Picker(W, [t])
+    p.highlight(BREAKERS); tick(250 + 1500)          # Breakers committed
+    p.highlight(HOVERED[21]); tick(1300)             # a NEW entry committed, listing pending
+    seen = []
+    with contextlib.redirect_stdout(io.StringIO()):
+        p.enter()
+        for _ in range(4):
+            tick(1000); seen.append((paper(v), tab_paper(t)))
+        tick(1500)
+        given = (paper(v), tab_paper(t))
+        quiet()
+    check("RV1 a listing still pending after Enter (1-4 s): the pages keep the "
+          "rested paper; after the give-up they follow the tab",
+          all(pp == "Breaker" for pp, _ in seen) and given[0] == given[1],
+          "pending=%s given up=%s" % (seen, given))
+
+
+@checking("RV5")
+def rv5():
+    """The give-up arm needs the window's reading SETTLED: an unwritable entry
+    committed earlier, Breakers committed, the unwritable entry previewed
+    again and Enter at once: until it settles the pages keep Breakers' paper
+    (v3.6.1 sec. 2; review 1, F1)."""
+    W, t, v = setup()
+    blocked = on_disk(BLOCKED)
+    os.makedirs(blocked)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            p = Picker(W, [t])
+            p.highlight(BLOCKED); tick(250 + 1500)       # committed; its file cannot be written
+            p.highlight(BREAKERS); tick(250 + 1500)      # Breakers committed
+            p.highlight(BLOCKED); tick(300)              # previewed again, not committed
+            p.enter(); tick(100)
+            early = (paper(v), tab_paper(t))
+            tick(2000)
+            late = (paper(v), tab_paper(t))
+            quiet()
+    finally:
+        os.rmdir(blocked)
+    check("RV5 an unsettled reading whose file was given up earlier: the pages "
+          "keep their paper until it settles, then follow the tab",
+          early[0] == "Breaker" and late[0] == late[1],
+          "early=%s late=%s" % (early, late))
+
+
+@checking("RV6")
+def rv6():
+    """Record of a named residue (review 1, F2): Preferences on a scheme whose
+    file cannot be written, then a plugin or console sets a raw scheme on the
+    PDF tab. The tab wears the raw scheme around the old paper for as long as
+    the file stays unwritable: the gate refuses the raw value's paper, and no
+    reading settles that would put a file of ours back."""
+    W, t, v = setup()
+    blocked = on_disk(BLOCKED)
+    os.makedirs(blocked)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            prefs_set("color_scheme", BLOCKED); quiet()
+            before = (paper(v), tab_paper(t))
+            t.settings().set("color_scheme", SIXTEEN); quiet()
+            listener.on_activated_async(t); quiet(); tick(10000)
+            after = (paper(v), tab_paper(t), name_of(t.own("color_scheme")))
+    finally:
+        os.rmdir(blocked)
+    check("RV6 record (a residue, contrived): an unwritable reading, then a raw "
+          "scheme set on the tab: the raw scheme around the old paper, 10 s and "
+          "an activation later",
+          before == ("Mariana", "Mariana")
+          and after == ("Mariana", "Sixteen", SIXTEEN),
+          "before=%s after=%s" % (before, after))
+
+
+@checking("RV7")
+def rv7():
+    """The give-up arm on an "auto" tab needs BOTH light and dark to be
+    PdfPane's files: OS dark, the light scheme's file unwritable (given up),
+    then a plugin sets a raw scheme on the tab's dark key: no paper from it
+    (v3.6.1 sec. 2, _wears_own_files; review 1, F1)."""
+    PREFS.put(color_scheme="auto", light_color_scheme=BREAKERS,
+              dark_color_scheme=MARIANA)
+    OS[0] = "dark"
+    W, t, v = setup()
+    prefs_set("color_scheme", "auto"); quiet()
+    blocked = on_disk(BLOCKED)
+    os.makedirs(blocked)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            prefs_set("light_color_scheme", BLOCKED); quiet()
+            before = paper(v)
+            t.settings().set("dark_color_scheme", SIXTEEN); quiet()
+            listener.on_activated_async(t); quiet()
+            after = (paper(v), tab_paper(t))
+    finally:
+        os.rmdir(blocked)
+    check("RV7 an auto tab, one key a foreign raw scheme, PdfPane gave up on the "
+          "other: the pages take no paper from the raw key",
+          after[0] != "Sixteen", "before=%s after=%s" % (before, after))
 
 
 # ======================================================================

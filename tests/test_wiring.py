@@ -1601,6 +1601,9 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                   if isinstance(n, ast.Name) and n.id == "_scheme_setting"
                   and isinstance(n.ctx, ast.Store)]
         self.assertEqual(len(stores), len(in_put) + 1)     # + its module default
+        # Only this pins the `finally` itself: a behaviour pin (review 1's RV2)
+        # needs a callback's exception to pass through set(), which the
+        # harness fixture does and Sublime most likely does not.
         tries = [n for n in ast.walk(put) if isinstance(n, ast.Try)]
         self.assertEqual([ast.unparse(s) for s in tries[0].finalbody],
                          ["_scheme_setting = prior"])

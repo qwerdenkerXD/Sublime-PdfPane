@@ -454,6 +454,29 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
       `.sublime-project`'s `color_scheme` in another editor while a PDF tab is visible.
       **Record:** does the code tab follow; does the PDF tab follow at once, after you
       click it, or not at all? **Log:** none expected; copy any `PdfPane:` line.
+- [ ] **The first rest on a scheme never used here.** *Do:* a fresh profile (or one
+      whose `Packages/User/PdfPane/` you emptied), no project, the PDF tab tinted or
+      inverted. *UI: Select Color Scheme*, Down to an entry you have never picked, rest
+      two seconds, then Esc. **Working:** about a quarter of a second after you reach it
+      the colours around the pages change to it (the picker's preview); the pages take
+      its paper with one redraw about half a second later than for a scheme used before
+      (about 1.5 s after the colours instead of about 1 s): that half second is Sublime
+      listing PdfPane's new file. If you move on before it, the pages keep their paper. **Log:** none. Report a paper
+      that is neither the original's nor the entry's.
+- [ ] **Esc after a rest, `"auto"` reader, the PDF tab focused.** *Do:* Preferences on
+      Auto, no project, the PDF tab alone in its group and focused, tinted or inverted.
+      *UI: Select Color Scheme*, Down to Breakers, rest two seconds, Esc. **Working:**
+      the colours around the pages are back at once; the pages keep Breakers' paper for
+      about a second, then take the paper of the scheme Auto shows for your OS
+      appearance, with one redraw (a named cost: v3.5 put it back at once). **Log:**
+      none. Report a second redraw, or Breakers' paper lasting well over a second.
+- [ ] **A PDF tab dragged to another window, and out into a new one.** *Do:* a window
+      whose project names a colour scheme, and a second window without one; drag the
+      PDF tab from the second window into the first, then drag it out of its window onto
+      the desktop. **Working:** each time the tab arrives in its old window's colours
+      and changes to its new window's (the project's, then Preferences') a moment
+      later, without a click; nothing has measured how long that moment is (M8), so
+      record it. **Log:** none expected; copy any `PdfPane:` line.
 
 ### 8g. The fallback to the prompt, forced
 

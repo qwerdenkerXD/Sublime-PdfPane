@@ -957,11 +957,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      `(light)` / `(dark)` for `"auto"`. With two windows on different schemes (a project
      with its own), each would rewrite a shared file under the other's tab; both reviews
      confirmed it. The cost is one small file per colour pair ever used, never deleted.
-   - **Box 25: a PDF tab wears its own window's scheme** (VERIFY §8f). Built 2026-10-14 on
-     the candidate branch `box25`, from the designs `design-v3.2.md` to `design-v3.6.1.md`
-     in `~/.claude-scratch/pdfpane/box25/` (each a delta on the one before; their §1 is the
-     rule, §4 the checks, §7 the acceptance criteria); not yet reviewed, run on the rig or
-     seen by him. The reader's panel follows the window's project; the Preferences hook
+   - **Box 25: a PDF tab wears its own window's scheme** (VERIFY §8f). On the candidate
+     branch `box25` (2026-10-14), under review; from the designs `design-v3.2.md` to
+     `design-v3.6.1.md` in `~/.claude-scratch/pdfpane/box25/` (each a delta on the one
+     before; their §1 is the rule, §4 the checks, §7 the acceptance criteria); not yet run
+     on the rig or seen by him. The reader's panel follows the window's project; the Preferences hook
      reads nothing inside the set; each PDF tab hears a scheme someone else puts on it;
      the pages never take their paper from such a scheme (the gate). Checks:
      `tools/harness/scheme_follow_probe.py` (the design's checks, each under four models)
@@ -970,8 +970,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      residues, kept as records: Esc straight after a keypress (Sublime's pending preview,
      two redraws); the original's file deleted during a picker session; a tab's load or
      an invert toggle while the tab wears a hovered or foreign value takes that value's
-     paper until the next settled reading; a deferred fighting plugin in a project window
-     naming `color_scheme` (open question Q3 of v3.6.1, his). Still his: Q1 (Enter with no
+     paper until the next settled reading; a reading whose file cannot be written plus a
+     raw scheme a plugin or console sets on the tab (below, RV6); a deferred fighting
+     plugin in a project window naming `color_scheme` (open question Q3 of v3.6.1, his). Still his: Q1 (Enter with no
      rest wearing the pick at once) is deferred. The rig's side (capture fields, 25d's
      routes, the activation barrier, `writes_preferences`, jobs 25 to 25d) is built
      separately.
@@ -1002,7 +1003,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      activation or Preferences change), and the plugin wins again. In a project window
      naming `color_scheme`, a plugin that re-sets the tab from a deferred callback fights
      PdfPane without pause (a known limit). When PdfPane cannot write or Sublime does not
-     list a scheme file, PDF tabs keep the scheme they have, and their pages its paper.
+     list a scheme file, PDF tabs keep the scheme they have, and their pages follow that
+     scheme's paper once PdfPane gives up on the file (up to the listing poll's 5 s), with
+     one exception, a residue named here and not fixed (contrived: it needs an unwritable
+     `Packages/User/PdfPane/` and a foreign set): when the reader's scheme is one whose
+     file cannot be written and a plugin or the console then sets a raw scheme on the PDF
+     tab, the tab wears that raw scheme around the old paper for as long as the file stays
+     unwritable (the gate refuses the raw scheme's paper, and no reading settles that
+     would put a file of ours back; `scheme_follow_probe.py` RV6 records it).
    - **Measured on the rig (4213, 2026-10-11, 3 runs):** an unlisted output panel's
      `style()` follows a `set` or an `erase` of its own `color_scheme`, and an in-memory
      Preferences change, **in the same call**: 0 stale readings in 330 + 330 + 198, read
