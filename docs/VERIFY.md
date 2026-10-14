@@ -457,14 +457,17 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
 - [ ] **The first rest on a scheme never used here.** *Do:* a fresh profile (or one
       whose `Packages/User/PdfPane/` you emptied), no project, the PDF tab tinted or
       inverted. *UI: Select Color Scheme*, Down to an entry you have never picked, rest
-      two seconds, then Esc. **Working:** about a quarter of a second after you reach it
+      three seconds, then Esc. **Working:** about a quarter of a second after you reach it
       the colours around the pages change to it (the picker's preview); the pages take
       its paper with one redraw about half a second later than for a scheme used before
       (about 1.5 s after the colours instead of about 1 s): that half second is Sublime
-      listing PdfPane's new file. If you move on before it, the pages keep their paper. **Log:** none. Report a paper
-      that is neither the original's nor the entry's.
+      listing PdfPane's new file, and it can be longer. If you move on before it, the
+      pages keep their paper. **Log:** none. Report a paper that is neither the
+      original's nor the entry's.
 - [ ] **Esc after a rest, `"auto"` reader, the PDF tab focused.** *Do:* Preferences on
-      Auto, no project, the PDF tab alone in its group and focused, tinted or inverted.
+      Auto, your OS appearance DARK (Breakers is Auto's light scheme, so on a light
+      appearance nothing changes), no project, the PDF tab alone in its group and
+      focused, tinted or inverted.
       *UI: Select Color Scheme*, Down to Breakers, rest two seconds, Esc. **Working:**
       the colours around the pages are back at once; the pages keep Breakers' paper for
       about a second, then take the paper of the scheme Auto shows for your OS

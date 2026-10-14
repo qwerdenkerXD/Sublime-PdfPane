@@ -2330,7 +2330,7 @@ def rv7():
         os.rmdir(blocked)
     check("RV7 an auto tab, one key a foreign raw scheme, PdfPane gave up on the "
           "other: the pages take no paper from the raw key",
-          after[0] != "Sixteen", "before=%s after=%s" % (before, after))
+          after == ("Mariana", "Sixteen"), "before=%s after=%s" % (before, after))
 
 
 # ======================================================================
