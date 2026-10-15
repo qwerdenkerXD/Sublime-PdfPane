@@ -939,6 +939,7 @@ check("and leaves the tab as it was", tab_state()[1:] == before[1:]
       and tab_state()[0] == before[0])
 listener = P.PdfPaneListener()
 listener.on_pre_save(pv)
+listener.on_post_save(pv)           # the save's other half, as Sublime runs it
 check("a pending note edit, a print, then ctrl+s: the edit lands in the file",
       any(a.contents == "a note edited before printing"
           for a in backend.annotations(pt_pdf)),
