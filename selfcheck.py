@@ -324,6 +324,37 @@ def _yn(value):
     return "yes" if value else "no"
 
 
+def print_lines(back=None):
+    """What printing will use (docs/PLAN.md, print): pdftocairo, which
+    html_print Sublime runs now, and whether PdfPane defined its own.
+
+    The winner is the LAST html_print registered: a package whose
+    html_print loads after PdfPane's takes Print from every tab until
+    PdfPane reloads (README, R2), and this is where that shows.
+    """
+    from . import printing
+    lines = []
+    if back is not None:
+        cairo = back.tools.get("pdftocairo")
+        if cairo is not None:
+            found = cairo.version
+        elif back.name == "poppler":
+            found = "NOT FOUND -- Poppler cannot print without it"
+        else:
+            found = "not looked for: %s prints by itself" % back.name
+        lines.append("pdftocairo        %s" % found)
+    winner = printing.winning_html_print()
+    lines.append("html_print        %s" % (
+        "%s (module %s)" % (winner.__name__, winner.__module__)
+        if winner is not None else "none registered"))
+    lines.append("PdfPane's Print   %s" % (
+        "defined: File > Print in a PDF tab prints its pages"
+        if printing.html_print_defined() else
+        "not defined (no html_print to hand on to when it loaded): File > "
+        "Print prints the page lines, PdfPane: Print prints the pages"))
+    return lines
+
+
 def find_ui(windows=None):
     """Which find UI the PDF tabs use, and why (docs/PLAN.md, item 1, step
     7): (a short label for the one-liner, the report's lines).
@@ -1026,6 +1057,8 @@ class _Check:
             for line in (V.backend_error() or "").splitlines():
                 r("  " + line)
             r.verdict("renderer", FAIL, "no PDF renderer on this machine")
+        for line in print_lines(back):
+            r(line)
         self.find_label, lines = find_ui()
         for line in lines:
             r(line)

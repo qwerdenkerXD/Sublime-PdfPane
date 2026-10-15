@@ -980,6 +980,81 @@ def for_view(view):
     return VIEWERS.get(view.id()) if view else None
 
 
+def reader_state(view):
+    """Can this PdfPane tab's document be printed now? From what is held here.
+
+    "ready", or why not: "loading" (no geometry yet, or no Viewer yet while
+    discovery or rebuild_views has still to run, at startup and after a
+    reload), "missing" (the file is not there right now) or "no renderer".
+    A tab rebuild_views passed over has no Viewer either, and gets the
+    reason rebuild_views gave it rather than "loading", which would never
+    become true.
+    """
+    viewer = for_view(view)
+    if viewer is None:
+        if _backend is None and _backend_error is not None:
+            return "no renderer"
+        path = view.settings().get("pdf_pane_path") if view else None
+        if path and not os.path.isfile(path):
+            return "missing"
+        return "loading"
+    if viewer.layout is None:
+        return "loading"
+    if not os.path.isfile(viewer.path):
+        return "missing"
+    if viewer.backend is None:
+        return "no renderer"
+    return "ready"
+
+
+def write_pending(backend, path, password, marks, author, edit_mode):
+    """Write pending `marks` into the PDF at `path`, in the save's order.
+
+    What a save writes, and nothing else: the removals first (matched
+    against the file as it is now, so an addition in the same save cannot
+    be taken for one), then the note edits, then the additions. It touches
+    no mark and no annotation -- no `contents`, and no pending, made or
+    undone list -- so a print can write a deep copy of the marks into its
+    own copy of the file and leave the tab exactly as it was;
+    Viewer.flush_pending calls this and then does that bookkeeping itself.
+
+    `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
+    "claim"). Returns (written, edits, changed): what the save reports, the
+    note edits as written -- with the "Edited by" line where "keep" adds
+    one -- and how many of them the file matched.
+    """
+    going = [m.annot for m in marks if m.op == "remove"]
+    coming = [m.annot for m in marks if m.op == "add"]
+    edits = [(m.annot, m.text) for m in marks if m.op == "note"]
+    gone = changed = 0
+    if going:
+        gone = backend.delete_annotations(path, going, password=password)
+        if gone < len(going):
+            print("PdfPane: %d of %d marks could not be found to "
+                  "remove -- the file has changed since it was read"
+                  % (len(going) - gone, len(going)))
+    if edits:
+        # "keep" without a name behaves as "claim": an edit note signed
+        # by nobody says nothing, and leaving the date untouched as
+        # well would make an edited note indistinguishable from an
+        # untouched one.
+        claim = edit_mode == "claim" or not author
+        if not claim:
+            edits = [(annot, _edited_by(text, author)) for annot, text
+                     in edits]
+        changed = backend.update_annotations(
+            path, edits, password=password, author=author, claim=claim)
+        if changed < len(edits):
+            print("PdfPane: %d of %d notes could not be matched -- the "
+                  "file has changed since it was read"
+                  % (len(edits) - changed, len(edits)))
+    written = len(edits)
+    if coming:
+        written = backend.write_annotations(path, coming, password=password,
+                                            author=author)
+    return written + gone, edits, changed
+
+
 # --------------------------------------------------------------- heartbeat
 
 def ensure_ticking():
@@ -1613,8 +1688,9 @@ class Viewer:
         # And no line holds a suffix: what is about to be written is empty
         # lines. So every rebuild and every repair starts clean, including
         # the one after Edit > Undo from the menu took back a splice -- that
-        # route reaches no hook (see _UNDO_COMMANDS in pdfpane.py), and
-        # buffer_is_ours() is what notices it. Before the write rather than
+        # route is unmeasured on 4213 and taken to reach no hook (see
+        # _UNDO_COMMANDS in pdfpane.py), and buffer_is_ours() is what
+        # notices it. Before the write rather than
         # after, so the selection events the write raises find no host line
         # and no find panel reads them as a landing.
         self._host = None
@@ -3530,47 +3606,15 @@ class Viewer:
         pages = {m.annot.page for m in self.pending}
         going = [m.annot for m in self.pending if m.op == "remove"]
         coming = [m.annot for m in self.pending if m.op == "add"]
-        edits = [(m.annot, m.text) for m in self.pending if m.op == "note"]
-        # Removals FIRST. They are matched against the file as it is now,
-        # and an addition made in the same save could otherwise be matched
-        # by a removal meant for something already there.
-        gone = 0
-        if going:
-            gone = self.backend.delete_annotations(target, going,
-                                                   password=self.password)
-            if gone < len(going):
-                print("PdfPane: %d of %d marks could not be found to "
-                      "remove -- the file has changed since it was read"
-                      % (len(going) - gone, len(going)))
-        if edits:
-            author = (settings().get("annotation_author") or "").strip()
-            # "keep" without a name behaves as "claim": an edit note signed
-            # by nobody says nothing, and leaving the date untouched as
-            # well would make an edited note indistinguishable from an
-            # untouched one.
-            claim = (settings().get("annotation_edit", "keep") == "claim"
-                     or not author)
-            if not claim:
-                edits = [(annot, _edited_by(text, author)) for annot, text
-                         in edits]
-            changed = self.backend.update_annotations(
-                target, edits, password=self.password,
-                author=author, claim=claim)
-            if changed < len(edits):
-                print("PdfPane: %d of %d notes could not be matched -- the "
-                      "file has changed since it was read"
-                      % (len(edits) - changed, len(edits)))
-            else:
-                # The read model has to move with the file, or the next
-                # edit matches on text that is no longer there.
-                for annot, text in edits:
-                    annot.contents = text
-        written = len(edits)
-        if coming:
-            written = self.backend.write_annotations(
-                target, coming, password=self.password,
-                author=(settings().get("annotation_author") or "").strip())
-        written += gone
+        written, edits, changed = write_pending(
+            self.backend, target, self.password, self.pending,
+            (settings().get("annotation_author") or "").strip(),
+            settings().get("annotation_edit", "keep"))
+        if edits and changed >= len(edits):
+            # The read model has to move with the file, or the next
+            # edit matches on text that is no longer there.
+            for annot, text in edits:
+                annot.contents = text
         # What was written can be taken back again, which is what makes
         # ctrl+z reach a mark that has already been saved.
         self.made.extend(coming)

@@ -112,8 +112,6 @@ check("and through the window route",
 # buffer to that path" and that path is the reader's document.
 check("Save As is let through, because it writes a copy now",
       listener.on_text_command(tab, "prompt_save_as", {}) is None)
-check("and File > Print, which would spool the empty buffer",
-      listener.on_text_command(tab, "print", {}) is not None)
 
 # save_all is deliberately not intercepted, and the reason changed with
 # phase 3: "a scratch view never reports dirty" was true until a tab could

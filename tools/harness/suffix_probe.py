@@ -303,9 +303,9 @@ v.apply_phantoms()
 
 # -- Edit > Undo from the menu ---------------------------------------------
 #
-# It reaches no hook, and it can take a splice back. buffer_is_ours() is
-# what notices: poll() schedules the repair, and the rewrite resets the
-# host.
+# Unmeasured on 4213, so taken to reach no hook; it can take a splice
+# back. buffer_is_ours() is what notices: poll() schedules the repair, and
+# the rewrite resets the host.
 
 v.set_suffix(2, "qlorem")
 v.set_suffix(2, "qlorem ipsum")

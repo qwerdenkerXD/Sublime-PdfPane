@@ -36,7 +36,8 @@ sys.path.insert(0, HERE)
 # `import sublime` in either one turns the whole suite into an ImportError
 # traceback, which is a much worse message than the one below.
 PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py",
-                "synctex.py", "decoys.py", "scheme.py", "viewport.py"]
+                "synctex.py", "decoys.py", "scheme.py", "viewport.py",
+                "printout.py"]
 
 RULE = "=" * 72
 
@@ -47,8 +48,9 @@ RULE = "=" * 72
 # traceback in a console they are not looking at. test_wiring.py holds this
 # list to every module there is.
 ALL_MODULES = ["decoys.py", "findui.py", "layout.py", "overlay.py",
-               "pdfpane.py", "pdftext.py", "renderer.py", "scheme.py",
-               "selfcheck.py", "synctex.py", "viewer.py", "viewport.py"]
+               "pdfpane.py", "pdftext.py", "printing.py", "printout.py",
+               "renderer.py", "scheme.py", "selfcheck.py", "synctex.py",
+               "viewer.py", "viewport.py"]
 
 
 def lint():

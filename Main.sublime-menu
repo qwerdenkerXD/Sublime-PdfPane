@@ -7,7 +7,12 @@
         "id": "file",
         "children": [
             {"caption": "-", "id": "pdf-pane-separator"},
-            {"caption": "Open PDF…", "command": "pdf_pane_open"}
+            {"caption": "Open PDF…", "command": "pdf_pane_open"},
+            // Shown only while a print is being prepared: menu=true makes
+            // is_visible answer "is a job running". The palette's row is
+            // always there.
+            {"caption": "Cancel Printing", "command": "pdf_pane_cancel_printing",
+             "args": {"menu": true}}
         ]
     },
     {

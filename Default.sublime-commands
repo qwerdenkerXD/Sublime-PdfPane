@@ -62,17 +62,15 @@
     {"caption": "PdfPane: Find diagnostics (what the find panel did)",
      "command": "pdf_pane_find_diagnostics"},
 
-    // Two entries because they do genuinely different things, even where
-    // they look identical: the first hands the file to the system's print
-    // handler, which on Windows is whatever registered the `print` verb --
-    // and several handlers register it and then merely open the document.
-    // The second never claims to print at all; it opens your viewer so you
-    // can choose a page range, which is the thing no route from here can
-    // pass on.
-    {"caption": "PdfPane: Print (whole document, via the system handler)",
-     "command": "pdf_pane_print"},
-    {"caption": "PdfPane: Open in your PDF viewer to print a page range",
-     "command": "pdf_pane_print", "args": {"to_viewer": true}},
+    // Print opens the pages in your browser, whose print dialog does the
+    // printer, the range and the copies -- the way File > Print and File:
+    // Print do for a PDF tab, which run the same decision. This row is
+    // for a Sublime where PdfPane's html_print could not be defined (the
+    // self-check says). Cancel stops a print being prepared; with nothing
+    // running it says so.
+    {"caption": "PdfPane: Print", "command": "pdf_pane_print"},
+    {"caption": "PdfPane: Cancel printing",
+     "command": "pdf_pane_cancel_printing"},
 
     // Runs in a .tex, not in the PDF: it opens or focuses the PDF that
     // document builds to and flashes the line the caret is on. Inverse

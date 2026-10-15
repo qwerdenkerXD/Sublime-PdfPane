@@ -1,0 +1,1329 @@
+"""Probe: Print -- PdfPane's html_print, the html_print it hands on to, and
+the print job (docs/PLAN.md, print; checks T7b and T8-T20 of its spec).
+
+The fake Sublime here is modelled on 4213 as the dev rig measured it
+(2026-10-15):
+
+  * a widget or a panel has sheet_id() == 0 and a TRUTHY sheet() -- 4213
+    returns TextSheet(0) -- so a tab test on sheet() fails here as there;
+  * an output panel's is_widget is None, and only element() names it;
+  * sublime_plugin.text_command_classes holds a recording stub registered
+    as Default's html_print, before PdfPane's, as Default loads first.
+
+Unreal, and said: the browser is a recorder (webbrowser.get is replaced),
+the job's folder is a temp dir rather than the temp folder or ~/Downloads,
+and the backend is a fake that writes stand-in page files -- except for
+T7b, which runs the real mutool through the real job. Every check that
+says it was revert-tested names the revert in its spec line.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 print_probe.py
+"""
+import contextlib
+import errno
+import importlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+import webbrowser
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import sublime
+import sublime_plugin
+
+REPO = os.path.realpath(os.path.join(HERE, "PdfPane"))
+FIX = os.path.join(REPO, "tests", "fixtures")
+FAILURES = []
+
+
+def check(label, ok, detail=""):
+    print("%-66s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAILURES.append(label)
+
+
+# ------------------------------------------------- the delegate stubs
+
+CALLS = []          # (class, view, args) for every html_print that ran
+DELEGATE_RESULT = object()
+
+
+def html_print_class(module, raises=None, name_raises=False):
+    """A class Sublime would call html_print, in `module`, recording."""
+    def run(self, edit, **args):
+        CALLS.append((type(self), self.view, dict(args)))
+        if raises is not None:
+            raise raises
+        return DELEGATE_RESULT
+
+    body = {"run": run, "__module__": module}
+    if name_raises:
+        def name(self):
+            raise RuntimeError("this name() raises")
+        body["name"] = name
+    return type("HtmlPrintCommand", (sublime_plugin.TextCommand,), body)
+
+
+DefaultHtmlPrint = html_print_class("Default.html_print")
+default_module = types.ModuleType("Default.html_print")
+default_module.HtmlPrintCommand = DefaultHtmlPrint
+sys.modules["Default.html_print"] = default_module
+sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint]
+
+import PdfPane.printing as PR
+import PdfPane.viewer as V
+import PdfPane.renderer as R
+import PdfPane.findui as findui
+import PdfPane.printout as printout
+
+# Registered as Sublime registers a module's commands, after Default's.
+sublime_plugin.text_command_classes.append(PR.HtmlPrintCommand)
+sublime_plugin.text_command_classes.append(PR.PdfPanePrintCommand)
+REGISTERED = list(sublime_plugin.text_command_classes)
+
+TMP = tempfile.mkdtemp(prefix="pdfpane print probe ")
+FOLDER = os.path.join(TMP, "temp folder")
+os.makedirs(FOLDER)
+PR.print_folder = lambda: FOLDER          # never ~/Downloads from a probe
+
+STATUS = []
+sublime.status_message = lambda m: STATUS.append(m)
+EDIT = object()
+
+
+# ------------------------------------------------------------ the fakes
+
+class Settings(dict):
+    def get(self, k, d=None): return dict.get(self, k, d)
+    def set(self, k, v): self[k] = v
+
+
+class Sheet:
+    def __init__(self, view): self._view = view
+    def view(self): return self._view
+
+
+class TextSheet0:
+    """What 4213's view.sheet() answers for a widget: truthy, id 0."""
+    def id(self): return 0
+    def view(self): return None
+
+
+class Buffer:
+    def __init__(self): self._views = []
+    def views(self): return list(self._views)
+
+
+class Window:
+    _next = 1
+
+    def __init__(self):
+        self.id_ = Window._next
+        Window._next += 1
+        self.status = []
+        self.active = None
+        self.panels = []
+
+    def id(self): return self.id_
+    def status_message(self, m): self.status.append(m)
+
+    def active_sheet(self):
+        return Sheet(self.active) if self.active is not None else None
+
+    def active_view(self): return self.active
+
+    def show_input_panel(self, caption, initial, on_done, on_change,
+                         on_cancel):
+        self.panels.append((caption, initial, on_done))
+        return View(self, widget=True, element="input:input")
+
+
+class View:
+    _next = 100
+
+    def __init__(self, window, widget=False, element=None, file_name=None,
+                 settings=None, buffer=None):
+        self.id_ = View._next
+        View._next += 1
+        self._sheet_id = 0 if widget else self.id_
+        self._element = element
+        self._file = file_name
+        self._window = window
+        self._settings = Settings(settings or {})
+        self._buffer = buffer if buffer is not None else Buffer()
+        self._buffer._views.append(self)
+        self.valid = True
+
+    def id(self): return self.id_
+    def sheet_id(self): return self._sheet_id
+    def sheet(self): return Sheet(self) if self._sheet_id else TextSheet0()
+    def element(self): return self._element
+    def file_name(self): return self._file
+    def window(self): return self._window
+    def settings(self): return self._settings
+    def buffer(self): return self._buffer
+    def is_valid(self): return self.valid
+
+    def clone(self, window=None):
+        return View(window or self._window, file_name=self._file,
+                    buffer=self._buffer)
+
+    def __repr__(self):
+        return "View(%d, %s)" % (self.id_, self._element or self._file)
+
+
+class FakeViewer:
+    def __init__(self, view, path, backend, pages=4, boxes=None):
+        self.view = view
+        self.path = path
+        self.backend = backend
+        self.password = None
+        self.layout = types.SimpleNamespace(
+            boxes=boxes or [R.PageBox(595.276, 841.89)] * pages)
+        self.pending = []
+        self.invert = False
+        self.tint = None
+
+    def n_pages(self): return len(self.layout.boxes)
+
+
+class FakeBackend:
+    """Stands in for a renderer: writes stand-in page files, and can be
+    told to block, fail or refuse. Anything else it is asked raises."""
+
+    name = "mupdf"
+    mode = "native"
+    print_ext = "jpg"
+    print_threshold = 50
+
+    def __init__(self, boxes=None, allow=True, cairo=True, reasons=None,
+                 hook=None):
+        self.boxes = boxes
+        self.allow = allow
+        self.cairo = cairo
+        self.reasons = reasons or {}
+        self.hook = hook
+        self.calls = []
+        self.lock = threading.Lock()
+
+    def can_print(self): return self.cairo
+
+    def prepare_print(self, runner, pdf, password=None, timeout=120):
+        self.calls.append("prepare_print")
+        return self.allow
+
+    def geometry(self, pdf, password=None):
+        self.calls.append("geometry")
+        return self.boxes
+
+    def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
+                    timeout=120, key=0):
+        with self.lock:
+            self.calls.append(("print_chunk", list(pages)))
+        if self.hook is not None:
+            self.hook(runner, list(pages))
+        for n in pages:
+            if n in self.reasons:
+                continue
+            with open(os.path.join(out_dir, "page-%04d.jpg" % n), "wb") as f:
+                f.write(b"\xff\xd8 stand-in \xff\xd9")
+        return dict((n, self.reasons[n]) for n in pages if n in self.reasons)
+
+    def __getattr__(self, name):
+        # render, render_tinted, text, stext, ...: printing must never ask.
+        def refused(*a, **k):
+            self.calls.append(name)
+            raise R.RendererError("print asked the backend for %s" % name)
+        return refused
+
+
+class Browser:
+    """webbrowser's controller, recording; what open_new_tab answers."""
+
+    def __init__(self):
+        self.answer = True
+        self.raises = None
+        self.opened = []
+        self.using = []
+
+    def get(self, using=None):
+        self.using.append(using)
+        return self
+
+    def open_new_tab(self, url):
+        # What the job's folder holds at this instant.
+        listing = sorted(os.listdir(PR._job.folder))
+        self.opened.append((url, listing))
+        if self.raises is not None:
+            raise self.raises
+        return self.answer
+
+
+BROWSER = Browser()
+PR.webbrowser = types.SimpleNamespace(get=BROWSER.get, Error=webbrowser.Error)
+
+
+def pdf_file(name="thesis.pdf", data=b"%PDF-1.7 stand-in\n%%EOF\n"):
+    path = os.path.join(TMP, name)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+def pdf_tab(window, backend=None, pages=4, boxes=None, name="thesis.pdf"):
+    path = pdf_file(name)
+    view = View(window, file_name=path, settings={"pdf_pane_path": path,
+                                                  "pdf_pane": True})
+    window.active = view
+    viewer = FakeViewer(view, path, backend or FakeBackend(), pages, boxes)
+    if viewer.backend.boxes is None:
+        viewer.backend.boxes = viewer.layout.boxes
+    V.VIEWERS[view.id()] = viewer
+    return view, viewer
+
+
+def reset():
+    """Between checks: no job, no timers, no records."""
+    job = PR._job
+    if job is not None and job.running():
+        job.cancel()
+        wait_job(job)
+    PR._job = None
+    del CALLS[:]
+    del STATUS[:]
+    del BROWSER.opened[:]
+    del BROWSER.using[:]
+    BROWSER.answer, BROWSER.raises = True, None
+    for w in sublime._windows:
+        del w.status[:]
+        del w.panels[:]
+    del sublime._pending[:]
+    del sublime._delayed[:]
+    V.VIEWERS.clear()
+    sublime_plugin.text_command_classes[:] = REGISTERED
+
+
+def wait_job(job, seconds=20):
+    """Drain the UI queue until the job's thread is gone."""
+    end = time.time() + seconds
+    while time.time() < end:
+        sublime.drain()
+        if job.thread is not None and not job.thread.is_alive():
+            sublime.drain()
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def wait_for(predicate, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        sublime.drain()
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+@contextlib.contextmanager
+def quiet():
+    """The console, both streams, kept for reading instead of printed."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        yield out
+
+
+def html_print(view, **args):
+    return PR.HtmlPrintCommand(view).run(EDIT, **args)
+
+
+def job_state(job):
+    path = os.path.join(job.folder, printout.STATE)
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    return json.loads(text[len("pdfpanePrint("):text.rindex(")")])
+
+
+def delegated_alone(view, args):
+    return CALLS == [(DefaultHtmlPrint, view, args)]
+
+
+window = Window()
+sublime._windows[:] = [window]
+check("PdfPane's html_print is defined when Default's is registered",
+      "HtmlPrintCommand" in vars(PR))
+
+
+# ------------------------------------------------------------------- T8
+
+def plain_views(w):
+    return [("an ordinary tab", View(w, file_name="/tmp/LICENSE")),
+            ("the note panel", View(w, widget=True, element="output:output")),
+            ("the console input", View(w, widget=True,
+                                       element="console:input")),
+            ("a build log", View(w, widget=True, element="exec:output")),
+            ("the Goto overlay", View(w, widget=True,
+                                      element="goto_anything:input")),
+            ("a .tex tab", View(w, file_name="/tmp/thesis.tex"))]
+
+
+reset()
+pdf_tab(window)                 # a PDF tab behind them all, active
+for label, view in plain_views(window):
+    del CALLS[:]
+    returned = html_print(view, extra="kept")
+    check("T8 %s reaches the delegate with itself and its arguments"
+          % label, delegated_alone(view, {"extra": "kept"})
+          and returned is DELEGATE_RESULT, repr(CALLS))
+check("T8 and no print job started for any of them", PR._job is None)
+
+
+# ------------------------------------------------------------------- T9
+
+def outcome(view, args):
+    del CALLS[:]
+    try:
+        returned = html_print(view, **args)
+    except Exception as e:
+        return "raised %r" % e
+    return (returned is DELEGATE_RESULT, list(CALLS))
+
+
+reset()
+tab = View(window, file_name="/tmp/LICENSE")
+console = View(window, widget=True, element="console:input")
+pdf_tab(window)
+alone = {"tab": (True, [(DefaultHtmlPrint, tab, {"a": 1})]),
+         "console": (True, [(DefaultHtmlPrint, console, {})])}
+stub_functions = sorted(n for n, f in vars(sublime).items()
+                        if isinstance(f, types.FunctionType)
+                        and not n.startswith("_"))
+swept = []
+broken = []
+for name in stub_functions:
+    real = getattr(sublime, name)
+
+    def boom(*a, **k):
+        raise RuntimeError("planted fault")
+
+    setattr(sublime, name, boom)
+    try:
+        with quiet():
+            got = {"tab": outcome(tab, {"a": 1}),
+                   "console": outcome(console, {})}
+    finally:
+        setattr(sublime, name, real)
+    swept.append(name)
+    if got != alone:
+        broken.append((name, got))
+check("T9 every sublime stub function raising: the delegate-alone outcome",
+      not broken and len(swept) > 10, "%d swept; %r" % (len(swept), broken))
+
+callees = [(PR, "decide"), (PR, "print_subject"),
+           (findui, "is_find_family_widget"), (PR, "command_name"),
+           (PR, "log_traceback"), (PR, "say")]
+broken = []
+for module, name in callees:
+    real = getattr(module, name)
+
+    def boom(*a, **k):
+        raise RuntimeError("planted fault")
+
+    setattr(module, name, boom)
+    try:
+        with quiet():
+            got = {"tab": outcome(tab, {"a": 1}),
+                   "console": outcome(console, {})}
+    finally:
+        setattr(module, name, real)
+    if got != alone:
+        broken.append((name, got))
+check("T9 every callee before the hand-over raising: the same outcome",
+      not broken, repr(broken))
+
+# decide and its logger raising together: quietly's own logging is guarded.
+real_decide, real_log = PR.decide, PR.log_traceback
+PR.decide = PR.log_traceback = lambda *a: (_ for _ in ()).throw(
+    RuntimeError("planted"))
+with quiet():
+    got = {"tab": outcome(tab, {"a": 1}), "console": outcome(console, {})}
+PR.decide, PR.log_traceback = real_decide, real_log
+check("T9 decide and quietly's logger raising together: the same outcome",
+      got == alone, repr(got))
+
+
+class Exploding(list):
+    def __iter__(self):
+        raise RuntimeError("the registry raises")
+
+
+# find_delegate's walk raising: Default's class, by module.
+sublime_plugin.text_command_classes = Exploding(REGISTERED)
+with quiet():
+    got = {"tab": outcome(tab, {"a": 1}), "console": outcome(console, {})}
+sublime_plugin.text_command_classes = list(REGISTERED)
+check("T9 find_delegate's walk raising: Default's class by module", got ==
+      alone, repr(got))
+
+# find_delegate raising as a whole cannot find a delegate: it says so and
+# nothing escapes.
+real = PR.find_delegate
+PR.find_delegate = lambda: (_ for _ in ()).throw(RuntimeError("planted"))
+del window.status[:]
+with quiet():
+    got = outcome(tab, {"a": 1})
+PR.find_delegate = real
+check("T9 find_delegate itself raising: no exception, the plain message",
+      got == (False, []) and PR.NO_DELEGATE in window.status, repr(got))
+
+
+# ------------------------------------------------------------------ T10
+
+reset()
+tab = View(window, file_name="/tmp/LICENSE")
+real_decide = PR.decide
+for answer in ((None, None), (False, None), ("something new", None)):
+    PR.decide = lambda view, answer=answer: answer
+    del CALLS[:]
+    html_print(tab)
+    check("T10 decide answering %r still prints the tab" % (answer,),
+          delegated_alone(tab, {}), repr(CALLS))
+PR.decide = real_decide
+
+
+# ------------------------------------------------------------------ T11
+
+reset()
+view, viewer = pdf_tab(window)
+real_start = PR.start_print
+PR.start_print = lambda *a: (_ for _ in ()).throw(RuntimeError("boom"))
+del window.status[:]
+console_out = io.StringIO()
+try:
+    with contextlib.redirect_stdout(console_out), \
+            contextlib.redirect_stderr(console_out):
+        html_print(view)
+    escaped = None
+except Exception as e:
+    escaped = e
+PR.start_print = real_start
+check("T11 a raising start_print: nothing leaves run()", escaped is None,
+      repr(escaped))
+check("T11 and says could not start printing",
+      PR.COULD_NOT_START % "boom" in window.status, repr(window.status))
+check("T11 with the traceback in the console",
+      "Traceback" in console_out.getvalue())
+tab = View(window, file_name="/tmp/LICENSE")
+del CALLS[:]
+html_print(tab)
+check("T11 and the next ordinary tab still prints", delegated_alone(tab, {}))
+
+
+# ------------------------------------------------------------------ T12
+
+reset()
+error = webbrowser.Error("could not locate runnable browser")
+Raising = html_print_class("Default.html_print", raises=error)
+sublime_plugin.text_command_classes[:] = [Raising, PR.HtmlPrintCommand]
+tab = View(window, file_name="/tmp/LICENSE")
+try:
+    html_print(tab)
+    raised = None
+except Exception as e:
+    raised = e
+check("T12 the delegate's own error propagates unchanged", raised is error,
+      repr(raised))
+
+
+# ------------------------------------------------------------------ T13
+
+reset()
+Third = html_print_class("ThirdParty.printing")
+Nameless = html_print_class("Broken.plugin", name_raises=True)
+Tools = html_print_class("PdfPaneTools.print")
+sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint, Third,
+                                          PR.HtmlPrintCommand]
+check("T13 a third html_print registered before PdfPane's is the delegate",
+      PR.find_delegate() is Third)
+sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint, Third, Nameless,
+                                          PR.HtmlPrintCommand]
+check("T13 a class whose name() raises is skipped", PR.find_delegate()
+      is Third)
+sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint, Tools,
+                                          PR.HtmlPrintCommand]
+check("T13 a package named PdfPaneTools is not ours",
+      not PR.ours(Tools) and PR.find_delegate() is Tools)
+check("T13 and PdfPane's own module is", PR.ours(PR.HtmlPrintCommand))
+Later = html_print_class("Later.package")
+sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint,
+                                          PR.HtmlPrintCommand, Later]
+check("T13 one registered AFTER PdfPane's is not what it hands on to",
+      PR.find_delegate() is DefaultHtmlPrint)
+sublime_plugin.text_command_classes[:] = [PR.HtmlPrintCommand]
+check("T13 Default missing from the registry: Default's class by module",
+      PR.find_delegate() is DefaultHtmlPrint)
+del sys.modules["Default.html_print"]
+tab = View(window, file_name="/tmp/LICENSE")
+del window.status[:]
+try:
+    html_print(tab)
+    raised = None
+except Exception as e:
+    raised = e
+check("T13 and with no Default at all: the plain message, no exception",
+      raised is None and PR.NO_DELEGATE in window.status and not CALLS,
+      repr(raised))
+sys.modules["Default.html_print"] = default_module
+
+import PdfPane.selfcheck as SC
+
+
+def winner_line():
+    return [l for l in SC.print_lines() if l.startswith("html_print")][0]
+
+
+sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint,
+                                          PR.HtmlPrintCommand]
+before = winner_line()
+sublime_plugin.text_command_classes.append(Later)
+after = winner_line()
+check("T13 the self-check names the winner: PdfPane's",
+      "PdfPane.printing" in before, before)
+check("T13 and after a later html_print, that one",
+      "Later.package" in after, after)
+check("T13 the self-check says PdfPane's html_print is defined",
+      any("PdfPane's Print   defined" in l for l in SC.print_lines()))
+
+# Nothing to delegate to at import: no class, and an in-place reload
+# removes the old one (Sublime's reload_plugin: importlib.reload).
+sublime_plugin.text_command_classes[:] = []
+PR = importlib.reload(PR)
+check("T13 nothing to hand on to at import: no html_print defined",
+      "HtmlPrintCommand" not in vars(PR))
+check("T13 and the self-check says so",
+      any("not defined" in l for l in SC.print_lines()))
+sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint]
+PR = importlib.reload(PR)
+check("T13 back with a delegate, it is defined again",
+      "HtmlPrintCommand" in vars(PR))
+PR.print_folder = lambda: FOLDER
+PR.webbrowser = types.SimpleNamespace(get=BROWSER.get, Error=webbrowser.Error)
+REGISTERED = [DefaultHtmlPrint, PR.HtmlPrintCommand, PR.PdfPanePrintCommand]
+
+
+# ------------------------------------------------------------------ T14
+
+def decided(view):
+    return PR.decide(view)
+
+
+reset()
+view, viewer = pdf_tab(window)
+field = View(window, widget=True, element="find:input")
+check("T14 find:input over a PDF tab prints the PDF",
+      decided(field) == (PR.PRINT, view), repr(decided(field)))
+check("T14 so does the replace panel's field",
+      decided(View(window, widget=True, element="replace:input:find"))
+      == (PR.PRINT, view))
+check("T14 and Find in Files' (the whole family)",
+      decided(View(window, widget=True, element="find_in_files:input:find"))
+      == (PR.PRINT, view))
+check("T14 a widget's sheet() is truthy here, as on 4213",
+      bool(field.sheet()))
+other = View(window, file_name="/tmp/notes.txt")
+window.active = other
+check("T14 the find field over an ordinary tab prints the field",
+      decided(field) == (PR.DELEGATE, None))
+
+
+# ------------------------------------------------------------------ T15
+
+reset()
+view, viewer = pdf_tab(window)
+clone = view.clone()
+clone._settings = Settings()                # a clone carries no setting
+check("T15 a Split View clone in the same window prints the PDF",
+      decided(clone) == (PR.PRINT, view))
+window2 = Window()
+sublime._windows[:] = [window, window2]
+far = view.clone(window2)
+far._settings = Settings()
+check("T15 a clone in another window prints the PDF",
+      decided(far) == (PR.PRINT, view))
+html_print(far)
+job = PR._job
+check("T15 with the progress in the INVOKING window",
+      job is not None and job.window is window2
+      and wait_job(job) and any(s.startswith("PdfPane: preparing pages")
+                                for s in window2.status), repr(window2.status))
+reset()
+view, viewer = pdf_tab(window)
+lost = View(None, widget=True, element="find:input")
+check("T15 a find widget whose window() is None: active_window()'s tab",
+      decided(lost) == (PR.PRINT, view))
+del window.status[:]
+html_print(lost)
+job = PR._job
+check("T15 and the progress there too", job is not None
+      and job.window is window and wait_job(job)
+      and any(s.startswith("PdfPane: preparing pages") for s in window.status))
+sublime._windows[:] = [window]
+
+reset()
+orphan = View(window, file_name=os.path.join(TMP, "gone.pdf"))
+check("T15 a clone whose original closed gets the not-a-view line",
+      decided(orphan) == (PR.SAY, PR.NOT_A_PDFPANE_VIEW % "gone.pdf"))
+hexed = View(window, file_name=os.path.join(TMP, "Binary.PDF"))
+check("T15 a hex .pdf tab (auto-open off, or given up) gets it too",
+      decided(hexed) == (PR.SAY, PR.NOT_A_PDFPANE_VIEW % "Binary.PDF"))
+del CALLS[:]
+html_print(hexed)
+check("T15 and the hex view is never exported", not CALLS)
+
+
+# ------------------------------------------------------------------ T16
+
+reset()
+pdf_tab(window)
+panel = View(window, widget=True, element="input:input")
+del window.status[:]
+html_print(panel)
+check("T16 an input panel is refused", window.status[-1:]
+      == [PR.NOT_IN_INPUT_PANEL], repr(window.status))
+check("T16 and the delegate records nothing", not CALLS)
+check("T16 and no job starts", PR._job is None)
+
+
+# ------------------------------------------------------------------ T17
+
+reset()
+view, viewer = pdf_tab(window, name="state.pdf")
+
+
+def both(view):
+    """What html_print and pdf_pane_print each say, from a fresh status."""
+    out = []
+    for command in (PR.HtmlPrintCommand, PR.PdfPanePrintCommand):
+        del window.status[:]
+        command(view).run(EDIT)
+        out.append(list(window.status))
+        if PR._job is not None:
+            wait_job(PR._job)
+            PR._job = None
+    return out
+
+
+rows = []
+viewer.layout = None
+rows.append(("loading", PR.READER_STATE["loading"] % "state.pdf"))
+said = both(view)
+check("T17 still loading: its exact line, from both commands",
+      said[0][:1] == [rows[-1][1]] and said[1][:1] == [rows[-1][1]],
+      repr(said))
+V.VIEWERS.clear()
+said = both(view)
+check("T17 no Viewer yet: still loading", said[0][:1] == [rows[-1][1]]
+      and said[0] == said[1], repr(said))
+os.unlink(viewer.path)
+said = both(view)
+check("T17 no Viewer and no file: not there right now",
+      said[0][:1] == [PR.READER_STATE["missing"] % "state.pdf"]
+      and said[0] == said[1], repr(said))
+V.VIEWERS[view.id()] = viewer
+viewer.layout = types.SimpleNamespace(boxes=[R.PageBox(595.276, 841.89)])
+said = both(view)
+check("T17 file missing: its exact line",
+      said[0][:1] == [PR.READER_STATE["missing"] % "state.pdf"]
+      and said[0] == said[1], repr(said))
+pdf_file("state.pdf")
+viewer.backend = None
+said = both(view)
+check("T17 no renderer: its exact line",
+      said[0][:1] == [PR.READER_STATE["no renderer"]] and said[0] == said[1],
+      repr(said))
+V.VIEWERS.clear()
+real = (V._backend, V._backend_error)
+V._backend, V._backend_error = None, "no renderer found"
+said = both(view)
+V._backend, V._backend_error = real
+check("T17 no Viewer because discovery found nothing: no renderer",
+      said[0][:1] == [PR.READER_STATE["no renderer"]] and said[0] == said[1],
+      repr(said))
+reset()
+for label, v in (("an input panel", View(window, widget=True,
+                                         element="input:input")),
+                 ("a hex .pdf tab", View(window,
+                                         file_name="/tmp/raw.pdf"))):
+    said = both(v)
+    check("T17 %s: both commands say the same" % label,
+          said[0] == said[1] and said[0], repr(said))
+said = both(View(window, file_name="/tmp/LICENSE"))
+check("T17 an ordinary tab: pdf_pane_print says it is for a PDF tab",
+      said[1] == [PR.NOT_A_PDF_TAB], repr(said))
+
+
+# ------------------------------------------------------------------ T18
+
+reset()
+view, viewer = pdf_tab(window)
+viewer.invert = True
+viewer.tint = ((220, 220, 220), (30, 30, 30))
+html_print(view)
+wait_job(PR._job)
+backend = viewer.backend
+asked = [c for c in backend.calls if isinstance(c, str)]
+check("T18 invert and a tint on: no tinted or other render path is asked",
+      set(asked) <= {"prepare_print", "geometry"}
+      and any(isinstance(c, tuple) for c in backend.calls), repr(asked))
+
+
+# ------------------------------------------------------------------ T19
+
+RealPopen = subprocess.Popen
+
+
+class Recorder(RealPopen):
+    """Popen, recording which thread kills and waits, and what ran."""
+    made = []
+    kills = []
+    waits = []
+
+    def __init__(self, argv, *a, **k):
+        Recorder.made.append((list(argv), self))
+        RealPopen.__init__(self, argv, *a, **k)
+
+    def kill(self):
+        Recorder.kills.append(threading.current_thread())
+        return RealPopen.kill(self)
+
+    def wait(self, timeout=None):
+        Recorder.waits.append(threading.current_thread())
+        return RealPopen.wait(self, timeout)
+
+
+R.subprocess.Popen = Recorder
+UI = threading.current_thread()
+
+# --- one file: URL, before the first page
+reset()
+view, viewer = pdf_tab(window, pages=3)
+html_print(view)
+job = PR._job
+wait_job(job)
+check("T19 one file: URL handed to the browser",
+      len(BROWSER.opened) == 1 and BROWSER.opened[0][0].startswith(
+          "file:///"), repr(BROWSER.opened))
+check("T19 before the first page, after the page itself",
+      BROWSER.opened and "print.html" in BROWSER.opened[0][1]
+      and not [n for n in BROWSER.opened[0][1] if n.startswith("page-")],
+      repr(BROWSER.opened[:1]))
+check("T19 and after the copy (source.pdf was there)",
+      BROWSER.opened and "source.pdf" in BROWSER.opened[0][1])
+state = job_state(job)
+check("T19 the job ends done, every page listed",
+      state["state"] == "done" and state["done"] == [1, 2, 3], repr(state))
+left = sorted(os.listdir(job.folder))
+check("T19 what is left: the page, its state, the images, the marker",
+      left == ["page-0001.jpg", "page-0002.jpg", "page-0003.jpg",
+               "pdfpane-print.json", "print.html", "state.js"], repr(left))
+check("T19 and the line saying they are in the browser",
+      PR.ALL_IN % 3 in window.status, repr(window.status[-2:]))
+check("T19 the browser is the invoking view's print_using_browser",
+      BROWSER.using == [None])
+
+# --- a False return cancels with its line
+reset()
+view, viewer = pdf_tab(window, pages=3)
+view.settings().set("print_using_browser", "recorder")
+BROWSER.answer = False
+del window.status[:]
+html_print(view)
+job = PR._job
+wait_job(job)
+check("T19 a False open_new_tab: no browser opened, said",
+      PR.NO_BROWSER in window.status, repr(window.status))
+check("T19 and the job is cancelled, nothing drawn",
+      job.final == "cancelled" and job_state(job)["state"] == "cancelled"
+      and not [c for c in viewer.backend.calls if isinstance(c, tuple)])
+check("T19 with the invoking view's print_using_browser asked",
+      BROWSER.using == ["recorder"])
+reset()
+view, viewer = pdf_tab(window, pages=3)
+BROWSER.raises = webbrowser.Error("no such browser")
+with quiet() as said:
+    html_print(view)
+    wait_job(PR._job)
+check("T19 a raising one too, with the traceback in the console",
+      PR.NO_BROWSER in window.status and "Traceback" in said.getvalue())
+
+# --- progress in another view, re-issued with no page
+reset()
+gate = threading.Event()
+backend = FakeBackend(hook=lambda runner, pages: gate.wait(10))
+view, viewer = pdf_tab(window, backend=backend, pages=3)
+html_print(view)
+job = PR._job
+window.active = View(window, file_name="/tmp/notes.txt")    # reading on
+wait_for(lambda: job.opened)
+del window.status[:]
+sublime.drain_delayed()
+sublime.drain_delayed()
+progress = [s for s in window.status if s == PR.PROGRESS % (0, 3)]
+check("T19 the progress line in the invoking window, re-issued each second "
+      "with no page", len(progress) >= 2, repr(window.status))
+gate.set()
+wait_job(job)
+
+# --- cancel kills, waits and deletes off the UI thread
+reset()
+Recorder.made[:], Recorder.kills[:], Recorder.waits[:] = [], [], []
+unlinks = []
+real_unlink = os.unlink
+
+
+def recording_unlink(path, *a, **k):
+    unlinks.append((os.path.basename(path), threading.current_thread()))
+    return real_unlink(path, *a, **k)
+
+
+def long_chunk(runner, pages):
+    runner.run(["sleep", "30"], timeout=60)
+
+
+backend = FakeBackend(hook=long_chunk)
+view, viewer = pdf_tab(window, backend=backend, pages=3)
+html_print(view)
+job = PR._job
+wait_for(lambda: any(argv[:1] == ["sleep"] for argv, _p in Recorder.made))
+os.unlink = recording_unlink
+t0 = time.time()
+PR.PdfPaneCancelPrintingCommand(window).run()
+took = time.time() - t0
+check("T19 cancel returns at once on the UI thread", took < 0.2,
+      "%.3f s" % took)
+check("T19 the status says printing cancelled",
+      window.status[-1:] == [PR.CANCELLED])
+wait_job(job)
+os.unlink = real_unlink
+sleeper = [p for argv, p in Recorder.made if argv[:1] == ["sleep"]][0]
+check("T19 the process was killed and is gone", sleeper.poll() is not None)
+check("T19 killed and waited for off the UI thread",
+      Recorder.kills and Recorder.waits
+      and UI not in Recorder.kills and UI not in Recorder.waits)
+check("T19 the deletes ran off the UI thread",
+      unlinks and all(t is not UI for _n, t in unlinks), repr(unlinks))
+left = sorted(os.listdir(job.folder))
+check("T19 everything gone but the page, its state and the marker",
+      left == ["pdfpane-print.json", "print.html", "state.js"], repr(left))
+check("T19 the page says cancelled", job_state(job)["state"] == "cancelled")
+
+# --- cancel between a chunk's two processes
+reset()
+Recorder.made[:] = []
+between = threading.Event()
+go = threading.Event()
+second = []
+
+
+def two_steps(runner, pages):
+    runner.run(["true"], timeout=10)
+    between.set()
+    go.wait(10)
+    try:
+        runner.run(["sleep", "31"], timeout=60)
+        second.append("ran")
+    except R.PrintCancelled:
+        second.append("refused")
+        raise
+
+
+backend = FakeBackend(hook=two_steps)
+view, viewer = pdf_tab(window, backend=backend, pages=1)
+html_print(view)
+job = PR._job
+wait_for(between.is_set)
+job.cancel()
+go.set()
+wait_job(job)
+check("T19 cancel between a chunk's two processes: the second never starts",
+      second == ["refused"] and not [a for a, _p in Recorder.made
+                                     if a == ["sleep", "31"]], repr(second))
+check("T19 and no process of the job is alive",
+      all(p.poll() is not None for _a, p in Recorder.made))
+
+# --- cancel after the last chunk, before done
+reset()
+view, viewer = pdf_tab(window, pages=2)
+
+
+def cancelling_unlink(path, *a, **k):
+    if os.path.basename(path) == "source.pdf" and PR._job is not None:
+        PR._job.cancel()                # the reader, at this instant
+    return real_unlink(path, *a, **k)
+
+
+os.unlink = cancelling_unlink
+html_print(view)
+job = PR._job
+wait_job(job)
+os.unlink = real_unlink
+check("T19 cancel after the last chunk, before done: the state is cancelled",
+      job.final == "cancelled" and job_state(job)["state"] == "cancelled",
+      "%s / %s" % (job.final, job_state(job)["state"]))
+
+# --- closing a tab does not cancel; plugin_unloaded does
+reset()
+gate = threading.Event()
+backend = FakeBackend(hook=lambda runner, pages: gate.wait(10))
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+html_print(view)
+job = PR._job
+wait_for(lambda: job.opened)
+view.valid = False
+V.VIEWERS.clear()
+gate.set()
+wait_job(job)
+check("T19 closing the tab does not cancel", job.final == "done")
+reset()
+gate = threading.Event()
+backend = FakeBackend(hook=lambda runner, pages: gate.wait(10))
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+html_print(view)
+job = PR._job
+wait_for(lambda: job.opened)
+PR.plugin_unloaded()
+gate.set()
+wait_job(job)
+check("T19 plugin_unloaded does", job.final == "cancelled"
+      and job_state(job)["state"] == "cancelled")
+
+# --- ENOSPC is a job failure with no could-not-be-drawn sheets
+reset()
+
+
+def full_disk(runner, pages):
+    if 2 in pages:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+
+backend = FakeBackend(hook=full_disk,
+                      boxes=[R.PageBox(595.276, 841.89)] * 8)
+view, viewer = pdf_tab(window, backend=backend, pages=8)
+with quiet():
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+state = job_state(job)
+check("T19 ENOSPC: the job fails with the reason",
+      state["state"] == "failed" and "No space left" in state["reason"],
+      repr(state))
+check("T19 with no could-not-be-drawn sheets", state["failed"] == {})
+check("T19 and the status names it",
+      any(s.startswith("PdfPane: printing failed") and "No space" in s
+          for s in window.status), repr(window.status))
+
+# --- the free-space refusals
+reset()
+real_usage = shutil.disk_usage
+shutil.disk_usage = lambda p: types.SimpleNamespace(free=1000, total=1,
+                                                    used=0)
+view, viewer = pdf_tab(window, pages=2)
+html_print(view)
+job = PR._job
+wait_job(job)
+shutil.disk_usage = real_usage
+check("T19 not enough space to start: refused before any browser",
+      any(s.startswith("PdfPane: not enough space in") for s in
+          window.status) and not BROWSER.opened, repr(window.status))
+check("T19 and its folder is gone", not os.path.exists(job.folder))
+reset()
+calls = []
+
+
+def shrinking(path):
+    calls.append(path)
+    free = 10 ** 12 if len(calls) == 1 else 1000
+    return types.SimpleNamespace(free=free, total=1, used=0)
+
+
+shutil.disk_usage = shrinking
+view, viewer = pdf_tab(window, pages=2)
+html_print(view)
+job = PR._job
+wait_job(job)
+shutil.disk_usage = real_usage
+check("T19 not enough space for the next chunk: a job failure",
+      job.final == "failed" and "not enough space" in job_state(job)
+      ["reason"], repr(job.final))
+
+# --- the range prompt above the threshold, not below
+reset()
+view, viewer = pdf_tab(window, pages=51)
+del window.panels[:]
+html_print(view)
+check("T19 above the threshold: the range prompt",
+      len(window.panels) == 1 and PR._job is None)
+caption, initial, on_done = window.panels[0]
+mb = printout.estimate_mb(51 * 2481 * 3508, "jpg")
+check("T19 its caption and its prefill",
+      caption == PR.RANGE_CAPTION % (51, mb) and initial == "all", caption)
+on_done("2-3, 7")
+job = PR._job
+check("T19 an answer prints those pages", job is not None
+      and job.pages == [2, 3, 7])
+wait_job(job)
+check("T19 and only those", job_state(job)["done"] == [2, 3, 7])
+reset()
+view, viewer = pdf_tab(window, pages=51)
+del window.panels[:]
+html_print(view)
+window.panels[0][2]("7-3")
+sublime.drain()
+check("T19 a bad range says how one looks and asks again with it",
+      printout.RANGE_HINT in window.status and len(window.panels) == 2
+      and window.panels[1][1] == "7-3" and PR._job is None)
+window.panels[1][2]("all")
+check("T19 Enter on all prints all", PR._job is not None
+      and PR._job.pages == list(range(1, 52)))
+wait_job(PR._job)
+reset()
+view, viewer = pdf_tab(window, pages=50)
+del window.panels[:]
+html_print(view)
+check("T19 at the threshold: no prompt, the job starts",
+      not window.panels and PR._job is not None)
+wait_job(PR._job)
+
+
+# --- a failed marks write stops the job
+class NoWrite(FakeBackend):
+    def write_annotations(self, *a, **k):
+        raise R.RendererError("the disk said no")
+
+
+reset()
+backend = NoWrite()
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
+with quiet():
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+check("T19 a failed marks write: the line, no browser, nothing drawn",
+      PR.MARKS_FAILED in window.status and not BROWSER.opened
+      and not [c for c in backend.calls if isinstance(c, tuple)],
+      repr(window.status[-1:]))
+check("T19 and the tab's marks are still pending", len(viewer.pending) == 1)
+
+# --- the file changing during the copy
+reset()
+view, viewer = pdf_tab(window, pages=2)
+stamps = iter(range(100))
+real_stamp = PR._stamp
+PR._stamp = lambda path: next(stamps)
+html_print(view)
+job = PR._job
+wait_job(job)
+PR._stamp = real_stamp
+check("T19 the file changing during the copy: three tries, then the line",
+      PR.KEPT_CHANGING in window.status and not BROWSER.opened
+      and not os.path.exists(job.folder), repr(window.status[-1:]))
+
+# --- a failed page gets its sheet
+reset()
+backend = FakeBackend(reasons={2: "too many separations"})
+view, viewer = pdf_tab(window, backend=backend, pages=3)
+with quiet() as said:
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+state = job_state(job)
+check("T19 a failed page is listed with its reason",
+      state["state"] == "done" and state["failed"] == {
+          "2": "too many separations"} and state["done"] == [1, 3],
+      repr(state))
+with open(os.path.join(job.folder, "print.html"), encoding="utf-8") as f:
+    page = f.read()
+check("T19 its sheet carries its line, and the console the reason",
+      'data-missing="page 2 could not be drawn"' in page
+      and "too many separations" in said.getvalue())
+
+# --- already preparing
+reset()
+gate = threading.Event()
+backend = FakeBackend(hook=lambda runner, pages: gate.wait(10))
+view, viewer = pdf_tab(window, backend=backend, pages=3)
+html_print(view)
+job = PR._job
+wait_for(lambda: job.opened)
+html_print(view)
+check("T19 Print while a job runs: already preparing, with the count",
+      window.status[-1:] == [PR.ALREADY % ("thesis.pdf", 0, 3)],
+      repr(window.status[-1:]))
+check("T19 and the job is the same one", PR._job is job)
+gate.set()
+wait_job(job)
+
+# --- the permission refusal opens no browser
+reset()
+backend = FakeBackend(allow=False)
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+html_print(view)
+job = PR._job
+wait_job(job)
+check("T19 a no-print document: the line, and no browser",
+      PR.NOT_ALLOWED in window.status and not BROWSER.opened
+      and not os.path.exists(job.folder), repr(window.status[-1:]))
+
+# --- Poppler without pdftocairo
+reset()
+backend = FakeBackend(cairo=False)
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+html_print(view)
+check("T19 Poppler without pdftocairo says so, and starts nothing",
+      window.status[-1:] == [PR.NEEDS_PDFTOCAIRO] and PR._job is None)
+
+# --- the memory budget lets a 40 Mpx page run alone
+reset()
+flight = []
+spans = []
+flight_lock = threading.Lock()
+
+
+def timed(runner, pages):
+    with flight_lock:
+        flight.append(tuple(pages))
+        spans.append(("start", tuple(pages), list(flight)))
+    time.sleep(0.15)
+    with flight_lock:
+        flight.remove(tuple(pages))
+
+
+huge = R.PageBox(14400, 14400)
+a4 = R.PageBox(595.276, 841.89)
+backend = FakeBackend(hook=timed, boxes=[huge, huge, a4, a4, a4, a4])
+view, viewer = pdf_tab(window, backend=backend, boxes=[huge, huge, a4, a4,
+                                                       a4, a4])
+html_print(view)
+job = PR._job
+wait_job(job)
+together = [s for s in spans if (1,) in s[2] and (2,) in s[2]]
+check("T19 two 40 Mpx pages never run at once", not together, repr(spans))
+check("T19 and every page still prints (nothing waits forever)",
+      job.final == "done" and job_state(job)["done"] == [1, 2, 3, 4, 5, 6],
+      repr(job.final))
+
+
+# ------------------------------------------------------------------ T20
+
+reset()
+palette = PR.PdfPaneCancelPrintingCommand(window)
+check("T20 Cancel printing is listed in the palette while idle",
+      palette.is_visible() is True)
+check("T20 and enabled", getattr(palette, "is_enabled", lambda: True)())
+del window.status[:]
+palette.run()
+check("T20 and says so when there is nothing to cancel",
+      window.status == [PR.NOTHING_TO_CANCEL])
+check("T20 the File menu item is hidden while idle",
+      palette.is_visible(menu=True) is False)
+gate = threading.Event()
+backend = FakeBackend(hook=lambda runner, pages: gate.wait(10))
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+html_print(view)
+job = PR._job
+wait_for(lambda: job.opened)
+check("T20 and visible during a job", palette.is_visible(menu=True) is True)
+gate.set()
+wait_job(job)
+check("T20 hidden again once it is done",
+      palette.is_visible(menu=True) is False)
+
+
+# ------------------------------------------------------------------ T7b
+
+R.subprocess.Popen = RealPopen
+try:
+    mupdf = R.detect_backend("mupdf")
+except R.RendererError:
+    mupdf = None
+check("T7b needs the real mutool", mupdf is not None)
+if mupdf is not None:
+    reset()
+    flags = os.path.join(TMP, "annot-flags copy.pdf")
+    shutil.copyfile(os.path.join(FIX, "print", "annot-flags.pdf"), flags)
+    with open(flags, "rb") as f:
+        tab_bytes = f.read()
+    view = View(window, file_name=flags, settings={"pdf_pane_path": flags})
+    viewer = FakeViewer(view, flags, mupdf, boxes=mupdf.geometry(flags))
+    V.VIEWERS[view.id()] = viewer
+    squares = sorted(mupdf.annotations(flags), key=lambda a: a.rects[0][0])
+    red, _green, blue = squares
+    viewer.pending = [
+        V.PendingMark("add", R.PageAnnotation(
+            0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "",
+            V.HIGHLIGHT_COLOUR)),
+        V.PendingMark("remove", red),
+        V.PendingMark("note", blue, "edited for the print")]
+    kept = []
+
+    def keeping_unlink(path, *a, **k):
+        if os.path.basename(path) == "source.pdf":
+            shutil.copyfile(path, os.path.join(TMP, "printed copy.pdf"))
+            kept.append(path)
+        return real_unlink(path, *a, **k)
+
+    os.unlink = keeping_unlink
+    with quiet():
+        html_print(view)
+        job = PR._job
+        wait_job(job, 60)
+    os.unlink = real_unlink
+    check("T7b the real job ran to done", job.final == "done", job.final)
+    printed = os.path.join(TMP, "printed copy.pdf")
+    annots = mupdf.annotations(printed) if kept else []
+    kinds = sorted(a.kind for a in annots)
+    check("T7b the copy has the highlight", "Highlight" in kinds, repr(kinds))
+    check("T7b and the edited note",
+          any(a.contents.startswith("edited for the print") for a in annots),
+          repr([a.contents for a in annots]))
+    check("T7b and no red square",
+          not [a for a in annots if a.kind == "Square"
+               and a.rects[0][0] < 50], repr([a.rects for a in annots]))
+    sys.path.insert(0, os.path.join(REPO, "tests"))
+    from test_print_render import colours, image_png
+    r, g, b = colours(image_png(os.path.join(job.folder, "page-0001.jpg")))
+    from test_renderer import decode_rgb_png
+    _w, _h, rows = decode_rgb_png(image_png(os.path.join(
+        job.folder, "page-0001.jpg")))
+    yellow = sum(1 for row in rows for px in row
+                 if px[0] > 180 and px[1] > 180 and px[2] < 90)
+    check("T7b the drawn page is yellow at the highlight", yellow > 1000,
+          "%d yellow px" % yellow)
+    check("T7b and has no red", r == 0, "%d red px" % r)
+    with open(flags, "rb") as f:
+        check("T7b and the tab's own file is untouched", f.read() == tab_bytes)
+    check("T7b and its marks are still pending, unchanged",
+          [m.op for m in viewer.pending] == ["add", "remove", "note"]
+          and blue.contents != "edited for the print")
+
+
+# ---------------------------------------------------------------- the end
+
+reset()
+PR.plugin_unloaded()
+shutil.rmtree(TMP, ignore_errors=True)
+print()
+if FAILURES:
+    print("FAILED: " + ", ".join(FAILURES))
+    sys.exit(1)
+print("print_probe: all checks passed")

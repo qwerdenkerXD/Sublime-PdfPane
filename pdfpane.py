@@ -493,17 +493,6 @@ _FONT_COMMANDS = {
 # the reader's document.
 _SAVE_COMMANDS = ("save",)
 
-# Sublime's own printing, which in a PdfPane tab would spool the buffer --
-# one empty line per page, and while a search is up the find panel's hidden
-# line on one of them. Both spellings, because the
-# built-in has been dispatched under either and a wrong guess here fails
-# silently by printing the buffer.
-#
-# Caught only when it arrives as a COMMAND -- a key binding, a macro,
-# another package. File > Print from the menu never comes through here and
-# does print the buffer; see _print_instead.
-_PRINT_COMMANDS = ("print", "prompt_print")
-
 # Undo and redo, which mean the reader's own marks in a PdfPane tab.
 #
 # ALWAYS intercepted there, even with nothing to undo, and that is a guard
@@ -512,9 +501,12 @@ _PRINT_COMMANDS = ("print", "prompt_print")
 # back to whatever it was before -- and the phantoms hang off its lines.
 # "Nothing to undo" is the right answer and the safe one.
 #
-# The Edit menu will not come through here. A menu dispatch does not reach
-# on_text_command -- measured for File > Save, 2026-08-26 -- so Edit > Undo
-# is Sublime's own, and it can take back a splice of the host line. That is
+# The Edit menu may not come through here. File > Save reached no hook on
+# 4200 (2026-08-26); on 4213 the menu's Print reaches on_text_command with
+# the focused view, and the Find menu's rows reach on_text_command
+# (on_window_command with the find panel focused) -- measured 2026-10-10
+# and 2026-10-15. Edit > Undo is unmeasured, so it is taken to be
+# Sublime's own, able to take back a splice of the host line. That is
 # the same limit the save refusal has, and the same answer: the buffer is
 # repaired by ensure_buffer() if it is ever damaged, whatever route did it,
 # and the rewrite leaves no host line (write_buffer resets it). Not by the
@@ -612,9 +604,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         instead = self._buffer_instead(view, command_name)
         if instead is not None:
             return instead
-        instead = self._print_instead(view, command_name, "pdf_pane_print")
-        if instead is not None:
-            return instead
         instead = self._find_instead(window, view, command_name,
                                      "pdf_pane_find_unsupported",
                                      "pdf_pane_find_first")
@@ -632,10 +621,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
                                    "pdf_pane_refuse_save_window")
         if refuse is not None:
             return refuse
-        instead = self._print_instead(view, command_name,
-                                      "pdf_pane_print_window")
-        if instead is not None:
-            return instead
         instead = self._replace_instead(window, view, command_name, args)
         if instead is not None:
             return instead
@@ -699,30 +684,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if command_name in _REDO_COMMANDS:
             return ("pdf_pane_redo_mark", {})
         return None
-
-    def _print_instead(self, view, command_name, replacement):
-        """A print COMMAND in a PdfPane tab means print the PDF.
-
-        Without this it means print the buffer, and the buffer is one empty
-        line per page.
-
-        It does NOT cover File > Print. This docstring used to say it did,
-        and the README repeated it, but a command chosen from a menu reaches
-        no on_text_command or on_window_command -- measured for File > Save
-        on 2026-08-26, and confirmed for Print on 2026-09-13: the menu item
-        prints the buffer -- the page-number lines then, one empty line per
-        page since they went the same day, and on one of them the find
-        panel's hidden line while a search is up. What reaches here is a print command
-        sent by a key binding, a macro or another package. The menu route
-        is on the list of follow-ups in docs/PLAN.md.
-        """
-        if view is None or command_name not in _PRINT_COMMANDS:
-            return None
-        # The setting, not the Viewer, for the reason in _refuse_save: a
-        # reload empties VIEWERS and the tab is still a PdfPane tab.
-        if self._pdf_of(view) is None and V.for_view(view) is None:
-            return None
-        return (replacement, {})
 
     def _find_passing(self, window, command_name, args, view=None):
         """The find panel's commands, watched and never touched.
@@ -1358,12 +1319,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def _divert(self, view, path):
         """Point the tab at a temp file for the length of this save.
 
-        MEASURED, 2026-08-26: File > Save is `save` with {"async": true} and
-        does NOT reach on_text_command -- the refusal never sees it, and no
-        gate can fix that, because the refusal is a blacklist of command
-        names and a menu dispatch is not a command dispatch it is shown.
-        on_pre_save/on_post_save, by contrast, run for every route whatever
-        started it. So the guarantee has to live here.
+        MEASURED, 2026-08-26 on 4200: File > Save is `save` with
+        {"async": true} and does NOT reach on_text_command -- the refusal
+        never sees it, and no gate can fix that, because the refusal is a
+        blacklist of command names and the menu's Save was not a dispatch
+        it is shown (measured for Save on 4200; on 4213 the menu's Print
+        does reach the hook, 2026-10-15). on_pre_save/on_post_save, by
+        contrast, run for every route whatever started it. So the guarantee
+        has to live here.
 
         Restoring afterwards is second best: the document really is
         overwritten first, Sublime notices its own write and reloads the
@@ -1597,21 +1560,6 @@ class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
             view.run_command("pdf_pane_zoom", {"factor": factor,
                                                "absolute": absolute,
                                                "fit": fit})
-
-    def is_enabled(self):
-        view = self.window.active_view()
-        return view is not None and V.for_view(view) is not None
-
-
-class PdfPanePrintWindowCommand(sublime_plugin.WindowCommand):
-    """Window-command face of pdf_pane_print, for the same reason the zoom
-    one exists: on_window_command may only answer with a window command."""
-
-    def run(self, to_viewer=False, confirm=True):
-        view = self.window.active_view()
-        if view is not None:
-            view.run_command("pdf_pane_print", {"to_viewer": to_viewer,
-                                                "confirm": confirm})
 
     def is_enabled(self):
         view = self.window.active_view()
@@ -3342,90 +3290,6 @@ class PdfPaneOpenExternalCommand(PdfPaneBase):
                 subprocess.Popen(["xdg-open", viewer.path])
         except Exception as e:
             sublime.status_message("PdfPane: could not open externally: %s" % e)
-
-
-class PdfPanePrintCommand(PdfPaneBase):
-    """Print via the system, because a package must not bundle a spooler.
-
-    Nothing here can print by itself, and each platform fails differently:
-    Windows has a registered `print` verb that some PDF handlers do not
-    implement, macOS and Linux have `lpr` which is silent on success and on
-    a missing printer alike. So each path says what it did, and the fallback
-    is the external viewer rather than a dead end -- printing from there is
-    one keystroke, and it always works.
-    """
-
-    def run(self, edit, to_viewer=False, confirm=True):
-        viewer = self.loaded()
-        if not viewer:
-            return
-        if to_viewer:
-            self.view.run_command("pdf_pane_open_external")
-            return
-        # Ask first. This spools the WHOLE document, and a palette entry that
-        # silently puts two hundred pages on a shared printer is not a
-        # feature -- there is no range to give it, because printing goes
-        # through the system handler and neither `lpr` nor Windows' print
-        # verb takes one from here.
-        if confirm and not sublime.ok_cancel_dialog(
-                "Print all %d pages of %s?\n\nPdfPane hands the whole file "
-                "to your system printer -- there is no page range. For part "
-                "of a document, open it in your PDF viewer and print from "
-                "there."
-                % (viewer.n_pages(), os.path.basename(viewer.path)),
-                "Print all %d pages" % viewer.n_pages()):
-            return sublime.status_message("PdfPane: not printed")
-        if sys.platform == "win32":
-            try:
-                # The print verb is optional: a handler that lacks it raises
-                # OSError, which is the fallback below.
-                os.startfile(viewer.path, "print")
-                # Deliberately hedged. A handler that registers the verb and
-                # then merely opens the document -- which is what several of
-                # them do, Edge among them -- is indistinguishable from one
-                # that printed: startfile returns the same nothing either
-                # way. Claiming "sent to the printer" and opening a viewer
-                # instead is the report being wrong, so it says what was
-                # actually done and what it means if a window appeared.
-                sublime.status_message(
-                    "PdfPane: handed %s to the Windows print handler -- if "
-                    "your viewer just opened, that handler has no print verb "
-                    "and printing from it is the way"
-                    % os.path.basename(viewer.path))
-            except Exception as e:
-                self._fell_back(e)
-            return
-
-        # lpr's usual failure -- no default printer, no cupsd -- is a non-zero
-        # exit with a message on stderr, not an exception. Popen never waits,
-        # so it reported every one of those as a successful print and the
-        # fallback was unreachable. Waiting has to happen off the UI thread.
-        path = viewer.path
-
-        def work():
-            try:
-                done = subprocess.run(["lpr", path], stdout=subprocess.PIPE,
-                                      stderr=subprocess.PIPE, timeout=30)
-                rc = done.returncode
-                message = (done.stderr or b"").decode("utf-8", "replace").strip()
-            except Exception as e:
-                rc, message = -1, str(e)
-            sublime.set_timeout(lambda: self._lpr_done(rc, message), 0)
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _lpr_done(self, rc, message):
-        if rc == 0:
-            sublime.status_message(
-                "PdfPane: sent to the default printer with lpr")
-            return
-        self._fell_back(message or ("lpr exited %d" % rc))
-
-    def _fell_back(self, reason):
-        sublime.status_message(
-            "PdfPane: could not print (%s) -- opening the external viewer "
-            "instead" % reason)
-        self.view.run_command("pdf_pane_open_external")
 
 
 class PdfPaneExportPngCommand(PdfPaneBase):

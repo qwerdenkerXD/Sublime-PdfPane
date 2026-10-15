@@ -29,6 +29,7 @@ backends past 350 ms and every render gains ~200 ms. That, plus the ~130 ms
 
 import base64
 import json
+import math
 import os
 import re
 import signal
@@ -36,6 +37,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import zlib
 
 CREATE_NO_WINDOW = 0x08000000
@@ -986,6 +988,244 @@ def bounded_width(width, w_pt, h_pt, max_pixels=MAX_RASTER_PIXELS):
                       (2.0 * aspect)))
 
 
+# ------------------------------------------------------------- printing
+#
+# Print draws the chosen pages into a temp folder at print resolution, for
+# the page printout.py writes; printing.py runs the job. This is the part
+# that needs the tools: the resolution each page gets, how the pages are cut
+# into chunks, and the chunk runners, on a Popen the job can kill.
+
+PRINT_DPI = 300.0
+# A JPEG cannot be wider or taller than 65,535 px; a little under that.
+MAX_PRINT_SIDE = 65500
+# A chunk: at most this many pages and this many pixels, all at one dpi.
+PRINT_CHUNK_PAGES = 4
+PRINT_CHUNK_PIXELS = 34000000
+# The pixels a job may have in flight at once, counted as each running
+# chunk's LARGEST page: about 12 bytes a pixel at the peak (473 MB for one
+# 40 Mpx page, measured), so the job stays near 600 MB.
+PRINT_BUDGET_PIXELS = 50000000
+# What a MuPDF page is written at: JPEG q95 (4:4:4, measured on mutool
+# 1.23.10's saveAsJPEG).
+PRINT_JPEG_QUALITY = 95
+
+
+def _print_px(length_pt, dpi):
+    """The pixels a tool draws along one side, as mutool and pdftoppm both
+    round it (measured: 595.276 pt at 300 dpi is 2481 px, at 287.37 dpi
+    2376)."""
+    return max(0, int(math.ceil(length_pt * dpi / 72.0 - 0.001)))
+
+
+def print_scale(w_pt, h_pt, dpi=PRINT_DPI, max_pixels=MAX_RASTER_PIXELS,
+                max_side=MAX_PRINT_SIDE):
+    """(dpi, w_px, h_px) for printing a page of w_pt x h_pt.
+
+    300 dpi, unless that would pass the 40 Mpx area bound or a side of
+    65,500 px -- then the largest dpi, in hundredths, that keeps both, with
+    a pixel of slack per side for a page box that does not start on a whole
+    pixel. A degenerate box (zero or negative) gets the full dpi and no
+    pixels: there is nothing to bound, and nothing here divides by it.
+    """
+    if w_pt <= 0 or h_pt <= 0:
+        return dpi, 0, 0
+
+    def fits(d):
+        w, h = _print_px(w_pt, d) + 1, _print_px(h_pt, d) + 1
+        return w * h <= max_pixels and max(w, h) <= max_side
+
+    if not fits(dpi):
+        inches = (w_pt / 72.0, h_pt / 72.0)
+        best = min(dpi, (max_pixels / (inches[0] * inches[1])) ** 0.5,
+                   max_side / max(inches))
+        dpi = math.floor(best * 100) / 100.0
+        while dpi > 0.01 and not fits(dpi):
+            dpi = round(dpi - 0.01, 2)
+    return dpi, _print_px(w_pt, dpi), _print_px(h_pt, dpi)
+
+
+def dpi_arg(dpi):
+    """A dpi as the tools take it: 300, 287.37."""
+    return "%g" % dpi
+
+
+def print_chunks(scaled, contiguous=False):
+    """Cut the chosen pages into chunks: [(dpi, [page, ...], pixels)].
+
+    `scaled` is [(page, dpi, pixels)] in print order. A chunk holds at most
+    PRINT_CHUNK_PAGES pages and PRINT_CHUNK_PIXELS pixels, all at one dpi; a
+    page bigger than that is a chunk of its own. `contiguous` is Poppler's
+    rule: its first pass takes only `-f a -l b`, so a chunk is also one run
+    of consecutive pages, cut at every gap.
+    """
+    chunks = []
+    for page, dpi, pixels in scaled:
+        if chunks:
+            c_dpi, pages, total = chunks[-1]
+            if (c_dpi == dpi and len(pages) < PRINT_CHUNK_PAGES
+                    and total + pixels <= PRINT_CHUNK_PIXELS
+                    and (not contiguous or page == pages[-1] + 1)):
+                pages.append(page)
+                chunks[-1] = (c_dpi, pages, total + pixels)
+                continue
+        chunks.append((dpi, [page], pixels))
+    return chunks
+
+
+def may_start(in_flight, largest, budget=PRINT_BUDGET_PIXELS):
+    """May a chunk whose largest page is `largest` pixels start now?
+
+    `in_flight` is the largest page of each chunk already running. Yes when
+    their sum plus this one stays within the budget -- or when nothing is
+    running, so a page bigger than the budget still prints, alone.
+    """
+    return not in_flight or sum(in_flight) + largest <= budget
+
+
+def chunk_timeout(pixels):
+    """120 s plus 3 s per Mpx of the chunk."""
+    return 120.0 + 3.0 * pixels / 1e6
+
+
+class PrintCancelled(RendererError):
+    """The print job was cancelled; nothing more is to be started."""
+
+
+class PrintFailed(RendererError):
+    """The print job cannot go on: a write failed, the disk is full, or a
+    tool's output came back cut short. Not one page's fault -- a page the
+    tool refuses to draw is a reason on that page, not this."""
+
+
+# A tool line that says the OUTPUT could not be written. Every one of these
+# means the disk or the folder, not the page.
+_WRITE_ERROR_RE = re.compile(
+    r"no space left|disk full|cannot write|write error|could not write|"
+    r"error writing|couldn't write|cannot open (?:output )?file|"
+    r"couldn't open file", re.I)
+
+
+def _write_error(text):
+    return bool(text) and bool(_WRITE_ERROR_RE.search(text))
+
+
+class KillableRunner:
+    """Runs a print job's tools, one Popen per call, all of them killable.
+
+    The job owns this and its one lock. A worker checks the flag and
+    registers its Popen under the lock, and cancel() sets the flag under
+    it -- so after a cancel no new process starts, and every one that had
+    started is in `procs` for kill_all(). kill_all() waits, so it belongs on
+    the job's own thread, never the UI thread.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cancelled = False
+        self.procs = []
+
+    def run(self, argv, timeout=120):
+        """(rc, stdout bytes, stderr str), as run_bytes; or PrintCancelled.
+
+        A tool that cannot start is a job failure: every page would meet
+        it. A timeout kills the process and reads as run_bytes says it.
+        """
+        si, flags = _hidden()
+        with self.lock:
+            if self.cancelled:
+                raise PrintCancelled("printing was cancelled")
+            try:
+                p = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, startupinfo=si,
+                                     creationflags=flags)
+            except OSError as e:
+                raise PrintFailed("%s: %s" % (type(e).__name__, e))
+            self.procs.append(p)
+        try:
+            try:
+                out, err = p.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
+                return -1, b"", "TIMED OUT after %gs: %s" % (timeout,
+                                                              argv[0])
+        finally:
+            with self.lock:
+                if p in self.procs:
+                    self.procs.remove(p)
+        if self.cancelled:
+            raise PrintCancelled("printing was cancelled")
+        return p.returncode, out, _decode(err)
+
+    def cancel(self):
+        with self.lock:
+            self.cancelled = True
+
+    def kill_all(self, wait=5.0):
+        """Kill every registered process, then wait up to `wait` s each."""
+        with self.lock:
+            procs = list(self.procs)
+        for p in procs:
+            try:
+                p.kill()
+            except OSError:
+                pass
+        for p in procs:
+            try:
+                p.wait(wait)
+            except Exception:
+                pass
+
+
+def _pnm_complete(path):
+    """Is this PNM whole? Its header says how many bytes it must have.
+
+    A draw that aborts mid-page can leave a file behind, and one cut short
+    by a full disk certainly does.
+    """
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            head = f.read(64)
+    except OSError:
+        return False
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+(\d+)\s", head)
+    if not m:
+        return False
+    w, h, depth = (int(g) for g in m.groups())
+    return size >= m.end() + w * h * 3 * (2 if depth > 255 else 1)
+
+
+def _ends_with(path, tail):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell() < len(tail):
+                return False
+            f.seek(-len(tail), os.SEEK_END)
+            return f.read() == tail
+    except OSError:
+        return False
+
+
+def jpeg_complete(path):
+    """A JPEG ends in the EOI marker FF D9; a full disk leaves one without
+    it, which Chromium shows anyway, cut off (measured)."""
+    return _ends_with(path, b"\xff\xd9")
+
+
+def png_complete(path):
+    """A PNG ends in its IEND chunk."""
+    return _ends_with(path, b"IEND\xaeB`\x82")
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
 # ------------------------------------------------------- failure signatures
 
 # rc is not a usable signal for encryption: `mutool pages` on an encrypted
@@ -1150,6 +1390,13 @@ class Backend:
     supports_annotations = False
     speed_factor = 1.0
 
+    # Printing (printing.py): the image type a print page is written as,
+    # and how many pages a document may have before Print asks which --
+    # for a bar of about 10 s from the click to the dialog. Provisional
+    # until measured on the reader's machine (docs/VERIFY.md).
+    print_ext = "png"
+    print_threshold = 15
+
     def __init__(self, tools):
         self.tools = tools                      # {name: ToolSpec}
         self.mode = list(tools.values())[0].mode
@@ -1231,6 +1478,21 @@ class Backend:
         unsupported, for the same reason."""
         raise RendererError(
             "the %s backend cannot edit annotations" % self.name)
+
+    def can_print(self):
+        """Whether this backend has every tool a print needs."""
+        return False
+
+    def prepare_print(self, runner, pdf, password=None, timeout=120):
+        """Make a COPY of a document print as it should, in place; returns
+        whether the document allows printing."""
+        raise RendererError("the %s backend cannot print" % self.name)
+
+    def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
+                    timeout=120, key=0):
+        """Draw `pages` of a prepared copy into `out_dir`; returns
+        {page: reason} for the pages that could not be drawn."""
+        raise RendererError("the %s backend cannot print" % self.name)
 
 
 # The prelude every script below is built on. It puts the password at
@@ -1709,6 +1971,120 @@ if (locked) {
 """
 
 
+# What printing bakes into its COPY of the document, in place and
+# incrementally, so that `mutool draw` draws the page as Acrobat prints it:
+# draw and pdftoppm follow the SCREEN's annotation and layer rules (measured,
+# docs/PLAN.md). The copy keeps its encryption: an incremental save appends.
+#
+#   - An annotation (a widget too) without the Print flag (bit 4) gets
+#     Hidden (bit 2); NoView (bit 32) is cleared, so NoView+Print prints.
+#   - Each layer named by a /Print auto-state (/OCProperties /D /AS) takes
+#     its /Usage /Print /PrintState into /D's ON or OFF, and into its own
+#     /Usage /View /ViewState, which MuPDF also reads when drawing.
+#   - /OCProperties /D /AS goes. No annotation's /AS is touched.
+#
+# The same run says whether the document allows printing at all, before it
+# changes anything: "PRINT 1" or "PRINT 0". Then "BAKED <annots> <layers>".
+_PRINT_RULES_JS = _OPEN_JS + r"""
+function bake() {
+	var PRINT = 4, HIDDEN = 2, NOVIEW = 32, n = doc.countPages();
+	var changed = 0, ocgs = 0, touched = false;
+	for (var i = 0; i < n; i++) {
+		var annots = doc.findPage(i).get("Annots");
+		if (!annots || !annots.isArray()) continue;
+		for (var k = 0; k < annots.length; k++) {
+			var a = annots.get(k);
+			if (!a || !a.isDictionary()) continue;
+			var f = a.get("F");
+			f = (f && f.isNumber()) ? f.valueOf() : 0;
+			var g = f;
+			if (!(g & PRINT)) g |= HIDDEN;
+			g &= ~NOVIEW;
+			if (g !== f) { a.put("F", g); changed++; }
+		}
+	}
+	var root = doc.getTrailer().get("Root");
+	var ocp = root ? root.get("OCProperties") : null;
+	var d = (ocp && ocp.isDictionary()) ? ocp.get("D") : null;
+	var all = (ocp && ocp.isDictionary()) ? ocp.get("OCGs") : null;
+	var as = (d && d.isDictionary()) ? d.get("AS") : null;
+	if (all && all.isArray() && as && as.isArray()) {
+		var key = function (o) { return o.isIndirect() ? o.asIndirect() : -1; };
+		var state = {};
+		var base = d.get("BaseState");
+		var on0 = !(base && base.isName() && base.asName() === "OFF");
+		for (var j = 0; j < all.length; j++) state[key(all.get(j))] = on0;
+		["ON", "OFF"].forEach(function (nm) {
+			var arr = d.get(nm);
+			if (arr && arr.isArray())
+				for (var j = 0; j < arr.length; j++)
+					state[key(arr.get(j))] = nm === "ON";
+		});
+		for (var j = 0; j < as.length; j++) {
+			var e = as.get(j);
+			var ev = (e && e.isDictionary()) ? e.get("Event") : null;
+			if (!(ev && ev.isName() && ev.asName() === "Print")) continue;
+			var list = e.get("OCGs");
+			if (!list || !list.isArray()) continue;
+			for (var m = 0; m < list.length; m++) {
+				var ocg = list.get(m);
+				var u = (ocg && ocg.isDictionary()) ? ocg.get("Usage") : null;
+				var p = (u && u.isDictionary()) ? u.get("Print") : null;
+				var ps = (p && p.isDictionary()) ? p.get("PrintState") : null;
+				if (!(ps && ps.isName())) continue;
+				state[key(ocg)] = ps.asName() === "ON";
+				ocgs++;
+				var v = u.get("View");
+				if (!v || !v.isDictionary()) {
+					v = doc.newDictionary();
+					u.put("View", v);
+				}
+				v.put("ViewState", doc.newName(ps.asName()));
+			}
+		}
+		var ON = doc.newArray(), OFF = doc.newArray();
+		for (var j = 0; j < all.length; j++)
+			(state[key(all.get(j))] ? ON : OFF).push(all.get(j));
+		d.put("ON", ON);
+		d.put("OFF", OFF);
+		d.put("BaseState", doc.newName("ON"));
+		d.delete("AS");
+		touched = true;
+	}
+	if (changed || touched)
+		doc.save(scriptArgs[0], "incremental");
+	print("BAKED " + changed + " " + ocgs);
+}
+if (locked) {
+	reportLock();
+} else if (!doc.hasPermission("print")) {
+	print("PRINT 0");
+} else {
+	print("PRINT 1");
+	bake();
+}
+"""
+
+# A print chunk's second step: each page-NNNN.pnm `mutool draw` wrote, as
+# page-NNNN.part, a JPEG. No document: scriptArgs = dir quality page...
+# One line per page: "J <n>" written, "E <n> <what was thrown>" not.
+_TO_JPEG_JS = r"""
+var dir = scriptArgs[0], q = +scriptArgs[1];
+for (var i = 2; i < scriptArgs.length; i++) {
+	var n = scriptArgs[i], stem = dir + "/page-" + ("000" + n).slice(-Math.max(4, n.length));
+	try {
+		var pix = new Image(stem + ".pnm").toPixmap();
+		pix.saveAsJPEG(stem + ".part", q);
+		pix = null;
+		gc();
+		print("J " + n);
+	} catch (e) {
+		print("E " + n + " " + e);
+	}
+}
+"""
+
+
 class MuPdfBackend(Backend):
 
     name = "mupdf"
@@ -1723,6 +2099,8 @@ class MuPdfBackend(Backend):
     supports_stext = True
     supports_tint = True
     speed_factor = 1.0
+    print_ext = "jpg"
+    print_threshold = 50
 
     def usable(self):
         """Reject a mutool built without JavaScript.
@@ -1742,7 +2120,8 @@ class MuPdfBackend(Backend):
               % (detail[0] if detail else "no output"))
         return False
 
-    def _run_js(self, script, pdf, args=(), timeout=120, password=None):
+    def _run_js(self, script, pdf, args=(), timeout=120, password=None,
+                runner=None):
         """`mutool run <script> [pdf] [password] [args...]`.
 
         The script is written out rather than read from the package because
@@ -1752,6 +2131,9 @@ class MuPdfBackend(Backend):
         The password always occupies scriptArgs[1] when there is a document
         at all -- see _OPEN_JS -- so that a script's own arguments keep fixed
         indices whether or not the document is encrypted.
+
+        `runner` is a print job's KillableRunner, which runs it on a Popen
+        the job can kill; without one it is run().
         """
         fd, js_path = tempfile.mkstemp(suffix=".js", prefix="pdfpane-")
         try:
@@ -1762,6 +2144,10 @@ class MuPdfBackend(Backend):
                 argv.append(self.path(pdf))
                 argv.append(password or "")
             argv += [str(a) for a in args]
+            if runner is not None:
+                rc, out, err = runner.run(self.argv("mutool", *argv),
+                                          timeout=timeout)
+                return rc, _decode(out), err
             return run(self.argv("mutool", *argv), timeout=timeout)
         finally:
             try:
@@ -2276,6 +2662,110 @@ class MuPdfBackend(Backend):
         return [found[key] for key in order]
 
 
+    # -- printing ----------------------------------------------------------
+
+    def can_print(self):
+        return True
+
+    def prepare_print(self, runner, pdf, password=None, timeout=120):
+        """Bake the print rules into `pdf`, a COPY, in place. Returns whether
+        the document allows printing; a document that does not is left as
+        it was."""
+        rc, out, err = self._run_js(_PRINT_RULES_JS, pdf, password=password,
+                                    timeout=timeout, runner=runner)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        self._raise_for_lock(out, pdf, password)
+        if _write_error(err):
+            raise PrintFailed(failure_reason(rc, err, self.mode == "wsl"))
+        if re.search(r"^PRINT 0$", out, re.M):
+            return False
+        if not (re.search(r"^PRINT 1$", out, re.M)
+                and re.search(r"^BAKED ", out, re.M)):
+            raise RendererError(
+                failure_reason(rc, err, self.mode == "wsl",
+                               self.refusal_statuses)
+                or "the print rules could not be applied")
+        return True
+
+    def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
+                    timeout=120, key=0):
+        """Draw `pages` of `pdf` into `out_dir` as page-NNNN.jpg.
+
+        Two steps, as measured fastest: `mutool draw -l 1.5 -c rgb` to one
+        PNM per page (thinner lines drawn 1.5 px wide, so every hairline
+        prints; without -c rgb the PNM is grey), then one `mutool run` that
+        writes each as a JPEG, through .part, renamed once its end marker is
+        there. A batch that aborts on a page is retried page by page.
+
+        Returns {page: reason} for the pages the tool would not draw. A
+        write failure, or a JPEG that comes back cut short, raises
+        PrintFailed: that is the disk, and every page after it would meet
+        it too.
+        """
+        wsl = self.mode == "wsl"
+
+        def pnm(n):
+            return os.path.join(out_dir, "page-%04d.pnm" % n)
+
+        def draw(spec):
+            argv = self.argv("mutool", "draw", "-q", "-l", "1.5", "-c", "rgb",
+                             "-r", dpi_arg(dpi))
+            if password:
+                argv += ["-p", password]
+            argv += ["-o", self.path(os.path.join(out_dir, "page-%04d.pnm")),
+                     self.path(pdf), spec]
+            rc, _out, err = runner.run(argv, timeout=timeout)
+            if _write_error(err):
+                raise PrintFailed(failure_reason(rc, err, wsl))
+            return rc, err
+
+        reasons = {}
+        try:
+            rc, err = draw(page_spec(pages))
+            if timed_out(err):
+                # Page by page would time out once per page.
+                return dict((n, run_ending(rc, err, wsl)) for n in pages)
+            for n in pages:
+                if _pnm_complete(pnm(n)):
+                    continue
+                _unlink(pnm(n))
+                rc, err = draw(str(n))
+                if not _pnm_complete(pnm(n)):
+                    _unlink(pnm(n))
+                    reasons[n] = (failure_reason(rc, err, wsl,
+                                                 self.refusal_statuses)
+                                  or "mutool drew nothing")
+            drawn = [n for n in pages if n not in reasons]
+            if not drawn:
+                return reasons
+            rc, out, err = self._run_js(
+                _TO_JPEG_JS, None, args=[self.path(out_dir),
+                                         PRINT_JPEG_QUALITY] + drawn,
+                timeout=timeout, runner=runner)
+            if _write_error(err):
+                raise PrintFailed(failure_reason(rc, err, wsl))
+            for n, why in _script_errors(out).items():
+                if _write_error(why):
+                    raise PrintFailed("page %d: %s" % (n, why))
+                if n in drawn:
+                    reasons[n] = why
+            for n in drawn:
+                if n in reasons:
+                    continue
+                part = os.path.join(out_dir, "page-%04d.part" % n)
+                if not jpeg_complete(part):
+                    raise PrintFailed(
+                        "page %d came back cut short -- is the disk full?"
+                        % n)
+                os.replace(part, os.path.join(out_dir, "page-%04d.jpg" % n))
+            return reasons
+        finally:
+            for n in pages:
+                _unlink(pnm(n))
+                if n in reasons:
+                    _unlink(os.path.join(out_dir, "page-%04d.part" % n))
+
+
 class PopplerBackend(Backend):
 
     name = "poppler"
@@ -2288,6 +2778,8 @@ class PopplerBackend(Backend):
     supports_outline = False
     supports_invert = False
     speed_factor = 5.4
+    print_ext = "png"
+    print_threshold = 15
 
     def __init__(self, tools):
         Backend.__init__(self, tools)
@@ -2492,10 +2984,126 @@ class PopplerBackend(Backend):
         return found
 
 
+    # -- printing ----------------------------------------------------------
+
+    def can_print(self):
+        """Printing needs pdftocairo, which viewing never does: it is
+        what applies the print rules here (see print_chunk)."""
+        return "pdftocairo" in self.tools
+
+    def prepare_print(self, runner, pdf, password=None, timeout=120):
+        """Whether the document allows printing, from pdfinfo. Nothing to
+        bake: pdftocairo applies the print rules chunk by chunk."""
+        rc, out, err = runner.run(self.argv("pdfinfo", *(
+            self._pw(password) + [self.path(pdf)])), timeout=timeout)
+        out = _decode(out)
+        _raise_for_stderr(err, os.path.basename(pdf), password)
+        if rc != 0:
+            raise RendererError(
+                failure_reason(rc, err, self.mode == "wsl",
+                               self.refusal_statuses)
+                or "pdfinfo failed on the copy")
+        return not re.search(r"^Encrypted:.*\bprint:no\b", out, re.M)
+
+    def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
+                    timeout=120, key=0):
+        """Draw `pages` -- ONE run of consecutive pages -- as page-NNNN.png.
+
+        `pdftocairo -pdf -origpagesizes` first, which applies the print
+        rules (annotation flags; link borders 210+210 px to 0, measured),
+        into chunk-k.pdf, decrypted, deleted as soon as it is drawn. Then
+        `pdftoppm -png -cropbox` on that. It names its output by the
+        CHUNK's page number, so output i is document page a + i - 1. PNG,
+        because `pdftoppm -jpeg` is 4:2:0 and smears coloured text.
+
+        Returns {page: reason}, and raises PrintFailed, as MuPDF's does.
+        """
+        wsl = self.mode == "wsl"
+        first, last = pages[0], pages[-1]
+        if pages != list(range(first, last + 1)):
+            raise ValueError("a Poppler print chunk is one run of pages: %r"
+                             % (pages,))
+        chunk = os.path.join(out_dir, "chunk-%d.pdf" % key)
+        stem = os.path.join(out_dir, "chunk-%d" % key)
+        name = re.compile(r"^chunk-%d-(\d+)\.png$" % key)
+
+        def call(argv):
+            rc, _out, err = runner.run(argv, timeout=timeout)
+            if _write_error(err):
+                raise PrintFailed(failure_reason(rc, err, wsl))
+            return rc, err
+
+        def outputs():
+            found = {}
+            for entry in os.listdir(out_dir):
+                m = name.match(entry)
+                if m:
+                    found[first + int(m.group(1)) - 1] = os.path.join(
+                        out_dir, entry)
+            return found
+
+        reasons = {}
+        try:
+            rc, err = call(self.argv("pdftocairo", *(
+                ["-pdf", "-origpagesizes"] + self._pw(password) +
+                ["-f", first, "-l", last, self.path(pdf),
+                 self.path(chunk)])))
+            if rc != 0 or not os.path.isfile(chunk):
+                why = (failure_reason(rc, err, wsl, self.refusal_statuses)
+                       or "pdftocairo wrote nothing")
+                return dict((n, why) for n in pages)
+            rc, err = call(self.argv("pdftoppm", "-png", "-cropbox", "-r",
+                                     dpi_arg(dpi), self.path(chunk),
+                                     self.path(stem)))
+            if timed_out(err):
+                return dict((n, run_ending(rc, err, wsl)) for n in pages)
+            made = outputs()
+            for n in pages:
+                if n in made and png_complete(made[n]):
+                    continue
+                if n in made:
+                    _unlink(made.pop(n))
+                i = n - first + 1
+                rc, err = call(self.argv("pdftoppm", "-png", "-cropbox",
+                                         "-r", dpi_arg(dpi), "-f", i, "-l", i,
+                                         self.path(chunk), self.path(stem)))
+                made = outputs()
+                if n not in made or not png_complete(made[n]):
+                    if n in made:
+                        _unlink(made.pop(n))
+                    reasons[n] = (failure_reason(rc, err, wsl,
+                                                 self.refusal_statuses)
+                                  or "pdftoppm drew nothing")
+            _unlink(chunk)
+            for n in pages:
+                if n in reasons:
+                    continue
+                part = os.path.join(out_dir, "page-%04d.part" % n)
+                os.replace(made[n], part)
+                if not png_complete(part):
+                    raise PrintFailed(
+                        "page %d came back cut short -- is the disk full?"
+                        % n)
+                os.replace(part, os.path.join(out_dir, "page-%04d.png" % n))
+            return reasons
+        finally:
+            # The decrypted chunk goes at once, whatever happened.
+            _unlink(chunk)
+            try:
+                for path in outputs().values():
+                    _unlink(path)
+            except OSError:
+                pass
+
+
 # --------------------------------------------------------------- detection
 
 _MUPDF_TOOLS = ["mutool"]
 _POPPLER_TOOLS = ["pdftoppm", "pdfinfo", "pdftotext"]
+# Found as the Poppler tools are, but NOT among them: _gather gives up on
+# a backend when any listed tool is missing, and viewing never needs this.
+# Only printing does (PopplerBackend.can_print).
+_POPPLER_PRINT_TOOLS = ["pdftocairo"]
 
 _INSTALL_HELP = {
     "win32": ("PdfPane needs MuPDF or Poppler, and Windows ships neither.\n"
@@ -2528,6 +3136,14 @@ def _gather(names, overrides):
     return found
 
 
+def _add_optional(backend, names, overrides):
+    """Add the optional tools that are there, on the backend's own side."""
+    for name in names:
+        spec = find_tool(name, override_path=(overrides or {}).get(name))
+        if spec is not None and spec.mode == backend.mode:
+            backend.tools[name] = spec
+
+
 def detect_backend(preference="auto", overrides=None):
     """Return a ready Backend, or raise RendererError with install advice.
 
@@ -2547,6 +3163,8 @@ def detect_backend(preference="auto", overrides=None):
             continue
         backend = cls(tools)
         if backend.usable():
+            if cls is PopplerBackend:
+                _add_optional(backend, _POPPLER_PRINT_TOOLS, overrides)
             return backend
 
     help_text = _INSTALL_HELP.get(sys.platform, _INSTALL_HELP_DEFAULT)

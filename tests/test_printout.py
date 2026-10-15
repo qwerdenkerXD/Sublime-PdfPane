@@ -1,0 +1,373 @@
+"""The page a print opens, the range prompt's rules, and the sweep (T1, T3, T21).
+
+printout.py is pure, so all of it is tested here: what print.html holds
+for a set of sheets, what state.js says, what the range prompt accepts and
+how much disk it promises, the file: URL the browser is given, and which
+folders the sweep may delete -- on real files, a symlink and a crashed job
+among them.
+"""
+
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+import warnings
+import pathlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import printout as P
+
+
+A4 = (595.276, 841.89)
+A4_LANDSCAPE = (841.89, 595.276)
+A5 = (419.528, 595.276)
+
+
+class TestThePage(unittest.TestCase):
+    """T1: sheets, sizes, named pages, the title, the bar, the texts."""
+
+    def setUp(self):
+        self.sheets = [(1,) + A4, (17,) + A4_LANDSCAPE, (19,) + A5,
+                       (20,) + A4]
+        self.page = P.build("verify", self.sheets, "jpg")
+
+    def test_one_sheet_per_chosen_page_with_its_document_number(self):
+        found = re.findall(r'<div class="sheet" data-page="(\d+)"', self.page)
+        self.assertEqual(found, ["1", "17", "19", "20"])
+
+    def test_each_sheet_is_sized_in_points(self):
+        self.assertIn('data-page="17" style="page: s1; width: 841.89pt; '
+                      'height: 595.276pt;"', self.page)
+        self.assertIn('data-page="19" style="page: s2; width: 419.528pt; '
+                      'height: 595.276pt;"', self.page)
+
+    def test_one_named_page_per_distinct_size_with_no_margin(self):
+        named = re.findall(r"@page (s\d+) \{ size: ([\d.]+)pt ([\d.]+)pt; "
+                           r"margin: 0; \}", self.page)
+        self.assertEqual(named, [("s0", "595.276", "841.89"),
+                                 ("s1", "841.89", "595.276"),
+                                 ("s2", "419.528", "595.276")])
+        # The fourth sheet is A4 again: it reuses s0, not a fourth rule.
+        self.assertIn('data-page="20" style="page: s0;', self.page)
+        self.assertIn("@page { margin: 0; }", self.page)
+
+    def test_every_sheet_after_the_first_starts_a_page(self):
+        self.assertIn(".sheet + .sheet { break-before: page; }", self.page)
+
+    def test_the_title_is_the_stem_and_printout_escaped(self):
+        page = P.build("a<b>&c", self.sheets, "jpg")
+        self.assertIn("<title>a&lt;b&gt;&amp;c (printout)</title>", page)
+        self.assertNotIn("a<b>", page)
+
+    def test_the_bar_shows_on_screen_and_never_on_paper(self):
+        self.assertIn('<div id="note">Preparing page 0 of 4\u2026</div>',
+                      self.page)
+        self.assertIn("@media print { #note { display: none; }", self.page)
+        self.assertRegex(self.page, r"#note \{ position: sticky; top: 0;")
+        self.assertIn("@media screen { body { background: #777; } .sheet "
+                      "{ margin: 12px auto; box-shadow:", self.page)
+
+    def test_the_texts_are_the_ones_promised(self):
+        self.assertEqual(P.CANCELLED_TEXT,
+                         "Printing was cancelled in Sublime Text.")
+        self.assertEqual(P.FAILED_TEXT,
+                         "PdfPane could not prepare these pages: ")
+        self.assertEqual(P.CLEARED_TEXT, "These pages were cleared. Print "
+                         "again from Sublime Text.")
+        for text in (P.CANCELLED_TEXT, P.FAILED_TEXT, P.CLEARED_TEXT):
+            self.assertIn('"%s"' % text, self.page)
+
+    def test_a_failed_sheet_names_its_page(self):
+        self.assertIn('data-missing="page 19 could not be drawn"', self.page)
+
+    def test_an_image_is_asked_for_only_once_listed_done(self):
+        # The src is set in pdfpanePrint's s.done loop and nowhere else, and
+        # no <img> carries one in the markup.
+        self.assertNotRegex(self.page, r"<img[^>]*src=")
+        script = self.page.split("<script>", 1)[1]
+        self.assertEqual(script.count("setAttribute('src'"), 1)
+        self.assertIn("s.done.forEach", script)
+
+    def test_print_is_called_only_on_done_with_every_sheet_loaded(self):
+        script = self.page.split("<script>", 1)[1]
+        self.assertEqual(script.count("window.print()"), 1)
+        check = script.split("function check(s)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("s.state !== 'done'", check)
+        self.assertIn("if (!loaded[order[i]]) return;", check)
+        self.assertIn("window.print()", check)
+
+    def test_state_js_is_polled_by_script_tag_every_300_ms(self):
+        script = self.page.split("<script>", 1)[1]
+        self.assertIn("el.src = 'state.js?' + (polls++);", script)
+        self.assertIn("setTimeout(poll, 300)", script)
+        self.assertIn("el.onerror", script)
+
+    def test_the_image_type_follows_the_backend(self):
+        self.assertIn('var EXT = "jpg"', self.page)
+        self.assertIn('var EXT = "png"', P.build("x", self.sheets, "png"))
+
+    def test_no_path_in_the_page_carries_the_document_name(self):
+        page = P.build("thesis-final", self.sheets, "jpg")
+        self.assertEqual(page.count("thesis-final"), 1)       # the title
+
+    def test_page_files_are_named_by_document_page(self):
+        self.assertEqual(P.page_file(7, "jpg"), "page-0007.jpg")
+        self.assertEqual(P.page_file(12345, "png"), "page-12345.png")
+        self.assertIn("while (s.length < 4) s = '0' + s;", self.page)
+
+
+class TestStateJs(unittest.TestCase):
+
+    def test_it_calls_the_page_with_the_job_s_state(self):
+        text = P.state([1, 3], {7: "too many separations"}, 4, "running")
+        self.assertTrue(text.startswith("pdfpanePrint({"))
+        self.assertTrue(text.rstrip().endswith("});"))
+        self.assertIn('"done": [1, 3]', text)
+        self.assertIn('"failed": {"7": "too many separations"}', text)
+        self.assertIn('"state": "running"', text)
+
+    def test_a_failure_carries_its_reason(self):
+        text = P.state([], {}, 4, "failed", "No space left on device")
+        self.assertIn('"reason": "No space left on device"', text)
+
+
+class TestTheRange(unittest.TestCase):
+    """T1: what the range prompt accepts."""
+
+    def test_the_forms(self):
+        self.assertEqual(P.parse_pages("3", 10), [3])
+        self.assertEqual(P.parse_pages("3-5", 10), [3, 4, 5])
+        self.assertEqual(P.parse_pages("-5", 10), [1, 2, 3, 4, 5])
+        self.assertEqual(P.parse_pages("7-", 10), [7, 8, 9, 10])
+        self.assertEqual(P.parse_pages("1,3,7-9", 10), [1, 3, 7, 8, 9])
+        self.assertEqual(P.parse_pages("all", 4), [1, 2, 3, 4])
+        self.assertEqual(P.parse_pages(" ALL ", 4), [1, 2, 3, 4])
+
+    def test_enter_on_an_emptied_field_is_all(self):
+        self.assertEqual(P.parse_pages("", 3), [1, 2, 3])
+
+    def test_spaces_overlaps_and_order_do_not_matter(self):
+        self.assertEqual(P.parse_pages(" 9 , 1 - 3 , 2 ", 10), [1, 2, 3, 9])
+
+    def test_what_is_refused(self):
+        for bad in ("0", "11", "5-3", "3-11", "x", "1;2", "1,,2", "-",
+                    "1-2-3", "3 4", "1.5", "all,3"):
+            self.assertIsNone(P.parse_pages(bad, 10), bad)
+
+    def test_the_hint(self):
+        self.assertEqual(P.RANGE_HINT,
+                         "PdfPane: pages look like 3, 5-7 or all")
+
+
+class TestTheEstimate(unittest.TestCase):
+
+    def test_half_a_byte_a_pixel_for_jpeg_three_for_png(self):
+        mb = 1024 * 1024
+        self.assertEqual(P.estimate_mb(2 * mb, "jpg"), 1)
+        self.assertEqual(P.estimate_mb(2 * mb, "png"), 6)
+
+    def test_it_rounds_up(self):
+        self.assertEqual(P.estimate_mb(1, "jpg"), 1)
+        self.assertEqual(P.estimate_mb(0, "png"), 0)
+
+
+class TestPageUrl(unittest.TestCase):
+    """T3: the file: URL survives the names a temp folder really has."""
+
+    WIN = (r"C:\Users\Jürgen Müller\AppData\Local\Temp"
+           r"\pdfpane-print-a#b%c d\print.html")
+    POSIX = "/home/jürgen müller/Downloads/pdfpane-print-a#b%c d/print.html"
+
+    def test_windows(self):
+        self.assertEqual(
+            P.page_url(self.WIN, windows=True),
+            "file:///C:/Users/J%C3%BCrgen%20M%C3%BCller/AppData/Local/Temp/"
+            "pdfpane-print-a%23b%25c%20d/print.html")
+
+    def test_posix(self):
+        self.assertEqual(
+            P.page_url(self.POSIX, windows=False),
+            "file:///home/j%C3%BCrgen%20m%C3%BCller/Downloads/"
+            "pdfpane-print-a%23b%25c%20d/print.html")
+
+    def test_a_share(self):
+        self.assertEqual(P.page_url(r"\\server\share\Temp\print.html",
+                                    windows=True),
+                         "file://server/share/Temp/print.html")
+
+    def test_it_agrees_with_pathlib(self):
+        # PurePath.as_uri, which html_print's Path.as_uri was until 3.14.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            for path, flavour, windows in (
+                    (self.WIN, pathlib.PureWindowsPath, True),
+                    (r"\\server\share\Temp\print.html",
+                     pathlib.PureWindowsPath, True),
+                    (self.POSIX, pathlib.PurePosixPath, False)):
+                self.assertEqual(P.page_url(path, windows),
+                                 flavour(path).as_uri())
+
+
+class TestSweepChoice(unittest.TestCase):
+    """T1: which entries the sweep may take, decided on lstat alone."""
+
+    class St:
+        def __init__(self, mode, mtime, attrs=0):
+            self.st_mode, self.st_mtime = mode, mtime
+            self.st_file_attributes = attrs
+
+    DIR = 0o040755
+    LINK = 0o120777
+    NOW = 100000.0
+
+    def choose(self, name="pdfpane-print-abc", mode=DIR, age=3700,
+               marker=True, running=None, attrs=0):
+        return P.sweep_choice(name, self.St(mode, self.NOW - age, attrs),
+                              marker, self.NOW, running)
+
+    def test_an_old_job_folder_of_ours(self):
+        self.assertTrue(self.choose())
+
+    def test_every_condition_is_needed(self):
+        self.assertFalse(self.choose(name="something-else"))
+        self.assertFalse(self.choose(mode=self.LINK))
+        self.assertFalse(self.choose(mode=0o100644))
+        self.assertFalse(self.choose(attrs=0x400))         # a junction
+        self.assertFalse(self.choose(marker=False))
+        self.assertFalse(self.choose(age=3500))
+        self.assertFalse(self.choose(running="pdfpane-print-abc"))
+
+    def test_our_names(self):
+        for name in ("print.html", "state.js", "state.tmp", "source.pdf",
+                     "pdfpane-print.json", "page-0001.jpg", "page-0001.png",
+                     "page-0001.part", "page-0001.pnm", "page-12345.jpg",
+                     "chunk-3.pdf", "chunk-3-1.png", "chunk-12-04.png"):
+            self.assertTrue(P.is_ours(name), name)
+        for name in ("thesis.pdf", "page-1.jpg", "page-0001.jpeg",
+                     "notes.txt", "chunk-x.pdf", "print.htm", "state.js.bak"):
+            self.assertFalse(P.is_ours(name), name)
+
+
+class TestSweepOnRealFiles(unittest.TestCase):
+    """T21: the sweep on a real folder."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pdfpane-sweep-")
+        self.old = time.time() - 2 * 3600
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def job(self, name, files, marker=True, old=True, where=None):
+        folder = os.path.join(where or self.root, name)
+        os.makedirs(folder)
+        for entry in files + ([P.MARKER] if marker else []):
+            with open(os.path.join(folder, entry), "w") as f:
+                f.write("x")
+        if old:
+            os.utime(folder, (self.old, self.old))
+        return folder
+
+    def test_a_crashed_job_older_than_an_hour_goes(self):
+        folder = self.job("pdfpane-print-crash", [
+            "print.html", "state.js", "source.pdf", "page-0001.jpg",
+            "page-0002.part", "page-0003.pnm", "chunk-1.pdf"])
+        P.sweep_folder(self.root, time.time())
+        self.assertFalse(os.path.exists(folder))
+
+    def test_a_young_one_stays(self):
+        folder = self.job("pdfpane-print-young", ["print.html"], old=False)
+        P.sweep_folder(self.root, time.time())
+        self.assertTrue(os.path.isdir(folder))
+
+    def test_the_running_job_stays(self):
+        folder = self.job("pdfpane-print-run", ["print.html"])
+        P.sweep_folder(self.root, time.time(), running="pdfpane-print-run")
+        self.assertTrue(os.path.isdir(folder))
+
+    def test_one_without_our_marker_stays(self):
+        folder = self.job("pdfpane-print-nomark", ["print.html"],
+                          marker=False)
+        P.sweep_folder(self.root, time.time())
+        self.assertTrue(os.path.isfile(os.path.join(folder, "print.html")))
+
+    def test_a_folder_holding_a_foreign_file_keeps_everything(self):
+        folder = self.job("pdfpane-print-mixed", ["print.html",
+                                                  "my-notes.txt"])
+        lines = P.sweep_folder(self.root, time.time())
+        for entry in ("print.html", "my-notes.txt", P.MARKER):
+            self.assertTrue(os.path.isfile(os.path.join(folder, entry)),
+                            entry)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("my-notes.txt", lines[0])
+
+    def test_a_symlink_named_like_a_job_is_not_entered(self):
+        elsewhere = tempfile.mkdtemp(prefix="pdfpane-elsewhere-")
+        try:
+            target = self.job("target", ["print.html", "page-0001.jpg"],
+                              where=elsewhere)
+            link = os.path.join(self.root, "pdfpane-print-x")
+            os.symlink(target, link)
+            os.utime(link, (self.old, self.old), follow_symlinks=False)
+            P.sweep_folder(self.root, time.time())
+            for entry in ("print.html", "page-0001.jpg", P.MARKER):
+                self.assertTrue(os.path.isfile(os.path.join(target, entry)),
+                                entry)
+            self.assertTrue(os.path.islink(link))
+        finally:
+            shutil.rmtree(elsewhere, ignore_errors=True)
+
+    def test_a_symlinked_file_inside_is_foreign(self):
+        elsewhere = tempfile.mkdtemp(prefix="pdfpane-elsewhere-")
+        try:
+            precious = os.path.join(elsewhere, "precious")
+            with open(precious, "w") as f:
+                f.write("keep")
+            folder = self.job("pdfpane-print-trap", ["print.html"])
+            os.symlink(precious, os.path.join(folder, "page-0001.jpg"))
+            os.utime(folder, (self.old, self.old))
+            P.sweep_folder(self.root, time.time())
+            self.assertTrue(os.path.isfile(precious))
+            self.assertTrue(os.path.isdir(folder))
+        finally:
+            shutil.rmtree(elsewhere, ignore_errors=True)
+
+    def test_the_marker_goes_last(self):
+        folder = self.job("pdfpane-print-order", ["print.html",
+                                                  "page-0001.jpg"])
+        removed = []
+        real = os.unlink
+
+        def unlink(path, *a, **k):
+            removed.append(os.path.basename(path))
+            return real(path, *a, **k)
+
+        os.unlink = unlink
+        try:
+            P.sweep_folder(self.root, time.time())
+        finally:
+            os.unlink = real
+        self.assertEqual(removed[-1], P.MARKER)
+        self.assertFalse(os.path.exists(folder))
+
+    def test_everything_else_in_the_folder_is_left_alone(self):
+        with open(os.path.join(self.root, "pdfpane-print-file"), "w") as f:
+            f.write("x")
+        os.makedirs(os.path.join(self.root, "unrelated"))
+        P.sweep_folder(self.root, time.time())
+        self.assertTrue(os.path.isfile(os.path.join(self.root,
+                                                    "pdfpane-print-file")))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "unrelated")))
+
+    def test_a_missing_folder_is_no_error(self):
+        self.assertEqual(P.sweep_folder(os.path.join(self.root, "nope"),
+                                        time.time()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

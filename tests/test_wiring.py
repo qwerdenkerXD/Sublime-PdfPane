@@ -38,7 +38,7 @@ WIRING = ["Default.sublime-commands",
 
 # Where a command class can be defined. Sublime registers them across every
 # module of the package, which is why the self-check's command counts here.
-MODULES = ["pdfpane.py", "viewer.py", "selfcheck.py"]
+MODULES = ["pdfpane.py", "viewer.py", "selfcheck.py", "printing.py"]
 
 COMMAND_KEYS = ("command", "press_command", "release_command")
 
