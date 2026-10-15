@@ -105,6 +105,11 @@ output and the two self-check views. Nothing else to do.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-10-15: box 25 landed — 788 tests, 21 probes.** A PDF tab wears its own window's
+colour scheme, a project's included (item 1, step 4, *"Box 25"*); checked on the dev rig
+(`Git Repos/PdfPane-DevRig`) from readings and recordings, 3 runs of 3 per §8f line. The
+paragraphs below are the state of 2026-09-23 and stand as written.
+
 **761 tests, 20 probes** since 2026-10-01: a page the backend cannot draw now says WHY
 in the console — `could not render page 69: too many separations` — on the plain and the
 tinted path, with a death or timeout said first natively and ` (exit N)` beside the line
@@ -872,8 +877,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      created when needed and never shown. Its `style()` was taken to give the scheme a normal
      tab in that window would have, including a project's. **It does not: an output panel
      does not inherit a project's settings on 4213**, so a PDF tab never wears a project's
-     scheme (2026-10-10, *"Stage 1b, batch 1"*; a live bug). **Box 25 fixes it** (candidate
-     branch `box25`, 2026-10-14): the panel takes the window project's scheme keys as its own
+     scheme (2026-10-10, *"Stage 1b, batch 1"*; a live bug). **Box 25 fixes it** (landed
+     2026-10-15): the panel takes the window project's scheme keys as its own
      (`_follow_project`), so it draws what a tab in that window draws. For `"auto"`, two more
      panels are pointed at the reader's `light_color_scheme` and `dark_color_scheme` and read
      in the same call (item 22), so the tab is never touched. From now on `view.style()` on a PDF tab reports OUR
@@ -957,11 +962,18 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      `(light)` / `(dark)` for `"auto"`. With two windows on different schemes (a project
      with its own), each would rewrite a shared file under the other's tab; both reviews
      confirmed it. The cost is one small file per colour pair ever used, never deleted.
-   - **Box 25: a PDF tab wears its own window's scheme** (VERIFY §8f). On the candidate
-     branch `box25` (2026-10-14), under review; from the designs `design-v3.2.md` to
-     `design-v3.6.1.md` in `~/.claude-scratch/pdfpane/box25/` (each a delta on the one
-     before; their §1 is the rule, §4 the checks, §7 the acceptance criteria); not yet run
-     on the rig or seen by him. The reader's panel follows the window's project; the Preferences hook
+   - **Box 25: a PDF tab wears its own window's scheme** (VERIFY §8f). Landed
+     2026-10-15 (his go), from the designs `design-v3.2.md` to `design-v3.6.1.md` in
+     `~/.claude-scratch/pdfpane/box25/` (each a delta on the one before; their §1 is the
+     rule, §4 the checks, §7 the acceptance criteria), after two review rounds and a check
+     on the dev rig (`Git Repos/PdfPane-DevRig`, jobs `jobs/box25/` on its branch
+     `box25-jobs`; evidence `~/.claude-scratch/pdfpane/box25/devrig-check/` and its
+     `recorded/`): every §8f line the rig can read passes in 3 runs of 3 and fails on
+     47589c7, judged from the readings and from 60 fps recordings measured per picture.
+     Seen there on both commits, so not box 25's: a redraw blanks the pages for 200–450 ms
+     (a placeholder in the scheme's background, then the re-tinted page; the same family as
+     *"a recompile still blanks the page"*), and Sublime dims an inactive group in a hovered
+     scheme's tint. The reader's panel follows the window's project; the Preferences hook
      reads nothing inside the set; each PDF tab hears a scheme someone else puts on it;
      the pages never take their paper from such a scheme (the gate). Checks:
      `tools/harness/scheme_follow_probe.py` (the design's checks, each under four models)
@@ -974,11 +986,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      raw scheme a plugin or console sets on the tab (below, RV6); a deferred fighting
      plugin in a project window naming `color_scheme` (open question Q3 of v3.6.1, his). Still his: Q1 (Enter with no
      rest wearing the pick at once) is deferred. The rig's side (capture fields, 25d's
-     routes, the activation barrier, `writes_preferences`, jobs 25 to 25d) is built
-     separately.
-   - **Costs of the settle rule** (box 25, 2026-10-14; HEAD's measured 2.0–2.2 s are gone):
-     a Preferences change reaches a PDF tab about a second later (about 1.5 s for a colour
-     pair never seen, the listing wait added per new pair); a project's change in its
+     routes, the activation barrier, `writes_preferences`, jobs 25 to 25d) was never
+     built: that rig is frozen (2026-10-14), and the dev rig replaced it.
+   - **Costs of the settle rule** (box 25, 2026-10-14; 47589c7's measured 2.0–2.2 s are gone):
+     a Preferences change reaches a PDF tab about a second later (about 1.3 s for a colour
+     pair never seen, the listing wait added per new pair; measured 2026-10-15); a project's change in its
      hook's own pass; the first PDF tab in a window at once; a project changed with no
      project file at the next activation, then about a second.
      A pick confirmed after resting on it is worn at once. A pick confirmed less than
@@ -988,12 +1000,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      (one redraw), whichever tab had the focus. A reader whose PDF tab wore `"auto"` when
      the picker opened sees about a second of the old pair around the chosen paper on
      every pick confirmed after a rest, unless closing the palette re-activates that tab,
-     which then wears the pick at once. Esc after a rest puts the scheme and the pages
+     which then wears the pick at once (it does on 4213, measured 2026-10-15, after a
+     blink of 0.1–0.15 s of the old colours). Esc after a rest puts the scheme and the pages
      back at once (one redraw); Esc straight after a keypress leaves Sublime on that
      entry, and the PDF tab follows it a second later. A pick with no rest waits a timer
      after the last hover. Browsing commits each entry left after about a second, in
      every window (accepted, 2026-10-13); the first rest on a scheme never used on this
-     machine shows its paper only once Sublime lists its file, about half a second later.
+     machine shows its paper only once Sublime lists its file, about a quarter of a second
+     later (0.2–0.25 s, measured 2026-10-15).
      The pages never take a paper from a scheme someone else put on the tab. A raw scheme
      set on a PDF tab outside a project naming `color_scheme` is put back about a second
      later, every time; one of PdfPane's own files at once, at most once a second per tab
@@ -2026,9 +2040,8 @@ sets, and background `#303841`, while an ordinary view in the same window reads 
 project's setting. **An output panel does not inherit a project's settings on 4213.**
 `reader_colours` (`viewer.py:6026-6061`) rests on the premise that it does: *"its
 style() is the scheme a normal tab in that window has, a project's included"*. That
-premise is false, so every project's scheme is ignored. Fixed on the candidate branch
-`box25` (2026-10-14, box 25's design v3.2 to v3.6.1; item 1, step 4, *"Box 25"*), which
-waits for its review, the rig and his eye.
+premise is false, so every project's scheme is ignored. Fixed by box 25 (landed
+2026-10-15; its design v3.2 to v3.6.1; item 1, step 4, *"Box 25"*).
 
 **What the Find menu reaches on 4213.** Every row measured reaches a pre-hook, under
 three conditions: the panel closed, the panel open with the focus in the tab, and the

@@ -382,20 +382,8 @@ what only a sitting can reach.
 
 ### 8f. A second window
 
-- [ ] [rig] **A project with a scheme of its own** in one window, and a PDF tab
-      in a second window without it. **Working:** each PDF tab wears its
-      own window's scheme, and moving between the windows repaints
-      neither: the reason the files are named by colour rather than one
-      `Pages` file. **Log:** each tab's `settings().get("color_scheme")`
-      names a different file.
-      *Note, 2026-10-10 (the rig): it misbehaves.* With the project set to Monokai,
-      an ordinary tab in that window is Monokai and the PDF tab wears Mariana, the
-      application's scheme. The cause is measured: PdfPane's hidden scheme panel does
-      not inherit the project's settings on 4213. A live bug, in `docs/PLAN.md`,
-      *"Stage 1b, batch 1"*; run this box again once it is fixed.
-      *Note, 2026-10-14:* box 25's fix is on the candidate branch `box25`, not yet in
-      main (`docs/PLAN.md`, item 1, step 4, *"Box 25"*). Rig job 25 runs this box
-      again on it, and the four lines below are for your eye.
+The `[rig]` box that opened this section is answered (box 25, landed 2026-10-15): see
+*Answered*. The lines below are for your eye.
 
 "Redraw" in the lines below means the pages visibly repaint; it shows only with
 tint or inversion on, so every line starts with the PDF tab tinted or inverted.
@@ -443,8 +431,9 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
       its Light list and in its Dark list. Then as (a). **Working:** in layout (i), for
       about a second the colours around the pages are the scheme Auto shows for your OS
       appearance while the pages keep Breakers' paper; then Breakers. In layout (ii)
-      the same, **or** Breakers at once: **record which** — it says whether closing the
-      palette re-activates the PDF tab on your build, which nothing has measured. If
+      closing the palette re-activates the PDF tab (measured on 4213 by the dev rig,
+      2026-10-15): the colours blink back to the old ones for about a tenth of a second
+      (100–147 ms), then Breakers, with no redraw. **Report** whether you see that blink. If
       you press Esc inside Auto's Light or Dark list, Sublime may leave Preferences on a
       scheme you never confirmed, and the PDF tab follows it: that is Sublime's picker,
       not PdfPane.
@@ -459,9 +448,10 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
       inverted. *UI: Select Color Scheme*, Down to an entry you have never picked, rest
       three seconds, then Esc. **Working:** about a quarter of a second after you reach it
       the colours around the pages change to it (the picker's preview); the pages take
-      its paper with one redraw about half a second later than for a scheme used before
-      (about 1.5 s after the colours instead of about 1 s): that half second is Sublime
-      listing PdfPane's new file, and it can be longer. If you move on before it, the
+      its paper with one redraw about a quarter of a second later than for a scheme used
+      before (about 1.3 s after the colours instead of about 1.1 s; the dev rig's
+      recordings, 2026-10-15): that quarter second is Sublime listing PdfPane's new file,
+      and it can be longer. If you move on before it, the
       pages keep their paper. **Log:** none. Report a paper that is neither the
       original's nor the entry's.
 - [ ] **Esc after a rest, `"auto"` reader, the PDF tab focused.** *Do:* Preferences on
@@ -745,6 +735,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Can a popup be the table of contents? | **Withdrawn, not measured.** `update_popup` takes content only, so a popup can never be re-aimed; the only focus-loss preservation in the API is auto-complete's; and the placement fix is build 4121, above our 4107 floor. The three probe commands stay in the self-check as platform measurements, but nothing waits on them. |
 | Does a written annotation show in other readers? | Yes — confirmed in another reader 2026-08-27, so what PdfPane writes carries a usable appearance stream and nothing has to build `/AP` by hand. |
 | Is the build floor high enough for the mousemap `"context"` key? | Not needed. `Example.sublime-mousemap` is a file to copy, not shipped behaviour, and it carries the caveat: the key needs build 4151, and a reader on 4107–4150 is told to bind an unused gesture. |
+| §8f's `[rig]` box: a project window with its own scheme, and a PDF tab in a second window without it — does each wear its own window's scheme, with no repaint on switching? | **Yes, with box 25** (landed 2026-10-15): on the dev rig, the project window's PDF tab wears Monokai's pair file and the plain window's Mariana's, in every read over three window switches, 3 runs of 3; the recording shows each window change once, when it is raised, then no repaint for 5 s. 47589c7 wore Mariana in the project window. `docs/PLAN.md`, item 1, step 4, *"Box 25"*. |
 
 ## Standing platform facts
 
