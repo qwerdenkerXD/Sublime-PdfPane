@@ -103,7 +103,63 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Print: the pages, the way Sublime prints  *(built 2026-10-15)*
+
+**His decision (binding):** print *"the way Sublime does, just with the pages instead of
+plain text"*. On 4213 *File ▸ Print* is Default's `html_print`: it writes the buffer as
+HTML to a temp file and opens it in the browser (`webbrowser.get(using=
+print_using_browser)`), whose dialog does the printer, range, copies and preview. PdfPane
+does the same with the PDF's pages, drawn at 300 dpi. ctrl+p is Goto Anything and is
+never bound or claimed. The spec this was built from, with its measured facts and its
+attacks, is `~/.claude-scratch/pdfpane/print/spec.md` (v5.1); what binds is here.
+
+**How it is reached.** `printing.py` defines its own `html_print` -- only when another
+`html_print` is registered when it loads; otherwise none, so File ▸ Print stays Sublime's
+and *PdfPane: Print* still works. A later-loading `html_print` replaces Default's on the
+menu, palette, key and console API (measured on the dev rig). `run()` decides; anything
+it does not claim goes to the `html_print` that would have run without PdfPane: the last
+other one registered BEFORE ours, else Default's class by module. Every PdfPane line
+before that hand-over is guarded, anything unexpected delegates (DELEGATE is the
+fall-through), the delegate's own errors are its own, and the class never defines
+`is_enabled`/`is_visible`/`want_event`/`input` -- a raising or disabled `html_print`
+prints nothing on any tab, with no fallback (measured).
+
+**What counts as a PDF print** (`decide`): an input panel (`element() == "input:input"`,
+any package's) is refused; a PdfPane tab, a Split View clone of one (found through
+`buffer().views()`: a clone carries no `pdf_pane_*` setting), or the find family's
+field over one (`findui.is_find_family_widget`, the tab behind it by `active_sheet()`)
+prints the PDF; a `.pdf` tab that is not a PdfPane view says to print from one instead of
+exporting hex; everything else -- the console, a build log, the note panel, an ordinary
+tab -- is delegated and prints itself. A tab is `sheet_id() != 0`, never `sheet()`: a
+widget's is `TextSheet(0)`, truthy. The palette prints the PDF because it re-activates
+the tab first.
+
+**What prints:** the document after saving (unsaved marks written into the print's copy
+by `viewer.write_pending`, which `flush_pending` now calls -- the bookkeeping stays in
+`flush_pending`, so a print touches no mark), with its print rules (MuPDF: baked into the
+copy by `_PRINT_RULES_JS`; Poppler: `pdftocairo -pdf`), its own colours, overprint as on
+screen, hairlines solid (`mutool draw -l 1.5`), one sheet per page at its CropBox size, no
+margin, no scaling. 300 dpi, capped at 40 Mpx and 65,500 px a side (`print_scale`).
+
+**The job** (`printing.Job`, one at a time): marker first, free space, a cancellable copy
+compared before and after, the marks, the print rules and the permission, then
+`print.html` and `state.js` (`printout.py`), the browser, the chunks (MuPDF PNM -> JPEG
+q95 4:4:4; Poppler PNG, contiguous runs), under a 50 Mpx budget of in-flight largest
+pages. Cancel (palette, File ▸ Cancel Printing during a job, `plugin_unloaded`) sets one
+flag under one lock; the kills, the waits and the deletes run on the job's own thread.
+The first final state written to `state.js` wins. The sweep deletes only our names in
+`pdfpane-print-*` folders holding our marker, older than an hour, never through a link.
+
+**Decided without asking him** (README *Printing* carries the residues): no dpi setting;
+the two refusals above; the delegate order; the whole find family counts as the PDF's
+field; arguments are forwarded unchanged. **Still to be measured** (dev rig J1-J8, then
+VERIFY §9): the range thresholds (provisionally 50 MuPDF / 15 Poppler pages, for a 10 s
+bar), the PNM's cost across 9p, and everything the browser and the printer show.
+
 ## Where 2026-09-23 left it — READ THIS FIRST
+
+**2026-10-15: print built** (*"Print: the pages, the way Sublime prints"*, above) **— 875 tests,
+22 probes; the dev rig's J1–J8 and VERIFY §9 are next.**
 
 **2026-10-15: box 25 landed — 788 tests, 21 probes.** A PDF tab wears its own window's
 colour scheme, a project's included (item 1, step 4, *"Box 25"*); checked on the dev rig
@@ -1515,16 +1571,13 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    readers see.
 
 **His follow-ups, once the UX work is done (his list, 2026-09-13):**
-- **File ▸ Print from the menu prints the page-number lines.** A live bug, not a missing
-  feature: `_print_instead` catches a print *command*, and a command chosen from a menu
-  reaches no command hook (measured for File ▸ Save on 2026-08-26, on 4200; unmeasured for Print on 4213, where the Find menu's rows do reach the hooks). On 4213 the bug is at
-  least a wrong name: File ▸ Print, and the palette's *File: Print*, run `html_print`, which
-  `_PRINT_COMMANDS = ("print", "prompt_print")` does not name (read from 4213's `Default`
-  package, 2026-10-10), so `_print_instead` cannot fire by any route. `html_print` writes the
-  buffer to a temporary HTML file and opens it in the browser. Without PdfPane,
-  Sublime prints the PDF's raw bytes. The README, `_print_instead`'s docstring and the
-  comment above `_PRINT_COMMANDS` all claimed the menu printed the PDF; corrected on
-  2026-09-13, before the fix, so nobody believes them meanwhile.
+- ~~**File ▸ Print from the menu prints the page-number lines.**~~ **Built 2026-10-15**
+  (*"Print: the pages, the way Sublime prints"*, above): PdfPane defines its own
+  `html_print`, which prints a PDF tab's pages through the browser and hands every other
+  view to the `html_print` that would have run without it. `_print_instead`,
+  `_PRINT_COMMANDS`, `lpr` and the print verb are gone. The menu's Print was measured on
+  4213 to reach `on_text_command` with the focused view (2026-10-15); it was never
+  `print`/`prompt_print`, which is why the old catch could not fire by any route.
 - **Text selection on a page**, so the find panel's "In selection" means what it says
   and ctrl+c gets a real job (step 6 makes it a message until then), *"if we find a good
   way to integrate the feature"*.
@@ -2063,8 +2116,9 @@ others were not in this batch. Nothing outside the Find menu was measured.
 said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ Save on
 4200. For the five rows above it is false on 4213.
 - **This file:** corrected in place for those rows. The claims about other menus
-  (Edit ▸ Copy, Edit ▸ Code Folding, File ▸ Print, Incremental Find) stay, marked as
-  unmeasured on 4213.
+  (Edit ▸ Copy, Edit ▸ Code Folding, Incremental Find) stay, marked as unmeasured on
+  4213. File ▸ Print was measured on 2026-10-15: it is `html_print` and reaches
+  `on_text_command` with the focused view.
 - **VERIFY:** the recipe of *"Replace and Replace All from the replace panel's own two
   inputs"* and the replace half of the *alt+f3* box go through Find ▸ Replace…, which is
   now measured to be swapped for the find panel. No route to those inputs over a PDF
@@ -2072,14 +2126,15 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
 - **The code's comments, not edited** (they go with whatever code change follows):
   - `pdfpane.py:545-560`;
   - `pdfpane.py:515-523`, whose *"A menu dispatch does not reach on_text_command"* is
-    general (it is about Edit ▸ Undo, which is unmeasured on 4213);
+    general (it is about Edit ▸ Undo, which is unmeasured on 4213) -- corrected with
+    print, 2026-10-15;
   - `findui.py:166-174` (Find… itself is still unmeasured);
   - the stray branch's *"blind to a route that reaches no hook: the Find menu is one"*
     (`findui.py:1348`), and the SHAPE route's *"the Find menu above all"* (`findui.py:1395`,
     `:1432`).
-- **README:52** gives *"a command chosen from a menu reaches no package"* as the reason
-  File ▸ Print prints the buffer. On 4213 a reason is known without it: the menu's Print
-  is `html_print`, which `_PRINT_COMMANDS` does not name.
+- ~~**README:52** gives *"a command chosen from a menu reaches no package"* as the reason
+  File ▸ Print prints the buffer.~~ Gone with print, 2026-10-15: File ▸ Print prints the
+  pages now.
 
 **Questions this batch leaves for him:**
 - ~~Which is meant for F3 with a live search?~~ **Decided by him, 2026-10-10:** *"it should
@@ -3417,7 +3472,7 @@ Save is `save` with `{"async": true}` where `ctrl+s` is `save` with no
 args. Both layers now print what they did, so one log settles it.
 
 *Settled too, 2026-08-26, from his log:* **a menu dispatch does not reach
-the command hooks.** `command: save {"async": true}` was logged and the
+the command hooks** (on 4213 the menu's Print does, 2026-10-15). `command: save {"async": true}` was logged and the
 refusal — which prints when it fires — never fired. So no gate fixes File >
 Save. **The refusal is a blacklist of command names and can never be the
 guarantee.** It covers the routes it enumerates; `on_pre_save`/`on_post_save`
@@ -4424,7 +4479,7 @@ than a slip.**
 
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
-(measured for File > Save). `ctrl+z` does.
+(measured for File > Save; on 4213 the menu's Print does, 2026-10-15). `ctrl+z` does.
 
 **Four assumptions that must be rewritten with it**, not left standing:
 

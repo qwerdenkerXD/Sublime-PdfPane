@@ -1249,6 +1249,21 @@ check("T20 hidden again once it is done",
       palette.is_visible(menu=True) is False)
 
 
+# --------------------------------------------- pdftocairo beside pdftoppm
+
+bin_dir = os.path.join(TMP, "poppler bin")
+os.makedirs(bin_dir)
+for name in ("pdftoppm", "pdfinfo", "pdftocairo"):
+    with open(os.path.join(bin_dir, name), "w") as f:
+        f.write("")
+V.settings().set("pdftoppm_path", os.path.join(bin_dir, "pdftoppm"))
+overrides = V._tool_overrides()
+V.settings().erase("pdftoppm_path")
+check("D17 pdftoppm_path brings its pdftocairo sibling with it",
+      overrides.get("pdftocairo") == os.path.join(bin_dir, "pdftocairo")
+      and "pdftotext" not in overrides, repr(overrides))
+
+
 # ------------------------------------------------------------------ T7b
 
 R.subprocess.Popen = RealPopen

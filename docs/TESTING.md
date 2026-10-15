@@ -12,7 +12,7 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-788 tests, no Sublime and no third-party packages. Many of them spawn real
+875 tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
@@ -69,6 +69,11 @@ verified nothing against a real PDF is worse than a red one.
 | `synctex/main.pdf` | 3 pages built by `pdflatex -synctex=1` from `main.tex` + an `\input`-ed `chapter.tex`, so forward search has a multi-file case and inverse search has a right answer to be wrong about |
 | `synctex/cropped.pdf` | the same body with `/CropBox [30 90 520 760]` inset into an A4 MediaBox. SyncTeX coordinates are MediaBox-relative and the rasteriser draws the CropBox: skip the offset and the band is **200 px** out — still on the page, which is the failure mode that reads as a rounding error |
 | `synctex/rotated.pdf` | that page plus `/Rotate 90`. synctex is blind to page attributes and returns byte-identical records, so the rotated band must be the upright one turned a quarter turn |
+| `print/annot-flags.pdf` | one page, three filled squares: red has the Print flag, green no flags (must not print), blue NoView+Print (hidden on screen, must print). The paper test of the print rules on both backends |
+| `print/links.pdf`, `print/links-f4.pdf` | two Link annotations with a border and no appearance; without `/F` neither may print, with `/F 4` Poppler prints both borders and MuPDF neither (a residue, pinned) |
+| `print/fid.pdf` | five pages for print fidelity: overprint (green where cyan meets yellow with `/OP`), K-only black, hairlines of 0 to 0.5 pt, layers whose print state is the opposite of their view state, a CMYK transparency group |
+| `print/userunit.pdf` | 100 × 50 units with `/UserUnit 10`: MuPDF reads 1000 × 500 pt, Poppler ignores it (a residue, pinned) |
+| `print/noprint.pdf` | AES-256, empty user password, printing not allowed: the permission refusal |
 | `verify.pdf` | 70 pages, 116 KB, one edge case per page, each named by an outline entry: unpunctuated lists, German abbreviations and hyphens, ligatures, standalone accents on a page set without `fontenc`, a table, a figure, a blank page, two columns, links, annotations with authors and dates, roman-then-arabic page labels, landscape, `/Rotate 90`, A5 and dark paper. `verify.json` says which page is which. Page **69** is the only page in the corpus that `mutool draw` refuses while the pages either side of it draw — 65 `/Separation` colour spaces, one more than MuPDF keeps — and mutool stops at it for text as well — `stext` and `text` resume after it, leaving that page empty and marked `unreadable` |
 
 The `standalone-accents` page is the newest of those and the odd one out: the rest of `verify.tex` is set with `[T1]{fontenc}`, which has a composed glyph for every accented letter, so until 2026-09-23 no fixture in the corpus carried a standalone accent at all — the same blind spot that hid the ligature bug. That page drops back to OT1 for one group, where TeX has to build “ö” with `\accent` and the text layer really contains U+00A8 followed by `o`. Eleven of the twelve accents `pdftext.for_export` composes are on it; the twelfth, the ogonek, cannot be, because `\k` is undefined in OT1. Adding it cost no page: the padding loop pads to a fixed page number, so the document is still 70 pages and the failed page is still 69.
@@ -97,6 +102,19 @@ the source, so it cannot drift; and the script refuses a build in which the
 failed page draws or has lost a neighbour. There is no encrypted page in
 it: encryption is document-wide, and would put a password prompt in front of
 every other case, so it needs a fixture of its own.
+
+The print fixtures in `tests/fixtures/print/` are written by
+`python3 tests/fixtures/build-print-fixtures.py`, from python3 and mutool
+alone (with the raw PDF writer `tests/fixtures/mkpdf.py`). Every one comes
+back byte-identical except `noprint.pdf`, whose AES salt is random; a
+rebuilt one behaves the same. Their tests are `tests/test_print_render.py`,
+which drives the print job's renderer half in the job's own order, and
+`tests/test_printout.py` for the page the job writes and the sweep.
+
+What the browser makes of the page is checked outside the suite, in
+`tools/print/` (dev-only, never in the package): node and `playwright-core`
+with Chromium from Playwright's cache. Its README says how to run the box
+and pixel comparisons (T25) and the progressive page's three runs (T26).
 
 **How the SyncTeX band is tested, and why not any other way.** Reading `y`
 (the baseline) instead of `v - H` (the box top) puts the band 8 pt low —
@@ -210,7 +228,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Twenty-one probes ship with it, and they are the only coverage the parts of
+Twenty-two probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -219,7 +237,9 @@ carries a click target for every line of it; `lock_probe.py` drives an
 encrypted document from the prompt to a rendered page; `findui_probe.py`
 drives both find UIs -- Sublime's panel heard through where its find lands
 on a real buffer, and the prompt that is its fallback, none of it reachable
-from `tests/`.
+from `tests/`; `print_probe.py` drives Print, the `html_print` it hands on
+to and the print job, with a recording delegate registered as Default's
+and the browser a recorder.
 
 `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to

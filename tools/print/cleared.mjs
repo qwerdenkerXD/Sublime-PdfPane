@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { unlinkSync } from 'node:fs';
+const job = process.argv[2];
+const exe = process.env.PDFPANE_CHROMIUM || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell';
+const b = await chromium.launch({ executablePath: exe }); const p = await b.newPage();
+let printed = false; await p.exposeFunction('__printed', () => { printed = true; }); await p.addInitScript(() => { window.print = () => window.__printed(); });
+await p.goto(pathToFileURL(job + '/print.html').href);
+await new Promise(r => setTimeout(r, 1500)); console.log('printed on first open:', printed);
+unlinkSync(job + '/state.js'); printed = false; await p.reload(); await new Promise(r => setTimeout(r, 1500));
+console.log('after sweep + reload, note:', await p.evaluate(() => document.getElementById('note').textContent), '| printed again:', printed);
+console.log(printed ? 'PRINTED' : 'NOT PRINTED');
+await b.close();

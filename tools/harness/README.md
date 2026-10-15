@@ -228,7 +228,26 @@ job in flight — that is how the links race above was reproduced.
   until a save, the tab goes modified, the save guard stands aside *only*
   while there is something to write, the write is incremental with the
   original bytes intact at the head, a failed write keeps the marks, and a
-  plugin reload does not lose them.
+  plugin reload does not lose them. And print's half of it: the marks
+  written into a print's copy through `write_pending` leave the tab's file,
+  buffer, pending list and every annotation's text alone, and a note
+  edited, printed and then saved lands in the file.
+
+- `print_probe.py` — **Print.** PdfPane's `html_print` and what it hands
+  on to: a recording stub registered as Default's `html_print` in
+  `sublime_plugin.text_command_classes` (which the stub module keeps for
+  this), views with 4213's shapes (a widget's `sheet_id()` is 0 and its
+  `sheet()` truthy, an output panel known by `element()` alone), and every
+  route: ordinary tabs and panels delegated with their own view and
+  arguments, a fault sweep that makes every stub function and every
+  callee before the hand-over raise in turn, the delegate order, a reload
+  that has nothing to hand on to, clones, the find family's fields, input
+  panels, every reader state. Then the job with a fake backend and a
+  recording browser: the URL before the first page, a browser that does
+  not open, the progress line, cancel off the UI thread and between two
+  processes, the final-state rule, ENOSPC, the free-space and permission
+  refusals, the range prompt, the memory budget. And once with the real
+  mutool: unsaved marks print as saved.
 
 - `render_fail_probe.py` — **why a page did not come back.** Through the
   real render worker and `deliver()`: verify.pdf's page 69 with the real

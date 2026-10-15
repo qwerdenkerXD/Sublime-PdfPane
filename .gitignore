@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 *.sublime-workspace
 tests/fixtures/*.png
+tools/print/node_modules/

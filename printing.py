@@ -78,7 +78,7 @@ ALREADY = ("PdfPane: already preparing %s for printing (%d of %d) -- "
 NEEDS_PDFTOCAIRO = ("PdfPane: printing with Poppler needs pdftocairo (part "
                     "of Poppler) -- install it, or mutool")
 RANGE_CAPTION = "Print pages (Enter for all %d -- up to %d MB on disk):"
-NO_SPACE = "PdfPane: not enough space in %s to prepare %d pages (about %d MB)"
+NO_SPACE = "PdfPane: not enough space in %s to prepare %s (about %d MB)"
 KEPT_CHANGING = ("PdfPane: the PDF kept changing while it was copied -- "
                  "print again when the build is done")
 MARKS_FAILED = ("PdfPane: could not add your unsaved marks to the print -- "
@@ -87,8 +87,9 @@ NOT_ALLOWED = ("PdfPane: this PDF does not allow printing -- \"PdfPane: "
                "Open in external viewer\" may")
 NO_BROWSER = "PdfPane: no browser opened the pages -- see the console"
 PROGRESS = "PdfPane: preparing pages for printing -- %d of %d"
-PREPARED = "PdfPane: prepared %d pages for printing in %.1f s"
+PREPARED = "PdfPane: prepared %s for printing in %.1f s"
 ALL_IN = "PdfPane: all %d pages are in your browser"
+ONE_IN = "PdfPane: the page is in your browser"
 CANCELLED = "PdfPane: printing cancelled"
 NOTHING_TO_CANCEL = "PdfPane: nothing is being prepared for printing"
 FAILED = "PdfPane: printing failed -- %s"
@@ -354,6 +355,11 @@ def print_folder():
     return tempfile.gettempdir()
 
 
+def pages(n):
+    """"1 page", "70 pages"."""
+    return "%d page%s" % (n, "" if n == 1 else "s")
+
+
 def _document_name(subject):
     return os.path.basename(subject.settings().get("pdf_pane_path")
                             or subject.file_name() or "")
@@ -579,7 +585,7 @@ class Job:
         need = size * 2 + estimate * 1024 * 1024 + SPARE_BYTES
         if shutil.disk_usage(self.folder).free < need:
             raise _Refused(NO_SPACE % (os.path.dirname(self.folder),
-                                       self.total, estimate))
+                                       pages(self.total), estimate))
         self._copy()
         source = self._at(printout.SOURCE)
         if self.marks:
@@ -614,8 +620,9 @@ class Job:
         self._state("done")
         _arm_sweep()
         elapsed = time.time() - self.started
-        print(PREPARED % (self.total, elapsed))
-        _post(self.window, ALL_IN % self.total)
+        print(PREPARED % (pages(self.total), elapsed))
+        _post(self.window, ONE_IN if self.total == 1
+              else ALL_IN % self.total)
 
     def _at(self, name):
         return os.path.join(self.folder, name)

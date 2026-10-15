@@ -1733,3 +1733,155 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
         self.assertLess(give_up.index("restyle_all()"),
                         give_up.index("_scheme_waiting.discard(resource)"))
         self.assertIn("_scheme_given_up", self.code("_paper_from_tab_allowed"))
+
+
+def _tree(module):
+    with open(os.path.join(ROOT, module), encoding="utf-8") as fh:
+        return ast.parse(fh.read(), module)
+
+
+def _text(name):
+    with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _top_level(tree):
+    """The statements a module runs at import, into `if` and `try` bodies,
+    as load_module sees their bindings."""
+    found = []
+    pending = list(tree.body)
+    while pending:
+        node = pending.pop(0)
+        found.append(node)
+        if isinstance(node, ast.If):
+            pending.extend(node.body + node.orelse)
+        elif isinstance(node, ast.Try):
+            pending.extend(node.body + node.orelse + node.finalbody)
+            for handler in node.handlers:
+                pending.extend(handler.body)
+    return found
+
+
+class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
+    """Print (docs/PLAN.md, "Print: the pages, the way Sublime prints").
+
+    Sublime registers every public TextCommand a module holds at import
+    (sublime_plugin.load_module), and runs the LAST html_print registered.
+    So what can break Print on every tab is visible in the source: a second
+    html_print, one that can be disabled, or a foreign command class bound
+    under a public name, which registers it a second time.
+    """
+
+    def html_prints(self):
+        found = []
+        for module in _package_modules():
+            for node in ast.walk(_tree(module)):
+                if isinstance(node, ast.ClassDef) \
+                        and command_name(node.name) == "html_print":
+                    found.append((module, node))
+        return found
+
+    def test_one_html_print(self):
+        found = self.html_prints()
+        self.assertEqual([m for m, _n in found], ["printing.py"])
+
+    def test_defined_only_with_something_to_hand_on_to(self):
+        tree = _tree("printing.py")
+        guard = [node for node in _top_level(tree)
+                 if isinstance(node, ast.If)
+                 and any(isinstance(b, ast.ClassDef)
+                         and b.name == "HtmlPrintCommand" for b in node.body)]
+        self.assertEqual(len(guard), 1)
+        self.assertEqual(ast.unparse(guard[0].test), "_delegate_exists()")
+        self.assertEqual([ast.unparse(s) for s in guard[0].orelse],
+                         ["globals().pop('HtmlPrintCommand', None)"])
+        helper = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                  and n.name == "_delegate_exists"][0]
+        # The check sits in a try; an exception counts as nothing found.
+        self.assertIsInstance(helper.body[0], ast.Try)
+        self.assertIn("other_html_prints()", ast.unparse(helper))
+
+    def test_it_can_never_be_disabled_or_asked_for_input(self):
+        _module, node = self.html_prints()[0]
+        methods = [b.name for b in node.body if isinstance(b, ast.FunctionDef)]
+        self.assertEqual(methods, ["run"])
+        for forbidden in ("is_enabled", "is_visible", "want_event", "input"):
+            self.assertNotIn(forbidden, methods)
+
+    def test_it_never_returns_early_on_too_old(self):
+        self.assertNotIn("too_old", _text("printing.py"))
+
+    def test_no_module_binds_a_command_class_it_did_not_define(self):
+        for module in _package_modules():
+            tree = _tree(module)
+            defined = {n.name for n in ast.walk(tree)
+                       if isinstance(n, ast.ClassDef)}
+            for node in _top_level(tree):
+                names = []
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    names = [a.asname or a.name for a in node.names]
+                elif isinstance(node, ast.Assign):
+                    names = [t.id for t in node.targets
+                             if isinstance(t, ast.Name)]
+                for name in names:
+                    if name.startswith("_") or not name.endswith("Command"):
+                        continue
+                    self.assertIn(name, defined, "%s binds %s, a command "
+                                  "class it does not define" % (module, name))
+
+    def test_pdfpane_imports_printing_as_a_module_only(self):
+        for node in _top_level(_tree("pdfpane.py")):
+            if isinstance(node, ast.ImportFrom) and node.module \
+                    and "printing" in node.module:
+                self.fail("pdfpane.py imports names from printing")
+
+    def test_the_removed_names_are_gone(self):
+        pdfpane = _text("pdfpane.py")
+        for gone in ("_PRINT_COMMANDS", "_print_instead",
+                     "PdfPanePrintWindowCommand", "pdf_pane_print_window",
+                     "PdfPanePrintCommand", "_lpr_done", "_fell_back",
+                     "to_viewer", '"lpr"', '"print")'):
+            self.assertNotIn(gone, pdfpane, gone)
+        self.assertNotIn("to_viewer", _text("Default.sublime-commands"))
+
+    def test_the_stale_sentences_are_corrected(self):
+        stale = [
+            ("pdfpane.py", "# The Edit menu will not come through here. A "
+                           "menu dispatch does not reach\n# on_text_command"),
+            ("pdfpane.py", "a menu dispatch is not a command dispatch it is "
+                           "shown"),
+            ("viewer.py", "route reaches no hook (see _UNDO_COMMANDS in "
+                          "pdfpane.py)"),
+            ("tools/harness/suffix_probe.py",
+             "# It reaches no hook, and it can take a splice back."),
+            ("docs/VERIFY.md", "A menu dispatch never reaches the hook"),
+            ("README.md", "a command chosen from a menu reaches no package"),
+        ]
+        for name, sentence in stale:
+            self.assertNotIn(sentence, _text(name), name)
+
+    def test_printout_is_pure(self):
+        import run
+        self.assertIn("printout.py", run.PURE_MODULES)
+        self.assertEqual(run.sublime_imports(os.path.join(ROOT,
+                                                          "printout.py")), [])
+
+    def test_the_cancel_menu_item_shows_only_during_a_job(self):
+        menu = json.loads(strip_comments(_text("Main.sublime-menu")))
+        items = [c for c in menu[0]["children"]
+                 if c.get("command") == "pdf_pane_cancel_printing"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].get("args"), {"menu": True})
+        palette = json.loads(strip_comments(_text("Default.sublime-commands")))
+        rows = [r for r in palette
+                if r.get("command") == "pdf_pane_cancel_printing"]
+        self.assertEqual(rows, [{"caption": "PdfPane: Cancel printing",
+                                 "command": "pdf_pane_cancel_printing"}])
+        prints = [r for r in palette if r.get("command") == "pdf_pane_print"]
+        self.assertEqual(prints, [{"caption": "PdfPane: Print",
+                                   "command": "pdf_pane_print"}])
+
+    def test_nothing_binds_ctrl_p(self):
+        for name in OS_KEYMAPS:
+            for binding in keymap(name):
+                self.assertNotIn("ctrl+p", binding.get("keys", []), name)

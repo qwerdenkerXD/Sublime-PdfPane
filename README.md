@@ -45,12 +45,10 @@ position.
 - SyncTeX both ways for LaTeX: jump from a `.tex` line to the place it was
   typeset, and click a line of the page to open the source that produced
   it — the right file of a multi-file project, at the right line
-- Print, export the current page as a PNG, or hand the file to your system's
-  PDF viewer, from the palette (*PdfPane: Print*). *File > Print* from the
-  menu still prints the buffer behind the pages, one empty line per page
-  and while you search the find panel's hidden line, rather than the PDF — a
-  known gap: a command chosen from a menu reaches no package, so PdfPane
-  cannot answer it
+- Print the pages: *File ▸ Print…* in a PDF tab opens them in your browser,
+  whose print dialog does the rest, as Sublime prints any other file — see
+  [Printing](#printing). Export the current page as a PNG, or hand the file
+  to your system's PDF viewer, from the palette
 - Asks for the password an encrypted PDF needs, instead of refusing it
 - **Read and make annotations.** A highlight, a note or a shape someone else
   left in the file is drawn by the renderer as part of the page, and PdfPane
@@ -337,6 +335,80 @@ they can be put back. One consequence worth knowing if you run build systems
 from the keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the
 `.tex` beside it.
 
+### Printing
+
+*File ▸ Print…* — or *File: Print* in the palette, or *PdfPane: Print* — in
+a PDF tab opens the document's pages in your browser, the way Sublime prints
+any other file, and the browser's print dialog does the rest: the printer,
+the range, the copies, the preview. Each page is drawn at 300 dpi on a sheet
+of its own size and orientation, with no margin and no scaling. The tab
+opens at once and fills in under *Preparing page k of N…*; the dialog comes
+up when the last page is in.
+
+What is on the paper is the document as a printer would have it:
+
+- **Its print rules, not the screen's.** An annotation without the Print
+  flag stays off the paper; one marked "print but do not show" goes on it;
+  layers switch to their print state (MuPDF only).
+- **Your unsaved marks print as saved**: a pending highlight is there, a
+  pending removal is gone, an edited note says what you changed. Nothing is
+  written to your file to do it — the marks go into the print's own copy.
+- **Its own colours.** Dark mode's inversion and tint never reach the paper,
+  and neither do PdfPane's bands, page titles or search highlights.
+- **Hairlines are solid.** A line thinner than the paper's pixel prints as
+  one solid pixel rather than as a grey dotted trace.
+
+A long document — more than 50 pages on MuPDF, 15 on Poppler — asks which
+pages first (`3`, `5-7`, `-5`, `7-`, `1,3,7-9`, or `all`), and says how much
+disk the print takes. *PdfPane: Cancel printing* stops the preparation, and
+while one runs *File ▸ Cancel Printing* does too. The pages are written to
+your temp folder (`~/Downloads` on Linux when it exists, as Sublime does)
+and removed an hour after the job.
+
+With the focus in a panel — the console, a build's output, a note — Print
+from the menu or a key prints that panel, as Sublime does. From the palette
+it prints the PDF, because the palette returns the focus to the tab first.
+With the focus in the find or replace field over a PDF, it prints the PDF.
+With an input panel open (a password, a page range, Rename…) Print says to
+close it first.
+
+What it does not do, and where it can differ:
+
+- **Sublime without its own Print in PdfPane's plugin host** (Default loaded
+  in another host): *File ▸ Print* then prints the tab's empty page lines;
+  *PdfPane: Print* prints the pages. *PdfPane: Self-check* says which.
+- **Another package's Print.** One whose `html_print` loads or reloads after
+  PdfPane's takes Print over on every tab until PdfPane reloads; the
+  self-check names whichever is current. One that rewrites `html_print` in
+  an `on_text_command` listener can bypass PdfPane from the menu and keys.
+  PdfPane hands every other tab to the `html_print` that would have run
+  without it, but that package's own `is_enabled`, `is_visible` and
+  `input` are not consulted: Sublime asks PdfPane's, which has none.
+- **Poppler** prints without layer print states and without `/UserUnit`;
+  a CropBox larger than the MediaBox comes out differently from MuPDF; a
+  printable link with a border and no appearance prints its border. It is
+  slower (PNG pages), so it asks for a range from 15 pages, and it needs
+  `pdftocairo`, which comes with Poppler.
+- **Black** may print as four-colour black or as K only, depending on how
+  your renderer was built.
+- **Browsers**: measured in Chromium only. Turn off the dialog's *Headers and
+  footers*, or the date, the title and the file's address print over the
+  sheet. A printer that cannot print to the edge may cut what lies there.
+  Firefox and Safari are untested. If `.html` files open in an editor
+  rather than a browser, see `print_using_browser` below.
+- **A protected PDF**'s decrypted page images stay in the temp folder for up
+  to an hour after printing, or until the next print or start; in
+  `~/Downloads` on Linux a file manager may make thumbnails of them.
+- **A PDF that does not allow printing is refused**, even when it was opened
+  with its owner password. A "print at low resolution only" permission is
+  not honoured either — it refuses.
+- **A `.pdf` tab that is not a PdfPane view** (auto-open off, or a file
+  PdfPane gave up on) says to print from one, instead of printing its bytes.
+- **A document that does not allow printing and is longer than the range
+  threshold** asks for the pages before it says no.
+- **On Windows with the tools in WSL** the page images cross into WSL and
+  back; the first measurements of that cost are still to come.
+
 ## Settings
 
 Preferences > Package Settings > PdfPane > Settings. Every key is commented
@@ -382,11 +454,13 @@ there. The ones worth knowing:
   the evidence. *PdfPane: Try the native find panel again* brings the panel
   back. Run *PdfPane: Self-check* and send its output: it names the find UI
   every tab uses, and why.
-- **Printing opens your PDF viewer instead of printing.** On Windows,
-  printing goes through the handler registered for the `print` verb, and
-  several handlers register it and then simply open the document. There is
-  nothing here that can tell the two apart — print from the viewer it
-  opened.
+- **Print opens the pages in an editor, or not at all.** Print uses your
+  default browser, as Sublime's own *File ▸ Print* does. Set
+  `print_using_browser` in your Preferences to the browser to use —
+  `"chrome"`, `"firefox"`, `"windows-default"` or another name Python's
+  `webbrowser` knows; it is Sublime's own setting and fixes its Print too.
+  *"no browser opened the pages"* means that browser did not start; the
+  console has why.
 
 ## What it cannot do
 

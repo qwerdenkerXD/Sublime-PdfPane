@@ -20,7 +20,7 @@ The §8 sitting made it five rounds: four notes of yours, and the round they
 started found six more in the find wiring — with 361 green checks standing
 over them.
 
-Nothing here can be answered headlessly. **761 tests and 20 probes cannot
+Nothing here can be answered headlessly. **875 tests and 22 probes cannot
 open a window.** A rig that opens one exists since 2026-09-23
 (`../PdfPane-Rig`): it drives a portable build 4213 and answered ten of §8d's fourteen
 measurements, two of them in half. What it can *never* answer — a panel button or toggle, In
@@ -583,6 +583,36 @@ one it needs when a session first needs it.
       tab, from memory of Sublime's default keymap; if yours says
       otherwise, that key needs moving. **Log:** none; Preferences ▸ Key
       Bindings shows Sublime's default keymap, which answers.
+
+## 9. Printing — new, 2026-10-15
+
+*File ▸ Print* in a PDF tab opens the pages in the browser (`docs/PLAN.md`,
+*"Print: the pages, the way Sublime prints"*). The headless half is the
+suite, `print_probe.py` and `tools/print/`'s Chromium checks; the dev rig's
+jobs J1–J8 come next. What is left here needs your eye, your printer or
+your machine.
+
+- [ ] **File ▸ Print… on `verify.pdf`.** **Looks like:** the browser opens
+      with *verify (printout)*; the sheets fill in under *Preparing page k of
+      70…*; then the dialog: 70 pages, no margins, 17 and 18 landscape, 19
+      A5, and page 69 reading *page 69 could not be drawn*. **Log:**
+      `PdfPane: prepared 70 pages for printing in … s`.
+- [ ] **During the 338-page job, click into the `.tex` and type.** **Looks
+      like:** the status keeps counting, and Sublime keeps the keyboard.
+      **Report:** did the browser take the keyboard when the last page
+      landed?
+- [ ] **The range prompt's caption**, on the 338-page document, and *File ▸
+      Cancel Printing* present only during the job.
+- [ ] **Dark mode on: white paper in the preview.** A search up plus an
+      unsaved highlight: no search colour on the paper, and the highlight
+      prints YELLOW.
+- [ ] **The dialog's defaults:** no date, title or `file:///` header or
+      footer on the sheets.
+- [ ] **A real printer, A4:** what happens to page 19 (A5) and page 17
+      (landscape)? Is anything cut at `slides.pdf`'s edges? Hairlines and
+      text against the same page printed from Edge's PDF viewer?
+- [ ] **Scroll the PDF during the 338-page job:** does it still feel like
+      reading?
 
 ## 7. Before release (M5), and only then
 

@@ -143,6 +143,7 @@ class FakeWindow:
 
     def focus_view(self, v): pass
     def views(self): return []
+    def status_message(self, m): pass
 
 
 def wait(predicate, rounds=200):
@@ -866,6 +867,86 @@ listener._undivert(dv, quiet=True)
 check("and is one again once the divert is done",
       listener._is_save_as(dv, copy_src) is False
       or dv.file_name() == copy_src, dv.file_name())
+
+# ----------------------------------------------------------------------
+# Print's half of the save: the marks written into a COPY
+# ----------------------------------------------------------------------
+# A print writes the tab's unsaved marks into its own copy of the file,
+# through write_pending -- the save's write, split out of flush_pending,
+# which keeps the bookkeeping. None of that bookkeeping may follow a
+# print: the tab's file, its buffer, its pending list and the text of every
+# annotation it holds stay as they were. Otherwise the next ctrl+s matches
+# a note on text that is no longer in the file, and the edit is dropped.
+import types
+import PdfPane.printing as PR
+
+pt_tmp = tempfile.mkdtemp()
+pt_pdf = os.path.join(pt_tmp, "print then save.pdf")
+shutil.copy(os.path.join(FIX, "print", "annot-flags.pdf"), pt_pdf)
+pv = FakeView(pt_pdf)
+pv.window_ = FakeWindow()
+pv.settings().set("pdf_pane", True)
+pv.settings().set("pdf_pane_path", pt_pdf)
+pw = V.Viewer(pv, pt_pdf, backend)
+V.VIEWERS[pv.id()] = pw
+pw.layout = Layout(backend.geometry(pt_pdf), chrome=24.0)
+pw.layout.set_width(WIDTH)
+pw.width = WIDTH
+squares = sorted(backend.annotations(pt_pdf), key=lambda a: a.rects[0][0])
+pw.note_annotation(squares[2], "a note edited before printing")
+pw.add_pending(PageAnnotation(0, "Highlight", [(20.0, 20.0, 280.0, 40.0)],
+                              "", V.HIGHLIGHT_COLOUR))
+
+
+def tab_state():
+    with open(pt_pdf, "rb") as fh:
+        held = fh.read()
+    return (held, pv.text, list(pw.pending),
+            [(m.op, m.annot, m.text) for m in pw.pending],
+            [a.contents for a in squares + [m.annot for m in pw.pending]])
+
+
+before = tab_state()
+print_copy = os.path.join(pt_tmp, "the print's copy.pdf")
+shutil.copy(pt_pdf, print_copy)
+V.write_pending(backend, print_copy, None, pw.pending, "R. Marginal", "keep")
+after = tab_state()
+check("the split write into a copy leaves the tab's file alone",
+      after[0] == before[0])
+check("and its buffer", after[1] == before[1])
+check("and its pending list, mark for mark",
+      after[2] == before[2] and after[3] == before[3])
+check("and every annotation's text", after[4] == before[4],
+      repr(after[4]))
+check("while the copy really has the edit",
+      any(a.contents.startswith("a note edited before printing")
+          for a in backend.annotations(print_copy)))
+
+
+class _Opened:
+    def open_new_tab(self, url):
+        return True
+
+
+PR.print_folder = lambda: pt_tmp
+PR.webbrowser = types.SimpleNamespace(get=lambda using=None: _Opened())
+PR.start_print(pv, pv.window_, pv)
+job = PR._job
+check("a print of the tab runs to the end",
+      wait(lambda: job.final is not None and not job.thread.is_alive(),
+           rounds=1500) and job.final == "done", repr(job.final))
+check("and leaves the tab as it was", tab_state()[1:] == before[1:]
+      and tab_state()[0] == before[0])
+listener = P.PdfPaneListener()
+listener.on_pre_save(pv)
+check("a pending note edit, a print, then ctrl+s: the edit lands in the file",
+      any(a.contents == "a note edited before printing"
+          for a in backend.annotations(pt_pdf)),
+      repr([a.contents for a in backend.annotations(pt_pdf)]))
+check("and the highlight with it",
+      any(a.kind == "Highlight" for a in backend.annotations(pt_pdf)))
+PR.plugin_unloaded()
+shutil.rmtree(pt_tmp, ignore_errors=True)
 
 print()
 if FAILURES:

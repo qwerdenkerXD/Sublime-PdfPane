@@ -771,8 +771,9 @@ def _tool_overrides():
     """Explicit tool paths from the settings file.
 
     Only one Poppler key is exposed (`pdftoppm_path`), because someone with
-    one Poppler binary has the other two beside it; deriving the siblings
-    beats asking for three paths that must agree.
+    one Poppler binary has the others beside it; deriving the siblings
+    beats asking for paths that must agree. pdftocairo is one of them, for
+    printing only (renderer._POPPLER_PRINT_TOOLS).
     """
     s = settings()
     overrides = {}
@@ -784,7 +785,7 @@ def _tool_overrides():
         overrides["pdftoppm"] = pdftoppm
         directory = os.path.dirname(pdftoppm)
         suffix = ".exe" if pdftoppm.lower().endswith(".exe") else ""
-        for name in ("pdfinfo", "pdftotext"):
+        for name in ("pdfinfo", "pdftotext", "pdftocairo"):
             sibling = os.path.join(directory, name + suffix)
             if os.path.isfile(sibling):
                 overrides[name] = sibling

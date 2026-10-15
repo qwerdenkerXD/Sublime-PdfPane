@@ -509,6 +509,18 @@ class TestWhatAChunkLeaves(_Runs):
         self.assertTrue(R.jpeg_complete(run.image(1)))
 
     @needs_poppler
+    def test_the_sampling_reader_can_see_420(self):
+        # The control for the check above: pdftoppm -jpeg is 4:2:0, which
+        # smears coloured text, and is why Poppler's pages are PNG.
+        run = PrintRun(POPPLER, VERIFY)
+        self.addCleanup(run.close)
+        stem = os.path.join(run.dir, "control")
+        subprocess.run(["pdftoppm", "-jpeg", "-r", "30", "-f", "1", "-l", "1",
+                        "-singlefile", VERIFY, stem], check=True)
+        _marker, comps = _jpeg_sampling(stem + ".jpg")
+        self.assertEqual([s for _c, s in comps], [0x22, 0x11, 0x11])
+
+    @needs_poppler
     def test_a_poppler_page_is_a_whole_png(self):
         run = self.run_print(POPPLER, VERIFY, pages=[1, 2])
         with open(run.image(1), "rb") as f:
