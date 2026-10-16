@@ -143,7 +143,17 @@ def index_resources():
     _indexed[:] = found
 def version(): return "4200"
 def platform(): return "linux"
-def cache_path(): return os.path.join(tempfile.gettempdir(), "pdfpane-harness")
+_cache = []
+def cache_path():
+    """Sublime's cache folder, one per probe run: made on first use and
+    removed at exit, so no run reads another's places.json (two at once
+    shared one) and none leaves a pdfpane-harness folder in the temp
+    folder behind."""
+    if not _cache:
+        import atexit, shutil
+        _cache.append(tempfile.mkdtemp(prefix="pdfpane-harness-"))
+        atexit.register(shutil.rmtree, _cache[0], True)
+    return _cache[0]
 def arch(): return "x64"
 import enum
 class FindFlags(enum.IntFlag):
