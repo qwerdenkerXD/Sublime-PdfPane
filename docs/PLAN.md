@@ -183,8 +183,19 @@ show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-15: print built** (*"Print: the pages, the way Sublime prints"*, above) **— 900 tests,
-23 probes; the dev rig's J1–J8 and VERIFY §9 are next.**
+**2026-10-16: print landed** (*"Print: the pages, the way Sublime prints"*, above) **— 902 tests,
+23 probes.** Reviewed in seven rounds; the dev rig's J1–J8 passed 3 of 3 and re-measured the speed
+on his machine (MuPDF 70 pages in 11 s, 338 in 68 s, quiet). VERIFY §9 is his, in his own editor.
+
+**Known data loss, found 2026-10-16 and confirmed live on the dev rig at 0ea7950** (the save net's
+own design is next, before native opening): a PDF renamed under its open tab (the palette's *File:
+Rename File* or the side bar's *Rename…*) and then saved with File ▸ Save is written over with the
+page lines (138 bytes); the same with a pending mark and ctrl+s, whose message then says the vanished
+file "is unchanged"; File ▸ Save on a PDF above 256 MB (`RESCUE_LIMIT`) destroys it (283 MB → 6
+bytes); File ▸ Save after the PDF was deleted creates a 138-byte junk file; a mark, the original
+closed with *Don't Save*, then its Split View clone closed with *Save*, loses the PDF and the mark.
+A clone's own save while the original is open is safe (Sublime runs `on_pre_save` for every view of
+the buffer, the original first). Evidence: `~/.claude-scratch/pdfpane/save-net/live-check/`.
 
 **2026-10-15: box 25 landed — 788 tests, 21 probes.** A PDF tab wears its own window's
 colour scheme, a project's included (item 1, step 4, *"Box 25"*); checked on the dev rig
