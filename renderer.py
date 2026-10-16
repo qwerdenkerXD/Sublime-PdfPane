@@ -27,18 +27,25 @@ backends past 350 ms and every render gains ~200 ms. That, plus the ~130 ms
 `wsl.exe -e` adds to each spawn, is why every call in this file is batched.
 """
 
+import atexit
 import base64
 import json
 import math
 import os
 import re
 import signal
+import stat
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import zlib
+
+try:
+    from . import printout          # inside the package
+except ImportError:
+    import printout                 # the headless suite imports us bare
 
 CREATE_NO_WINDOW = 0x08000000
 
@@ -251,6 +258,188 @@ def _rmtree(path):
                 pass
         os.rmdir(path)
     except OSError:
+        pass
+
+
+# --------------------------------------------------- mutool's own folder
+#
+# mutool reads its scripts from files (_run_js) and the tint pass writes its
+# pages to files (render_tinted). Each call used to make its own in the temp
+# folder and remove it in a `finally` -- which never runs when the process
+# ends with the call in flight: a daemon worker still in mutool when Python
+# exits (a probe's links or geometry job), a killed run, a plugin host that
+# goes down with its Sublime. Each such end left a pdfpane-*.js or a
+# pdfpane-tint-* folder behind for good.
+#
+# So they live in one folder per process, and the process holds the OS lock
+# on a file in it for as long as it lives (printout.hold_lock: the OS lets go
+# when a process dies, crashed or not). Who makes a folder first sweeps the
+# temp folder of every other one whose lock nobody holds; a normal exit
+# removes its own. Only our own names go, never through a link, and a folder
+# holding anything else stays whole. Which process wrote a file, never how
+# old it is, decides.
+
+SCRATCH_PREFIX = "pdfpane-mutool-"
+SCRATCH_LOCK = "owner.lock"
+SCRIPT_PREFIX = "script-"
+TINT_PREFIX = "tint-"
+# tempfile's names: a prefix, eight of its characters, a suffix.
+_RANDOM = r"[a-z0-9_]{8}"
+_SCRATCH_NAME = re.compile(r"^%s%s$" % (re.escape(SCRATCH_PREFIX), _RANDOM))
+_SCRIPT_NAME = re.compile(r"^%s%s\.js$" % (re.escape(SCRIPT_PREFIX), _RANDOM))
+_TINT_NAME = re.compile(r"^%s%s$" % (re.escape(TINT_PREFIX), _RANDOM))
+_TINT_PAGE = re.compile(r"^p\d+\.png$")          # _TINT_JS's saveAsPNG
+
+_scratch_guard = threading.Lock()
+_scratch = None         # (folder, its held lock file) once made
+
+
+def scratch_folder():
+    """This process's folder for what mutool reads and writes.
+
+    Made on first use, after sweeping the temp folder of the dead ones --
+    and made anew should its lock file no longer be the one we hold (the
+    folder went, or something removed the file). Raises OSError when no
+    folder can be made, as the temp file it replaces would have.
+    """
+    global _scratch
+    with _scratch_guard:
+        if _scratch is not None and _holds(*_scratch):
+            return _scratch[0]
+        tmp = tempfile.gettempdir()
+        sweep_scratch(tmp)
+        folder, held = _hold_scratch(tmp)
+        atexit.register(_drop_scratch, folder, held)
+        _scratch = (folder, held)
+        return folder
+
+
+def _holds(folder, held):
+    """Is the lock file at `folder`'s lock path still the one `held` is?"""
+    try:
+        here, mine = (os.stat(os.path.join(folder, SCRATCH_LOCK)),
+                      os.fstat(held.fileno()))
+    except (OSError, ValueError):       # ValueError: `held` was closed
+        return False
+    return (here.st_dev, here.st_ino) == (mine.st_dev, mine.st_ino)
+
+
+def _hold_scratch(tmp):
+    """(folder, held lock file): a new folder in `tmp` and its lock. A sweep
+    may take a folder in the moment between its making and its lock -- it
+    reads as a dead one's -- so the lock is checked to be the file at its
+    path, as printout.hold_instance does, and the folder made anew if not."""
+    for _attempt in range(5):
+        folder = tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=tmp)
+        try:
+            held = printout.hold_lock(os.path.join(folder, SCRATCH_LOCK))
+        except OSError:
+            continue
+        if _holds(folder, held):
+            return folder, held
+        held.close()
+    raise OSError("PdfPane could not make a folder of its own in %s" % tmp)
+
+
+def _drop_scratch(folder, held):
+    """At a normal exit: let go of `folder` and remove it. A worker still in
+    mutool loses its script, which on POSIX it has open or never needs."""
+    held.close()
+    _sweep_one(folder)
+
+
+def sweep_scratch(tmp):
+    """Remove every scratch folder in `tmp` whose owner is gone -- one no
+    process holds the lock of. Lists `tmp` once, without recursion; never
+    raises."""
+    try:
+        names = os.listdir(tmp)
+    except OSError:
+        return
+    for name in names:
+        if _SCRATCH_NAME.match(name):
+            _sweep_one(os.path.join(tmp, name))
+
+
+def _sweep_one(folder):
+    """Remove `folder` if no live process holds it, holding its lock while
+    it empties it, so two sweeps never work on one folder. True when it
+    went; anything not ours inside keeps the whole folder."""
+    try:
+        if not printout.real_dir(os.lstat(folder)):
+            return False
+        entries = os.listdir(folder)
+    except OSError:
+        return False
+    lock = os.path.join(folder, SCRATCH_LOCK)
+    held = None
+    if SCRATCH_LOCK in entries:
+        try:
+            if not stat.S_ISREG(os.lstat(lock).st_mode):
+                return False
+            held = printout.hold_lock(lock, create=False)
+        except OSError:
+            return False                # its process is alive
+    try:
+        plan = []
+        for entry in entries:
+            if entry == SCRATCH_LOCK:
+                continue
+            ours = _ours(os.path.join(folder, entry), entry)
+            if ours is None:
+                return False
+            plan.append(ours)
+        for path, pages in plan:
+            if pages is None:
+                _unlink_gone(path)
+                continue
+            for page in pages:
+                _unlink_gone(os.path.join(path, page))
+            os.rmdir(path)
+    except OSError:
+        return False
+    finally:
+        if held is not None:
+            held.close()
+    # The lock file last, by printout's own order; a no means another
+    # sweep has it, which finishes the folder.
+    if held is not None and not printout.remove_dead_lock(lock):
+        return False
+    try:
+        os.rmdir(folder)
+    except OSError:
+        return False
+    return True
+
+
+def _ours(path, entry):
+    """(path, None) for a script of ours, (path, [its pages]) for a tint
+    folder of ours holding only its pages, None for anything else -- a link,
+    a name we never write, a folder with a stranger in it."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if _SCRIPT_NAME.match(entry) and stat.S_ISREG(st.st_mode):
+        return path, None
+    if not (_TINT_NAME.match(entry) and printout.real_dir(st)):
+        return None
+    try:
+        pages = os.listdir(path)
+        for page in pages:
+            if not (_TINT_PAGE.match(page) and stat.S_ISREG(
+                    os.lstat(os.path.join(path, page)).st_mode)):
+                return None
+    except OSError:
+        return None
+    return path, pages
+
+
+def _unlink_gone(path):
+    """Unlink `path`; one already gone counts as removed."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
         pass
 
 
@@ -2206,7 +2395,8 @@ class MuPdfBackend(Backend):
 
         The script is written out rather than read from the package because
         the package may be installed zipped as a .sublime-package, where there
-        is no real file for mutool to open.
+        is no real file for mutool to open. It goes in scratch_folder(),
+        whose sweep takes it should this process end before the `finally`.
 
         The password always occupies scriptArgs[1] when there is a document
         at all -- see _OPEN_JS -- so that a script's own arguments keep fixed
@@ -2215,7 +2405,8 @@ class MuPdfBackend(Backend):
         `runner` is a print job's KillableRunner, which runs it on a Popen
         the job can kill; without one it is run().
         """
-        fd, js_path = tempfile.mkstemp(suffix=".js", prefix="pdfpane-")
+        fd, js_path = tempfile.mkstemp(suffix=".js", prefix=SCRIPT_PREFIX,
+                                       dir=scratch_folder())
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(script)
@@ -2380,15 +2571,16 @@ class MuPdfBackend(Backend):
 
         This is the one call in the file that cannot use stdout: the JS
         binding's Buffer can only save() to a path, and saveAsPNG unlinks its
-        target first, so /dev/stdout is refused. The temp directory is
-        created per call and removed in the finally, which keeps the stale-
-        output hazard that shaped the rest of this module contained to one
-        place -- names are ours, and nothing outlives the call.
+        target first, so /dev/stdout is refused. The folder is created per
+        call inside scratch_folder() and removed in the finally, which keeps
+        the stale-output hazard that shaped the rest of this module
+        contained to one place -- names are ours, and nothing outlives the
+        call; a process that ends inside it leaves the folder to the sweep.
         """
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
-        outdir = tempfile.mkdtemp(prefix="pdfpane-tint-")
+        outdir = tempfile.mkdtemp(prefix=TINT_PREFIX, dir=scratch_folder())
         try:
             args = [int(width), self.path(outdir), int(ink), int(paper),
                     int(max_pixels)]

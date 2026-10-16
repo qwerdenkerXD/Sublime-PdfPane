@@ -1519,15 +1519,280 @@ class TestRenderTinted(unittest.TestCase):
         self.assertEqual(sorted(got), [1])
 
     def test_no_temp_directory_survives_the_call(self):
-        import glob, tempfile as tf
-        before = set(glob.glob(os.path.join(tf.gettempdir(), "pdfpane-tint-*")))
+        import glob
+
+        def folders():
+            return set(glob.glob(os.path.join(
+                renderer.scratch_folder(), renderer.TINT_PREFIX + "*")))
+        before = folders()
         MUPDF.render_tinted(SLIDES, [1], 120, self.INK, self.PAPER, page_count=4)
-        after = set(glob.glob(os.path.join(tf.gettempdir(), "pdfpane-tint-*")))
-        self.assertEqual(after - before, set())
+        self.assertEqual(folders() - before, set())
+
+    def test_its_folder_is_made_in_the_scratch_folder(self):
+        """So a process that ends inside the call leaves it to the sweep."""
+        seen = []
+        real = MUPDF._run_js
+
+        def spy(script, pdf, args=(), **kwargs):
+            seen.append(args[1])
+            self.assertTrue(os.path.isdir(args[1]))
+            return real(script, pdf, args, **kwargs)
+        MUPDF._run_js = spy
+        try:
+            got = MUPDF.render_tinted(SLIDES, [1], 120, self.INK, self.PAPER,
+                                      page_count=4)
+        finally:
+            del MUPDF._run_js
+        self.assertEqual(sorted(got), [1])
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(os.path.dirname(seen[0]),
+                         MUPDF.path(renderer.scratch_folder()))
+        self.assertRegex(os.path.basename(seen[0]),
+                         renderer._TINT_NAME.pattern)
 
     def test_poppler_declines_rather_than_pretending(self):
         self.assertFalse(PopplerBackend.supports_tint)
         self.assertIsNone(Backend.render_tinted(None, "x.pdf", [1], 100, 0, 0))
+
+
+# ------------------------------------------- nothing outlives the process
+
+# mutool spends this long inside a script that only waits, so a test can end
+# the process around it while the call is in flight; mutool then ends on its
+# own (and the test kills its session anyway).
+_BUSY_JS = ('var t = Date.now(); while (Date.now() - t < 3000) {} '
+            'print("done");\n')
+
+# A child process with its own temp folder: the backend found, then `body`.
+_CHILD = r"""
+import os, sys, threading, time
+sys.path.insert(0, %(root)r)
+import renderer
+backend = renderer.detect_backend("mupdf")
+
+def scripts():
+    folder = renderer.scratch_folder()
+    return [n for n in os.listdir(folder) if n.endswith(".js")]
+
+def in_flight():
+    for _ in range(500):
+        if scripts():
+            return True
+        time.sleep(0.01)
+    return False
+%(body)s
+"""
+
+
+class TestNothingOutlivesTheProcess(unittest.TestCase):
+    """mutool's scripts and the tint pages live in a folder per process
+    (renderer.scratch_folder), held by an OS lock while the process lives.
+
+    Each call used to make its own temp file and remove it in a `finally`,
+    which never runs when the process ends with the call in flight: a
+    daemon worker still in mutool when Python exits (nav_probe's links job,
+    twin_probe's geometry, measured 2026-10-16) or a killed run. Each left
+    a pdfpane-*.js in the temp folder for good -- 23 of them in his Windows
+    temp folder, 18 of them the links script.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="scratch-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def child(self, body):
+        """Start `body` in a child whose temp folder is self.tmp, in a
+        session of its own so that kill() takes its mutool too."""
+        code = _CHILD % {"root": os.path.dirname(HERE), "body": body}
+        p = subprocess.Popen([sys.executable, "-c", code],
+                             env=dict(os.environ, TMPDIR=self.tmp),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True)
+        self.addCleanup(self.kill, p)
+        return p
+
+    def kill(self, p):
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        p.communicate()
+
+    def left(self):
+        """What the temp folder holds: {name: sorted entries or None}."""
+        found = {}
+        for name in sorted(os.listdir(self.tmp)):
+            path = os.path.join(self.tmp, name)
+            found[name] = (sorted(os.listdir(path)) if os.path.isdir(path)
+                           else None)
+        return found
+
+    def dead_folder(self, name="pdfpane-mutool-deadbeef", entries=(),
+                    lock=True):
+        folder = os.path.join(self.tmp, name)
+        os.mkdir(folder)
+        for entry in list(entries) + ([renderer.SCRATCH_LOCK] if lock else []):
+            path = os.path.join(folder, entry)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write("x")
+        return folder
+
+    @needs_mupdf
+    @unittest.skipIf(os.name == "nt", "POSIX sessions and signals")
+    def test_a_killed_run_leaves_its_folder_to_the_next_sweep(self):
+        p = self.child("""
+threading.Thread(target=lambda: backend._run_js(%r, None, timeout=20),
+                 daemon=True).start()
+print("in flight" if in_flight() else "never started", flush=True)
+time.sleep(30)
+""" % _BUSY_JS)
+        self.assertEqual(p.stdout.readline().strip(), b"in flight")
+        os.killpg(p.pid, 9)
+        p.wait()
+        # The instrument could see a leftover: the kill landed in flight.
+        left = self.left()
+        self.assertEqual(len(left), 1, left)
+        (name, entries), = left.items()
+        self.assertRegex(name, renderer._SCRATCH_NAME.pattern)
+        self.assertEqual(len(entries), 2, entries)
+        self.assertIn(renderer.SCRATCH_LOCK, entries)
+        self.assertRegex([e for e in entries if e.endswith(".js")][0],
+                         renderer._SCRIPT_NAME.pattern)
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+
+    @needs_mupdf
+    @unittest.skipIf(os.name == "nt", "POSIX sessions")
+    def test_a_daemon_worker_in_mutool_at_exit_leaves_nothing(self):
+        p = self.child("""
+threading.Thread(target=lambda: backend._run_js(%r, None, timeout=20),
+                 daemon=True).start()
+print("in flight" if in_flight() else "never started", flush=True)
+""" % _BUSY_JS)
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(out.strip(), b"in flight", err)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(self.left(), {})
+
+    @needs_mupdf
+    def test_a_normal_exit_removes_its_folder(self):
+        p = self.child("""
+rc, out, err = backend._run_js('print("ok")\\n', None, timeout=20)
+print(out.strip(), os.path.isdir(renderer.scratch_folder()), flush=True)
+""")
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(out.strip(), b"ok True", err)
+        self.assertEqual(self.left(), {})
+
+    def test_a_live_folder_is_never_swept(self):
+        folder, held = renderer._hold_scratch(self.tmp)
+        self.addCleanup(held.close)
+        script = os.path.join(folder, "script-abcd1234.js")
+        open(script, "w").close()
+        renderer.sweep_scratch(self.tmp)                    # this process
+        self.assertTrue(os.path.exists(script))
+        subprocess.run([sys.executable, "-c",               # another one
+                        "import sys; sys.path.insert(0, %r); import renderer;"
+                        "renderer.sweep_scratch(%r)"
+                        % (os.path.dirname(HERE), self.tmp)], check=True)
+        self.assertTrue(os.path.exists(script))
+        held.close()
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+
+    def test_a_dead_folder_goes_whole(self):
+        self.dead_folder(entries=["script-abcd1234.js", "tint-abcd1234/p1.png",
+                                  "tint-abcd1234/p12.png", "tint-x_yz0987/"
+                                  "p3.png"])
+        self.dead_folder("pdfpane-mutool-nolock00", lock=False,
+                         entries=["script-zzzz9999.js"])
+        os.mkdir(os.path.join(self.tmp, "pdfpane-mutool-empty000"))
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+
+    def test_only_our_own_names_go_and_never_through_a_link(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.mkdir(outside)
+        victim = os.path.join(outside, "script-abcd1234.js")
+        open(victim, "w").close()
+        stranger = self.dead_folder("pdfpane-mutool-stranger", entries=[
+            "script-abcd1234.js", "notes.txt"])
+        in_tint = self.dead_folder("pdfpane-mutool-intint00", entries=[
+            "script-abcd1234.js", "tint-abcd1234/p1.png",
+            "tint-abcd1234/notes.txt"])
+        linked = self.dead_folder("pdfpane-mutool-linkfile",
+                                  entries=["script-abcd1234.js"])
+        os.symlink(victim, os.path.join(linked, "script-efgh5678.js"))
+        os.symlink(outside, os.path.join(self.tmp, "pdfpane-mutool-linkdir0"))
+        not_ours = ["pdfpane-mutool-toolongname", "pdfpane-abcd1234.js",
+                    "pdfpane-tint-abcd1234"]
+        for name in not_ours:
+            self.dead_folder(name, entries=["script-abcd1234.js"])
+        before = self.left()
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), before)
+        self.assertTrue(os.path.exists(victim))
+        self.assertTrue(os.path.exists(os.path.join(stranger,
+                                                    "script-abcd1234.js")))
+        self.assertTrue(os.path.exists(os.path.join(in_tint, "tint-abcd1234",
+                                                    "p1.png")))
+
+    def test_a_sweep_before_the_lock_is_taken_makes_the_folder_anew(self):
+        """A sweep in the moment between mkdtemp and the lock reads the
+        folder as a dead one's and takes it."""
+        real = renderer.printout.hold_lock
+        calls = []
+
+        def swept_first(path, *args, **kwargs):
+            calls.append(path)
+            if len(calls) == 1:
+                renderer.sweep_scratch(self.tmp)
+            return real(path, *args, **kwargs)
+        renderer.printout.hold_lock = swept_first
+        try:
+            folder, held = renderer._hold_scratch(self.tmp)
+        finally:
+            renderer.printout.hold_lock = real
+        self.addCleanup(held.close)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(list(self.left()), [os.path.basename(folder)])
+        self.assertTrue(renderer._holds(folder, held))
+
+    def test_a_lock_file_replaced_under_the_lock_makes_the_folder_anew(self):
+        """A sweep that took the lock file between its opening and its lock
+        and removed it: the lock held is then on no file at that path."""
+        real = renderer.printout.hold_lock
+        calls = []
+
+        def replaced(path, *args, **kwargs):
+            f = real(path, *args, **kwargs)
+            calls.append(path)
+            if len(calls) == 1:
+                os.unlink(path)
+                open(path, "w").close()
+            return f
+        renderer.printout.hold_lock = replaced
+        try:
+            folder, held = renderer._hold_scratch(self.tmp)
+        finally:
+            renderer.printout.hold_lock = real
+        self.addCleanup(held.close)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(renderer._holds(folder, held))
+
+    @needs_mupdf
+    def test_a_lost_folder_is_made_anew(self):
+        p = self.child("""
+first = renderer.scratch_folder()
+import shutil; shutil.rmtree(first)
+second = renderer.scratch_folder()
+rc, out, err = backend._run_js('print("ok")\\n', None, timeout=20)
+print(first != second, os.path.isdir(second), out.strip(), flush=True)
+""")
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(out.strip(), b"True True ok", err)
+        self.assertEqual(self.left(), {})
 
 
 # --------------------------------------------------- the raster pixel bound
