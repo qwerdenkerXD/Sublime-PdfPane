@@ -312,7 +312,9 @@ if _delegate_exists():
         """
 
         def run(self, edit, **args):
-            if answered(self.view):
+            # Through quietly, too: answered() raising as a whole is "not
+            # ours", and the tab still prints through the delegate.
+            if quietly(answered, self.view):
                 return None
             delegate = quietly(find_delegate)
             if delegate is None:
@@ -331,7 +333,7 @@ class PdfPanePrintCommand(sublime_plugin.TextCommand):
     palette, for a host where PdfPane's html_print is not defined."""
 
     def run(self, edit):
-        if not answered(self.view):
+        if not quietly(answered, self.view):
             quietly(say, self.view, NOT_A_PDF_TAB)
 
 

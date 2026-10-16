@@ -433,7 +433,7 @@ check("T9 every sublime stub function raising: the delegate-alone outcome",
 
 callees = [(PR, "decide"), (PR, "print_subject"),
            (findui, "is_find_family_widget"), (PR, "command_name"),
-           (PR, "log_traceback"), (PR, "say")]
+           (PR, "log_traceback"), (PR, "say"), (PR, "answered")]
 broken = []
 for module, name in callees:
     real = getattr(module, name)
