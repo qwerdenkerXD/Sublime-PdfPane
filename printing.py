@@ -87,6 +87,11 @@ MARKS_FAILED = ("PdfPane: could not add your unsaved marks to the print -- "
                 "save (ctrl+s) and print again")
 NOT_ALLOWED = ("PdfPane: this PDF does not allow printing -- \"PdfPane: "
                "Open in external viewer\" may")
+# What the page says for those, after "PdfPane could not prepare these
+# pages: " (printout.FAILED_TEXT).
+NOT_ALLOWED_WORDS = "this PDF does not allow printing"
+MARKS_WORDS = ("your unsaved marks could not be added -- save (ctrl+s) and "
+               "print again")
 NO_BROWSER = "PdfPane: no browser opened the pages -- see the console"
 PROGRESS = "PdfPane: preparing pages for printing -- %d of %d"
 PREPARED = "PdfPane: prepared %s for printing in %.1f s"
@@ -459,7 +464,12 @@ def ask_pages(subject, window, invoking, viewer, initial="all"):
 # ------------------------------------------------------------------ job
 
 class _Refused(Exception):
-    """The job ends with this line before any browser opened."""
+    """The job ends with this status line. Before the browser opened its
+    folder goes; after, the page ends failed and shows `words`."""
+
+    def __init__(self, line, words=None):
+        Exception.__init__(self, line)
+        self.words = words or line
 
 
 class Job:
@@ -549,9 +559,13 @@ class Job:
             else:
                 self._abandon()
         except _Refused as e:
-            self._claim("failed")
-            self._abandon()
-            _post(self.window, str(e))
+            if self.opened:
+                # The page is up: it says why, in its failed state.
+                self._stop("failed", e.words, line=str(e))
+            else:
+                self._claim("failed")
+                self._abandon()
+                _post(self.window, str(e))
         except Exception as e:
             writing = isinstance(e, (R.PrintFailed, OSError))
             if writing:
@@ -655,6 +669,25 @@ class Job:
                                        pages(self.total), estimate))
         self._copy()
         source = self._at(printout.SOURCE)
+        # The page, and the browser, as soon as the copy is there: the
+        # sizes are the copy's, and neither the marks nor the print rules
+        # change one. The rest -- the marks, the print rules over the whole
+        # document, the permission -- runs behind the page's progress line
+        # (on MuPDF the rules took 14-28 s for 338 pages before the browser
+        # opened, measured by the dev rig 2026-10-16). Whatever refuses from
+        # here ends the page in its failed state, said on it and in the
+        # status bar, and never prints.
+        boxes = self._call(self.backend.geometry, source, self.password)
+        self._check()
+        chosen = [p for p in self.pages if 0 < p <= len(boxes)]
+        planned, chunks, workers = self._plan([(p, boxes[p - 1])
+                                               for p in chosen])
+        sheets = [(p, boxes[p - 1].w_pt, boxes[p - 1].h_pt) for p in chosen]
+        stem = os.path.splitext(self.name)[0]
+        with open(self._at(printout.PAGE), "w", encoding="utf-8") as f:
+            f.write(printout.build(stem, sheets, self.backend.print_ext))
+        self._state("running")
+        self._open()
         if self.marks:
             try:
                 self._call(V.write_pending, self.backend, source,
@@ -666,23 +699,13 @@ class Job:
                 print("PdfPane: the unsaved marks could not be written "
                       "into the print copy:")
                 traceback.print_exc()
-                raise _Refused(MARKS_FAILED)
+                raise _Refused(MARKS_FAILED, MARKS_WORDS)
         self._check()
         if not self._call(self.backend.prepare_print, self.runner, source,
                           self.password):
-            raise _Refused(NOT_ALLOWED)
-        boxes = self._call(self.backend.geometry, source, self.password)
+            raise _Refused(NOT_ALLOWED, NOT_ALLOWED_WORDS)
         self._check()
-        chosen = [p for p in self.pages if 0 < p <= len(boxes)]
-        planned, chunks, workers = self._plan([(p, boxes[p - 1])
-                                               for p in chosen])
         self._scratch(chunks, workers)
-        sheets = [(p, boxes[p - 1].w_pt, boxes[p - 1].h_pt) for p in chosen]
-        stem = os.path.splitext(self.name)[0]
-        with open(self._at(printout.PAGE), "w", encoding="utf-8") as f:
-            f.write(printout.build(stem, sheets, self.backend.print_ext))
-        self._state("running")
-        self._open()
         self._chunks(planned, chunks, workers)
         os.unlink(source)
         if not self._claim("done"):

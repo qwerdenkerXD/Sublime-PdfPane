@@ -169,10 +169,17 @@ own text goes to the console only.
 
 **Decided without asking him** (README *Printing* carries the residues): no dpi setting;
 the two refusals above; the delegate order; the whole find family counts as the PDF's
-field; arguments are forwarded unchanged. **Still to be measured** (dev rig J1-J8, then
-VERIFY §9): the range thresholds (provisionally 50 MuPDF / 15 Poppler pages, for a 10 s
-bar), re-measured once the PNMs stay on WSL's side, and everything the browser and the
-printer show.
+field; arguments are forwarded unchanged. **The range thresholds** (his decision
+2026-10-16, from the dev rig's J6 on a2e5930): more than 30 pages on MuPDF (0.13 s a page +
+1.9 s quiet, about double under load), more than 15 on Poppler (0.16 s + 2.8 s quiet). **The
+browser opens right after the copy** (same day): the page's sizes are the copy's, and the
+marks, the print rules over the whole document and the permission run behind its progress
+line -- on MuPDF the rules alone had kept 338 pages from the browser for 14-28 s. What
+refuses from there (no permission, the marks) ends the page failed, said on it and in the
+status bar, and cleans like a failed job. The bake stays one pass over the whole copy: a
+bake per chunk would be one incremental save per chunk into one file the chunks are
+drawing from at once. **Still to be seen** (VERIFY §9): what the browser and the printer
+show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 

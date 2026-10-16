@@ -342,8 +342,10 @@ a PDF tab opens the document's pages in your browser, the way Sublime prints
 any other file, and the browser's print dialog does the rest: the printer,
 the range, the copies, the preview. Each page is drawn at 300 dpi on a sheet
 of its own size and orientation, with no margin and no scaling. The tab
-opens at once and fills in under *Preparing page k of N…*; the dialog comes
-up when the last page is in.
+opens as soon as the print's copy of the PDF is made and fills in under
+*Preparing page k of N…*; the dialog comes up when the last page is in. If
+the PDF turns out not to allow printing, or your unsaved marks cannot be
+added, the tab says so instead and never prints.
 
 What is on the paper is the document as a printer would have it:
 
@@ -358,7 +360,7 @@ What is on the paper is the document as a printer would have it:
 - **Hairlines are solid.** A line thinner than the paper's pixel prints as
   one solid pixel rather than as a grey dotted trace.
 
-A long document — more than 50 pages on MuPDF, 15 on Poppler — asks which
+A long document — more than 30 pages on MuPDF, 15 on Poppler — asks which
 pages first (`3`, `5-7`, `-5`, `7-`, `1,3,7-9`, or `all`; Enter on an empty
 answer is all, and a page outside the document asks again), and says about
 how much disk the print takes (a page of text takes less, a photograph more). *PdfPane: Cancel printing* stops the preparation, and

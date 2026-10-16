@@ -189,7 +189,7 @@ class FakeBackend:
     name = "mupdf"
     mode = "native"
     print_ext = "jpg"
-    print_threshold = 50
+    print_threshold = R.MuPdfBackend.print_threshold
 
     def __init__(self, boxes=None, allow=True, cairo=True, reasons=None,
                  hook=None):

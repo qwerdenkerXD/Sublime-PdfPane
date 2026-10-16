@@ -231,6 +231,12 @@ class TestChunks(unittest.TestCase):
         self.assertTrue(R.may_start([10000000, 20000000], 20000000))
         self.assertFalse(R.may_start([10000000, 20000000], 20000001))
 
+    def test_the_range_thresholds(self):
+        # His decision, 2026-10-16, from the dev rig's J6: the prompt asks
+        # for more than this many pages.
+        self.assertEqual(R.MuPdfBackend.print_threshold, 30)
+        self.assertEqual(R.PopplerBackend.print_threshold, 15)
+
     def test_the_timeout(self):
         self.assertEqual(R.chunk_timeout(0), 120.0)
         self.assertEqual(R.chunk_timeout(10000000), 150.0)

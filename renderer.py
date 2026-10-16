@@ -1458,8 +1458,10 @@ class Backend:
 
     # Printing (printing.py): the image type a print page is written as,
     # and how many pages a document may have before Print asks which --
-    # for a bar of about 10 s from the click to the dialog. Provisional
-    # until measured on the reader's machine (docs/VERIFY.md).
+    # for a bar of about 10 s from the click to the dialog. Measured on his
+    # machine (the dev rig's J6, 2026-10-16): MuPDF 0.13 s a page + 1.9 s
+    # quiet and about twice that under load, so 30; Poppler 0.16 s + 2.8 s
+    # quiet, 0.22 s + 8 s loaded, so 15.
     print_ext = "png"
     print_threshold = 15
 
@@ -2178,7 +2180,7 @@ class MuPdfBackend(Backend):
     supports_tint = True
     speed_factor = 1.0
     print_ext = "jpg"
-    print_threshold = 50
+    print_threshold = 30
 
     def usable(self):
         """Reject a mutool built without JavaScript.

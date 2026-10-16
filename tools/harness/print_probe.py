@@ -821,17 +821,20 @@ check("T19 not enough space for the next chunk: a job failure, the disk "
       == PR.DISK_FULL and window.status[-1:] == [PR.FAILED % PR.DISK_FULL],
       repr((job.final, window.status[-1:])))
 
-# --- the range prompt above the threshold, not below
+# --- the range prompt above the threshold, not below (MuPDF's: the fake's
+# threshold is the real backend's)
+AT = FakeBackend.print_threshold
+ABOVE = AT + 1
 reset()
-view, viewer = pdf_tab(window, pages=51)
+view, viewer = pdf_tab(window, pages=ABOVE)
 del window.panels[:]
 html_print(view)
 check("T19 above the threshold: the range prompt",
       len(window.panels) == 1 and PR._job is None)
 caption, initial, on_done = window.panels[0]
-mb = printout.estimate_mb(51 * 2481 * 3508, "jpg")
+mb = printout.estimate_mb(ABOVE * 2481 * 3508, "jpg")
 check("T19 its caption and its prefill",
-      caption == PR.RANGE_CAPTION % (51, mb) and initial == "all", caption)
+      caption == PR.RANGE_CAPTION % (ABOVE, mb) and initial == "all", caption)
 on_done("2-3, 7")
 job = PR._job
 check("T19 an answer prints those pages", job is not None
@@ -839,39 +842,47 @@ check("T19 an answer prints those pages", job is not None
 wait_job(job)
 check("T19 and only those", job_state(job)["done"] == [2, 3, 7])
 reset()
-view, viewer = pdf_tab(window, pages=51)
+view, viewer = pdf_tab(window, pages=ABOVE)
 del window.panels[:]
 html_print(view)
 window.panels[0][2]("7-3")
 sublime.drain()
 check("T19 a bad range says how one looks and asks again with it",
-      printout.RANGE_HINT % 51 in window.status and len(window.panels) == 2
+      printout.RANGE_HINT % ABOVE in window.status and len(window.panels) == 2
       and window.panels[1][1] == "7-3" and PR._job is None)
 window.panels[1][2]("all")
 check("T19 Enter on all prints all", PR._job is not None
-      and PR._job.pages == list(range(1, 52)))
+      and PR._job.pages == list(range(1, ABOVE + 1)))
 wait_job(PR._job)
 reset()
-view, viewer = pdf_tab(window, pages=51)
+view, viewer = pdf_tab(window, pages=ABOVE)
 html_print(view)
 window.panels[0][2]("40-60")
 sublime.drain()
 check("P2 a range outside the document asks again, naming the page count",
       window.status[-1:] == ["PdfPane: pages look like 3, 5-7 or all, from "
-                             "1 to 51"] and len(window.panels) == 2
-      and "all 51" in window.panels[1][0] and PR._job is None,
+                             "1 to %d" % ABOVE] and len(window.panels) == 2
+      and "all %d" % ABOVE in window.panels[1][0] and PR._job is None,
       repr((window.status[-1:], window.panels[1:])))
 window.panels[1][2]("")
 check("P2 and an empty answer prints all", PR._job is not None
-      and PR._job.pages == list(range(1, 52)))
+      and PR._job.pages == list(range(1, ABOVE + 1)))
 wait_job(PR._job)
 reset()
-view, viewer = pdf_tab(window, pages=50)
+view, viewer = pdf_tab(window, pages=AT)
 del window.panels[:]
 html_print(view)
 check("T19 at the threshold: no prompt, the job starts",
       not window.panels and PR._job is not None)
 wait_job(PR._job)
+
+
+def listing(folder):
+    """What a folder holds, sorted; None when it is gone."""
+    try:
+        return sorted(os.listdir(folder))
+    except OSError:
+        return None
 
 
 # --- a failed marks write stops the job
@@ -889,10 +900,18 @@ with quiet():
     html_print(view)
     job = PR._job
     wait_job(job)
-check("T19 a failed marks write: the line, no browser, nothing drawn",
-      PR.MARKS_FAILED in window.status and not BROWSER.opened
+check("T19 a failed marks write, the browser already open: the status line, "
+      "nothing drawn", window.status[-1:] == [PR.MARKS_FAILED]
+      and len(BROWSER.opened) == 1
       and not [c for c in backend.calls if isinstance(c, tuple)],
       repr(window.status[-1:]))
+check("T19 ... the page says so and ends failed, never to print",
+      job_state(job)["state"] == "failed"
+      and job_state(job)["reason"] == PR.MARKS_WORDS, repr(job_state(job)))
+check("T19 ... and the folder is a failed job's: the page, its state, the "
+      "marker", listing(job.folder) == [
+          "pdfpane-print.json", "print.html", "state.js"],
+      repr(listing(job.folder)))
 check("T19 and the tab's marks are still pending", len(viewer.pending) == 1)
 
 # --- the file changing during the copy
@@ -951,9 +970,46 @@ view, viewer = pdf_tab(window, backend=backend, pages=2)
 html_print(view)
 job = PR._job
 wait_job(job)
-check("T19 a no-print document: the line, and no browser",
-      PR.NOT_ALLOWED in window.status and not BROWSER.opened
-      and not os.path.exists(job.folder), repr(window.status[-1:]))
+check("T19 a no-print document, the browser already open: the status line",
+      window.status[-1:] == [PR.NOT_ALLOWED] and len(BROWSER.opened) == 1,
+      repr(window.status[-1:]))
+check("T19 ... the page says it does not allow printing, and ends failed",
+      job_state(job)["state"] == "failed"
+      and job_state(job)["reason"] == PR.NOT_ALLOWED_WORDS,
+      repr(job_state(job)))
+check("T19 ... nothing drawn, and the folder a failed job's",
+      not [c for c in backend.calls if isinstance(c, tuple)]
+      and listing(job.folder) == [
+          "pdfpane-print.json", "print.html", "state.js"],
+      repr(listing(job.folder)))
+
+# --- the browser opens before the print rules, however long they take
+class SlowRules(FakeBackend):
+    def prepare_print(self, runner, pdf, password=None, timeout=120):
+        self.calls.append(("rules begin", len(BROWSER.opened)))
+        time.sleep(1.0)
+        return FakeBackend.prepare_print(self, runner, pdf, password,
+                                         timeout)
+
+
+reset()
+backend = SlowRules()
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
+written = []
+backend.write_annotations = lambda *a, **k: written.append(
+    len(BROWSER.opened)) or 1
+html_print(view)
+job = PR._job
+wait_job(job)
+check("T19 with a slow print-rules pass the browser opens before it starts",
+      ("rules begin", 1) in backend.calls and job.final == "done",
+      repr(backend.calls[:3]))
+check("T19 and before the unsaved marks are written", written == [1],
+      repr(written))
+check("T19 and before any page is drawn", BROWSER.opened and not [
+    n for n in BROWSER.opened[0][1] if n.startswith("page-")])
 
 # --- Poppler without pdftocairo
 reset()
@@ -1192,7 +1248,11 @@ def held(path, *a, **k):
     return real_unlink(path, *a, **k)
 
 
-view, viewer = pdf_tab(window, backend=FakeBackend(allow=False), pages=2)
+# Before the browser opens: the PDF that kept changing while it was copied.
+view, viewer = pdf_tab(window, pages=2)
+stamps = iter(range(100))
+real_stamp = PR._stamp
+PR._stamp = lambda path: next(stamps)
 os.unlink = held
 try:
     html_print(view)
@@ -1200,6 +1260,7 @@ try:
     wait_job(job)
 finally:
     os.unlink = real_unlink
+    PR._stamp = real_stamp
 left = sorted(os.listdir(job.folder)) if os.path.isdir(job.folder) else []
 check("F2 an abandoned job whose source.pdf will not go keeps its marker",
       left == ["pdfpane-print.json", "source.pdf"], repr(left))

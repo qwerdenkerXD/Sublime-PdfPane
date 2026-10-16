@@ -592,8 +592,9 @@ suite, `print_probe.py` and `tools/print/`'s Chromium checks; the dev rig's
 jobs J1–J8 come next. What is left here needs your eye, your printer or
 your machine.
 
-- [ ] **File ▸ Print… on `verify.pdf`.** **Looks like:** the browser opens
-      with *verify (printout)*; the sheets fill in under *Preparing page k of
+- [ ] **File ▸ Print… on `verify.pdf`.** **Looks like:** the range prompt
+      first (70 pages, more than MuPDF's 30) -- Enter; the browser opens at
+      once with *verify (printout)*; the sheets fill in under *Preparing page k of
       70…*; then the dialog: 70 pages, no margins, 17 and 18 landscape, 19
       A5, and page 69 reading *page 69 could not be drawn*. **Log:**
       `PdfPane: prepared 70 pages for printing in … s`.
@@ -606,6 +607,10 @@ your machine.
 - [ ] **Dark mode on: white paper in the preview.** A search up plus an
       unsaved highlight: no search colour on the paper, and the highlight
       prints YELLOW.
+- [ ] **A PDF that does not allow printing** (`tests/fixtures/print/noprint.pdf`).
+      **Looks like:** the browser opens, then *PdfPane could not prepare these
+      pages: this PDF does not allow printing*, no dialog, and the status line
+      says to open it in the external viewer.
 - [ ] **The dialog's defaults:** no date, title or `file:///` header or
       footer on the sheets.
 - [ ] **A real printer, A4:** what happens to page 19 (A5) and page 17
