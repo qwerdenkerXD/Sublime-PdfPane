@@ -246,8 +246,11 @@ job in flight — that is how the links race above was reproduced.
   recording browser: the URL before the first page, a browser that does
   not open, the progress line, cancel off the UI thread and between two
   processes, the final-state rule, ENOSPC, the free-space and permission
-  refusals, the range prompt, the memory budget. And once with the real
-  mutool: unsaved marks print as saved.
+  refusals, the range prompt, the memory budget. Which finished folders a
+  new print, an unload and a load remove (the newest done one stays until
+  the next load), what a failed write says, and the WSL-side folder a
+  wsl.exe MuPDF puts its PNMs in, with every way it is removed. And once
+  with the real mutool: unsaved marks print as saved.
 
 - `render_fail_probe.py` — **why a page did not come back.** Through the
   real render worker and `deliver()`: verify.pdf's page 69 with the real

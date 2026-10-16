@@ -225,7 +225,7 @@ class FakeBackend:
         return self.boxes
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
-                    timeout=120, key=0):
+                    timeout=120, key=0, scratch=None):
         with self.lock:
             self.calls.append(("print_chunk", list(pages)))
         if self.hook is not None:
@@ -351,8 +351,11 @@ def html_print(view, **args):
 
 def job_state(job):
     path = os.path.join(job.folder, printout.STATE)
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return {"state": None, "done": [], "failed": None, "reason": None}
     return json.loads(text[len("pdfpanePrint("):text.rindex(")")])
 
 
@@ -1021,18 +1024,100 @@ def full_disk(runner, pages):
 backend = FakeBackend(hook=full_disk,
                       boxes=[R.PageBox(595.276, 841.89)] * 8)
 view, viewer = pdf_tab(window, backend=backend, pages=8)
-with quiet():
+with quiet() as said:
     html_print(view)
     job = PR._job
     wait_job(job)
 state = job_state(job)
-check("T19 ENOSPC: the job fails with the reason",
-      state["state"] == "failed" and "No space left" in state["reason"],
+check("T19 ENOSPC: the job fails, the page saying the disk is full",
+      state["state"] == "failed" and state["reason"] == PR.DISK_FULL,
       repr(state))
 check("T19 with no could-not-be-drawn sheets", state["failed"] == {})
-check("T19 and the status names it",
-      any(s.startswith("PdfPane: printing failed") and "No space" in s
-          for s in window.status), repr(window.status))
+check("P3 ENOSPC: the status in plain words, the OS's own in the console",
+      window.status[-1:] == ["PdfPane: printing failed -- the disk is full"]
+      and "No space left on device" in said.getvalue(), repr(window.status))
+
+# --- P3: what a failed write says -- plain words in the status bar (and
+# on the page), the tool's own text in the console only.
+real_usage = shutil.disk_usage
+full = [False]
+
+
+def usage(path):
+    free = 1000 if full[0] else 10 ** 12
+    return types.SimpleNamespace(free=free, total=10 ** 12, used=0)
+
+
+def failing(error, fill=False):
+    def hook(runner, pages):
+        if fill:
+            full[0] = True
+        raise error
+    return hook
+
+
+for label, error, fill, words, tool_text in (
+        ("a Write Error while the free-space check shows the disk full",
+         R.PrintFailed(R.PRINT_WRITE, "libpng error: Write Error"), True,
+         PR.DISK_FULL, "libpng error: Write Error"),
+        ("a tool killed by a signal, the disk full",
+         R.PrintFailed(R.PRINT_WRITE, "killed by signal 11 | libpng error: "
+                       "Write Error"), True, PR.DISK_FULL, "signal 11"),
+        ("a Write Error with room on the disk",
+         R.PrintFailed(R.PRINT_WRITE, "libpng error: Write Error"), False,
+         R.PRINT_WRITE, "libpng error: Write Error"),
+        ("a page cut short with room on the disk",
+         R.PrintFailed(R.PRINT_CUT, "page 2 came back cut short"), False,
+         R.PRINT_CUT, "page 2 came back cut short"),
+        ("a tool that would not start",
+         R.PrintFailed("mutool would not start", "FileNotFoundError: no "
+                       "mutool"), False, "mutool would not start",
+         "FileNotFoundError"),
+        ("an OSError that is not the disk",
+         PermissionError(13, "Access is denied"), False, R.PRINT_WRITE,
+         "Access is denied")):
+    reset()
+    full[0] = False
+    shutil.disk_usage = usage
+    try:
+        view, viewer = pdf_tab(window, backend=FakeBackend(
+            hook=failing(error, fill)), pages=2)
+        with quiet() as said:
+            html_print(view)
+            job = PR._job
+            wait_job(job)
+    finally:
+        shutil.disk_usage = real_usage
+    status = window.status[-1:]
+    check("P3 %s: the status says %r" % (label, words),
+          status == [PR.FAILED % words] and job_state(job)["reason"] == words,
+          repr(status))
+    check("P3 %s: the tool's text in the console only" % label,
+          tool_text in said.getvalue()
+          and not any(tool_text in line for line in window.status))
+
+# ENOSPC before any browser opened (the copy): the same plain words.
+reset()
+real_copy = PR.Job._copy
+
+
+def full_copy(self):
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+PR.Job._copy = full_copy
+try:
+    view, viewer = pdf_tab(window, pages=2)
+    with quiet() as said:
+        html_print(view)
+        job = PR._job
+        wait_job(job)
+finally:
+    PR.Job._copy = real_copy
+check("P3 the disk full during the copy: plain words, no browser",
+      window.status[-1:] == [PR.FAILED % PR.DISK_FULL] and not BROWSER.opened
+      and "No space left on device" in said.getvalue()
+      and not os.path.exists(job.folder), repr(window.status[-1:]))
 
 # --- the free-space refusals
 reset()
@@ -1064,9 +1149,10 @@ html_print(view)
 job = PR._job
 wait_job(job)
 shutil.disk_usage = real_usage
-check("T19 not enough space for the next chunk: a job failure",
-      job.final == "failed" and "not enough space" in job_state(job)
-      ["reason"], repr(job.final))
+check("T19 not enough space for the next chunk: a job failure, the disk "
+      "full", job.final == "failed" and job_state(job)["reason"]
+      == PR.DISK_FULL and window.status[-1:] == [PR.FAILED % PR.DISK_FULL],
+      repr((job.final, window.status[-1:])))
 
 # --- the range prompt above the threshold, not below
 reset()
@@ -1092,10 +1178,24 @@ html_print(view)
 window.panels[0][2]("7-3")
 sublime.drain()
 check("T19 a bad range says how one looks and asks again with it",
-      printout.RANGE_HINT in window.status and len(window.panels) == 2
+      printout.RANGE_HINT % 51 in window.status and len(window.panels) == 2
       and window.panels[1][1] == "7-3" and PR._job is None)
 window.panels[1][2]("all")
 check("T19 Enter on all prints all", PR._job is not None
+      and PR._job.pages == list(range(1, 52)))
+wait_job(PR._job)
+reset()
+view, viewer = pdf_tab(window, pages=51)
+html_print(view)
+window.panels[0][2]("40-60")
+sublime.drain()
+check("P2 a range outside the document asks again, naming the page count",
+      window.status[-1:] == ["PdfPane: pages look like 3, 5-7 or all, from "
+                             "1 to 51"] and len(window.panels) == 2
+      and "all 51" in window.panels[1][0] and PR._job is None,
+      repr((window.status[-1:], window.panels[1:])))
+window.panels[1][2]("")
+check("P2 and an empty answer prints all", PR._job is not None
       and PR._job.pages == list(range(1, 52)))
 wait_job(PR._job)
 reset()
@@ -1255,37 +1355,98 @@ check("T20 hidden again once it is done",
 
 # ------------------------------------------- the folders left behind (F1-F3)
 
-def aged(path, seconds=7200):
-    then = time.time() - seconds
+def done_job(pages=2):
+    view, viewer = pdf_tab(window, pages=pages)
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+    return job
+
+
+def sweep_thread_done():
+    for thread in threading.enumerate():
+        if thread.name == "PdfPane print sweep":
+            thread.join(10)
+
+
+def older_mtime(path):
+    then = time.time() - 7200
     os.utime(path, (then, then))
 
 
-# F1: a DONE job's folder is the running job's no longer, so the sweep an
-# hour after it, and the next print's own sweep, may take it.
+# P1 (his rule, 2026-10-16): no timer and no age. The most recent FINISHED
+# print keeps its folder -- its dialog may still be open -- until the next
+# print starts (a) or Sublime closes (b) leaves a newer one; at the next
+# plugin load (c) nothing can use them and all go. "Most recent" is the
+# job's own record in its marker, never a file's mtime.
 reset()
-view, viewer = pdf_tab(window, pages=2)
-html_print(view)
-job = PR._job
-wait_job(job)
+first = done_job()
 check("F1 a done job no longer holds the running job's place",
-      job.final == "done" and PR._running_folder is None,
+      first.final == "done" and PR._running_folder is None,
       repr(PR._running_folder))
-aged(job.folder)
-with quiet():
-    PR.sweep_now()                      # what the timer runs at 3660 s
-check("F1 so the sweep an hour later takes its folder",
-      not os.path.exists(job.folder))
-reset()
-view, viewer = pdf_tab(window, pages=2)
-html_print(view)
-first = PR._job
-wait_job(first)
-aged(first.folder)
+with open(os.path.join(first.folder, printout.MARKER)) as f:
+    record = json.load(f)
+check("P1 a done job's marker says so, with its stamp",
+      record.get("state") == "done" and isinstance(record.get("created"), int))
+older_mtime(first.folder)               # an mtime says nothing here
+gate = threading.Event()
+view, viewer = pdf_tab(window, backend=FakeBackend(
+    hook=lambda runner, pages: gate.wait(10)), pages=2)
 html_print(view)
 second = PR._job
+wait_for(lambda: second.opened)
+check("P1a print A done, print B starts while A's dialog may be open: A stays",
+      os.path.isdir(first.folder))
+with quiet():
+    PR.sweep_now(keep_latest=False)
+check("P1 a running job's folder is never touched, by any sweep",
+      os.path.isdir(second.folder)
+      and "print.html" in os.listdir(second.folder))
+gate.set()
 wait_job(second)
-check("F1 and so does the next print's sweep",
-      not os.path.exists(first.folder) and os.path.isdir(second.folder))
+reset()
+first = done_job()
+second = done_job()
+check("P1a A and B done: both folders there (A kept when B started)",
+      os.path.isdir(first.folder) and os.path.isdir(second.folder))
+third = done_job()
+check("P1a C starting: A goes, B (the newest done then) stays",
+      not os.path.exists(first.folder) and os.path.isdir(second.folder)
+      and os.path.isdir(third.folder))
+
+# A cancelled job leaves a folder that is not a print anyone can use: the
+# next print's sweep takes it even though it is the newest.
+reset()
+gate = threading.Event()
+view, viewer = pdf_tab(window, backend=FakeBackend(
+    hook=lambda runner, pages: gate.wait(10)), pages=2)
+html_print(view)
+cancelled = PR._job
+wait_for(lambda: cancelled.opened)
+cancelled.cancel()
+gate.set()
+wait_job(cancelled)
+fourth = done_job()
+check("P1 a cancelled job's folder goes at the next print, the done one stays",
+      not os.path.exists(cancelled.folder) and os.path.isdir(third.folder))
+
+# (b) Sublime closing / the plugin unloading.
+reset()
+fifth = done_job()
+check("P1b two done folders, then unload: the older goes",
+      os.path.isdir(fourth.folder) and os.path.isdir(fifth.folder))
+PR.plugin_unloaded()
+check("P1b ... the older goes, the newest done stays",
+      not os.path.exists(fourth.folder) and os.path.isdir(fifth.folder))
+
+# (c) the next plugin load: all of them.
+PR.plugin_loaded()
+sweep_thread_done()
+check("P1c the next plugin load takes every finished folder",
+      not os.path.exists(fifth.folder)
+      and not [n for n in os.listdir(FOLDER)
+               if n.startswith(printout.JOB_PREFIX)],
+      repr(os.listdir(FOLDER)))
 
 # F2: a job abandoned before the browser opened whose source.pdf will not
 # go (Windows: a tool still holds it) keeps its marker, so a later sweep
@@ -1310,7 +1471,6 @@ finally:
 left = sorted(os.listdir(job.folder)) if os.path.isdir(job.folder) else []
 check("F2 an abandoned job whose source.pdf will not go keeps its marker",
       left == ["pdfpane-print.json", "source.pdf"], repr(left))
-aged(job.folder)
 with quiet():
     PR.sweep_now()
 check("F2 and the next sweep, the file free again, takes the folder",
@@ -1333,6 +1493,150 @@ sublime.drain()                         # then the queued open runs
 check("F3 a cancel with the open queued: the open hands the browser nothing",
       queued and not BROWSER.opened and not os.path.exists(job.folder),
       "queued=%r opened=%r" % (queued, BROWSER.opened))
+
+
+# ------------------------------------------- R10: the WSL-side folder
+
+WSL_TMP = os.path.join(TMP, "wsl side", "tmp")
+os.makedirs(WSL_TMP)
+
+
+class WslBackend(FakeBackend):
+    """A MuPDF through wsl.exe: its PNMs go to a folder of the job's own
+    under the WSL side's /tmp (here WSL_TMP), its JPEGs to the job folder."""
+
+    mode = "wsl"
+
+    def __init__(self, free=10 ** 12, available=True, **k):
+        FakeBackend.__init__(self, **k)
+        self.free = free
+        self.available = available
+        self.scratches = []
+        self.seen = []
+
+    def print_scratch(self, runner, name, timeout=30):
+        if not self.available:
+            return None
+        path = os.path.join(WSL_TMP, name)
+        os.makedirs(path)
+        self.scratches.append(path)
+        return (path, path, self.free)
+
+    def scratch_free(self, runner, scratch, timeout=30):
+        return self.free
+
+    def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
+                    timeout=120, key=0, scratch=None):
+        self.seen.append(scratch)
+        if scratch is not None:
+            for n in pages:             # what mutool draw leaves there
+                with open(os.path.join(scratch[1], "page-%04d.pnm" % n),
+                          "w") as f:
+                    f.write("x")
+        result = FakeBackend.print_chunk(self, runner, pdf, out_dir, pages,
+                                         dpi, password, timeout, key, scratch)
+        if scratch is not None:
+            for n in pages:
+                os.unlink(os.path.join(scratch[1], "page-%04d.pnm" % n))
+        return result
+
+
+def marker_of(job):
+    with open(os.path.join(job.folder, printout.MARKER)) as f:
+        return json.load(f)
+
+
+reset()
+backend = WslBackend(boxes=[R.PageBox(595.276, 841.89)] * 3)
+view, viewer = pdf_tab(window, backend=backend, pages=3)
+gate = threading.Event()
+backend.hook = lambda runner, pages: gate.wait(10)
+html_print(view)
+job = PR._job
+wait_for(lambda: job.opened)
+scratch = backend.scratches[0] if backend.scratches else None
+check("R10 through wsl.exe the job has a folder of its own on WSL's side",
+      scratch is not None and os.path.basename(scratch)
+      == os.path.basename(job.folder))
+check("R10 named in the marker before anything is written there",
+      marker_of(job).get("scratch") == scratch)
+gate.set()
+wait_job(job)
+check("R10 every chunk was handed it",
+      backend.seen and all(x is not None and x[1] == scratch
+                           for x in backend.seen))
+check("R10 done: it is gone, and the marker no longer names it",
+      not os.path.exists(scratch) and "scratch" not in marker_of(job)
+      and job_state(job)["state"] == "done")
+
+for label, how in (("cancel", "cancel"), ("unload", "unload")):
+    reset()
+    gate = threading.Event()
+    backend = WslBackend(hook=lambda runner, pages: gate.wait(10),
+                         boxes=[R.PageBox(595.276, 841.89)] * 2)
+    view, viewer = pdf_tab(window, backend=backend, pages=2)
+    html_print(view)
+    job = PR._job
+    wait_for(lambda: job.opened)
+    if how == "cancel":
+        job.cancel()
+    else:
+        PR.plugin_unloaded()
+    gate.set()
+    wait_job(job)
+    check("R10 %s: the WSL-side folder is gone too" % label,
+          backend.scratches and not os.path.exists(backend.scratches[0]))
+
+# A WSL-side folder that will not go keeps the job's marker (which names
+# it), so the next sweep comes back for both.
+reset()
+gate = threading.Event()
+backend = WslBackend(hook=lambda runner, pages: gate.wait(10),
+                     boxes=[R.PageBox(595.276, 841.89)] * 2)
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+html_print(view)
+job = PR._job
+wait_for(lambda: job.opened)
+real_clear = printout.clear_scratch
+printout.clear_scratch = lambda path, name: False if path else True
+job.cancel()
+gate.set()
+wait_job(job)
+printout.clear_scratch = real_clear
+check("R10 a WSL-side folder that will not go: the marker stays, naming it",
+      marker_of(job).get("scratch") == backend.scratches[0]
+      and os.path.isdir(backend.scratches[0]))
+with quiet():
+    PR.sweep_now(keep_latest=False)
+check("R10 and the next sweep takes both",
+      not os.path.exists(backend.scratches[0])
+      and not os.path.exists(job.folder))
+
+# WSL's /tmp not to be had, or without room: the PNMs go to the job folder
+# (today's way, slower), said once in the console.
+for label, kw in (("not to be had", dict(available=False)),
+                  ("without room", dict(free=1000))):
+    reset()
+    backend = WslBackend(boxes=[R.PageBox(595.276, 841.89)] * 2, **kw)
+    view, viewer = pdf_tab(window, backend=backend, pages=2)
+    with quiet() as said:
+        html_print(view)
+        job = PR._job
+        wait_job(job)
+    check("R10 WSL's /tmp %s: the job folder takes the PNMs, and says so"
+          % label, job.final == "done" and backend.seen
+          and all(x is None for x in backend.seen)
+          and "WSL's /tmp could not take" in said.getvalue()
+          and not os.listdir(WSL_TMP), repr(os.listdir(WSL_TMP)))
+
+# Natively nothing changes: no WSL-side folder is asked for.
+reset()
+view, viewer = pdf_tab(window, pages=2)
+html_print(view)
+job = PR._job
+wait_job(job)
+check("R10 natively: no WSL-side folder, no scratch in the marker",
+      "scratch" not in marker_of(job) and job.scratch is None)
 
 
 # --------------------------------------------- pdftocairo beside pdftoppm

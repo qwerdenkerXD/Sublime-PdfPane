@@ -359,12 +359,16 @@ What is on the paper is the document as a printer would have it:
   one solid pixel rather than as a grey dotted trace.
 
 A long document — more than 50 pages on MuPDF, 15 on Poppler — asks which
-pages first (`3`, `5-7`, `-5`, `7-`, `1,3,7-9`, or `all`), and says how much
-disk the print takes. *PdfPane: Cancel printing* stops the preparation, and
+pages first (`3`, `5-7`, `-5`, `7-`, `1,3,7-9`, or `all`; Enter on an empty
+answer is all, and a page outside the document asks again), and says about
+how much disk the print takes (a page of text takes less, a photograph more). *PdfPane: Cancel printing* stops the preparation, and
 while one runs *File ▸ Cancel Printing* does too. The pages are written to
-your temp folder (`~/Downloads` on Linux when it exists, as Sublime does)
-and removed once the job is an hour old: an hour after it, or, if Sublime
-closed before then, at the next print or the next start.
+your temp folder (`~/Downloads` on Linux when it exists, as Sublime does).
+No timer: the next print removes every earlier one's pages but the last
+finished print's, closing Sublime does the same, and the next start removes
+them all — so at most one finished print's pages stay on disk until the next
+start, the decrypted pages of a protected PDF included. A browser tab or
+dialog still open on an older print loses its pages when a newer one starts.
 
 With the focus in a panel — the console, a build's output, a note — Print
 from the menu or a key prints that panel, as Sublime does. From the palette
@@ -397,14 +401,14 @@ What it does not do, and where it can differ:
   sheet. A printer that cannot print to the edge may cut what lies there.
   Firefox and Safari are untested. If `.html` files open in an editor
   rather than a browser, see `print_using_browser` below.
-- **A protected PDF**'s decrypted page images stay in the temp folder for an
-  hour after printing — longer if Sublime closes before the hour is up, until
-  the next print or start after it; in `~/Downloads` on Linux a file manager
-  may make thumbnails of them.
+- **A protected PDF**'s decrypted page images stay in the temp folder while
+  that print is the last one finished, until the next start at the latest;
+  in `~/Downloads` on Linux a file manager may make thumbnails of them.
 - **Cancel stops the drawing at once, but not the two short steps before
   it**: writing your unsaved marks into the print's copy, and reading the
   copy's page sizes. They finish in their own time, usually a second or two;
-  a file one of them still holds stays behind, and a later sweep removes it.
+  a file one of them still holds stays behind, and the next print or start
+  removes it.
 - **A PDF that does not allow printing is refused**, even when it was opened
   with its owner password. A "print at low resolution only" permission is
   not honoured either — it refuses.
@@ -412,8 +416,11 @@ What it does not do, and where it can differ:
   PdfPane gave up on) says to print from one, instead of printing its bytes.
 - **A document that does not allow printing and is longer than the range
   threshold** asks for the pages before it says no.
-- **On Windows with the tools in WSL** the page images cross into WSL and
-  back; the first measurements of that cost are still to come.
+- **On Windows with MuPDF in WSL**, the large intermediate images stay on
+  WSL's side, in a folder of the print's own under WSL's `/tmp`, and only the
+  finished pages cross to Windows. If WSL's `/tmp` cannot take them, they go
+  to the temp folder as well, which is several times slower, and the console
+  says so. Poppler's pages are the finished images and always cross.
 
 ## Settings
 

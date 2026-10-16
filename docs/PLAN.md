@@ -147,14 +147,24 @@ compared before and after, the marks, the print rules and the permission, then
 q95 4:4:4; Poppler PNG, contiguous runs), under a 50 Mpx budget of in-flight largest
 pages. Cancel (palette, File ▸ Cancel Printing during a job, `plugin_unloaded`) sets one
 flag under one lock; the kills, the waits and the deletes run on the job's own thread.
-The first final state written to `state.js` wins. The sweep deletes only our names in
-`pdfpane-print-*` folders holding our marker, older than an hour, never through a link.
+The first final state written to `state.js` wins. **No timer and no age (his decision,
+2026-10-16):** a new print's start and the plugin unloading remove every finished job folder
+but the most recent DONE one -- by the stamp in its own marker, never a file's mtime -- and
+the next plugin load removes all of them; a running job's folder is never touched. The sweep
+deletes only our names in `pdfpane-print-*` folders holding our marker, never through a
+link, the marker last and only when everything else went. Through wsl.exe, MuPDF's PNMs go
+to a folder of the job's own under WSL's `/tmp` (the dev rig's J7: a 4-page chunk 11.3-12.5 s
+over 9p against 1.29-1.40 s there); the marker names it, and it is removed with the job by
+the same rules. On a write failure the status says plain words ("the disk is full" when the
+OS said ENOSPC, the tool said so, or the free-space check now shows it full), and the tool's
+own text goes to the console only.
 
 **Decided without asking him** (README *Printing* carries the residues): no dpi setting;
 the two refusals above; the delegate order; the whole find family counts as the PDF's
 field; arguments are forwarded unchanged. **Still to be measured** (dev rig J1-J8, then
 VERIFY §9): the range thresholds (provisionally 50 MuPDF / 15 Poppler pages, for a 10 s
-bar), the PNM's cost across 9p, and everything the browser and the printer show.
+bar), re-measured once the PNMs stay on WSL's side, and everything the browser and the
+printer show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 

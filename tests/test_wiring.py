@@ -1735,16 +1735,6 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
         self.assertIn("_scheme_given_up", self.code("_paper_from_tab_allowed"))
 
 
-def _tree(module):
-    with open(os.path.join(ROOT, module), encoding="utf-8") as fh:
-        return ast.parse(fh.read(), module)
-
-
-def _text(name):
-    with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
-        return fh.read()
-
-
 def _top_level(tree):
     """The statements a module runs at import, into `if` and `try` bodies,
     as load_module sees their bindings."""
@@ -1809,7 +1799,7 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
             self.assertNotIn(forbidden, methods)
 
     def test_it_never_returns_early_on_too_old(self):
-        self.assertNotIn("too_old", _text("printing.py"))
+        self.assertNotIn("too_old", _read("printing.py"))
 
     def test_no_module_binds_a_command_class_it_did_not_define(self):
         for module in _package_modules():
@@ -1836,13 +1826,13 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
                 self.fail("pdfpane.py imports names from printing")
 
     def test_the_removed_names_are_gone(self):
-        pdfpane = _text("pdfpane.py")
+        pdfpane = _read("pdfpane.py")
         for gone in ("_PRINT_COMMANDS", "_print_instead",
                      "PdfPanePrintWindowCommand", "pdf_pane_print_window",
                      "PdfPanePrintCommand", "_lpr_done", "_fell_back",
                      "to_viewer", '"lpr"', '"print")'):
             self.assertNotIn(gone, pdfpane, gone)
-        self.assertNotIn("to_viewer", _text("Default.sublime-commands"))
+        self.assertNotIn("to_viewer", _read("Default.sublime-commands"))
 
     def test_the_stale_sentences_are_corrected(self):
         stale = [
@@ -1858,7 +1848,7 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
             ("README.md", "a command chosen from a menu reaches no package"),
         ]
         for name, sentence in stale:
-            self.assertNotIn(sentence, _text(name), name)
+            self.assertNotIn(sentence, _read(name), name)
 
     def test_printout_is_pure(self):
         import run
@@ -1867,12 +1857,12 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
                                                           "printout.py")), [])
 
     def test_the_cancel_menu_item_shows_only_during_a_job(self):
-        menu = json.loads(strip_comments(_text("Main.sublime-menu")))
+        menu = json.loads(strip_comments(_read("Main.sublime-menu")))
         items = [c for c in menu[0]["children"]
                  if c.get("command") == "pdf_pane_cancel_printing"]
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0].get("args"), {"menu": True})
-        palette = json.loads(strip_comments(_text("Default.sublime-commands")))
+        palette = json.loads(strip_comments(_read("Default.sublime-commands")))
         rows = [r for r in palette
                 if r.get("command") == "pdf_pane_cancel_printing"]
         self.assertEqual(rows, [{"caption": "PdfPane: Cancel printing",

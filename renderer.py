@@ -1100,7 +1100,21 @@ class PrintCancelled(RendererError):
 class PrintFailed(RendererError):
     """The print job cannot go on: a write failed, the disk is full, or a
     tool's output came back cut short. Not one page's fault -- a page the
-    tool refuses to draw is a reason on that page, not this."""
+    tool refuses to draw is a reason on that page, not this.
+
+    `words` is what the reader is told, in PdfPane's words; `detail` is the
+    tool's own text, for the console only. str() is the detail.
+    """
+
+    def __init__(self, words, detail=""):
+        RendererError.__init__(self, detail or words)
+        self.words = words
+        self.detail = detail or words
+
+
+# What a PrintFailed says to the reader.
+PRINT_WRITE = "the pages could not be written"
+PRINT_CUT = "a page came back cut short"
 
 
 # A tool line that says the OUTPUT could not be written. Every one of these
@@ -1109,6 +1123,11 @@ _WRITE_ERROR_RE = re.compile(
     r"no space left|disk full|cannot write|write error|could not write|"
     r"error writing|couldn't write|cannot open (?:output )?file|"
     r"couldn't open file", re.I)
+
+
+# A failure that says the disk is full, in whoever's words.
+_NO_SPACE_RE = re.compile(r"no space left|disk full|not enough space|enospc",
+                          re.I)
 
 
 def _write_error(text):
@@ -1145,7 +1164,9 @@ class KillableRunner:
                                      stderr=subprocess.PIPE, startupinfo=si,
                                      creationflags=flags)
             except OSError as e:
-                raise PrintFailed("%s: %s" % (type(e).__name__, e))
+                raise PrintFailed("%s would not start"
+                                  % os.path.basename(argv[0]),
+                                  "%s: %s" % (type(e).__name__, e))
             self.procs.append(p)
         try:
             try:
@@ -1187,7 +1208,7 @@ def _print_run(runner, argv, timeout, wsl):
     not the page's."""
     rc, _out, err = runner.run(argv, timeout=timeout)
     if _write_error(err):
-        raise PrintFailed(failure_reason(rc, err, wsl))
+        raise PrintFailed(PRINT_WRITE, failure_reason(rc, err, wsl))
     return rc, err
 
 
@@ -1212,6 +1233,14 @@ def _redraw_missing(pages, complete, discard, draw_one, wsl, refusals,
             discard(n)
             reasons[n] = failure_reason(rc, err, wsl, refusals) or nothing
     return reasons
+
+
+def _df_free(line):
+    """Free bytes from a `df -Pk` line, or None."""
+    try:
+        return int(line.split()[3]) * 1024
+    except (IndexError, ValueError):
+        return None
 
 
 def _pnm_complete(path):
@@ -1526,10 +1555,21 @@ class Backend:
         raise RendererError("the %s backend cannot print" % self.name)
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
-                    timeout=120, key=0):
+                    timeout=120, key=0, scratch=None):
         """Draw `pages` of a prepared copy into `out_dir`; returns
-        {page: reason} for the pages that could not be drawn."""
+        {page: reason} for the pages that could not be drawn. `scratch` is
+        print_scratch's folder for the intermediates, or None."""
         raise RendererError("the %s backend cannot print" % self.name)
+
+    def print_scratch(self, runner, name, timeout=30):
+        """A folder for a print job's large intermediates on the tool's own
+        side, as (tool path, host path, free bytes or None); or None, and
+        they go to the job folder. Only MuPDF through wsl.exe has one."""
+        return None
+
+    def scratch_free(self, runner, scratch, timeout=30):
+        """Free bytes where print_scratch's folder lives, or None."""
+        return None
 
 
 # The prelude every script below is built on. It puts the password at
@@ -2103,15 +2143,16 @@ if (locked) {
 """
 
 # A print chunk's second step: each page-NNNN.pnm `mutool draw` wrote, as
-# page-NNNN.part, a JPEG. No document: scriptArgs = dir quality page...
+# page-NNNN.part, a JPEG. No document: scriptArgs = pnm-dir out-dir quality
+# page... -- the two differ when the PNMs are on WSL's side (print_scratch).
 # One line per page: "J <n>" written, "E <n> <what was thrown>" not.
 _TO_JPEG_JS = r"""
-var dir = scriptArgs[0], q = +scriptArgs[1];
-for (var i = 2; i < scriptArgs.length; i++) {
-	var n = scriptArgs[i], stem = dir + "/page-" + ("000" + n).slice(-Math.max(4, n.length));
+var src = scriptArgs[0], dst = scriptArgs[1], q = +scriptArgs[2];
+for (var i = 3; i < scriptArgs.length; i++) {
+	var n = scriptArgs[i], name = "/page-" + ("000" + n).slice(-Math.max(4, n.length));
 	try {
-		var pix = new Image(stem + ".pnm").toPixmap();
-		pix.saveAsJPEG(stem + ".part", q);
+		var pix = new Image(src + name + ".pnm").toPixmap();
+		pix.saveAsJPEG(dst + name + ".part", q);
 		pix = null;
 		gc();
 		print("J " + n);
@@ -2704,6 +2745,51 @@ class MuPdfBackend(Backend):
     def can_print(self):
         return True
 
+    # Through wsl.exe the job folder is the Windows temp folder, and every
+    # byte mutool writes there crosses 9p: a 4-page chunk's 104 MB of PNM
+    # took 11.3-12.5 s that way against 1.29-1.40 s in WSL's own /tmp
+    # (measured on his machine, the dev rig's J7, 2026-10-16). So the PNMs
+    # go to a folder of the job's own under /tmp on WSL's side -- named as
+    # the job folder is, made by the job and removed by it; the JPEGs the
+    # browser loads stay in the job folder.
+
+    def _wsl_prefix(self):
+        """`wsl.exe -e` as mutool's own argv has it: the same distro."""
+        return list(self.tools["mutool"].argv[:-1])
+
+    def print_scratch(self, runner, name, timeout=30):
+        if self.mode != "wsl":
+            return None
+        tool_path = "/tmp/" + name
+        rc, out, _err = runner.run(self._wsl_prefix() + [
+            # No quotes in the script: it crosses a Windows command line.
+            # $1 is /tmp/pdfpane-print-..., with nothing to quote.
+            "sh", "-c", "mkdir -m 700 -- $1 && echo $WSL_DISTRO_NAME && "
+            "df -Pk -- $1", "sh", tool_path], timeout=timeout)
+        if rc != 0:
+            return None                 # no /tmp to be had: the job folder
+        lines = _decode(out).splitlines()
+        distro = lines[0].strip() if lines else ""
+        free = _df_free(lines[-1] if len(lines) > 1 else "")
+        if sys.platform != "win32":
+            host = tool_path            # a WSL-mode backend off Windows:
+        elif distro:                    # the tool's /tmp is ours (probes)
+            host = wsl_to_win(tool_path, distro)
+        else:
+            # A folder nothing here could ever clear: take it away again.
+            runner.run(self._wsl_prefix() + ["rmdir", "--", tool_path],
+                       timeout=timeout)
+            return None
+        return (tool_path, host, free)
+
+    def scratch_free(self, runner, scratch, timeout=30):
+        if scratch is None:
+            return None
+        rc, out, _err = runner.run(self._wsl_prefix() + [
+            "df", "-Pk", "--", scratch[0]], timeout=timeout)
+        lines = _decode(out).splitlines()
+        return _df_free(lines[-1]) if rc == 0 and lines else None
+
     def prepare_print(self, runner, pdf, password=None, timeout=120):
         """Bake the print rules into `pdf`, a COPY, in place. Returns whether
         the document allows printing; a document that does not is left as
@@ -2713,7 +2799,8 @@ class MuPdfBackend(Backend):
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
         if _write_error(err):
-            raise PrintFailed(failure_reason(rc, err, self.mode == "wsl"))
+            raise PrintFailed(PRINT_WRITE,
+                              failure_reason(rc, err, self.mode == "wsl"))
         if re.search(r"^PRINT 0$", out, re.M):
             return False
         if not (re.search(r"^PRINT 1$", out, re.M)
@@ -2725,7 +2812,7 @@ class MuPdfBackend(Backend):
         return True
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
-                    timeout=120, key=0):
+                    timeout=120, key=0, scratch=None):
         """Draw `pages` of `pdf` into `out_dir` as page-NNNN.jpg.
 
         Two steps, as measured fastest: `mutool draw -l 1.5 -c rgb` to one
@@ -2737,20 +2824,27 @@ class MuPdfBackend(Backend):
         Returns {page: reason} for the pages the tool would not draw. A
         write failure, or a JPEG that comes back cut short, raises
         PrintFailed: that is the disk, and every page after it would meet
-        it too.
+        it too. With `scratch` (print_scratch) the PNMs are written and read
+        on WSL's side, and only the JPEGs reach `out_dir`.
         """
         wsl = self.mode == "wsl"
 
+        # Where the PNMs go: the job folder, or the job's own folder on
+        # WSL's side (print_scratch), named for the tool and for us.
+        if scratch is not None:
+            pnm_tool, pnm_host = scratch[0], scratch[1]
+        else:
+            pnm_tool, pnm_host = self.path(out_dir), out_dir
+
         def pnm(n):
-            return os.path.join(out_dir, "page-%04d.pnm" % n)
+            return os.path.join(pnm_host, "page-%04d.pnm" % n)
 
         def draw(spec):
             argv = self.argv("mutool", "draw", "-q", "-l", "1.5", "-c", "rgb",
                              "-r", dpi_arg(dpi))
             if password:
                 argv += ["-p", password]
-            argv += ["-o", self.path(os.path.join(out_dir, "page-%04d.pnm")),
-                     self.path(pdf), spec]
+            argv += ["-o", pnm_tool + "/page-%04d.pnm", self.path(pdf), spec]
             return _print_run(runner, argv, timeout, wsl)
 
         reasons = {}
@@ -2767,14 +2861,14 @@ class MuPdfBackend(Backend):
             if not drawn:
                 return reasons
             rc, out, err = self._run_js(
-                _TO_JPEG_JS, None, args=[self.path(out_dir),
+                _TO_JPEG_JS, None, args=[pnm_tool, self.path(out_dir),
                                          PRINT_JPEG_QUALITY] + drawn,
                 timeout=timeout, runner=runner)
             if _write_error(err):
-                raise PrintFailed(failure_reason(rc, err, wsl))
+                raise PrintFailed(PRINT_WRITE, failure_reason(rc, err, wsl))
             for n, why in _script_errors(out).items():
                 if _write_error(why):
-                    raise PrintFailed("page %d: %s" % (n, why))
+                    raise PrintFailed(PRINT_WRITE, "page %d: %s" % (n, why))
                 if n in drawn:
                     reasons[n] = why
             for n in drawn:
@@ -2783,8 +2877,8 @@ class MuPdfBackend(Backend):
                 part = os.path.join(out_dir, "page-%04d.part" % n)
                 if not jpeg_complete(part):
                     raise PrintFailed(
-                        "page %d came back cut short -- is the disk full?"
-                        % n)
+                        PRINT_CUT, "page %d came back cut short -- is the "
+                        "disk full?" % n)
                 os.replace(part, os.path.join(out_dir, "page-%04d.jpg" % n))
             return reasons
         finally:
@@ -3034,7 +3128,7 @@ class PopplerBackend(Backend):
         return not re.search(r"^Encrypted:.*\bprint:no\b", out, re.M)
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
-                    timeout=120, key=0):
+                    timeout=120, key=0, scratch=None):
         """Draw `pages` -- ONE run of consecutive pages -- as page-NNNN.png.
 
         `pdftocairo -pdf -origpagesizes` first, which applies the print
@@ -3110,8 +3204,8 @@ class PopplerBackend(Backend):
                 os.replace(made[n], part)
                 if not png_complete(part):
                     raise PrintFailed(
-                        "page %d came back cut short -- is the disk full?"
-                        % n)
+                        PRINT_CUT, "page %d came back cut short -- is the "
+                        "disk full?" % n)
                 os.replace(part, os.path.join(out_dir, "page-%04d.png" % n))
             return reasons
         finally:

@@ -613,6 +613,9 @@ your machine.
       text against the same page printed from Edge's PDF viewer?
 - [ ] **Scroll the PDF during the 338-page job:** does it still feel like
       reading?
+- [ ] **Two prints in a row** (his rule, 2026-10-16: no timer). Print A and
+      leave its dialog open; print B. **Looks like:** A's dialog still has
+      its pages. Print C, then reload A's tab: *These pages were cleared.*
 
 ## 7. Before release (M5), and only then
 

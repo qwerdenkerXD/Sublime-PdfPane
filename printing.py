@@ -24,7 +24,7 @@ ctrl+p is Goto Anything and is never bound or claimed.
 """
 
 import copy
-import json
+import errno
 import os
 import pathlib
 import shutil
@@ -78,7 +78,8 @@ ALREADY = ("PdfPane: already preparing %s for printing (%d of %d) -- "
            "\"PdfPane: Cancel printing\" stops it")
 NEEDS_PDFTOCAIRO = ("PdfPane: printing with Poppler needs pdftocairo (part "
                     "of Poppler) -- install it, or mutool")
-RANGE_CAPTION = "Print pages (Enter for all %d -- up to %d MB on disk):"
+RANGE_CAPTION = ("Print pages (Enter for all %d -- about %d MB on disk, more "
+                 "for photographs):")
 NO_SPACE = "PdfPane: not enough space in %s to prepare %s (about %d MB)"
 KEPT_CHANGING = ("PdfPane: the PDF kept changing while it was copied -- "
                  "print again when the build is done")
@@ -98,8 +99,13 @@ COULD_NOT_PREPARE = "PdfPane: could not prepare the pages for printing (%s)"
 
 # Free space a job keeps in hand beyond what it writes, and per chunk.
 SPARE_BYTES = 64 * 1024 * 1024
-# The sweep after a job: an hour, and a minute for the clock.
-SWEEP_AFTER = 3660.0
+# What a job that failed for want of space says, on either backend and on
+# either side of wsl.exe; the tool's own words go to the console only.
+DISK_FULL = "the disk is full"
+UNEXPECTED = "something went wrong -- see the console"
+_DISK_FULL_ERRNOS = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
+NO_SCRATCH = ("PdfPane: WSL's /tmp could not take the print's intermediate "
+              "pages, so they go to %s, which is slower")
 # How long a cancelled job waits for each of its processes to die.
 KILL_WAIT = 5.0
 
@@ -357,7 +363,6 @@ class PdfPaneCancelPrintingCommand(sublime_plugin.WindowCommand):
 # ------------------------------------------------------------- starting
 
 _job = None
-_timers = []
 
 
 def print_folder():
@@ -436,7 +441,7 @@ def ask_pages(subject, window, invoking, viewer, initial="all"):
     def done(text):
         pages = printout.parse_pages(text, count)
         if pages is None:
-            _tell(window, printout.RANGE_HINT)
+            _tell(window, printout.RANGE_HINT % count)
             # Once this panel has closed, with what they typed.
             sublime.set_timeout(lambda: quietly(
                 ask_pages, subject, window, invoking, viewer, text), 0)
@@ -490,6 +495,10 @@ class Job:
         self.started = time.time()
         self.thread = None
         self.threads = []           # the helpers and the chunk workers
+        # The job's own record (printout.marker_text): when it was made,
+        # which orders the finished jobs, and its WSL-side folder.
+        self.created = time.time_ns()
+        self.scratch = None
 
     # -- the UI side -------------------------------------------------------
 
@@ -543,17 +552,54 @@ class Job:
             self._abandon()
             _post(self.window, str(e))
         except Exception as e:
-            if not self.opened:
+            writing = isinstance(e, (R.PrintFailed, OSError))
+            if writing:
+                words, detail = self._failure_words(e)
+                print("PdfPane: printing %s failed: %s" % (self.name, detail))
+            else:
+                words = UNEXPECTED
                 print("PdfPane: could not prepare %s for printing:"
                       % self.name)
                 traceback.print_exc()
+            if not self.opened:
                 self._claim("failed")
                 self._abandon()
-                _post(self.window, COULD_NOT_PREPARE % e)
+                _post(self.window, FAILED % words if writing
+                      else COULD_NOT_PREPARE % e)
             else:
-                if not isinstance(e, (R.PrintFailed, OSError)):
-                    traceback.print_exc()
-                self._stop("failed", str(e))
+                self._stop("failed", words)
+
+    def _failure_words(self, e):
+        """(what the reader is told, the tool's own text for the console).
+
+        Plain words: the disk is full when the OS said so (ENOSPC), when
+        the tool did, or when -- whatever the tool said, a "Write Error" or
+        a death by signal -- the free-space check now shows the disk full,
+        on whichever side was being written. Otherwise PrintFailed's own
+        words, or that the pages could not be written.
+        """
+        detail = getattr(e, "detail", None) or str(e) or type(e).__name__
+        if (getattr(e, "errno", None) in _DISK_FULL_ERRNOS
+                or getattr(e, "words", None) == DISK_FULL
+                or R._NO_SPACE_RE.search(detail) or self._disk_full()):
+            return DISK_FULL, detail
+        if isinstance(e, R.PrintFailed):
+            return e.words, detail
+        return R.PRINT_WRITE, detail
+
+    def _disk_full(self):
+        """Does the free-space check show either side full now?"""
+        try:
+            if shutil.disk_usage(self.folder).free < SPARE_BYTES:
+                return True
+        except OSError:
+            pass
+        if self.scratch is not None:
+            free = quietly(self.backend.scratch_free, R.KillableRunner(),
+                           self.scratch)
+            if free is not None and free < SPARE_BYTES:
+                return True
+        return False
 
     def _check(self):
         if self.runner.cancelled:
@@ -588,13 +634,14 @@ class Job:
 
     def _run(self):
         global _running_folder
-        sweep_now()
+        # Every finished job's folder but the most recent done one: that
+        # print's dialog may still be open (his decision, 2026-10-16).
+        sweep_now(keep_latest=True)
         self.folder = tempfile.mkdtemp(prefix=printout.JOB_PREFIX,
                                        dir=print_folder())
         _running_folder = os.path.basename(self.folder)
         # The marker FIRST: from here on the folder is recognisably ours.
-        with open(self._at(printout.MARKER), "w", encoding="utf-8") as f:
-            json.dump({"pdfpane": "print", "created": time.time()}, f)
+        self._mark("running")
         size = os.path.getsize(self.path)
         estimate = printout.estimate_mb(self.pixels,
                                         self.backend.print_ext)
@@ -623,21 +670,28 @@ class Job:
         boxes = self._call(self.backend.geometry, source, self.password)
         self._check()
         chosen = [p for p in self.pages if 0 < p <= len(boxes)]
+        planned, chunks, workers = self._plan([(p, boxes[p - 1])
+                                               for p in chosen])
+        self._scratch(chunks, workers)
         sheets = [(p, boxes[p - 1].w_pt, boxes[p - 1].h_pt) for p in chosen]
         stem = os.path.splitext(self.name)[0]
         with open(self._at(printout.PAGE), "w", encoding="utf-8") as f:
             f.write(printout.build(stem, sheets, self.backend.print_ext))
         self._state("running")
         self._open()
-        self._chunks([(p, boxes[p - 1]) for p in chosen])
+        self._chunks(planned, chunks, workers)
         os.unlink(source)
         if not self._claim("done"):
             raise R.PrintCancelled("printing was cancelled")
         self._state("done")
-        # Done is final: from here the folder is an old job's like any
-        # other, for the sweep an hour on and for the next print's.
+        if printout.clear_scratch(self.scratch and self.scratch[1],
+                                  os.path.basename(self.folder)):
+            self.scratch = None
+        # Done is final: the marker says so, and from here the folder is
+        # a finished job's -- the next print's sweep keeps it only while it
+        # is the newest done one.
+        self._mark("done")
         self._release_folder()
-        _arm_sweep()
         elapsed = time.time() - self.started
         print(PREPARED % (pages(self.total), elapsed))
         _post(self.window, ONE_IN if self.total == 1
@@ -646,6 +700,47 @@ class Job:
     def _at(self, name):
         return os.path.join(self.folder, name)
 
+    def _mark(self, state):
+        """The marker: this job's own record (printout.marker_text)."""
+        with open(self._at(printout.MARKER), "w", encoding="utf-8") as f:
+            f.write(printout.marker_text(
+                self.created, state, self.scratch and self.scratch[1]))
+
+    def _plan(self, chosen):
+        """(planned, chunks, workers) for [(page, box)]: each page's dpi and
+        pixels, the chunks, and how many run at once."""
+        workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+        planned = []
+        for page, box in chosen:
+            dpi, w, h = R.print_scale(box.w_pt, box.h_pt)
+            planned.append((page, dpi, w * h))
+        chunks = R.print_chunks(planned,
+                                contiguous=self.backend.name == "poppler")
+        return planned, chunks, workers
+
+    def _scratch(self, chunks, workers):
+        """The intermediates' own folder on WSL's side, when there is one
+        (renderer.print_scratch), with room for the PNMs of every chunk
+        that can be in flight at once -- they are deleted chunk by chunk.
+        Recorded in the marker before anything is written there, so a
+        sweep can find it. Without one they go to the job folder."""
+        if self.backend.mode != "wsl" or not chunks:
+            return
+        scratch = self._call(self.backend.print_scratch, self.runner,
+                             os.path.basename(self.folder))
+        if scratch is not None:
+            need = (min(workers, len(chunks)) * 3
+                    * max(px for _d, _p, px in chunks) + SPARE_BYTES)
+            if scratch[2] is not None and scratch[2] < need:
+                printout.clear_scratch(scratch[1],
+                                       os.path.basename(self.folder))
+                scratch = None
+        if scratch is None:
+            if self.backend.name == "mupdf":
+                print(NO_SCRATCH % self.folder)
+            return
+        self.scratch = scratch
+        self._mark("running")
     def _copy(self):
         """A block copy the cancel can stop, compared before and after."""
         target = self._at(printout.SOURCE)
@@ -710,15 +805,11 @@ class Job:
             self._stop("cancelled", line=NO_BROWSER)
             raise _Done()
 
-    def _chunks(self, chosen):
-        workers = min(4, max(1, (os.cpu_count() or 2) // 2))
-        planned = []
-        for page, box in chosen:
-            dpi, w, h = R.print_scale(box.w_pt, box.h_pt)
-            planned.append((page, dpi, w * h))
+    def _chunks(self, planned, chunks, workers):
         largest = dict((page, px) for page, _d, px in planned)
-        chunks = R.print_chunks(planned,
-                                contiguous=self.backend.name == "poppler")
+        # Before a chunk, room for what it writes here: its PNMs too unless
+        # they go to WSL's side, whose room _scratch made sure of.
+        per_pixel = 1 if self.scratch is not None else 3
         waiting = list(enumerate(chunks))
         running = {}
         while waiting or running:
@@ -729,10 +820,10 @@ class Job:
                 if not R.may_start([b for _t, b, _p in running.values()],
                                    big):
                     break
-                need = pixels * 3 + SPARE_BYTES
+                need = pixels * per_pixel + SPARE_BYTES
                 if shutil.disk_usage(self.folder).free < need:
                     raise R.PrintFailed(
-                        "not enough space in %s for the next pages"
+                        DISK_FULL, "not enough space in %s for the next pages"
                         % os.path.dirname(self.folder))
                 waiting.pop(0)
                 box = {}
@@ -762,7 +853,8 @@ class Job:
         try:
             box["reasons"] = self.backend.print_chunk(
                 self.runner, self._at(printout.SOURCE), self.folder, pages,
-                dpi, self.password, timeout=R.chunk_timeout(pixels), key=key)
+                dpi, self.password, timeout=R.chunk_timeout(pixels), key=key,
+                scratch=self.scratch)
         except BaseException as e:
             box["error"] = e
         finally:
@@ -814,7 +906,6 @@ class Job:
             _post(self.window, line)
         elif self.final == "failed":
             _post(self.window, FAILED % reason)
-        _arm_sweep()
 
     def _abandon(self):
         """Before any browser opened: nothing for one to show, so the whole
@@ -824,26 +915,25 @@ class Job:
 
     def _clear(self, keep):
         """Delete our files but `keep`; with nothing kept, the marker and
-        the folder too. A file that will not go -- on Windows, one a tool
-        cancel could not kill still holds -- keeps the marker as well, so
-        the folder stays ours and a later sweep takes it."""
+        the folder too. The job's WSL-side folder goes first. A file that
+        will not go -- on Windows, one a tool cancel could not kill still
+        holds -- keeps the marker as well (it names the WSL-side folder),
+        so the folder stays ours and a later sweep takes what is left."""
         if self.folder is None:
             return
         try:
             names = os.listdir(self.folder)
         except OSError:
             return
-        stuck = False
-        for name in sorted(names, key=lambda n: n == printout.MARKER):
-            if name in keep or not printout.is_ours(name):
-                continue
-            if name == printout.MARKER and (keep or stuck):
-                continue                # the sweep's, later
-            try:
-                os.unlink(os.path.join(self.folder, name))
-            except OSError:
-                stuck = True
-        if not keep and not stuck:
+        if printout.clear_scratch(self.scratch and self.scratch[1],
+                                  os.path.basename(self.folder)):
+            self.scratch = None
+        elif not keep:
+            keep = (printout.MARKER,)
+        if keep:
+            keep = tuple(keep) + (printout.MARKER,)     # the sweep's, later
+        if printout.unlink_ours(self.folder, names, keep) \
+                and printout.MARKER not in keep:
             try:
                 os.rmdir(self.folder)
             except OSError:
@@ -886,22 +976,18 @@ def _tell_quiet(window, line):
 _running_folder = None
 
 
-def sweep_now():
-    """Delete old job folders, never the running one. Off the UI thread."""
-    for line in printout.sweep_folder(print_folder(), time.time(),
-                                      _running_folder):
+def sweep_now(keep_latest=True):
+    """Delete the finished jobs' folders, never the running one's; with
+    `keep_latest`, the most recent done one stays (printout.sweep_folder)."""
+    for line in printout.sweep_folder(print_folder(), _running_folder,
+                                      keep_latest):
         print(line)
 
 
-def _arm_sweep():
-    timer = threading.Timer(SWEEP_AFTER, lambda: quietly(sweep_now))
-    timer.daemon = True
-    _timers.append(timer)
-    timer.start()
-
-
 def plugin_loaded():
-    threading.Thread(target=lambda: quietly(sweep_now), daemon=True,
+    # Nothing can still be using a finished job's pages now: all of them go
+    # -- at a start, and on a reload too. Off the UI thread.
+    threading.Thread(target=lambda: quietly(sweep_now, False), daemon=True,
                      name="PdfPane print sweep").start()
 
 
@@ -909,5 +995,7 @@ def plugin_unloaded():
     job = _job
     if job is not None and job.running():
         job.cancel()
-    while _timers:
-        _timers.pop().cancel()
+    # Sublime closing, or a reload: every finished folder but the newest
+    # done one. Here, not on a thread, which would not outlive the host. The
+    # job just cancelled is still running, so this leaves it to its thread.
+    quietly(sweep_now, True)

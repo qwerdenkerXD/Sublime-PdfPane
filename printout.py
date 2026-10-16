@@ -44,13 +44,18 @@ _OURS = re.compile(r"^(?:print\.html|state\.js|state\.tmp|source\.pdf|"
                    r"page-\d{4,}\.(?:jpg|png|part|pnm)|"
                    r"chunk-\d+\.pdf|chunk-\d+-\d+\.png)$")
 
-# How old a job folder must be before the sweep may take it: an hour, and
-# the sweep after a job is armed for a minute more than that.
-SWEEP_AGE = 3600.0
+# A job's own record, in its marker: when it was made (a nanosecond stamp,
+# which orders jobs -- never a file's mtime), whether it finished, and the
+# WSL-side folder its intermediates went to, if any.
+MARKER_LIMIT = 4096
 
-# Bytes per pixel on disk, for the estimate the range prompt shows: a
-# MuPDF page is a JPEG at q95, a Poppler page a PNG.
-BYTES_PER_PIXEL = {"jpg": 0.5, "png": 3.0}
+# Bytes per pixel on disk, for the estimate the range prompt shows and the
+# free space a job asks for: a MuPDF page is a JPEG at q95, a Poppler page
+# a PNG. Measured at 300 dpi (2026-10-16): JPEG 0.017 B/px on verify.pdf,
+# 0.081 on the 338-page fixture (219 MB; its worst page 0.18), 0.07-0.13 on
+# slides, a scan and a photograph; PNG 0.007-0.046. So a typical document,
+# not the worst page: a page of text takes less, a photograph more.
+BYTES_PER_PIXEL = {"jpg": 0.1, "png": 0.05}
 
 # What the bar over the sheets says, and what replaces the sheets when the
 # job will not print. The texts are pinned by tests/test_printout.py.
@@ -193,7 +198,7 @@ def state(done, failed, total, st, reason=""):
 
 # ------------------------------------------------------------ the range
 
-RANGE_HINT = "PdfPane: pages look like 3, 5-7 or all"
+RANGE_HINT = "PdfPane: pages look like 3, 5-7 or all, from 1 to %d"
 
 _PART = re.compile(r"^\s*(\d*)\s*(-?)\s*(\d*)\s*$")
 
@@ -232,8 +237,8 @@ def parse_pages(text, count):
 def estimate_mb(pixels, ext):
     """What the chosen pages take on disk, in whole MB, rounded up.
 
-    `pixels` is the pages' raster sizes summed; a JPEG at q95 comes to about
-    half a byte a pixel, a PNG to about three.
+    `pixels` is the pages' raster sizes summed; see BYTES_PER_PIXEL for
+    what a pixel costs, measured.
     """
     size = pixels * BYTES_PER_PIXEL[ext]
     return int(-(-size // (1024 * 1024)))
@@ -259,47 +264,160 @@ def real_dir(st):
                 & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
-def sweep_choice(name, st, has_marker, now, running):
+def marker_text(created, state="running", scratch=None):
+    """What the marker says: a job's own record (see MARKER_LIMIT)."""
+    record = {"pdfpane": "print", "created": created, "state": state}
+    if scratch:
+        record["scratch"] = scratch
+    return json.dumps(record)
+
+
+def read_marker(job):
+    """The record in `job`'s marker, or None when there is no marker.
+
+    A marker that is not a regular file is no marker. One that cannot be
+    read or parsed is still ours (the folder was ours when it was written)
+    and reads as an unfinished job made at the epoch.
+    """
+    path = os.path.join(job, MARKER)
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+    except OSError:
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            record = json.loads(f.read(MARKER_LIMIT))
+        if not isinstance(record, dict):
+            raise ValueError("not a record")
+    except (OSError, ValueError):
+        record = {}
+    try:
+        record["created"] = int(record.get("created", 0))
+    except (TypeError, ValueError):
+        record["created"] = 0
+    return record
+
+
+def sweep_choice(name, st, record, running):
     """May the sweep take this entry of the temp folder?
 
     Only when all of these hold: a real directory (real_dir), named like
-    ours, holding our marker, untouched for an hour, and not the job that
-    is running now (`running` is its folder's name, or None).
+    ours, holding our marker (`record` is what it says, None without one),
+    and not the job that is running now (`running` is its folder's name).
+    Which finished job is kept is sweep_folder's to say.
     """
     return (name.startswith(JOB_PREFIX) and name != running
-            and real_dir(st) and has_marker
-            and now - st.st_mtime > SWEEP_AGE)
+            and real_dir(st) and record is not None)
 
 
-def sweep_folder(folder, now, running=None):
-    """Delete our job folders in `folder` that sweep_choice allows.
+def unlink_ours(folder, entries, keep=()):
+    """Unlink `entries` of `folder` that are ours and not in `keep`, the
+    marker last and only when everything before it went. True when nothing
+    failed; a failure keeps the marker, so the folder stays ours."""
+    stuck = False
+    for entry in sorted(entries, key=lambda e: e == MARKER):
+        if entry in keep or not is_ours(entry):
+            continue
+        if entry == MARKER and stuck:
+            break
+        try:
+            os.unlink(os.path.join(folder, entry))
+        except OSError:
+            stuck = True
+    return not stuck
+
+
+_SCRATCH_ENTRY = re.compile(r"^page-\d{4,}\.pnm$")
+
+
+def clear_scratch(path, job_name):
+    """Remove a job's WSL-side folder (renderer.print_scratch), as the job
+    folder is: only when it is the folder the job's name says -- tmp's
+    child, named like the job -- a real directory, holding nothing but our
+    page PNMs. True when it is gone or was never there."""
+    if not path:
+        return True
+    tail = path.replace("\\", "/").rstrip("/")
+    parent, base = tail.rsplit("/", 1) if "/" in tail else ("", tail)
+    if base != job_name or parent.rsplit("/", 1)[-1] != "tmp":
+        return False
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    if not real_dir(st):
+        return False
+    try:
+        entries = os.listdir(path)
+    except OSError:
+        return False
+    ok = True
+    for entry in entries:
+        inside = os.path.join(path, entry)
+        try:
+            regular = stat.S_ISREG(os.lstat(inside).st_mode)
+        except OSError:
+            regular = False
+        if not (regular and _SCRATCH_ENTRY.match(entry)):
+            ok = False                  # not ours: the folder stays
+            continue
+        try:
+            os.unlink(inside)
+        except OSError:
+            ok = False
+    if not ok:
+        return False
+    try:
+        os.rmdir(path)
+    except OSError:
+        return False
+    return True
+
+
+def sweep_folder(folder, running=None, keep_latest=True):
+    """Delete the finished job folders in `folder`.
+
+    Never the running job's (`running`). With `keep_latest`, the most
+    recent DONE job -- by the stamp in its own marker, never a file's
+    mtime -- stays too, so a print whose dialog may still be open keeps its
+    pages; every other folder goes, a cancelled, failed or crashed one
+    included. Without it (the next start, when nothing can still use them),
+    every one goes.
 
     Lists `folder` once, without recursion. Inside a chosen folder it
-    unlinks only our names, never following a link, the marker last and
-    only once everything else went -- so a folder interrupted half way, or
-    holding a file that will not go, is still recognisably ours -- and then
-    removes the folder. A folder holding anything foreign keeps all of it,
-    and says so once. Returns the console lines; never raises.
+    removes the job's WSL-side folder first (clear_scratch), then unlinks
+    only our names, never following a link, the marker last and only once
+    everything else went -- so a folder interrupted half way, or holding a
+    file that will not go, is still recognisably ours for the next sweep --
+    and then removes the folder. A folder holding anything foreign keeps
+    all of it, and says so once. Returns the console lines; never raises.
     """
     lines = []
     try:
         names = sorted(os.listdir(folder))
     except OSError:
         return lines
+    chosen = []
     for name in names:
         if not name.startswith(JOB_PREFIX):
             continue
         job = os.path.join(folder, name)
         try:
             st = os.lstat(job)
-            if not real_dir(st):
-                continue
-            has_marker = stat.S_ISREG(os.lstat(os.path.join(job, MARKER))
-                                      .st_mode)
         except OSError:
             continue
-        if not sweep_choice(name, st, has_marker, now, running):
-            continue
+        record = read_marker(job) if real_dir(st) else None
+        if sweep_choice(name, st, record, running):
+            chosen.append((name, job, record))
+    if keep_latest:
+        done = [c for c in chosen if c[2].get("state") == "done"]
+        if done:
+            latest = max(done, key=lambda c: (c[2]["created"], c[0]))
+            chosen = [c for c in chosen if c is not latest]
+    for name, job, record in chosen:
         try:
             inside = sorted(os.listdir(job))
         except OSError:
@@ -317,21 +435,14 @@ def sweep_folder(folder, now, running=None):
             lines.append("PdfPane: left %s in place -- it holds %s, which "
                          "printing did not write" % (job, foreign[0]))
             continue
-        # The marker last, and only when everything else went: a sweep cut
-        # short, or a file that will not go (on Windows, one still open),
-        # leaves a folder that is still recognisably ours for the next one.
-        stuck = False
-        for entry in sorted(inside, key=lambda e: e == MARKER):
-            if entry == MARKER and stuck:
-                break
-            try:
-                os.unlink(os.path.join(job, entry))
-            except OSError:
-                stuck = True
-        if stuck:
+        scratch = record.get("scratch")
+        if not clear_scratch(scratch, name):
+            lines.append("PdfPane: left %s in place for now -- its folder "
+                         "%s could not be removed" % (job, scratch))
             continue
-        try:
-            os.rmdir(job)
-        except OSError:
-            pass
+        if unlink_ours(job, inside):
+            try:
+                os.rmdir(job)
+            except OSError:
+                pass
     return lines

@@ -108,8 +108,11 @@ The print fixtures in `tests/fixtures/print/` are written by
 alone (with the raw PDF writer `tests/fixtures/mkpdf.py`). Every one comes
 back byte-identical except `noprint.pdf`, whose AES salt is random; a
 rebuilt one behaves the same. Their tests are `tests/test_print_render.py`,
-which drives the print job's renderer half in the job's own order, and
-`tests/test_printout.py` for the page the job writes and the sweep.
+which drives the print job's renderer half in the job's own order (and,
+with a stand-in `wsl.exe` that runs its command natively, the WSL-side folder
+the PNMs go to), and `tests/test_printout.py` for the page the job writes
+and the sweep: no age rule, the newest done job kept by its own stamp, the
+WSL-side folder its marker names, never through a link.
 
 What the browser makes of the page is checked outside the suite, in
 `tools/print/` (dev-only, never in the package): node and `playwright-core`

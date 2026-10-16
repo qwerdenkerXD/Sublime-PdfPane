@@ -30,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(HERE, "fixtures"))
 
+import printout
 import renderer as R
 from test_renderer import (MUPDF, MUPDF_WHY, POPPLER, POPPLER_WHY,
                            decode_rgb_png)
@@ -586,6 +587,132 @@ class TestWhatAChunkLeaves(_Runs):
         self.assertTrue(R._write_error("error: cannot write file: No space "
                                        "left on device"))
         self.assertFalse(R._write_error("error: too many separations"))
+
+
+# ------------------------------------------------------------------ R10
+
+class _Recording(R.KillableRunner):
+    def __init__(self):
+        R.KillableRunner.__init__(self)
+        self.argvs = []
+
+    def run(self, argv, timeout=120):
+        self.argvs.append(list(argv))
+        return R.KillableRunner.run(self, argv, timeout)
+
+
+@needs_mupdf
+class TestThePnmsStayOnWslsSide(unittest.TestCase):
+    """R10: through wsl.exe the PNMs go to a folder of the job's own under
+    WSL's /tmp, not over 9p into the job folder; only the JPEGs come back.
+
+    Here a stand-in wsl.exe runs its command natively -- a WSL-mode
+    backend whose /tmp is this machine's, which is also what print_scratch
+    takes the host path to be off Windows."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="pdfpane-print-test-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        fake = os.path.join(self.dir, "wsl.exe")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\n[ "$1" = "-e" ] && shift\nexec "$@"\n')
+        os.chmod(fake, 0o755)
+        spec = MUPDF.tools["mutool"]
+        self.wsl = R.MuPdfBackend({"mutool": R.ToolSpec(
+            "mutool", [fake, "-e"] + list(spec.argv), "wsl", spec.version)})
+        self.name = os.path.basename(tempfile.mkdtemp(
+            prefix="pdfpane-print-", dir=self.dir))
+        self.tool = "/tmp/" + self.name
+        self.addCleanup(shutil.rmtree, self.tool, True)
+
+    def test_natively_there_is_none(self):
+        self.assertIsNone(MUPDF.print_scratch(R.KillableRunner(), self.name))
+        if POPPLER is not None:
+            self.assertIsNone(POPPLER.print_scratch(R.KillableRunner(),
+                                                    self.name))
+
+    def test_through_wsl_it_is_the_jobs_own_folder_in_tmp(self):
+        scratch = self.wsl.print_scratch(R.KillableRunner(), self.name)
+        self.assertEqual(scratch[:2], (self.tool, self.tool))
+        self.assertIsInstance(scratch[2], int)
+        self.assertEqual(os.stat(self.tool).st_mode & 0o777, 0o700)
+        self.assertIsInstance(self.wsl.scratch_free(R.KillableRunner(),
+                                                    scratch), int)
+
+    def test_the_pnms_are_written_and_read_there_and_only_jpegs_come_back(
+            self):
+        run = PrintRun(MUPDF, VERIFY)
+        self.addCleanup(run.close)
+        scratch = self.wsl.print_scratch(R.KillableRunner(), self.name)
+        runner = _Recording()
+        reasons = self.wsl.print_chunk(runner, run.source, run.dir, [1, 2],
+                                       72.0, scratch=scratch)
+        self.assertEqual(reasons, {})
+        draw = [a for a in runner.argvs if "draw" in a][0]
+        self.assertEqual(draw[draw.index("-o") + 1],
+                         self.tool + "/page-%04d.pnm")
+        jpeg = [a for a in runner.argvs if "run" in a][0]
+        self.assertEqual(jpeg[-5:-3], [self.tool, run.dir])
+        self.assertEqual(sorted(os.listdir(run.dir)),
+                         ["page-0001.jpg", "page-0002.jpg", "source.pdf"])
+        self.assertEqual(os.listdir(self.tool), [])      # each chunk's own
+        self.assertTrue(R.jpeg_complete(run.image(1)))
+
+    def test_and_cleared_as_the_job_folder_is(self):
+        scratch = self.wsl.print_scratch(R.KillableRunner(), self.name)
+        with open(os.path.join(self.tool, "page-0001.pnm"), "w") as f:
+            f.write("x")
+        self.assertFalse(printout.clear_scratch(scratch[1], "pdfpane-print-x"))
+        self.assertTrue(os.path.isdir(self.tool))       # not its name
+        self.assertTrue(printout.clear_scratch(scratch[1], self.name))
+        self.assertFalse(os.path.exists(self.tool))
+
+    def test_with_no_tmp_to_be_had_there_is_none(self):
+        os.makedirs(self.tool)              # taken: mkdir fails
+        self.assertIsNone(self.wsl.print_scratch(R.KillableRunner(),
+                                                 self.name))
+
+
+# ------------------------------------------------------------------ P3
+
+class TestAWriteFailureSaysSoPlainly(unittest.TestCase):
+    """P3: a tool that cannot write its output is a PrintFailed with plain
+    words for the reader and the tool's own text kept for the console, on
+    either backend."""
+
+    class Says(R.KillableRunner):
+        def __init__(self, err):
+            R.KillableRunner.__init__(self)
+            self.err = err
+
+        def run(self, argv, timeout=120):
+            return 1, b"", self.err
+
+    def check(self, backend, err):
+        run = PrintRun(backend, VERIFY)
+        self.addCleanup(run.close)
+        with self.assertRaises(R.PrintFailed) as caught:
+            backend.print_chunk(self.Says(err), run.source, run.dir, [1, 2],
+                                72.0)
+        self.assertEqual(caught.exception.words, R.PRINT_WRITE)
+        self.assertIn(err.strip().split(":")[-1].strip(),
+                      caught.exception.detail)
+
+    @needs_mupdf
+    def test_mupdf(self):
+        self.check(MUPDF, "error: cannot write file: No space left on "
+                          "device\n")
+
+    @needs_poppler
+    def test_poppler(self):
+        self.check(POPPLER, "libpng error: Write Error\n")
+
+    def test_a_tool_that_will_not_start(self):
+        with self.assertRaises(R.PrintFailed) as caught:
+            R.KillableRunner().run(["/nonexistent/pdfpane-no-such-tool"])
+        self.assertEqual(caught.exception.words,
+                         "pdfpane-no-such-tool would not start")
+        self.assertIn("FileNotFoundError", caught.exception.detail)
 
 
 # ------------------------------------------------------------------ T7a

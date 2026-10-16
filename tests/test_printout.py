@@ -160,16 +160,26 @@ class TestTheRange(unittest.TestCase):
             self.assertIsNone(P.parse_pages(bad, 10), bad)
 
     def test_the_hint(self):
-        self.assertEqual(P.RANGE_HINT,
-                         "PdfPane: pages look like 3, 5-7 or all")
+        # A second ask names the page count: a range outside the document
+        # is asked again, never clamped (his decision, 2026-10-16).
+        self.assertEqual(P.RANGE_HINT % 338, "PdfPane: pages look like 3, "
+                         "5-7 or all, from 1 to 338")
+
+    def test_outside_the_document_is_asked_again_not_clamped(self):
+        for bad in ("339", "300-339", "0-3", "0"):
+            self.assertIsNone(P.parse_pages(bad, 338), bad)
+        self.assertEqual(P.parse_pages("338", 338), [338])
 
 
 class TestTheEstimate(unittest.TestCase):
 
-    def test_half_a_byte_a_pixel_for_jpeg_three_for_png(self):
+    def test_a_typical_document_not_the_worst_page(self):
+        # Measured: 0.081 B/px over the 338-page fixture, 219 MB.
         mb = 1024 * 1024
-        self.assertEqual(P.estimate_mb(2 * mb, "jpg"), 1)
-        self.assertEqual(P.estimate_mb(2 * mb, "png"), 6)
+        self.assertEqual(P.estimate_mb(100 * mb, "jpg"), 10)
+        self.assertEqual(P.estimate_mb(100 * mb, "png"), 5)
+        a4 = 2481 * 3508
+        self.assertLess(abs(P.estimate_mb(338 * a4, "jpg") - 219), 100)
 
     def test_it_rounds_up(self):
         self.assertEqual(P.estimate_mb(1, "jpg"), 1)
@@ -220,20 +230,19 @@ class TestSweepChoice(unittest.TestCase):
     """T1: which entries the sweep may take, decided on lstat alone."""
 
     class St:
-        def __init__(self, mode, mtime, attrs=0):
-            self.st_mode, self.st_mtime = mode, mtime
+        def __init__(self, mode, attrs=0):
+            self.st_mode, self.st_mtime = mode, 0.0
             self.st_file_attributes = attrs
 
     DIR = 0o040755
     LINK = 0o120777
-    NOW = 100000.0
 
-    def choose(self, name="pdfpane-print-abc", mode=DIR, age=3700,
-               marker=True, running=None, attrs=0):
-        return P.sweep_choice(name, self.St(mode, self.NOW - age, attrs),
-                              marker, self.NOW, running)
+    def choose(self, name="pdfpane-print-abc", mode=DIR, record=(),
+               running=None, attrs=0):
+        return P.sweep_choice(name, self.St(mode, attrs),
+                              {} if record == () else record, running)
 
-    def test_an_old_job_folder_of_ours(self):
+    def test_a_job_folder_of_ours_whatever_its_age(self):
         self.assertTrue(self.choose())
 
     def test_every_condition_is_needed(self):
@@ -241,8 +250,7 @@ class TestSweepChoice(unittest.TestCase):
         self.assertFalse(self.choose(mode=self.LINK))
         self.assertFalse(self.choose(mode=0o100644))
         self.assertFalse(self.choose(attrs=0x400))         # a junction
-        self.assertFalse(self.choose(marker=False))
-        self.assertFalse(self.choose(age=3500))
+        self.assertFalse(self.choose(record=None))         # no marker
         self.assertFalse(self.choose(running="pdfpane-print-abc"))
 
     def test_our_names(self):
@@ -276,33 +284,112 @@ class TestSweepOnRealFiles(unittest.TestCase):
             os.utime(folder, (self.old, self.old))
         return folder
 
-    def test_a_crashed_job_older_than_an_hour_goes(self):
+    def test_a_crashed_job_goes(self):
         folder = self.job("pdfpane-print-crash", [
             "print.html", "state.js", "source.pdf", "page-0001.jpg",
             "page-0002.part", "page-0003.pnm", "chunk-1.pdf"])
-        P.sweep_folder(self.root, time.time())
+        P.sweep_folder(self.root)
         self.assertFalse(os.path.exists(folder))
 
-    def test_a_young_one_stays(self):
+    def test_no_age_rule_a_new_one_goes_too(self):
         folder = self.job("pdfpane-print-young", ["print.html"], old=False)
-        P.sweep_folder(self.root, time.time())
+        P.sweep_folder(self.root)
+        self.assertFalse(os.path.exists(folder))
+
+    def done(self, name, created, mtime=None, scratch=None):
+        folder = self.job(name, ["print.html", "state.js", "page-0001.jpg"],
+                          marker=False)
+        with open(os.path.join(folder, P.MARKER), "w") as f:
+            f.write(P.marker_text(created, "done", scratch))
+        if mtime is not None:
+            os.utime(folder, (mtime, mtime))
+        return folder
+
+    def test_the_newest_done_job_stays_by_its_own_stamp_not_mtime(self):
+        older = self.done("pdfpane-print-a", 100, mtime=time.time())
+        newer = self.done("pdfpane-print-b", 200, mtime=self.old)
+        crashed = self.job("pdfpane-print-c", ["print.html"])  # not done
+        P.sweep_folder(self.root, keep_latest=True)
+        self.assertFalse(os.path.exists(older))
+        self.assertTrue(os.path.isfile(os.path.join(newer, "page-0001.jpg")))
+        self.assertFalse(os.path.exists(crashed))
+
+    def test_at_a_start_every_finished_one_goes(self):
+        a = self.done("pdfpane-print-a", 100)
+        b = self.done("pdfpane-print-b", 200)
+        P.sweep_folder(self.root, keep_latest=False)
+        self.assertFalse(os.path.exists(a) or os.path.exists(b))
+
+    def test_the_running_job_stays_even_with_nothing_kept(self):
+        folder = self.job("pdfpane-print-run", ["print.html"])
+        P.sweep_folder(self.root, running="pdfpane-print-run",
+                       keep_latest=False)
         self.assertTrue(os.path.isdir(folder))
+
+    def wsl_side(self, name, files=("page-0001.pnm",)):
+        """A WSL-side folder, as the job names it: tmp's child."""
+        folder = os.path.join(self.root, "wsl", "tmp", name)
+        os.makedirs(folder)
+        for entry in files:
+            with open(os.path.join(folder, entry), "w") as f:
+                f.write("x")
+        return folder
+
+    def test_its_wsl_side_folder_goes_with_it(self):
+        scratch = self.wsl_side("pdfpane-print-w")
+        job = self.done("pdfpane-print-w", 1, scratch=scratch)
+        P.sweep_folder(self.root, keep_latest=False)
+        self.assertFalse(os.path.exists(scratch) or os.path.exists(job))
+
+    def test_a_wsl_side_folder_holding_anything_else_keeps_both(self):
+        scratch = self.wsl_side("pdfpane-print-w", ("page-0001.pnm",
+                                                    "notes.txt"))
+        job = self.done("pdfpane-print-w", 1, scratch=scratch)
+        lines = P.sweep_folder(self.root, keep_latest=False)
+        self.assertTrue(os.path.isfile(os.path.join(scratch, "notes.txt")))
+        self.assertTrue(os.path.isfile(os.path.join(job, P.MARKER)))
+        self.assertEqual(len(lines), 1)
+
+    def test_a_marker_naming_some_other_folder_is_not_obeyed(self):
+        elsewhere = os.path.join(self.root, "precious")
+        os.makedirs(elsewhere)
+        with open(os.path.join(elsewhere, "page-0001.pnm"), "w") as f:
+            f.write("keep")
+        job = self.done("pdfpane-print-w", 1, scratch=elsewhere)
+        P.sweep_folder(self.root, keep_latest=False)
+        self.assertTrue(os.path.isfile(os.path.join(elsewhere,
+                                                    "page-0001.pnm")))
+        self.assertTrue(os.path.isfile(os.path.join(job, P.MARKER)))
+
+    def test_a_wsl_side_link_is_not_entered(self):
+        target = os.path.join(self.root, "target")
+        os.makedirs(target)
+        with open(os.path.join(target, "page-0001.pnm"), "w") as f:
+            f.write("keep")
+        tmp = os.path.join(self.root, "wsl", "tmp")
+        os.makedirs(tmp)
+        link = os.path.join(tmp, "pdfpane-print-w")
+        os.symlink(target, link)
+        job = self.done("pdfpane-print-w", 1, scratch=link)
+        P.sweep_folder(self.root, keep_latest=False)
+        self.assertTrue(os.path.isfile(os.path.join(target, "page-0001.pnm")))
+        self.assertTrue(os.path.isfile(os.path.join(job, P.MARKER)))
 
     def test_the_running_job_stays(self):
         folder = self.job("pdfpane-print-run", ["print.html"])
-        P.sweep_folder(self.root, time.time(), running="pdfpane-print-run")
+        P.sweep_folder(self.root, running="pdfpane-print-run")
         self.assertTrue(os.path.isdir(folder))
 
     def test_one_without_our_marker_stays(self):
         folder = self.job("pdfpane-print-nomark", ["print.html"],
                           marker=False)
-        P.sweep_folder(self.root, time.time())
+        P.sweep_folder(self.root)
         self.assertTrue(os.path.isfile(os.path.join(folder, "print.html")))
 
     def test_a_folder_holding_a_foreign_file_keeps_everything(self):
         folder = self.job("pdfpane-print-mixed", ["print.html",
                                                   "my-notes.txt"])
-        lines = P.sweep_folder(self.root, time.time())
+        lines = P.sweep_folder(self.root)
         for entry in ("print.html", "my-notes.txt", P.MARKER):
             self.assertTrue(os.path.isfile(os.path.join(folder, entry)),
                             entry)
@@ -317,7 +404,7 @@ class TestSweepOnRealFiles(unittest.TestCase):
             link = os.path.join(self.root, "pdfpane-print-x")
             os.symlink(target, link)
             os.utime(link, (self.old, self.old), follow_symlinks=False)
-            P.sweep_folder(self.root, time.time())
+            P.sweep_folder(self.root)
             for entry in ("print.html", "page-0001.jpg", P.MARKER):
                 self.assertTrue(os.path.isfile(os.path.join(target, entry)),
                                 entry)
@@ -334,7 +421,7 @@ class TestSweepOnRealFiles(unittest.TestCase):
             folder = self.job("pdfpane-print-trap", ["print.html"])
             os.symlink(precious, os.path.join(folder, "page-0001.jpg"))
             os.utime(folder, (self.old, self.old))
-            P.sweep_folder(self.root, time.time())
+            P.sweep_folder(self.root)
             self.assertTrue(os.path.isfile(precious))
             self.assertTrue(os.path.isdir(folder))
         finally:
@@ -354,13 +441,13 @@ class TestSweepOnRealFiles(unittest.TestCase):
 
         os.unlink = held
         try:
-            P.sweep_folder(self.root, time.time())
+            P.sweep_folder(self.root)
         finally:
             os.unlink = real
         self.assertEqual(sorted(os.listdir(folder)),
                          ["page-0001.jpg", P.MARKER])
         os.utime(folder, (self.old, self.old))
-        P.sweep_folder(self.root, time.time())
+        P.sweep_folder(self.root)
         self.assertFalse(os.path.exists(folder))
 
     def test_the_marker_goes_last(self):
@@ -375,7 +462,7 @@ class TestSweepOnRealFiles(unittest.TestCase):
 
         os.unlink = unlink
         try:
-            P.sweep_folder(self.root, time.time())
+            P.sweep_folder(self.root)
         finally:
             os.unlink = real
         self.assertEqual(removed[-1], P.MARKER)
@@ -385,14 +472,13 @@ class TestSweepOnRealFiles(unittest.TestCase):
         with open(os.path.join(self.root, "pdfpane-print-file"), "w") as f:
             f.write("x")
         os.makedirs(os.path.join(self.root, "unrelated"))
-        P.sweep_folder(self.root, time.time())
+        P.sweep_folder(self.root)
         self.assertTrue(os.path.isfile(os.path.join(self.root,
                                                     "pdfpane-print-file")))
         self.assertTrue(os.path.isdir(os.path.join(self.root, "unrelated")))
 
     def test_a_missing_folder_is_no_error(self):
-        self.assertEqual(P.sweep_folder(os.path.join(self.root, "nope"),
-                                        time.time()), [])
+        self.assertEqual(P.sweep_folder(os.path.join(self.root, "nope")), [])
 
 
 if __name__ == "__main__":
