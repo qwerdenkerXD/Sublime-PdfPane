@@ -296,11 +296,13 @@ class TestSweepOnRealFiles(unittest.TestCase):
         P.sweep_folder(self.root)
         self.assertFalse(os.path.exists(folder))
 
+    ME = "0123456789abcdef"             # this instance, as the markers say
+
     def done(self, name, created, mtime=None, scratch=None):
         folder = self.job(name, ["print.html", "state.js", "page-0001.jpg"],
                           marker=False)
         with open(os.path.join(folder, P.MARKER), "w") as f:
-            f.write(P.marker_text(created, "done", scratch))
+            f.write(P.marker_text(created, "done", scratch, self.ME))
         if mtime is not None:
             os.utime(folder, (mtime, mtime))
         return folder
@@ -309,7 +311,7 @@ class TestSweepOnRealFiles(unittest.TestCase):
         older = self.done("pdfpane-print-a", 100, mtime=time.time())
         newer = self.done("pdfpane-print-b", 200, mtime=self.old)
         crashed = self.job("pdfpane-print-c", ["print.html"])  # not done
-        P.sweep_folder(self.root, keep_latest=True)
+        P.sweep_folder(self.root, keep_latest=True, instance=self.ME)
         self.assertFalse(os.path.exists(older))
         self.assertTrue(os.path.isfile(os.path.join(newer, "page-0001.jpg")))
         self.assertFalse(os.path.exists(crashed))
@@ -553,6 +555,13 @@ class TestWhoseFolderItIs(unittest.TestCase):
         me = self.instance()
         folder = self.job("pdfpane-print-n", None)
         P.sweep_folder(self.root, instance=me)
+        self.assertFalse(os.path.exists(folder))
+
+    def test_owning_no_lock_it_has_no_folders_of_its_own(self):
+        # A load sweeps before any print took the instance lock: a marker
+        # naming no instance is then a dead one's, never "ours".
+        folder = self.job("pdfpane-print-x", None)
+        P.sweep_folder(self.root, instance=None, keep_latest=True)
         self.assertFalse(os.path.exists(folder))
 
     def test_its_own_keep_the_newest_done(self):

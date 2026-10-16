@@ -372,7 +372,8 @@ dialog still open on an older print loses its pages when a newer one starts.
 Two Sublimes sharing the temp folder never remove each other's prints while
 both run; once one has quit, the other's next print or start removes what
 it left. Each running Sublime keeps a small `pdfpane-instance-….lock` file
-there that says so.
+there that says so, made at its first print — a session that never prints
+makes none.
 
 With the focus in a panel — the console, a build's output, a note — Print
 from the menu or a key prints that panel, as Sublime does. From the palette
@@ -416,6 +417,11 @@ What it does not do, and where it can differ:
 - **A cancelled or failed print keeps its `print.html`, `state.js` and
   marker** (no pages) until the next print or start, so its browser tab can
   say what happened.
+- **On Linux, a deleted or replaced `pdfpane-instance-….lock`** makes that
+  running Sublime's finished prints look abandoned to the others, which then
+  remove them; its running print stays safe (its own lock is in its folder).
+- **Print folders written by a PdfPane build from before 2026-10-16** carry no
+  instance in their marker and are removed as an abandoned Sublime's.
 - **A cancel in the instant MuPDF-in-WSL makes its WSL-side folder** can
   leave an empty `/tmp/pdfpane-print-…` there; WSL clears `/tmp` when it
   restarts.

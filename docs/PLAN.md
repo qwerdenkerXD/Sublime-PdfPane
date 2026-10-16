@@ -152,8 +152,9 @@ The first final state written to `state.js` wins. **No timer and no age (his dec
 but the most recent DONE one -- by the stamp in its own marker, never a file's mtime -- and
 the next plugin load removes all of them; a running job's folder is never touched. **Whose
 folder it is, by OS locks** (review round 4, G1: two Sublimes share %TEMP%): each instance
-holds the lock on its own `pdfpane-instance-<id>.lock` for its life and every marker names
-it; each job holds the lock on its folder's `pdfpane-print.lock` while it runs. A sweep takes
+holds the lock on its own `pdfpane-instance-<id>.lock` from its first print to its unload
+(a session that never prints makes none; a load's sweep judges others by their own lock
+files and owns no folder) and every marker names it; each job holds the lock on its folder's `pdfpane-print.lock` while it runs. A sweep takes
 its own instance's finished folders by that rule and every folder of a DEAD instance (its
 lock can be taken), never one of a live instance or one whose job lock is held
 (`printout.PER_INSTANCE = False` would keep one newest print for all instances together).

@@ -1115,6 +1115,71 @@ check("P1c the next plugin load takes every finished folder",
                if n.startswith(printout.JOB_PREFIX)],
       repr(os.listdir(FOLDER)))
 
+
+def instance_files():
+    return [n for n in os.listdir(FOLDER)
+            if n.startswith(printout.INSTANCE_PREFIX)]
+
+
+# R5-2: the instance lock is the first print's to take, never a load's: a
+# session that never prints leaves no file. The load's sweep judges other
+# instances by their own lock files, which needs no lock of its own.
+check("R5-2 after the unload above, no instance lock file", not
+      instance_files(), repr(instance_files()))
+PR.plugin_loaded()
+sweep_thread_done()
+check("R5-2 a load, its sweep done, has created no lock file",
+      not instance_files() and PR.instance_id(take=False) is None,
+      repr(instance_files()))
+PR.plugin_unloaded()
+check("R5-2 loading and unloading without printing create no lock file",
+      not instance_files() and PR.instance_id(take=False) is None,
+      repr(instance_files()))
+PR.plugin_loaded()
+sweep_thread_done()
+
+# R5a (review round 5): the load's sweep is slowed -- a full %TEMP% -- and
+# a print starts and finishes while it still lists. That print's folder is
+# this instance's newest finished one, and stays; a dead instance's go.
+reset()
+for n in ("pdfpane-print-dead1", "pdfpane-print-dead2"):
+    folder = os.path.join(FOLDER, n)
+    os.makedirs(folder)
+    with open(os.path.join(folder, printout.MARKER), "w") as f:
+        f.write(printout.marker_text(1, "done", None, "0123456789abcdef"))
+real_sweep = printout.sweep_folder
+seen = []
+
+
+def late_sweep(folder, running=None, keep_latest=True, instance=None):
+    if threading.current_thread().name != "PdfPane print sweep":
+        return real_sweep(folder, running, keep_latest, instance)
+    seen.append((running, instance))
+    time.sleep(1.5)                     # the print starts, and finishes
+    return real_sweep(folder, running, keep_latest, instance)
+
+
+printout.sweep_folder = late_sweep
+try:
+    view, viewer = pdf_tab(window, pages=2)
+    with quiet():
+        PR.plugin_loaded()
+        time.sleep(0.05)
+        html_print(view)
+        racing = PR._job
+        wait_job(racing, 30)
+        sweep_thread_done()
+finally:
+    printout.sweep_folder = real_sweep
+check("R5a setup: the load's sweep listed with no running job and no "
+      "instance of its own", seen == [(None, None)], repr(seen))
+check("R5a a print that finished during the load's sweep keeps its folder",
+      racing.final == "done" and os.path.isfile(os.path.join(
+          racing.folder, "print.html")), racing.final)
+check("R5a and the dead instance's folders went",
+      not [n for n in os.listdir(FOLDER) if n.startswith(
+          "pdfpane-print-dead")], repr(os.listdir(FOLDER)))
+
 # F2: a job abandoned before the browser opened whose source.pdf will not
 # go (Windows: a tool still holds it) keeps its marker, so a later sweep
 # finds the folder and tries again.

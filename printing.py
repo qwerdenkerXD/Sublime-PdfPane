@@ -995,12 +995,14 @@ _instance = [None, None]
 _instance_guard = threading.Lock()
 
 
-def instance_id():
-    """This instance's id, its lock taken on first use; None if no lock can
-    be had, and then other instances take its finished folders as a dead
+def instance_id(take=True):
+    """This instance's id, its lock taken on first use -- the first print,
+    never a load: a session that never prints leaves no file. With `take`
+    false, the id if there is one, else None. None also if no lock can be
+    had, and then other instances take its finished folders as a dead
     one's -- never a running one, which its job lock keeps."""
     with _instance_guard:
-        if _instance[0] is None:
+        if _instance[0] is None and take:
             try:
                 _instance[:] = printout.hold_instance(print_folder())
             except OSError as e:
@@ -1019,21 +1021,29 @@ def _let_go_of_instance():
             print_folder(), instance))
 
 
-def sweep_now(keep_latest=True):
+def sweep_now(keep_latest=True, take=True):
     """Delete the finished jobs' folders that are this instance's to
     delete: never a running one's or another live Sublime's; of its own,
     with `keep_latest`, the most recent done one stays; a dead instance's
-    all go (printout.sweep_folder)."""
+    all go (printout.sweep_folder).
+
+    `take` false (a load, an unload) judges without taking this instance's
+    lock: owning none, it has no folders of its own, and whether another
+    instance lives is read off that instance's own lock file, which needs
+    no lock of ours."""
     for line in printout.sweep_folder(print_folder(), _running_folder,
-                                      keep_latest, instance_id()):
+                                      keep_latest, instance_id(take)):
         print(line)
 
 
 def plugin_loaded():
-    # Nothing can still be using a finished job's pages now: all of them go
-    # -- at a start, and on a reload too. Off the UI thread.
-    threading.Thread(target=lambda: quietly(sweep_now, False), daemon=True,
-                     name="PdfPane print sweep").start()
+    # A load is a new instance: whatever an earlier one left -- at a start,
+    # and on a reload too -- is a dead instance's, and all of it goes. Its
+    # own newest finished print is kept all the same (review round 5, R5-1:
+    # a print that starts while this sweep still lists). Off the UI thread,
+    # and without taking the instance lock: that is the first print's.
+    threading.Thread(target=lambda: quietly(sweep_now, True, False),
+                     daemon=True, name="PdfPane print sweep").start()
 
 
 def plugin_unloaded():
@@ -1043,7 +1053,7 @@ def plugin_unloaded():
     # Sublime closing, or a reload: every finished folder but the newest
     # done one. Here, not on a thread, which would not outlive the host. The
     # job just cancelled is still running, so this leaves it to its thread.
-    quietly(sweep_now, True)
+    quietly(sweep_now, True, False)
     # And the instance lock: what is left of this instance's is a dead
     # one's from here, for the next load -- this one's or another Sublime's.
     quietly(_let_go_of_instance)

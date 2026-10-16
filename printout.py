@@ -535,7 +535,9 @@ def sweep_folder(folder, running=None, keep_latest=True, instance=None):
         if lock_held(os.path.join(job, JOB_LOCK)):
             continue                    # running, in this instance or one
         owner = record.get("instance")  # that has not said so yet
-        mine = owner == instance or not PER_INSTANCE
+        # An instance owning no lock (a load, before any print) has no
+        # folders of its own; a marker naming none is a dead one's.
+        mine = (instance is not None and owner == instance) or not PER_INSTANCE
         if not mine and _instance_alive(folder, owner):
             continue                    # another live Sublime's
         chosen.append((name, job, record, mine))
