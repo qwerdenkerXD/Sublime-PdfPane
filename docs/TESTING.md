@@ -12,7 +12,7 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-875 tests, no Sublime and no third-party packages. Many of them spawn real
+900 tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
@@ -231,7 +231,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Twenty-two probes ship with it, and they are the only coverage the parts of
+Twenty-three probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one

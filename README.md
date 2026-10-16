@@ -369,6 +369,10 @@ finished print's, closing Sublime does the same, and the next start removes
 them all — so at most one finished print's pages stay on disk until the next
 start, the decrypted pages of a protected PDF included. A browser tab or
 dialog still open on an older print loses its pages when a newer one starts.
+Two Sublimes sharing the temp folder never remove each other's prints while
+both run; once one has quit, the other's next print or start removes what
+it left. Each running Sublime keeps a small `pdfpane-instance-….lock` file
+there that says so.
 
 With the focus in a panel — the console, a build's output, a note — Print
 from the menu or a key prints that panel, as Sublime does. From the palette
@@ -409,6 +413,12 @@ What it does not do, and where it can differ:
   copy's page sizes. They finish in their own time, usually a second or two;
   a file one of them still holds stays behind, and the next print or start
   removes it.
+- **A cancelled or failed print keeps its `print.html`, `state.js` and
+  marker** (no pages) until the next print or start, so its browser tab can
+  say what happened.
+- **A cancel in the instant MuPDF-in-WSL makes its WSL-side folder** can
+  leave an empty `/tmp/pdfpane-print-…` there; WSL clears `/tmp` when it
+  restarts.
 - **A PDF that does not allow printing is refused**, even when it was opened
   with its owner password. A "print at low resolution only" permission is
   not honoured either — it refuses.

@@ -499,6 +499,7 @@ class Job:
         # which orders the finished jobs, and its WSL-side folder.
         self.created = time.time_ns()
         self.scratch = None
+        self.lock = None            # the job lock, while it runs
 
     # -- the UI side -------------------------------------------------------
 
@@ -639,8 +640,11 @@ class Job:
         sweep_now(keep_latest=True)
         self.folder = tempfile.mkdtemp(prefix=printout.JOB_PREFIX,
                                        dir=print_folder())
+        # The job's lock, then the marker: a folder is ours to a sweep only
+        # once it has a marker, and by then a sweep in this Sublime or any
+        # other sees its job lock held and leaves it alone.
+        self.lock = printout.hold_lock(self._at(printout.JOB_LOCK))
         _running_folder = os.path.basename(self.folder)
-        # The marker FIRST: from here on the folder is recognisably ours.
         self._mark("running")
         size = os.path.getsize(self.path)
         estimate = printout.estimate_mb(self.pixels,
@@ -704,7 +708,8 @@ class Job:
         """The marker: this job's own record (printout.marker_text)."""
         with open(self._at(printout.MARKER), "w", encoding="utf-8") as f:
             f.write(printout.marker_text(
-                self.created, state, self.scratch and self.scratch[1]))
+                self.created, state, self.scratch and self.scratch[1],
+                instance_id()))
 
     def _plan(self, chosen):
         """(planned, chunks, workers) for [(page, box)]: each page's dpi and
@@ -921,6 +926,7 @@ class Job:
         so the folder stays ours and a later sweep takes what is left."""
         if self.folder is None:
             return
+        self._let_go()                  # its lock file is ours to delete
         try:
             names = os.listdir(self.folder)
         except OSError:
@@ -942,8 +948,16 @@ class Job:
 
     def _release_folder(self):
         global _running_folder
+        self._let_go()
         if _running_folder == os.path.basename(self.folder):
             _running_folder = None
+
+    def _let_go(self):
+        """The job's lock, let go: the job is finished, or about to clear
+        its own folder (Windows deletes no file that is held open)."""
+        lock, self.lock = self.lock, None
+        if lock is not None:
+            lock.close()
 
 
 class _Done(Exception):
@@ -975,12 +989,43 @@ def _tell_quiet(window, line):
 
 _running_folder = None
 
+# This Sublime instance's id and the open file that holds its lock, for the
+# plugin host's whole life (printout, "whose folder it is").
+_instance = [None, None]
+_instance_guard = threading.Lock()
+
+
+def instance_id():
+    """This instance's id, its lock taken on first use; None if no lock can
+    be had, and then other instances take its finished folders as a dead
+    one's -- never a running one, which its job lock keeps."""
+    with _instance_guard:
+        if _instance[0] is None:
+            try:
+                _instance[:] = printout.hold_instance(print_folder())
+            except OSError as e:
+                print("PdfPane: printing has no instance lock (%s)" % e)
+                return None
+        return _instance[0]
+
+
+def _let_go_of_instance():
+    with _instance_guard:
+        instance, lock = _instance
+        _instance[:] = [None, None]
+    if lock is not None:
+        lock.close()
+        printout.remove_dead_lock(printout.instance_lock_path(
+            print_folder(), instance))
+
 
 def sweep_now(keep_latest=True):
-    """Delete the finished jobs' folders, never the running one's; with
-    `keep_latest`, the most recent done one stays (printout.sweep_folder)."""
+    """Delete the finished jobs' folders that are this instance's to
+    delete: never a running one's or another live Sublime's; of its own,
+    with `keep_latest`, the most recent done one stays; a dead instance's
+    all go (printout.sweep_folder)."""
     for line in printout.sweep_folder(print_folder(), _running_folder,
-                                      keep_latest):
+                                      keep_latest, instance_id()):
         print(line)
 
 
@@ -999,3 +1044,6 @@ def plugin_unloaded():
     # done one. Here, not on a thread, which would not outlive the host. The
     # job just cancelled is still running, so this leaves it to its thread.
     quietly(sweep_now, True)
+    # And the instance lock: what is left of this instance's is a dead
+    # one's from here, for the next load -- this one's or another Sublime's.
+    quietly(_let_go_of_instance)

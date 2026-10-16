@@ -20,7 +20,7 @@ The §8 sitting made it five rounds: four notes of yours, and the round they
 started found six more in the find wiring — with 361 green checks standing
 over them.
 
-Nothing here can be answered headlessly. **875 tests and 22 probes cannot
+Nothing here can be answered headlessly. **900 tests and 23 probes cannot
 open a window.** A rig that opens one exists since 2026-09-23
 (`../PdfPane-Rig`): it drives a portable build 4213 and answered ten of §8d's fourteen
 measurements, two of them in half. What it can *never* answer — a panel button or toggle, In
@@ -613,6 +613,11 @@ your machine.
       text against the same page printed from Edge's PDF viewer?
 - [ ] **Scroll the PDF during the 338-page job:** does it still feel like
       reading?
+- [ ] [rig] **Two Sublimes, one %TEMP%** (the Windows half of G1: `msvcrt.locking`).
+      His Sublime and the rig's portable one each print; then the rig's is killed
+      from the task manager. **Working:** neither print's folder goes while both
+      run; the survivor's next print removes the killed one's folders and its
+      `pdfpane-instance-….lock`; a held lock file cannot be deleted from Explorer.
 - [ ] **Two prints in a row** (his rule, 2026-10-16: no timer). Print A and
       leave its dialog open; print B. **Looks like:** A's dialog still has
       its pages. Print C, then reload A's tab: *These pages were cleared.*

@@ -481,5 +481,143 @@ class TestSweepOnRealFiles(unittest.TestCase):
         self.assertEqual(P.sweep_folder(os.path.join(self.root, "nope")), [])
 
 
+class TestWhoseFolderItIs(unittest.TestCase):
+    """G1: ownership by OS locks. An instance lock per Sublime, a job lock
+    per running print; tools/harness/print_instances_probe.py does the same
+    with two real processes and a SIGKILL."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pdfpane-owners-")
+        self.held = []
+
+    def tearDown(self):
+        for f in self.held:
+            f.close()
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def instance(self):
+        instance, f = P.hold_instance(self.root)
+        self.held.append(f)
+        return instance
+
+    def job(self, name, instance, state="done", created=1, running=False):
+        folder = os.path.join(self.root, name)
+        os.makedirs(folder)
+        if running:
+            self.held.append(P.hold_lock(os.path.join(folder, P.JOB_LOCK)))
+        with open(os.path.join(folder, "print.html"), "w") as f:
+            f.write("x")
+        with open(os.path.join(folder, P.MARKER), "w") as f:
+            f.write(P.marker_text(created, state, None, instance))
+        return folder
+
+    def test_a_lock_is_exclusive_until_let_go(self):
+        path = os.path.join(self.root, "x.lock")
+        first = P.hold_lock(path)
+        self.assertTrue(P.lock_held(path))
+        with self.assertRaises(OSError):
+            P.hold_lock(path)           # this process, another open
+        first.close()
+        self.assertFalse(P.lock_held(path))
+        self.assertFalse(P.lock_held(os.path.join(self.root, "none.lock")))
+
+    def test_an_instance_holds_its_own_lock_file(self):
+        instance = self.instance()
+        self.assertRegex(instance, r"^[0-9a-f]{16}$")
+        self.assertTrue(P.lock_held(P.instance_lock_path(self.root,
+                                                         instance)))
+
+    def test_another_live_instance_s_folders_are_never_taken(self):
+        me, other = self.instance(), self.instance()
+        done = self.job("pdfpane-print-o1", other, created=1)
+        newer = self.job("pdfpane-print-o2", other, created=2)
+        running = self.job("pdfpane-print-o3", other, state="running",
+                           running=True)
+        P.sweep_folder(self.root, instance=me, keep_latest=False)
+        for folder in (done, newer, running):
+            self.assertTrue(os.path.isdir(folder), folder)
+
+    def test_a_dead_instance_s_folders_all_go_and_its_lock_file(self):
+        me = self.instance()
+        dead, f = P.hold_instance(self.root)
+        f.close()                       # as the OS does when it dies
+        a = self.job("pdfpane-print-d1", dead, created=1)
+        b = self.job("pdfpane-print-d2", dead, created=2)
+        P.sweep_folder(self.root, instance=me, keep_latest=True)
+        self.assertFalse(os.path.exists(a) or os.path.exists(b))
+        self.assertFalse(os.path.exists(P.instance_lock_path(self.root,
+                                                             dead)))
+        self.assertTrue(os.path.exists(P.instance_lock_path(self.root, me)))
+
+    def test_a_marker_naming_no_instance_is_a_dead_one_s(self):
+        me = self.instance()
+        folder = self.job("pdfpane-print-n", None)
+        P.sweep_folder(self.root, instance=me)
+        self.assertFalse(os.path.exists(folder))
+
+    def test_its_own_keep_the_newest_done(self):
+        me = self.instance()
+        old = self.job("pdfpane-print-m1", me, created=1)
+        new = self.job("pdfpane-print-m2", me, created=2)
+        P.sweep_folder(self.root, instance=me, keep_latest=True)
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.isdir(new))
+
+    def test_a_held_job_lock_keeps_a_folder_whoever_it_says_it_is(self):
+        me = self.instance()
+        dead, f = P.hold_instance(self.root)
+        f.close()
+        running = self.job("pdfpane-print-r", dead, state="running",
+                           running=True)
+        own = self.job("pdfpane-print-r2", me, state="running", running=True)
+        P.sweep_folder(self.root, instance=me, keep_latest=False)
+        self.assertTrue(os.path.isdir(running) and os.path.isdir(own))
+
+    def test_overall_is_one_line(self):
+        # PER_INSTANCE = False: one newest finished print for every
+        # instance together, other live instances' older ones taken.
+        me, other = self.instance(), self.instance()
+        theirs = self.job("pdfpane-print-t", other, created=1)
+        newest = self.job("pdfpane-print-n", me, created=2)
+        try:
+            P.PER_INSTANCE = False
+            P.sweep_folder(self.root, instance=me, keep_latest=True)
+        finally:
+            P.PER_INSTANCE = True
+        self.assertFalse(os.path.exists(theirs))
+        self.assertTrue(os.path.isdir(newest))
+
+    def test_the_windows_branch_calls_msvcrt_on_the_first_byte(self):
+        # What can run here of the Windows branch: that it is msvcrt's
+        # non-blocking lock on byte 0, and that a refusal closes the file.
+        # What only Windows shows -- a second handle refused, the lock gone
+        # with the process, a held file that cannot be deleted -- is for
+        # the dev rig.
+        calls = []
+        fake = type(sys)("msvcrt")
+        fake.LK_NBLCK = 2
+
+        def locking(fd, mode, nbytes):
+            calls.append((os.lseek(fd, 0, os.SEEK_CUR), mode, nbytes))
+            if len(calls) > 1:
+                raise PermissionError(13, "locked")
+
+        fake.locking = locking
+        real = sys.modules.get("msvcrt")
+        sys.modules["msvcrt"] = fake
+        try:
+            path = os.path.join(self.root, "w.lock")
+            f = P.hold_lock(path, nt=True)
+            with self.assertRaises(OSError):
+                P.hold_lock(path, nt=True)
+            f.close()
+        finally:
+            if real is None:
+                del sys.modules["msvcrt"]
+            else:
+                sys.modules["msvcrt"] = real
+        self.assertEqual(calls, [(0, 2, 1), (0, 2, 1)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -150,7 +150,14 @@ flag under one lock; the kills, the waits and the deletes run on the job's own t
 The first final state written to `state.js` wins. **No timer and no age (his decision,
 2026-10-16):** a new print's start and the plugin unloading remove every finished job folder
 but the most recent DONE one -- by the stamp in its own marker, never a file's mtime -- and
-the next plugin load removes all of them; a running job's folder is never touched. The sweep
+the next plugin load removes all of them; a running job's folder is never touched. **Whose
+folder it is, by OS locks** (review round 4, G1: two Sublimes share %TEMP%): each instance
+holds the lock on its own `pdfpane-instance-<id>.lock` for its life and every marker names
+it; each job holds the lock on its folder's `pdfpane-print.lock` while it runs. A sweep takes
+its own instance's finished folders by that rule and every folder of a DEAD instance (its
+lock can be taken), never one of a live instance or one whose job lock is held
+(`printout.PER_INSTANCE = False` would keep one newest print for all instances together).
+`fcntl.flock`, and `msvcrt.locking` on Windows, whose behaviour only the dev rig can show. The sweep
 deletes only our names in `pdfpane-print-*` folders holding our marker, never through a
 link, the marker last and only when everything else went. Through wsl.exe, MuPDF's PNMs go
 to a folder of the job's own under WSL's `/tmp` (the dev rig's J7: a 4-page chunk 11.3-12.5 s
@@ -168,8 +175,8 @@ printer show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-15: print built** (*"Print: the pages, the way Sublime prints"*, above) **— 875 tests,
-22 probes; the dev rig's J1–J8 and VERIFY §9 are next.**
+**2026-10-15: print built** (*"Print: the pages, the way Sublime prints"*, above) **— 900 tests,
+23 probes; the dev rig's J1–J8 and VERIFY §9 are next.**
 
 **2026-10-15: box 25 landed — 788 tests, 21 probes.** A PDF tab wears its own window's
 colour scheme, a project's included (item 1, step 4, *"Box 25"*); checked on the dev rig

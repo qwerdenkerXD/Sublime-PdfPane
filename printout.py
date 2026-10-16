@@ -40,7 +40,7 @@ SOURCE = "source.pdf"
 # Every name a job can leave behind. The sweep unlinks these and nothing
 # else; a folder that holds anything more stays.
 _OURS = re.compile(r"^(?:print\.html|state\.js|state\.tmp|source\.pdf|"
-                   r"pdfpane-print\.json|"
+                   r"pdfpane-print\.json|pdfpane-print\.lock|"
                    r"page-\d{4,}\.(?:jpg|png|part|pnm)|"
                    r"chunk-\d+\.pdf|chunk-\d+-\d+\.png)$")
 
@@ -264,12 +264,130 @@ def real_dir(st):
                 & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
-def marker_text(created, state="running", scratch=None):
-    """What the marker says: a job's own record (see MARKER_LIMIT)."""
+def marker_text(created, state="running", scratch=None, instance=None):
+    """What the marker says: a job's own record (see MARKER_LIMIT), with
+    the Sublime instance that made it (instance_lock)."""
     record = {"pdfpane": "print", "created": created, "state": state}
     if scratch:
         record["scratch"] = scratch
+    if instance:
+        record["instance"] = instance
     return json.dumps(record)
+
+
+# ------------------------------------------------- whose folder it is
+#
+# Two Sublimes can share one temp folder (his main one and the dev rig's
+# portable one do), and a sweep must never take a print another one is
+# running or may still be showing. So ownership is by construction, with
+# OS locks the OS lets go of when a process dies, crashed or not:
+#
+#   - each Sublime instance (plugin host process) holds the lock on its own
+#     instance lock file in the temp folder for as long as it lives, and
+#     every job's marker names that instance;
+#   - each job holds the lock on its own folder's lock file for as long as
+#     it runs, and lets go before it cleans up after itself.
+#
+# A sweep takes only its own instance's finished folders (by the
+# keep-the-most-recent rule) and every folder of a DEAD instance -- one
+# whose lock it can take -- and never a folder whose job lock is held.
+
+JOB_LOCK = "pdfpane-print.lock"
+INSTANCE_PREFIX = "pdfpane-instance-"
+_INSTANCE_LOCK = re.compile(r"^pdfpane-instance-([0-9a-f]{16})\.lock$")
+
+# False keeps one most recent finished print for ALL instances together
+# rather than one each: the one line "overall" would change.
+PER_INSTANCE = True
+
+
+def new_instance_id():
+    return os.urandom(8).hex()
+
+
+def instance_lock_path(folder, instance):
+    return os.path.join(folder, "%s%s.lock" % (INSTANCE_PREFIX, instance))
+
+
+def hold_lock(path, create=True, nt=None):
+    """Take the OS lock on `path` without waiting; returns the open file,
+    which holds it until closed (or the process dies). OSError when another
+    holder has it -- another process, or this one through another open --
+    and FileNotFoundError when there is no such file and not `create`.
+
+    fcntl.flock on Linux and macOS, msvcrt.locking on its first byte on
+    Windows (`nt` overrides which, for the tests)."""
+    f = open(path, "a+b" if create else "r+b")
+    try:
+        if os.name == "nt" if nt is None else nt:
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        f.close()
+        raise
+    return f
+
+
+def hold_instance(folder, nt=None):
+    """(id, open file) for this Sublime instance: a new id whose lock file
+    in `folder` it holds. The file is checked to be the one at its path
+    once locked -- a sweep may have just removed a dead one's of that name,
+    which a random id makes all but impossible -- and taken anew if not."""
+    for _attempt in range(5):
+        instance = new_instance_id()
+        path = instance_lock_path(folder, instance)
+        try:
+            f = hold_lock(path, nt=nt)
+        except OSError:
+            continue
+        try:
+            here, held = os.stat(path), os.fstat(f.fileno())
+            if (here.st_dev, here.st_ino) == (held.st_dev, held.st_ino):
+                return instance, f
+        except OSError:
+            pass
+        f.close()
+    raise OSError("no instance lock could be taken in %s" % folder)
+
+
+def remove_dead_lock(path, nt=None):
+    """Unlink a lock file nobody holds. Taken first, so a holder that comes
+    meanwhile keeps it: on POSIX it is unlinked while held; on Windows it
+    is let go first, and the unlink then fails if anyone has it open."""
+    try:
+        f = hold_lock(path, create=False, nt=nt)
+    except OSError:
+        return False
+    windows = os.name == "nt" if nt is None else nt
+    try:
+        if not windows:
+            os.unlink(path)
+    except OSError:
+        return False
+    finally:
+        f.close()
+    if windows:
+        try:
+            os.unlink(path)
+        except OSError:
+            return False
+    return True
+
+
+def lock_held(path):
+    """Does a live process hold the lock on `path`? No file: nobody does."""
+    try:
+        f = hold_lock(path, create=False)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    f.close()
+    return False
 
 
 def read_marker(job):
@@ -377,15 +495,17 @@ def clear_scratch(path, job_name):
     return True
 
 
-def sweep_folder(folder, running=None, keep_latest=True):
-    """Delete the finished job folders in `folder`.
+def sweep_folder(folder, running=None, keep_latest=True, instance=None):
+    """Delete the finished job folders in `folder` that are this one's to
+    delete -- see "whose folder it is" above.
 
-    Never the running job's (`running`). With `keep_latest`, the most
-    recent DONE job -- by the stamp in its own marker, never a file's
-    mtime -- stays too, so a print whose dialog may still be open keeps its
-    pages; every other folder goes, a cancelled, failed or crashed one
-    included. Without it (the next start, when nothing can still use them),
-    every one goes.
+    Never a running job's: `running`, or any folder whose job lock is held.
+    Never a folder of another LIVE Sublime instance, finished or not.
+    `instance`'s own folders: with `keep_latest`, the most recent DONE one
+    -- by the stamp in its own marker, never a file's mtime -- stays, so a
+    print whose dialog may still be open keeps its pages; every other one
+    goes, a cancelled, failed or crashed one included. A DEAD instance's
+    folders all go, and its lock file with them.
 
     Lists `folder` once, without recursion. Inside a chosen folder it
     removes the job's WSL-side folder first (clear_scratch), then unlinks
@@ -410,14 +530,21 @@ def sweep_folder(folder, running=None, keep_latest=True):
         except OSError:
             continue
         record = read_marker(job) if real_dir(st) else None
-        if sweep_choice(name, st, record, running):
-            chosen.append((name, job, record))
+        if not sweep_choice(name, st, record, running):
+            continue
+        if lock_held(os.path.join(job, JOB_LOCK)):
+            continue                    # running, in this instance or one
+        owner = record.get("instance")  # that has not said so yet
+        mine = owner == instance or not PER_INSTANCE
+        if not mine and _instance_alive(folder, owner):
+            continue                    # another live Sublime's
+        chosen.append((name, job, record, mine))
     if keep_latest:
-        done = [c for c in chosen if c[2].get("state") == "done"]
+        done = [c for c in chosen if c[3] and c[2].get("state") == "done"]
         if done:
             latest = max(done, key=lambda c: (c[2]["created"], c[0]))
             chosen = [c for c in chosen if c is not latest]
-    for name, job, record in chosen:
+    for name, job, record, _mine in chosen:
         try:
             inside = sorted(os.listdir(job))
         except OSError:
@@ -445,4 +572,24 @@ def sweep_folder(folder, running=None, keep_latest=True):
                 os.rmdir(job)
             except OSError:
                 pass
+    # A dead instance's lock file goes too. A folder of it still standing
+    # reads as a dead instance's all the same: no lock file, no holder.
+    for name in names:
+        m = _INSTANCE_LOCK.match(name)
+        if not m or m.group(1) == instance:
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if stat.S_ISREG(os.lstat(path).st_mode):
+                remove_dead_lock(path)
+        except OSError:
+            pass
     return lines
+
+
+def _instance_alive(folder, owner):
+    """Is the Sublime instance `owner` still running? A marker that names
+    none, or not in our form, is a dead one's: nobody can hold its lock."""
+    if not owner or not re.match(r"^[0-9a-f]{16}$", str(owner)):
+        return False
+    return lock_held(instance_lock_path(folder, owner))

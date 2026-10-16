@@ -252,6 +252,12 @@ job in flight — that is how the links race above was reproduced.
   wsl.exe MuPDF puts its PNMs in, with every way it is removed. And once
   with the real mutool: unsaved marks print as saved.
 
+- `print_instances_probe.py` — **two Sublimes, one temp folder.** Two
+  real processes on `print_fixture.py` (the fakes `print_probe.py` runs
+  on, not a probe itself): B's sweeps never take live A's running or
+  finished prints, B's own print survives a sweep that read `running` too
+  early, and once A is SIGKILLed B's next sweep takes all of A's.
+
 - `render_fail_probe.py` — **why a page did not come back.** Through the
   real render worker and `deliver()`: verify.pdf's page 69 with the real
   mutool prints `could not render page 69: too many separations` in the
