@@ -259,8 +259,12 @@ class Browser:
         return self
 
     def open_new_tab(self, url):
-        # What the job's folder holds at this instant.
-        listing = sorted(os.listdir(PR._job.folder))
+        # What the job's folder holds at this instant -- recorded even when
+        # it is gone, which is the case F3 is about.
+        try:
+            listing = sorted(os.listdir(PR._job.folder))
+        except OSError:
+            listing = None
         self.opened.append((url, listing))
         if self.raises is not None:
             raise self.raises
@@ -1247,6 +1251,88 @@ gate.set()
 wait_job(job)
 check("T20 hidden again once it is done",
       palette.is_visible(menu=True) is False)
+
+
+# ------------------------------------------- the folders left behind (F1-F3)
+
+def aged(path, seconds=7200):
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+# F1: a DONE job's folder is the running job's no longer, so the sweep an
+# hour after it, and the next print's own sweep, may take it.
+reset()
+view, viewer = pdf_tab(window, pages=2)
+html_print(view)
+job = PR._job
+wait_job(job)
+check("F1 a done job no longer holds the running job's place",
+      job.final == "done" and PR._running_folder is None,
+      repr(PR._running_folder))
+aged(job.folder)
+with quiet():
+    PR.sweep_now()                      # what the timer runs at 3660 s
+check("F1 so the sweep an hour later takes its folder",
+      not os.path.exists(job.folder))
+reset()
+view, viewer = pdf_tab(window, pages=2)
+html_print(view)
+first = PR._job
+wait_job(first)
+aged(first.folder)
+html_print(view)
+second = PR._job
+wait_job(second)
+check("F1 and so does the next print's sweep",
+      not os.path.exists(first.folder) and os.path.isdir(second.folder))
+
+# F2: a job abandoned before the browser opened whose source.pdf will not
+# go (Windows: a tool still holds it) keeps its marker, so a later sweep
+# finds the folder and tries again.
+reset()
+
+
+def held(path, *a, **k):
+    if os.path.basename(path) == "source.pdf":
+        raise PermissionError(13, "in use", path)
+    return real_unlink(path, *a, **k)
+
+
+view, viewer = pdf_tab(window, backend=FakeBackend(allow=False), pages=2)
+os.unlink = held
+try:
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+finally:
+    os.unlink = real_unlink
+left = sorted(os.listdir(job.folder)) if os.path.isdir(job.folder) else []
+check("F2 an abandoned job whose source.pdf will not go keeps its marker",
+      left == ["pdfpane-print.json", "source.pdf"], repr(left))
+aged(job.folder)
+with quiet():
+    PR.sweep_now()
+check("F2 and the next sweep, the file free again, takes the folder",
+      not os.path.exists(job.folder))
+
+# F3: a cancel (or an unload) after the job queued the browser's open and
+# before the UI thread ran it: the job is abandoned, and the open, when it
+# runs, opens nothing.
+reset()
+view, viewer = pdf_tab(window, pages=2)
+html_print(view)
+job = PR._job
+end = time.time() + 10                  # no drain: the open stays queued
+while time.time() < end and not sublime._pending:
+    time.sleep(0.01)
+queued = bool(sublime._pending) and not job.opened
+job.cancel()                            # first in line on the UI thread
+job.thread.join(10)
+sublime.drain()                         # then the queued open runs
+check("F3 a cancel with the open queued: the open hands the browser nothing",
+      queued and not BROWSER.opened and not os.path.exists(job.folder),
+      "queued=%r opened=%r" % (queued, BROWSER.opened))
 
 
 # --------------------------------------------- pdftocairo beside pdftoppm

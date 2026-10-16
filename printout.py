@@ -19,12 +19,9 @@ and what inside them. No `sublime` import (tests/run.py, PURE_MODULES).
 
 import html as _html
 import json
-import ntpath
 import os
-import posixpath
 import re
 import stat
-import urllib.parse
 
 # The browser tab's title, after the document's stem. The document's name
 # is in no PATH anywhere (see JOB_PREFIX): only here, escaped.
@@ -70,33 +67,6 @@ def page_file(page, ext):
     its output, gaps in a range included.
     """
     return "page-%04d.%s" % (page, ext)
-
-
-def page_url(path, windows=None):
-    """The file: URL the browser is handed for print.html.
-
-    What Default's html_print does with pathlib's as_uri, written out so
-    that both platforms' answers can be pinned on either (tests T3), and
-    because PurePath.as_uri is deprecated from Python 3.14. A local drive
-    is file:///C:/..., a share is file://host/share/...; every byte outside
-    the unreserved set and "/" is percent-encoded in UTF-8, so a space, a
-    "#", a "%" and a user folder named Jürgen all survive the trip.
-    """
-    if windows is None:
-        windows = os.name == "nt"
-    if windows:
-        drive, rest = ntpath.splitdrive(path)
-        rest = rest.replace("\\", "/")
-        if len(drive) == 2 and drive[1] == ":":
-            prefix, tail = "file:///" + drive, rest
-        elif drive:
-            prefix, tail = "file:", drive.replace("\\", "/") + rest
-        else:
-            prefix, tail = "file://", rest
-    else:
-        prefix, tail = "file://", posixpath.normpath(path)
-    return prefix + urllib.parse.quote(tail, safe="/", encoding="utf-8",
-                                       errors="surrogateescape")
 
 
 def title(stem):
@@ -305,8 +275,9 @@ def sweep_folder(folder, now, running=None):
     """Delete our job folders in `folder` that sweep_choice allows.
 
     Lists `folder` once, without recursion. Inside a chosen folder it
-    unlinks only our names, never following a link, the marker last so a
-    folder interrupted half way is still recognisably ours, and then
+    unlinks only our names, never following a link, the marker last and
+    only once everything else went -- so a folder interrupted half way, or
+    holding a file that will not go, is still recognisably ours -- and then
     removes the folder. A folder holding anything foreign keeps all of it,
     and says so once. Returns the console lines; never raises.
     """
@@ -346,13 +317,19 @@ def sweep_folder(folder, now, running=None):
             lines.append("PdfPane: left %s in place -- it holds %s, which "
                          "printing did not write" % (job, foreign[0]))
             continue
-        # The marker last: a sweep cut short leaves a folder that is still
-        # recognisably ours for the next one.
+        # The marker last, and only when everything else went: a sweep cut
+        # short, or a file that will not go (on Windows, one still open),
+        # leaves a folder that is still recognisably ours for the next one.
+        stuck = False
         for entry in sorted(inside, key=lambda e: e == MARKER):
+            if entry == MARKER and stuck:
+                break
             try:
                 os.unlink(os.path.join(job, entry))
             except OSError:
-                pass
+                stuck = True
+        if stuck:
+            continue
         try:
             os.rmdir(job)
         except OSError:

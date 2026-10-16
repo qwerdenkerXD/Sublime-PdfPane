@@ -145,13 +145,23 @@ def t26():
                     if should else True
                 broken = re.search(r"broken (\d+) missing-sheets (\d+)",
                                    done.stdout)
-                detail = "%s; %s" % (at.group(0) if at else "?",
-                                     broken.group(0) if broken else "?")
+                # Every image with a src was loaded when print() came.
+                shown = re.search(r"images with src (\d+)", done.stdout)
+                loaded = re.search(r"loaded images at print\(\) (\d+)",
+                                   done.stdout)
+                full = (loaded is not None and shown is not None
+                        and loaded.group(1) == shown.group(1)) \
+                    if should else True
+                detail = "%s; %s; %s" % (
+                    at.group(0) if at else "?",
+                    loaded.group(0) if loaded else "no print()",
+                    broken.group(0) if broken else "?")
                 said = says.get(mode, "")
                 verdict("T26 %s run %d: %s" % (mode, k + 1, "prints after the "
                                                "last page" if should else
                                                "says so and never prints"),
-                        printed == should and after and said in done.stdout
+                        printed == should and after and full
+                        and said in done.stdout
                         and (not broken or broken.group(1) == "0"), detail)
         for k in range(3):
             folder = os.path.join(tmp, "cleared")

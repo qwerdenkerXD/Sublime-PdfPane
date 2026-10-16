@@ -363,7 +363,8 @@ pages first (`3`, `5-7`, `-5`, `7-`, `1,3,7-9`, or `all`), and says how much
 disk the print takes. *PdfPane: Cancel printing* stops the preparation, and
 while one runs *File ▸ Cancel Printing* does too. The pages are written to
 your temp folder (`~/Downloads` on Linux when it exists, as Sublime does)
-and removed an hour after the job.
+and removed once the job is an hour old: an hour after it, or, if Sublime
+closed before then, at the next print or the next start.
 
 With the focus in a panel — the console, a build's output, a note — Print
 from the menu or a key prints that panel, as Sublime does. From the palette
@@ -396,9 +397,14 @@ What it does not do, and where it can differ:
   sheet. A printer that cannot print to the edge may cut what lies there.
   Firefox and Safari are untested. If `.html` files open in an editor
   rather than a browser, see `print_using_browser` below.
-- **A protected PDF**'s decrypted page images stay in the temp folder for up
-  to an hour after printing, or until the next print or start; in
-  `~/Downloads` on Linux a file manager may make thumbnails of them.
+- **A protected PDF**'s decrypted page images stay in the temp folder for an
+  hour after printing — longer if Sublime closes before the hour is up, until
+  the next print or start after it; in `~/Downloads` on Linux a file manager
+  may make thumbnails of them.
+- **Cancel stops the drawing at once, but not the two short steps before
+  it**: writing your unsaved marks into the print's copy, and reading the
+  copy's page sizes. They finish in their own time, usually a second or two;
+  a file one of them still holds stays behind, and a later sweep removes it.
 - **A PDF that does not allow printing is refused**, even when it was opened
   with its owner password. A "print at low resolution only" permission is
   not honoured either — it refuses.

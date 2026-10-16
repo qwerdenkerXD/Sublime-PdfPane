@@ -289,6 +289,12 @@ def timed_out(err):
     return bool(err) and err.startswith("TIMED OUT")
 
 
+def _timeout_said(timeout, argv):
+    """The stderr a run gives back when it gave up on the clock; timed_out
+    reads it, and run_ending turns it into "timed out after 120s"."""
+    return "TIMED OUT after %gs: %s" % (timeout, argv[0])
+
+
 # A line that says nothing about why THIS page failed: a warning, whoever
 # prints it ("warning: ICC support is not available" is on every mutool run,
 # poppler writes "Syntax Warning (1234): ..."), and mutool's closing
@@ -443,7 +449,7 @@ def run_bytes(argv, timeout=120):
         # (N+1) x the timeout of the single render thread -- thirteen minutes
         # of a dead tab for a batch of six, with the reader watching blank
         # pages the whole time.
-        return -1, b"", "TIMED OUT after %gs: %s" % (timeout, argv[0])
+        return -1, b"", _timeout_said(timeout, argv)
     except OSError as e:
         return -1, b"", "%s: %s" % (type(e).__name__, e)
 
@@ -1147,8 +1153,7 @@ class KillableRunner:
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.communicate()
-                return -1, b"", "TIMED OUT after %gs: %s" % (timeout,
-                                                              argv[0])
+                return -1, b"", _timeout_said(timeout, argv)
         finally:
             with self.lock:
                 if p in self.procs:
@@ -1175,6 +1180,38 @@ class KillableRunner:
                 p.wait(wait)
             except Exception:
                 pass
+
+
+def _print_run(runner, argv, timeout, wsl):
+    """(rc, stderr) of one print step; a write error is the job's failure,
+    not the page's."""
+    rc, _out, err = runner.run(argv, timeout=timeout)
+    if _write_error(err):
+        raise PrintFailed(failure_reason(rc, err, wsl))
+    return rc, err
+
+
+def _redraw_missing(pages, complete, discard, draw_one, wsl, refusals,
+                    nothing):
+    """Draw again, one by one, each page a batch did not leave whole.
+
+    A page that aborts a batch takes the pages after it along, so each is
+    tried on its own: `complete(n)` says whether page n's output is whole,
+    `discard(n)` removes what there is of it, `draw_one(n)` draws it alone
+    and answers (rc, stderr). Returns {page: reason} for the pages still
+    missing, their leftovers gone; `nothing` is the reason when the tool
+    gave none.
+    """
+    reasons = {}
+    for n in pages:
+        if complete(n):
+            continue
+        discard(n)
+        rc, err = draw_one(n)
+        if not complete(n):
+            discard(n)
+            reasons[n] = failure_reason(rc, err, wsl, refusals) or nothing
+    return reasons
 
 
 def _pnm_complete(path):
@@ -2714,10 +2751,7 @@ class MuPdfBackend(Backend):
                 argv += ["-p", password]
             argv += ["-o", self.path(os.path.join(out_dir, "page-%04d.pnm")),
                      self.path(pdf), spec]
-            rc, _out, err = runner.run(argv, timeout=timeout)
-            if _write_error(err):
-                raise PrintFailed(failure_reason(rc, err, wsl))
-            return rc, err
+            return _print_run(runner, argv, timeout, wsl)
 
         reasons = {}
         try:
@@ -2725,16 +2759,10 @@ class MuPdfBackend(Backend):
             if timed_out(err):
                 # Page by page would time out once per page.
                 return dict((n, run_ending(rc, err, wsl)) for n in pages)
-            for n in pages:
-                if _pnm_complete(pnm(n)):
-                    continue
-                _unlink(pnm(n))
-                rc, err = draw(str(n))
-                if not _pnm_complete(pnm(n)):
-                    _unlink(pnm(n))
-                    reasons[n] = (failure_reason(rc, err, wsl,
-                                                 self.refusal_statuses)
-                                  or "mutool drew nothing")
+            reasons = _redraw_missing(
+                pages, lambda n: _pnm_complete(pnm(n)),
+                lambda n: _unlink(pnm(n)), lambda n: draw(str(n)), wsl,
+                self.refusal_statuses, "mutool drew nothing")
             drawn = [n for n in pages if n not in reasons]
             if not drawn:
                 return reasons
@@ -3028,10 +3056,7 @@ class PopplerBackend(Backend):
         name = re.compile(r"^chunk-%d-(\d+)\.png$" % key)
 
         def call(argv):
-            rc, _out, err = runner.run(argv, timeout=timeout)
-            if _write_error(err):
-                raise PrintFailed(failure_reason(rc, err, wsl))
-            return rc, err
+            return _print_run(runner, argv, timeout, wsl)
 
         def outputs():
             found = {}
@@ -3057,23 +3082,26 @@ class PopplerBackend(Backend):
                                      self.path(stem)))
             if timed_out(err):
                 return dict((n, run_ending(rc, err, wsl)) for n in pages)
-            made = outputs()
-            for n in pages:
-                if n in made and png_complete(made[n]):
-                    continue
-                if n in made:
-                    _unlink(made.pop(n))
+
+            def complete(n):
+                path = outputs().get(n)
+                return path is not None and png_complete(path)
+
+            def discard(n):
+                path = outputs().get(n)
+                if path is not None:
+                    _unlink(path)
+
+            def draw_one(n):
                 i = n - first + 1
-                rc, err = call(self.argv("pdftoppm", "-png", "-cropbox",
-                                         "-r", dpi_arg(dpi), "-f", i, "-l", i,
-                                         self.path(chunk), self.path(stem)))
-                made = outputs()
-                if n not in made or not png_complete(made[n]):
-                    if n in made:
-                        _unlink(made.pop(n))
-                    reasons[n] = (failure_reason(rc, err, wsl,
-                                                 self.refusal_statuses)
-                                  or "pdftoppm drew nothing")
+                return call(self.argv("pdftoppm", "-png", "-cropbox", "-r",
+                                      dpi_arg(dpi), "-f", i, "-l", i,
+                                      self.path(chunk), self.path(stem)))
+
+            reasons = _redraw_missing(pages, complete, discard, draw_one, wsl,
+                                      self.refusal_statuses,
+                                      "pdftoppm drew nothing")
+            made = outputs()
             _unlink(chunk)
             for n in pages:
                 if n in reasons:

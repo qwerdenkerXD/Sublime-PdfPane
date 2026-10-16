@@ -177,40 +177,43 @@ class TestTheEstimate(unittest.TestCase):
 
 
 class TestPageUrl(unittest.TestCase):
-    """T3: the file: URL survives the names a temp folder really has."""
+    """T3: the file: URL survives the names a temp folder really has.
+
+    printing.py hands the browser pathlib's as_uri of print.html, as
+    Default's html_print does for its page. These pin what that makes of a
+    space, a "#", a "%" and a user folder named Jürgen. Windows' own
+    Path.as_uri cannot run here; PureWindowsPath's is the model of it,
+    and the dev rig's J1 sees the real one.
+    """
 
     WIN = (r"C:\Users\Jürgen Müller\AppData\Local\Temp"
            r"\pdfpane-print-a#b%c d\print.html")
     POSIX = "/home/jürgen müller/Downloads/pdfpane-print-a#b%c d/print.html"
 
-    def test_windows(self):
-        self.assertEqual(
-            P.page_url(self.WIN, windows=True),
-            "file:///C:/Users/J%C3%BCrgen%20M%C3%BCller/AppData/Local/Temp/"
-            "pdfpane-print-a%23b%25c%20d/print.html")
-
     def test_posix(self):
         self.assertEqual(
-            P.page_url(self.POSIX, windows=False),
+            pathlib.Path(self.POSIX).as_uri(),
             "file:///home/j%C3%BCrgen%20m%C3%BCller/Downloads/"
             "pdfpane-print-a%23b%25c%20d/print.html")
 
-    def test_a_share(self):
-        self.assertEqual(P.page_url(r"\\server\share\Temp\print.html",
-                                    windows=True),
-                         "file://server/share/Temp/print.html")
-
-    def test_it_agrees_with_pathlib(self):
-        # PurePath.as_uri, which html_print's Path.as_uri was until 3.14.
+    def test_windows(self):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            for path, flavour, windows in (
-                    (self.WIN, pathlib.PureWindowsPath, True),
-                    (r"\\server\share\Temp\print.html",
-                     pathlib.PureWindowsPath, True),
-                    (self.POSIX, pathlib.PurePosixPath, False)):
-                self.assertEqual(P.page_url(path, windows),
-                                 flavour(path).as_uri())
+            self.assertEqual(
+                pathlib.PureWindowsPath(self.WIN).as_uri(),
+                "file:///C:/Users/J%C3%BCrgen%20M%C3%BCller/AppData/Local/"
+                "Temp/pdfpane-print-a%23b%25c%20d/print.html")
+            self.assertEqual(pathlib.PureWindowsPath(
+                r"\\server\share\Temp\print.html").as_uri(),
+                "file://server/share/Temp/print.html")
+
+    def test_printing_hands_the_browser_exactly_that(self):
+        with open(os.path.join(os.path.dirname(HERE), "printing.py"),
+                  encoding="utf-8") as f:
+            source = f.read()
+        self.assertEqual(source.count(".as_uri()"), 1)
+        self.assertIn("url = pathlib.Path(self._at(printout.PAGE)).as_uri()",
+                      source)
 
 
 class TestSweepChoice(unittest.TestCase):
@@ -336,6 +339,29 @@ class TestSweepOnRealFiles(unittest.TestCase):
             self.assertTrue(os.path.isdir(folder))
         finally:
             shutil.rmtree(elsewhere, ignore_errors=True)
+
+    def test_a_file_that_will_not_go_keeps_the_marker(self):
+        # Windows: a file still open cannot be deleted. The marker stays,
+        # so the folder is still ours for the next sweep, which takes it.
+        folder = self.job("pdfpane-print-held", ["print.html",
+                                                 "page-0001.jpg"])
+        real = os.unlink
+
+        def held(path, *a, **k):
+            if os.path.basename(path) == "page-0001.jpg":
+                raise PermissionError(13, "in use", path)
+            return real(path, *a, **k)
+
+        os.unlink = held
+        try:
+            P.sweep_folder(self.root, time.time())
+        finally:
+            os.unlink = real
+        self.assertEqual(sorted(os.listdir(folder)),
+                         ["page-0001.jpg", P.MARKER])
+        os.utime(folder, (self.old, self.old))
+        P.sweep_folder(self.root, time.time())
+        self.assertFalse(os.path.exists(folder))
 
     def test_the_marker_goes_last(self):
         folder = self.job("pdfpane-print-order", ["print.html",

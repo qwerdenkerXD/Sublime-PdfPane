@@ -26,6 +26,7 @@ ctrl+p is Goto Anything and is never bound or claimed.
 import copy
 import json
 import os
+import pathlib
 import shutil
 import sys
 import tempfile
@@ -125,10 +126,16 @@ def ours(cls):
     return m == pkg or m.startswith(pkg + ".")
 
 
+def html_prints():
+    """Every html_print class registered, in registration order -- the last
+    is the one Sublime runs."""
+    return [c for c in list(sublime_plugin.text_command_classes)
+            if command_name(c) == "html_print"]
+
+
 def other_html_prints():
     """Every html_print class that is not ours, in registration order."""
-    return [c for c in list(sublime_plugin.text_command_classes)
-            if not ours(c) and command_name(c) == "html_print"]
+    return [c for c in html_prints() if not ours(c)]
 
 
 def _delegate_exists():
@@ -146,12 +153,10 @@ def find_delegate():
     Default's own class by module when the walk finds none or raises.
     """
     try:
-        classes = list(sublime_plugin.text_command_classes)
-        mine = [i for i, c in enumerate(classes)
-                if ours(c) and command_name(c) == "html_print"]
-        before = classes[:mine[0]] if mine else classes
-        found = [c for c in before
-                 if not ours(c) and command_name(c) == "html_print"
+        prints = html_prints()
+        mine = [i for i, c in enumerate(prints) if ours(c)]
+        before = prints[:mine[0]] if mine else prints
+        found = [c for c in before if not ours(c)
                  and issubclass(c, sublime_plugin.TextCommand)]
         if found:
             return found[-1]
@@ -167,8 +172,7 @@ def find_delegate():
 def winning_html_print():
     """The html_print class Sublime runs now: the last one registered.
     For the self-check, which names it and its module."""
-    found = [c for c in list(sublime_plugin.text_command_classes)
-             if command_name(c) == "html_print"]
+    found = html_prints()
     return found[-1] if found else None
 
 
@@ -267,6 +271,27 @@ def say(view, line):
     _tell(window_of(view), line)
 
 
+def answered(view):
+    """decide() and act() for a Print on `view`; True when that was a PDF
+    print or one of its refusals, False when it is not PdfPane's to answer.
+
+    Both commands start here, so html_print and pdf_pane_print agree on
+    every view. Every line of it is guarded: decide() raising is "not ours",
+    and act() runs through quietly(). DELEGATE is the fall-through, so
+    anything decide() did not mean -- None, False, an unknown kind -- is
+    not ours either.
+    """
+    try:
+        kind, payload = decide(view)
+        claimed = kind in (REFUSE, SAY, PRINT)
+    except Exception:
+        quietly(log_traceback, "deciding whether this is a PDF print")
+        return False
+    if claimed:
+        quietly(act, view, kind, payload)
+    return claimed
+
+
 def act(view, kind, payload):
     if kind in (REFUSE, SAY):
         return say(view, payload)
@@ -287,13 +312,8 @@ if _delegate_exists():
         """
 
         def run(self, edit, **args):
-            try:
-                kind, payload = decide(self.view)
-            except Exception:
-                quietly(log_traceback, "deciding whether this is a PDF print")
-                kind, payload = DELEGATE, None
-            if kind in (REFUSE, SAY, PRINT):
-                return quietly(act, self.view, kind, payload)
+            if answered(self.view):
+                return None
             delegate = quietly(find_delegate)
             if delegate is None:
                 return quietly(say, self.view, NO_DELEGATE)
@@ -311,14 +331,8 @@ class PdfPanePrintCommand(sublime_plugin.TextCommand):
     palette, for a host where PdfPane's html_print is not defined."""
 
     def run(self, edit):
-        try:
-            kind, payload = decide(self.view)
-        except Exception:
-            quietly(log_traceback, "deciding whether this is a PDF print")
-            kind, payload = DELEGATE, None
-        if kind in (REFUSE, SAY, PRINT):
-            return quietly(act, self.view, kind, payload)
-        quietly(say, self.view, NOT_A_PDF_TAB)
+        if not answered(self.view):
+            quietly(say, self.view, NOT_A_PDF_TAB)
 
 
 class PdfPaneCancelPrintingCommand(sublime_plugin.WindowCommand):
@@ -618,6 +632,9 @@ class Job:
         if not self._claim("done"):
             raise R.PrintCancelled("printing was cancelled")
         self._state("done")
+        # Done is final: from here the folder is an old job's like any
+        # other, for the sweep an hour on and for the next print's.
+        self._release_folder()
         _arm_sweep()
         elapsed = time.time() - self.started
         print(PREPARED % (pages(self.total), elapsed))
@@ -645,12 +662,18 @@ class Job:
 
     def _open(self):
         """The browser, on the UI thread, before the first page exists."""
-        url = printout.page_url(self._at(printout.PAGE))
+        # html_print's own URL for its page: pathlib's as_uri.
+        url = pathlib.Path(self._at(printout.PAGE)).as_uri()
         answer = {}
         opened = threading.Event()
 
         def open_it():
             try:
+                # A cancel or an unload that came after this was queued has
+                # abandoned the folder, or is about to: open nothing. Both
+                # run on the UI thread, as this does, so the flag is final.
+                if self.runner.cancelled:
+                    return
                 answer["ok"] = webbrowser.get(
                     using=self.browser).open_new_tab(url)
             except Exception:
@@ -662,10 +685,21 @@ class Job:
                 self.wake.set()
 
         sublime.set_timeout(open_it, 0)
-        while not opened.is_set():
-            self._check()
+        while True:
+            # The flag first, then the open: a cancel that is set when the
+            # open has not run means the open will see it and do nothing.
+            cancelled = self.runner.cancelled
+            if opened.is_set():
+                break
+            if cancelled:
+                raise R.PrintCancelled("printing was cancelled")
             self.wake.wait(0.1)
             self.wake.clear()
+        if answer.get("ok"):
+            # A cancel after this has a browser showing the page: _stop
+            # keeps it, and it says cancelled.
+            self.opened = True
+        self._check()
         if not answer.get("ok"):
             if "ok" in answer:
                 print("PdfPane: no browser opened %s (print_using_browser "
@@ -673,7 +707,6 @@ class Job:
             self.cancel()
             self._stop("cancelled", line=NO_BROWSER)
             raise _Done()
-        self.opened = True
 
     def _chunks(self, chosen):
         workers = min(4, max(1, (os.cpu_count() or 2) // 2))
@@ -788,27 +821,35 @@ class Job:
         self._clear(keep=())
 
     def _clear(self, keep):
-        global _running_folder
+        """Delete our files but `keep`; with nothing kept, the marker and
+        the folder too. A file that will not go -- on Windows, one a tool
+        cancel could not kill still holds -- keeps the marker as well, so
+        the folder stays ours and a later sweep takes it."""
         if self.folder is None:
             return
         try:
             names = os.listdir(self.folder)
         except OSError:
             return
+        stuck = False
         for name in sorted(names, key=lambda n: n == printout.MARKER):
             if name in keep or not printout.is_ours(name):
                 continue
-            if keep and name == printout.MARKER:
+            if name == printout.MARKER and (keep or stuck):
                 continue                # the sweep's, later
             try:
                 os.unlink(os.path.join(self.folder, name))
             except OSError:
-                pass
-        if not keep:
+                stuck = True
+        if not keep and not stuck:
             try:
                 os.rmdir(self.folder)
             except OSError:
                 pass
+        self._release_folder()
+
+    def _release_folder(self):
+        global _running_folder
         if _running_folder == os.path.basename(self.folder):
             _running_folder = None
 
