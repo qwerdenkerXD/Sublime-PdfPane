@@ -290,28 +290,48 @@ _SCRIPT_NAME = re.compile(r"^%s%s\.js$" % (re.escape(SCRIPT_PREFIX), _RANDOM))
 _TINT_NAME = re.compile(r"^%s%s$" % (re.escape(TINT_PREFIX), _RANDOM))
 _TINT_PAGE = re.compile(r"^p\d+\.png$")          # _TINT_JS's saveAsPNG
 
-_scratch_guard = threading.Lock()
+_scratch_guard = threading.Lock()       # over the two below
 _scratch = None         # (folder, its held lock file) once made
+_exiting = False        # the exit's cleanup ran (_drop_scratch)
 
 
 def scratch_folder():
-    """This process's folder for what mutool reads and writes.
+    """This process's folder for what mutool reads and writes."""
+    with _scratch_guard:
+        return _scratch_held()
+
+
+def _in_scratch(make):
+    """make(folder) -> a new file or folder in scratch_folder(), made under
+    the guard, so that none is made in a folder the exit is removing."""
+    with _scratch_guard:
+        return make(_scratch_held())
+
+
+def _scratch_held():
+    """scratch_folder() with the guard held.
 
     Made on first use, after sweeping the temp folder of the dead ones --
     and made anew should its lock file no longer be the one we hold (the
     folder went, or something removed the file). Raises OSError when no
     folder can be made, as the temp file it replaces would have.
+
+    After the exit's cleanup it raises SystemExit: a daemon worker still
+    running then would make a folder nobody removes, and the interpreter
+    stops it wherever it is -- so it ends here instead, as threading ends
+    a thread on SystemExit: silently.
     """
     global _scratch
-    with _scratch_guard:
-        if _scratch is not None and _holds(*_scratch):
-            return _scratch[0]
-        tmp = tempfile.gettempdir()
-        sweep_scratch(tmp)
-        folder, held = _hold_scratch(tmp)
-        atexit.register(_drop_scratch, folder, held)
-        _scratch = (folder, held)
-        return folder
+    if _exiting:
+        raise SystemExit("PdfPane: the process is exiting")
+    if _scratch is not None and _holds(*_scratch):
+        return _scratch[0]
+    tmp = tempfile.gettempdir()
+    sweep_scratch(tmp)
+    folder, held = _hold_scratch(tmp)
+    atexit.register(_drop_scratch, folder, held)
+    _scratch = (folder, held)
+    return folder
 
 
 def _holds(folder, held):
@@ -342,10 +362,14 @@ def _hold_scratch(tmp):
 
 
 def _drop_scratch(folder, held):
-    """At a normal exit: let go of `folder` and remove it. A worker still in
-    mutool loses its script, which on POSIX it has open or never needs."""
-    held.close()
-    _sweep_one(folder)
+    """At a normal exit: let go of `folder` and remove it, and make no new
+    one. A worker still in mutool loses its script, which on POSIX it has
+    open or never needs."""
+    global _exiting
+    with _scratch_guard:
+        _exiting = True
+        held.close()
+        _sweep_one(folder)
 
 
 def sweep_scratch(tmp):
@@ -2405,8 +2429,8 @@ class MuPdfBackend(Backend):
         `runner` is a print job's KillableRunner, which runs it on a Popen
         the job can kill; without one it is run().
         """
-        fd, js_path = tempfile.mkstemp(suffix=".js", prefix=SCRIPT_PREFIX,
-                                       dir=scratch_folder())
+        fd, js_path = _in_scratch(lambda folder: tempfile.mkstemp(
+            suffix=".js", prefix=SCRIPT_PREFIX, dir=folder))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(script)
@@ -2580,7 +2604,8 @@ class MuPdfBackend(Backend):
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
-        outdir = tempfile.mkdtemp(prefix=TINT_PREFIX, dir=scratch_folder())
+        outdir = _in_scratch(lambda folder: tempfile.mkdtemp(
+            prefix=TINT_PREFIX, dir=folder))
         try:
             args = [int(width), self.path(outdir), int(ink), int(paper),
                     int(max_pixels)]

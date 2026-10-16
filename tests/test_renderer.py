@@ -1685,6 +1685,67 @@ print(out.strip(), os.path.isdir(renderer.scratch_folder()), flush=True)
         self.assertEqual(out.strip(), b"ok True", err)
         self.assertEqual(self.left(), {})
 
+    @needs_mupdf
+    def test_a_call_a_worker_starts_after_the_exit_cleanup_makes_nothing(self):
+        """A daemon worker goes on running while atexit runs, and may start
+        a call after the folder went. Making a new folder then leaves it
+        half made -- the interpreter stops the worker anywhere: nav_probe
+        left an empty folder, one holding only its lock, or its lock and a
+        script, in 4 runs out of 5 under an atexit hook (2026-10-16). The
+        call ends the worker instead, silently, and makes nothing."""
+        p = self.child("""
+backend._run_js('print("ok")\\n', None, timeout=20)
+renderer._drop_scratch(*renderer._scratch)          # what atexit runs
+box = {}
+
+def worker():
+    try:
+        backend._run_js('print("late")\\n', None, timeout=20)
+        box["said"] = "the late call ran"
+    except BaseException as e:
+        box["said"] = type(e).__name__
+        raise
+thread = threading.Thread(target=worker)
+thread.start()
+thread.join()
+print(box["said"], os.listdir(os.environ["TMPDIR"]), flush=True)
+""")
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(out.strip(), b"SystemExit []")
+        self.assertEqual(err, b"")                  # a thread ends silently
+        self.assertEqual(self.left(), {})
+
+    def test_the_exit_s_cleanup_waits_for_a_file_being_made(self):
+        """A file is made under the guard the exit's cleanup takes, so it
+        is never made in a folder that cleanup has just removed."""
+        p = self.child("""
+import tempfile
+inside, go = threading.Event(), threading.Event()
+made = []
+
+def make(folder):
+    inside.set()
+    go.wait(5)
+    made.append(tempfile.mkstemp(prefix="script-", suffix=".js",
+                                 dir=folder)[1])
+    return made[-1]
+maker = threading.Thread(target=renderer._in_scratch, args=(make,))
+maker.start()
+inside.wait(5)
+dropper = threading.Thread(target=renderer._drop_scratch,
+                           args=renderer._scratch)
+dropper.start()
+time.sleep(0.3)
+waited = dropper.is_alive()
+go.set()
+maker.join(); dropper.join()
+print(waited, len(made), os.listdir(os.environ["TMPDIR"]), flush=True)
+""")
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(out.strip(), b"True 1 []", err)
+        self.assertEqual(self.left(), {})
+
     def test_a_live_folder_is_never_swept(self):
         folder, held = renderer._hold_scratch(self.tmp)
         self.addCleanup(held.close)
