@@ -73,9 +73,11 @@ if ROLE == "A":
                    "running": third.folder,
                    "instance": PR.instance_id(), "tmp": TMP}, f)
     os.rename(at("A ready.json.tmp"), at("A ready.json"))
-    while True:                         # until B kills it
-        sublime.drain()
+    parent, deadline = os.getppid(), time.time() + 300
+    while os.getppid() == parent and time.time() < deadline:
+        sublime.drain()                 # until B kills it -- or B is gone
         time.sleep(0.05)
+    sys.exit(0)
 
 
 # ----------------------------------------------------------------- B, here
