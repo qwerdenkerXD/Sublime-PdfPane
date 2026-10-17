@@ -248,15 +248,13 @@ def open_at(window, path, page=None, on_ready=None, unlockable=True):
 def prompt_password(window, path):
     """Reopen `path`, asking for its password on the way in.
 
-    viewer.py calls this when a document it opened turned out to be locked:
+    viewer.py calls this -- by name, through V._prompt_password -- when a
+    document it opened turned out to be locked:
     a tab restored with the session, or one opened in the first second of a
     session, before renderer discovery had an answer for unlock() to probe
     with. `unlockable=False` makes it one shot -- see _open_failed.
     """
     open_at(window, path, unlockable=False)
-
-
-V.prompt_password = prompt_password
 
 
 # --------------------------------------------------------------- internal

@@ -266,6 +266,15 @@ job in flight — that is how the links race above was reproduced.
   timeout, a batch with mixed reasons, no reason at all (the line exactly
   as before), and the 6-page cap with a bounded line.
 
+- `loader_probe.py` — **what survives Sublime's plugin loader.** Every
+  top-level module through 4213's `reload_plugin` (a module already
+  imported is re-executed in place) in the order the console shows, then
+  viewer.py alone, pdfpane.py alone, the package again, disabled and
+  enabled, and the reverse order: after each, a locked document's
+  `_open_failed` asks for the password through pdfpane's one-shot reopen.
+  A value pdfpane.py assigned into viewer at its import was erased by
+  viewer's own turn in every session (rig F-HOOK).
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

@@ -42,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import threading
 import time
 import traceback
@@ -6911,10 +6912,23 @@ def open_pdf(window, path, transient=False, on_ready=None, password=None,
                           unlockable), 0)
 
 
-# Set by pdfpane.py at import: prompt_password(window, path) reopens `path`
-# through the unlock flow. viewer.py cannot import it -- pdfpane imports
-# viewer -- and a locked document reaches its failure here, not there.
-prompt_password = None
+def _prompt_password():
+    """pdfpane.py's prompt_password(window, path), which reopens `path`
+    through the unlock flow -- or None while pdfpane.py is not loaded.
+
+    Looked up at every call and never kept here. viewer.py cannot import it
+    -- pdfpane imports viewer -- and a locked document reaches its failure
+    here, not there. Until 2026-10-17 pdfpane.py assigned it into this
+    module at its import instead, and Sublime's loader then re-ran this
+    module's top level: it imports every file of the package in
+    alphabetical order, and a module already imported -- this one, by
+    findui and pdfpane -- is re-executed in place (reload_plugin ->
+    importlib.reload), so `prompt_password = None` ran again after the
+    assignment and the prompt below never asked, in any session (rig
+    F-HOOK, 4213; tools/harness/loader_probe.py).
+    """
+    pdfpane = sys.modules.get(__name__.rpartition(".")[0] + ".pdfpane")
+    return getattr(pdfpane, "prompt_password", None)
 
 
 def _open_pdf(window, path, transient, on_ready, password=None,
@@ -6982,6 +6996,7 @@ def _open_failed(view, path, message, unlockable=True):
     # `unlockable` is the one-shot: the reopen carries it false, so a
     # document whose probe succeeds without a password but whose geometry
     # refuses one anyway fails once instead of reopening forever.
+    prompt_password = _prompt_password()
     if (unlockable and viewer is not None and viewer.locked
             and prompt_password is not None and window is not None):
         print("PdfPane: %s needs a password (%s)" % (path, message))
