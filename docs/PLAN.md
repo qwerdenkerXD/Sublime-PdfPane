@@ -183,6 +183,28 @@ show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-10-17: the password prompt of a restored tab works again — 914 tests, 24 probes** (`48edad6`,
+`c07edea`, `f191049`). Sublime loads a package's files in alphabetical order and RE-RUNS a module
+another one already imported (4213's `reload_plugin` → `importlib.reload`), so `viewer.py`'s own turn
+reset the `prompt_password` hook `pdfpane.py` had assigned into it: since `109cb9a` (2026-08-19) a
+restored tab of an encrypted PDF was closed with "could not open … needs a password" and nothing
+asked. viewer now looks the hook up in `pdfpane` at the call; `loader_probe.py` runs the real loader
+(6 of 13 fail without the fix). Two review rounds; the dev rig showed the panel after a hot-exit
+restart 3 of 3, none at `2792a65` 3 of 3. Still without a prompt: a document whose `/Encrypt` lies
+outside the last 64 KiB, or whose probe fails for another reason (they re-enter `unlock()`'s gate).
+
+**Also confirmed live on the dev rig 2026-10-17, at `2792a65`, not fixed yet:**
+- A PDF tab restored by a project opened MID-SESSION gets `on_load` but no Viewer, and about 2 s later
+  shows the PDF's bytes as text for as long as it stays open (native opening's rule 2a is its fix).
+- A hot-exit restart raises Sublime's "Has changed on disk. Do you want to reload it?" for every restored
+  PdfPane tab with unsaved marks whose file exists, Reload focused; one Enter puts the PDF's bytes into
+  the tab (it stays dirty).
+- After PdfPane is disabled and enabled (its own `ignored_packages`), the commands keep using the
+  viewer module from BEFORE (the package object keeps its submodule attributes), while `sys.modules`
+  holds a new one — so a Package Control upgrade may run new code against old modules until a restart.
+  Saving `viewer.py` alone while tabs are open re-runs it in place and resets its registries (modelled).
+Evidence: `~/.claude-scratch/pdfpane/hook-fix/`, `native-open/rig/`, `save-net/rck/`.
+
 **2026-10-16: print landed** (*"Print: the pages, the way Sublime prints"*, above) **— 902 tests,
 23 probes.** Reviewed in seven rounds; the dev rig's J1–J8 passed 3 of 3 and re-measured the speed
 on his machine (MuPDF 70 pages in 11 s, 338 in 68 s, quiet). VERIFY §9 is his, in his own editor.
