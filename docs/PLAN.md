@@ -183,6 +183,13 @@ show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-10-17: *Export page as PNG* writes the document's own colours — 914 tests, 25 probes**
+(`9c6492f`, his Q8). With `invert` on it wrote `mutool draw -I`, the plain inversion: neither the
+document nor, under the default `invert_style: "scheme"`, the tinted page the tab shows (white
+255 → 0, tab (51,59,68)). An export goes into someone else's document, so it now renders as print
+does, never the tint or the inversion. `export_probe.py` (real backend) fails 8 of 20 on the
+revert; reviewed GOOD. Still open: the export drops the password, so it fails on an encrypted PDF.
+
 **2026-10-17: the password prompt of a restored tab works again — 914 tests, 24 probes** (`48edad6`,
 `c07edea`, `f191049`). Sublime loads a package's files in alphabetical order and RE-RUNS a module
 another one already imported (4213's `reload_plugin` → `importlib.reload`), so `viewer.py`'s own turn

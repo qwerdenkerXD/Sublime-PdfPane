@@ -47,8 +47,9 @@ position.
   it — the right file of a multi-file project, at the right line
 - Print the pages: *File ▸ Print…* in a PDF tab opens them in your browser,
   whose print dialog does the rest, as Sublime prints any other file — see
-  [Printing](#printing). Export the current page as a PNG, or hand the file
-  to your system's PDF viewer, from the palette
+  [Printing](#printing). Export the current page as a PNG, in the
+  document's own colours whatever the tab shows, or hand the file to your
+  system's PDF viewer, from the palette
 - Asks for the password an encrypted PDF needs, instead of refusing it
 - **Read and make annotations.** A highlight, a note or a shape someone else
   left in the file is drawn by the renderer as part of the page, and PdfPane
