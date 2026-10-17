@@ -26,10 +26,13 @@ used, not one sublime_plugin.py chooses: sublime_text.exe calls
 reload_plugin per file, and the console lines are the measurement.
 
 Each scenario is followed by the same check, through the shipped
-_open_failed with a tab whose document turned out locked: the prompt branch
-runs (its "needs a password" line, and pdfpane's prompt_password queues
-the one-shot reopen, unlockable=False) rather than the "could not open" one. The fake viewer is the one attribute
-_open_failed reads (`locked`); the views and the window are plain fakes.
+_open_failed of the viewer module the commands use -- pdfpane's `V`, which
+after a disable and enable is not the one in sys.modules (see unload_all) --
+with a tab whose document turned out locked: the prompt branch runs (its
+"needs a password" line, and pdfpane's prompt_password queues the one-shot
+reopen, unlockable=False) rather than the "could not open" one. The fake
+viewer is the one attribute _open_failed reads (`locked`); the views and
+the window are plain fakes.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 loader_probe.py
@@ -77,8 +80,14 @@ def load(names):
 
 
 def unload_all():
-    """A package disabled (Package Control's upgrade does this first):
-    unload_plugin pops every module of it from sys.modules."""
+    """A package disabled: 4213's unload_plugin (lines 300-304) pops every
+    module of it from sys.modules and nothing else. The package object
+    PdfPane stays, with its submodule attributes, so at the enable that
+    follows `from . import viewer` in findui and pdfpane is answered by the
+    attribute -- the PRE-disable viewer, not re-run -- and viewer's own turn
+    imports a second viewer module that no command uses. Whether Sublime or
+    Package Control's upgrade also clears the package object is for the rig
+    (review F2/F3); this models the loader's code only."""
     for name in [n for n in sys.modules if n.startswith(PKG + ".")]:
         sys.modules.pop(name)
 
@@ -102,7 +111,7 @@ _next_view = [100]
 
 def prompt_asks(scenario):
     """The shipped _open_failed, for a tab whose document turned out locked."""
-    V = sys.modules[PKG + ".viewer"]
+    V = sys.modules[PKG + ".pdfpane"].V          # the viewer commands use
     _next_view[0] += 1
     view = FakeView(_next_view[0])
     V.VIEWERS[view.id()] = types.SimpleNamespace(locked=True)
@@ -148,7 +157,9 @@ prompt_asks("the whole package again, in place")
 
 unload_all()
 load(names)
-prompt_asks("disabled and enabled (fresh modules)")
+print("  (after the enable, pdfpane.V is sys.modules' viewer: %s)"
+      % (sys.modules[PKG + ".pdfpane"].V is sys.modules[PKG + ".viewer"]))
+prompt_asks("disabled and enabled (package object kept)")
 
 load(list(reversed(names)))
 prompt_asks("every module, in the reverse order")

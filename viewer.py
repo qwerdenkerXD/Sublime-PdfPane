@@ -6981,17 +6981,20 @@ def _open_pdf(window, path, transient, on_ready, password=None,
 
 
 def _open_failed(view, path, message, unlockable=True):
-    """Only ever closes a tab this module created a moment ago."""
+    """Closes the tab whose document would not open: one this module
+    created a moment ago, or a restored tab rebuild_views started."""
     viewer = VIEWERS.pop(view.id(), None)
     window = view.window() if view.is_valid() else None
     _unwatch_tab(view)
     if view.is_valid():
         view.set_scratch(True)
         view.close()
-    # An encrypted document that got this far was never asked about: either
-    # the tab came back with a restored session, or it was opened before
-    # renderer discovery had an answer and unlock() had no backend to probe
-    # with. Ask now rather than printing a line nobody sees.
+    # An encrypted document that got this far was never asked about. A tab
+    # restored with the session (rebuild_views) is the one that is asked
+    # here: ask now rather than printing a line nobody sees. The other two
+    # ways here -- unlock() found no /Encrypt in the file's tail, or its
+    # probe failed for another reason -- reopen through that same unlock(),
+    # and when it answers as before the reopen fails below with no prompt.
     #
     # `unlockable` is the one-shot: the reopen carries it false, so a
     # document whose probe succeeds without a password but whose geometry
@@ -7015,13 +7018,16 @@ def rebuild_views():
     auto-upgrade (which reloads the plugin and empties the dict) leave a tab
     showing nothing but its empty page lines, with no way to get the pages
     back. This
-    runs at plugin_loaded, after discovery. It never closes a tab: both
-    reasons it might are transient on the platforms this package targets --
+    runs at plugin_loaded, after discovery. A missing file or a missing
+    renderer never closes a tab: both are transient on the platforms this
+    package targets --
     a PDF on a network share or removable drive not mounted yet, a wsl.exe
     that is updating, slow or behind a VPN -- and the answer to "I could not
     check right now" must not be to throw away session state the reader did
     not ask to lose. The tab says what is wrong and stays; "PdfPane: Reload"
-    picks it up once the file or the renderer is back.
+    picks it up once the file or the renderer is back. A document that is
+    there and fails to open is closed by _open_failed -- and a locked one is
+    asked for its password there and reopened.
     """
     for window in sublime.windows():
         for view in window.views():
