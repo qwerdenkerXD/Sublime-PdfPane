@@ -266,6 +266,14 @@ job in flight — that is how the links race above was reproduced.
   timeout, a batch with mixed reasons, no reason at all (the line exactly
   as before), and the 6-page cap with a bounded line.
 
+- `export_probe.py` — **Export page as PNG writes the document's own
+  colours.** Through the real command, Viewer and MuPDF backend, on a tab
+  in each dark mode (the plain inversion and the scheme tint) and on both
+  polarities of paper (verify.pdf's white page, slides.pdf's dark slide):
+  the file written is byte for byte the plain render, and its corner the
+  document's pixel. It passed the tab's inversion on until 2026-10-17,
+  which turned verify.pdf's white corner black.
+
 - `loader_probe.py` — **what survives Sublime's plugin loader.** Every
   top-level module through 4213's `reload_plugin` (a module already
   imported is re-executed in place) in the order the console shows, then

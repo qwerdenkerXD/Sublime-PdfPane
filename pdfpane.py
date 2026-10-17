@@ -3296,7 +3296,8 @@ class PdfPaneOpenExternalCommand(PdfPaneBase):
 
 
 class PdfPaneExportPngCommand(PdfPaneBase):
-    """Write the current page out as a PNG at the current zoom."""
+    """Write the current page out as a PNG at the current zoom, in the
+    document's own colours."""
 
     def run(self, edit, path=None):
         viewer = self.loaded()
@@ -3319,9 +3320,12 @@ class PdfPaneExportPngCommand(PdfPaneBase):
 
         def work():
             try:
+                # The document's own colours, as print gives them: an export
+                # goes into someone else's document, and the tab's dark mode
+                # is the reader's, not the page's.
                 rendered = viewer.backend.render(
                     viewer.path, [page], viewer.width,
-                    invert=viewer.invert, page_count=viewer.n_pages())
+                    invert=False, page_count=viewer.n_pages())
                 png = rendered.get(page)
                 if not png:
                     raise IOError("the backend produced no image")
