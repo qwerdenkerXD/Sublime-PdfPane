@@ -6924,7 +6924,7 @@ def _prompt_password():
     alphabetical order, and a module already imported -- this one, by
     findui and pdfpane -- is re-executed in place (reload_plugin ->
     importlib.reload), so `prompt_password = None` ran again after the
-    assignment and the prompt below never asked, in any session (rig
+    assignment and the prompt below never asked after a start (rig
     F-HOOK, 4213; tools/harness/loader_probe.py).
     """
     pdfpane = sys.modules.get(__name__.rpartition(".")[0] + ".pdfpane")
@@ -6989,12 +6989,14 @@ def _open_failed(view, path, message, unlockable=True):
     if view.is_valid():
         view.set_scratch(True)
         view.close()
-    # An encrypted document that got this far was never asked about. A tab
-    # restored with the session (rebuild_views) is the one that is asked
-    # here: ask now rather than printing a line nobody sees. The other two
-    # ways here -- unlock() found no /Encrypt in the file's tail, or its
-    # probe failed for another reason -- reopen through that same unlock(),
-    # and when it answers as before the reopen fails below with no prompt.
+    # An encrypted document that got this far was never asked about: ask
+    # now rather than printing a line nobody sees. The reopen goes through
+    # unlock(), so it asks only when unlock() sees the document encrypted --
+    # the usual case for a tab restored with the session (rebuild_views).
+    # The other ways here -- unlock() found no /Encrypt in the file's tail,
+    # its probe failed for another reason, or the file changed between
+    # probe and geometry -- reopen through that same unlock(), and when it
+    # answers as before the reopen fails below with no prompt.
     #
     # `unlockable` is the one-shot: the reopen carries it false, so a
     # document whose probe succeeds without a password but whose geometry
@@ -7026,8 +7028,9 @@ def rebuild_views():
     check right now" must not be to throw away session state the reader did
     not ask to lose. The tab says what is wrong and stays; "PdfPane: Reload"
     picks it up once the file or the renderer is back. A document that is
-    there and fails to open is closed by _open_failed -- and a locked one is
-    asked for its password there and reopened.
+    there and fails to open is closed by _open_failed, and a locked one is
+    reopened through unlock(), which asks for its password when it sees the
+    document encrypted.
     """
     for window in sublime.windows():
         for view in window.views():

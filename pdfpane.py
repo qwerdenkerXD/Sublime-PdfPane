@@ -249,9 +249,12 @@ def prompt_password(window, path):
     """Reopen `path`, asking for its password on the way in.
 
     viewer.py calls this -- by name, through V._prompt_password -- when a
-    document it opened turned out to be locked. That asks for a tab
-    restored with the session. A document unlock() let through unasked --
-    no /Encrypt in its tail, or a probe that failed for another reason --
+    document it opened turned out to be locked. The reopen goes through
+    unlock(), so it asks only when unlock() sees the document encrypted:
+    /Encrypt in its tail and a probe that wants a password -- the usual
+    case for a tab restored with the session. A document unlock() let
+    through unasked (no /Encrypt in its tail, a probe that failed for
+    another reason, or a file that changed between probe and geometry)
     comes back through the same unlock() and, answered as before, fails
     once more with no prompt. `unlockable=False` makes it one shot -- see
     _open_failed.

@@ -16,8 +16,8 @@ so a module another plugin already imported is RE-EXECUTED in place: findui
 imports viewer, pdfpane imports viewer, and viewer's own turn comes last of
 the three and runs its top level a second time over the same module object.
 Before 2026-10-17 pdfpane.py assigned its prompt_password into viewer at its
-import, and that second run's `prompt_password = None` erased it in every
-session (rig F-HOOK, 4213): _open_failed's prompt never asked.
+import, and that second run's `prompt_password = None` erased it at every
+start (rig F-HOOK, 4213): _open_failed's prompt never asked.
 
 `load()` below is that loop, with the real importlib; unload_module and
 load_module are left out (they register commands and listeners, which
@@ -80,7 +80,7 @@ def load(names):
 
 
 def unload_all():
-    """A package disabled: 4213's unload_plugin (lines 300-304) pops every
+    """A package disabled: 4213's unload_plugin (lines 302-306) pops every
     module of it from sys.modules and nothing else. The package object
     PdfPane stays, with its submodule attributes, so at the enable that
     follows `from . import viewer` in findui and pdfpane is answered by the
