@@ -3601,8 +3601,8 @@ class Viewer:
             return 0
         if into:
             # copy2, for the mtime as well as the bytes: poll() compares
-            # against it, and a copy that arrives looking newer than the
-            # document would reload the tab against its own write.
+            # against it, and a copy that arrives with an mtime other than
+            # the document's would reload the tab against its own write.
             shutil.copy2(self.path, into)
         target = into or self.path
         pages = {m.annot.page for m in self.pending}
@@ -3691,7 +3691,7 @@ class Viewer:
                     pass
         try:
             # The file changed, and we are the ones who changed it. Claim
-            # the mtime before returning or poll() sees a newer file and
+            # the mtime before returning or poll() sees a changed file and
             # reloads the whole document against our own write.
             try:
                 self.mtime = os.path.getmtime(self.path)
@@ -5928,7 +5928,11 @@ class Viewer:
                 mtime = os.path.getmtime(self.path)
             except OSError:
                 mtime = self.mtime
-            if mtime > self.mtime and self._complete_on_disk():
+            # Any change, not only a newer one: the identity deliver() holds
+            # a raster to. A PDF replaced by a copy that kept an older mtime
+            # (cp -p, rsync -t, unzip, Explorer's copy-and-replace) is a
+            # different document too, and `>` never reloaded it.
+            if mtime != self.mtime and self._complete_on_disk():
                 # Claim the mtime here, not in reload(). reload() only records
                 # it on the success path, so a file that changes and then
                 # fails geometry() -- encrypted after a recompile, replaced by

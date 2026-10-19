@@ -285,6 +285,15 @@ job in flight — that is how the links race above was reproduced.
   assigned into viewer at its import was erased by viewer's own turn at
   every start (rig F-HOOK).
 
+- `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
+  mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
+  buffer that is the tab's: slides.pdf replaced by verify.pdf under an
+  OLDER mtime (os.utime, as `cp -p`, `rsync -t`, unzip or Explorer's
+  copy-and-replace leave it), then by a newer one, then half written and
+  whole; an unchanged file and the file just reloaded are not reloaded
+  again. poll() asked for a newer mtime until 2026-10-19 and kept the old
+  document on every older copy.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would
