@@ -183,12 +183,20 @@ show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-10-19: three small fixes — 914 tests, 27 probes** (`4bce0d6`, `d80b03e`, `ab3c58a`, `44399ab`; two review rounds).
+`poll()` reloads a PDF whose mtime changed in EITHER direction, as the render worker already judged staleness:
+before, a PDF replaced by an older-mtime copy (cp -p, rsync -t, unpacking an archive, Explorer's copy-and-replace)
+was never reloaded. Size stays out of the identity, matching the worker. *Export page as PNG* and *Extract Text*
+pass the tab's password: both failed on every encrypted PDF. `reload_probe.py` and `extract_probe.py` are new,
+`export_probe.py` gained an encrypted case; three probes' no-reload guard (`mtime = inf`) held only under `>` and
+now stubs `_complete_on_disk`.
+
 **2026-10-17: *Export page as PNG* writes the document's own colours — 914 tests, 25 probes**
 (`9c6492f`, his Q8). With `invert` on it wrote `mutool draw -I`, the plain inversion: neither the
 document nor, under the default `invert_style: "scheme"`, the tinted page the tab shows (white
 255 → 0, tab (51,59,68)). An export goes into someone else's document, so it now renders as print
 does, never the tint or the inversion. `export_probe.py` (real backend) fails 8 of 20 on the
-revert; reviewed GOOD. Still open: the export drops the password, so it fails on an encrypted PDF.
+revert; reviewed GOOD. (It dropped the password, so it failed on an encrypted PDF: fixed 2026-10-19, below.)
 
 **2026-10-17: the password prompt of a restored tab works again — 914 tests, 24 probes** (`48edad6`,
 `c07edea`, `f191049`). Sublime loads a package's files in alphabetical order and RE-RUNS a module
@@ -4403,7 +4411,7 @@ the editor:
 through, which is what the save work of 2026-08-26 established. Sublime's own
 write is still diverted to the throwaway file by `_divert`; ours is a
 separate `mutool run` that appends to the PDF. Then claim the new mtime on
-the Viewer *before* returning, so the `mtime > self.mtime` check at
+the Viewer *before* returning, so the `mtime > self.mtime` check [since 2026-10-19 `!=`: poll reloads on any change] at
 `viewer.py:3302` does not fire a full reload against our own write.
 
 **Built.** `pdftext.word_at` turns a point into the word under it, which is
