@@ -65,9 +65,10 @@ def make(n, clone_of=None):
     v.layout.set_width(800)
     v.width = 800
     v.visible = (0, 3)
-    # poll() is driven below for its buffer check alone: no reload, no
-    # render scheduling, no status bar.
-    v.mtime = float("inf")
+    # poll() is driven below for its buffer check alone: no reload (it never
+    # reloads a file it does not see whole, whatever its mtime), no render
+    # scheduling, no status bar.
+    v._complete_on_disk = lambda: False
     v.sync_wanted = v.update_status = lambda: None
     if clone_of is None:
         v.write_buffer()

@@ -484,7 +484,10 @@ def tab(window, clone_of=None):
     view.extent = (800.0, v.layout.total_height())
     view.bottom_margin = 3.0
     v.visible = (0, 3)                  # current_page() is 0: not the reader's
-    v.mtime = float("inf")
+    # No reload from poll(), whatever lies at the path: it reloads on ANY
+    # mtime change, so no claimed mtime can stop it, but it never reloads a
+    # file it does not see whole.
+    v._complete_on_disk = lambda: False
     # update_status is NOT stubbed out any more (2026-09-23): it is what
     # writes the page/zoom line, a keyed status, and the bar has to carry
     # the real thing for a check about a message surviving beside it to

@@ -274,9 +274,10 @@ def visible(content):
     return re.search(r'">([^<]*)</div></body>$', content).group(1)
 
 def quiet(v):
-    # poll() is driven below for its title half only: no reload, no render
+    # poll() is driven below for its title half only: no reload (it never
+    # reloads a file it does not see whole, whatever its mtime), no render
     # scheduling, no status bar.
-    v.mtime = float("inf")
+    v._complete_on_disk = lambda: False
     v.sync_wanted = v.update_status = lambda: None
 
 v5 = make(6)
