@@ -3251,7 +3251,8 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
                 # One batched call: a subprocess per page would be two minutes
                 # for a 1000-page document.
                 text = viewer.backend.text(viewer.path, pages,
-                                           page_count=viewer.n_pages())
+                                           page_count=viewer.n_pages(),
+                                           password=viewer.password)
                 error = None
             except Exception as e:
                 text, error = {}, str(e)

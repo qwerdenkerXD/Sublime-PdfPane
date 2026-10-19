@@ -296,6 +296,13 @@ job in flight — that is how the links race above was reproduced.
   again. poll() asked for a newer mtime until 2026-10-19 and kept the old
   document on every older copy.
 
+- `extract_probe.py` — **Extract Text on an encrypted document.** Through
+  the real command, Viewer and MuPDF backend, on slides.pdf and on an
+  aes-128 copy of it on a tab opened with its password: the locked copy's
+  text tab, for the page and for the whole document, holds exactly the
+  plain file's text. The command dropped the password until 2026-10-19
+  and failed on every encrypted document.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would
