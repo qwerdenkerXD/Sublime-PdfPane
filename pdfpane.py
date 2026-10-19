@@ -3325,7 +3325,8 @@ class PdfPaneExportPngCommand(PdfPaneBase):
                 # is the reader's, not the page's.
                 rendered = viewer.backend.render(
                     viewer.path, [page], viewer.width,
-                    invert=False, page_count=viewer.n_pages())
+                    invert=False, page_count=viewer.n_pages(),
+                    password=viewer.password)
                 png = rendered.get(page)
                 if not png:
                     raise IOError("the backend produced no image")

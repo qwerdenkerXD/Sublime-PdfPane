@@ -272,7 +272,9 @@ job in flight — that is how the links race above was reproduced.
   polarities of paper (verify.pdf's white page, slides.pdf's dark slide):
   the file written is byte for byte the plain render, and its corner the
   document's pixel. It passed the tab's inversion on until 2026-10-17,
-  which turned verify.pdf's white corner black.
+  which turned verify.pdf's white corner black. And on an aes-128 copy of
+  slides.pdf on a tab opened with its password: the export dropped the
+  password until 2026-10-19 and failed on every encrypted document.
 
 - `loader_probe.py` — **what survives Sublime's plugin loader.** Every
   top-level module through 4213's `reload_plugin` (a module already

@@ -12,11 +12,18 @@ scheme-matched tint) and on both polarities of paper: verify.pdf's white
 page and slides.pdf's dark slide. The written file must be byte for byte
 the backend's plain render, and a known pixel of it the document's.
 
+And on an ENCRYPTED copy of slides.pdf, built the way lock_probe.py builds
+its locked.pdf (aes-128, user password "swordfish"), on a tab opened with
+that password. Until 2026-10-19 the export's render call dropped the tab's
+password, so it failed on every encrypted document with "... is encrypted
+and needs a password".
+
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 export_probe.py
 """
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,7 +33,7 @@ import sublime
 import PdfPane.viewer as V
 import PdfPane.pdfpane as P
 from PdfPane.layout import Layout
-from PdfPane.renderer import detect_backend
+from PdfPane.renderer import detect_backend, PasswordRequired
 
 REPO = os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
@@ -90,21 +97,40 @@ backend = detect_backend("mupdf")
 OUT = tempfile.mkdtemp(prefix="export probe ")      # a space, on purpose
 WIDTH = 300
 
-# (fixture, its page 1's top-left pixel as the document draws it)
-CASES = (("verify.pdf", (255, 255, 255)),          # white paper
-         ("slides.pdf", (30, 30, 30)))             # a dark slide
+PASSWORD = "swordfish"
+LOCKED = os.path.join(OUT, "locked slides.pdf")
+subprocess.run(["mutool", "clean", "-E", "aes-128", "-U", PASSWORD,
+                os.path.join(FIX, "slides.pdf"), LOCKED], capture_output=True)
+
+# (name, file, the tab's password, its page 1's top-left pixel as the
+# document draws it)
+CASES = (("verify.pdf", os.path.join(FIX, "verify.pdf"), None,
+          (255, 255, 255)),                        # white paper
+         ("slides.pdf", os.path.join(FIX, "slides.pdf"), None,
+          (30, 30, 30)),                           # a dark slide
+         ("locked slides.pdf", LOCKED, PASSWORD,
+          (30, 30, 30)))                           # the same, encrypted
 MODES = (("plain inversion", None),
          ("scheme tint", (0xd8dee9, 0x303841)))
 
 try:
     ident = 0
-    for name, corner in CASES:
-        pdf = os.path.join(FIX, name)
-        boxes = backend.geometry(pdf)
+    for name, pdf, password, corner in CASES:
+        if password is not None:
+            # The fixture really is locked, or this case could not fail.
+            try:
+                backend.render(pdf, [1], WIDTH, invert=False)
+                refused = False
+            except PasswordRequired:
+                refused = True
+            check("%s: without its password the backend refuses it" % name,
+                  refused)
+        boxes = backend.geometry(pdf, password=password)
         plain = backend.render(pdf, [1], WIDTH, invert=False,
-                               page_count=len(boxes))[1]
+                               page_count=len(boxes), password=password)[1]
         inverted = backend.render(pdf, [1], WIDTH, invert=True,
-                                  page_count=len(boxes))[1]
+                                  page_count=len(boxes),
+                                  password=password)[1]
         _w, _h, rows = decode_rgb_png(plain)
         check("%s: the fixture's corner is what this probe expects" % name,
               rows[0][0] == corner, repr(rows[0][0]))
@@ -112,7 +138,7 @@ try:
               plain != inverted)
         for mode, tint in MODES:
             ident += 1
-            v = V.Viewer(FakeView(ident), pdf, backend)
+            v = V.Viewer(FakeView(ident), pdf, backend, password=password)
             v.layout = Layout(boxes, chrome=24.0)
             v.layout.set_width(WIDTH)
             v.width = WIDTH
