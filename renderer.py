@@ -1800,8 +1800,9 @@ class Backend:
 #
 # saveIncremental() is the only save a script makes, and it drops /XRefStm
 # from the trailer the save appends, as MuPDF itself does from 1.24.0 on
-# (bug 707559). 1.23.10 copies the previous trailer's /XRefStm into the new
-# one. On a hybrid-reference file -- Word writes them; slides.pdf is one --
+# (bug 707559). 1.23.10 copies the previous trailer's /XRefStm into the
+# classic table it appends after one. On a hybrid-reference file whose update
+# section carries the stream -- Word writes them; slides.pdf is one --
 # every section PdfPane appended then claimed the file's original
 # cross-reference stream as its own, and ISO 32000-1 7.5.8.4 has a reader
 # search that stream before /Prev: whatever an earlier save rewrote and

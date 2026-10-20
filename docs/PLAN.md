@@ -183,6 +183,19 @@ show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
+reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's
+/XRefStm into the classic table an incremental save appends (MuPDF bug 707559, fixed upstream in 1.24.0). On a Word-style
+hybrid file such as slides.pdf, ISO 32000-1 §7.5.8.4 then has a reader search the ORIGINAL cross-reference stream
+before /Prev, so whatever an earlier save rewrote and the newest did not resolved to the original: a save that only
+edited a note took every note saved before it off its page, the document's own edited note went back to its old text,
+and print copies lost the marks — while every script reported success. Found by the save net's flush measurement
+(R9/R9b). Every script now saves through `saveIncremental()` in `_OPEN_JS`, which deletes /XRefStm first, as MuPDF
+does upstream; rewriting the page per save was measured insufficient (indirect /Annots, the document's own notes, the
+bake). Non-hybrid files: byte-identical output. **Not healed:** a file the old code already damaged keeps its hidden
+notes hidden (the bytes are still in it); recovering them would be its own feature. Debt: write_probe's hybrid section
+stops at its first FAIL with an IndexError (it still exits 1).
+
 **2026-10-19: three small fixes — 914 tests, 27 probes** (`4bce0d6`, `d80b03e`, `ab3c58a`, `44399ab`; two review rounds).
 `poll()` reloads a PDF whose mtime changed in EITHER direction, as the render worker already judged staleness:
 before, a PDF replaced by an older-mtime copy (cp -p, rsync -t, unpacking an archive, Explorer's copy-and-replace)
