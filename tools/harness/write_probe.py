@@ -949,6 +949,61 @@ check("and the highlight with it",
 PR.plugin_unloaded()
 shutil.rmtree(pt_tmp, ignore_errors=True)
 
+# ----------------------------------------------------------------------
+# A hybrid-reference file: a later save must not hide an earlier one
+# ----------------------------------------------------------------------
+# slides.pdf is Word's, with /XRefStm in its trailer. Until 2026-10-20 a
+# save that only edited a note took every note saved before it off the
+# page (renderer.py, saveIncremental). Here through the tab's own saves,
+# and a Save As whose copy carries an edit.
+hy_tmp = tempfile.mkdtemp()
+hy_pdf = os.path.join(hy_tmp, "hybrid.pdf")
+shutil.copy(os.path.join(FIX, "slides.pdf"), hy_pdf)
+hv = FakeView(hy_pdf)
+hv.window_ = FakeWindow()
+hv.settings().set("pdf_pane", True)
+hv.settings().set("pdf_pane_path", hy_pdf)
+hw = V.Viewer(hv, hy_pdf, backend)
+V.VIEWERS[hv.id()] = hw
+hw.layout = Layout(backend.geometry(hy_pdf), chrome=24.0)
+hw.layout.set_width(WIDTH)
+hw.width = WIDTH
+
+
+def hybrid_notes(path):
+    return sorted(a.contents for a in backend.annotations(path)
+                  if a.page == 0 and a.kind == "Text")
+
+
+def hybrid_note(path, text):
+    return [a for a in backend.annotations(path)
+            if a.page == 0 and a.contents == text][0]
+
+
+hw.note_at(0, 100.0, 100.0, "first")
+hw.note_at(0, 100.0, 200.0, "second")
+hw.flush_pending()
+check("hybrid: two notes saved", hybrid_notes(hy_pdf) == ["first", "second"],
+      str(hybrid_notes(hy_pdf)))
+hw.note_annotation(hybrid_note(hy_pdf, "second"), "second, edited")
+hw.flush_pending()
+check("hybrid: a save that only edits keeps both notes",
+      hybrid_notes(hy_pdf) == ["first", "second, edited"],
+      str(hybrid_notes(hy_pdf)))
+hw.remove_annotation(hybrid_note(hy_pdf, "first"))
+hw.note_annotation(hybrid_note(hy_pdf, "second, edited"), "second, again")
+hw.flush_pending()
+check("hybrid: a removal and an edit in one save",
+      hybrid_notes(hy_pdf) == ["second, again"], str(hybrid_notes(hy_pdf)))
+hy_copy = os.path.join(hy_tmp, "hybrid copy.pdf")
+hw.note_annotation(hybrid_note(hy_pdf, "second, again"), "in the copy")
+hw.flush_pending(into=hy_copy)
+check("hybrid: a Save As copy carrying only an edit keeps the note",
+      hybrid_notes(hy_copy) == ["in the copy"], str(hybrid_notes(hy_copy)))
+check("hybrid: and the original keeps its own",
+      hybrid_notes(hy_pdf) == ["second, again"], str(hybrid_notes(hy_pdf)))
+shutil.rmtree(hy_tmp, ignore_errors=True)
+
 print()
 if FAILURES:
     print("FAILED: " + ", ".join(FAILURES))

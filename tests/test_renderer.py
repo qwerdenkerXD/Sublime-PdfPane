@@ -195,6 +195,59 @@ def encrypt(src, name, user, owner):
     return path if os.path.exists(path) else None
 
 
+def make_hybrid(src, dst):
+    """Write `src`, a PDF with one classic xref table, to `dst` as a
+    hybrid-reference file laid out the way Word lays out slides.pdf: a
+    cross-reference stream listing every object, then an update section
+    whose trailer names that stream with /XRefStm and whose /Prev is the
+    original table. Nothing is hidden in an object stream, which changes
+    nothing a reader resolves: what matters is that the stream lists the
+    pages, and Word's lists every object too.
+    """
+    data = open(src, "rb").read()
+    start = int(re.findall(rb"startxref\s+(\d+)", data)[-1])
+    assert data[start:start + 4] == b"xref", "%s has no xref table" % src
+    tail = data.find(b"trailer", start)
+    words = data[start + 4:tail].split()
+    rows, i = {}, 0
+    while i < len(words):
+        first, count = int(words[i]), int(words[i + 1])
+        i += 2
+        for num in range(first, first + count):
+            rows[num] = (int(words[i]), int(words[i + 1]), words[i + 2])
+            i += 3
+    trailer = data[tail:data.find(b"startxref", tail)]
+    size = int(re.search(rb"/Size\s+(\d+)", trailer).group(1))
+    refs = b" ".join(m.group(0) for m in re.finditer(
+        rb"/(?:Root|Info)\s+\d+\s+\d+\s+R", trailer))
+    out = bytearray(data if data.endswith(b"\n") else data + b"\n")
+    stream_at = len(out)
+    rows[size] = (stream_at, 0, b"n")       # the stream lists itself
+    packed = zlib.compress(b"".join(
+        struct.pack(">BIH", 1 if kind == b"n" else 0, offset, min(gen, 65535))
+        for offset, gen, kind in (rows[n] for n in range(size + 1))))
+    out += (b"%d 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] %s"
+            b" /Filter /FlateDecode /Length %d >>\nstream\r\n"
+            % (size, size + 1, refs, len(packed)))
+    out += packed + b"\r\nendstream\nendobj\n"
+    update_at = len(out)
+    out += (b"xref\n%d 1\n%010d 00000 n\r\ntrailer\n<< /Size %d %s"
+            b" /Prev %d /XRefStm %d >>\nstartxref\n%d\n%%%%EOF\n"
+            % (size, stream_at, size + 1, refs, start, stream_at,
+               update_at))
+    with open(dst, "wb") as f:
+        f.write(bytes(out))
+    return dst
+
+
+def last_section(pdf):
+    """The bytes from the newest xref section on: its table and trailer,
+    or its cross-reference stream's dictionary."""
+    with open(pdf, "rb") as fh:
+        data = fh.read()
+    return data[int(re.findall(rb"startxref\s+(\d+)", data)[-1]):]
+
+
 def raster_size(backend, pdf, page=1, width=300, **kw):
     """(w, h) of what this backend actually rasterises. The ground truth
     every geometry assertion below is checked against."""
@@ -1340,6 +1393,162 @@ class TestWritingAnnotations(unittest.TestCase):
             Backend.write_annotations(
                 _Nameless(), "x.pdf",
                 [PageAnnotation(0, "Highlight", [(0, 0, 1, 1)], "")])
+
+
+@needs_mupdf
+class TestHybridReferenceFiles(unittest.TestCase):
+    """A save must not hide what an earlier save wrote.
+
+    slides.pdf is a hybrid-reference file, Word's: its last trailer has
+    /XRefStm, naming a cross-reference stream that lists every object, the
+    pages included. ISO 32000-1 7.5.8.4: a reader that does not find an
+    object in a section's table "shall proceed to a cross-reference stream
+    specified by the XRefStm entry before looking in the previous
+    cross-reference section". mutool 1.23.10 copied that /XRefStm into
+    every trailer it appended (MuPDF bug 707559, fixed in 1.24.0), so each
+    new section claimed the ORIGINAL stream as its own, and whatever an
+    earlier save had rewritten -- a page, an /Annots array, a note --
+    resolved to the original again unless the newest save rewrote it too.
+    Measured 2026-10-20 at d823ccd: a save that only edited a note's text
+    took every note PdfPane had added out of that page, for mutool and
+    poppler alike, with every script reporting success.
+
+    Each step is one script and one incremental section, as write_pending
+    runs them. On slides.pdf; on inherited-box.pdf made hybrid by
+    make_hybrid, whose pages list their annotations through an indirect
+    /Annots array -- the case a fix that rewrote only the page would miss
+    (measured: it does); and on the two controls, which are not hybrid.
+    """
+
+    HYBRIDS = ("slides", "inherited-hybrid")
+    CONTROLS = ("inherited-box", "verify")
+
+    def copy(self, name):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        dst = os.path.join(tmp, name + ".pdf")
+        if name == "inherited-hybrid":
+            return make_hybrid(INHERITED, dst)
+        shutil.copy(os.path.join(FIXTURES, name + ".pdf"), dst)
+        return dst
+
+    def notes(self, pdf, page=0):
+        return sorted(a.contents for a in MUPDF.annotations(pdf)
+                      if a.page == page and a.kind == "Text")
+
+    def one(self, pdf, text, page=0):
+        found = [a for a in MUPDF.annotations(pdf)
+                 if a.page == page and a.contents == text]
+        self.assertEqual(len(found), 1, "%r is not in the file, which has %r"
+                         % (text, self.notes(pdf, page)))
+        return found[0]
+
+    def saved(self, name):
+        """A copy of `name` with two notes on page 1, from one save."""
+        pdf = self.copy(name)
+        MUPDF.write_annotations(pdf, [
+            PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                           "note one", (1.0, 1.0, 0.0)),
+            PageAnnotation(0, "Text", [(100.0, 200.0, 118.0, 218.0)],
+                           "note two", (1.0, 1.0, 0.0))])
+        self.assertEqual(self.notes(pdf), ["note one", "note two"], name)
+        return pdf
+
+    def edit(self, pdf, old, new):
+        self.assertEqual(MUPDF.update_annotations(
+            pdf, [(self.one(pdf, old), new)], claim=True), 1)
+
+    def delete(self, pdf, old):
+        self.assertEqual(MUPDF.delete_annotations(pdf, [self.one(pdf, old)]),
+                         1)
+
+    def after_a_save(self, steps, want):
+        for name in self.HYBRIDS + self.CONTROLS:
+            with self.subTest(name):
+                pdf = self.saved(name)
+                for step in steps:
+                    step(pdf)
+                self.assertEqual(self.notes(pdf), want)
+
+    def test_the_fixtures_are_what_they_claim(self):
+        """Without this every test below could pass on files no reader
+        resolves through a stream at all."""
+        for name in self.HYBRIDS:
+            self.assertIn(b"/XRefStm", last_section(self.copy(name)), name)
+        for name in self.CONTROLS:
+            self.assertNotIn(b"/XRefStm", last_section(self.copy(name)),
+                             name)
+        built = self.copy("inherited-hybrid")
+        self.assertEqual(MUPDF.geometry(built), MUPDF.geometry(INHERITED))
+        self.assertEqual([a.contents for a in MUPDF.annotations(built)],
+                         [a.contents for a in MUPDF.annotations(INHERITED)])
+
+    def test_an_edit_alone_after_a_save(self):
+        """R9b's smallest case, which lost both notes."""
+        self.after_a_save(
+            [lambda pdf: self.edit(pdf, "note two", "two, edited")],
+            ["note one", "two, edited"])
+
+    def test_a_delete_then_an_edit(self):
+        """write_pending's own order inside one save."""
+        self.after_a_save(
+            [lambda pdf: self.delete(pdf, "note one"),
+             lambda pdf: self.edit(pdf, "note two", "two, edited")],
+            ["two, edited"])
+
+    def test_an_edit_then_a_delete(self):
+        """The edit lost the notes, so the delete found nothing to take."""
+        self.after_a_save(
+            [lambda pdf: self.edit(pdf, "note two", "two, edited"),
+             lambda pdf: self.delete(pdf, "note one")],
+            ["two, edited"])
+
+    def test_two_saves_in_a_row_each_editing(self):
+        self.after_a_save(
+            [lambda pdf: self.edit(pdf, "note two", "two, edited"),
+             lambda pdf: self.edit(pdf, "two, edited", "two, again")],
+            ["note one", "two, again"])
+
+    def test_the_documents_own_note_stays_edited_after_a_later_save(self):
+        """The manual's /Text note on page 6 is listed in the original
+        stream. An edit rewrites it, and a later save on another page must
+        not bring the old text back: no rewriting of pages covers this."""
+        pdf = self.copy("inherited-hybrid")
+        theirs = [a for a in MUPDF.annotations(pdf) if a.page == 5][0]
+        self.assertEqual(MUPDF.update_annotations(
+            pdf, [(theirs, "theirs, fixed")], claim=True), 1)
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [(108.0, 106.0, 337.0, 128.0)], "elsewhere")])
+        self.assertEqual(self.notes(pdf, 5), ["theirs, fixed"])
+
+    def test_no_appended_trailer_names_the_original_stream(self):
+        """The construction itself: a section PdfPane appends is a table
+        with no stream of its own, so its trailer names none -- and the
+        file's own stream is still reached through /Prev."""
+        pdf = self.saved("slides")
+        self.edit(pdf, "note two", "two, edited")
+        with open(SLIDES, "rb") as fh:
+            original = len(fh.read())
+        with open(pdf, "rb") as fh:
+            appended = fh.read()[original:]
+        self.assertEqual(appended.count(b"trailer"), 2, "two saves")
+        self.assertEqual(appended.count(b"/XRefStm"), 0,
+                         "an appended trailer names the original stream")
+        self.assertEqual(MUPDF.geometry(pdf), MUPDF.geometry(SLIDES))
+
+    @needs_poppler
+    def test_poppler_reads_the_same_page(self):
+        """A second reader, resolving by the same rule. After the edit the
+        page draws exactly as it did after the save that made the notes --
+        an edit changes their text, not their icons -- and not as the
+        original, which is what the lost page drew."""
+        original = POPPLER.render(SLIDES, [1], 400, page_count=4)[1]
+        pdf = self.saved("slides")
+        noted = POPPLER.render(pdf, [1], 400, page_count=4)[1]
+        self.edit(pdf, "note two", "two, edited")
+        edited = POPPLER.render(pdf, [1], 400, page_count=4)[1]
+        self.assertNotEqual(noted, original, "poppler draws the notes")
+        self.assertEqual(edited, noted)
 
 
 def decode_rgb_png(raw):

@@ -1797,11 +1797,28 @@ class Backend:
 # honest gate. authenticatePassword() accepts either the user or the owner
 # password -- both returned true for the same fixture -- which is why the
 # interface out of this module is one password and not two.
+#
+# saveIncremental() is the only save a script makes, and it drops /XRefStm
+# from the trailer the save appends, as MuPDF itself does from 1.24.0 on
+# (bug 707559). 1.23.10 copies the previous trailer's /XRefStm into the new
+# one. On a hybrid-reference file -- Word writes them; slides.pdf is one --
+# every section PdfPane appended then claimed the file's original
+# cross-reference stream as its own, and ISO 32000-1 7.5.8.4 has a reader
+# search that stream before /Prev: whatever an earlier save rewrote and
+# this one did not resolved to the original again. Measured 2026-10-20: a
+# save that only edited a note took every note saved before it off its
+# page, for mutool and poppler alike, and every script reported success. A
+# section with no stream of its own names none; the original stream is
+# still found through /Prev, from the trailer it belongs to.
 _OPEN_JS = r"""
 var doc = Document.openDocument(scriptArgs[0]);
 var pw = scriptArgs.length > 1 ? scriptArgs[1] : "";
 var locked = doc.needsPassword() && !doc.authenticatePassword(pw);
 function reportLock() { print(pw ? "BADPASSWORD" : "PASSWORD"); }
+function saveIncremental() {
+	doc.getTrailer().delete("XRefStm");
+	doc.save(scriptArgs[0], "incremental");
+}
 """
 
 # The geometry probe. It has to be a string written to a temp file at call
@@ -1994,7 +2011,7 @@ if (locked) {
 		a.setModificationDate(new Date());
 		a.update();
 	}
-	doc.save(scriptArgs[0], "incremental");
+	saveIncremental();
 	print("SAVED\t" + spec.length);
 }
 """
@@ -2049,7 +2066,7 @@ if (locked) {
 			}
 		}
 	}
-	doc.save(scriptArgs[0], "incremental");
+	saveIncremental();
 	print("REMOVED\t" + removed);
 }
 """
@@ -2114,7 +2131,7 @@ if (locked) {
 			}
 		}
 	}
-	doc.save(scriptArgs[0], "incremental");
+	saveIncremental();
 	print("CHANGED\t" + changed);
 }
 """
@@ -2344,7 +2361,7 @@ function bake() {
 		touched = true;
 	}
 	if (changed || touched)
-		doc.save(scriptArgs[0], "incremental");
+		saveIncremental();
 	print("BAKED " + changed + " " + ocgs);
 }
 if (locked) {

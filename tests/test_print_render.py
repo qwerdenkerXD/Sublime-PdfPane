@@ -32,8 +32,8 @@ sys.path.insert(0, os.path.join(HERE, "fixtures"))
 
 import printout
 import renderer as R
-from test_renderer import (MUPDF, MUPDF_WHY, POPPLER, POPPLER_WHY,
-                           decode_rgb_png)
+from test_renderer import (INHERITED, MUPDF, MUPDF_WHY, POPPLER, POPPLER_WHY,
+                           decode_rgb_png, make_hybrid)
 from mkpdf import build
 
 PRINT_FIXTURES = os.path.join(HERE, "fixtures", "print")
@@ -452,6 +452,22 @@ class TestBakingThePrintRules(unittest.TestCase):
         # The flags moved, as the rules say: 1002 had no Print flag.
         self.assertRegex(_show(copy, "1002"), r"/F 2\b")
         self.assertRegex(_show(copy, "1001"), r"/F 4\b")
+
+    def test_a_hybrid_copy_keeps_what_earlier_saves_wrote(self):
+        """The bake is an incremental save too, so on a hybrid-reference
+        file it hid whatever earlier saves had written that it did not
+        rewrite itself (test_renderer's TestHybridReferenceFiles): here
+        page 1's /Annots array, which lists the reader's saved note. The
+        manual's links carry no Print flag, so the bake does save."""
+        src = make_hybrid(INHERITED, os.path.join(self.dir, "hybrid.pdf"))
+        MUPDF.write_annotations(src, [R.PageAnnotation(
+            0, "Text", [(100.0, 100.0, 118.0, 118.0)], "saved before")])
+        copy = self.baked(src)
+        self.assertGreater(os.path.getsize(copy), os.path.getsize(src),
+                           "the bake saved nothing, so tested nothing")
+        self.assertIn("saved before", [a.contents for a in
+                                       MUPDF.annotations(copy)
+                                       if a.page == 0])
 
     def test_a_document_that_refuses_printing_is_refused(self):
         copy = os.path.join(self.dir, "source.pdf")

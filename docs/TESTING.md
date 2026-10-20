@@ -59,7 +59,7 @@ verified nothing against a real PDF is worse than a red one.
 
 | Fixture | Catches |
 | --- | --- |
-| `slides.pdf` | 4 pages, 960×540 — the ordinary case |
+| `slides.pdf` | 4 pages, 960×540 — the ordinary case. Also the corpus's only hybrid-reference file (Word's: `/XRefStm` in its trailer): a trailer a save appends must not name its stream (`saveIncremental` in `renderer.py`). `make_hybrid` in `test_renderer.py` builds a second from `inherited-box.pdf` |
 | `inherited-box.pdf` | 21 pages whose MediaBox is inherited from `/Pages`. `mutool pages` omits the box entirely here, and a naive parser lays the whole document out as US Letter. Also the only fixture with links (22 named destinations) |
 | `rotated-and-large.pdf` | 338 pages; page **112** carries `/Rotate 90`. Its rendered box is the swapped one, and `pdftoppm` gets it wrong without `-scale-dimension-before-rotation` |
 | `outline.pdf` | a 4-deep bookmark tree, and a document with no links |
