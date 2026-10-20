@@ -2020,7 +2020,7 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertNotIn("async", run)
         post = _code(self.PDFPANE["PdfPaneListener.on_post_text_command"])
         self.assertIn("command_name == 'pdf_pane_refuse_save'", post)
-        self.assertLess(post.index("V.reading_back(view)"),
+        self.assertLess(post.index("V.read_back_in_flight(view)"),
                         post.index("view.run_command('revert')"))
 
     # -- save net v3.14, G': one record of a buffer's open saves
@@ -2320,10 +2320,16 @@ class TestTheKeptTab(unittest.TestCase):
     # -- save net v3.13: a read ends at its bytes; the Save As copy first
 
     def test_the_read_back_ends_where_write_buffer_takes_its_bytes_out(self):
-        """VI: no event ends it (a read-only buffer's later reads raise
-        none, diag312); write_buffer asks before it writes, and ends it."""
+        """VI: no later read raises an event (a read-only buffer's later
+        reads raise none, diag312); write_buffer asks before it writes, and
+        ends it; the birth read also ends at its own on_load (v3.14). VI':
+        the question is what PdfPane last wrote, not the layout now."""
         self.assertEqual(self.callers("read_back_done"),
-                         {"Viewer.write_buffer"})
+                         {"Viewer.write_buffer", "PdfPaneListener.on_load"})
+        self.assertIn("buffer_was_written", _refs(self.VIEWER["read_landed"]))
+        self.assertNotIn("buffer_is_ours", _refs(self.VIEWER["read_landed"]))
+        self.assertIn("self._shared.wrote = n",
+                      _code(self.VIEWER["Viewer.write_buffer"]))
         body = _code(self.VIEWER["Viewer.write_buffer"])
         self.assertLess(body.index("read_landed(self.view)"),
                         body.index("pdf_pane_replace"))
@@ -2332,13 +2338,15 @@ class TestTheKeptTab(unittest.TestCase):
 
     def test_on_load_repairs_a_read_back_at_once(self):
         body = _code(self.PDFPANE["PdfPaneListener.on_load"])
-        self.assertLess(body.index("V.reading_back(view)"),
+        self.assertLess(body.index("V.read_back_in_flight(view)"),
                         body.index("viewer.ensure_buffer()"))
         self.assertLess(body.index("viewer.ensure_buffer()"),
+                        body.index("V.read_back_done(view)"))
+        self.assertLess(body.index("V.read_back_done(view)"),
                         body.index("V.loaded_keyed(view)"))
 
     def test_a_read_back_needs_a_viewer(self):
-        for name in ("read_back", "reading_back"):
+        for name in ("read_back", "read_back_in_flight"):
             self.assertIn("for_view", _refs(self.VIEWER[name]), name)
         body = _code(self.VIEWER["_open_pdf"])
         self.assertLess(body.index("VIEWERS[view.id()] = viewer"),

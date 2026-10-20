@@ -712,9 +712,13 @@ class _SharedBuffer:
                   view's Viewer has asked its find wiring to lay it again
                   (Viewer._relay_if_mine): a clone's repair must not take
                   the line for itself (step 6)
+      wrote       the page count the last write_buffer of any Viewer of the
+                  buffer wrote, or None before the first: with `host`, what
+                  PdfPane last put in the buffer (VI', v3.14). The buffer's,
+                  so a twin's rewrite is not taken for a read's bytes (F6)
     """
     __slots__ = ("host", "generation", "busy", "owner", "rewrites",
-                 "lost_owner")
+                 "lost_owner", "wrote")
 
     def __init__(self):
         self.host = None
@@ -723,6 +727,7 @@ class _SharedBuffer:
         self.owner = None
         self.rewrites = 0
         self.lost_owner = None
+        self.wrote = None
 
 
 _SHARED = {}                    # buffer key -> _SharedBuffer
@@ -1720,7 +1725,7 @@ class Viewer:
         n = self.n_pages()
         # A read-back's bytes, about to be written over: its read is done
         # (v3.13; read_landed). Asked first, while the host line is still
-        # known to buffer_is_ours, and before the write makes the buffer
+        # known to buffer_was_written, and before the write makes the buffer
         # ours again.
         landed = bool(_reading) and read_landed(self.view)
         # Our fold goes before the text it folded. Nothing measured says
@@ -1748,6 +1753,7 @@ class Viewer:
         self.view.set_read_only(False)
         self.view.run_command("pdf_pane_replace", {"text": "\n" * (n - 1)})
         self.view.set_read_only(True)
+        self._shared.wrote = n
         # AND COLLAPSE THE SELECTION. Sublime's `replace` leaves it over
         # what it wrote, so writing the buffer selects the whole buffer --
         # and Sublime describes the selection in the status bar, which read
@@ -1810,6 +1816,27 @@ class Viewer:
         """
         if not self.layout or not self.view.is_valid():
             return True
+        return self._page_lines(self.n_pages())
+
+    def buffer_was_written(self):
+        """Is the buffer what write_buffer last WROTE -- its page count, and
+        the host line while one is laid -- whatever layout is installed now
+        (VI', v3.14)? read_landed asks this, not buffer_is_ours: a reload
+        installs its new Layout before it writes, so against the layout the
+        reload's own rewrite read its predecessor's page lines as foreign
+        and ended a read-back early. A read's bytes are not page lines under
+        any layout, so they still end it. Before the buffer's first write
+        (a clone heir's new record, PdfPane: Reload): buffer_is_ours."""
+        n = self._shared.wrote
+        if n is None:
+            return self.buffer_is_ours()
+        if not self.view.is_valid():
+            return True
+        return self._page_lines(n)
+
+    def _page_lines(self, n):
+        """Is the buffer n - 1 empty lines, plus the host line's space and
+        suffix while one is laid? True when it cannot tell."""
         # Read once. poll() asks from the async thread, so it can see the
         # buffer and the host from either side of a splice and answer False
         # for a buffer that is ours; the repair it schedules asks again on
@@ -1817,9 +1844,9 @@ class Viewer:
         host = self._host
         try:
             if host is None:
-                return self.view.size() == self.n_pages() - 1
+                return self.view.size() == n - 1
             page, text = host
-            if self.view.size() != self.n_pages() + len(text):
+            if self.view.size() != n + len(text):
                 return False
             start = self.line_start(page)
             return self.view.substr(sublime.Region(
@@ -7504,7 +7531,9 @@ def keep_marked_dirty(view):
 # leave is the PDF's bytes in the buffer, and write_buffer is the one place
 # that writes the page lines over them, whoever calls it: the load, on_load,
 # on_activated, the poll's repair. The read is over when that write finds
-# them there. No timer decides it: the poll only sets how soon PdfPane looks.
+# them there -- measured against what PdfPane last wrote, not the layout
+# installed now (VI', v3.14) -- or, for the birth read, at its on_load. No
+# timer decides it: the poll only sets how soon PdfPane looks.
 _reading = set()        # buffer ids with a read-back in flight
 
 # X and G' (v3.14): A SAVE HOLDS THE TAB'S MARKS FROM ITS FIRST HOOK. One
@@ -7536,6 +7565,13 @@ def read_back(view):
     return True
 
 
+def read_back_in_flight(view):
+    """Is a read-back's read not yet taken out of this tab's buffer: the
+    read-back's record alone, while the tab has a Viewer."""
+    return (view.is_valid() and view.buffer_id() in _reading
+            and for_view(view) is not None)
+
+
 def saving(view):
     """Is a save of this tab's buffer open: X's "saved" phase."""
     return view.is_valid() and view.buffer_id() in SAVES
@@ -7549,10 +7585,7 @@ def reading_back(view):
     holds nothing back, and K0 never waits on a read nothing can end. A
     save's record ends at the buffer's last on_post_save, which every pre
     has (R1)."""
-    if not view.is_valid():
-        return False
-    return saving(view) or (view.buffer_id() in _reading
-                            and for_view(view) is not None)
+    return saving(view) or read_back_in_flight(view)
 
 
 def read_landed(view):
@@ -7562,9 +7595,9 @@ def read_landed(view):
     before it writes. The read-back's record alone: a save open meanwhile
     keeps its own hold (C9)."""
     viewer = for_view(view)
-    return (view.buffer_id() in _reading and viewer is not None
-            and viewer.layout is not None and not view.is_loading()
-            and view.size() > 0 and not viewer.buffer_is_ours())
+    return (read_back_in_flight(view) and viewer.layout is not None
+            and not view.is_loading() and view.size() > 0
+            and not viewer.buffer_was_written())
 
 
 def say_reading_back(view):
@@ -7580,10 +7613,11 @@ def say_reading_back(view):
 
 
 def read_back_done(view):
-    """write_buffer has just taken a read-back's bytes out: Sublime read the
-    file, so its state for the buffer is the file's. K0 now, which may make
-    the tab dirty without a box -- or, inside a later save's gap, waits for
-    that save's end (C9). True if it was one."""
+    """write_buffer has just taken a read-back's bytes out, or the read's
+    on_load came (the birth's: v3.14): Sublime read the file, so its state
+    for the buffer is the file's. K0 now, which may make the tab dirty
+    without a box -- or, inside a later save's gap, waits for that save's
+    end (C9). True if it was one; a second call finds none."""
     if view.buffer_id() not in _reading:
         return False
     _reading.discard(view.buffer_id())

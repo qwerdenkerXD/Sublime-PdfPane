@@ -1013,7 +1013,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             or sublime.active_window()
         self._seen(window, "on_post_text_command", command_name)
         if command_name == "pdf_pane_refuse_save" and view is not None \
-                and V.reading_back(view):
+                and V.read_back_in_flight(view):
             # ctrl+s's read-back, issued again: its Revert ran inside the
             # command, where a Revert reads nothing, and the bytes would wait
             # 1.50-1.64 s for Sublime's own re-read (diag312). Here it is not
@@ -1066,10 +1066,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         arriving mid-session (attach it), or a kept tab re-read by Revert,
         Reopen with Encoding or a put-back (K0 only). Synchronous, so the
         tab is dirty again before anything can close it (P3, P13). And a
-        read-back's first read, whose bytes are taken out at once."""
+        read-back's first read -- the birth's -- which it ends."""
         if too_old():
             return
-        if V.reading_back(view):
+        if V.read_back_in_flight(view):
             # The first read of a read-only buffer is the only one that
             # raises an event (diag312): its bytes are taken out at once,
             # and write_buffer ends the read-back there. Every later read
@@ -1077,6 +1077,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
             viewer = V.for_view(view)
             if viewer is not None and viewer.layout is not None:
                 viewer.ensure_buffer()
+            # And on_load itself ends it (v3.14): it means Sublime has read
+            # the file, whoever wrote the buffer meanwhile. The birth's
+            # Viewer may write its page lines while Sublime still reads, so
+            # that read's bytes never stand in the buffer to be taken out;
+            # and a later read fires no on_load, so this end is only ever
+            # the birth read's (P3, diag312).
+            V.read_back_done(view)
             return
         V.loaded_keyed(view)
 

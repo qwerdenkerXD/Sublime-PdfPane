@@ -337,6 +337,14 @@ class View:
                 return
             self.buf.text = text
             self.buf.modified = True
+        if name == "pdf_pane_splice":
+            # PdfPaneSpliceCommand: one replace with read-only lifted around
+            # it, a region outside the buffer refused (the find's host line).
+            a, b, text = args["a"], args["b"], args["text"]
+            if not 0 <= a <= b <= len(self.buf.text):
+                return
+            self.buf.text = self.buf.text[:a] + text + self.buf.text[b:]
+            self.buf.modified = True
         if name == "revert":
             return revert(self)
         if name == "pdf_pane_touch":
@@ -376,14 +384,21 @@ class View:
         return lambda *a, **k: None
 
 
+SWALLOWED = [False]         # the model's variant (row 155): see read_into
+
+
 def read_into(buf, name, view):
     """Sublime's read of `name` into the buffer: the bytes, clean, the
     state the file's. Its on_load fires on a read-only buffer only for the
     buffer's FIRST read (v3.13's rule 1, diag312: a later Revert or re-read
     lands the bytes and raises nothing, 0 of 9, 0 of 9, 0 of 6); on a
-    writable one, every time (bd-c)."""
-    with open(name, "rb") as fh:
-        buf.text = fh.read().decode("latin-1")
+    writable one, every time (bd-c). The model's variant (SWALLOWED, row
+    155): a read whose bytes never stand in the buffer, because the
+    Viewer's load wrote its page lines while Sublime still read -- the
+    second attack's #4, plausible on a 50 MB birth, unmeasured."""
+    if not SWALLOWED[0]:
+        with open(name, "rb") as fh:
+            buf.text = fh.read().decode("latin-1")
     buf.modified = False
     buf.state = ("read", name)
     first = not buf.reads
@@ -1301,7 +1316,7 @@ def reset():
         del queue[:]
     OTHER.plant.clear()
     FOCUS_LOST[0] = ATOMIC[0] = CLOSE_BEFORE_POST[0] = False
-    CLONE_FIRST[0] = False
+    CLONE_FIRST[0] = SWALLOWED[0] = False
     W_ANSWER[0] = "abbrechen"
     V._reading.clear()
     V.SAVES.clear()
@@ -4358,6 +4373,113 @@ def _():
                   "raised=%r" % (fired, went, named, landed, tried, ours(),
                                  RAISED))
             writable(path)
+
+
+# ------------------------------------- VI': what PdfPane last wrote (v3.14)
+
+def replace_pdf(path, source):
+    """Another file at `path` (another page count), with an mtime of its
+    own, as a recompile leaves it."""
+    shutil.copyfile(source, path)
+    stamp = os.path.getmtime(path) + 30
+    os.utime(path, (stamp, stamp))
+
+
+def reload_now(viewers, pages):
+    """Each Viewer's poll, its file check due (reload_probe's tick), and
+    the reload in flight landed: the new Layout installed and written."""
+    def landed():
+        for viewer in viewers:
+            if viewer.n_pages() != pages:
+                viewer.last_stat = 0.0
+                viewer.poll()
+        return all(v.n_pages() == pages for v in viewers)
+    return wait_for(landed)
+
+
+def reload_mid_read(name, twins=False, host=False):
+    """A completed save, its read-back slowed (a 50 MB read), and in it the
+    PDF replaced by one with another page count: every Viewer reloads, and
+    each reload installs its Layout and rewrites the buffer. (still reading
+    after the reloads, the read-back over after the read, dirty at once
+    after a mark then)."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    viewers = [viewer]
+    if twins:
+        viewers.append(twin(view)[1])
+    laid = not host or viewer.set_suffix(3, "a find's host line") is not None
+    mark(viewer)
+    READ_MS[0] = 3000
+    menu_save(view)
+    started = V.read_back_in_flight(view) and laid and (
+        not host or viewer._host is not None)
+    replace_pdf(path, SMALL)
+    pages = len(REAL.geometry(SMALL))
+    reloaded = reload_now(viewers, pages)
+    still = V.read_back_in_flight(view)
+    run_for(4000)                       # the read lands, and is taken out
+    over = not V.reading_back(view)
+    mark(viewer)
+    return (started, reloaded, still, over, view.is_dirty())
+
+
+@row(154)
+def _():
+    # VI' (v3.14): a reload with another page count during a read-back
+    # does not end it: the reload's rewrite meets its predecessor's page
+    # lines, which PdfPane wrote. The read's bytes still end it, and a mark
+    # then makes the tab dirty at once, with no C (row 140). Revert:
+    # read_landed against the layout installed now (Z9, v3.13: the reload's
+    # rewrite ends the read-back before Sublime has read).
+    started, reloaded, still, over, dirty = reload_mid_read(
+        "reloaded mid-read.pdf")
+    check("row 154: a reload with another page count during a read-back: "
+          "kept until the read's bytes; then a mark is dirty at once",
+          started and reloaded and still and over and dirty,
+          "started=%s reloaded=%s still=%s over=%s dirty=%s" % (
+              started, reloaded, still, over, dirty))
+
+
+@row(155)
+def _():
+    # The birth read ends at its own on_load (v3.14), when the Viewer's
+    # load came first and Sublime's read replaced nothing (the model's
+    # variant: SWALLOWED). Nothing is held afterwards, and a mark is dirty
+    # at once. Revert: no on_load end (Z10: held for ever).
+    path = copy_of("birth swallowed.pdf")
+    SWALLOWED[0] = True
+    try:
+        view, viewer = open_tab(path)
+        run_for(15000)
+    finally:
+        SWALLOWED[0] = False
+    held = V.reading_back(view)
+    mark(viewer)
+    check("row 155: [model variant] a birth read whose bytes never stood in "
+          "the buffer: ended at its on_load, nothing held, a mark dirty",
+          not held and view.buf.state == ("read", path) and view.is_dirty(),
+          "held=%s state=%r dirty=%s" % (held, view.buf.state,
+                                         view.is_dirty()))
+
+
+@row(165)
+def _():
+    # C10: the same reload with the find panel's host line laid: what
+    # PdfPane last wrote includes that line. Revert: the record without
+    # the host line (Z20). And 165b, F6: keyed twins, both reloading:
+    # twin B's write_buffer during A's read-back does not end it, for the
+    # record is the buffer's (_SharedBuffer), not each Viewer's. Revert:
+    # the record per Viewer.
+    for twins, host, label in ((False, True, "165: the host line laid"),
+                               (True, False, "165b: keyed twins")):
+        reset()
+        started, reloaded, still, over, dirty = reload_mid_read(
+            "reloaded mid-read %s.pdf" % label.split(":")[0], twins, host)
+        check("row %s: a page-count reload during a read-back does not end "
+              "it" % label, started and reloaded and still and over
+              and dirty, "started=%s reloaded=%s still=%s over=%s "
+              "dirty=%s" % (started, reloaded, still, over, dirty))
 
 
 # ------------------------------------------- IX: the refusal at the PDF
