@@ -1362,7 +1362,10 @@ class TestSchemeRoutes(unittest.TestCase):
                 self.assertIn("_settle_later", _refs(viewer[wake]))
             elif wake == "plugin_loaded":
                 self.assertIn("rebuild_views", _refs(pdfpane["plugin_loaded"]))
-                self.assertIn("prepare_view", _refs(viewer["rebuild_views"]))
+                # Through attach, rebuild_views' loop body since the save
+                # net (a closing original's clone is attached the same way).
+                self.assertIn("attach", _refs(viewer["rebuild_views"]))
+                self.assertIn("prepare_view", _refs(viewer["attach"]))
             elif wake == "_tab_scheme_changed":
                 body = _code(viewer["_watch_tab"])
                 self.assertIn("settings.add_on_change(SCHEME_WATCH, lambda: "
@@ -1587,12 +1590,14 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                 literal = isinstance(key, ast.Constant)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
-                if not literal and not (_refs(key) & keys) and name == "prepare_view":
-                    continue                # VIEW_SETTINGS, below
+                if not literal and not (_refs(key) & keys) \
+                        and name in ("prepare_view", "hand_over"):
+                    continue                # VIEW_SETTINGS and _HANDED, below
                 self.assertIn(name, ("_put_on_tab", "_follow_project", "reader_colours"),
                               "%s sets %s" % (name, ast.unparse(key)))
-        self.assertFalse(set(_viewer_constant("VIEW_SETTINGS"))
-                         & {"color_scheme", "light_color_scheme", "dark_color_scheme"})
+        for constant in ("VIEW_SETTINGS", "_HANDED"):
+            self.assertFalse(set(_viewer_constant(constant))
+                             & {"color_scheme", "light_color_scheme", "dark_color_scheme"})
         put = self.defs["_put_on_tab"]
         stores = [n for n in ast.walk(_tree("viewer.py"))
                   if isinstance(n, ast.Name) and n.id == "_scheme_setting"
@@ -1875,3 +1880,338 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
         for name in OS_KEYMAPS:
             for binding in keymap(name):
                 self.assertNotIn("ctrl+p", binding.get("keys", []), name)
+
+
+class TestTheSaveNet(unittest.TestCase):
+    """The save net's wiring pins (docs/PLAN.md, "The save net, stage 1").
+
+    A modal in the save path is what a close dismissed along with the
+    reader's marks (T7, T8), so none may be reachable from on_pre_save. The
+    net keeps one timer, the guarded put-back, and adds none."""
+
+    PDFPANE = _defs(_tree("pdfpane.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def reachable(self, start):
+        """Every def of pdfpane.py and viewer.py the def `start` (qualified,
+        as _defs names it) can reach by name: a method by its attribute, a
+        function by its name."""
+        defs = {}
+        for table in (self.PDFPANE, self.VIEWER):
+            for qualified, node in table.items():
+                defs.setdefault(qualified.rsplit(".", 1)[-1], []).append(node)
+        seen = {start}
+        defs[start] = [self.PDFPANE[start]]
+        queue = list(_refs(self.PDFPANE[start]))
+        while queue:
+            name = queue.pop()
+            if name in seen or name not in defs:
+                continue
+            seen.add(name)
+            for node in defs[name]:
+                queue.extend(_refs(node) - seen)
+        return seen, defs
+
+    def test_no_modal_on_the_save_path(self):
+        seen, defs = self.reachable("PdfPaneListener.on_pre_save")
+        self.assertIn("_refuse", seen)
+        self.assertIn("follow_rename", seen)
+        for name in seen:
+            for node in defs[name]:
+                self.assertNotIn("error_message", _refs(node), name)
+
+    def test_and_ctrl_s_raises_none(self):
+        seen, defs = self.reachable("PdfPaneRefuseSaveCommand.run")
+        self.assertIn("set_save_status", seen)
+        for name in seen:
+            for node in defs[name]:
+                self.assertNotIn("error_message", _refs(node), name)
+
+    SAVE_CODE = ("PdfPaneListener.on_pre_save", "PdfPaneListener._snapshot",
+                 "PdfPaneListener._refuse", "PdfPaneListener._arm_undivert",
+                 "PdfPaneListener._divert", "PdfPaneListener._undivert",
+                 "PdfPaneListener.on_post_save",
+                 "PdfPaneListener.on_pre_close",
+                 "PdfPaneRefuseSaveCommand.run", "_not_ready")
+    VIEWER_SAVE_CODE = ("follow_rename", "hand_over", "_finish_hand_over",
+                        "attach", "_kept", "unwritten", "set_save_status",
+                        "clear_save_status", "save_reason", "buffer_views",
+                        "refresh_save_status", "keep_dirty", "reopen",
+                        "may_close", "kept_cancelled", "loaded_keyed",
+                        "retry_wanted", "retry_on_activation", "file_state",
+                        "complete_on_disk", "_open_failed", "rebuild_views")
+
+    def test_one_delayed_timer_in_the_save_code(self):
+        delayed = []
+        for table, names in ((self.PDFPANE, self.SAVE_CODE),
+                             (self.VIEWER, self.VIEWER_SAVE_CODE)):
+            for name in names:
+                for node in ast.walk(table[name]):
+                    if isinstance(node, ast.Call) and ast.unparse(
+                            node.func).endswith("set_timeout"):
+                        if len(node.args) > 1 and ast.unparse(
+                                node.args[1]) not in ("0",):
+                            delayed.append((name, ast.unparse(node.args[1])))
+        self.assertEqual(delayed, [("PdfPaneListener._arm_undivert", "5000")])
+
+    def test_the_put_back_is_guarded_to_its_own_divert(self):
+        arm = _code(self.PDFPANE["PdfPaneListener._arm_undivert"])
+        self.assertIn("only=divert", arm)
+        undivert = _code(self.PDFPANE["PdfPaneListener._undivert"])
+        self.assertIn("diverted is not only", undivert)
+
+    def test_every_save_that_cannot_write_the_marks_refuses(self):
+        """v3.11: no close scope; on_pre_save refuses on every route."""
+        pre = _code(self.PDFPANE["PdfPaneListener.on_pre_save"])
+        self.assertNotIn("closing", pre)
+        self.assertNotIn("_is_closing", "".join(
+            _code(node) for name, node in self.PDFPANE.items()
+            if name.startswith("PdfPaneListener.")))
+        self.assertEqual(pre.count("self._refuse(view, path, reason, divert)"),
+                         2)
+
+
+def _sync_refs(node):
+    """Every name and attribute a node refers to on its own thread: not
+    inside the callback a set_timeout hands to the UI thread."""
+    out = set()
+
+    def walk(sub):
+        if isinstance(sub, ast.Call) and ast.unparse(sub.func).endswith(
+                ("set_timeout", "set_timeout_async")):
+            return
+        if isinstance(sub, ast.Name):
+            out.add(sub.id)
+        elif isinstance(sub, ast.Attribute):
+            out.add(sub.attr)
+        for child in ast.iter_child_nodes(sub):
+            walk(child)
+    walk(node)
+    return out
+
+
+class TestTheKeptTab(unittest.TestCase):
+    """The save net's kept tab (docs/PLAN.md, "The save net, stage 1", the
+    kept tab; design v3.7.1 row 56): the wiring that keeps a keyed tab
+    holding unwritten marks open, dirty and reopenable."""
+
+    PDFPANE = _defs(_tree("pdfpane.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+
+    # The closes that act on a view PdfPane never keyed, and why.
+    UNKEYED_CLOSERS = {
+        "PdfPaneListener._close_binary":
+            "the binary tab Sublime opened for the .pdf: on_load_async "
+            "declines a keyed one, and PdfPane's own tab is a new_file",
+        "_Check.finish": "the self-check's measuring view, a scratch "
+                         "new_file never keyed",
+    }
+
+    def everything(self):
+        """{qualified: (module, def)} over the package."""
+        found = {}
+        for module in _package_modules():
+            for name, node in _defs(_tree(module)).items():
+                found[name] = (module, node)
+        return found
+
+    def callers(self, name):
+        """The defs of pdfpane.py and viewer.py that refer to `name`."""
+        return {qualified for table in (self.PDFPANE, self.VIEWER)
+                for qualified, node in table.items()
+                if name in _refs(node) and qualified.rsplit(".", 1)[-1]
+                != name}
+
+    def test_every_close_is_behind_may_close_or_on_an_unkeyed_view(self):
+        """K2: PdfPane closes a tab only when it holds no unwritten mark."""
+        closing = set()
+        for name, (module, node) in self.everything().items():
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Call) \
+                        and isinstance(sub.func, ast.Attribute) \
+                        and sub.func.attr == "close" and not sub.args \
+                        and ast.unparse(sub.func.value).endswith("view"):
+                    closing.add(name)
+        self.assertIn("_open_failed", closing)
+        self.assertIn("kept_cancelled", closing)
+        for name in sorted(closing):
+            if name in self.UNKEYED_CLOSERS:
+                continue
+            self.assertIn("may_close", _refs(self.everything()[name][1]),
+                          "%s closes a view without asking may_close" % name)
+        self.assertEqual(set(self.UNKEYED_CLOSERS) - closing, set(),
+                         "an exemption for a close that is not there")
+
+    def test_no_save_line_write_from_the_poll(self):
+        """K3a: poll() and update_status() write no save line, on their own
+        thread or below it; only UI-thread work they hand on may."""
+        writers = {"set_save_status", "refresh_save_status",
+                   "clear_save_status", "SAVE_STATUS", "_save_pending",
+                   "_refresh_save_status"}
+        defs = {}
+        for qualified, node in self.VIEWER.items():
+            defs.setdefault(qualified.rsplit(".", 1)[-1], []).append(node)
+        for start in ("Viewer.poll", "Viewer.update_status"):
+            seen, queue = {start}, list(_sync_refs(self.VIEWER[start]))
+            while queue:
+                name = queue.pop()
+                if name in seen or name not in defs:
+                    continue
+                seen.add(name)
+                for node in defs[name]:
+                    queue.extend(_sync_refs(node) - seen)
+                self.assertNotIn(name, writers, "%s reaches %s" % (start,
+                                                                  name))
+            self.assertFalse(_sync_refs(self.VIEWER[start]) & writers, start)
+        self.assertNotIn("Viewer._refresh_save_status", self.VIEWER)
+
+    def test_rebuild_views_forgets_an_old_line_keeps_dirty_then_attaches(self):
+        """K3d (C13 = B), K0, then the attach -- in that order."""
+        code = _code(self.VIEWER["rebuild_views"])
+        for needle in ("get_status(SAVE_STATUS)", "clear_save_status(",
+                       "keep_dirty(", "attach("):
+            self.assertIn(needle, code)
+        self.assertLess(code.index("get_status(SAVE_STATUS)"),
+                        code.index("keep_dirty("))
+        self.assertLess(code.index("keep_dirty("), code.index("attach("))
+
+    def test_k0_is_called_where_an_event_fires_on_a_kept_tab(self):
+        """C17: on_post_save and a synchronous on_load reach K0, and
+        _kept and rebuild_views call it; nothing else does -- no
+        on_reload, on_revert or on_modified (none fires on a kept tab)."""
+        self.assertEqual(self.callers("keep_dirty"), {
+            "PdfPaneListener.on_post_save", "loaded_keyed", "_kept",
+            "rebuild_views", "read_back_done"})   # v3.12: the read's on_load
+        self.assertEqual(self.callers("loaded_keyed"),
+                         {"PdfPaneListener.on_load"})
+        post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
+        self.assertLess(post.index("keep_dirty("), post.index("_undivert("))
+
+    def test_keep_dirty_lifts_and_restores_read_only(self):
+        """A PdfPane buffer is read-only (rig F-RO), and an edit on one is
+        refused: K0's edit is made with it lifted, and put back after."""
+        node = self.VIEWER["keep_dirty"]
+        tries = [sub for sub in ast.walk(node) if isinstance(sub, ast.Try)]
+        self.assertEqual(len(tries), 1)
+        body = "\n".join(ast.unparse(x) for x in tries[0].body)
+        final = "\n".join(ast.unparse(x) for x in tries[0].finalbody)
+        self.assertIn("pdf_pane_replace", body)
+        self.assertIn("set_read_only(was)", final)
+        code = _code(node)
+        self.assertLess(code.index("was = view.is_read_only()"),
+                        code.index("view.set_read_only(False)"))
+        self.assertLess(code.index("view.set_read_only(False)"),
+                        code.index("pdf_pane_replace"))
+        self.assertLess(code.index("if view.is_dirty():"),
+                        code.index("pdf_pane_replace"))
+
+    def test_tried_is_filled_at_attachs_entry_and_in_open_pdf(self):
+        """E-2: every attempt counts, an early return's included."""
+        body = self.VIEWER["attach"].body[1:]           # past the docstring
+        self.assertEqual(ast.unparse(body[0]),
+                         "path = view.settings().get('pdf_pane_path')")
+        self.assertTrue(isinstance(body[1], ast.If)
+                        and ast.unparse(body[1].body[0]) == "return None")
+        self.assertEqual(ast.unparse(body[2]), "_tried.add(view.id())")
+        self.assertIn("_tried.add(view.id())",
+                      _code(self.VIEWER["_open_pdf"]))
+
+    # -- save net v3.10/v3.11: Sublime's own decision (row 128)
+
+    def test_the_judge_runs_at_plugin_loaded_and_at_on_load_only(self):
+        """Every other first touch comes after one of the two."""
+        self.assertEqual(self.callers("judge_restored"),
+                         {"judge_all", "loaded_keyed"})
+        self.assertEqual(self.callers("judge_all"), {"plugin_loaded"})
+
+    def test_plugin_loaded_judges_before_discovery(self):
+        body = _code(self.PDFPANE["plugin_loaded"])
+        self.assertLess(body.index("V.judge_all()"),
+                        body.index("V.with_backend(V.rebuild_views)"))
+
+    def test_loaded_keyed_judges_before_k0(self):
+        body = _code(self.VIEWER["loaded_keyed"])
+        self.assertLess(body.index("judge_restored(view)"),
+                        body.index("keep_dirty(view)"))
+
+    def test_a_tab_pdfpane_opens_is_seen(self):
+        self.assertIn("seen", _refs(self.VIEWER["prepare_view"]))
+
+    def test_k0_reaches_loaded_tabs_where_sublime_calls_a_buffer_saved(self):
+        self.assertTrue({"Viewer._save_pending",
+                         "PdfPaneListener.on_post_save",
+                         "PdfPaneListener._finish_save_as"}
+                        <= self.callers("keep_marked_dirty"))
+
+    def test_a_loading_tab_is_left_to_its_on_load(self):
+        self.assertIn("is_loading", _refs(self.VIEWER["judge_restored"]))
+        self.assertIn("is_loading", _refs(self.VIEWER["rebuild_views"]))
+
+    # -- save net v3.12: the buffer's file state is the PDF's (box-diag)
+
+    def test_sublime_reads_the_pdf_back_at_birth_and_after_a_completed_save(self):
+        self.assertTrue({"_open_pdf", "PdfPaneListener._undivert",
+                         "PdfPaneListener._finish_save_as"}
+                        <= self.callers("read_back"))
+        undivert = _code(self.PDFPANE["PdfPaneListener._undivert"])
+        self.assertLess(undivert.index("if kind == 'refused'"),
+                        undivert.index("V.read_back(view)"))
+
+    def test_k0_waits_for_a_read_back(self):
+        body = _code(self.VIEWER["keep_marked_dirty"])
+        self.assertLess(body.index("reading_back(view)"),
+                        body.index("view.set_scratch(False)"))
+
+    def test_the_read_back_ends_at_its_own_on_load(self):
+        self.assertEqual(self.callers("read_back_done"),
+                         {"PdfPaneListener.on_load"})
+        body = _code(self.PDFPANE["PdfPaneListener.on_load"])
+        self.assertLess(body.index("V.read_back_done(view)"),
+                        body.index("V.loaded_keyed(view)"))
+
+    def test_no_mark_command_runs_mid_read(self):
+        for name in ("PdfPaneHighlightHereCommand", "PdfPaneRemoveHereCommand",
+                     "PdfPaneUndoMarkCommand", "PdfPaneRedoMarkCommand",
+                     "PdfPaneDropPendingCommand", "PdfPaneNoteHereCommand"):
+            body = self.PDFPANE[name + ".run"].body
+            first = [n for n in body if not (isinstance(n, ast.Expr)
+                     and isinstance(getattr(n, "value", None), ast.Constant))][0]
+            self.assertIn("V.reading_back(self.view)", ast.unparse(first), name)
+
+    def test_retry_is_asked_only_from_on_activated_async(self):
+        """K7: the file test runs off the UI thread, at an activation, and
+        a synchronous on_activated reads no file."""
+        self.assertEqual(self.callers("retry_on_activation"),
+                         {"PdfPaneListener.on_activated_async"})
+        self.assertEqual(self.callers("retry_wanted"),
+                         {"retry_on_activation"})
+        sync = _refs(self.PDFPANE["PdfPaneListener.on_activated"])
+        self.assertFalse(sync & {"retry_on_activation", "retry_wanted",
+                                 "file_state", "complete_on_disk", "open",
+                                 "stat", "getsize", "isfile", "exists",
+                                 "looks_encrypted", "reopen"}, sync)
+
+    def test_reload_is_enabled_on_a_kept_tab(self):
+        """K1: Reload holds for a Viewer, or a keyed tab with none, and
+        reopens that one."""
+        self.assertIn("PdfPaneReloadCommand.is_enabled", self.PDFPANE)
+        enabled = _code(self.PDFPANE["PdfPaneReloadCommand.is_enabled"])
+        self.assertIn("pdf_pane_path", enabled)
+        self.assertIn("V.reopen(",
+                      _code(self.PDFPANE["PdfPaneReloadCommand.run"]))
+        self.assertIn("on_error=_kept", _code(self.VIEWER["reopen"]))
+
+    def test_the_password_is_asked_in_place(self):
+        """K2 (S3 = B, C18, E-9): prompt_password attaches the tab it is
+        given and reopens nothing; `view` has no default."""
+        node = self.PDFPANE["prompt_password"]
+        self.assertNotIn("open_at", _refs(node))
+        self.assertIn("attach", _refs(node))
+        names = [a.arg for a in node.args.args]
+        self.assertEqual(names[:3], ["window", "path", "view"])
+        self.assertEqual(len(node.args.defaults), len(names) - 3)
+        for name in ("open_at", "open_pdf", "_open_pdf"):
+            table = self.PDFPANE if name == "open_at" else self.VIEWER
+            self.assertNotIn("unlockable",
+                             [a.arg for a in table[name].args.args], name)
+

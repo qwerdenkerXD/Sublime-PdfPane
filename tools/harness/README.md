@@ -282,10 +282,22 @@ job in flight — that is how the links race above was reproduced.
   viewer.py alone, pdfpane.py alone, the package again, disabled and
   enabled (the package object kept, so the commands keep the pre-disable
   viewer), and the reverse order: after each, a locked document's
-  `_open_failed`, in the viewer the commands use (`pdfpane.V`), asks for
-  the password through pdfpane's one-shot reopen. A value pdfpane.py
-  assigned into viewer at its import was erased by viewer's own turn at
-  every start (rig F-HOOK).
+  `_open_failed`, in the viewer the commands use (`pdfpane.V`), keeps the
+  tab and asks for the password in place, through pdfpane's
+  `prompt_password` found at the call and given THAT tab (the save net's
+  K2). A value pdfpane.py assigned into viewer at its import was erased by
+  viewer's own turn at every start (rig F-HOOK).
+
+- `savenet_probe.py` — **the save net**, rows 1-84 of its design (stage 1
+  and the kept tab, docs/PLAN.md), against the real pdfpane.py and
+  viewer.py, real mutool writes and copies of verify.pdf in folders whose
+  names have spaces. The Sublime around them is built from what the rig
+  measured on 4213 and nothing kinder: the save hooks per view, the close,
+  window-close, exit and Save All chains, a read-only buffer that refuses
+  an edit, an identical replace that is no change, one input panel per
+  window. What is not measured is a model option, and its row says so
+  ("UNREAL option", "[model]"). `python3 savenet_probe.py 42 47` runs
+  those rows only.
 
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a

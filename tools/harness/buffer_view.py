@@ -481,6 +481,24 @@ class BufferView(Phantoms):
         command(self).run(None, **(args or {}))
 
     @_fake_time
+    def insert(self, edit, point, text):
+        """pdf_pane_touch's half (save net v3.10): the real command runs."""
+        self._count("insert")
+        if self.read_only:
+            self.refused_edits += 1
+            return 0
+        self._edit(point, point, text)
+        return len(text)
+
+    @_fake_time
+    def erase(self, edit, region):
+        self._count("erase")
+        if self.read_only:
+            self.refused_edits += 1
+            return
+        self._edit(region.begin(), region.end(), "")
+
+    @_fake_time
     def replace(self, edit, region, text):
         self._count("replace")
         if self.read_only:

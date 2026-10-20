@@ -110,8 +110,8 @@ win = FakeWindow()
 sublime._windows.append(win)
 opened = []
 real_open = V.open_pdf
-V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None, \
-    unlockable=True: opened.append(password)
+V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None: \
+    opened.append(password)
 
 # The case that shipped broken: discovery has not answered yet, which is true
 # for the first second of every session -- and the first PDF of a session is

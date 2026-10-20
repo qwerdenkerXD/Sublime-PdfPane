@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.viewer as V
 import PdfPane.pdfpane as P
+from PdfPane import savenet
 
 REPO = os.path.realpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
@@ -63,8 +64,12 @@ class FakeView:
         self.retargeted = name
         self.id_ = FakeView._next
         FakeView._next += 1
+        # Sublime's buffer state, which K0 reads (save net v3.10): just
+        # saved, so clean; a PdfPane buffer, so read-only.
+        self.modified, self.scratch, self.read_only = False, True, True
 
     def id(self): return self.id_
+    def buffer_id(self): return self.id_     # one buffer per fake view
     def is_valid(self): return True
     def window(self): return None
     def file_name(self): return self._name
@@ -74,6 +79,12 @@ class FakeView:
         self._name = name
         self.retargeted = name
     def settings(self): return self._s
+    def set_scratch(self, flag): self.scratch = flag
+    def is_scratch(self): return self.scratch
+    def is_dirty(self): return self.modified and not self.scratch
+    def is_read_only(self): return self.read_only
+    def set_read_only(self, flag): self.read_only = flag
+    def is_loading(self): return False
     def set_status(self, k, v): pass
     def erase_status(self, k): pass
 
@@ -218,6 +229,15 @@ class FakeViewer:
 
     def __init__(self):
         self.pending = ["a mark", "another"]
+        # The document and a loaded layout: ctrl+s and on_pre_save judge
+        # the tab by them now -- a tab still loading, or showing a file
+        # that is gone, is not let near a write (the save net, S3 and S6).
+        self.path = pdf
+        self.layout = object()
+        # And what the file is, as a real Viewer records it when it starts:
+        # a Save As with the document still there is never taken for a
+        # rename of it (follow_rename).
+        self.identity = savenet.identity(os.stat(pdf))
         self.flushed = 0
         self.repaired = 0
         self.wrote_into = None
@@ -227,6 +247,11 @@ class FakeViewer:
         # whatever the reader pressed. See the ordering check below.
         self.named_during_write = "never called"
         self.view = None
+
+    def busy(self):
+        """Viewer.busy(): the find's guard around PdfPane's own edits."""
+        import contextlib
+        return contextlib.nullcontext()
 
     def flush_pending(self, into=None):
         if self.view is not None:
@@ -260,6 +285,8 @@ class SavingView(FakeView):
 
     def run_command(self, name, args=None):
         self.ran.append(name)
+        if name == "pdf_pane_touch" and not self.read_only:
+            self.modified = True        # a change Sublime counts (V310-1)
 
 
 marked = SavingView(pdf)
@@ -353,6 +380,15 @@ check("and says so, rather than reporting a copy nobody has",
       repr(MESSAGES[-1:]))
 check("and writes nothing at the path that was named",
       not os.path.exists(os.path.join(tmp, "nowhere.pdf")))
+# v3.12: Sublime reads the document back first (its state is the target's
+# after the Save As), and K0 waits for that read's on_load -- dirty then,
+# with no "changed on disk" (box-diag).
+reading = "revert" in broken.ran and not broken.is_dirty()
+listener.on_load(broken)                     # the read-back's own event
+check("and the tab reads dirty over the marks it still holds, once the "
+      "document is read back (save net v3.11 M1; v3.12)",
+      reading and broken.is_dirty() and "pdf_pane_touch" in broken.ran
+      and broken.read_only, repr(broken.ran))
 
 # And the revert-check: with no file name, the whole path goes dead. This
 # is what the shipped default used to do to every reader.

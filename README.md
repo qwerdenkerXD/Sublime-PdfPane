@@ -330,9 +330,24 @@ A PdfPane tab reports the PDF as its file name, so `${file}` and
 `${file_path}` work in your own key bindings and build systems — open the
 document in your system viewer, reveal its folder, copy its path. Sublime
 therefore believes the buffer *is* your PDF, and the buffer is one empty
-line per page:
-saving is refused three ways, and the file's bytes are kept across a save so
-they can be put back. One consequence worth knowing if you run build systems
+line per page. So no save writes that buffer to your PDF: `ctrl+s` writes
+your marks and nothing else, and every other save that reaches the tab —
+*File ▸ Save*, *Save All*, a build that saves — is pointed at a throwaway
+file while it runs, with the PDF's bytes kept as a second net up to
+256 MB. A PDF renamed under its tab (*File: Rename File*, the side bar's
+*Rename…*) is followed, and closing the original of a Split View hands the
+document and your unsaved marks to the other view. When your marks cannot be written — the PDF is
+read-only, another program has it open, it was deleted or moved — they stay
+unsaved and the status bar says why; and if that happens while `ctrl+w`,
+*Close Window* or *Exit* is closing the tab, the save fails on purpose, so
+Sublime shows its own *Unable to save* box and nothing closes with your
+marks. A tab holding unsaved marks whose PDF cannot be opened — caught
+mid-compile, missing or encrypted after a restart — stays open with them
+and reads as modified: *PdfPane: Reload* opens it again, and it reopens by
+itself when you come back to it once its file has changed and is complete.
+An encrypted one asks for its password in that tab. The tab's ✕ and a middle click do not get that refusal yet: the
+status bar says your marks are not in the PDF yet, and the tab can still
+close with them. One consequence worth knowing if you run build systems
 from the keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the
 `.tex` beside it.
 

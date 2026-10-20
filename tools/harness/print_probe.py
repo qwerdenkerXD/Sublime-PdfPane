@@ -403,6 +403,15 @@ V.VIEWERS.clear()
 said = both(view)
 check("T17 no Viewer yet: still loading", said[0][:1] == [rows[-1][1]]
       and said[0] == said[1], repr(said))
+# The save net's row 44 (v3.7.1, K1): once discovery has answered, a keyed
+# tab with no Viewer is a kept tab, or a tick before rebuild_views reaches
+# it -- "loading" there would never become true.
+V._backend = types.SimpleNamespace(name="an answered discovery")
+said = both(view)
+V._backend = None
+check("T17 no Viewer once discovery has answered: not open (save net row "
+      "44)", said[0][:1] == [PR.READER_STATE["not open"] % "state.pdf"]
+      and said[0] == said[1], repr(said))
 os.unlink(viewer.path)
 said = both(view)
 check("T17 no Viewer and no file: not there right now",

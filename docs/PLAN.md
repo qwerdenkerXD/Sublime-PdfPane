@@ -88,7 +88,10 @@ page again). On a 2.8 MB file that is real work for nothing. Not a defect
 and nothing depends on it, but if saves ever feel heavy, this is where it
 is going.
 
-### `set_name` clears `file_name()` — measured 2026-08-29
+### `set_name` clears `file_name()` — measured 2026-08-29, on 4200
+
+On 4213 it keeps it (the dev rig, 2026-10-16). Every naming call is still
+followed by a retarget, which is right on both.
 
     before '...nametest.txt'  ''
     after  None               'zzz'
@@ -181,6 +184,198 @@ bake per chunk would be one incremental save per chunk into one file the chunks 
 drawing from at once. **Still to be seen** (VERIFY §9): what the browser and the printer
 show.
 
+## The save net, stage 1  *(built 2026-10-17, branch `save-net-1`; the kept tab 2026-10-18, branch `save-net-371`)*
+
+**What it is for.** A PdfPane tab is file-backed by the PDF (his decision: `${file}`, renames,
+adopt-in-place), so Sublime believes the buffer of page lines is the document. Every save that
+reaches the tab must miss the PDF, and a close must not take unwritten marks with it. The design,
+its attacks and his decisions D1–D8 are in `~/.claude-scratch/pdfpane/save-net/design.md` (v3.4,
+amended by its §14, v3.7.1: the kept tab); this is the record of what was built from it. Stage 2
+(below) is not built.
+
+**The losses it fixes, each measured live on 4213** (`~/.claude-scratch/pdfpane/save-net/`):
+
+| | trigger | at 4cb097b | what fixes it |
+|---|---|---|---|
+| T1 | *File: Rename File*, then *File ▸ Save*, or `ctrl+s` with a mark | the renamed PDF becomes 138 bytes | S2 (+ S6 for `ctrl+s`) |
+| T2 | the side bar's *Rename…*, then *File ▸ Save* | the same | S2 |
+| T3 | *File ▸ Save* over 256 MB | 283 MB → 6 bytes | S1 |
+| T4 | *File ▸ Save* after the PDF was deleted | a 138-byte file appears | S1 |
+| T6 | a mark; the original closed with *Don't Save*; the clone closed with *Save* | page lines over the PDF, the mark lost | S4 (+ S3 for its race) |
+| T7 | an unwritable PDF, a mark, `ctrl+w`, *Save* | PdfPane's modal, then the tab closes, the mark lost | S3 |
+| T8 | the same, *Exit* with hot exit off | Sublime exits, the mark lost | S3 |
+
+**The mechanisms.**
+- **S1, divert first.** Once `on_pre_save` knows the tab is a PDF's, the save is retargeted to a
+  decoy in the temp folder before anything else, for every save; it used to sit behind the size
+  test, so a PDF over `RESCUE_LIMIT` or a deleted one took the write. The snapshot (the belt) is
+  still taken below the limit; over it, a console line replaces the old "cannot be undone" status
+  line. No room for the decoy refuses the save ("noroom"), with or without marks: a write over the
+  PDF is never the fallback. In a Save All that stops it at that tab (C8), which is the PDF-safe
+  side: today Save All goes on and mutool's own temp script fails in the same folder.
+- **S2, follow a rename by identity.** `Viewer.stat()` records `(st_dev, st_ino, st_size,
+  st_mtime_ns)` (`savenet.identity`; size and mtime alone where the inode is 0), at `start()`, at
+  the load, at poll's reload claim and at the flush's claim. `V.follow_rename(view, new)` follows
+  only when the old path is gone and the file at the new name matches; then the save is a plain
+  save of the renamed PDF. Anything else takes today's Save As path. The caption is put back with
+  `set_name` before the retarget at every put-back.
+- **S3, refuse inside a close.** From `on_window_command` for `close`, `close_window` or `exit`
+  (`savenet.CLOSE_COMMANDS`; an exit marks every window) until the next command hook in that window
+  or the first `on_pre_close` there, a plain save with unwritten marks (the larger of the Viewer's
+  pending list and the mirror) is refused when the document is missing, the tab has no Viewer
+  ("not open"), it is still loading, or the flush fails (`savenet.why_unwritable`: read-only, held
+  for winerror 32/33, denied for 5, else other). Refused means retargeted to
+  `pdfpane-not-saved/not-saved` under the package's own path (a zip installed, a folder short two
+  levels unpacked: both refuse the write and create nothing, RC-B). Sublime then reports the save
+  failed: the buffer stays dirty and the close, window close or exit stays (measured). The name
+  goes back in `on_post_save`. Not `on_post_window_command` as the end: a multi-buffer window close
+  or exit, and Save All, run every later buffer's save after it (measured). **Outside the scope
+  every save behaves as before** (Save All, a build, *File ▸ Save*, focus-lost): divert, try the
+  flush, keep the marks on failure — so Save All is never stopped by S3.
+- **S4, the clone inherits.** `on_pre_close` hands a keyed tab's keys, reading place and marks to
+  the first other view of its buffer (`V.hand_over`), and the next tick gives it a Viewer through
+  `V.attach` (rebuild_views' loop body, factored out) — unless the clone went too, or the original
+  stayed. A failed load keeps the clone open, keyed and holding its mirror (`V._kept`), where
+  `rebuild_views` still uses `_open_failed`. `prepare_view` retargets only a tab that names another
+  file, and a tab carrying marks starts modified. Declared by the design and not tested on its
+  own: the heir is keyed, so it prints, where a clone used to get `NOT_A_PDFPANE_VIEW`.
+- **S5, the cause on the tab.** Every refusal, and every failed flush outside the scope, sets the
+  keyed status `pdfpane_save` on every view of the buffer, in place of PdfPane's modal (removed:
+  its box was dismissed along with the marks). Only an empty mirror erases it (a successful flush,
+  a discard, an undo of the last mark); a "loading" or "not open" line goes when a load succeeds.
+  The lines are `savenet.status_line`'s, with the noun and the verb agreeing with the count; since
+  the kept tab (below) a cause is said as the last save attempt found it, and no line claims
+  anything about the tab's dirtiness.
+- **S6, ctrl+s judges first.** `PdfPaneRefuseSaveCommand` follows a rename, then judges the
+  current path in S3's order plus `why_unwritable`; any reason gives S5's line and starts no save.
+- **S7.** Nothing is ever left named at the refusal path: every refusal is put back in
+  `on_post_save`, only a plain save is ever refused, and the leaf is fixed.
+
+**The one timer** is today's 5 s put-back, now armed at the end of `on_pre_save` (after the flush)
+and acting only on its own divert's record: a later save's divert is never put back in its gap.
+
+**The kept tab** *(design v3.7.1, his decisions of 2026-10-17; built 2026-10-18, branch
+`save-net-371`).* A tab is **kept** when it is keyed (`pdf_pane_path`), holds no Viewer, and PdfPane
+has already tried to attach it (`V._tried`, filled at `attach`'s entry, its early returns included,
+and in `_open_pdf`). How a tab gets there, each measured on the rig: T6's heir whose load fails
+(Don't Save while pdflatex writes the PDF, RC-K1); a restored tab whose PDF is missing at the start
+(E2, RC-K6); a restored tab whose load fails (an encrypted PDF after a restart, RC-K2); a project's
+PdfPane tab arriving mid-session (R7's live bug, P13). Before this, the first had no way back, the
+third was closed with its marks, and the last showed the PDF's bytes as text.
+- **K0, the invariant: a keyed tab holding unwritten marks reads dirty.** A loaded tab keeps it by
+  its own repair (`ensure_buffer` after the put-back's re-read); `V.keep_dirty` is the same rule for
+  a tab with no loaded Viewer. It sets scratch off and, on a CLEAN buffer only, writes the empty
+  line with read-only lifted around the edit (a PdfPane buffer is read-only, rig F-RO), the empty
+  text first when the buffer already is that line (an identical replace may not count). It never
+  edits a dirty buffer, whose text may be page lines a Viewer is about to take back. Called where
+  an event fires on a kept tab: `on_post_save` before the put-back (RC-K7(a): a buffer dirtied there
+  is not re-read), a synchronous `on_load`, `_kept` and `rebuild_views` — not `on_reload`,
+  `on_revert` or `on_modified`, which never fire on one (RC-K4(2), RC-K7(c)).
+- **K1, PdfPane: Reload reopens a kept tab** (his S1): enabled for a Viewer or a keyed tab with
+  none; it says "PdfPane: opening thesis.pdf again" and attaches with `_kept`, so a failed Reload
+  keeps the tab, marks or not (C11). Print says "not open in this tab -- PdfPane: Reload tries again"
+  for a keyed tab with no Viewer once discovery has answered (`reader_state`), not "still loading".
+- **K2, PdfPane closes a tab only when it holds no unwritten mark** (`V.may_close`; his S2 = A), and
+  every locked tab is asked for its password in place (his S3 = B). `_open_failed` hands a tab to
+  `_kept` when it may not close or its load was locked; `_kept` records the failure, marks a locked
+  view in `V._locked` BEFORE it asks, says why on the tab, refreshes the save line, runs K0 and asks
+  through `prompt_password(window, path, view)` — which no longer reopens through `open_at` (C18):
+  it probes without `looks_encrypted`'s tail gate, so a linearized encrypted PDF is asked too (F5),
+  and its answer attaches THAT tab. Cancel closes a tab without marks ("stays closed -- it needs a
+  password") and keeps one with marks ("is not open in this tab -- it needs a password; PdfPane:
+  Reload asks again"). `on_error`/`on_cancel` of `prompt_password` and `unlock` are native opening's
+  seam; the save net passes neither. The dead `unlockable` chain of `open_at`, `open_pdf` and
+  `_open_pdf` went with it (E-9). Wiring pin: every `view.close()` stands behind `may_close` or acts
+  on a view PdfPane never keyed.
+- **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
+  `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over`. The count is the keyed
+  tab's, shown on every view of the buffer; at 0 the line goes; "noroom" goes at the next save that
+  gets its decoy. A line whose status is not shown at `rebuild_views` is the last session's (statuses
+  do not survive a restart, RC-K3) and goes; a shown one is this process's and stays (his C13 = B).
+- **K4, a save that could not try the marks says so.** Outside a close, `_not_ready`'s reason sets
+  the line and the save goes on (his QA), K0 keeping the tab dirty; inside a close it refuses, as
+  before.
+- **The lines** (`savenet.status_line`, design §14.4): a cause is said in the past tense, as the
+  last save attempt found it ("your 2 marks are not in thesis.pdf yet -- the last save attempt found
+  it read-only; clear that, then save again"), so it stays true after the cause is gone; no line
+  claims anything about dirtiness. With no loaded Viewer the remedy goes through Reload and keeps
+  the cause's own step (E-8); the kept tab reads "this tab", an unkeyed clone of it "its other tab".
+- **K6, rules 2a and 2b at a synchronous `on_load`** (native opening's, shipped here, Q5): a keyed
+  view with no Viewer gets K0, and when it is not in `_tried` — a project's tab — an attach with
+  `_open_failed` once discovery has answered. **R7 is fixed:** the project's tab shows its pages. A
+  kept tab is never retried or closed by an `on_load`.
+- **K7, a kept tab retries when he activates it** (his Q-ACT yes): `on_activated_async` asks
+  `retry_wanted` — valid, keyed, no Viewer, in `_tried`, not in `_locked`, its file's
+  `(mtime_ns, size)` changed since the last failure and complete by the poll's own `%%EOF` test
+  (`complete_on_disk`, which `Viewer._complete_on_disk` now calls) — and hands the reopen to the UI
+  thread, which asks again. No timer (D5). The file test (E-3) keeps a persistent failure from
+  costing a probe per activation; `_locked` keeps Cancel's re-activation from asking again (RC-K9(c)).
+- **The timer** compares the tab's name with what Sublime made of the decoy or `REFUSAL`, recorded
+  right after the retarget (E-4), so a resolved link no longer leaves it stuck, and a tab moved
+  elsewhere before the 5 s is left alone.
+
+**Its tests.** `savenet_probe.py` rows 42–84 (44 in `print_probe.py`, 56 in `test_wiring.py`, 57 in
+`test_savenet.py`, 77 in `loader_probe.py`; 51, 58, 61–63 and 82 dropped), in the honest model:
+read-only is the buffer's and refuses an edit, an identical replace is no change, a restored or
+project tab comes back read-only, one input panel per window. "[model]" marks a row whose Sublime
+half is modelled — row 59 against RC-K7(c)'s measurement, whose Revert stays dirty. The case sets
+of the design's attacks (`kcases`, `xcases`, `lcases`, `scope_cases`, `v36cases`, `a37built`) run
+three times identical. Every row was revert-checked against the revert its design row names: 46
+reverts, each failing what it guards (`~/.claude-scratch/pdfpane/save-net/build2/`). Three guards
+are held twice in the model, and the evidence says so: a heir activated before `_finish_hand_over`
+is also held by the UI thread's second `retry_wanted` (the hand-over's tick is queued first); and
+`_locked` matters only for a file that changed since the failure, an unchanged one being held by
+the file test, so row 80's two `_locked` checks also run with the file rewritten in every round —
+where a `_locked` cleared at Cancel fails, and one set after the prompt call still holds (the
+panel comes a thread later). Rig checks B1–B5 are in VERIFY §10a.
+
+**Declared, not settled here** (design §14.14): ✕ or a middle click then *Save* closes even a tab
+K0 left dirty (RC-K7(b), B16); a renamed kept tab closes with its mark on `ctrl+w` *Save* (B3);
+twins, the runs' `A-guard-later-save` and `L1`/`L3` flushing into `REFUSAL` among them (B6);
+**Sublime's own "changed on disk" box at a hot-exit restart for every restored dirty PdfPane tab**
+(F-BOX: RC-K8 found it Sublime's, at 71f10e4 too; accepted, B20 looks for a native way to spare a
+PdfPane tab the question); when two locked tabs are restored, the later panel cancels the earlier,
+and a no-mark tab whose panel was the earlier closes unasked; a transient failure on an unchanged
+file waits for Reload (E-3's price); and RC-K10, open: whether a project's workspace keeps
+`pdf_pane_pending` after its window was closed with Don't Save — if it does, rule 2a and
+`_load_pending` bring back marks he declined.
+
+**Tests.** `tools/harness/savenet_probe.py` runs rows 1–37 of the design against the real
+`pdfpane.py`/`viewer.py`, real mutool writes and a model of 4213 built only from what was measured
+(per-view save hooks, the close, window-close, exit and Save All chains, the retarget's re-read,
+Default's two rename commands transcribed). Unmeasured shapes are "UNREAL option" rows (a timer in a
+save's gap, a long flush, `on_post_save` withheld, Cancel after `on_pre_close`); once-per-buffer
+hooks are shown and not counted, and show that row 30 (a clone's save, T5) rests on the measured
+per-view hooks. Every row runs a control tab and the sentinel (row 33). Every row was revert-checked:
+its own revert fails it (the build's evidence, `~/.claude-scratch/pdfpane/save-net/build/`). Two
+guards are doubled, so no single revert reaches them: "missing" is asked by `ctrl+s` before
+`why_unwritable` asks it again (row 27 fails only with both reverted), and a Save As to a new path
+is kept from S2 by the old path still existing and by the identity both (row 31 fails only with
+every test of `follow_rename` gone).
+`tests/test_savenet.py` holds `savenet.py` (rows 34, 38), and `test_wiring.py` pins no modal
+reachable from `on_pre_save` or `ctrl+s`, one delayed timer in the save code, and the three close
+commands.
+
+**Residues of stage 1.** A retarget that raises leaves only the snapshot (never observed); the
+put-back re-reads a big PDF (about 25 s at 283 MB); a refused buffer asked first stops a window close
+or exit and the other tabs are not asked (nothing lost); outside the scope a failed flush leaves the
+tab clean until the put-back's re-read, as before; the tab's ✕ and a middle click dispatch no
+command, so T7 by them is today's loss, with S5's line in place of the modal.
+
+**Stage 2, not built** (his decisions, with the design's B1–B19): Save As refusals and failures
+(B1); `save_on_focus_lost` (B2); renames stage 1 cannot follow — a failed tab, a folder rename
+(B3, a renamed kept tab among them); following in `poll()` and the caption before a save (B4);
+kept failed loads (B5: a tab with marks is kept now, K2); one keyed
+view per buffer (B6, twins); `V.owner` from print (B7); the dead hook refusal `_refuse_save` (B8); D8's
+line when a rebuilt PDF keeps pending marks (B9); route suffixes on the line (B10, B11); the
+window-close heir order (B12); the last timer (B13); the minors under B1, B2, B4 (B14);
+`_close_binary` via the owner (B15); **the close routes with no measured command hook — ✕, middle
+click, `close_file`, `close_all`, the tab menu — and the alternative scope** (B16); the clean
+interval after an out-of-scope failed flush (B17); a stopped close's scope met by a hookless save
+(B18); a load between the buffers of a multi-buffer close ending the scope early (B19); a native way
+to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 is equal to today or
+better in every one of them.
+
 ## Where 2026-09-23 left it — READ THIS FIRST
 
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
@@ -203,6 +398,14 @@ was never reloaded. Size stays out of the identity, matching the worker. *Export
 pass the tab's password: both failed on every encrypted PDF. `reload_probe.py` and `extract_probe.py` are new,
 `export_probe.py` gained an encrypted case; three probes' no-reload guard (`mtime = inf`) held only under `>` and
 now stubs `_complete_on_disk`.
+
+**2026-10-18: the save net's kept tab is built** on the branch `save-net-371` (live `71f10e4` plus
+`save-net-1`, then the build; *"The save net, stage 1"*, the kept tab, above), for review and the
+dev rig's B1–B5 (VERIFY §10a). It fixes three of the live findings below on that branch: a
+project's PDF tab gets its pages (K6, R7), a restored encrypted tab is asked in place, a linearized
+one too (K2, F5), and a tab whose load fails keeps its marks, dirty, and reopens by *PdfPane:
+Reload* or when he looks at it after its file changed. Sublime's own restart box stays (F-BOX,
+accepted; B20). 955 tests, 26 probes; `savenet_probe.py` 268 checks.
 
 **2026-10-17: *Export page as PNG* writes the document's own colours — 914 tests, 25 probes**
 (`9c6492f`, his Q8). With `invert` on it wrote `mutool draw -I`, the plain inversion: neither the
@@ -236,6 +439,12 @@ Evidence: `~/.claude-scratch/pdfpane/hook-fix/`, `native-open/rig/`, `save-net/r
 **2026-10-16: print landed** (*"Print: the pages, the way Sublime prints"*, above) **— 902 tests,
 23 probes.** Reviewed in seven rounds; the dev rig's J1–J8 passed 3 of 3 and re-measured the speed
 on his machine (MuPDF 70 pages in 11 s, 338 in 68 s, quiet). VERIFY §9 is his, in his own editor.
+
+**2026-10-17: the save net's stage 1 is built** on the branch `save-net-1` (*"The save net, stage
+1"*, above), for review and the dev rig's A1–A8; stage 2 waits for his decisions. It fixes every
+loss in the next paragraph, and the two measured since: a marked PDF that cannot be written
+(read-only, held by another program) loses its marks to `ctrl+w` and *Save* or to *Exit* with hot
+exit off (`unwritable/`, 3 of 3 each).
 
 **Known data loss, found 2026-10-16 and confirmed live on the dev rig at 0ea7950** (the save net's
 own design is next, before native opening): a PDF renamed under its open tab (the palette's *File:

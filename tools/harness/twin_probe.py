@@ -56,6 +56,9 @@ class FakeView:
     def id(self): return self._id
     def is_valid(self): return True
     def window(self): return self._w
+    # A new tab has no file yet: prepare_view retargets only a tab that
+    # names another file than the document.
+    def file_name(self): return None
     def settings(self): return self._s
     def viewport_position(self): return (0.0, self.y)
     def viewport_extent(self): return (900.0, 700.0)

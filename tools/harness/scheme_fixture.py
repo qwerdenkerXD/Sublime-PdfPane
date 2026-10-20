@@ -293,6 +293,9 @@ class FakeView:
     def set_read_only(self, ro): pass
     def set_scratch(self, v): pass
     def assign_syntax(self, s): pass
+    # retarget() names no file here, so the tab never names one: the save
+    # net's prepare_view retargets a tab only when it names another file.
+    def file_name(self): return None
     def retarget(self, p): pass
     def sel(self): return self._sel
 

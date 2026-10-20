@@ -1,0 +1,3199 @@
+"""The save net, stage 1: rows 1-37 of its design (docs/PLAN.md, "The save
+net, stage 1"), rows 39-41 of its review's fixes (F1, F3, F4), and rows
+42-84 of the kept tab (design v3.7.1; 44, 56, 57 and 77 are in print_probe,
+test_wiring, test_savenet and loader_probe), against the real pdfpane.py
+and viewer.py, real mutool writes, and copies of verify.pdf in folders
+whose names have spaces.
+
+The Sublime around them is a model built from what was measured on 4213
+(design §3), and only that:
+
+  * on_pre_save then on_post_save once per view of the buffer, the keyed
+    original first: pre, pre, post, post -- for a save that completes and
+    for one that fails alike;
+  * the write goes to the buffer's file name as it is after every
+    on_pre_save; a parent that is not a folder fails it, and so does a file
+    that cannot be opened for writing: Sublime's box, the buffer stays
+    dirty, and a close, window close or exit that was waiting on it stays,
+    with no on_pre_close;
+  * the close chain: on_window_command, pre, on_post_window_command, post,
+    on_pre_close. A window close, an exit and Save All: the first buffer's
+    pre before on_post_window_command, every later buffer's after it, with
+    only activation events between (and whatever a row puts there);
+  * Don't Save on a view that is not the buffer's last closes it and keeps
+    the buffer in the clone;
+  * ctrl+s in a keyed view is PdfPane's binding and reaches
+    on_text_command; File > Save and every save PdfPane runs itself reach
+    no command hook; the tab's x closes with no command hook at all;
+  * a retarget makes Sublime read the file into a buffer that is not dirty,
+    about a second later; 4213's set_name keeps the file name;
+  * the honest model (the v3.6 attack's ro_plant and mod_plant): read-only
+    is the buffer's, and an edit on a read-only buffer is refused, a
+    plugin's included (rig F-RO); a replace with the text already there is
+    no change (IDENT=1, unmeasured: the harsher guess); a restored or
+    project tab's buffer comes back read-only (unmeasured, the harsher
+    guess);
+  * one input panel per window, and a second show_input_panel cancels the
+    first at once (rigcheck-1017).
+
+What is NOT measured is an option of the model, and a row that needs one
+says "UNREAL option" in its label: a timer that comes due inside a save's
+gap between on_pre_save and the write; on_post_save withheld; Cancel after
+on_pre_close; a retarget whose file_name() is the resolved path (row 83);
+on_pre_save once per buffer instead of once per view (shown, never
+counted). A row whose Sublime half is modelled says "[model]". The
+colour scheme is not the save net: sync_scheme is stubbed. Sublime's own
+rename commands (Default/rename.py and Default/side_bar.py, 4213) are
+transcribed line by line below.
+
+Every row runs a control first: a plain tab whose mark ctrl+s writes, once,
+into a PDF that stays a PDF. And after every row the sentinel (row 33): no
+buffer names the refusal path or a pdfpane-save-* file, the refusal path's
+folder does not exist, and no pdfpane-save-* file is left in the temp
+folder.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 savenet_probe.py [ROW ...]
+"""
+import atexit
+import functools
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import threading
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.viewer as V
+import PdfPane.pdfpane as P
+import PdfPane.renderer as R
+try:
+    from PdfPane import savenet
+except ImportError:                     # the base, before stage 1
+    savenet = None
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.realpath(os.path.join(HERE, "PdfPane"))
+FIXTURE = os.path.join(REPO, "tests", "fixtures", "verify.pdf")
+SMALL = os.path.join(REPO, "tests", "fixtures", "outline.pdf")
+REFUSAL_FOLDER = os.path.join(os.path.dirname(os.path.abspath(P.__file__)),
+                              "pdfpane-not-saved")
+
+ROOT = tempfile.mkdtemp(prefix="savenet probe ")
+TEMP = os.path.join(ROOT, "the temp folder")
+os.makedirs(TEMP)
+tempfile.tempdir = TEMP                 # where the decoys go, to be counted
+
+
+def _cleanup():
+    for folder, _dirs, names in os.walk(ROOT):
+        for name in names:
+            try:
+                os.chmod(os.path.join(folder, name), 0o644)
+            except OSError:
+                pass
+    shutil.rmtree(ROOT, ignore_errors=True)
+
+
+atexit.register(_cleanup)
+
+FAIL = []
+UNKNOWN = set()
+PREFIX = [""]               # what an uncounted option's lines carry
+
+
+def check(label, ok, detail=""):
+    print("%s%-74s %s %s" % (PREFIX[0], label, "PASS" if ok else "FAIL",
+                             detail))
+    if not ok:
+        FAIL.append(label)
+
+
+# ------------------------------------------------------------- the backend
+
+class Gated:
+    """The real MuPDF backend, with geometry() held at a gate (a tab still
+    loading) or failing (a load that fails), and write_annotations able to
+    fail as a held file does. Everything else is the real thing."""
+
+    def __init__(self, real):
+        self.real = real
+        self.gate = threading.Event()
+        self.gate.set()
+        self.geometry_fails = False
+        self.write_fails = None
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def geometry(self, pdf, password=None):
+        self.gate.wait(30)
+        if self.geometry_fails:
+            raise R.RendererError("geometry failed (the probe)")
+        return self.real.geometry(pdf, password=password)
+
+    def write_annotations(self, *args, **kwargs):
+        if self.write_fails is not None:
+            raise self.write_fails
+        return self.real.write_annotations(*args, **kwargs)
+
+
+REAL = R.detect_backend("mupdf")
+BACKEND = Gated(REAL)
+V._backend = BACKEND
+V.sync_scheme = lambda view: None       # the colour scheme: not the save net
+
+
+# ---------------------------------------------------------------- the model
+
+class Buf:
+    _next = [1000]
+
+    def __init__(self, name=None, text="", modified=False, scratch=True):
+        Buf._next[0] += 1
+        self.bid = Buf._next[0]
+        self.name = name
+        self.text = text
+        self.modified = modified
+        self.scratch = scratch
+        # Read-only is the BUFFER's (sublime.py: "Set the read only property
+        # on the buffer"), and an edit on a read-only buffer is refused, a
+        # plugin's included (the v3.6 attack's ro_plant, rig F-RO).
+        self.read_only = False
+        self.views = []
+        # The file state Sublime records for the buffer (box-diag): None
+        # for a buffer it never read or saved (new_file); ("read", path)
+        # after it read the file; ("saved", path) after a completed save;
+        # ("failed", path) after a failed save on a buffer it never read.
+        self.state = None
+
+    def dirty(self):
+        return self.modified and not self.scratch
+
+    def live(self):
+        return sorted((v for v in self.views if v.valid), key=lambda v: v.vid)
+
+
+class _BufferHandle:
+    def __init__(self, buf): self.buf = buf
+    def views(self): return [sublime.fresh(v) for v in self.buf.live()]
+    def id(self): return self.buf.bid
+    def file_name(self): return self.buf.name
+
+
+class Win:
+    _next = [1]
+
+    def __init__(self):
+        Win._next[0] += 1
+        self.wid = Win._next[0]
+        self.views_ = []
+        self.active = None
+        sublime._windows.append(self)
+
+    def id(self): return self.wid
+    def views(self): return [v for v in self.views_ if v.valid]
+    def active_view(self): return self.active
+
+    def new_file(self, flags=0):
+        return View(Buf(), self)
+
+    def find_open_file(self, name):
+        for view in self.views():
+            if view.file_name() == name:
+                return view
+        return None
+
+    def run_command(self, name, args=None): pass
+    def focus_view(self, view): self.active = view
+
+    def show_input_panel(self, caption, initial, on_done, on_change,
+                         on_cancel):
+        return PANELS.show(caption, on_done, on_cancel)
+    def active_group(self): return 0
+    def project_data(self): return None
+    def find_output_panel(self, name): return None
+
+    def __getattr__(self, attr):
+        if attr.startswith("__"):
+            raise AttributeError(attr)
+        UNKNOWN.add("window." + attr)
+        return lambda *a, **k: None
+
+
+class View:
+    _next = [10]
+
+    def __init__(self, buf, win):
+        View._next[0] += 1
+        self.vid = View._next[0]
+        self.buf = buf
+        self.win = win
+        buf.views.append(self)
+        win.views_.append(self)
+        win.active = self
+        self._s = sublime._Settings()
+        self.valid = True
+        self.status = {}
+        self.caption = ""
+        self.commands = []
+        self.y = 0.0
+
+    def id(self): return self.vid
+    def is_valid(self): return self.valid
+    def window(self): return self.win if self.valid else None
+    def file_name(self): return self.buf.name
+    def settings(self): return self._s
+    def buffer(self): return _BufferHandle(self.buf)
+    def buffer_id(self): return self.buf.bid
+    def set_status(self, key, value): self.status[key] = value
+    def erase_status(self, key): self.status.pop(key, None)
+    def get_status(self, key): return self.status.get(key, "")
+    def set_scratch(self, flag): self.buf.scratch = flag
+    def is_scratch(self): return self.buf.scratch
+    def is_dirty(self): return self.buf.dirty()
+    # A file still being read in (Sublime's own); the model's are read.
+    def is_loading(self): return getattr(self.buf, "loading", False)
+    def set_name(self, name): self.caption = name   # 4213: keeps file_name
+    def name(self): return self.caption
+    def size(self): return len(self.buf.text)
+
+    def substr(self, region):
+        return self.buf.text[region.begin():region.end()]
+
+    def retarget(self, name):
+        if name is None:
+            raise TypeError("String required")
+        if RESOLVED[0]:
+            # UNREAL option (row 83): file_name() answers what Sublime made
+            # of the name -- here the path with its links resolved, as an
+            # 8.3 TEMP expanded or a junctioned package would be.
+            name = os.path.realpath(name)
+        same = self.buf.name == name
+        self.buf.name = name
+        if same:
+            return              # a retarget to the same path: nothing (bd-f)
+        # About two seconds later (box-diag: 1.67-2.09 s inside a save) Sublime
+        # compares the state it recorded for the buffer with the file it is
+        # now named after: dirty and not matching, "changed on disk"; clean,
+        # a silent reload (bd-c), whose on_load is the event.
+        buf, view = self.buf, self
+        sublime.set_timeout(lambda: changed_check(buf, name, view), 1800)
+
+    def run_command(self, name, args=None):
+        self.commands.append(name)
+        if name == "save":
+            return save_buffer(self.buf, origin=self)
+        if name == "pdf_pane_replace":
+            text = (args or {}).get("text", "")
+            if self.buf.read_only:
+                REFUSED_EDITS.append((self.vid, len(text)))
+                return
+            if text == self.buf.text:
+                # The same text again is not a change (the honest model's
+                # IDENT=1: unmeasured, and the harsher assumption).
+                return
+            self.buf.text = text
+            self.buf.modified = True
+        if name == "revert":
+            return revert(self)
+        if name == "pdf_pane_touch":
+            # An insert and its erase: a change Sublime counts (rig V310-1),
+            # the text as it was; refused on a read-only buffer (F-RO).
+            if self.buf.read_only:
+                REFUSED_EDITS.append((self.vid, 0))
+                return
+            self.buf.modified = True
+
+    def close(self):
+        """Closed by code (_open_failed): no prompt, no command hook."""
+        L.on_pre_close(self)
+        self.valid = False
+
+    def viewport_position(self): return (0.0, self.y)
+    def viewport_extent(self): return (840.0, 900.0)
+    def layout_extent(self): return (800.0, 90000.0)
+    def set_viewport_position(self, p, animate=True): self.y = p[1]
+    def line_height(self): return 18.0
+    def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
+    def text_point(self, row, col): return row
+    def set_read_only(self, flag): self.buf.read_only = bool(flag)
+    def is_read_only(self): return self.buf.read_only
+    def assign_syntax(self, syntax): pass
+
+    def sel(self):
+        class Selection(list):
+            def clear(self): del self[:]
+            def add(self, region): self.append(region)
+        return Selection()
+
+    def __getattr__(self, attr):
+        if attr.startswith("__"):
+            raise AttributeError(attr)
+        UNKNOWN.add(attr)
+        return lambda *a, **k: None
+
+
+def reread(buf, name, view=None):
+    if buf.name != name or buf.dirty() or not os.path.isfile(name):
+        return
+    with open(name, "rb") as fh:
+        buf.text = fh.read().decode("latin-1")
+    buf.modified = False
+    buf.state = ("read", name)
+    if view is not None and view.valid:
+        L.on_load(view)                 # the reload's own event (bd-c)
+
+
+def changed_check(buf, name, view):
+    if buf.name != name or not os.path.isfile(name):
+        return
+    if buf.state == ("read", name):
+        return                          # it matches: nothing
+    if buf.state is None:
+        # Never read nor saved (bq-g: no box); clean, the old model's read.
+        return reread(buf, name, view)
+    if buf.dirty():
+        CHANGED.append(os.path.basename(name))
+        return
+    reread(buf, name, view)
+
+
+READ_MS = [20]              # how long Sublime's read of the PDF takes
+
+
+def revert(view):
+    """Sublime's Revert: the file read into the buffer when the read ends
+    (READ_MS later), what was typed meanwhile discarded, the state the
+    file's from then, then on_load."""
+    buf, name = view.buf, view.buf.name
+    if not name or not os.path.isfile(name):
+        return
+
+    def done():
+        if not view.valid or buf.name != name:
+            return
+        with open(name, "rb") as fh:
+            buf.text = fh.read().decode("latin-1")
+        buf.modified = False
+        buf.state = ("read", name)
+        L.on_load(view)
+    sublime.set_timeout(done, READ_MS[0])
+
+
+class Panels:
+    """Sublime's input panel, one per window, as rigcheck-1017 measured it:
+    a second show_input_panel calls the first one's on_cancel at once."""
+
+    def __init__(self):
+        self.up = None
+        self.shown = []
+
+    def show(self, caption, on_done, on_cancel):
+        first, self.up = self.up, (caption, on_done, on_cancel)
+        self.shown.append(caption)
+        if first is not None and first[2]:
+            first[2]()
+        return None
+
+    def answer(self, text):
+        up, self.up = self.up, None
+        if up:
+            up[1](text)
+
+    def cancel(self):
+        up, self.up = self.up, None
+        if up and up[2]:
+            up[2]()
+
+
+PANELS = Panels()
+RESOLVED = [False]          # row 83's option: retarget resolves the name
+REFUSED_EDITS = []          # pdf_pane_replace on a read-only buffer (row 71)
+STARTS = []                 # every Viewer.start, by view id
+_real_start = V.Viewer.start
+
+
+def _counting_start(self, *args, **kwargs):
+    STARTS.append(self.view.id())
+    return _real_start(self, *args, **kwargs)
+
+
+V.Viewer.start = _counting_start
+
+L = P.PdfPaneListener()
+WIN = Win()
+HOOKS = ["per-view"]        # or "once": the UNREAL once-per-buffer option
+LOG = []                    # ("pre", name) ("write", target, ok) ("post", name)
+BOXES = []                  # Sublime's "Unable to save" boxes
+CHANGED = []                # Sublime's "changed on disk" boxes (box-diag)
+STATUS = []                 # sublime.status_message
+sublime.status_message = lambda message: STATUS.append(message)
+
+
+def write_file(target, text):
+    if not target or not os.path.isdir(os.path.dirname(target)):
+        return False
+    try:
+        with open(target, "w", encoding="latin-1", newline="") as fh:
+            fh.write(text)
+    except OSError:
+        return False
+    return True
+
+
+def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
+                withhold_post=False):
+    """Sublime's save of one buffer. True if written."""
+    views = buf.live() if HOOKS[0] == "per-view" or origin is None \
+        else [origin]
+    for view in views:
+        LOG.append(("pre", os.path.basename(buf.name or "")))
+        L.on_pre_save(view)
+    if after_first_pre is not None:
+        after_first_pre()
+    if gap is not None:
+        run_for(gap)                    # UNREAL: the loop runs in the gap
+    ok = write_file(buf.name, buf.text)
+    LOG.append(("write", buf.name, ok))
+    if ok:
+        buf.state = ("saved", buf.name)
+    elif buf.state is None or buf.state[0] == "failed":
+        # A failed save leaves no state that matches on a buffer Sublime
+        # never read (box-diag bq-i, bd-0); a read buffer keeps its own
+        # (bt-i, measured for text).
+        buf.state = ("failed", buf.name)
+    if ok:
+        buf.modified = False
+    if not withhold_post:
+        for view in views:
+            if view.valid:
+                LOG.append(("post", os.path.basename(buf.name or "")))
+                L.on_post_save(view)
+    if not ok:
+        BOXES.append(buf.name)
+    sublime.drain()
+    return ok
+
+
+def menu_save(view, **kwargs):
+    """File > Save: reaches no command hook."""
+    return save_buffer(view.buf, origin=view, **kwargs)
+
+
+def ctrl_s(view):
+    """ctrl+s. In a keyed view, PdfPane's binding: it reaches
+    on_text_command, and its own save reaches no hook."""
+    if view.settings().get("pdf_pane"):
+        L.on_text_command(view, "pdf_pane_refuse_save", {})
+        P.PdfPaneRefuseSaveCommand(view).run(None)
+        sublime.drain()
+        return
+    instead = L.on_text_command(view, "save", {})
+    if instead is None:
+        save_buffer(view.buf, origin=view)
+    elif instead[0] == "pdf_pane_refuse_save":
+        P.PdfPaneRefuseSaveCommand(view).run(None)
+    sublime.drain()
+
+
+def key(view, command="move"):
+    """Any key he presses: a text command hook in the view's window."""
+    L.on_text_command(view, command, {"by": "lines", "forward": True})
+
+
+def close(view, answer="ja", command="close"):
+    """ctrl+w ("close"), or the tab's x (None: no command hook at all)."""
+    win, buf = view.win, view.buf
+    if command:
+        L.on_window_command(win, command, {})
+    posted = [False]
+
+    def post_window():
+        if command and not posted[0]:
+            posted[0] = True
+            L.on_post_window_command(win, command, {})
+    if buf.dirty():
+        if answer == "abbrechen":
+            post_window()
+            return "stayed"
+        if answer == "ja" and not save_buffer(buf, origin=view,
+                                              after_first_pre=post_window):
+            return "stayed"
+    post_window()
+    L.on_pre_close(view)
+    view.valid = False
+    sublime.drain()
+    return "closed"
+
+
+BETWEEN = []                # what fires between the buffers of a close
+
+
+def close_all(win, command, answer="ja"):
+    """A window close or an exit (hot exit off), or Save All with
+    command "save_all" (which closes nothing). Command None: the window's
+    close button, the last window's or Quick Switch Project, which reach no
+    command hook (r38, v39rig V1, v310rig V310-9)."""
+    if command:
+        L.on_window_command(win, command, {})
+    # A close asks the active tab first; Save All goes in tab order.
+    order = []
+    first_asked = [] if command == "save_all" else [win.active]
+    for view in first_asked + win.views():
+        if view is not None and view.valid \
+                and view.buf not in [o.buf for o in order]:
+            order.append(view)
+    posted = [False]
+
+    def post_window():
+        if command and not posted[0]:
+            posted[0] = True
+            L.on_post_window_command(win, command, {})
+    first = True
+    for view in order:
+        if not view.buf.dirty():
+            continue
+        if not first:
+            for between in BETWEEN:
+                between(view)
+        if command != "save_all":
+            if answer == "abbrechen":
+                post_window()
+                return False
+            if answer == "nein":
+                continue
+        first = False
+        if not save_buffer(view.buf, origin=view, after_first_pre=post_window):
+            post_window()
+            return False
+    post_window()
+    if command != "save_all":
+        for view in win.views():
+            L.on_pre_close(view)
+            view.valid = False
+    sublime.drain()
+    return True
+
+
+def save_all_by_api(win):
+    """A plugin's window.run_command("save_all"): no command hook."""
+    real = L.on_window_command, L.on_post_window_command
+    L.on_window_command = lambda *a, **k: None
+    L.on_post_window_command = lambda *a, **k: None
+    try:
+        return close_all(win, "save_all")
+    finally:
+        L.on_window_command, L.on_post_window_command = real
+
+
+def run_for(ms):
+    """The editor's loop for `ms` of its clock: zero-delay work, then each
+    timer as it comes due, in order."""
+    end = sublime._now[0] + ms
+    for _ in range(200000):
+        sublime.drain()
+        due = [t for t in sublime._delayed if t[0] <= end]
+        if not due:
+            break
+        timer = min(due)
+        sublime._delayed.remove(timer)
+        sublime._now[0] = max(sublime._now[0], timer[0])
+        timer[2]()
+    sublime._now[0] = end
+    sublime.drain()
+
+
+def wait_for(predicate, seconds=30):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        sublime.drain()
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+# ---------------------------------------------------------------- fixtures
+
+def folder():
+    return tempfile.mkdtemp(prefix="a case ", dir=ROOT)
+
+
+def copy_of(name, source=FIXTURE):
+    path = os.path.join(folder(), name)
+    shutil.copy(source, path)
+    return path
+
+
+def open_tab(path, loaded=True, win=None):
+    """A PdfPane tab, opened the way the package opens one."""
+    win = win or WIN
+    V._open_pdf(win, path, False, None)
+    view = win.find_open_file(path)
+    assert view is not None, "no tab opened for %s" % path
+    viewer = V.for_view(view)
+    if loaded:
+        assert wait_for(lambda: viewer.layout is not None), "load: " + path
+        run_for(1500)                   # the open's re-read, and the repair
+    return view, viewer
+
+
+def text_tab(path, text="edited\n", win=None):
+    with open(path, "w") as fh:
+        fh.write("original\n")
+    buf = Buf(path, text, modified=True, scratch=False)
+    buf.state = ("read", path)          # Sublime loaded it
+    return View(buf, win or WIN)
+
+
+def clone(view):
+    """File > New View into File: the same buffer, no keys."""
+    return View(view.buf, view.win)
+
+
+def mark(viewer):
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "", V.HIGHLIGHT_COLOUR))
+
+
+def annots(path):
+    try:
+        return len(REAL.annotations(path))
+    except Exception:
+        return -1
+
+
+def is_pdf(path):
+    try:
+        with open(path, "rb") as fh:
+            if not fh.read(5).startswith(b"%PDF"):
+                return False
+        return len(REAL.geometry(path)) == 70
+    except Exception:
+        return False
+
+
+def read(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def read_only(path):
+    os.chmod(path, stat.S_IRUSR | stat.S_IRGRP)
+
+
+def writable(path):
+    os.chmod(path, 0o644)
+
+
+def line(view):
+    return view.get_status("pdfpane_save")
+
+
+def unwritten(view):
+    viewer = V.for_view(view)
+    held = len(viewer.pending) if viewer is not None else 0
+    return max(held, len(view.settings().get("pdf_pane_pending") or []))
+
+
+def lost(view, path, before):
+    """The buffer is gone and its mark never reached the file."""
+    return not view.buf.live() and annots(path) == before
+
+
+def wrote_over(path):
+    return any(entry[0] == "write" and entry[1] == path for entry in LOG)
+
+
+# Sublime 4213's Default/rename.py, RenameFileCommand.run, line by line.
+def palette_rename(window, new_name):
+    view = window.active_view()
+    old = view.file_name()
+    if old is None:
+        view.set_name(new_name)
+    else:
+        branch, leaf = os.path.split(old)
+        new = os.path.join(branch, new_name)
+        if new == old:
+            return
+        try:
+            if os.path.isfile(new) and not _is_case_change(old, new):
+                raise OSError("File already exists")
+            os.rename(old, new)
+            if view:
+                view.retarget(new)
+        except OSError as e:
+            STATUS.append("Unable to rename: " + str(e))
+
+
+# Sublime 4213's Default/side_bar.py, RenamePathCommand.on_done, line by line.
+def side_bar_rename(window, old, branch, leaf):
+    new = os.path.join(branch, leaf)
+    if new == old:
+        return
+    try:
+        if os.path.isfile(new) and not _is_case_change(old, new):
+            raise OSError("File already exists")
+        os.rename(old, new)
+        v = window.find_open_file(old)
+        if v:
+            v.retarget(new)
+    except OSError as e:
+        STATUS.append("Unable to rename: " + str(e))
+
+
+def _is_case_change(old, new):
+    if old.lower() != new.lower():
+        return False
+    if os.stat(old).st_ino != os.stat(new).st_ino:
+        return False
+    return True
+
+
+def reset():
+    for viewer in list(V.VIEWERS.values()):
+        try:
+            viewer.close()
+        except Exception:
+            pass
+    V.VIEWERS.clear()
+    V._SHARED.clear()
+    V._ticking = False
+    for table in ("_diverted", "_rescue", "_saving_as", "_closing"):
+        if hasattr(L, table):
+            getattr(L, table).clear()
+    for queue in (sublime._pending, sublime._delayed, sublime._errors, LOG,
+                  BOXES, STATUS, BETWEEN, CHANGED):
+        del queue[:]
+    for view in WIN.views_:
+        view.valid = False
+    WIN.views_[:] = []
+    WIN.active = None
+    sublime._windows[:] = [WIN]
+    BACKEND.gate.set()
+    BACKEND.geometry_fails = False
+    BACKEND.write_fails = None
+    for table in ("_tried", "_locked", "_failed_at"):
+        if hasattr(V, table):
+            getattr(V, table).clear()
+    PANELS.__init__()
+    RESOLVED[0] = False
+    READ_MS[0] = 20
+    V._reading.clear()
+    del STARTS[:]
+
+
+def sentinel(row):
+    """Row 33, after every row: nothing is left named at the refusal path
+    or a decoy, the refusal path's folder was never made, no decoy is left
+    behind."""
+    stuck = []
+    for window in sublime._windows:
+        for view in window.views_:
+            name = view.file_name() or ""
+            if view.valid and (REFUSAL_FOLDER in name
+                               or os.path.realpath(REFUSAL_FOLDER) in name
+                               or os.path.basename(name).startswith(
+                                   "pdfpane-save-")):
+                stuck.append(os.path.basename(name))
+    left = [n for n in os.listdir(TEMP) if n.startswith("pdfpane-save-")]
+    for name in left:
+        os.remove(os.path.join(TEMP, name))
+    run_for(2500)                       # every retarget's check has run
+    check("row 140 after row %s: [model of box-diag] no \"changed on disk\" "
+          "box" % row, not CHANGED, repr(CHANGED))
+    check("row 33 after row %s: no buffer at the refusal path or a decoy, "
+          "no refusal folder, no decoy left" % row,
+          not stuck and not os.path.exists(REFUSAL_FOLDER) and not left,
+          "stuck=%s folder=%s left=%s" % (stuck,
+                                          os.path.exists(REFUSAL_FOLDER),
+                                          left))
+
+
+def control():
+    """In every row: a plain tab whose mark ctrl+s writes, once."""
+    path = copy_of("control.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    ctrl_s(view)
+    ok = annots(path) == before + 1 and is_pdf(path) and not viewer.pending
+    view.valid = False
+    viewer.close()
+    del LOG[:]
+    return ok
+
+
+ROWS = {}
+
+
+def row(number):
+    def register(fn):
+        ROWS[number] = fn
+        return fn
+    return register
+
+
+# ------------------------------------------------------------- S2: rename
+
+@row(1)
+def _():
+    path = copy_of("thesis.pdf")
+    original = read(path)
+    view, viewer = open_tab(path)
+    palette_rename(WIN, "thesis final.pdf")
+    new = os.path.join(os.path.dirname(path), "thesis final.pdf")
+    menu_save(view)
+    check("row 1: File: Rename File, File > Save: the renamed PDF intact",
+          read(new) == original, "%d bytes" % len(read(new)))
+    check("row 1: followed: pdf_pane_path and the caption are the new name",
+          view.settings().get("pdf_pane_path") == new
+          and view.name() == "thesis final.pdf",
+          "%r %r" % (view.settings().get("pdf_pane_path"), view.name()))
+
+
+@row(2)
+def _():
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    palette_rename(WIN, "thesis final.pdf")
+    new = os.path.join(os.path.dirname(path), "thesis final.pdf")
+    mark(viewer)
+    ctrl_s(view)
+    check("row 2: rename, a mark, ctrl+s: +1 annotation in the renamed file",
+          annots(new) == before + 1 and is_pdf(new),
+          "%d -> %d" % (before, annots(new)))
+    check("row 2: pending 0, no save-net line",
+          unwritten(view) == 0 and not line(view), repr(line(view)))
+
+
+@row(3)
+def _():
+    path = copy_of("thesis.pdf")
+    original = read(path)
+    view, viewer = open_tab(path)
+    branch, leaf = os.path.split(path)
+    side_bar_rename(WIN, path, branch, "thesis final.pdf")
+    new = os.path.join(branch, "thesis final.pdf")
+    menu_save(view)
+    check("row 3: the side bar's Rename, File > Save: intact, followed",
+          read(new) == original
+          and view.settings().get("pdf_pane_path") == new,
+          "%d bytes, %r" % (len(read(new)),
+                            view.settings().get("pdf_pane_path")))
+
+
+@row(4)
+def _():
+    path = copy_of("thesis.pdf")
+    original = read(path)
+    BACKEND.gate.clear()
+    view, viewer = open_tab(path, loaded=False)
+    palette_rename(WIN, "thesis final.pdf")
+    new = os.path.join(os.path.dirname(path), "thesis final.pdf")
+    menu_save(view)
+    loading = viewer.layout is None
+    BACKEND.gate.set()
+    check("row 4: renamed while loading, File > Save: followed, intact",
+          loading and read(new) == original
+          and view.settings().get("pdf_pane_path") == new,
+          "loading=%s %d bytes" % (loading, len(read(new))))
+    wait_for(lambda: viewer.layout is not None)
+
+
+@row(5)
+def _():
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    written = read(path)
+    palette_rename(WIN, "thesis final.pdf")
+    new = os.path.join(os.path.dirname(path), "thesis final.pdf")
+    menu_save(view)
+    check("row 5: a mark written by ctrl+s, then rename, File > Save: "
+          "followed, intact", read(new) == written
+          and view.settings().get("pdf_pane_path") == new,
+          "%d bytes" % len(read(new)))
+
+
+@row(6)
+def _():
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    # A LaTeX rebuild: the file rewritten in place, newer. poll() claims it
+    # and starts the reload, whose answer is held at the gate -- the rename
+    # and the save come before it lands.
+    with open(path, "ab") as fh:
+        fh.write(b"\n% rebuilt\n%%EOF\n")
+    later = os.stat(path).st_mtime_ns + 5 * 10 ** 9
+    os.utime(path, ns=(later, later))
+    BACKEND.gate.clear()
+    viewer.last_stat = 0.0              # poll's own cadence is real time
+    claimed = viewer.mtime
+    run_for(300)
+    claimed = viewer.mtime != claimed
+    rebuilt = read(path)
+    palette_rename(WIN, "thesis final.pdf")
+    new = os.path.join(os.path.dirname(path), "thesis final.pdf")
+    menu_save(view)
+    BACKEND.gate.set()
+    check("row 6: a rewrite poll claims, then rename, File > Save: "
+          "followed, intact", claimed and read(new) == rebuilt
+          and view.settings().get("pdf_pane_path") == new,
+          "claimed=%s %d bytes" % (claimed, len(read(new))))
+    wait_for(lambda: viewer.layout is not None)
+
+
+@row(7)
+def _():
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    new = os.path.join(os.path.dirname(path), "thesis new.pdf")
+    shutil.copy(SMALL, new)             # its own inode, the document still there
+    size = os.path.getsize(path)
+    with open(new, "ab") as fh:
+        fh.write(b"%" * (size - os.path.getsize(new)))
+    st = os.stat(path)
+    os.utime(new, ns=(st.st_atime_ns, st.st_mtime_ns))
+    alike = (os.path.getsize(new) == size
+             and os.stat(new).st_mtime_ns == st.st_mtime_ns
+             and os.stat(new).st_ino != st.st_ino)
+    os.remove(path)
+    view.retarget(new)
+    menu_save(view)
+    check("row 7: a different file of the same size and mtime at the new "
+          "name: not followed", alike
+          and view.settings().get("pdf_pane_path") == path,
+          "alike=%s path=%r" % (alike, view.settings().get("pdf_pane_path")))
+    check("row 7: today's Save As path ran instead",
+          any("could not write" in m or "saved as" in m for m in STATUS),
+          repr(STATUS[-1:]))
+
+
+# --------------------------------------------------------- S1: divert first
+
+@row(8)
+def _():
+    path = copy_of("big.pdf")
+    original = read(path)
+    view, viewer = open_tab(path)
+    L.RESCUE_LIMIT = 1024
+    out = capture(lambda: menu_save(view))
+    del L.RESCUE_LIMIT
+    check("row 8: over the (lowered) limit, File > Save: diverted, intact",
+          read(path) == original and not wrote_over(path))
+    check("row 8: a console line, and no status line about it",
+          "too large to snapshot" in out
+          and not any("too large" in m for m in STATUS),
+          repr([m for m in STATUS if "large" in m]))
+
+
+@row(9)
+def _():
+    path = copy_of("gone.pdf")
+    view, viewer = open_tab(path)
+    os.remove(path)
+    menu_save(view)
+    check("row 9: the document deleted, File > Save: nothing at its path",
+          not os.path.exists(path))
+
+
+@row(10)
+def _():
+    path = copy_of("big.pdf")
+    original = read(path)
+    view, viewer = open_tab(path)
+    L.RESCUE_LIMIT = 1024
+    menu_save(view)                     # its timer is due in 5 s
+    run_for(4990)
+    menu_save(view, gap=20)             # and comes due in this save's gap
+    run_for(6000)
+    del L.RESCUE_LIMIT
+    check("row 10: UNREAL option, the first timer due inside the second "
+          "save's gap: intact", read(path) == original
+          and not wrote_over(path))
+
+
+@row(11)
+def _():
+    path = copy_of("big.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    L.RESCUE_LIMIT = 1024
+    real = viewer.flush_pending
+
+    def slow(*args, **kwargs):
+        sublime._now[0] += 6000         # a flush longer than the timer
+        return real(*args, **kwargs)
+    viewer.flush_pending = slow
+    menu_save(view, gap=0)              # the loop runs before the write
+    viewer.flush_pending = real
+    run_for(6000)
+    del L.RESCUE_LIMIT
+    check("row 11: UNREAL option, a flush longer than the timer: the write "
+          "lands in the decoy, the mark is written",
+          not wrote_over(path) and is_pdf(path)
+          and annots(path) == before + 1,
+          "%d -> %d" % (before, annots(path)))
+
+
+@row(12)
+def _():
+    results = {}
+    for kind in ("diverted", "refused"):
+        if kind == "refused":
+            reset()
+        path = copy_of("withheld %s.pdf" % kind)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if kind == "refused":
+            read_only(path)
+            L.on_window_command(WIN, "close", {})
+        menu_save(view, withhold_post=True)
+        during = view.file_name() != path
+        run_for(6000)
+        results[kind] = (during, view.file_name() == path)
+        writable(path)
+    check("row 12: UNREAL option, on_post_save withheld: after the timer the "
+          "buffer names the document (diverted and refused)",
+          all(during and back for during, back in results.values()),
+          repr(results))
+
+
+# ------------------------------------------------------ S4: the clone's heir
+
+def t6(before_load):
+    path = copy_of("t6.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    heir = clone(view)
+    if before_load:
+        BACKEND.gate.clear()
+    first = close(view, "nein")
+    sublime.drain()
+    if not before_load:
+        wait_for(lambda: V.for_view(heir) is not None
+                 and V.for_view(heir).layout is not None)
+    second = close(heir, "ja")
+    return path, heir, before, first, second
+
+
+@row(13)
+def _():
+    path, heir, before, first, second = t6(before_load=False)
+    check("row 13: T6, Nein on the original, ctrl+w on the clone, Ja after "
+          "its load: written once, PDF valid",
+          first == "closed" and second == "closed"
+          and annots(path) == before + 1 and is_pdf(path),
+          "%s/%s %d -> %d" % (first, second, before, annots(path)))
+
+
+@row(14)
+def _():
+    path, heir, before, first, second = t6(before_load=True)
+    refused = (second == "stayed" and heir.is_dirty()
+               and len(heir.settings().get("pdf_pane_pending") or []) == 1
+               and "has not finished loading" in line(heir))
+    BACKEND.gate.set()
+    wait_for(lambda: V.for_view(heir) is not None
+             and V.for_view(heir).layout is not None)
+    key(heir)
+    ctrl_s(heir)
+    check("row 14: T6 with Ja before the load: refused \"loading\", dirty, "
+          "the mark in the mirror", refused,
+          "%s dirty=%s %r" % (second, heir.is_dirty(), line(heir)))
+    check("row 14: after the load ctrl+s writes it",
+          annots(path) == before + 1 and is_pdf(path),
+          "%d -> %d" % (before, annots(path)))
+
+
+@row(15)
+def _():
+    path = copy_of("kept.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    heir = clone(view)
+    BACKEND.geometry_fails = True
+    close(view, "nein")
+    sublime.drain()
+    wait_for(lambda: not heir.valid or "pdfpane_err" in heir.status)
+    BACKEND.geometry_fails = False
+    kept = (heir.valid and heir.settings().get("pdf_pane")
+            and V.for_view(heir) is None
+            and len(heir.settings().get("pdf_pane_pending") or []) == 1)
+    result = close(heir, "ja") if heir.valid else "gone"
+    check("row 15: the heir's load fails: it stays open, keyed, with its "
+          "mirror", bool(kept), "valid=%s keyed=%s" % (
+              heir.valid, heir.settings().get("pdf_pane")))
+    check("row 15: then ctrl+w, Ja: refused \"not open\"",
+          result == "stayed" and "is not open in this tab" in line(heir),
+          "%s %r" % (result, line(heir)))
+
+
+@row(16)
+def _():
+    path = copy_of("wclose.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    clone(view)
+    close_all(WIN, "close_window", "nein")
+    sublime.drain()                     # the hand-over's tick
+    dead = [vid for vid, each in V.VIEWERS.items()
+            if not each.view.is_valid()]
+    check("row 16: a window close with the original and its clone: no "
+          "Viewer for a dead view", not dead, repr(dead))
+
+
+@row(17)
+def _():
+    path = copy_of("cancel.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    heir = clone(view)
+    L.on_pre_close(view)                # UNREAL option: Cancel after it
+    sublime.drain()
+    check("row 17: UNREAL option, Cancel after on_pre_close: the heir's keys "
+          "are erased at the tick",
+          not heir.settings().get("pdf_pane")
+          and not heir.settings().get("pdf_pane_path")
+          and V.for_view(heir) is None,
+          repr(heir.settings().get("pdf_pane_path")))
+
+
+# ------------------------------------------------- S3: refusing in a close
+
+@row(18)
+def _():
+    path = copy_of("read only.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    result = close(view, "ja")
+    check("row 18: T7 read-only, ctrl+w, Ja: refused, the view stays, dirty",
+          result == "stayed" and view.valid and view.is_dirty(), result)
+    check("row 18: named back at the document after on_post_save, the mark "
+          "pending", view.file_name() == path and unwritten(view) == 1,
+          view.file_name())
+    check("row 18: the read-only line, and no modal",
+          "found it read-only" in line(view) and not sublime._errors,
+          "%r %r" % (line(view), sublime._errors))
+    writable(path)
+
+
+@row(19)
+def _():
+    path = copy_of("held.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    held = OSError(13, "the file is held")
+    held.winerror = 32
+    BACKEND.write_fails = held
+    real = savenet.why_unwritable if savenet else None
+    if savenet:
+        def opener(p, mode):
+            raise held
+        savenet.why_unwritable = functools.partial(real, opener=opener)
+    try:
+        result = close(view, "ja")
+    finally:
+        if savenet:
+            savenet.why_unwritable = real
+    check("row 19: T7 held (winerror 32): refused, the \"held\" line",
+          result == "stayed" and "open in another program" in line(view),
+          "%s %r" % (result, line(view)))
+
+
+@row(20)
+def _():
+    path = copy_of("exit.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    ran = close_all(WIN, "exit", "ja")
+    check("row 20: T8, exit with hot exit off, Ja: refused, still running",
+          not ran and view.valid and view.is_dirty() and unwritten(view) == 1,
+          "exited=%s" % ran)
+    writable(path)
+
+
+def mixed(command):
+    path = copy_of("mixed.pdf")
+    notes = os.path.join(os.path.dirname(path), "notes.txt")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    first = text_tab(notes)
+    read_only(path)
+    WIN.active = first                  # notes.txt is asked first
+    ran = close_all(WIN, command, "ja")
+    with open(notes) as fh:
+        written = fh.read() == "edited\n"
+    writable(path)
+    return ran, written, view
+
+
+@row(21)
+def _():
+    ran, written, view = mixed("close_window")
+    check("row 21: window close, notes.txt first, the PDF second: notes "
+          "written, the PDF refused, the window stays",
+          written and not ran and view.valid and unwritten(view) == 1,
+          "written=%s closed=%s" % (written, ran))
+
+
+@row(22)
+def _():
+    ran, written, view = mixed("exit")
+    check("row 22: exit, notes.txt first, the PDF second: notes written, "
+          "the PDF refused, Sublime stays",
+          written and not ran and view.valid and unwritten(view) == 1,
+          "written=%s exited=%s" % (written, ran))
+
+
+def save_all_of(order, by_api=False, before=None):
+    tabs = {}
+    base = folder()
+    path = os.path.join(base, "saved all.pdf")
+    shutil.copy(FIXTURE, path)
+    for name in order:
+        if name == "pdf":
+            tabs[name] = open_tab(path)
+            mark(tabs[name][1])
+        else:
+            tabs[name] = (text_tab(os.path.join(base, name)), None)
+    read_only(path)
+    original = read(path)
+    if before is not None:
+        before()
+    del LOG[:]
+    (save_all_by_api if by_api else
+     lambda win: close_all(win, "save_all"))(WIN)
+    view = tabs["pdf"][0]
+    hooked = sorted({entry[1] for entry in LOG if entry[0] == "pre"})
+    texts = []
+    for name in order:
+        if name != "pdf":
+            with open(os.path.join(base, name)) as fh:
+                texts.append(fh.read() == "edited\n")
+    result = dict(hooked=hooked, texts=all(texts), intact=read(path) == original,
+                  pending=unwritten(view), line=line(view), boxes=len(BOXES))
+    writable(path)
+    return result
+
+
+@row(23)
+def _():
+    # v3.11 (his decision): a save that cannot write the marks fails on
+    # every route, Save All included, as at a read-only text file. Revert:
+    # the refusal only while a close is in flight (v3.10): the PDF diverts,
+    # no box, Save All goes on.
+    for order in (["a.tex", "pdf", "b.tex"], ["pdf", "a.tex", "b.tex"]):
+        reset()
+        r = save_all_of(order)
+        before_pdf = order[:order.index("pdf")]
+        check("row 23: [model; rig rcp-saveall] Save All of %s, the PDF "
+              "unwritable: refused with one box, Save All stops there (the "
+              "buffers before it written)" % " ".join(order),
+              r["boxes"] == 1 and r["hooked"] == sorted(
+                  before_pdf + ["saved all.pdf"]),
+              "%r boxes=%d" % (r["hooked"], r["boxes"]))
+        check("row 23: %s: the PDF intact, the mark pending, the line"
+              % " ".join(order),
+              r["intact"] and r["pending"] == 1
+              and "the last save attempt found it" in r["line"],
+              repr(r["line"]))
+
+@row(24)
+def _():
+    # v3.11: no scope to leave -- a key after a refusal changes nothing.
+    # Revert: the close scope (File > Save then goes on, no box).
+    path = copy_of("again.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    first = close(view, "ja")
+    key(view)
+    del BOXES[:]
+    menu_save(view)
+    check("row 24: a refusal, a key, then File > Save, still unwritable: "
+          "refused again, one box, dirty",
+          first == "stayed" and len(BOXES) == 1 and view.is_dirty(),
+          "%s boxes=%d dirty=%s" % (first, len(BOXES), view.is_dirty()))
+    check("row 24: the line",
+          "the last save attempt found it" in line(view), repr(line(view)))
+    writable(path)
+
+@row(25)
+def _():
+    path = copy_of("fixed.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    read_only(path)
+    close(view, "ja")
+    had = bool(line(view))
+    writable(path)
+    key(view)
+    ctrl_s(view)
+    check("row 25: a refusal, then a ctrl+s that writes: written, the line "
+          "gone", had and annots(path) == before + 1 and not line(view),
+          "had=%s %r" % (had, line(view)))
+    reset()
+    path = copy_of("discarded.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    close(view, "ja")
+    had = bool(line(view))
+    viewer.drop_pending()
+    check("row 25: a refusal, then Discard: the line gone",
+          had and not line(view), repr(line(view)))
+    writable(path)
+
+
+# -------------------------------------------------------- S6: ctrl+s judges
+
+@row(26)
+def _():
+    path = copy_of("locked.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    del view.commands[:]
+    ctrl_s(view)
+    check("row 26: ctrl+s, the PDF unwritable, a mark: no save started, the "
+          "read-only line", "save" not in view.commands
+          and "found it read-only" in line(view) and not sublime._errors,
+          "%r %r" % (view.commands, line(view)))
+    writable(path)
+
+
+@row(27)
+def _():
+    path = copy_of("deleted.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    os.remove(path)
+    ctrl_s(view)
+    check("row 27: ctrl+s, the PDF deleted, a mark: \"deleted or moved\"",
+          "found it deleted or moved" in line(view)
+          and not os.path.exists(path),
+          repr(line(view)))
+
+
+@row(28)
+def _():
+    path = copy_of("heir.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    heir = clone(view)
+    BACKEND.gate.clear()
+    close(view, "nein")
+    sublime.drain()
+    del heir.commands[:]
+    ctrl_s(heir)
+    BACKEND.gate.set()
+    check("row 28: ctrl+s on a heir before its load: the \"loading\" line, "
+          "no save", "has not finished loading" in line(heir)
+          and "save" not in heir.commands,
+          "%r %r" % (heir.commands, line(heir)))
+    wait_for(lambda: V.for_view(heir) is None
+             or V.for_view(heir).layout is not None)
+
+
+# ---------------------------------------------------------- S1: no room
+
+@row(29)
+def _():
+    for marks in (0, 1):
+        reset()
+        path = copy_of("no room %d.pdf" % marks)
+        original = read(path)
+        view, viewer = open_tab(path)
+        if marks:
+            mark(viewer)
+        real = tempfile.mkstemp
+
+        def full(*args, **kwargs):
+            raise OSError(28, "No space left on device")
+        tempfile.mkstemp = full
+        try:
+            menu_save(view)
+        finally:
+            tempfile.mkstemp = real
+        check("row 29: no room for the decoy, %d mark(s): refused \"noroom\", "
+              "the PDF never written over" % marks,
+              not wrote_over(path) and read(path) == original
+              and "no room in the temp folder" in line(view),
+              repr(line(view)))
+        check("row 29: %d mark(s): the name back at the document" % marks,
+              view.file_name() == path, view.file_name())
+
+
+# ------------------------------------------------------------- the guards
+
+@row(30)
+def _():
+    for marks in (0, 1):
+        reset()
+        path = copy_of("clone %d.pdf" % marks)
+        original = read(path)
+        view, viewer = open_tab(path)
+        before = annots(path)
+        if marks:
+            mark(viewer)
+        other = clone(view)
+        menu_save(other)
+        check("row 30: File > Save in a clone with the original open, %d "
+              "mark(s): intact, written once" % marks,
+              not wrote_over(path) and is_pdf(path)
+              and annots(path) == before + marks
+              and (marks or read(path) == original),
+              "%d -> %d" % (before, annots(path)))
+
+
+@row(31)
+def _():
+    path = copy_of("original.pdf")
+    original = read(path)
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    target = os.path.join(os.path.dirname(path), "a copy.pdf")
+    view.buf.name = target              # Sublime renames before on_pre_save
+    menu_save(view)
+    check("row 31: Save As to a new path with a mark: today's copy",
+          read(path) == original and annots(target) == before + 1
+          and view.file_name() == target,
+          "%d -> %d" % (before, annots(target)))
+
+
+@row(32)
+def _():
+    # v3.11: the tab's x reaches no command hook, and the refusal needs
+    # none: Ja's save fails, so the tab stays [model; rig V311-1 asks
+    # whether Sublime keeps a tab whose x-Ja save failed]. Revert: the
+    # close scope (the save goes on, the tab closes, the mark is lost: B16).
+    path = copy_of("closed by x.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    del BOXES[:]
+    result = close(view, "ja", command=None)
+    check("row 32: the x (no command hook), unwritable, a mark, Ja: refused, "
+          "one box, the tab stays, dirty, the mark pending",
+          result == "stayed" and len(BOXES) == 1 and view.is_dirty()
+          and unwritten(view) == 1,
+          "%s boxes=%d" % (result, len(BOXES)))
+    check("row 32: no modal of PdfPane's, the line",
+          not sublime._errors
+          and "the last save attempt found it" in line(view),
+          "%r %r" % (sublime._errors, line(view)))
+    writable(path)
+
+def completed_close():
+    other = text_tab(os.path.join(folder(), "other.txt"))
+    other.buf.modified = False          # clean: closes at once
+    WIN.active = other
+    close(other, "ja")
+
+
+@row(37)
+def _():
+    path, heir, before, first, second = t6(before_load=True)
+    had = "has not finished loading" in line(heir)
+    BACKEND.gate.set()
+    wait_for(lambda: V.for_view(heir) is not None
+             and V.for_view(heir).layout is not None)
+    check("row 37: the \"loading\" line is gone once the load completes",
+          had and not line(heir), repr(line(heir)))
+    reset()
+    path = copy_of("repaired.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    del BOXES[:]
+    menu_save(view)
+    said = line(view)
+    text = view.buf.text
+    dirty_at_once = view.is_dirty()
+    run_for(2500)                       # no completed save: nothing re-read
+    # v3.11: the refused save completes nothing, so the tab never reads
+    # clean and nothing is re-read (no B17 interval, no changed-on-disk
+    # box: Q1). Revert: the close scope (clean until the re-read).
+    check("row 37: File > Save, unwritable: refused (one box); dirty at "
+          "once and after 2.5 s, the line unchanged, no re-read",
+          len(BOXES) == 1
+          and dirty_at_once and view.is_dirty() and line(view) == said
+          and "the last save attempt found it" in said
+          and view.buf.text == text,
+          "dirty=%s/%s same text=%s %r" % (dirty_at_once, view.is_dirty(),
+                                           view.buf.text == text, line(view)))
+    writable(path)
+
+def twin(view):
+    """A second keyed view of the same buffer with a Viewer of its own: two
+    views of one PDF that rebuild_views gave a Viewer each (a session that
+    restored the keys onto a clone, RC10)."""
+    other = clone(view)
+    other.settings().set("pdf_pane", True)
+    other.settings().set("pdf_pane_path", view.settings().get("pdf_pane_path"))
+    viewer = V.attach(other)
+    assert viewer is not None and wait_for(lambda: viewer.layout is not None)
+    return other, viewer
+
+
+@row(39)
+def _():
+    path = copy_of("twins.pdf")
+    a, wa = open_tab(path)
+    b, wb = twin(a)
+    before = annots(path)
+    mark(wb)
+    first = close(a, "nein")
+    run_for(100)                        # the hand-over's tick
+    mirror = len(b.settings().get("pdf_pane_pending") or [])
+    wb._load_pending()                  # the read-back: a reload, a restart
+    kept = len(wb.pending)
+    ctrl_s(b)
+    check("row 39: twins, a mark in B, A closed with Don't Save, then the "
+          "read-back: B keeps its mark, the next write puts it in the PDF",
+          first == "closed" and mirror == 1 and kept == 1
+          and annots(path) == before + 1 and is_pdf(path),
+          "%s mirror=%d read back=%d %d -> %d" % (
+              first, mirror, kept, before, annots(path)))
+    reset()
+    path = copy_of("twins undo.pdf")
+    a, wa = open_tab(path)
+    b, wb = twin(a)
+    mark(wb)
+    L.on_pre_close(a)                   # UNREAL option: A stays after it
+    run_for(100)
+    check("row 39: UNREAL option, Cancel after on_pre_close on a twin: B "
+          "stays keyed, with its mirror",
+          b.settings().get("pdf_pane_path") == path
+          and b.settings().get("pdf_pane")
+          and len(b.settings().get("pdf_pane_pending") or []) == 1,
+          "path=%r mirror=%d" % (b.settings().get("pdf_pane_path"),
+                                 len(b.settings().get("pdf_pane_pending")
+                                     or [])))
+
+
+@row(40)
+def _():
+    path, heir, before, first, second = t6(before_load=True)
+    had = "has not finished loading" in line(heir)
+    BACKEND.geometry_fails = True
+    BACKEND.gate.set()
+    wait_for(lambda: "pdfpane_err" in heir.status)
+    BACKEND.geometry_fails = False
+    said = line(heir)
+    check("row 40: refused \"loading\", then the heir's load fails: the "
+          "\"loading\" line is replaced, \"Reload tries again\" remains",
+          had and second == "stayed"
+          and "could not open" in heir.status.get("pdfpane_err", "")
+          and "has not finished loading" not in said
+          and "is not open in this tab -- your 1 mark is kept" in said,
+          "had=%s %s %r %r" % (had, second, said,
+                               heir.status.get("pdfpane_err")))
+
+
+@row(41)
+def _():
+    path = copy_of("counted.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    mark(viewer)
+    read_only(path)
+    first = close(view, "ja")
+    two = line(view)
+    viewer.undo_mark()
+    one = line(view)
+    writes = []
+    real = view.set_status
+    view.set_status = lambda key, value: (writes.append(key),
+                                          real(key, value))
+    for _ in range(20):
+        viewer.update_status()
+    view.set_status = real
+    viewer.undo_mark()
+    none = line(view)
+    check("row 41: refused with 2 marks, one undone: the line says 1 mark",
+          first == "stayed" and "your 2 marks" in two
+          and "your 1 mark is not in" in one,
+          "%s %r -> %r" % (first, two, one))
+    check("row 41: and 20 polls after it write it 0 times",
+          writes.count(V.SAVE_STATUS) == 0, repr(writes))
+    check("row 41: the other undone too: no line, for no mark is unwritten",
+          not none and unwritten(view) == 0, repr(none))
+    writable(path)
+    reset()
+    path = copy_of("counted twins.pdf")
+    a, wa = open_tab(path)
+    b, wb = twin(a)
+    mark(wb)
+    read_only(path)
+    ctrl_s(b)
+    said = line(a)
+    wa.update_status()                  # A has no marks of its own
+    check("row 41: twins, B refused with 1 mark: A's poll leaves B's count",
+          "your 1 mark is not in" in said and line(a) == said
+          and line(b) == said, "%r -> %r" % (said, line(a)))
+    writable(path)
+
+
+# ---------------------------------------- v3.7.1: the kept tab (rows 42-84)
+#
+# A tab is KEPT when it is keyed, holds no Viewer, and PdfPane has tried to
+# attach it: a heir whose load failed (T6 mid-compile, E1), a restored tab
+# whose PDF is missing (E2) or whose load fails (E3), a project's tab (E5).
+# Rows 44 (print_probe), 56 (test_wiring), 57 (test_savenet) and 77
+# (loader_probe) are elsewhere; 51, 58, 61-63 and 82 were dropped (v3.7.1).
+
+ITEM = {"op": "add", "text": None, "page": 0, "kind": "Highlight",
+        "rects": [[72.0, 72.0, 200.0, 90.0]], "contents": "",
+        "colour": list(V.HIGHLIGHT_COLOUR)}
+PASSWORD = "swordfish"
+
+
+def mirror(view):
+    return len(view.settings().get("pdf_pane_pending") or [])
+
+
+def err(view):
+    return view.get_status("pdfpane_err")
+
+
+def loaded(view):
+    viewer = V.for_view(view)
+    return viewer is not None and viewer.layout is not None
+
+
+def is_kept(view):
+    return (view.valid and bool(view.settings().get("pdf_pane_path"))
+            and V.for_view(view) is None)
+
+
+def kept_heir(name, marks=1, more_clones=0):
+    """T6's route into the kept state (E1): marks, a clone, Don't Save on
+    the original, and the heir's load fails, as a mid-compile geometry()
+    does. Its buffer is the original's, read-only as write_buffer left it."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    for _ in range(marks):
+        mark(viewer)
+    heir = clone(view)
+    others = [clone(view) for _ in range(more_clones)]
+    BACKEND.geometry_fails = True
+    close(view, "nein")
+    wait_for(lambda: not heir.valid or err(heir))
+    BACKEND.geometry_fails = False
+    assert is_kept(heir), "no kept heir for %s" % name
+    return path, heir, others
+
+
+def rebuilt():
+    """rebuild_views as plugin_loaded reaches it: Sublime's decision read
+    first (judge_all), then the rebuild (v3.10's order; the only caller in
+    the package is plugin_loaded)."""
+    V.judge_all()
+    V.rebuild_views()
+
+
+def restored(path, marks=1, clean=False):
+    """A tab the session restored (hot exit, or a plugin reload): keyed, its
+    mirror, no Viewer yet, and the saved page line. Read-only: whether a
+    session restores the flag is unmeasured, and read-only is the harsher
+    guess (the v3.6 attack's RO_RESTORED)."""
+    buf = Buf(path, "\n", modified=not clean, scratch=clean)
+    # Sublime's state for a restored buffer: the file's -- read from it
+    # (clean), or carried by hot exit from a session whose buffer had it
+    # (dirty; v3.12 keeps it so; premise P5, rig V312-5).
+    buf.state = ("read", path)
+    buf.read_only = True
+    view = View(buf, WIN)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    if marks:
+        view.settings().set("pdf_pane_pending",
+                            [dict(ITEM) for _ in range(marks)])
+    return view
+
+
+def project_tab(path, marks=0, dirty=False):
+    """A project opened mid-session hands back its PdfPane tab: keyed, its
+    saved page lines, no Viewer -- and then an on_load (P13). Clean unless
+    `dirty`: the workspace Sublime wrote kept the buffer (hot_exit_projects
+    on, v39rig "Restored dirty or clean")."""
+    # Clean, Sublime read the file itself: the PDF's bytes (v39rig, 116987
+    # chars); dirty, hot exit kept PdfPane's page lines.
+    if dirty:
+        text = "\n" * 69
+    else:
+        with open(path, "rb") as pdf:
+            text = pdf.read().decode("latin-1")
+    buf = Buf(path, text, modified=dirty, scratch=not marks)
+    # Sublime's state for a restored buffer: the file's -- read from it
+    # (clean), or carried by hot exit from a session whose buffer had it
+    # (dirty; v3.12 keeps it so; premise P5, rig V312-5).
+    buf.state = ("read", path)
+    buf.read_only = True
+    view = View(buf, WIN)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    if marks:
+        view.settings().set("pdf_pane_pending",
+                            [dict(ITEM) for _ in range(marks)])
+    return view
+
+
+def encrypted(name, linearized=False):
+    """verify.pdf with a user password, made by the real mutool."""
+    import subprocess
+    path = os.path.join(folder(), name)
+    done = subprocess.run(["mutool", "clean"] + (["-l"] if linearized else [])
+                          + ["-E", "aes-128", "-U", PASSWORD, FIXTURE, path],
+                          capture_output=True)
+    assert done.returncode == 0 and os.path.isfile(path), done.stderr
+    return path
+
+
+def activate(view):
+    """He looks at the tab: on_activated, then the listener's own
+    on_activated_async, then the UI thread."""
+    WIN.active = view
+    L.on_activated(view)
+    L.on_activated_async(view)
+    sublime.drain()
+
+
+def rewritten(path, data=None):
+    """A compile wrote the file again: its bytes (the same, or `data`), and
+    a later mtime."""
+    data = read(path) if data is None else data
+    with open(path, "wb") as fh:
+        fh.write(data)
+    later = os.stat(path).st_mtime_ns + 3 * 10 ** 9
+    os.utime(path, ns=(later, later))
+
+
+def reload_tab(view):
+    """PdfPane: Reload, as the palette runs it: only when it is enabled."""
+    command = P.PdfPaneReloadCommand(view)
+    if not command.is_enabled():
+        return False
+    command.run(None)
+    sublime.drain()
+    return True
+
+
+def tried_once_more(view, before):
+    """Wait for the attempt that started after `before` starts to end."""
+    wait_for(lambda: STARTS.count(view.id()) > before
+             and (not view.valid or V.for_view(view) is None
+                  or loaded(view)), 20)
+
+
+def refused_edits_since(start):
+    return len(REFUSED_EDITS) - start
+
+
+@row(42)
+def _():
+    path, heir, _ = kept_heir("reload me.pdf")
+    before = annots(path)
+    ctrl_s(heir)                        # S6: the "not open" line
+    had = "is not open in this tab" in line(heir)
+    enabled = reload_tab(heir)
+    wait_for(lambda: loaded(heir))
+    viewer = V.for_view(heir)
+    check("row 42: Reload on a kept heir: enabled, a Viewer, pending 1, the "
+          "line gone", had and enabled and loaded(heir)
+          and len(viewer.pending) == 1 and not line(heir),
+          "had=%s enabled=%s loaded=%s %r" % (had, enabled, loaded(heir),
+                                              line(heir)))
+    check("row 42: Reload says what it does",
+          "PdfPane: opening reload me.pdf again" in STATUS, repr(STATUS[-3:]))
+    run_for(1500)
+    ctrl_s(heir)
+    check("row 42: and ctrl+s writes the mark (+1)",
+          annots(path) == before + 1 and is_pdf(path) and not unwritten(heir),
+          "%d -> %d" % (before, annots(path)))
+
+
+@row(43)
+def _():
+    for marks in (0, 1):
+        reset()
+        path, heir, _ = kept_heir("failed reload %d.pdf" % marks, marks)
+        BACKEND.geometry_fails = True
+        before = STARTS.count(heir.id())
+        enabled = reload_tab(heir)
+        tried_once_more(heir, before)
+        BACKEND.geometry_fails = False
+        check("row 43: a Reload that fails keeps the tab, %d mark(s)" % marks,
+              enabled and STARTS.count(heir.id()) == before + 1
+              and is_kept(heir) and mirror(heir) == marks
+              and "Reload tries again" in err(heir),
+              "enabled=%s valid=%s %r" % (enabled, heir.valid, err(heir)))
+
+
+@row(45)
+def _():
+    path = copy_of("restored.pdf")
+    view = restored(path, 1)
+    BACKEND.geometry_fails = True
+    rebuilt()
+    tried_once_more(view, 0)
+    BACKEND.geometry_fails = False
+    kept = is_kept(view) and mirror(view) == 1
+    result = close(view, "ja") if view.valid else "gone"
+    check("row 45: a restored marked tab whose load fails: kept, its mirror",
+          kept, "valid=%s mirror=%d" % (view.valid, mirror(view)))
+    check("row 45: ctrl+w, Ja: refused \"not open\"",
+          result == "stayed" and "is not open in this tab" in line(view),
+          "%s %r" % (result, line(view)))
+
+
+@row(46)
+def _():
+    path, heir, _ = kept_heir("kept through a reload.pdf")
+    V._tried.clear()                    # a plugin reload forgets it
+    BACKEND.geometry_fails = True
+    before = STARTS.count(heir.id())
+    rebuilt()
+    tried_once_more(heir, before)
+    BACKEND.geometry_fails = False
+    check("row 46: a kept heir through a failing rebuild_views: it stays, "
+          "keyed, with its mirror",
+          STARTS.count(heir.id()) == before + 1 and is_kept(heir)
+          and mirror(heir) == 1, "valid=%s" % heir.valid)
+
+
+@row(47)
+def _():
+    path = encrypted("locked restored.pdf")
+    view = restored(path, 1)
+    tabs = len(WIN.views_)
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    first = list(PANELS.shown)
+    check("row 47: a locked restored marked tab: ONE prompt, the same tab, "
+          "its mirror", first == ["Password for locked restored.pdf:"]
+          and is_kept(view) and mirror(view) == 1,
+          "%r valid=%s" % (first, view.valid))
+    PANELS.answer("not the password")
+    wait_for(lambda: len(PANELS.shown) >= 2, 20)
+    check("row 47: a wrong password asks again",
+          PANELS.shown[1:] == ["Wrong password. Password for locked "
+                               "restored.pdf:"], repr(PANELS.shown))
+    PANELS.cancel()
+    sublime.drain()
+    check("row 47: Cancel: the tab stays, \"Reload asks again\"",
+          is_kept(view) and mirror(view) == 1
+          and err(view) == "PdfPane: locked restored.pdf is not open in this "
+          "tab -- it needs a password; PdfPane: Reload asks again",
+          repr(err(view)))
+    asked = len(PANELS.shown)
+    reload_tab(view)
+    wait_for(lambda: len(PANELS.shown) > asked, 20)
+    check("row 47: and Reload asks again", len(PANELS.shown) == asked + 1,
+          repr(PANELS.shown))
+    PANELS.answer(PASSWORD)
+    wait_for(lambda: loaded(view), 20)
+    viewer = V.for_view(view)
+    check("row 47: the password opens THAT tab, its mark back, no new tab",
+          loaded(view) and len(viewer.pending) == 1
+          and len(WIN.views_) == tabs, "loaded=%s tabs %d -> %d" % (
+              loaded(view), tabs, len(WIN.views_)))
+
+
+@row(48)
+def _():
+    for answer in (PASSWORD, None):
+        reset()
+        path = encrypted("locked no marks.pdf")
+        view = restored(path, 0, clean=True)
+        tabs = len(WIN.views_)
+        rebuilt()
+        wait_for(lambda: PANELS.shown, 20)
+        asked = len(PANELS.shown) == 1 and view.valid
+        if answer:
+            PANELS.answer(answer)
+            wait_for(lambda: loaded(view), 20)
+            check("row 48: S3 = B, a locked restored tab with no mark is "
+                  "asked in place; OK: the same tab opens",
+                  asked and loaded(view) and len(WIN.views_) == tabs,
+                  "asked=%s loaded=%s" % (asked, loaded(view)))
+        else:
+            PANELS.cancel()
+            sublime.drain()
+            check("row 48: Cancel: it closes, \"stays closed\"",
+                  asked and not view.valid
+                  and "PdfPane: locked no marks.pdf stays closed -- it needs "
+                  "a password" in STATUS, "asked=%s valid=%s" % (
+                      asked, view.valid))
+    reset()
+    path = copy_of("not locked no marks.pdf")
+    view = restored(path, 0, clean=True)
+    BACKEND.geometry_fails = True
+    rebuilt()
+    tried_once_more(view, 0)
+    BACKEND.geometry_fails = False
+    check("row 48: an unlocked tab with no mark whose load fails: closed, "
+          "nothing asked", not view.valid and not PANELS.shown,
+          "valid=%s %r" % (view.valid, PANELS.shown))
+
+
+@row(49)
+def _():
+    path = copy_of("polled.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    first = close(view, "ja")
+    writable(path)
+    real, fired = V.unwritten, []
+
+    def racing(each):
+        # The F4-race plant: a poll that counts the marks, and the UI
+        # thread's flush landing between that count and its write.
+        n = real(each)
+        if not fired:
+            fired.append(1)
+            viewer.flush_pending()
+        return n
+    writes = []
+    real_set = view.set_status
+    view.set_status = lambda key, value: (writes.append(key),
+                                          real_set(key, value))
+    V.unwritten = racing
+    try:
+        viewer.update_status()
+    finally:
+        V.unwritten = real
+    for _ in range(20):
+        viewer.update_status()
+    view.set_status = real_set
+    n, said = unwritten(view), line(view)
+    true = (not said) if n == 0 else ("your %d mark is not in" % n in said)
+    check("row 49: a refusal, then 21 polls (the first with the F4-race "
+          "plant): the save line written 0 times",
+          first == "stayed" and writes.count(V.SAVE_STATUS) == 0,
+          "%s %r" % (first, writes))
+    check("row 49: and the line is true: its count is the marks'", true,
+          "n=%d %r" % (n, said))
+
+
+@row(50)
+def _():
+    path = copy_of("undone.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    mark(viewer)
+    read_only(path)
+    first = close(view, "ja")
+    two = line(view)
+    viewer.update_status = lambda: None     # no poll, not even undo's own
+    viewer.undo_mark()
+    one = line(view)
+    viewer.undo_mark()
+    none = line(view)
+    del viewer.update_status
+    check("row 50: the count follows an undo with no poll: 2, 1, and at 0 no "
+          "line", first == "stayed" and "your 2 marks are not in" in two
+          and "your 1 mark is not in" in one and not none,
+          "%r -> %r -> %r" % (two, one, none))
+    writable(path)
+
+
+def no_room(fn):
+    real = tempfile.mkstemp
+
+    def full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+    tempfile.mkstemp = full
+    try:
+        return fn()
+    finally:
+        tempfile.mkstemp = real
+
+
+@row(52)
+def _():
+    path = copy_of("room again.pdf")
+    view, viewer = open_tab(path)
+    no_room(lambda: menu_save(view))
+    had = "found no room in the temp folder" in line(view)
+    run_for(1500)
+    menu_save(view)
+    check("row 52: \"noroom\", then a save with room: no line",
+          had and not line(view), "had=%s %r" % (had, line(view)))
+
+
+@row(53)
+def _():
+    path = copy_of("restarted.pdf")
+    view = restored(path, 1)
+    # A restart: the session kept the view settings, not the status (RC-K3).
+    view.settings().set("pdf_pane_save_reason", ["read-only", ""])
+    rebuilt()
+    gone = V.save_reason(view)[0] is None
+    wait_for(lambda: loaded(view))
+    check("row 53: C13 = B, at a restart (the reason kept, no status) the "
+          "reason goes, and no line comes back with the load",
+          gone and loaded(view) and not line(view), repr(line(view)))
+    reset()
+    path = copy_of("plugin reloaded.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    close(view, "ja")
+    shown = line(view)
+    V.shutdown()                        # plugin_unloaded: no Viewer is left
+    V._tried.clear()
+    rebuilt()
+    stays = bool(shown) and line(view) == shown \
+        and V.save_reason(view)[0] == "read-only"
+    wait_for(lambda: loaded(view))
+    check("row 53: at a plugin reload a shown line stays",
+          stays, "%r -> %r" % (shown, line(view)))
+    writable(path)
+
+
+@row(54)
+def _():
+    start = len(REFUSED_EDITS)
+    path, heir, _ = kept_heir("kept saved.pdf")
+    original = read(path)
+    menu_save(heir)
+    dirty = heir.is_dirty()             # right after its on_post_save
+    run_for(3000)                       # a re-read would come in this time
+    check("row 54: [model; rig K7(a)] a kept heir, File > Save: the PDF "
+          "intact, mirror 1, the \"not open\" line, dirty after on_post_save",
+          read(path) == original and mirror(heir) == 1
+          and "is not open in this tab" in line(heir) and dirty
+          and heir.is_dirty(),
+          "dirty=%s/%s mirror=%d %r" % (dirty, heir.is_dirty(), mirror(heir),
+                                        line(heir)))
+    for order in (["a.tex", "pdf", "b.tex"], ["pdf", "a.tex", "b.tex"]):
+        reset()
+        base = folder()
+        for name in order:
+            if name == "pdf":
+                path, heir, _ = kept_heir("kept saved all.pdf")
+            else:
+                text_tab(os.path.join(base, name))
+        original = read(path)
+        del LOG[:]
+        del BOXES[:]
+        ran = close_all(WIN, "save_all")
+        dirty = heir.is_dirty()
+        texts = []
+        for name in order:
+            if name != "pdf":
+                with open(os.path.join(base, name)) as fh:
+                    texts.append(fh.read() == "edited\n")
+        hooked = sorted({entry[1] for entry in LOG if entry[0] == "pre"})
+        before_pdf = order[:order.index("pdf")]
+        # v3.11: a kept heir cannot write its marks, so Save All stops at it
+        # with Sublime's box, as at a read-only text file (rcp-saveall).
+        # Revert: the close scope (Save All goes on, no box).
+        check("row 54: Save All of %s with a kept heir: refused \"not "
+              "open\", one box, Save All stops there; the PDF intact, "
+              "mirror 1, the line, dirty" % " ".join(order),
+              len(BOXES) == 1 and read(path) == original
+              and hooked == sorted(before_pdf + ["kept saved all.pdf"])
+              and mirror(heir) == 1 and dirty
+              and "is not open in this tab" in line(heir),
+              "%r boxes=%d dirty=%s %r" % (hooked, len(BOXES), dirty,
+                                           line(heir)))
+    check("row 54: and no edit refused on the read-only buffer",
+          refused_edits_since(start) == 0, repr(REFUSED_EDITS[start:]))
+
+
+@row(55)
+def _():
+    path, heir, _ = kept_heir("kept then reloaded.pdf")
+    menu_save(heir)
+    had = "is not open in this tab" in line(heir)
+    reload_tab(heir)
+    wait_for(lambda: loaded(heir))
+    check("row 55: after row 54's save, Reload succeeds: the line is gone",
+          had and loaded(heir) and not line(heir), repr(line(heir)))
+
+
+@row(59)
+def _():
+    path, heir, _ = kept_heir("reverted.pdf")
+    heir.buf.text = read(path).decode("latin-1")   # a clean re-read
+    heir.buf.modified = False
+    L.on_load(heir)
+    check("row 59: [model, contrary to RC-K7(c)] K0 at on_load on a clean "
+          "kept heir: the empty line, dirty",
+          heir.is_dirty() and heir.buf.text == V.KEPT_TEXT,
+          "dirty=%s %d chars" % (heir.is_dirty(), len(heir.buf.text)))
+    sublime.drain()
+
+
+@row(60)
+def _():
+    path, heir, _ = kept_heir("reload clean.pdf")
+    heir.buf.modified = False           # clean, over its mark
+    away = path + " away"
+    os.rename(path, away)               # attach returns before any load
+    V._tried.clear()                    # a plugin reload
+    rebuilt()
+    dirty = heir.is_dirty()
+    os.rename(away, path)
+    check("row 60: [model] K0 in rebuild_views: a clean marked kept tab, a "
+          "plugin reload with its PDF away: dirty", dirty and is_kept(heir),
+          "dirty=%s" % dirty)
+    reset()
+    path, heir, _ = kept_heir("kept clean.pdf")
+    heir.buf.modified = False
+    BACKEND.geometry_fails = True
+    before = STARTS.count(heir.id())
+    reload_tab(heir)
+    tried_once_more(heir, before)
+    BACKEND.geometry_fails = False
+    check("row 60: [model] K0 in _kept: a clean marked kept tab whose "
+          "Reload fails: dirty", heir.is_dirty() and is_kept(heir),
+          "dirty=%s" % heir.is_dirty())
+
+
+@row(64)
+def _():
+    for variant in ("fails", "loads"):
+        reset()
+        path, u1, (u2,) = kept_heir("two clones %s.pdf" % variant,
+                                     more_clones=1)
+        ctrl_s(u1)                      # S6: the "not open" line
+        f2 = ("is not open in this tab -- your 1 mark is kept in it"
+              in line(u1)
+              and "is not open in its other tab -- your 1 mark is kept "
+              "there; PdfPane: Reload in that tab tries again" in line(u2))
+        BACKEND.gate.clear()            # u2 is loading at its refresh
+        close(u1, "nein")               # u2 is the heir now
+        sublime.drain()                 # _finish_hand_over and its refresh
+        loading = V.for_view(u2) is not None and not loaded(u2)
+        at_hand_over = line(u2)
+        BACKEND.geometry_fails = variant == "fails"
+        BACKEND.gate.set()
+        wait_for(lambda: V.for_view(u2) is None or loaded(u2))
+        BACKEND.geometry_fails = False
+        after = line(u2)
+        if variant == "fails":
+            check("row 64: F2, a kept heir and a clone: \"this tab\" on the "
+                  "heir, \"its other tab ... Reload in that tab\" on the "
+                  "clone", f2, "%r / %r" % (line(u1), line(u2)))
+        check("row 64: %s: the next heir, still loading at the hand-over, "
+              "reads \"this tab\" from _finish_hand_over on" % variant,
+              loading and "is not open in this tab" in at_hand_over,
+              "loading=%s %r" % (loading, at_hand_over))
+        if variant == "fails":
+            check("row 64: its load fails asynchronously: _kept leaves "
+                  "\"this tab\"", is_kept(u2)
+                  and "is not open in this tab -- your 1 mark is kept in it"
+                  in after, repr(after))
+        else:
+            check("row 64: its load lands: the \"not open\" line is gone",
+                  loaded(u2) and not after, repr(after))
+
+
+@row(65)
+def _():
+    path = copy_of("e2 saved.pdf")
+    view = restored(path, 1)
+    away = path + " away"
+    os.rename(path, away)
+    rebuilt()                   # E2: not there right now
+    menu_save(view)                     # K4: missing, no Viewer
+    before = line(view)
+    os.rename(away, path)
+    reload_tab(view)
+    wait_for(lambda: loaded(view))
+    after = line(view)
+    check("row 65: E2, File > Save: the remedy goes through Reload",
+          before.endswith("found it deleted or moved; PdfPane: Reload when "
+                          "it is back, then save again"), repr(before))
+    check("row 65: then Reload: the remedy is rewritten for a Viewer",
+          loaded(view) and after.endswith(
+              "found it deleted or moved; save again when it is back"),
+          repr(after))
+
+
+@row(66)
+def _():
+    path = encrypted("linearized.pdf", linearized=True)
+    tail = P.looks_encrypted(path)
+    view = restored(path, 1)
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    asked = len(PANELS.shown)
+    PANELS.answer(PASSWORD)
+    wait_for(lambda: loaded(view), 20)
+    viewer = V.for_view(view)
+    check("row 66: F5, a linearized encrypted kept tab (the tail test says "
+          "no): one prompt, and it loads, its mark back",
+          not tail and asked == 1 and loaded(view)
+          and len(viewer.pending) == 1,
+          "tail=%s asked=%d loaded=%s" % (tail, asked, loaded(view)))
+
+
+@row(67)
+def _():
+    path = copy_of("past tense.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    mark(viewer)
+    read_only(path)
+    first = close(view, "ja")
+    writable(path)                      # the cause is gone; nothing re-asks
+    mark(viewer)                        # a third mark
+    check("row 67: F6, a read-only refusal, chmod, a third mark: the line "
+          "is in the past tense, and true", first == "stayed" and line(view)
+          == "PdfPane: your 3 marks are not in past tense.pdf yet -- the "
+          "last save attempt found it read-only; clear that, then save "
+          "again", repr(line(view)))
+
+
+def refused_then_kept(name, cause):
+    """A refusal for `cause` while the tab is loaded, then Don't Save, and
+    the clone the tab goes to is kept (its load fails)."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    heir = clone(view)
+    real = savenet.why_unwritable
+    if cause == "read-only":
+        read_only(path)
+    else:
+        error = OSError(13, "refused")
+        error.winerror = {"held": 32, "denied": 5}[cause]
+        BACKEND.write_fails = error
+
+        def opener(p, mode):
+            raise error
+        savenet.why_unwritable = functools.partial(real, opener=opener)
+    try:
+        result = close(view, "ja")
+    finally:
+        savenet.why_unwritable = real
+        BACKEND.write_fails = None
+    loaded_line = line(view)
+    BACKEND.geometry_fails = True
+    close(view, "nein")
+    wait_for(lambda: not heir.valid or err(heir))
+    BACKEND.geometry_fails = False
+    writable(path)
+    return result, loaded_line, heir
+
+
+@row(68)
+def _():
+    steps = {"read-only": ("clear that, then save again",
+                           "clear that, then PdfPane: Reload and save again"),
+             "held": ("close it there, then save again",
+                      "close it there, then PdfPane: Reload and save again"),
+             "denied": ("save again when it can be written",
+                        "PdfPane: Reload, then save again when it can be "
+                        "written")}
+    for cause, (with_viewer, without) in sorted(steps.items()):
+        reset()
+        result, before, heir = refused_then_kept("then kept %s.pdf" % cause,
+                                                 cause)
+        check("row 68: E-8, refused %s, then the tab kept: \"%s\""
+              % (cause, without), result == "stayed"
+              and before.endswith("; " + with_viewer) and is_kept(heir)
+              and line(heir).endswith("; " + without),
+              "%r -> %r" % (before, line(heir)))
+    reset()
+    path, heir, _ = kept_heir("kept then deleted.pdf")
+    os.remove(path)
+    menu_save(heir)
+    check("row 68: missing with no Viewer: \"PdfPane: Reload when it is "
+          "back, then save again\"", line(heir).endswith(
+              "found it deleted or moved; PdfPane: Reload when it is back, "
+              "then save again"), repr(line(heir)))
+    reset()
+    path = copy_of("read only then reloaded.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    close(view, "ja")
+    before = line(view)
+    V.shutdown()                        # a plugin reload: the line is shown
+    V._tried.clear()
+    BACKEND.geometry_fails = True
+    rebuilt()
+    tried_once_more(view, STARTS.count(view.id()) - 1)
+    BACKEND.geometry_fails = False
+    check("row 68: minor 5 by a plugin reload whose load fails: _kept "
+          "rewrites the remedy for no Viewer",
+          before.endswith("; clear that, then save again") and is_kept(view)
+          and line(view).endswith(
+              "; clear that, then PdfPane: Reload and save again"),
+          "%r -> %r" % (before, line(view)))
+    writable(path)
+
+
+@row(69)
+def _():
+    path, heir, _ = kept_heir("no marks kept.pdf", marks=0)
+    BACKEND.geometry_fails = True
+    before = STARTS.count(heir.id())
+    reload_tab(heir)
+    tried_once_more(heir, before)
+    kept = is_kept(heir)
+    V._tried.clear()
+    before = STARTS.count(heir.id())
+    rebuilt()
+    tried_once_more(heir, before)
+    BACKEND.geometry_fails = False
+    check("row 69: S8 (C11), a kept heir with no mark: a failed Reload keeps "
+          "it, a failed rebuild_views closes it", kept and not heir.valid,
+          "kept=%s valid=%s" % (kept, heir.valid))
+
+
+@row(70)
+def _():
+    # v3.11: both saves refused "not open": dirty throughout, the text as
+    # it was. Revert: the close scope (the first save goes on: K0 writes
+    # KEPT_TEXT).
+    path, heir, _ = kept_heir("saved twice.pdf")
+    text = heir.buf.text
+    menu_save(heir)
+    first = heir.is_dirty() and heir.buf.text == text
+    run_for(1500)
+    menu_save(heir)
+    check("row 70: [model, IDENT=1] two File > Saves on a kept heir: both "
+          "refused, dirty throughout, the text unchanged",
+          first and heir.is_dirty() and heir.buf.text == text,
+          "first=%s second=%s" % (first, heir.is_dirty()))
+
+@row(72)
+def _():
+    path = copy_of("project.pdf")
+    view = project_tab(path)
+    L.on_load(view)
+    wait_for(lambda: loaded(view))
+    check("row 72: K6 rule 2a, a project tab's on_load gives it a Viewer",
+          loaded(view) and view.id() in V._tried, "loaded=%s" % loaded(view))
+
+
+@row(73)
+def _():
+    path = copy_of("project pending.pdf")
+    view = project_tab(path)
+    saved = V._discovery_started
+    V._backend, V._backend_error, V._discovery_started = None, None, True
+    try:
+        L.on_load(view)
+        sublime.drain()
+        before = V.for_view(view) is None and not STARTS
+        V._discovered(BACKEND, None)    # discovery answers
+        sublime.drain()
+    finally:
+        V._backend, V._backend_error = BACKEND, None
+        V._discovery_started = saved
+    wait_for(lambda: loaded(view))
+    check("row 73: K6 with discovery pending: nothing yet, then ONE Viewer "
+          "once it answers", before and STARTS == [view.id()]
+          and loaded(view), "before=%s starts=%r" % (before, STARTS))
+
+
+@row(74)
+def _():
+    # v3.10: a clean marked arrival is Sublime's own decision (Ja or Nein
+    # at the box, hot_exit_projects off): the list goes, no dot. A dirty
+    # one is hot exit's keep: the list stays. Revert: judge_restored made a
+    # no-op flips the clean arm (dirty, mirror 1). The dirty arm holds page
+    # lines, as v39rig measured, so it stands on either of the judge's two
+    # signs alone (is_dirty() is pinned by t310more's T21).
+    path = copy_of("project marked.pdf")
+    clean = project_tab(path, marks=1)
+    BACKEND.geometry_fails = True
+    L.on_load(clean)
+    clean_at_once = clean.is_dirty()
+    tried_once_more(clean, 0)
+    dropped = (not clean.settings().get("pdf_pane_pending")
+               and not (clean.valid and clean.is_dirty()))
+    path2 = copy_of("project marked dirty.pdf")
+    hot = project_tab(path2, marks=1, dirty=True)
+    L.on_load(hot)
+    hot_at_once = hot.is_dirty()
+    tried_once_more(hot, 0)
+    BACKEND.geometry_fails = False
+    check("row 74: K6 v3.10, a marked project tab whose load fails: clean "
+          "arrival dropped (no mark, no dot); dirty arrival kept, dirty, "
+          "mirror 1",
+          not clean_at_once and dropped
+          and hot_at_once and is_kept(hot) and hot.is_dirty()
+          and mirror(hot) == 1,
+          "clean: at once=%s dropped=%s valid=%s | dirty: at once=%s "
+          "kept=%s dirty=%s mirror=%s" % (
+              clean_at_once, dropped, clean.valid, hot_at_once,
+              is_kept(hot), hot.is_dirty(), mirror(hot)))
+
+
+@row(75)
+def _():
+    path, heir, _ = kept_heir("kept twice.pdf", marks=0)
+    BACKEND.geometry_fails = True
+    before = STARTS.count(heir.id())
+    reload_tab(heir)
+    tried_once_more(heir, before)
+    before = STARTS.count(heir.id())
+    heir.buf.text = read(path).decode("latin-1")   # a re-read: on_load
+    heir.buf.modified = False
+    L.on_load(heir)
+    sublime.drain()
+    tried_once_more(heir, before)
+    BACKEND.geometry_fails = False
+    check("row 75: K6 rule 2b, a no-mark tab kept by a failed Reload, then "
+          "on_load: it stays, not retried",
+          is_kept(heir) and STARTS.count(heir.id()) == before,
+          "valid=%s attempts=%d" % (heir.valid,
+                                    STARTS.count(heir.id()) - before))
+
+
+@row(76)
+def _():
+    path = encrypted("opened locked.pdf")
+    V._open_pdf(WIN, path, False, None)
+    view = WIN.find_open_file(path)
+    wait_for(lambda: PANELS.shown, 20)
+    before = STARTS.count(view.id())
+    L.on_load(view)
+    sublime.drain()
+    if STARTS.count(view.id()) > before:
+        wait_for(lambda: len(PANELS.shown) > 1, 20)
+    check("row 76: W15, an _open_pdf tab asked in place, then on_load: one "
+          "prompt", len(PANELS.shown) == 1 and view.valid
+          and STARTS.count(view.id()) == before, repr(PANELS.shown))
+    PANELS.cancel()
+    sublime.drain()
+
+
+@row(78)
+def _():
+    for marks in (0, 1):
+        reset()
+        path = copy_of("e2 back %d.pdf" % marks)
+        data = read(path)
+        view = restored(path, marks, clean=not marks)
+        os.remove(path)
+        rebuilt()
+        tried = view.id() in V._tried
+        cut = data[:len(data) // 10]    # back, mid-compile
+        with open(path, "wb") as fh:
+            fh.write(cut)
+        view.buf.text, view.buf.modified = cut.decode("latin-1"), False
+        before = STARTS.count(view.id())
+        L.on_load(view)
+        sublime.drain()
+        tried_once_more(view, before)
+        check("row 78: E-2, E2 with %d mark(s): in _tried after "
+              "rebuild_views; the PDF back and an on_load: it stays (2b)"
+              % marks, tried and is_kept(view)
+              and STARTS.count(view.id()) == before
+              and mirror(view) == marks,
+              "tried=%s valid=%s" % (tried, view.valid))
+
+
+@row(80)
+def _():
+    # (a), (b): Q-control-midcompile.
+    path, heir, _ = kept_heir("compiled.pdf")
+    data = read(path)
+    before = annots(path)
+    rewritten(path, data[:len(data) // 2])        # mid-compile
+    partial = not V.complete_on_disk(path)
+    attempts = STARTS.count(heir.id())
+    activate(heir)
+    tried_once_more(heir, attempts)
+    mid = partial and STARTS.count(heir.id()) == attempts and is_kept(heir)
+    rewritten(path, data)                         # the compile finished
+    activate(heir)
+    wait_for(lambda: loaded(heir))
+    run_for(1500)
+    if loaded(heir):
+        ctrl_s(heir)
+    check("row 80: [model; rig K9] K7, a kept heir, its compile finished: "
+          "the activation reopens it, the mark is written",
+          loaded(heir) and annots(path) == before + 1,
+          "loaded=%s %d -> %d" % (loaded(heir), before, annots(path)))
+    check("row 80: mid-compile: nothing", mid,
+          "partial=%s attempts=%d" % (partial, STARTS.count(heir.id())
+                                      - attempts))
+    # (c): Q-e2-file-back.
+    reset()
+    path = copy_of("e2 file back.pdf")
+    view = restored(path, 1)
+    away = path + " away"
+    os.rename(path, away)
+    rebuilt()
+    os.rename(away, path)
+    activate(view)
+    wait_for(lambda: loaded(view))
+    check("row 80: E2's file back: the activation loads it",
+          loaded(view) and len(V.for_view(view).pending) == 1,
+          "loaded=%s" % loaded(view))
+    # (d): Q-project-activated-first.
+    reset()
+    path = copy_of("project activated.pdf")
+    view = project_tab(path)
+    BACKEND.geometry_fails = True
+    activate(view)
+    sublime.drain()
+    untouched = not STARTS and is_kept(view)
+    L.on_load(view)                     # rule 2a, as before Q-ACT
+    tried_once_more(view, 0)
+    BACKEND.geometry_fails = False
+    check("row 80: a project tab activated before its on_load: untouched",
+          untouched, "attempts=%d" % len(STARTS))
+    # (e): Q-heir-activated-before-tick.
+    reset()
+    path = encrypted("heir locked.pdf")
+    V._open_pdf(WIN, path, False, None, PASSWORD)
+    view = WIN.find_open_file(path)
+    wait_for(lambda: loaded(view), 20)
+    run_for(1500)
+    mark(V.for_view(view))
+    heir = clone(view)
+    L.on_pre_close(view)                # Don't Save: the keys now, the
+    view.valid = False                  # Viewer a tick later
+    activate(heir)                      # Sublime focuses the clone
+    wait_for(lambda: loaded(heir), 20)
+    run_for(500)
+    check("row 80: a heir activated before _finish_hand_over: no prompt, "
+          "it loads with the password, pending 1",
+          not PANELS.shown and loaded(heir)
+          and len(V.for_view(heir).pending) == 1,
+          "%r loaded=%s" % (PANELS.shown, loaded(heir)))
+    # (f): Q-persistent-failure.
+    reset()
+    path, heir, _ = kept_heir("persistent.pdf")
+    BACKEND.geometry_fails = True
+    attempts = STARTS.count(heir.id())
+    for _ in range(10):
+        activate(heir)
+        tried_once_more(heir, STARTS.count(heir.id()) - 1)
+    BACKEND.geometry_fails = False
+    check("row 80: a persistent failure on an unchanged file: 10 "
+          "activations, 0 reopens",
+          STARTS.count(heir.id()) == attempts and is_kept(heir),
+          "reopens=%d" % (STARTS.count(heir.id()) - attempts))
+    # (g): Q-cancel-returns-focus, as specified and with the file written
+    # again in every round (which the file test alone lets through).
+    for rewrite in (False, True):
+        reset()
+        path = encrypted("cancelled %s.pdf" % rewrite, linearized=True)
+        view = restored(path, 1)
+        rebuilt()
+        wait_for(lambda: PANELS.shown, 20)
+        for _ in range(5):
+            PANELS.cancel()
+            sublime.drain()
+            if rewrite:
+                rewritten(path)
+            asked = len(PANELS.shown)
+            attempts = STARTS.count(view.id())
+            activate(view)              # the focus is back on the tab
+            if STARTS.count(view.id()) > attempts:
+                wait_for(lambda: len(PANELS.shown) > asked, 20)
+        check("row 80: a linearized locked tab, Cancel and the focus back, 5 "
+              "rounds%s: 1 prompt, 1 geometry run" % (
+                  ", the file written again each time" if rewrite else ""),
+              len(PANELS.shown) == 1 and STARTS.count(view.id()) == 1
+              and is_kept(view) and mirror(view) == 1,
+              "prompts=%d runs=%d" % (len(PANELS.shown),
+                                      STARTS.count(view.id())))
+    # (h): Q-click-during-prompt, the same two ways.
+    for rewrite in (False, True):
+        reset()
+        path = encrypted("clicked %s.pdf" % rewrite, linearized=True)
+        view = restored(path, 0, clean=True)
+        rebuilt()
+        wait_for(lambda: PANELS.shown, 20)
+        if rewrite:
+            rewritten(path)
+        attempts = STARTS.count(view.id())
+        activate(view)                  # a click on the tab while it is asked
+        if STARTS.count(view.id()) > attempts:
+            wait_for(lambda: len(PANELS.shown) > 1 or not view.valid, 20)
+        stays = view.valid
+        PANELS.answer(PASSWORD)
+        wait_for(lambda: loaded(view), 20)
+        check("row 80: a click on a no-mark locked tab while it is asked%s: "
+              "it stays, and the answer opens it" % (
+                  ", its file written again" if rewrite else ""),
+              stays and loaded(view) and len(PANELS.shown) == 1,
+              "stays=%s loaded=%s %r" % (stays, loaded(view), PANELS.shown))
+
+
+@row(81)
+def _():
+    path, heir, _ = kept_heir("box reload.pdf")
+    data = read(path)
+    rewritten(path)                     # what Sublime's box is about
+    activate(heir)                      # the box hands back: before the bytes
+    wait_for(lambda: loaded(heir))
+    reopened = loaded(heir)
+    heir.buf.text = data.decode("latin-1")    # its Reload: the bytes, no event
+    viewer = V.for_view(heir)
+    if viewer is not None:
+        viewer.poll()
+        sublime.drain()
+    check("row 81: [model; rig K9(d)] Sublime's box Reload on a kept tab: K7 "
+          "reopens it at the activation, and the poll's repair takes the "
+          "bytes back", reopened and viewer.buffer_is_ours()
+          and heir.is_dirty() and len(viewer.pending) == 1,
+          "reopened=%s" % reopened)
+
+
+@row(83)
+def _():
+    link = os.path.join(ROOT, "TEMP LINK")
+    if not os.path.islink(link):
+        os.symlink(TEMP, link)
+    results = {}
+    for kind in ("decoy", "refusal"):
+        reset()
+        path = copy_of("timer %s.pdf" % kind)
+        view, viewer = open_tab(path)
+        RESOLVED[0] = True
+        tempfile.tempdir = link
+        try:
+            if kind == "decoy":
+                menu_save(view, withhold_post=True)
+            else:
+                no_room(lambda: menu_save(view, withhold_post=True))
+            during = view.file_name()
+            run_for(6000)
+        finally:
+            tempfile.tempdir = TEMP
+            RESOLVED[0] = False
+        # Sublime's form of the name, which is not the string we gave.
+        results[kind] = (during != path
+                         and during == os.path.realpath(during),
+                         view.file_name() == path)
+    check("row 83: UNREAL option, on_post_save withheld and the name "
+          "resolved by Sublime: the timer puts it back, for the decoy and "
+          "for REFUSAL", all(a and b for a, b in results.values())
+          and os.path.realpath(link) != link
+          and os.path.realpath(REFUSAL_FOLDER) != REFUSAL_FOLDER,
+          repr(results))
+    reset()
+    path = copy_of("timer moved.pdf")
+    view, viewer = open_tab(path)
+    menu_save(view, withhold_post=True)
+    decoy = view.file_name()
+    elsewhere = os.path.join(os.path.dirname(path), "detached.txt")
+    view.buf.name = elsewhere           # some other code moved the tab
+    run_for(6000)
+    check("row 83: a tab moved elsewhere before the 5 s: the timer leaves it",
+          view.file_name() == elsewhere, repr(view.file_name()))
+    view.buf.name = path
+    if os.path.exists(decoy):
+        os.remove(decoy)                # nothing put it back, so nothing
+                                        # removed it either
+
+
+@row(84)
+def _():
+    path = copy_of("rerun.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    before = view.buf.text
+    V.VIEWERS.clear()                   # a module re-run retired the Viewer,
+    BACKEND.gate.clear()                # its picture still on the page lines
+    rebuilt()                   # K0, then attach (its load held)
+    kept_lines = view.buf.text == before and view.is_dirty()
+    BACKEND.gate.set()
+    wait_for(lambda: loaded(view))
+    viewer.close()
+    check("row 84: [model] K0 on a dirty marked tab with no registered "
+          "Viewer: the page lines untouched", kept_lines,
+          "%d -> %d chars" % (len(before), len(view.buf.text)))
+
+
+
+# ------------------------------------- v3.10 / v3.11: Sublime's own decision
+
+import sublime_plugin as SP             # noqa: E402  (the seen set lives here)
+
+
+def new_host():
+    """A Sublime start: a new plugin host has met no view."""
+    SP.__dict__.pop("_pdfpane_views_seen", None)
+
+
+def sublime_restored(path, marks=1, dirty=False, text=None):
+    """A tab as Sublime hands it back (v39rig "Restored dirty or clean"):
+    dirty with PdfPane's page lines (hot exit kept the buffer), or clean
+    with the PDF's bytes (Sublime read the file); keyed, the mirror."""
+    if text is None:
+        text = "\n" * 3 if dirty else read(path).decode("latin-1")
+    buf = Buf(path, text, modified=dirty, scratch=not dirty)
+    # Sublime's state for a restored buffer: the file's -- read from it
+    # (clean), or carried by hot exit from a session whose buffer had it
+    # (dirty; v3.12 keeps it so; premise P5, rig V312-5).
+    buf.state = ("read", path)
+    buf.read_only = True
+    view = View(buf, WIN)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    if marks:
+        view.settings().set("pdf_pane_pending",
+                            [dict(ITEM) for _ in range(marks)])
+    return view
+
+
+def written_once(name):
+    """A PDF whose one mark a save has already written: before + 1."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    count = annots(path)
+    reset()
+    return path, count
+
+
+def dropped(view):
+    return (mirror(view) == 0 and not view.is_dirty()
+            and view.is_scratch() and not line(view))
+
+
+@row(121)
+def _():
+    # T1-T6: a clean restore with a list is Sublime's drop. Revert:
+    # judge_restored a no-op (Ja 3 -> 4; Nein the declined mark back). Also
+    # pins plugin_loaded's judge (W1): nothing else judges at a restart.
+    for answer in ("ja", "nein"):
+        if answer == "ja":
+            path, before = written_once("restored ja.pdf")
+        else:
+            path = copy_of("restored nein.pdf")
+            before = annots(path)
+        new_host()
+        view = sublime_restored(path, marks=1, dirty=False)
+        rebuilt()
+        wait_for(lambda: loaded(view))
+        gone = dropped(view)
+        menu_save(view)
+        run_for(1500)
+        check("row 121: a clean restore with a list (%s): dropped, no dot, "
+              "and the next save writes nothing" % answer,
+              gone and annots(path) == before,
+              "dropped=%s mirror=%d dirty=%s %d -> %d" % (
+                  gone, mirror(view), view.is_dirty(), before,
+                  annots(path)))
+        reset()
+
+
+@row(122)
+def _():
+    # T5, T7, T9, T15-T17, T21: a dirty restore is hot exit's keep. Revert:
+    # is_dirty() not read: the arm holding the PDF's bytes (T21: the box's
+    # Reload, RC-K4(2)) is dropped; the page-line arm stands on the content.
+    for shape in ("page lines", "the PDF's bytes"):
+        path = copy_of("kept dirty %s.pdf" % shape)
+        before = annots(path)
+        new_host()
+        view = sublime_restored(
+            path, marks=1, dirty=True,
+            text=None if shape == "page lines" else read(path).decode(
+                "latin-1"))
+        rebuilt()
+        wait_for(lambda: loaded(view))
+        kept = unwritten(view) == 1 and view.is_dirty()
+        ctrl_s(view)
+        run_for(1500)
+        check("row 122: a dirty restore (%s): kept, dirty, written once"
+              % shape, kept and annots(path) == before + 1,
+              "kept=%s %d -> %d" % (kept, before, annots(path)))
+        reset()
+
+
+@row(123)
+def _():
+    # T18, T20: v3.10's first load over an older PdfPane's live tab, clean
+    # over its list (8c97e84's B17): its buffer is PdfPane's text, so it is
+    # never judged. Revert: the content sign off (both dropped); as
+    # "anything but newlines" (the decoy arm dropped).
+    for shape in ("page lines", "the find decoy"):
+        path = copy_of("older %s.pdf" % shape)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if shape == "the find decoy":
+            view.buf.text = " %PDF-1.7 search" + view.buf.text
+        view.buf.modified = False
+        V.shutdown()                    # the module reloaded
+        new_host()                      # ... and its set is new
+        rebuilt()
+        check("row 123: an unseen live tab holding %s, clean over a list: "
+              "kept" % shape, mirror(view) == 1, "mirror=%d" % mirror(view))
+        reset()
+
+
+@row(124)
+def _():
+    # T19 / A6: a reload judges nothing a host has seen, even a tab whose
+    # buffer Sublime re-read clean (Revert). The tab is seen because
+    # prepare_view said so. Revert: the seen set per module (R4), or
+    # prepare_view not calling seen (W4).
+    path = copy_of("reverted.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    view.buf.text = read(path).decode("latin-1")
+    view.buf.modified = False
+    V.shutdown()                        # a plugin reload, the same host
+    rebuilt()
+    check("row 124: a reload over a seen tab holding the file's bytes, "
+          "clean: kept", mirror(view) == 1, "mirror=%d" % mirror(view))
+
+
+@row(125)
+def _():
+    # T12 under v3.12: right after a save Sublime reads the PDF back (the
+    # read-back, at the put-back); a mark waits for its on_load, then makes
+    # the tab dirty at once over a state that is the PDF's -- no box (row
+    # 140). Revert: no read-back at the put-back (the box, as v3.11).
+    path = copy_of("marked after.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)
+    reading = V.reading_back(view)
+    run_for(200)                        # the read's on_load
+    done = not V.reading_back(view) and view.buf.state == ("read", path)
+    mark(viewer)
+    check("row 125: a save reads the PDF back; then a mark: dirty at once",
+          reading and done and view.is_dirty(),
+          "reading=%s done=%s dirty=%s" % (reading, done, view.is_dirty()))
+    reset()
+    # M1: a Save As whose copy cannot be written: Sublime called the buffer
+    # saved at the target; K0 before anything snapshots it. Revert: no
+    # keep_marked_dirty in _finish_save_as.
+    path = copy_of("save as fails.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(os.path.dirname(path), "a failed copy.pdf")
+    view.buf.name = target
+    BACKEND.write_fails = OSError(13, "Permission denied")
+    try:
+        menu_save(view)
+        run_for(200)                    # v3.12: K0 at the read-back's on_load
+        dirty = view.is_dirty()
+    finally:
+        BACKEND.write_fails = None
+    check("row 125: M1, Save As whose copy fails: dirty once the document "
+          "is read back, the mark pending", dirty and unwritten(view) == 1,
+          "dirty=%s pending=%d" % (dirty, unwritten(view)))
+
+
+@row(126)
+def _():
+    # The touch: one change Sublime counts, read-only lifted around it and
+    # restored, the text as it was, inside the find's busy guard (L2).
+    # Revert: the read-only lift off (R6: refused, clean), the guard off.
+    path = copy_of("touched.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)
+    run_for(200)                        # v3.12: the read-back ends first
+    view.buf.modified = False
+    text, seen_busy = view.buf.text, []
+    real = view.run_command
+
+    def spy(name, args=None):
+        if name == "pdf_pane_touch":
+            seen_busy.append((viewer.is_busy, view.buf.read_only))
+        return real(name, args)
+    view.run_command = spy
+    try:
+        mark(viewer)
+    finally:
+        view.run_command = real
+    check("row 126: the touch: dirty, the text unchanged, read-only again, "
+          "inside busy() with read-only lifted",
+          view.is_dirty() and view.buf.text == text and view.buf.read_only
+          and seen_busy == [(True, False)], repr(seen_busy))
+
+
+@row(127)
+def _():
+    # T8, the accepted boundary, pinned both ways: a crash just after a save
+    # restores the written list DIRTY; it is kept and the next save writes
+    # the mark again. A change either way fails it.
+    path, before = written_once("crashed after.pdf")
+    new_host()
+    view = sublime_restored(path, marks=1, dirty=True)
+    rebuilt()
+    wait_for(lambda: loaded(view))
+    ctrl_s(view)
+    run_for(1500)
+    check("row 127: [boundary, accepted] the crash after a save: kept, and "
+          "written a second time", annots(path) == before + 1,
+          "%d -> %d" % (before, annots(path)))
+
+
+@row(129)
+def _():
+    # v3.11, H1: the window's close button, the last window's (hot exit
+    # off) and Quick Switch reach no command hook. Ja's save cannot write
+    # the marks (read-only; still loading; a kept tab): refused, one box,
+    # the window stays, dirty, the marks pending, the line. Revert: the
+    # refusal only while a close is in flight (v3.10): the save goes on,
+    # the window closes, and the reopen is dropped -- lost (V310-9).
+    for cause in ("read-only", "loading", "not open"):
+        if cause == "read-only":
+            path = copy_of("closed window ro.pdf")
+            view, viewer = open_tab(path)
+            mark(viewer)
+            read_only(path)
+        elif cause == "loading":
+            path = copy_of("closed window loading.pdf")
+            original, viewer = open_tab(path)
+            mark(viewer)
+            view = clone(original)
+            BACKEND.gate.clear()        # the heir's load is held
+            close(original, "nein")
+            sublime.drain()
+        else:
+            path, view, _ = kept_heir("closed window kept.pdf")
+        WIN.active = view
+        del BOXES[:]
+        stayed = not close_all(WIN, None)
+        check("row 129: hookless window close, Ja, %s: refused, one box, "
+              "the window stays, dirty, the mark kept, the line" % cause,
+              stayed and view.valid and len(BOXES) == 1 and view.is_dirty()
+              and unwritten(view) == 1 and line(view),
+              "stayed=%s boxes=%d dirty=%s pending=%d %r" % (
+                  stayed, len(BOXES), view.is_dirty(), unwritten(view),
+                  line(view)))
+        BACKEND.gate.set()
+        writable(path)
+        reset()
+
+
+@row(130)
+def _():
+    # M3: a restored tab still loading at plugin_loaded is not judged, not
+    # seen and not attached; its on_load judges it, then attaches it.
+    # Revert: the loading skip off (judged on an empty buffer: the content
+    # says PdfPane's, the stale list is kept -- as 8c97e84).
+    path, before = written_once("loading at start.pdf")
+    new_host()
+    view = sublime_restored(path, marks=1, dirty=False, text="")
+    view.buf.loading = True
+    V.judge_all()
+    rebuilt()
+    waited = (mirror(view) == 1 and V.for_view(view) is None
+              and view.id() not in V._tried)
+    view.buf.text = read(path).decode("latin-1")
+    view.buf.loading = False
+    L.on_load(view)
+    wait_for(lambda: loaded(view))
+    gone = dropped(view)
+    menu_save(view)
+    run_for(1500)
+    check("row 130: M3, restored clean and still loading: left to its "
+          "on_load, then dropped and attached; the next save writes nothing",
+          waited and gone and loaded(view) and annots(path) == before,
+          "waited=%s dropped=%s %d -> %d" % (waited, gone, before,
+                                             annots(path)))
+
+
+@row(132)
+def _():
+    # S-B with a slow read (a large PDF): a mark lands while Sublime still
+    # reads the PDF back after a save. K0 waits for the read's on_load, so
+    # the buffer is clean when Sublime checks it (a silent reload, no box),
+    # and dirty after. Revert: K0 not deferred while reading (X3: the touch
+    # meets the decoy's state -- the box).
+    path = copy_of("large read.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    run_for(2000)                       # the open's own checks are over
+    READ_MS[0] = 3000                   # the read outlasts Sublime's check
+    ctrl_s(view)
+    run_for(500)
+    mark(viewer)                        # by the API, past the commands' hold
+    mid = view.is_dirty()
+    run_for(4000)
+    check("row 132: a mark during a slow read-back: clean until its on_load, "
+          "then dirty; no \"changed on disk\" box",
+          not mid and view.is_dirty() and unwritten(view) == 1 and not CHANGED,
+          "mid=%s dirty=%s changed=%r" % (mid, view.is_dirty(), CHANGED))
+
+
+@row(133)
+def _():
+    # F2 (his decision): Save As of a read-only marked PDF writes a WRITABLE
+    # copy, so the mark is written. Revert: the copy keeps the mode (X5).
+    path = copy_of("read only original.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    read_only(path)
+    target = os.path.join(os.path.dirname(path), "a writable copy.pdf")
+    view.buf.name = target
+    menu_save(view)
+    run_for(200)
+    check("row 133: F2, Save As of a read-only PDF: a writable copy holding "
+          "the mark; the tab on the copy, clean, no box",
+          annots(target) == before + 1 and os.access(target, os.W_OK)
+          and view.file_name() == target and not view.is_dirty()
+          and not BOXES,
+          "%d -> %d writable=%s dirty=%s" % (
+              before, annots(target), os.access(target, os.W_OK),
+              view.is_dirty()))
+    writable(path)
+
+
+@row(134)
+def _():
+    # F2: a Save As whose copy still cannot be written fails visibly: the
+    # save line (it stays until the marks are written), a true message
+    # about the target, the tab back on the document and dirty after the
+    # read-back, no box. Revert: no save line (X6).
+    path = copy_of("copy fails.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(os.path.dirname(path), "copy that fails.pdf")
+    view.buf.name = target
+    BACKEND.write_fails = OSError(28, "No space left on device")
+    try:
+        menu_save(view)
+    finally:
+        BACKEND.write_fails = None
+    run_for(200)
+    said = line(view)
+    true_text = any("a copy of copy fails.pdf without your marks" in m
+                    for m in STATUS)
+    check("row 134: F2, a Save As whose copy fails: the line, a true "
+          "message, back on the document, dirty, no box",
+          "copy that fails.pdf" in said and true_text
+          and view.file_name() == path and view.is_dirty()
+          and unwritten(view) == 1,
+          "%r true=%s dirty=%s" % (said, true_text, view.is_dirty()))
+
+
+@row(135)
+def _():
+    # Row 907 of the v3.11 attack: Save As of a kept tab failed with no
+    # word. Now it fails visibly: refused, one box (naming the target),
+    # the "not open" line, back on the document, dirty, nothing at the
+    # target. Revert: the old divert (X7: no box, no line, and K0's dirty
+    # put-back over the decoy's state -- "changed on disk").
+    path, heir, _ = kept_heir("kept save as.pdf")
+    target = os.path.join(os.path.dirname(path), "kept copy.pdf")
+    heir.buf.name = target
+    del BOXES[:]
+    menu_save(heir)
+    run_for(200)
+    check("row 135: Save As of a kept tab: refused, one box, the \"not "
+          "open\" line, back on the document, dirty, nothing at the target",
+          len(BOXES) == 1 and "is not open in this tab" in line(heir)
+          and heir.file_name() == path and heir.is_dirty()
+          and not os.path.exists(target),
+          "boxes=%d %r name=%s" % (len(BOXES), line(heir),
+                                   os.path.basename(heir.file_name() or "")))
+
+
+@row(136)
+def _():
+    # The hold: a mark command while Sublime reads the PDF back does
+    # nothing but say so; after the read's on_load it works. Revert: the
+    # commands' guard off (X4: the undo runs mid-read).
+    path = copy_of("held undo.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)
+    reading = V.reading_back(view)
+    del STATUS[:]
+    P.PdfPaneUndoMarkCommand(view).run(None)
+    held = (reading and not viewer.pending
+            and any("being read back" in m for m in STATUS))
+    run_for(200)
+    P.PdfPaneUndoMarkCommand(view).run(None)
+    check("row 136: a mark command during a read-back waits (the line); "
+          "after its on_load it runs",
+          held and len(viewer.pending) == 1
+          and viewer.pending[0].op == "remove",
+          "held=%s pending=%r" % (held, [m.op for m in viewer.pending]))
+
+
+# ------------------------------------------------- the once-only option
+
+def once_only():
+    """UNREAL option, shown and never counted: on_pre_save once per buffer,
+    for the view the save started in. What rows 13 and 30 depend on."""
+    for number in (13, 30):
+        reset()
+        HOOKS[0] = "once"
+        PREFIX[0] = "[once-only option, not counted] "
+        failed = len(FAIL)
+        try:
+            ROWS[number]()
+        except Exception as e:
+            print("row %d raised under once-only: %r" % (number, e))
+        HOOKS[0] = "per-view"
+        PREFIX[0] = ""
+        shown = FAIL[failed:]
+        del FAIL[failed:]
+        print("INFO once-only option, row %d: %s" % (
+            number, "holds" if not shown else "does not hold -- " +
+            "; ".join(shown)))
+
+
+# ------------------------------------------------------------------- run
+
+def capture(fn):
+    """What fn prints, still printed."""
+    import io
+    import contextlib
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        fn()
+    out = buffer.getvalue()
+    sys.stdout.write(out)
+    return out
+
+
+wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
+for number in sorted(ROWS):
+    if wanted and number not in wanted:
+        continue
+    reset()
+    check("row %d: the control tab saves intact and writes its mark"
+          % number, control())
+    reset()
+    try:
+        ROWS[number]()
+    except Exception as e:
+        traceback.print_exc()
+        check("row %d ran to its end" % number, False, repr(e))
+    sentinel(number)
+if not wanted or "once" in sys.argv[1:]:
+    once_only()
+reset()
+check("row 71: [model] the lift: no edit refused on a read-only buffer, "
+      "across every row run", not REFUSED_EDITS, repr(REFUSED_EDITS[:5]))
+print("model fallbacks touched (no-ops):", sorted(UNKNOWN))
+print()
+print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+sys.exit(1 if FAIL else 0)

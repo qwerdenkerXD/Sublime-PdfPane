@@ -28,11 +28,11 @@ reload_plugin per file, and the console lines are the measurement.
 Each scenario is followed by the same check, through the shipped
 _open_failed of the viewer module the commands use -- pdfpane's `V`, which
 after a disable and enable is not the one in sys.modules (see unload_all) --
-with a tab whose document turned out locked: the prompt branch runs (its
-"needs a password" line, and pdfpane's prompt_password queues the one-shot
-reopen, unlockable=False) rather than the "could not open" one. The fake
-viewer is the one attribute _open_failed reads (`locked`); the views and
-the window are plain fakes.
+with a tab whose document turned out locked: the tab is kept and asked in
+place (the save net's K2, S3 = B) -- its "needs a password" line, and
+pdfpane's prompt_password(window, path, view) found at the call and called
+for THAT view -- rather than the "could not open" one. The fake viewer is
+what _kept reads (`locked`, `close`); the views and the window are fakes.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 loader_probe.py
@@ -114,28 +114,30 @@ def prompt_asks(scenario):
     V = sys.modules[PKG + ".pdfpane"].V          # the viewer commands use
     _next_view[0] += 1
     view = FakeView(_next_view[0])
-    V.VIEWERS[view.id()] = types.SimpleNamespace(locked=True)
-    # Nothing on disk: unlock() sees no /Encrypt and proceeds straight to
-    # V.open_pdf, whose reopen is one set_timeout -- not drained here.
+    V.VIEWERS[view.id()] = types.SimpleNamespace(locked=True, close=lambda: None)
+    view.set_status = lambda *a: None
+    view.get_status = lambda *a: ""
+    view.is_dirty = lambda: True
+    # The prompt, spied where viewer looks it up: in pdfpane, at the call.
+    pdfpane = sys.modules[PKG + ".pdfpane"]
+    asked, real = [], pdfpane.prompt_password
+    pdfpane.prompt_password = lambda *a, **k: asked.append(a)
     path = os.path.join(REPO, "no-such-dir", "locked.pdf")
     del sublime._pending[:]
     out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        V._open_failed(view, path, "is encrypted and needs a password")
+    try:
+        with contextlib.redirect_stdout(out):
+            V._open_failed(view, path, "is encrypted and needs a password")
+    finally:
+        pdfpane.prompt_password = real
     said = out.getvalue()
-    reopens = [fn for fn in sublime._pending
-               if fn.__qualname__ == "open_pdf.<locals>.<lambda>"]
     del sublime._pending[:]
     check("%s: _open_failed asks for the password" % scenario,
           "needs a password" in said and "could not open" not in said,
           repr(said.strip().splitlines()[:1]))
-    # prompt_password -> open_at(unlockable=False) -> V.open_pdf, whose
-    # lambda carries the one-shot: proof the reopen is pdfpane's.
-    one_shot = [dict(zip(fn.__code__.co_freevars,
-                         (c.cell_contents for c in fn.__closure__)))
-                .get("unlockable") for fn in reopens]
-    check("%s: and pdfpane's prompt queues the one-shot reopen" % scenario,
-          one_shot == [False], "unlockable per reopen: %r" % (one_shot,))
+    check("%s: and pdfpane's prompt is asked for that tab, in place"
+          % scenario, len(asked) == 1 and len(asked[0]) == 3
+          and asked[0][2] is view, "calls: %d" % len(asked))
 
 
 names = plugin_modules()

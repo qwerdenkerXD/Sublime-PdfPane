@@ -73,6 +73,8 @@ READER_STATE = {
                "back",
     "no renderer": "PdfPane: no renderer yet -- see \"PdfPane: "
                    "Self-check\"",
+    "not open": "PdfPane: %s is not open in this tab -- PdfPane: Reload "
+                "tries again; print after that",
 }
 ALREADY = ("PdfPane: already preparing %s for printing (%d of %d) -- "
            "\"PdfPane: Cancel printing\" stops it")

@@ -62,6 +62,7 @@ class FakeView:
         FakeView._next += 1
 
     def id(self): return self.id_
+    def buffer_id(self): return self.id_     # one buffer per fake view
     def is_valid(self): return True
     def window(self): return self.window_
     def file_name(self): return self._name
@@ -77,6 +78,10 @@ class FakeView:
     def size(self): return 0
     def set_scratch(self, flag): self.scratch = flag
     def is_scratch(self): return self.scratch
+    # Sublime's own reading (v3.10 reads it): this fake's scratch is the
+    # switch, and a fake that is not scratch has been touched.
+    def is_dirty(self): return not self.scratch
+    def is_loading(self): return False
     def set_read_only(self, flag): pass
 
     # The tab's caption. Recorded rather than ignored: the adopt step calls
@@ -336,6 +341,7 @@ check("making a mark mirrors it onto the view's settings",
 # prepare_view()'s set_scratch(True) with it.
 view.set_scratch(True)
 v2 = V.Viewer(view, pdf, backend)
+V.VIEWERS[view.id()] = v2            # as attach() registers it (v3.6 fixture)
 v2.layout = v.layout
 v2._load_pending()
 check("a rebuilt viewer takes them back", len(v2.pending) == 1,

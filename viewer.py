@@ -42,16 +42,19 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import threading
 import time
 import traceback
 
 import sublime
+import sublime_plugin
 
 from . import overlay
 from . import pdftext
 from .layout import Layout
+from . import savenet
 from . import scheme
 from . import synctex
 from . import viewport
@@ -978,6 +981,20 @@ def report_no_backend():
           "'PdfPane: Disable auto-open' from the command palette.")
 
 
+def complete_on_disk(path):
+    """True when the file ends in %%EOF within its last 2 KB: the poll's
+    test for a PDF a writer has finished (Viewer._complete_on_disk), and
+    Q-ACT's."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            f.seek(max(0, size - 2048))
+            tail = f.read()
+    except OSError:
+        return False
+    return b"%%EOF" in tail
+
+
 def for_view(view):
     return VIEWERS.get(view.id()) if view else None
 
@@ -988,9 +1005,9 @@ def reader_state(view):
     "ready", or why not: "loading" (no geometry yet, or no Viewer yet while
     discovery or rebuild_views has still to run, at startup and after a
     reload), "missing" (the file is not there right now) or "no renderer".
-    A tab rebuild_views passed over has no Viewer either, and gets the
-    reason rebuild_views gave it rather than "loading", which would never
-    become true.
+    A keyed tab with no Viewer once discovery has answered is "not open":
+    a kept tab (its load failed) or a tick before rebuild_views reaches it.
+    "PdfPane: Reload" opens it; "loading" there would never become true.
     """
     viewer = for_view(view)
     if viewer is None:
@@ -999,7 +1016,9 @@ def reader_state(view):
         path = view.settings().get("pdf_pane_path") if view else None
         if path and not os.path.isfile(path):
             return "missing"
-        return "loading"
+        if _backend is None:
+            return "loading"
+        return "not open"
     if viewer.layout is None:
         return "loading"
     if not os.path.isfile(viewer.path):
@@ -1138,6 +1157,10 @@ class Viewer:
         self.generation = 0         # bumped to invalidate in-flight renders
         self.anchor = None          # (page, fraction) to restore after reflow
         self.mtime = 0.0
+        # What the file is -- savenet.identity() -- so a rename under the
+        # tab can be followed: recorded by stat(), from the first one in
+        # start() on. See follow_rename.
+        self.identity = None
         self.warning = ""
         self.last_extent = None
         self.last_layout = None
@@ -1353,7 +1376,11 @@ class Viewer:
         geometry() is one subprocess, but it is 20 ms on a local file and
         upwards of 350 ms for a PDF on /mnt/c, and this runs while the user is
         looking at the tab appear.
+
+        The file's identity is taken first, so a tab renamed while it is
+        still loading can be followed (follow_rename).
         """
+        self.stat()
         self.view.set_status(
             "pdfpane", "PdfPane: loading %s..." % os.path.basename(self.path))
         gen = self.generation
@@ -1435,6 +1462,15 @@ class Viewer:
         # it. One pass, like the two above.
         self.start_outline()
         self._load_pending()
+        # A save refused because this tab could not write yet has its reason
+        # gone now: the next save writes the marks. Any other line is
+        # rewritten: its remedy has a Viewer to write with now (K3e).
+        if save_reason(self.view)[0] in ("loading", "not open"):
+            clear_save_status(self.view)
+        refresh_save_status(self.view)
+        # Opened: Q-ACT's memory of the last failure goes (K7).
+        _locked.discard(self.view.id())
+        _failed_at.pop(self.view.id(), None)
         # And the text index, for EVERY document. It used to be started
         # only where synctex data existed -- its line boxes are the click
         # targets for inverse search, and a click cannot wait for them --
@@ -1488,10 +1524,18 @@ class Viewer:
         return (r + g + b) / 3.0 < 110
 
     def stat(self):
+        """Claim the file as it is now: its mtime, which poll() compares,
+        and its identity, which follow_rename() compares. Every place that
+        knows the file changed under us calls this -- the load, poll's
+        reload claim, the flush's claim -- or a rename after that change is
+        not followed. A file that cannot be read keeps the last identity."""
         try:
-            self.mtime = os.path.getmtime(self.path)
+            st = os.stat(self.path)
         except OSError:
             self.mtime = 0.0
+            return
+        self.mtime = st.st_mtime
+        self.identity = savenet.identity(st)
 
     def close(self):
         VIEWERS.pop(self.view.id(), None)
@@ -2000,12 +2044,9 @@ class Viewer:
         show the suffix unfolded: some 200 characters of invisible text, a
         horizontal scrollbar (word_wrap is off), a caret that can walk into
         it. So the fold goes into every view, which is harmless if they
-        share it. View.buffer() and Buffer.views() are build 4081, below
-        the floor; a probe's fake with no buffer() is alone on its buffer.
+        share it. See buffer_views().
         """
-        buffer = getattr(self.view, "buffer", None)
-        views = buffer().views() if buffer is not None else []
-        return views or [self.view]
+        return buffer_views(self.view)
 
     @property
     def host_page(self):
@@ -3604,6 +3645,10 @@ class Viewer:
             # against it, and a copy that arrives with an mtime other than
             # the document's would reload the tab against its own write.
             shutil.copy2(self.path, into)
+            # copy2 copies the mode too: a read-only PDF gave a read-only
+            # copy that mutool could not open, and the mark was never
+            # written (attack v3.11 F2). His decision: the copy is writable.
+            os.chmod(into, stat.S_IMODE(os.stat(into).st_mode) | stat.S_IWRITE)
         target = into or self.path
         pages = {m.annot.page for m in self.pending}
         going = [m.annot for m in self.pending if m.op == "remove"]
@@ -3692,11 +3737,9 @@ class Viewer:
         try:
             # The file changed, and we are the ones who changed it. Claim
             # the mtime before returning or poll() sees a changed file and
-            # reloads the whole document against our own write.
-            try:
-                self.mtime = os.path.getmtime(self.path)
-            except OSError:
-                pass
+            # reloads the whole document against our own write -- and the
+            # identity with it, or a rename after this save is not followed.
+            self.stat()
             # The raster is now stale: mutool draws annotations INTO the
             # page image, so the page has to be rendered again to show what
             # was just written. Dropping the raster is what asks for that.
@@ -3770,18 +3813,32 @@ class Viewer:
         """Mirror the pending marks onto the view's settings.
 
         rebuild_views() re-runs prepare_view() on a plugin reload, which
-        builds a new Viewer and re-applies set_scratch(True) -- so anything
-        held only here is lost without a word. Settings survive that.
+        builds a new Viewer -- so anything held only here is lost without a
+        word. Settings survive that, and a tab handed to a clone
+        (hand_over) carries them across.
+
+        And the save net's line follows it here, on the UI thread, in the
+        same task as the change: its count moves with every mark made,
+        undone, redone or discarded, and an empty mirror -- a flush that
+        succeeded, a discard, an undo of the last one -- takes it away.
         """
         if not self.view.is_valid():
             return
-        self.view.settings().set("pdf_pane_pending", [
+        items = self.pending_items()
+        self.view.settings().set("pdf_pane_pending", items)
+        if items:
+            keep_marked_dirty(self.view)
+        refresh_save_status(self.view)
+
+    def pending_items(self):
+        """The pending marks as the mirror holds them: plain values."""
+        return [
             {"op": m.op, "text": m.text, "page": m.annot.page,
              "kind": m.annot.kind,
              "rects": [list(r) for r in m.annot.rects],
              "contents": m.annot.contents,
              "colour": list(m.annot.colour) if m.annot.colour else None}
-            for m in self.pending])
+            for m in self.pending]
 
     def _load_pending(self):
         """Take them back after a reload, and restore the modified state
@@ -5814,14 +5871,7 @@ class Viewer:
         early silently shows a truncated document as if it were whole. An
         atomic-rename writer (latexmk) passes this check on the first poll.
         """
-        try:
-            size = os.path.getsize(self.path)
-            with open(self.path, "rb") as f:
-                f.seek(max(0, size - 2048))
-                tail = f.read()
-        except OSError:
-            return False
-        return b"%%EOF" in tail
+        return complete_on_disk(self.path)
 
     def poll(self):
         view = self.view
@@ -5937,8 +5987,10 @@ class Viewer:
                 # it on the success path, so a file that changes and then
                 # fails geometry() -- encrypted after a recompile, replaced by
                 # a corrupt file -- would be retried every 0.7 s forever, each
-                # retry spawning a thread and a subprocess.
-                self.mtime = mtime
+                # retry spawning a thread and a subprocess. The identity
+                # with it: a rename before the reload lands -- or after one
+                # that failed -- is followed only from the file as it is now.
+                self.stat()
                 sublime.set_timeout(self.reload, 0)
                 return
 
@@ -6697,12 +6749,17 @@ def prepare_view(view, path):
     annotations could be made and never written, and ctrl+s over a pending
     mark opened a Save As dialog.
     """
+    seen(view)
     s = view.settings()
     s.set("pdf_pane", True)
     s.set("pdf_pane_path", path)
     for key, value in VIEW_SETTINGS.items():
         s.set(key, value)
-    view.set_scratch(True)
+    # Scratch unless marks are waiting: a tab that carries them -- a clone
+    # handed the document by a closing original (hand_over), a restored tab
+    # -- must ask before it closes, and _load_pending only says so once the
+    # load is done.
+    view.set_scratch(not s.get("pdf_pane_pending"))
     # OURS, not Plain Text. It dimmed the page-number lines until they went
     # empty on 2026-09-13; now it scopes the host line's folded suffix, the
     # text the native find panel searches (set_suffix), so a colour scheme
@@ -6734,10 +6791,17 @@ def prepare_view(view, path):
         view.sel().add(sublime.Region(0))
     except Exception:
         pass                        # a view is a view, but not always ours
-    try:
-        view.retarget(path)
-    except Exception as e:                  # an API that grew a guard
-        print("PdfPane: could not retarget the tab to %s (%s)" % (path, e))
+    # Only when the tab names another file. A retarget makes Sublime read the
+    # file into the buffer, and a clone handed the document already names
+    # it: its buffer holds the marks' modified state, not the PDF's bytes.
+    name = view.file_name()
+    if not name or os.path.normcase(os.path.abspath(name)) != \
+            os.path.normcase(os.path.abspath(path)):
+        try:
+            view.retarget(path)
+        except Exception as e:              # an API that grew a guard
+            print("PdfPane: could not retarget the tab to %s (%s)"
+                  % (path, e))
     # The generated colour scheme (sync_scheme): a new tab wears it from
     # the start, and a restored one -- rebuild_views comes here from
     # plugin_loaded -- is checked against the reader's scheme as it is now.
@@ -6904,21 +6968,20 @@ def save_places():
         print("PdfPane: could not save reading positions (%s)" % e)
 
 
-def open_pdf(window, path, transient=False, on_ready=None, password=None,
-             unlockable=True):
+def open_pdf(window, path, transient=False, on_ready=None, password=None):
     """Open `path` in a PdfPane tab, or focus the tab already showing it.
 
     Callable from any thread -- on_load_async is the usual caller -- and every
     view operation is marshalled onto the UI thread.
     """
     sublime.set_timeout(
-        lambda: _open_pdf(window, path, transient, on_ready, password,
-                          unlockable), 0)
+        lambda: _open_pdf(window, path, transient, on_ready, password), 0)
 
 
 def _prompt_password():
-    """pdfpane.py's prompt_password(window, path), which reopens `path`
-    through the unlock flow -- or None while pdfpane.py is not loaded.
+    """pdfpane.py's prompt_password(window, path, view), which asks for
+    the password of the document a kept tab shows and opens THAT tab with
+    it -- or None while pdfpane.py is not loaded.
 
     Looked up at every call and never kept here. viewer.py cannot import it
     -- pdfpane imports viewer -- and a locked document reaches its failure
@@ -6935,8 +6998,7 @@ def _prompt_password():
     return getattr(pdfpane, "prompt_password", None)
 
 
-def _open_pdf(window, path, transient, on_ready, password=None,
-              unlockable=True):
+def _open_pdf(window, path, transient, on_ready, password=None):
     path = os.path.abspath(path)
     existing = find_view(window, path)
     # Through the window that owns the view, which is not always this one.
@@ -6967,7 +7029,7 @@ def _open_pdf(window, path, transient, on_ready, password=None,
             report_no_backend()
             return
         with_backend(lambda: _open_pdf(window, path, transient, on_ready,
-                                       password, unlockable))
+                                       password))
         return
 
     if not os.path.isfile(path):
@@ -6977,40 +7039,98 @@ def _open_pdf(window, path, transient, on_ready, password=None,
     view = window.new_file(flags=sublime.TRANSIENT if transient else 0)
     view.set_name(os.path.basename(path))
     prepare_view(view, path)
+    # Sublime never read this buffer from the PDF (new_file + retarget), so
+    # it records no state that matches it, and the first refused save's
+    # put-back would get "changed on disk" (box-diag bq-i, bd-0). It reads
+    # it once now, while the tab is clean and holds no mark (v3.12).
+    read_back(view)
     viewer = Viewer(view, path, _backend, password=password)
     VIEWERS[view.id()] = viewer
+    _tried.add(view.id())
     viewer.start(on_ready=on_ready,
-                 on_error=lambda message: _open_failed(view, path, message,
-                                                       unlockable))
+                 on_error=lambda message: _open_failed(view, path, message))
+
+
+# Q-ACT (his answer yes): a kept tab retries when he activates it, if its
+# file is not locked, has changed since the last failure, and is complete.
+# `_locked`: the views whose last load was refused for a password. Set by
+# _kept BEFORE it asks, so the activation Cancel hands back already sees it
+# (RC-K9(c)); cleared only by a successful _loaded, never by the answer.
+# `_failed_at`: the (mtime_ns, size) the last failed attempt saw, or None
+# for a file that was not there.
+_locked = set()
+_failed_at = {}
+
+
+def file_state(path):
+    """(mtime_ns, size) of `path`, or None when it is not there."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def retry_wanted(view):
+    """Q-ACT's test, safe off the UI thread: a kept tab (keyed, no Viewer,
+    in _tried), not locked, whose file has changed since the last failure
+    and is complete by the poll's own rule. No timer (D5): it is asked only
+    when he activates the tab, the moment Sublime checks a tab's file."""
+    if not view.is_valid() or for_view(view) is not None:
+        return False
+    path = view.settings().get("pdf_pane_path")
+    if not path or view.id() not in _tried or view.id() in _locked:
+        return False
+    state = file_state(path)
+    if state is None or state == _failed_at.get(view.id(), ()):
+        return False
+    return complete_on_disk(path)
+
+
+def retry_on_activation(view):
+    """on_activated_async's half: test here, reopen on the UI thread, where
+    the test is made again (the tab may have changed in between)."""
+    if retry_wanted(view):
+        sublime.set_timeout(lambda: reopen(view) if retry_wanted(view)
+                            else None, 0)
+
+
+# The views PdfPane has tried to give a Viewer: attach, at its entry and
+# for its early returns too (E-2), and _open_pdf (W15). An on_load on a
+# keyed view with no Viewer is a project's tab arriving when the view is
+# not here (rule 2a: attach it), and a kept tab when it is (rule 2b: K0
+# only; a kept tab is retried by Reload and by K7's activation, never by a
+# load). Lost at a plugin reload, which rebuild_views refills.
+_tried = set()
+
+
+def loaded_keyed(view):
+    """The save net's synchronous on_load for a keyed view with no Viewer:
+    native opening v2.1's rules 2a and 2b, shipped with the save net (Q5)."""
+    if not view.settings().get("pdf_pane_path") or for_view(view) is not None:
+        return
+    judge_restored(view)
+    keep_dirty(view)
+    if view.id() not in _tried:
+        with_backend(lambda: attach(view, on_error=_open_failed)
+                     if view.is_valid() else None)
 
 
 def _open_failed(view, path, message, unlockable=True):
-    """Closes the tab whose document would not open: one this module
-    created a moment ago, or a restored tab rebuild_views started."""
-    viewer = VIEWERS.pop(view.id(), None)
-    window = view.window() if view.is_valid() else None
+    """Closes the tab whose document would not open -- one this module
+    created a moment ago, or a restored tab -- unless it holds a mark
+    (K2) or its document is locked: then it is kept, and a locked one is
+    asked for its password in place (S3 = B), the same tab opening."""
+    held = VIEWERS.get(view.id())
+    asks = (unlockable and held is not None and held.locked
+            and _prompt_password() is not None)
+    if view.is_valid() and (asks or not may_close(view)):
+        return _kept(view, path, message, unlockable)
+    VIEWERS.pop(view.id(), None)
     _unwatch_tab(view)
     if view.is_valid():
         view.set_scratch(True)
         view.close()
-    # An encrypted document that got this far was never asked about: ask
-    # now rather than printing a line nobody sees. The reopen goes through
-    # unlock(), so it asks only when unlock() sees the document encrypted --
-    # the usual case for a tab restored with the session (rebuild_views).
-    # The other ways here -- unlock() found no /Encrypt in the file's tail,
-    # its probe failed for another reason, or the file changed between
-    # probe and geometry -- reopen through that same unlock(), and when it
-    # answers as before the reopen fails below with no prompt.
-    #
-    # `unlockable` is the one-shot: the reopen carries it false, so a
-    # document whose probe succeeds without a password but whose geometry
-    # refuses one anyway fails once instead of reopening forever.
-    prompt_password = _prompt_password()
-    if (unlockable and viewer is not None and viewer.locked
-            and prompt_password is not None and window is not None):
-        print("PdfPane: %s needs a password (%s)" % (path, message))
-        prompt_password(window, path)
-        return
     sublime.status_message("PdfPane: could not open %s -- see the console"
                            % os.path.basename(path))
     print("PdfPane: could not open %s\n  %s" % (path, message))
@@ -7032,32 +7152,516 @@ def rebuild_views():
     check right now" must not be to throw away session state the reader did
     not ask to lose. The tab says what is wrong and stays; "PdfPane: Reload"
     picks it up once the file or the renderer is back. A document that is
-    there and fails to open is closed by _open_failed, and a locked one is
-    reopened through unlock(), which asks for its password when it sees the
-    document encrypted.
+    there and fails to open goes to _open_failed, which keeps a tab with
+    marks and asks a locked one for its password in place (save net K2).
+
+    A save line whose status is not shown is the last session's (statuses
+    do not survive a restart, RC-K3): its reason goes. A shown one is this
+    process's, and stays (C13 = B).
     """
     for window in sublime.windows():
         for view in window.views():
-            path = view.settings().get("pdf_pane_path")
-            if not path or view.id() in VIEWERS:
+            if view.settings().get("pdf_pane_path") and view.is_loading():
+                # Its on_load attaches it (rule 2a, loaded_keyed), after the
+                # judge has read what Sublime restored (M3).
                 continue
-            if not os.path.isfile(path):
-                message = ("PdfPane: %s is not there right now -- reload "
-                           "when it is back" % os.path.basename(path))
-                print("%s (%s)" % (message, path))
-                view.set_status("pdfpane_err", message)
-                continue
-            if _backend is None:
-                message = ("PdfPane: no renderer yet for %s -- see the "
-                           "console" % os.path.basename(path))
-                print("%s (%s)" % (message, path))
-                view.set_status("pdfpane_err", message)
-                continue
-            prepare_view(view, path)
-            viewer = Viewer(view, path, _backend)
-            VIEWERS[view.id()] = viewer
-            viewer.start(on_error=lambda message, v=view, p=path:
-                         _open_failed(v, p, message))
+            if view.settings().get("pdf_pane_path") and \
+                    view.id() not in VIEWERS:
+                if not view.get_status(SAVE_STATUS):
+                    clear_save_status(view)
+                keep_dirty(view)
+            attach(view, on_error=_open_failed)
+
+
+KEPT_TEXT = "\n"
+
+
+def keep_dirty(view):
+    """THE INVARIANT (save net K0): a keyed tab holding unwritten marks
+    reads dirty.
+
+    A loaded tab keeps it by its own repair (ensure_buffer after the
+    put-back's re-read). A tab with no loaded Viewer has none, so the
+    routes that can leave it clean call this: on_post_save before the
+    put-back, a synchronous on_load (Revert, Reopen with Encoding, a
+    re-read: P3, RC-K7c), _kept and rebuild_views. Not scratch, and one
+    change Sublime counts -- with read-only lifted around it, as
+    write_buffer does, for a PdfPane buffer is read-only (rig F-RO). It
+    also puts the empty line back over the PDF's bytes a re-read left."""
+    if not view.is_valid() or not view.settings().get("pdf_pane_path"):
+        return
+    viewer = for_view(view)
+    if viewer is not None and viewer.layout is not None:
+        return
+    if not unwritten(view):
+        return
+    view.set_scratch(False)
+    # ONLY A CLEAN BUFFER IS EDITED. A dirty one already says what K0 says,
+    # and its text may be the page lines a Viewer is about to take back --
+    # a module re-run's hand-over, whose old picture is anchored to them
+    # (re-run attack S1). So K0 never blanks a buffer it does not have to.
+    if view.is_dirty():
+        return
+    same = view.size() == len(KEPT_TEXT) and \
+        view.substr(sublime.Region(0, view.size())) == KEPT_TEXT
+    was = view.is_read_only()
+    view.set_read_only(False)
+    try:
+        if same:
+            # The same text again may not count as a change: make one.
+            view.run_command("pdf_pane_replace", {"text": ""})
+        view.run_command("pdf_pane_replace", {"text": KEPT_TEXT})
+    finally:
+        view.set_read_only(was)
+
+
+def reopen(view):
+    """PdfPane: Reload on a keyed tab with no Viewer: attach it again,
+    keeping the tab whatever the load says."""
+    with_backend(lambda: attach(view, on_error=_kept)
+                 if view.is_valid() else None)
+
+
+def may_close(view):
+    """May PdfPane close this tab without asking? Only with no mark left
+    unwritten."""
+    return unwritten(view) == 0
+
+
+def kept_cancelled(view, path):
+    """Cancel at the password prompt for a tab asked in place."""
+    name = os.path.basename(path)
+    if not view.is_valid():
+        return
+    if may_close(view):
+        VIEWERS.pop(view.id(), None)
+        _unwatch_tab(view)
+        view.set_scratch(True)
+        view.close()
+        sublime.status_message("PdfPane: %s stays closed -- it needs a "
+                               "password" % name)
+        return
+    view.set_status("pdfpane_err", "PdfPane: %s is not open in this tab -- "
+                    "it needs a password; PdfPane: Reload asks again" % name)
+
+
+def attach(view, password=None, unlockable=True, on_error=None):
+    """Give a keyed tab with no Viewer its Viewer back. The Viewer, or None.
+
+    rebuild_views' loop body, the clone's half of hand_over, Reload on a
+    kept tab (reopen), a project's tab arriving (loaded_keyed) and the
+    answer to the in-place password prompt: each has a tab that carries
+    `pdf_pane_path` and nothing behind it. A file or a renderer that is
+    not there yet is said on the tab, which stays. Every call counts as an
+    attempt (_tried), an early return's included.
+    `on_error(view, path, message, unlockable)` answers a load that fails:
+    _open_failed for rebuild_views and a project's tab, which closes a tab
+    only when it holds no mark and is not locked; _kept for a heir, a
+    Reload and the password's answer, which never closes it.
+    """
+    path = view.settings().get("pdf_pane_path")
+    if not path or view.id() in VIEWERS:
+        return None
+    # Every attempt counts, an early return's too: a tab restored with its
+    # PDF missing (E2) is kept by definition (kept-attack-v37 2).
+    _tried.add(view.id())
+    if not os.path.isfile(path):
+        _failed_at[view.id()] = file_state(path)
+        message = ("PdfPane: %s is not there right now -- PdfPane: "
+                   "Reload when it is back" % os.path.basename(path))
+        print("%s (%s)" % (message, path))
+        view.set_status("pdfpane_err", message)
+        return None
+    if _backend is None:
+        message = ("PdfPane: no renderer yet for %s -- see the "
+                   "console" % os.path.basename(path))
+        print("%s (%s)" % (message, path))
+        view.set_status("pdfpane_err", message)
+        return None
+    prepare_view(view, path)
+    viewer = Viewer(view, path, _backend, password=password)
+    VIEWERS[view.id()] = viewer
+    on_error = on_error or _open_failed
+    viewer.start(on_error=lambda message, v=view, p=path:
+                 on_error(v, p, message, unlockable))
+    return viewer
+
+
+def _kept(view, path, message, unlockable=True):
+    """A load failed on a tab PdfPane keeps -- a heir, a restored or
+    project tab with marks, a Reload, a locked document asked in place:
+    keep the tab, its keys and its marks, and say why. Never closes it.
+    A locked one is asked for its password in place, once per
+    `unlockable` (the answer's own attach passes False)."""
+    viewer = VIEWERS.pop(view.id(), None)
+    if viewer is not None:
+        viewer.close()
+    name = os.path.basename(path)
+    _failed_at[view.id()] = file_state(path)
+    if view.is_valid():
+        locked = viewer is not None and viewer.locked
+        if locked:
+            _locked.add(view.id())      # before the prompt (finding 1)
+        view.set_status("pdfpane_err", (
+            "PdfPane: %s needs a password -- PdfPane: Reload asks for it"
+            if locked else "PdfPane: could not open %s -- see the console; "
+            "PdfPane: Reload tries again") % name)
+        # A save refused while it loaded said "save again in a moment",
+        # which is not true any more: it is not open now.
+        if save_reason(view)[0] == "loading":
+            set_save_status(view, "not open", name)
+        else:
+            refresh_save_status(view)   # its remedy now has no Viewer (A-4)
+        keep_dirty(view)
+        window = view.window()
+        prompt_password = _prompt_password()
+        if (locked and unlockable and prompt_password is not None
+                and window is not None):
+            print("PdfPane: %s needs a password (%s)" % (path, message))
+            prompt_password(window, path, view)
+            return
+    print("PdfPane: could not open %s\n  %s" % (path, message))
+
+
+# ------------------------------------------------------------- the save net
+# docs/PLAN.md, "The save net, stage 1". What pdfpane.py's save hooks and
+# its ctrl+s ask of a tab, and the status line they leave on it.
+
+# The keyed status a refusal, a failed write or a save that could not try
+# the marks leaves. The view setting `pdf_pane_save_reason` says what it is
+# for, as [reason, cause]. Since the line says what the last save attempt
+# found, the reason IS the cause, and the second is always "".
+SAVE_STATUS = "pdfpane_save"
+
+# What a clone takes from the original closing on it, besides the keys and
+# the marks.
+_HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert")
+
+
+def buffer_views(view):
+    """Every view of `view`'s buffer, `view` among them.
+
+    View.buffer() and Buffer.views() are build 4081, below the floor; a
+    probe's fake with no buffer() is alone on its buffer."""
+    buffer = getattr(view, "buffer", None)
+    views = buffer().views() if buffer is not None else []
+    return views or [view]
+
+
+# ------------------------------------------- Sublime's own decision (v3.10)
+# The views this plugin host has already met. Kept on Sublime's own
+# sublime_plugin module, which lives as long as the plugin host does: a
+# module reload of PdfPane (Package Control, a .py save) resets PdfPane's
+# globals but not this, so a reload is never taken for a restore. A new
+# plugin host -- a Sublime start -- starts it empty.
+def _views_seen():
+    return sublime_plugin.__dict__.setdefault("_pdfpane_views_seen", set())
+
+
+def seen(view):
+    _views_seen().add(view.id())
+
+
+def judge_all():
+    """Read Sublime's decision for every tab there is (judge_restored): at
+    plugin_loaded, before anything of PdfPane's touches a buffer and before
+    discovery makes rebuild_views wait. A tab still loading waits for its
+    on_load (loaded_keyed)."""
+    for window in sublime.windows():
+        for view in window.views():
+            judge_restored(view)
+
+
+def judge_restored(view):
+    """The first time this plugin host meets a keyed tab, read the decision
+    Sublime made for it: restored DIRTY, hot exit kept its unsaved state, and
+    the list is live; restored CLEAN with a list, Sublime dropped the unsaved
+    state after his answer (Ja wrote the marks, Nein discarded them), and the
+    list is stale: dropped whole, the tab scratch. A keyed tab with marks never
+    reads clean while it is open (keep_marked_dirty, K0), so nothing else
+    leaves a clean tab with a list. True if it dropped one.
+
+    "Clean" is Sublime's own two signs of a buffer it read from the file
+    itself (rig v39rig, every clean restore): not is_dirty(), AND text that
+    does not begin as PdfPane's does (read_from_file). So a buffer PdfPane
+    has written is never judged, whatever ran first: a live tab of an older
+    PdfPane met by this module's first load keeps its list."""
+    if view.id() in _views_seen():
+        return False
+    if view.is_loading():
+        # Not read yet: neither sign is Sublime's restore. Judged at its
+        # on_load (loaded_keyed), not seen until then (M3).
+        return False
+    seen(view)
+    s = view.settings()
+    if not s.get("pdf_pane_path") or not s.get("pdf_pane_pending"):
+        return False
+    if view.is_dirty() or not read_from_file(view):
+        return False
+    s.erase("pdf_pane_pending")
+    clear_save_status(view)
+    view.set_scratch(True)
+    print("PdfPane: %s came back without its unsaved state (Sublime asked "
+          "and dropped it), so its old list of marks is not brought back"
+          % os.path.basename(s.get("pdf_pane_path") or ""))
+    return True
+
+
+def read_from_file(view):
+    """True if the buffer begins as no buffer PdfPane wrote ever does, so
+    Sublime read it from the file (the PDF's bytes, "%PDF-..."). PdfPane's
+    own text begins with a newline (the page lines, KEPT_TEXT), with the
+    space of native find's decoy line on the first page line, or is
+    empty (one page, or the blank)."""
+    if view.size() == 0:
+        return False
+    return view.substr(sublime.Region(0, 1)) not in ("\n", " ")
+
+
+def keep_marked_dirty(view):
+    """K0 for every keyed tab, a loaded one included: while it holds marks
+    it reads dirty, so no snapshot Sublime takes can hold it clean with a
+    list. A tab that already reads dirty is left alone; a clean one (just
+    after a save, before the put-back's repair) gets one change Sublime
+    counts, which leaves its text as it was (pdf_pane_touch)."""
+    if not view.is_valid() or not unwritten(view):
+        return
+    if reading_back(view):
+        # Sublime is reading the PDF back into this buffer, so its file
+        # state is not the PDF's yet: a dirty buffer now would meet that
+        # mismatch and get Sublime's "changed on disk" box (box-diag bd-e).
+        # The read's own on_load runs K0 (read_back_done).
+        return
+    view.set_scratch(False)
+    if view.is_dirty():
+        return
+    viewer = for_view(view)
+    # Our own edit: the find panel's landing ignores what it raises (L2).
+    guard = viewer.busy() if viewer is not None else contextlib.nullcontext()
+    was = view.is_read_only()
+    view.set_read_only(False)
+    try:
+        with guard:
+            view.run_command("pdf_pane_touch")
+    finally:
+        view.set_read_only(was)
+
+
+# -- save net v3.12: the buffer's file state is the PDF's (box-diag) ------
+#
+# Sublime shows "changed on disk" when a retarget points a DIRTY buffer at a
+# file whose state differs from the one Sublime recorded for the buffer: the
+# decoy's after a completed save, none that matches on a buffer Sublime never
+# read from its file (PdfPane's tabs are new_file + retarget). Over a CLEAN
+# buffer the same retarget is a silent reload (box-diag bd-c, bd-d1, base).
+# So PdfPane makes a buffer dirty only while Sublime's state for it is the
+# PDF's: Sublime reads the PDF back into the CLEAN buffer at the tab's birth
+# and after every completed save, and no mark is made while that read is in
+# flight. No timer: the read ends at its own on_load.
+_reading = set()        # buffer ids with a read-back in flight
+
+
+def read_back(view):
+    """Have Sublime read the file this clean tab is named after into its
+    buffer, so the state it records for the buffer is the file's. Its
+    on_load ends it (read_back_done). True if one started."""
+    name = view.file_name() if view.is_valid() else None
+    if not name or not os.path.isfile(name) or view.is_dirty():
+        return False
+    _reading.add(view.buffer_id())
+    view.run_command("revert")
+    return True
+
+
+def reading_back(view):
+    return view.is_valid() and view.buffer_id() in _reading
+
+
+def say_reading_back(view):
+    """A mark asked for while Sublime reads the PDF back waits for the read
+    (ms for an ordinary PDF): made now, it would make the buffer dirty over
+    a state that is not the PDF's yet, or leave it clean over a mark."""
+    sublime.status_message(
+        "PdfPane: %s is being read back -- mark again in a moment"
+        % os.path.basename(view.settings().get("pdf_pane_path") or ""))
+
+
+def read_back_done(view):
+    """The read-back's on_load: the buffer holds the file's bytes and
+    Sublime's state is the file's. The page lines come back (the repair),
+    then K0, which may now make it dirty without a box. True if it was one."""
+    if view.buffer_id() not in _reading:
+        return False
+    _reading.discard(view.buffer_id())
+    viewer = for_view(view)
+    if viewer is not None and viewer.layout is not None:
+        viewer.ensure_buffer()
+    keep_dirty(view)
+    keep_marked_dirty(view)
+    return True
+
+
+def unwritten(view):
+    """How many marks this tab holds that are not in the file: the larger
+    of the Viewer's pending list and the view's mirror of it. A tab with
+    no Viewer, or one still loading, holds them in the mirror only."""
+    viewer = for_view(view)
+    held = len(viewer.pending) if viewer is not None else 0
+    return max(held, len(view.settings().get("pdf_pane_pending") or []))
+
+
+def save_reason(view):
+    """(reason, cause) of the save status on this tab, or (None, "")."""
+    value = view.settings().get("pdf_pane_save_reason")
+    if isinstance(value, list) and len(value) == 2:
+        return value[0], value[1]
+    return None, ""
+
+
+def refresh_save_status(view):
+    """The line follows the marks and what holds them: rewritten with the
+    keyed tab's count and its views' state, and gone at none.
+
+    Every change to what the line says happens on the UI thread, and each
+    of those places calls this or writes the line itself: _save_pending,
+    the mirror's one writer, which every mark operation goes through;
+    _loaded, _kept and _finish_hand_over, where a Viewer comes or goes. No
+    poll writes it (K3), so nothing on another thread can write a count
+    the UI thread has just changed."""
+    reason = save_reason(view)[0]
+    if reason is None:
+        return
+    if not unwritten(view):
+        return clear_save_status(view)
+    path = view.settings().get("pdf_pane_path") or ""
+    set_save_status(view, reason, os.path.basename(path))
+
+
+def _loaded_viewer(view):
+    viewer = for_view(view)
+    return viewer is not None and viewer.layout is not None
+
+
+def set_save_status(view, reason, name):
+    """Say on every view of the buffer why a save did not write the marks.
+    Returns `view`'s line.
+
+    `view` is the keyed tab, and the count is its own (twins are B6). The
+    words are each view's: the keyed tab with no loaded Viewer is "this
+    tab", and an unkeyed clone of it reads "its other tab"; while no view
+    of the buffer has a loaded Viewer, the remedy goes through PdfPane:
+    Reload. It stays until no mark is left unwritten, and is rewritten
+    whenever what it says changes (refresh_save_status)."""
+    n = unwritten(view)
+    views = buffer_views(view)
+    opened = any(_loaded_viewer(other) for other in views)
+    line = None
+    for other in views:
+        here = (bool(other.settings().get("pdf_pane_path"))
+                and not _loaded_viewer(other))
+        text = savenet.status_line(reason, n, name, here=here, opened=opened)
+        other.set_status(SAVE_STATUS, text)
+        other.settings().set("pdf_pane_save_reason", [reason, ""])
+        if other.id() == view.id():
+            line = text
+    return line
+
+
+def clear_save_status(view):
+    for other in buffer_views(view):
+        other.erase_status(SAVE_STATUS)
+        other.settings().erase("pdf_pane_save_reason")
+
+
+def follow_rename(view, new):
+    """The document was renamed under its tab: follow it to `new`. True if
+    it did.
+
+    Only when the old path is gone and the file at `new` is the document
+    itself -- the identity stat() last recorded. Anything else is not a
+    rename: a Save As, a different file, a tab with no Viewer. The marks
+    stay pending and go into the file at its new name."""
+    viewer = for_view(view)
+    if viewer is None or viewer.identity is None:
+        return False
+    old = viewer.path
+    if os.path.exists(old):
+        return False
+    try:
+        st = os.stat(new)
+    except OSError:
+        return False
+    if not savenet.same_file(viewer.identity, st):
+        return False
+    print("PdfPane: %s was renamed to %s -- this tab follows it"
+          % (os.path.basename(old), os.path.basename(new)))
+    viewer.path = new
+    view.settings().set("pdf_pane_path", new)
+    viewer.stat()
+    return True
+
+
+def hand_over(view):
+    """A PdfPane tab is closing: hand the document to a clone of it.
+
+    A Split View clone shares the tab's buffer, so it is what a reader who
+    closed the original with Don't Save is left holding -- and without the
+    keys it is an ordinary file tab over the page lines, whose save writes
+    them over the PDF. So the clone gets the keys, the reading place and
+    the marks now, inside on_pre_close, and its Viewer a tick later
+    (_finish_hand_over), once it is known whether the original really went.
+    The heir, or None."""
+    settings = view.settings()
+    path = settings.get("pdf_pane_path")
+    if not path:
+        return None
+    # Only an UNKEYED view: a keyed twin has its own Viewer, its own marks
+    # and its own mirror, and handing it ours would overwrite them -- and
+    # _finish_hand_over's undo would erase its keys.
+    heirs = [other for other in buffer_views(view)
+             if other.id() != view.id() and other.is_valid()
+             and not other.settings().get("pdf_pane_path")]
+    if not heirs:
+        return None
+    heir = heirs[0]
+    keys = heir.settings()
+    try:
+        keys.set("pdf_pane", True)
+        keys.set("pdf_pane_path", path)
+    except Exception as e:
+        print("PdfPane: could not hand %s to its clone (%s)"
+              % (os.path.basename(path), e))
+        return None
+    for key in _HANDED:
+        value = settings.get(key)
+        if value is not None:
+            keys.set(key, value)
+    viewer = for_view(view)
+    if viewer is not None and viewer.layout is not None:
+        keys.set("pdf_pane_pending", viewer.pending_items())
+    else:
+        keys.set("pdf_pane_pending",
+                 list(settings.get("pdf_pane_pending") or []))
+    password = viewer.password if viewer is not None else None
+    sublime.set_timeout(
+        lambda: _finish_hand_over(view, heir, password), 0)
+    return heir
+
+
+def _finish_hand_over(closer, heir, password):
+    """The tick after hand_over: the clone gets its Viewer -- unless it
+    went too (a window close takes both), or the original stayed."""
+    if not heir.is_valid():
+        return
+    if closer.is_valid() and closer.settings().get("pdf_pane"):
+        for key in ("pdf_pane", "pdf_pane_path", "pdf_pane_pending") \
+                + _HANDED:
+            heir.settings().erase(key)
+        return
+    attach(heir, password, on_error=_kept)
+    # The heir's line was written while it was a clone ("its other tab");
+    # it is the tab now (kept-attack-v36 4).
+    refresh_save_status(heir)
 
 
 def shutdown():

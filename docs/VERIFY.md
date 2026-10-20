@@ -627,6 +627,64 @@ your machine.
       leave its dialog open; print B. **Looks like:** A's dialog still has
       its pages. Print C, then reload A's tab: *These pages were cleared.*
 
+## 10. The save net, stage 1 — new, 2026-10-17
+
+A save never writes the page lines over the PDF any more, a rename is
+followed, and a close that would take unwritten marks with it is refused
+(`docs/PLAN.md`, *"The save net, stage 1"*). The headless half is
+`savenet_probe.py` and `tests/test_savenet.py`; the dev rig's A1–A8 come
+next. What is left here is yours, on your own files.
+
+- [ ] **Rename, then save.** A PDF open, *File: Rename File* from the
+      palette, then *File ▸ Save*; again with a highlight pending and
+      `ctrl+s`. **Looks like:** the tab's caption takes the new name, the
+      renamed file still opens in your external viewer, and the highlight is
+      in it. **Log:** `PdfPane: thesis.pdf was renamed to thesis final.pdf --
+      this tab follows it`.
+- [ ] **A locked PDF, then ctrl+w.** A highlight pending, the PDF open in
+      Acrobat (or made read-only in its Properties), `ctrl+w`, *Save*.
+      **Looks like:** Sublime's own *Unable to save* box, one only; after its
+      OK the tab is still there, still modified, and the status bar says
+      *your 1 mark is not in … yet -- the last save attempt found it open in
+      another program; close it there, then save again* (or *… found it
+      read-only; clear that, then save again*). Close Acrobat, `ctrl+s`:
+      the mark is written and the line goes.
+- [ ] **Don't Save on the original, then the clone.** A highlight pending,
+      *File ▸ New View into File*, close the original with *Don't Save*,
+      then `ctrl+w` the other view and *Save*. **Looks like:** the other view
+      still shows the pages and the green mark after the first close; the
+      second close writes the mark once, and the PDF opens in your external
+      viewer with it.
+
+### 10a. The kept tab — new, 2026-10-18
+
+A tab whose PDF would not open keeps your marks, stays dirty, and opens
+again by *PdfPane: Reload* or when you look at it after its file has
+changed (`docs/PLAN.md`, *"The save net, stage 1"*, the kept tab). The
+headless half is `savenet_probe.py` rows 42–84. These five are the dev
+rig's (`[dev rig]`), not yours: on the built package, 3 runs each, after
+the review.
+
+- [ ] [dev rig] **B1, K0 as built.** A kept heir (rck's plant), *File ▸
+      Save*, then +0, +2, +5 and +10 s; then *Save As* (no first box), and
+      Sublime's box → *Reload*. **Working:** dirty throughout; after the
+      box, still dirty, and the activation the box hands back gives the
+      pages (K7).
+- [ ] [dev rig] **B2, a hot-exit restart with an encrypted marked tab.** The
+      in-place prompt; *Cancel*; a few activations of the tab; *PdfPane:
+      Reload*. **Working:** ONE prompt at the start; Cancel's
+      re-activation asks nothing; Reload asks; the password opens the same
+      tab; `ctrl+s` writes the mark.
+- [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
+      real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
+      then back. **Working:** it reopens only when the file is complete and
+      has changed since the failure; never mid-compile; E2 heals.
+- [ ] [dev rig] **B4, R7.** A project with a PDF tab, opened mid-session.
+      **Working:** the pages, not the PDF's bytes as text.
+- [ ] [dev rig] **B5, a persistent failure** (a complete file that will not
+      open), 10 activations. **Working:** one failure line, and no further
+      probe of the file (the console shows one "could not open").
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI

@@ -37,7 +37,7 @@ sys.path.insert(0, HERE)
 # traceback, which is a much worse message than the one below.
 PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py",
                 "synctex.py", "decoys.py", "scheme.py", "viewport.py",
-                "printout.py"]
+                "printout.py", "savenet.py"]
 
 RULE = "=" * 72
 
@@ -49,8 +49,8 @@ RULE = "=" * 72
 # list to every module there is.
 ALL_MODULES = ["decoys.py", "findui.py", "layout.py", "overlay.py",
                "pdfpane.py", "pdftext.py", "printing.py", "printout.py",
-               "renderer.py", "scheme.py", "selfcheck.py", "synctex.py",
-               "viewer.py", "viewport.py"]
+               "renderer.py", "savenet.py", "scheme.py", "selfcheck.py",
+               "synctex.py", "viewer.py", "viewport.py"]
 
 
 def lint():

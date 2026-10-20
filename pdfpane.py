@@ -20,6 +20,7 @@ from . import viewer as V
 from . import findui
 from . import renderer as R
 from . import pdftext
+from . import savenet
 
 # The build floor. minihtml's inline-block and text-align need 4085, the
 # measured facts are ST4-only, and Package Control will happily load this into
@@ -99,7 +100,7 @@ def looks_encrypted(path):
         return False
 
 
-def unlock(window, path, proceed):
+def unlock(window, path, proceed, on_cancel=None):
     """Ask for the password an encrypted document needs, then `proceed`.
 
     Before this, an encrypted PDF had no way in at all: the tab opened,
@@ -113,6 +114,10 @@ def unlock(window, path, proceed):
     document: render, text, stext, outline, links. Handing it to the backend
     once and forgetting it would unlock the geometry probe and nothing else,
     which is a document that opens and then renders no pages.
+
+    `on_cancel` replaces the "stays closed" line Cancel gives: native
+    opening's give back passes its own (its §4.2). The save net's in-place
+    ask for a tab that is already open goes through prompt_password.
     """
     name = os.path.basename(path)
     if not looks_encrypted(path):
@@ -138,12 +143,12 @@ def unlock(window, path, proceed):
             print("PdfPane: %s: no renderer to probe with, opening anyway"
                   % name)
             return proceed(None)
-        _check_password(window, path, back, None, proceed)
+        _check_password(window, path, back, None, proceed, on_cancel)
 
     V.with_backend(ready)
 
 
-def _check_password(window, path, back, password, proceed):
+def _check_password(window, path, back, password, proceed, on_cancel=None):
     """One geometry() probe, off the UI thread, and what its answer means."""
 
     def work():
@@ -176,13 +181,14 @@ def _check_password(window, path, back, password, proceed):
         # password, so only a later one can be wrong.
         sublime.set_timeout(
             lambda: _ask_password(window, path, back, proceed,
-                                  again=password is not None)
+                                  again=password is not None,
+                                  on_cancel=on_cancel)
             if wrong else proceed(password), 0)
 
     threading.Thread(target=work, daemon=True).start()
 
 
-def _ask_password(window, path, back, proceed, again=False):
+def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
     name = os.path.basename(path)
     window = window or sublime.active_window()
     if window is None:                          # nothing to ask in
@@ -197,10 +203,11 @@ def _ask_password(window, path, back, proceed, again=False):
     # pretending otherwise.
     window.show_input_panel(
         "%sPassword for %s:" % ("Wrong password. " if again else "", name), "",
-        lambda text: _check_password(window, path, back, text, proceed),
+        lambda text: _check_password(window, path, back, text, proceed,
+                                     on_cancel),
         None,
-        lambda: sublime.status_message(
-            "PdfPane: %s stays closed -- it needs a password" % name))
+        on_cancel or (lambda: sublime.status_message(
+            "PdfPane: %s stays closed -- it needs a password" % name)))
 
 
 def turn_to(window, path, page):
@@ -225,7 +232,7 @@ def turn_to(window, path, page):
     viewer.goto(number)
 
 
-def open_at(window, path, page=None, on_ready=None, unlockable=True):
+def open_at(window, path, page=None, on_ready=None):
     """The one route into a tab: unlock, open, then turn to `page`.
 
     `page` is 1-based and works whether the tab is already open or not --
@@ -241,25 +248,33 @@ def open_at(window, path, page=None, on_ready=None, unlockable=True):
 
     unlock(window, path,
            lambda password: V.open_pdf(window, path, on_ready=ready,
-                                       password=password,
-                                       unlockable=unlockable))
+                                       password=password))
 
 
-def prompt_password(window, path):
-    """Reopen `path`, asking for its password on the way in.
+def prompt_password(window, path, view, on_error=None, on_cancel=None):
+    """Ask for `path`'s password IN PLACE: the answer attaches `view`, the
+    tab that showed the document locked (save net K2, S3 = B). viewer.py
+    calls this by name, through V._prompt_password, looked up at the call.
 
-    viewer.py calls this -- by name, through V._prompt_password -- when a
-    document it opened turned out to be locked. The reopen goes through
-    unlock(), so it asks only when unlock() sees the document encrypted:
-    /Encrypt in its tail and a probe that wants a password -- the usual
-    case for a tab restored with the session. A document unlock() let
-    through unasked (no /Encrypt in its tail, a probe that failed for
-    another reason, or a file that changed between probe and geometry)
-    comes back through the same unlock() and, answered as before, fails
-    once more with no prompt. `unlockable=False` makes it one shot -- see
-    _open_failed.
+    The renderer has already refused the file, so looks_encrypted's tail
+    test is not asked again -- a linearized PDF keeps /Encrypt near its
+    start. The answer's attach passes unlockable=False: one ask per load.
+
+    `on_error` and `on_cancel` are native opening's give back (its §4.3);
+    the save net passes neither: V._kept for a load that still fails, and
+    V.kept_cancelled for Cancel (a tab without marks closes, one with marks
+    stays).
     """
-    open_at(window, path, unlockable=False)
+    back = V.backend()
+    if back is None:
+        return sublime.status_message(
+            "PdfPane: no renderer to open %s with" % os.path.basename(path))
+    return _check_password(
+        window, path, back, None,
+        lambda password: V.attach(view, password, unlockable=False,
+                                  on_error=on_error or V._kept)
+        if view.is_valid() else None,
+        on_cancel=on_cancel or (lambda: V.kept_cancelled(view, path)))
 
 
 # --------------------------------------------------------------- internal
@@ -286,6 +301,21 @@ def _describe(view):
         return "a view that would not answer"
 
 
+def _not_ready(view, path):
+    """Why this tab cannot write its marks into `path` at all, before any
+    write is tried: "missing", "not open" (no Viewer: a kept clone, a
+    restored tab that was not rebuilt) or "loading". None when it can try.
+    The save net's order (docs/PLAN.md, "The save net, stage 1", S3)."""
+    if not path or not os.path.exists(path):
+        return "missing"
+    viewer = V.for_view(view)
+    if viewer is None:
+        return "not open"
+    if viewer.layout is None:
+        return "loading"
+    return None
+
+
 class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     """What `save` becomes inside a PdfPane tab -- when there is nothing
     to save.
@@ -306,17 +336,42 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     could not tell them apart -- so Save As, the one gesture in the editor
     that means *do not touch the original*, performed a silent in-place
     append to the original PDF. The Save As route now never writes.
+
+    And it starts no save it would refuse (the save net, S6): with marks
+    that could not be written -- the document deleted or moved, the tab
+    still loading or without its Viewer, the file read-only or held by
+    another program -- the save net's status line says why and nothing is
+    started, so the tab never reads clean over marks that are not in the
+    file. A rename under the tab is followed first.
     """
 
     def run(self, edit, **kwargs):
-        viewer = V.for_view(self.view)
-        pending = len(viewer.pending) if viewer is not None else 0
+        view = self.view
+        # A rename under the tab first, so what is judged below is the file
+        # as it is called now: judged at the old name, a renamed document
+        # read as "read-only" and the save it would have taken never ran.
+        ours = view.settings().get("pdf_pane_path")
+        name = view.file_name()
+        if ours and name and os.path.normcase(os.path.abspath(name)) != \
+                os.path.normcase(os.path.abspath(ours)):
+            V.follow_rename(view, name)
+        # The marks a tab holds, the mirror's included: a clone handed the
+        # document still loading has them there and nowhere else.
+        pending = V.unwritten(view)
         if pending:
+            # A save that could not write them is not started: the tab
+            # would read clean afterwards over marks that are not in the
+            # file. Said on the tab instead, in the save net's own line.
+            path = view.settings().get("pdf_pane_path")
+            reason = _not_ready(view, path) or savenet.why_unwritable(path)
+            if reason:
+                V.set_save_status(view, reason, os.path.basename(path))
+                return
             # Through Sublime's own save, not by calling the flush here:
             # on_pre_save is the hook every route runs through, and going
             # around it would mean one route that writes without the
             # snapshot, the diversion and the mtime claim behind it.
-            self.view.run_command("save")
+            view.run_command("save")
             return
         sublime.status_message(
             "PdfPane: this tab is a view of the PDF, not its text -- there "
@@ -330,6 +385,16 @@ class PdfPaneRefuseSaveWindowCommand(sublime_plugin.WindowCommand):
         sublime.status_message(
             "PdfPane: this tab is a view of the PDF, not its text -- there "
             "is nothing to save")
+
+
+class PdfPaneTouchCommand(sublime_plugin.TextCommand):
+    """Internal: one change Sublime counts, the text left as it was -- an
+    insert and its erase at the end (save net v3.10, keep_marked_dirty)."""
+
+    def run(self, edit):
+        end = self.view.size()
+        self.view.insert(edit, end, "\n")
+        self.view.erase(edit, sublime.Region(end, end + 1))
 
 
 class PdfPaneReplaceCommand(sublime_plugin.TextCommand):
@@ -960,6 +1025,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return value != bool(operand)
         return None
 
+    def on_load(self, view):
+        """A keyed view with no Viewer is loaded: a project's PdfPane tab
+        arriving mid-session (attach it), or a kept tab re-read by Revert,
+        Reopen with Encoding or a put-back (K0 only). Synchronous, so the
+        tab is dirty again before anything can close it (P3, P13)."""
+        if too_old():
+            return
+        if V.read_back_done(view):
+            return
+        V.loaded_keyed(view)
+
     def on_load_async(self, view):
         if too_old():
             return
@@ -1033,6 +1109,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # "auto"), a compare of the tab's scheme settings and a string
             # compare; no file is opened.
             sublime.set_timeout(viewer.restyle, 0)
+        else:
+            # Q-ACT: a kept tab heals when he looks at it -- the moment
+            # Sublime itself checks a tab's file. The test reads the file,
+            # so it runs here, off the UI thread; the reopen is handed back.
+            V.retry_on_activation(view)
 
     # The command interception above is the guard; this is what happens if it
     # ever fails. Sublime is being told the buffer belongs to the PDF, and the
@@ -1043,14 +1124,22 @@ class PdfPaneListener(sublime_plugin.EventListener):
     #
     # In normal operation this never runs: no save reaches a PdfPane tab.
     _rescue = {}
-    # view id -> (pdf path, temp path): a save whose destination was moved
-    # off the document for the duration of the write. See on_pre_save.
+    # view id -> [pdf path, temp path, kind, name]: a save whose destination
+    # was moved off the document for the duration of the write. Kind
+    # "diverted" points at a temp file; "refused" at REFUSAL, where
+    # Sublime's write fails, the temp file is gone (None when there never
+    # was one). `name` is file_name() right after that retarget: what
+    # Sublime made of it (E-4). See on_pre_save. The 5 s timer acts only
+    # while the record is its own and the tab still answers with `name`.
     _diverted = {}
     # Save As targets whose write is waiting for Sublime to finish. See
     # _save_as_copy: the copy is written in on_post_save, not on_pre_save.
     _saving_as = {}
     RESCUE_LIMIT = 256 * 1024 * 1024
-
+    # Where a refused save is pointed: under the package's own path, a zip
+    # once installed and a folder two levels short unpacked. Both refuse the
+    # write and create nothing (measured, RC-B). Never the document's folder.
+    REFUSAL = savenet.refusal_path(os.path.dirname(os.path.abspath(__file__)))
     def _pdf_of(self, view):
         """The PDF this tab shows, from the SETTING rather than the Viewer.
 
@@ -1078,22 +1167,33 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_pre_save(self, view):
         path = self._pdf_of(view)
         if path is None:
-            ours = view.settings().get("pdf_pane_path")
-            if ours and self._is_save_as(view, ours):
+            ours, name = view.settings().get("pdf_pane_path"), view.file_name()
+            if ours and name and view.id() not in self._diverted \
+                    and V.follow_rename(view, name):
+                # Renamed under the tab -- the palette's File: Rename File,
+                # the side bar's Rename -- and Sublime retargeted the tab.
+                # It is the document under its new name, so this is a plain
+                # save of it, not a Save As onto it: the Save As path below
+                # copied from a path that was gone and left the page lines
+                # in the renamed PDF (measured live, 138 bytes, 3 of 3).
+                path = name
+            elif ours and self._is_save_as(view, ours):
                 return self._save_as_copy(view, ours)
-            if ours:
-                # A save is reaching a PdfPane tab that the net does not
-                # recognise as one. Silence here reads as "the net held".
-                print("PdfPane: a save is reaching this tab and the rescue "
-                      "net does not cover it -- pdf_pane_path is %r but the "
-                      "tab reports %r" % (ours, view.file_name()))
-            return
-        # THE DIVERT FIRST, which is not where it used to be. The flush
-        # below changes the PDF on disk, and Sublime WATCHES the file a view
-        # is pointed at: doing that while this tab still named the document
-        # made the watcher reload it about a second later, and the command
-        # dispatched in the meantime was swallowed. Measured in the editor
-        # 2026-08-29 --
+            else:
+                if ours:
+                    # A save is reaching a PdfPane tab that the net does not
+                    # recognise as one. Silence here reads as "the net held".
+                    print("PdfPane: a save is reaching this tab and the "
+                          "rescue net does not cover it -- pdf_pane_path is "
+                          "%r but the tab reports %r"
+                          % (ours, view.file_name()))
+                return
+        # THE DIVERT FIRST, and for every save that reaches a PdfPane tab.
+        # The flush below changes the PDF on disk, and Sublime WATCHES the
+        # file a view is pointed at: doing that while this tab still named
+        # the document made the watcher reload it about a second later, and
+        # the command dispatched in the meantime was swallowed. Measured in
+        # the editor 2026-08-29 --
         #
         #     command: prompt_save_as
         #     reloading /C/Users/.../212111111.pdf
@@ -1105,45 +1205,68 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # reload and on_reload never fires for it, measured 2026-08-26, and
         # this one logs "reloading" and clobbers the buffer.
         #
-        # So the write happens while the tab names the throwaway instead.
+        # And unconditionally, which it was not: the divert used to sit
+        # behind the snapshot, so a PDF over RESCUE_LIMIT (283 MB became 6
+        # bytes) and a deleted one (a 138-byte file appeared in its place)
+        # took the save at the document's own path. Measured live, 3 of 3.
+        #
         # Nothing else moves: the flush writes to viewer.path, which is the
         # document either way, and the snapshot below still comes after it.
-        viewer = V.for_view(view)
-        if viewer is not None and viewer.pending:
-            self._divert(view, path)
-            try:
-                written = viewer.flush_pending()
-                message = ("PdfPane: wrote %d annotation(s) into %s"
-                           % (written, os.path.basename(path)))
-                print(message)
-                sublime.status_message(message)
-            except Exception as e:
-                # Loud, and the marks are KEPT. A failed write that also
-                # threw the reader's work away would be two losses for one
-                # fault, and the tab stays modified so the next save tries
-                # again.
-                message = ("PdfPane: could not write the annotations into "
-                           "%s (%s) -- they are still unsaved"
-                           % (os.path.basename(path), e))
-                print(message)
-                sublime.error_message(message)
-                return
+        # A divert that cannot be made refuses the save: a write over the
+        # PDF is never the fallback.
+        divert = self._divert(view, path)
+        if not divert:
+            return self._refuse(view, path, "noroom")
+        if V.save_reason(view)[0] == "noroom":
+            V.clear_save_status(view)           # there was room this time
+        n = V.unwritten(view)
+        if n:
+            # A SAVE THAT CANNOT WRITE THE MARKS FAILS, on every route, as a
+            # read-only text file's save does (his decision, 2026-10-19; v3.11):
+            # Sublime shows its own "Unable to save" box naming the document,
+            # the tab stays dirty, and a close, a window close, an exit or a
+            # project switch waiting on it stays. The line says why. Not only
+            # while a close is in flight: the window's close button, the last
+            # window's and Quick Switch reach no command hook, and a save that
+            # "went on" there let Sublime close over marks it never wrote
+            # (rig v310rig V310-9). Save All and a build stop at it, as they
+            # stop at a read-only text file.
+            viewer = V.for_view(view)
+            reason = _not_ready(view, path)
+            if reason:
+                return self._refuse(view, path, reason, divert)
+            elif viewer is not None and viewer.layout is not None:
+                try:
+                    written = viewer.flush_pending()
+                    message = ("PdfPane: wrote %d annotation(s) into %s"
+                               % (written, os.path.basename(path)))
+                    print(message)
+                    sublime.status_message(message)
+                except Exception as e:
+                    # The marks are KEPT. A failed write that also threw
+                    # the reader's work away would be two losses for one
+                    # fault.
+                    print("PdfPane: could not write the annotations into "
+                          "%s (%s) -- they are still unsaved"
+                          % (os.path.basename(path), e))
+                    reason = savenet.why_unwritable(path) or "other"
+                    return self._refuse(view, path, reason, divert)
+        self._snapshot(view, path)
+        self._arm_undivert(view, divert)
+
+    def _snapshot(self, view, path):
+        """Keep the document's bytes, so on_post_save can put them back if a
+        save reached it after all. The belt: below RESCUE_LIMIT only."""
         try:
             size = os.path.getsize(path)
             if size > self.RESCUE_LIMIT:
-                # Saying so matters: this is the case where the net is
-                # absent, and it is absent for the biggest documents.
-                message = ("PdfPane: %s is too large to snapshot (%d MB); a "
-                           "save that reaches this tab cannot be undone"
-                           % (os.path.basename(path), size // (1 << 20)))
-                print(message)
-                sublime.status_message(message)
+                # The divert carries a document this size alone.
+                print("PdfPane: %s is too large to snapshot (%d MB); the "
+                      "save is diverted, with nothing to put back"
+                      % (os.path.basename(path), size // (1 << 20)))
                 return
             with open(path, "rb") as f:
                 self._rescue[view.id()] = (path, f.read())
-            if view.id() not in self._diverted:
-                # Already done above when there was something to write.
-                self._divert(view, path)
             # Reaching here at all means the refusal did NOT take this save:
             # a refused command never starts one, so on_pre_save never runs
             # for it. So this line is not chatter -- it is the only report
@@ -1159,6 +1282,52 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except OSError as e:
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
+
+    def _refuse(self, view, path, reason, divert=None):
+        """Make this save fail, and say why on the tab.
+
+        The tab is retargeted to REFUSAL, where Sublime's write cannot
+        land, so Sublime reports the save failed: the buffer stays dirty,
+        and a close, a window close or an exit waiting on it stays (all
+        measured on 4213, with Sublime's own box naming the document). The
+        name goes back in on_post_save, which fires for a failed save too.
+        `divert` is this save's record; with none (no room for one) the
+        refusal makes its own.
+        """
+        self._snapshot(view, path)           # the belt, if a retarget fails
+        if divert is None:
+            divert = [path, None, "refused", None]
+            self._diverted[view.id()] = divert
+        try:
+            view.retarget(self.REFUSAL)
+        except Exception as e:               # an API that grew a guard
+            print("PdfPane: could not refuse the save (%s)" % e)
+        divert[3] = view.file_name()        # what Sublime made of REFUSAL
+        if divert[1]:
+            try:
+                os.unlink(divert[1])
+            except OSError:
+                pass
+        divert[2] = "refused"
+        line = V.set_save_status(view, reason, os.path.basename(path))
+        print(line)
+        self._arm_undivert(view, divert)
+
+    def _arm_undivert(self, view, divert):
+        """If on_post_save never comes, the tab must not be left answering
+        with a temp path or REFUSAL: put the name back in 5 s. Armed once
+        the save's work is done, so a long flush cannot outlast it, and it
+        acts only on its own divert, never on a later save's."""
+        # And only while the tab still names what this save pointed it at:
+        # a tab some other code has moved since -- a module re-run's detach,
+        # a later save -- is not this timer's to move (re-run attack F-5).
+        # The name, not the module: an old module's timer fires too, and the
+        # name is what says whether the put-back is still owed.
+        def put_back():
+            name = view.file_name() if view.is_valid() else None
+            if name and divert[3] and name == divert[3]:
+                self._undivert(view, quiet=True, only=divert)
+        sublime.set_timeout(put_back, 5000)
 
     def _is_save_as(self, view, ours):
         """Is this save headed somewhere other than our document?
@@ -1241,10 +1410,22 @@ class PdfPaneListener(sublime_plugin.EventListener):
         package exists for; the new file is recoverable by doing it again.
         """
         target = view.file_name()
+        if V.for_view(view) is None and V.unwritten(view):
+            # A kept tab: nothing to write a copy WITH, and marks it cannot
+            # write. The Save As fails visibly (his F2 decision): refused,
+            # Sublime's box naming the target, the line, put back on the
+            # document in on_post_save (measured for a refused Save As, rcp
+            # (a)). Its buffer was read back before it held a mark, so the
+            # put-back raises no "changed on disk" (v3.12; rcp (a)'s second
+            # box was that, on a buffer Sublime never read).
+            return self._refuse(view, ours, "not open")
         if V.for_view(view) is None or not target:
             # Nothing to write a copy WITH. Sublime's own write is all that
             # would happen, and the tab's buffer must not be it.
-            return self._divert(view, ours)
+            divert = self._divert(view, ours)
+            if divert:
+                self._arm_undivert(view, divert)
+            return
         self._saving_as[view.id()] = (target, ours)
         # If Sublime's own write fails -- a read-only folder -- on_post_save
         # never comes and the tab is left wearing a name with no file behind
@@ -1280,6 +1461,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         viewer = V.for_view(view)
         if viewer is None:
+            # A kept tab has no Viewer to write with (attack v3.11 row 907:
+            # it failed with no word): visibly now (F2).
+            if V.unwritten(view):
+                V.set_save_status(view, "not open", os.path.basename(ours))
             return
         try:
             written = viewer.flush_pending(into=target)
@@ -1294,16 +1479,28 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 view.retarget(ours)
             except Exception:
                 pass
+            held = ("a copy of %s without your marks" % os.path.basename(ours)
+                    if savenet.is_pdf_file(target) else
+                    "the buffer behind the tab's pages, not a PDF")
             message = ("PdfPane: could not write %s (%s) -- %s is unchanged "
                        "and your marks are still unsaved. The file at the "
-                       "path you named holds the buffer behind the tab's "
-                       "pages, not a "
-                       "PDF."
+                       "path you named holds %s."
                        % (os.path.basename(target), e,
-                          os.path.basename(ours)))
+                          os.path.basename(ours), held))
             print(message)
+            # Visibly (his F2 decision): the save line says it and stays
+            # until the marks are written. Sublime has called the buffer
+            # saved at the target; it reads the document back, and K0 runs
+            # at that read's on_load (M1, without the box: v3.12).
+            V.set_save_status(view, savenet.why_unwritable(target) or "other",
+                              os.path.basename(target))
+            V.read_back(view)
+            V.keep_marked_dirty(view)
             self._repair(view)
             return sublime.status_message(message)
+        # The copy was written after Sublime's own write: Sublime's state is
+        # not the copy's, and the buffer is clean -- it reads the copy back.
+        V.read_back(view)
         message = ("PdfPane: wrote %s%s -- this tab now shows the copy, and "
                    "%s is unchanged"
                    % (os.path.basename(target),
@@ -1340,43 +1537,76 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
         Whether Sublime resolves the destination before or after this hook
         is not documented and cannot be measured headlessly, so this is
-        written to be harmless if it is ignored: the snapshot above still
-        stands, and on_post_save says which of the two actually happened.
+        written to be harmless if it is ignored: the snapshot still stands,
+        and on_post_save says which of the two actually happened.
+
+        Returns this divert's record, or None when none could be made. Arms
+        no timer: the caller does, once its own work is done
+        (_arm_undivert).
         """
         try:
             handle, temp = tempfile.mkstemp(prefix="pdfpane-save-",
                                             suffix=".txt")
             os.close(handle)
         except OSError as e:
-            return print("PdfPane: could not make a decoy for the save (%s)"
-                         % e)
+            print("PdfPane: could not make a decoy for the save (%s)" % e)
+            return None
         try:
             view.retarget(temp)
         except Exception as e:              # an API that grew a guard
             os.unlink(temp)
-            return print("PdfPane: could not divert the save (%s)" % e)
-        self._diverted[view.id()] = (path, temp)
-        # If on_post_save never comes -- a save that failed outright -- the
-        # tab must not be left answering with a temp path.
-        sublime.set_timeout(lambda: self._undivert(view, quiet=True), 5000)
-
-    def _undivert(self, view, quiet=False):
-        """Put the document's name back, and say where the write went."""
-        diverted = self._diverted.pop(view.id(), None)
-        if diverted is None:
+            print("PdfPane: could not divert the save (%s)" % e)
             return None
-        path, temp = diverted
+        # What Sublime made of the name (an 8.3 TEMP expanded, a junction
+        # resolved): the 5 s timer compares against this, not our string.
+        divert = [path, temp, "diverted", view.file_name()]
+        self._diverted[view.id()] = divert
+        return divert
+
+    def _undivert(self, view, quiet=False, only=None):
+        """Put the document's name back, and say where the write went.
+
+        `only`: the 5 s timer's divert. A later save's record is not its
+        to put back -- a name restored inside that save's write would send
+        the write to the document."""
+        diverted = self._diverted.get(view.id())
+        if diverted is None or (only is not None and diverted is not only):
+            return None
+        del self._diverted[view.id()]
+        path, temp, kind = diverted[:3]
+        # The caption first, then the file. A rename the tab followed left
+        # the old caption on it, and set_name clears file_name() on 4200
+        # (not on 4213), so the retarget has to come after it.
+        name = os.path.basename(path)
+        try:
+            if view.name() != name:
+                view.set_name(name)
+        except Exception:
+            pass                # a view is a view, but not always ours
         try:
             view.retarget(path)
         except Exception as e:
             print("PdfPane: could not put %s back on this tab (%s)"
                   % (os.path.basename(path), e))
         landed = 0
-        try:
-            landed = os.path.getsize(temp)
-            os.unlink(temp)
-        except OSError:
-            pass
+        if temp:
+            try:
+                landed = os.path.getsize(temp)
+                os.unlink(temp)
+            except OSError:
+                pass
+        if kind == "refused":
+            # Nothing was diverted, and the refusal has said why. Sublime's
+            # failed save kept the buffer's state, the PDF's (v3.12: the
+            # buffer was read back before it held a mark), so the put-back
+            # meets a dirty buffer whose state matches: no box.
+            quiet = True
+        else:
+            # A COMPLETED save: Sublime's state for the buffer is the decoy's.
+            # The buffer is clean (no mark is unwritten after a save that
+            # completed), so Sublime reads the PDF back now, and its on_load
+            # ends it (v3.12; the silent re-read 8c97e84 got ~1.8 s later).
+            V.read_back(view)
         # Putting the name back makes Sublime read the file into the
         # buffer, and it does NOT report that as a reload -- on_reload never
         # fires, so the tab was left showing the PDF's own bytes with the
@@ -1416,6 +1646,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         saving_as = self._saving_as.pop(view.id(), None)
         if saving_as is not None:
             return self._finish_save_as(view, saving_as[0], saving_as[1])
+        # A tab that could not even try its marks must not read clean over
+        # them: dirty again BEFORE the put-back, whose retarget then meets
+        # a dirty buffer (the refusal's measured case: no re-read).
+        V.keep_dirty(view)
+        # A save that left marks unwritten (a failed flush, a tab that could
+        # not try) must not leave the tab clean for Sublime's next snapshot
+        # (the session ~0.5 s after a save, rig r38): dirty again before the
+        # put-back, whose retarget then meets a dirty buffer (RC-K7(a)).
+        V.keep_marked_dirty(view)
         # The name comes back first: everything below compares file_name()
         # against the snapshotted path, and while a save is diverted they
         # differ on purpose.
@@ -1469,6 +1708,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # A snapshot whose save never completed would otherwise be held for
         # the life of the session -- up to RESCUE_LIMIT of it.
         self._rescue.pop(view.id(), None)
+        # A Split View clone is left holding the document: it gets the keys
+        # and the marks while the Viewer can still give them.
+        V.hand_over(view)
         viewer = V.for_view(view)
         if viewer:
             findui.forget_view(view)
@@ -2380,6 +2622,8 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
                 "Take this highlight back")
 
     def run(self, edit, event=None):
+        if V.reading_back(self.view):
+            return V.say_reading_back(self.view)   # v3.12: no mark mid-read
         viewer = self.loaded()
         if viewer is None:
             return
@@ -2535,6 +2779,8 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
     """
 
     def run(self, edit):
+        if V.reading_back(self.view):
+            return V.say_reading_back(self.view)   # v3.12: no mark mid-read
         viewer = self.viewer()
         if viewer is None:
             return
@@ -2560,6 +2806,8 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
     """ctrl+y: put back what undo took."""
 
     def run(self, edit):
+        if V.reading_back(self.view):
+            return V.say_reading_back(self.view)   # v3.12: no mark mid-read
         viewer = self.viewer()
         if viewer is None:
             return
@@ -2588,6 +2836,8 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
                 % (n, "" if n == 1 else "s"))
 
     def run(self, edit):
+        if V.reading_back(self.view):
+            return V.say_reading_back(self.view)   # v3.12: no mark mid-read
         viewer = self.viewer()
         if viewer is None or not viewer.pending:
             return
@@ -2694,6 +2944,8 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 else "Add a note to this %s" % annot.kind.lower())
 
     def run(self, edit, event=None):
+        if V.reading_back(self.view):
+            return V.say_reading_back(self.view)   # v3.12: no mark mid-read
         viewer, annot, page, x_pt, y_pt = self._target(event)
         if viewer is None or page is None:
             return sublime.status_message("PdfPane: that is not on a page")
@@ -2804,6 +3056,8 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
                 % (annot.kind.lower() if annot else "annotation"))
 
     def run(self, edit, event=None):
+        if V.reading_back(self.view):
+            return V.say_reading_back(self.view)   # v3.12: no mark mid-read
         viewer, annot = self._annot_under(event)
         if viewer is None or annot is None:
             return sublime.status_message(
@@ -3101,8 +3355,21 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
 
 
 class PdfPaneReloadCommand(PdfPaneBase):
+    """Also on a keyed tab with no Viewer -- a load that failed and kept
+    the tab: there it attaches again."""
+
+    def is_enabled(self):
+        return (self.viewer() is not None
+                or bool(self.view.settings().get("pdf_pane_path")))
 
     def run(self, edit):
+        if self.viewer() is None:
+            path = self.view.settings().get("pdf_pane_path")
+            if path:
+                sublime.status_message("PdfPane: opening %s again"
+                                       % os.path.basename(path))
+                V.reopen(self.view)
+            return
         viewer = self.loaded()
         if viewer:
             viewer.reload()
@@ -3377,6 +3644,9 @@ def plugin_loaded():
     # start the VM -- and running it at every Sublime start for someone who
     # never opens a PDF is a cost they did not ask for. A PdfPane tab from
     # the last session is the one thing that needs it before the user acts.
+    # Sublime's own decision is read first, before anything of PdfPane's
+    # touches a buffer and before discovery makes rebuild_views wait.
+    V.judge_all()
     if any(view.settings().get("pdf_pane_path")
            for window in sublime.windows() for view in window.views()):
         V.with_backend(V.rebuild_views)
