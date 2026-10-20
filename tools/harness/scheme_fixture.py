@@ -278,6 +278,7 @@ class FakeView:
         return self.style_now()
 
     def id(self): return self._id
+    def buffer_id(self): return self._id    # one buffer per fake view
     def is_valid(self): return True
     def window(self): return self._w
     def settings(self): return self._s

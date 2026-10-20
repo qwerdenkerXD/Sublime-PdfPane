@@ -1887,7 +1887,7 @@ class TestTheSaveNet(unittest.TestCase):
 
     A modal in the save path is what a close dismissed along with the
     reader's marks (T7, T8), so none may be reachable from on_pre_save. The
-    net keeps one timer, the guarded put-back, and adds none."""
+    net keeps no timer (v3.14): every exit of a save is an event."""
 
     PDFPANE = _defs(_tree("pdfpane.py"))
     VIEWER = _defs(_tree("viewer.py"))
@@ -1927,11 +1927,15 @@ class TestTheSaveNet(unittest.TestCase):
             for node in defs[name]:
                 self.assertNotIn("error_message", _refs(node), name)
 
-    SAVE_CODE = ("PdfPaneListener.on_pre_save", "PdfPaneListener._snapshot",
-                 "PdfPaneListener._refuse", "PdfPaneListener._arm_undivert",
+    SAVE_CODE = ("PdfPaneListener.on_pre_save", "PdfPaneListener._open",
+                 "PdfPaneListener._pre_save", "PdfPaneListener._protect",
+                 "PdfPaneListener._fail_closed", "PdfPaneListener._snapshot",
+                 "PdfPaneListener._refuse", "PdfPaneListener._save_as_copy",
                  "PdfPaneListener._divert", "PdfPaneListener._undivert",
-                 "PdfPaneListener.on_post_save",
+                 "PdfPaneListener.on_post_save", "PdfPaneListener._finish",
+                 "PdfPaneListener._finish_save_as",
                  "PdfPaneListener.on_pre_close",
+                 "PdfPaneListener.on_post_text_command",
                  "PdfPaneRefuseSaveCommand.run", "_not_ready")
     VIEWER_SAVE_CODE = ("follow_rename", "hand_over", "_finish_hand_over",
                         "attach", "_kept", "unwritten", "set_save_status",
@@ -1941,7 +1945,9 @@ class TestTheSaveNet(unittest.TestCase):
                         "retry_wanted", "retry_on_activation", "file_state",
                         "complete_on_disk", "_open_failed", "rebuild_views")
 
-    def test_one_delayed_timer_in_the_save_code(self):
+    def test_no_delayed_timer_in_the_save_code(self):
+        """v3.14: _arm_undivert and _save_as_abandoned are gone; what is left
+        of time is set_timeout(..., 0), which decides nothing (14.23.5)."""
         delayed = []
         for table, names in ((self.PDFPANE, self.SAVE_CODE),
                              (self.VIEWER, self.VIEWER_SAVE_CODE)):
@@ -1952,22 +1958,19 @@ class TestTheSaveNet(unittest.TestCase):
                         if len(node.args) > 1 and ast.unparse(
                                 node.args[1]) not in ("0",):
                             delayed.append((name, ast.unparse(node.args[1])))
-        self.assertEqual(delayed, [("PdfPaneListener._arm_undivert", "5000")])
-
-    def test_the_put_back_is_guarded_to_its_own_divert(self):
-        arm = _code(self.PDFPANE["PdfPaneListener._arm_undivert"])
-        self.assertIn("only=divert", arm)
-        undivert = _code(self.PDFPANE["PdfPaneListener._undivert"])
-        self.assertIn("diverted is not only", undivert)
+        self.assertEqual(delayed, [])
+        for gone in ("PdfPaneListener._arm_undivert",
+                     "PdfPaneListener._save_as_abandoned"):
+            self.assertNotIn(gone, self.PDFPANE)
 
     def test_every_save_that_cannot_write_the_marks_refuses(self):
         """v3.11: no close scope; on_pre_save refuses on every route."""
-        pre = _code(self.PDFPANE["PdfPaneListener.on_pre_save"])
+        pre = _code(self.PDFPANE["PdfPaneListener._pre_save"])
         self.assertNotIn("closing", pre)
         self.assertNotIn("_is_closing", "".join(
             _code(node) for name, node in self.PDFPANE.items()
             if name.startswith("PdfPaneListener.")))
-        self.assertEqual(pre.count("self._refuse(view, path, reason, divert)"),
+        self.assertEqual(pre.count("self._refuse(view, path, reason, gap)"),
                          2)
 
 
@@ -1994,12 +1997,14 @@ class TestTheSaveNet(unittest.TestCase):
                          save_as.count("own=False"))
 
     def test_a_hold_is_released_by_its_save_and_by_plugin_unloaded(self):
-        """on_post_save (through _undivert) and the unload belt (C-32);
-        nothing else, on_pre_close included (14.23.17.11)."""
+        """The buffer's last on_post_save and the unload belt (C-32); _refuse
+        and _protect only a hold whose check failed, before the PDF is
+        named; nothing else, on_pre_close included (14.23.17.11)."""
         releasing = {name for name, node in self.PDFPANE.items()
                      if "release" in _refs(node)}
         self.assertEqual(releasing, {"PdfPaneListener._refuse",
-                                     "PdfPaneListener._undivert",
+                                     "PdfPaneListener._protect",
+                                     "PdfPaneListener.on_post_save",
                                      "plugin_unloaded"})
         refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])
         self.assertEqual(refuse.count("savenet.release("), 1)
@@ -2017,6 +2022,86 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertIn("command_name == 'pdf_pane_refuse_save'", post)
         self.assertLess(post.index("V.reading_back(view)"),
                         post.index("view.run_command('revert')"))
+
+    # -- save net v3.14, G': one record of a buffer's open saves
+
+    def test_one_record_per_buffer_counted_by_every_pre_and_post(self):
+        """_open counts every pre into the buffer's record, keyed by buffer
+        id; on_post_save takes one off and finishes the record at the
+        last, in a finally that releases every hold (G rule 6); the finish
+        has that one caller."""
+        opened = _code(self.PDFPANE["PdfPaneListener._open"])
+        self.assertIn("V.SAVES.get(view.buffer_id())", opened)
+        self.assertIn("gap.entries += 1", opened)
+        post = self.PDFPANE["PdfPaneListener.on_post_save"]
+        code = _code(post)
+        self.assertLess(code.index("gap.entries -= 1"),
+                        code.index("if gap.entries > 0:"))
+        self.assertLess(code.index("del V.SAVES[view.buffer_id()]"),
+                        code.index("self._finish("))
+        tries = [sub for sub in ast.walk(post) if isinstance(sub, ast.Try)]
+        self.assertEqual(len(tries), 1)
+        self.assertIn("self._finish(", ast.unparse(tries[0].body[0]))
+        self.assertIn("savenet.release(handle)",
+                      "\n".join(ast.unparse(x) for x in tries[0].finalbody))
+        finishing = {name for name, node in self.PDFPANE.items()
+                     if "_finish" in _refs(node)}
+        self.assertEqual(finishing, {"PdfPaneListener.on_post_save"})
+        self.assertEqual({name for name, node in self.PDFPANE.items()
+                          if "gap.entries" in _code(node)},
+                         {"PdfPaneListener._open",
+                          "PdfPaneListener.on_post_save"})
+
+    def test_the_keyed_pre_does_the_work_and_a_later_one_only_protects(self):
+        """C-36 and 14.23.17.3: an unkeyed pre counts and acts on nothing;
+        the work is bound to the keyed view, not to the first entry."""
+        code = _code(self.PDFPANE["PdfPaneListener.on_pre_save"])
+        self.assertIn("view.settings().get('pdf_pane_path')", code)
+        self.assertLess(code.index("if gap.keyed is not None:"),
+                        code.index("gap.keyed = view.id()"))
+        self.assertLess(code.index("gap.keyed = view.id()"),
+                        code.index("self._pre_save(view, gap)"))
+        protect = _code(self.PDFPANE["PdfPaneListener._protect"])
+        for work in ("_divert", "_refuse", "_save_as_copy", "flush_pending",
+                     "retarget"):
+            self.assertNotIn(work, protect)
+
+    def test_the_work_fails_closed(self):
+        """G4: every raise in the work reaches _fail_closed, which names
+        the PDF only after a checked hold (Y1), releases nothing, and ends
+        at the T-child otherwise."""
+        pre = self.PDFPANE["PdfPaneListener.on_pre_save"]
+        tries = [sub for sub in ast.walk(pre) if isinstance(sub, ast.Try)]
+        self.assertEqual(len(tries), 1)
+        self.assertEqual(ast.unparse(tries[0].body[0]),
+                         "self._pre_save(view, gap)")
+        self.assertIn("self._fail_closed(view, gap)",
+                      ast.unparse(tries[0].handlers[0]))
+        self.assertFalse(tries[0].finalbody)
+        closed = _code(self.PDFPANE["PdfPaneListener._fail_closed"])
+        self.assertNotIn("release", closed)
+        self.assertLess(closed.index("savenet.holds(pdf)"),
+                        closed.index("view.retarget(pdf)"))
+        self.assertLess(closed.index("view.retarget(pdf)"),
+                        closed.index("view.retarget(self.REFUSAL)"))
+
+    def test_the_refusal_comes_before_its_snapshot(self):
+        refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])
+        self.assertLess(refuse.index("view.retarget(target)"),
+                        refuse.index("self._snapshot(view, path)"))
+        snapshot = self.PDFPANE["PdfPaneListener._snapshot"]
+        handlers = [h for sub in ast.walk(snapshot) if isinstance(sub, ast.Try)
+                    for h in sub.handlers]
+        self.assertEqual([ast.unparse(h.type) for h in handlers],
+                         ["Exception"])
+
+    def test_on_pre_close_touches_no_open_save(self):
+        """14.23.17.11: v3.12's jobs and C-30's, nothing else."""
+        refs = _refs(self.PDFPANE["PdfPaneListener.on_pre_close"])
+        for name in ("SAVES", "release", "_finish", "_undivert",
+                     "_unlink_decoy", "_discard_copy", "retarget"):
+            self.assertNotIn(name, refs)
+        self.assertIn("read_back_closed", refs)
 
     def test_winapi_is_imported_only_inside_the_hold(self):
         """The purity rule's twin: _winapi exists only on Windows, so a
@@ -2150,11 +2235,11 @@ class TestTheKeptTab(unittest.TestCase):
         _kept and rebuild_views call it; nothing else does -- no
         on_reload, on_revert or on_modified (none fires on a kept tab)."""
         self.assertEqual(self.callers("keep_dirty"), {
-            "PdfPaneListener.on_post_save", "loaded_keyed", "_kept",
-            "rebuild_views", "read_back_done"})   # v3.12: the read's on_load
+            "PdfPaneListener._finish", "loaded_keyed", "_kept",
+            "rebuild_views", "read_back_done"})   # v3.13: the read's end
         self.assertEqual(self.callers("loaded_keyed"),
                          {"PdfPaneListener.on_load"})
-        post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
+        post = _code(self.PDFPANE["PdfPaneListener._finish"])
         self.assertLess(post.index("keep_dirty("), post.index("_undivert("))
 
     def test_keep_dirty_lifts_and_restores_read_only(self):
@@ -2209,7 +2294,7 @@ class TestTheKeptTab(unittest.TestCase):
 
     def test_k0_reaches_loaded_tabs_where_sublime_calls_a_buffer_saved(self):
         self.assertTrue({"Viewer._save_pending",
-                         "PdfPaneListener.on_post_save",
+                         "PdfPaneListener._finish",
                          "PdfPaneListener._finish_save_as"}
                         <= self.callers("keep_marked_dirty"))
 
@@ -2264,7 +2349,7 @@ class TestTheKeptTab(unittest.TestCase):
         registered; on_post_save adopts only the finished copy."""
         body = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
         self.assertLess(body.index(".write_copy(made)"),
-                        body.index("self._saving_as[view.id()] ="))
+                        body.index("gap.save_as ="))
         finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
         self.assertEqual(finish.count("flush_pending("), 1)
         self.assertIn("flush_pending(into=target, made=made)", finish)

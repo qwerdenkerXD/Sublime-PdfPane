@@ -263,6 +263,9 @@ check("the raster was dropped, so the page will show it",
 check("and poll() will not reload against our own write",
       abs(v.mtime - os.path.getmtime(pdf)) < 0.001,
       "%.3f vs %.3f" % (v.mtime, os.path.getmtime(pdf)))
+# The save's other half, as Sublime runs it: every pre has its post (R1),
+# and the buffer's save is one record until its last post (G', v3.14).
+listener.on_post_save(view)
 
 # ----------------------------------------------------------------------
 # 5. a write that fails keeps the marks
@@ -837,42 +840,50 @@ check("the copy overwrote what Sublime wrote, so it is a PDF",
       repr(open(target, "rb").read(4)))
 
 # A Save As of ours in flight must not register a second one -- that would
-# queue two writes and two abandon-timers for one gesture.
-listener._saving_as[cv.id()] = (target, copy_src)
-check("a Save As already in flight is not a new one",
-      not listener._is_save_as(cv, copy_src))
-listener._saving_as.pop(cv.id(), None)
-
-# And when Sublime's own write never lands -- a read-only folder -- nothing
-# of ours may land either, and the tab goes back to the document it was on.
-gone = os.path.join(as_tmp, "never written.pdf")
+# write two copies for one gesture. A second on_pre_save of the buffer
+# while its save is open only protects (G', v3.14): no second copy, and the
+# one save's post finishes it.
+again = os.path.join(as_tmp, "saved as twice.pdf")
 cw.add_pending(PageAnnotation(0, "Highlight", [(60.0, 60.0, 140.0, 74.0)],
                               "", V.HIGHLIGHT_COLOUR))
-cv._name = gone
-listener.on_pre_save(cv)
-listener._save_as_abandoned(cv, target)
-check("an abandoned Save As writes nothing", not os.path.exists(gone))
-check("and puts the tab back on the document it was on",
-      cv.file_name() == target, cv.file_name())
-check("and keeps the marks, so the next save tries again",
-      len(cw.pending) == 1, "%d" % len(cw.pending))
-cw.pending = []
-cv._name = target
+cv._name = again
+copies = []
+real_copy = cw.write_copy
+cw.write_copy = lambda into: copies.append(into) or real_copy(into)
+try:
+    listener.on_pre_save(cv)
+    listener.on_pre_save(cv)            # a second pre, the save still open
+finally:
+    cw.write_copy = real_copy
+check("a Save As already in flight is not a new one: one copy",
+      len(copies) == 1, repr(copies))
+with open(again, "wb") as fh:
+    fh.write(b"\n" * (cw.n_pages() - 1))   # Sublime's write
+listener.on_post_save(cv)
+check("and its first post leaves it open: nothing over Sublime's write yet",
+      open(again, "rb").read(4) != b"%PDF")
+listener.on_post_save(cv)
+check("its last post puts the one copy there, the marks in it",
+      open(again, "rb").read(4) == b"%PDF" and not cw.pending
+      and cv.file_name() == again, cv.file_name())
 
-# A divert in flight means the name on the tab is OURS. Without this guard a
-# second on_pre_save during a save reads the throwaway as a Save As target
-# and moves the tab onto it -- which is what broke three checks above the
-# first time this was written.
+# A divert in flight means the name on the tab is OURS: a second
+# on_pre_save during a save must not read the throwaway as a Save As target
+# and move the tab onto it -- which is what broke three checks above the
+# first time this was written. It only protects (G').
 dv = FakeView(copy_src)
 dv.settings().set("pdf_pane", True)
 dv.settings().set("pdf_pane_path", copy_src)
-listener._divert(dv, copy_src)
+listener.on_pre_save(dv)
+throwaway = dv.file_name()
+listener.on_pre_save(dv)
 check("a tab wearing our own throwaway is not a Save As",
-      not listener._is_save_as(dv, copy_src), dv.file_name())
-listener._undivert(dv, quiet=True)
-check("and is one again once the divert is done",
-      listener._is_save_as(dv, copy_src) is False
-      or dv.file_name() == copy_src, dv.file_name())
+      dv.file_name() == throwaway and throwaway != copy_src,
+      dv.file_name())
+listener.on_post_save(dv)
+listener.on_post_save(dv)
+check("and is the document again once the save is done",
+      dv.file_name() == copy_src, dv.file_name())
 
 # ----------------------------------------------------------------------
 # Print's half of the save: the marks written into a COPY

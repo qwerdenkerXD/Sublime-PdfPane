@@ -160,20 +160,20 @@ check("the net snapshots the document before a save",
 # editor, 2026-08-26 -- so this hook is the only one every route runs
 # through, and restoring afterwards is second best.
 check("and diverts the write off the document",
-      tab.id() in listener._diverted
+      tab.buffer_id() in V.SAVES
       and tab.retargeted is not None
       and tab.retargeted != pdf
       and os.path.dirname(tab.retargeted) != os.path.dirname(pdf))
-decoy = listener._diverted[tab.id()][1]
+decoy = V.SAVES[tab.buffer_id()].decoy
 with open(decoy, "wb") as handle:           # where the save actually lands
     handle.write(b"1\n2\n3\n4\n")
 listener.on_post_save(tab)
 check("the document is untouched and the tab has its name back",
       open(pdf, "rb").read() == ORIGINAL and tab.retargeted == pdf
       and not os.path.exists(decoy))
-check("and the snapshot is not left behind",
+check("and the snapshot is not left behind, nor the save's record",
       tab.id() not in listener._rescue
-      and tab.id() not in listener._diverted)
+      and tab.buffer_id() not in V.SAVES)
 
 
 # And the backstop, for a build where the retarget is ignored and the write

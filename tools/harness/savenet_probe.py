@@ -523,8 +523,10 @@ sublime.status_message = lambda message: STATUS.append(message)
 #   * a raise out of a hook is printed, and the listeners after the
 #     raising one do not run (4213's sublime_plugin.run_view_callbacks);
 #     Sublime's write still comes, at the buffer's name (V310-9);
-#   * UNREAL option: a close in the gap before the post (row 152's second
-#     arm); never measured, every measured close came after it.
+#   * UNREAL options: a close in the gap before Sublime's write (row 152's
+#     second arm), never measured: every measured close came after the
+#     post; and an unkeyed view's pre before the keyed view's (row 168: a
+#     dragged tab, unmeasured, needs him).
 
 DELETE, GENERIC_READ, GENERIC_WRITE = 0x00010000, 0x80000000, 0x40000000
 FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE = 1, 2, 4
@@ -659,10 +661,12 @@ FOCUS_LOST = [False]        # his save_on_focus_lost
 ATOMIC = [False]            # his global atomic_save (4213's default unknown)
 W_ANSWER = ["abbrechen"]    # the write-protected box: or "overwrite"
 CLOSE_BEFORE_POST = [False]  # UNREAL option (row 152's second arm)
+CLONE_FIRST = [False]       # UNREAL option (row 168): the clone's pre first
 PROMPTS = []                # (box, file): S, D, A (Save As dialog), W
 QUEUED = []                 # Default's queued quiet saves, by view
 DURING = []                 # input queued while a save runs (A1)
 AFTER_POST = []             # what a save's posts let through (R1)
+EARLY = []                  # UNREAL: what runs after the pres, before the write
 RAISED = []                 # (hook, view id): a raise Sublime printed
 CASCADE_CAP = 40            # the model's 30 s: queued saves run at most
 CASCADES = []               # a row whose queue hit the cap
@@ -817,17 +821,50 @@ def run_during():
 
 
 def close_in_gap(view, answer="ja"):
-    """ctrl+w pressed during a save: its command hook at once, the close
-    itself after the save's posts (R1 (a): on_pre_close 120-330 ms after
-    the post), or before them under the UNREAL option."""
+    """ctrl+w pressed during the next save: its command hook in the gap,
+    the close itself after the save's posts (R1 (a): on_pre_close 120-330
+    ms after the post); or, under the UNREAL option, the whole close before
+    Sublime's write."""
+    if CLOSE_BEFORE_POST[0]:
+        EARLY.append(lambda: close(view, answer))
+        return
+
     def press():
         L.on_window_command(view.win, "close", {})
-        rest = lambda: close(view, answer, dispatched=True)
-        if CLOSE_BEFORE_POST[0]:
-            rest()
-        else:
+        AFTER_POST.append(lambda: close(view, answer, dispatched=True))
+    during(press)
+
+
+def nested_save(view, post_first=False):
+    """A save of `view`'s buffer started inside the next save's gap -- as
+    Default's queued quiet save would, if one ever began before the outer
+    post (R13, unmeasured): its pres in the gap; its write and posts
+    before the outer posts, or with `post_first` after them."""
+    def inner():
+        buf = view.buf
+        LOG.append(("pre", os.path.basename(buf.name or "")))
+        views = buf.live()
+        for each in views:
+            hook(each, "on_pre_save")
+
+        def rest():
+            at = buf.name
+            failed = write_file(at, buf.text, in_place=not atomic(buf))
+            LOG.append(("write", at, failed is None))
+            if failed is None:
+                buf.modified = False
+            for each in views:
+                LOG.append(("post", os.path.basename(buf.name or "")))
+                hook(each, "on_post_save")
+            NESTED.append(failed is None)
+        if post_first:
             AFTER_POST.append(rest)
-    return press
+        else:
+            rest()
+    during(inner)
+
+
+NESTED = []                 # each nested save's outcome
 
 
 def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
@@ -844,11 +881,15 @@ def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
     asked = buf.name
     views = buf.live() if HOOKS[0] == "per-view" or origin is None \
         else [origin]
+    if CLONE_FIRST[0]:
+        views = views[::-1]             # UNREAL (row 168)
     for view in views:
         LOG.append(("pre", os.path.basename(buf.name or "")))
         hook(view, "on_pre_save")
     if after_first_pre is not None:
         after_first_pre()
+    while EARLY:
+        EARLY.pop(0)()
     if gap is not None:
         run_for(gap)                    # UNREAL: the loop runs in the gap
     if clear is not None:
@@ -1255,13 +1296,15 @@ def reset():
     WINAPI.__init__()
     FOREIGN.clear()
     WINDOWS[0] = True
-    for queue in (PROMPTS, QUEUED, DURING, AFTER_POST, RAISED, CASCADES,
-                  OTHER.seen):
+    for queue in (PROMPTS, QUEUED, DURING, AFTER_POST, EARLY, RAISED,
+                  CASCADES, NESTED, OTHER.seen):
         del queue[:]
     OTHER.plant.clear()
     FOCUS_LOST[0] = ATOMIC[0] = CLOSE_BEFORE_POST[0] = False
+    CLONE_FIRST[0] = False
     W_ANSWER[0] = "abbrechen"
     V._reading.clear()
+    V.SAVES.clear()
     del STARTS[:]
 
 
@@ -1527,6 +1570,34 @@ def _():
 
 
 @row(12)
+def _():
+    # v3.14 (14.23.5): no timer. With on_post_save withheld (UNREAL), time
+    # moves nothing: after 6 s the buffer still names the decoy, or the
+    # T-child for a refusal, and its marks are held. The late post finishes
+    # the save: the document's name back, nothing left. Before v3.14 a 5 s
+    # timer put the name back on its own.
+    results = {}
+    for kind in ("diverted", "refused"):
+        reset()
+        path = copy_of("withheld %s.pdf" % kind)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if kind == "refused":
+            read_only(path)
+            WINDOWS[0] = False          # the T-child: IX does not hold here
+        menu_save(view, withhold_post=True)
+        run_for(6000)
+        still = view.file_name() != path and V.reading_back(view)
+        L.on_post_save(view)            # the post, late
+        sublime.drain()
+        results[kind] = (still, view.file_name() == path,
+                         not V.saving(view))
+        writable(path)
+    check("row 12: UNREAL option, on_post_save withheld: no timer moves the "
+          "buffer; the late post finishes the save (diverted and refused)",
+          all(all(r) for r in results.values()), repr(results))
+
+
 def _():
     results = {}
     for kind in ("diverted", "refused"):
@@ -3145,6 +3216,44 @@ def _():
 
 @row(83)
 def _():
+    # UNREAL option: file_name() answers what Sublime made of a retarget
+    # (the temp folder through a link, as an 8.3 TEMP expanded or a
+    # junctioned package would be). The finish puts the document's own
+    # name back, for the decoy and for REFUSAL.
+    link = os.path.join(ROOT, "TEMP LINK")
+    if not os.path.islink(link):
+        os.symlink(TEMP, link)
+    results = {}
+    for kind in ("decoy", "refusal"):
+        reset()
+        path = copy_of("resolved %s.pdf" % kind)
+        view, viewer = open_tab(path)
+        RESOLVED[0] = True
+        tempfile.tempdir = link
+        during_save = []
+        during(lambda: during_save.append(view.file_name()))
+        try:
+            if kind == "decoy":
+                menu_save(view)
+            else:
+                WINDOWS[0] = False      # the T-child: IX does not hold here
+                no_room(lambda: menu_save(view))
+        finally:
+            tempfile.tempdir = TEMP
+            RESOLVED[0] = False
+        name = during_save[0] if during_save else None
+        results[kind] = (name is not None and name != path
+                         and name == os.path.realpath(name),
+                         view.file_name() == path)
+    check("row 83: UNREAL option, the name resolved by Sublime: the finish "
+          "puts the document's name back, for the decoy and for REFUSAL",
+          all(a and b for a, b in results.values())
+          and os.path.realpath(link) != link
+          and os.path.realpath(REFUSAL_FOLDER) != REFUSAL_FOLDER,
+          repr(results))
+
+
+def _():
     link = os.path.join(ROOT, "TEMP LINK")
     if not os.path.islink(link):
         os.symlink(TEMP, link)
@@ -3725,6 +3834,532 @@ def _():
           "pending=%r %r" % ([m.op for m in viewer.pending], STATUS[-1:]))
 
 
+# ------------------------------------------------ G': one record per buffer
+
+def flush_fails(path):
+    """A writable PDF whose flush fails for a cause the file does not show:
+    IX's refusal with PdfPane's own hold the only thing between Sublime's
+    write and the PDF -- the case a hold released too early would expose."""
+    BACKEND.write_fails = OSError(5, "the flush failed (the probe)")
+
+
+DECOYS = ("pdfpane-save-", "pdfpane-saveas-")     # a decoy, a Save As copy
+
+
+def landed_on(path, before):
+    """Did a write of Sublime's land on the PDF (it no longer reads as the
+    PDF it was)?"""
+    return wrote_over(path) or read(path) != before
+
+
+@row(148)
+def _():
+    # The hold released on every exit (A12c): (a) the save's own
+    # on_post_save; (b) plugin_unloaded, the belt (C-32), for a save whose
+    # post never came (UNREAL: withheld); (c) a save inside the gap of
+    # another -- the outer post coming first -- only at the buffer's LAST
+    # post, so the inner write still meets the hold. Revert: no release in
+    # plugin_unloaded; the release at the first post (Z3: the inner write
+    # lands on the PDF).
+    path = copy_of("released at the post.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    flush_fails(path)
+    try:
+        menu_save(view)
+    finally:
+        BACKEND.write_fails = None
+    check("row 148: (a) a refusal's hold ends at its own on_post_save",
+          not ours() and not V.SAVES and BOXES == [path],
+          "holds=%s records=%d" % (ours(), len(V.SAVES)))
+    reset()
+    path = copy_of("released at the unload.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    flush_fails(path)
+    try:
+        menu_save(view, withhold_post=True)
+    finally:
+        BACKEND.write_fails = None
+    held = ours()
+    P.plugin_unloaded()
+    check("row 148: (b) UNREAL option, the post withheld: plugin_unloaded "
+          "releases the hold", held and not ours(),
+          "before=%s after=%s" % (held, ours()))
+    V.SAVES.clear()
+    reset()
+    path = copy_of("released at the last post.pdf")
+    before = read(path)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    flush_fails(path)
+    nested_save(view, post_first=True)
+    try:
+        menu_save(view)
+    finally:
+        BACKEND.write_fails = None
+    check("row 148: (c) a save inside a save's gap, the outer post first: "
+          "the hold kept for the inner write, released at the last post",
+          NESTED == [False] and not landed_on(path, before) and not ours()
+          and not V.SAVES and view.is_dirty() and unwritten(view) == 1,
+          "nested=%r landed=%s holds=%s" % (NESTED, landed_on(path, before),
+                                            ours()))
+
+
+@row(156)
+def _():
+    # G' (A2/C6): a refused save of a writable PDF under IX, and a nested
+    # save in its gap -- from the same view, or from a clone (Default's
+    # quiet save on either) -- in both post orders: every hold is closed only
+    # after the buffer's last on_post_save, the DELETE open succeeds then,
+    # no decoy is left, the PDF is unchanged. Revert: one record per view
+    # (Z11: the clone's save is a record of its own, and the original's
+    # post releases the hold under the clone's write).
+    for source in ("the same view", "a clone"):
+        for post_first in (False, True):
+            reset()
+            path = copy_of("nested %s %s.pdf" % (source, post_first))
+            before = read(path)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            inner = clone(view) if source == "a clone" else view
+            flush_fails(path)
+            seen = []
+            OTHER.plant["on_post_save"] = lambda v: seen.append(
+                (len(ours()), bool(V.SAVES)))
+            nested_save(inner, post_first=post_first)
+            try:
+                menu_save(view)
+            finally:
+                BACKEND.write_fails = None
+            try:
+                WINAPI.CloseHandle(WINAPI.CreateFile(path, DELETE, 7, 0, 3,
+                                                     0, 0))
+                opens = True
+            except OSError:
+                opens = False
+            left = [n for n in os.listdir(TEMP) if n.startswith(DECOYS)]
+            last = seen[-1] if seen else None
+            check("row 156: a nested save from %s, %s: every hold closed "
+                  "only after the last post, the PDF unchanged, no decoy" % (
+                      source, "the outer post first" if post_first else
+                      "the inner post first"),
+                  NESTED == [False] and all(n and r for n, r in seen[:-1])
+                  and last == (0, False) and opens and not left
+                  and not landed_on(path, before) and view.is_dirty(),
+                  "posts saw %r nested=%r opens=%s left=%s" % (
+                      seen, NESTED, opens, left))
+
+
+@row(157)
+def _():
+    # G' (B5, A's note): two keyed views of one buffer, twin A's pre first
+    # (R3), the marks A's (the second Viewer's own marks are out of scope,
+    # PLAN2 G3 (a)). Under IX twin B's pre takes a hold of its own and does
+    # not divert: the save stays refused, nothing reaches the PDF. Under a
+    # Save As it makes no second copy: one copy lands. Revert: every pre
+    # does the work (Z12: B diverts off the held PDF; B writes a second
+    # copy).
+    path = copy_of("twins refused.pdf")
+    before = read(path)
+    a, wa = open_tab(path)
+    b, wb = twin(a)
+    mark(wa)
+    read_only(path)
+    names = []
+    OTHER.plant["on_pre_save"] = lambda v: names.append(v.file_name())
+    went = menu_save(a)
+    tried, landed = writes_at(path)
+    check("row 157: twins under IX: B's pre holds and does not divert; "
+          "refused, the PDF unchanged",
+          not went and names == [path, path] and tried and not landed
+          and read(path) == before and not ours() and unwritten(a) == 1,
+          "names=%r writes=%d/%d holds=%s" % (
+              [os.path.basename(n or "") for n in names], landed, tried,
+              ours()))
+    writable(path)
+    reset()
+    path = copy_of("twins save as.pdf")
+    a, wa = open_tab(path)
+    b, wb = twin(a)
+    before = annots(path)
+    mark(wa)
+    target = os.path.join(os.path.dirname(path), "the twins' copy.pdf")
+    a.buf.name = target
+    copies = []
+    for viewer in (wa, wb):
+        real = viewer.write_copy
+        viewer.write_copy = (lambda into, real=real:
+                             copies.append(into) or real(into))
+    menu_save(a)
+    run_for(2500)
+    check("row 157: twins' Save As: one copy, landed at the target with "
+          "the mark", len(copies) == 1 and annots(target) == before + 1
+          and annots(path) == before and not BOXES,
+          "copies=%d %d -> %d" % (len(copies), before, annots(target)))
+
+
+@row(168)
+def _():
+    # 14.23.17.3: the work is bound to the KEYED view's pre, not to the
+    # first entry. UNREAL option (a dragged tab, unmeasured): the clone's
+    # pre comes first. A marked tab's save still writes its mark once; a
+    # refusal is still refused at the PDF. Revert: the first entry does the
+    # work (the clone's pre, which knows no PDF, takes the work and does
+    # nothing; the keyed pre only protects).
+    path = copy_of("clone first.pdf")
+    view, viewer = open_tab(path)
+    other = clone(view)
+    before = annots(path)
+    mark(viewer)
+    CLONE_FIRST[0] = True
+    menu_save(view)
+    run_for(2500)
+    check("row 168: UNREAL option, the clone's pre first: the keyed pre's "
+          "work, the mark written once",
+          annots(path) == before + 1 and is_pdf(path) and not viewer.pending
+          and not BOXES and other.valid,
+          "%d -> %d boxes=%d" % (before, annots(path), len(BOXES)))
+    reset()
+    path = copy_of("clone first refused.pdf")
+    view, viewer = open_tab(path)
+    clone(view)
+    original = read(path)
+    mark(viewer)
+    read_only(path)
+    CLONE_FIRST[0] = True
+    went = menu_save(view)
+    tried, landed = writes_at(path)
+    check("row 168: UNREAL option, the clone's pre first: a refusal still "
+          "at the PDF under its hold",
+          not went and tried and not landed and read(path) == original
+          and not ours() and unwritten(view) == 1,
+          "writes=%d/%d holds=%s" % (landed, tried, ours()))
+    writable(path)
+
+
+@row(160)
+def _():
+    # G rule 6 kept for G' (A12b): a raise in the finish at the last
+    # on_post_save -- planted once in its K0, and once in its put-back --
+    # still removes the record, closes every handle, removes the decoy,
+    # and a refusal stays refused. Revert: no try/finally (Z15).
+    for plant, cause in (("keep_dirty", "refused"),
+                         ("_undivert", "diverted")):
+        reset()
+        path = copy_of("raise in the finish %s.pdf" % plant)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if cause == "refused":
+            flush_fails(path)
+        target = V if plant == "keep_dirty" else L
+        real = getattr(target, plant)
+        fired = []
+
+        def once(*args, **kwargs):
+            if not fired:
+                fired.append(plant)
+                raise RuntimeError("planted in the finish (the probe)")
+            return real(*args, **kwargs)
+        setattr(target, plant, once)
+        try:
+            went = menu_save(view)
+        finally:
+            setattr(target, plant, real)
+            BACKEND.write_fails = None
+        raised = list(RAISED)
+        del RAISED[:]
+        left = [n for n in os.listdir(TEMP) if n.startswith(DECOYS)]
+        refused = (not went and unwritten(view) == 1
+                   if cause == "refused" else went)
+        check("row 160: a raise in the finish (%s, %s): the record gone, "
+              "every handle closed, no decoy, %s" % (
+                  plant, cause, "still refused" if cause == "refused"
+                  else "the save done"),
+              fired and raised == [("on_post_save", view.id())]
+              and not V.SAVES and not ours() and not left and refused,
+              "raised=%r records=%d holds=%s left=%s" % (
+                  raised, len(V.SAVES), ours(), left))
+        view.buf.name = path            # the put-back the raise skipped
+
+
+@row(162)
+def _():
+    # C9 (A12): a read-back landing inside a later save's gap ends only the
+    # read-back; the marks stay held until that save's on_post_save. Save
+    # 1 writes a mark and starts its read-back; save 2 (File > Save) comes
+    # before the read; the read lands in save 2's gap. There a mark command
+    # is refused "being saved"; after save 2 (and its own read-back) it
+    # runs. Revert: one record for
+    # both phases (Z17: the read's end ends the save's hold).
+    path = copy_of("read in a later gap.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    menu_save(view)                     # save 1, its read-back pending
+    run_for(READ_MS[0] + 1)             # its bytes land; no poll yet
+    reading = (view.buf.bid in V._reading
+               and view.buf.text.startswith("%PDF"))
+    seen = []
+
+    def in_the_gap():
+        run_for(500)                    # the poll takes the bytes out
+        landed = view.buf.bid not in V._reading
+        del STATUS[:]
+        P.PdfPaneUndoMarkCommand(view).run(None)
+        seen.append((landed, list(viewer.pending),
+                     any("being saved" in m for m in STATUS)))
+    during(in_the_gap)
+    menu_save(view)                     # save 2
+    run_for(2500)                       # and its own read-back
+    P.PdfPaneUndoMarkCommand(view).run(None)
+    landed, pending, said = seen[0] if seen else (None, None, None)
+    check("row 162: a read-back landing in a later save's gap: the mark "
+          "held until that save's post, then it runs",
+          reading and landed and pending == [] and said
+          and len(viewer.pending) == 1 and viewer.pending[0].op == "remove",
+          "reading=%s in the gap: landed=%s pending=%r said=%s after=%r" % (
+              reading, landed, pending, said,
+              [m.op for m in viewer.pending]))
+
+
+@row(149)
+def _():
+    # X (v3.14): in the gap of File > Save, Save All and a Save As, where
+    # their input runs (A1's order), a mark command (ctrl+z) is refused
+    # with the line "being saved"; so is Discard in a refused save's gap.
+    # What is booked equals what was written; no C (row 140). Revert: the
+    # hold from the put-back only (Z4, v3.13: the undo runs in the gap and
+    # touches the tab dirty over the decoy's state -- C).
+    for route in ("File > Save", "Save All", "a Save As"):
+        reset()
+        path = copy_of("gap %s.pdf" % route.replace(">", ""))
+        view, viewer = open_tab(path)
+        before = annots(path)
+        mark(viewer)
+        into = path
+        if route == "a Save As":
+            into = os.path.join(os.path.dirname(path), "gap copy.pdf")
+            view.buf.name = into
+        seen = []
+
+        def press(view=view, viewer=viewer):
+            del STATUS[:]
+            held = list(viewer.pending)
+            P.PdfPaneUndoMarkCommand(view).run(None)
+            seen.append((viewer.pending == held,
+                         any("being saved" in m for m in STATUS)))
+        during(press)
+        if route == "Save All":
+            close_all(WIN, "save_all")
+        else:
+            menu_save(view)
+        run_for(2500)
+        unchanged, said = seen[0] if seen else (None, None)
+        check("row 149: X, ctrl+z in the gap of %s: refused \"being "
+              "saved\"; booked equals written" % route,
+              unchanged and said and annots(into) == before + 1
+              and not viewer.pending and not view.is_dirty(),
+              "in the gap: unchanged=%r said=%s; %d -> %d pending=%d "
+              "dirty=%s" % (unchanged, said, before, annots(into),
+                            len(viewer.pending), view.is_dirty()))
+    reset()
+    path = copy_of("gap discard.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    seen = []
+
+    def discard():
+        del STATUS[:]
+        P.PdfPaneDropPendingCommand(view).run(None)
+        seen.append((len(viewer.pending),
+                     any("being saved" in m for m in STATUS)))
+    during(discard)
+    menu_save(view)
+    count, said = seen[0] if seen else (None, None)
+    check("row 149: X, Discard in a refused save's gap: refused \"being "
+          "saved\", the mark kept",
+          count == 1 and said and unwritten(view) == 1 and view.is_dirty(),
+          "in the gap: %r %s; pending=%d" % (count, said, unwritten(view)))
+    writable(path)
+
+
+@row(152)
+def _():
+    # 14.23.17.11: on_pre_close touches no open record. (a) The measured
+    # order: a close given in the gap comes after the post (ctrl+w and the
+    # tab's x, with and without a clone): the post finished the record, and
+    # nothing of the save is left; a clone is named at the PDF. (b) UNREAL
+    # option, a close before Sublime's write: on_pre_close leaves the
+    # record, its hold and its decoy; the write lands on the decoy (a
+    # completed save) or fails at the held PDF (a refusal), and the post
+    # then finishes it. Revert: the plants' on_pre_close release and
+    # cleanup (db8c669, fe836d3): in (b) the refusal's write then lands on
+    # the unheld PDF. (b) runs without a clone: closed before the write, the
+    # original hands the buffer to its clone, whose attach names it at the
+    # PDF again before that write (build314's REPORT: a finding on that
+    # unmeasured order, not a row).
+    for before_write in (False, True):
+        for kind in ("completed", "refused"):
+            for with_clone in (False,) if before_write else (False, True):
+                for command in ("close", None):
+                    reset()
+                    path = copy_of("closed %s %s %s %s.pdf" % (
+                        before_write, kind, with_clone, command))
+                    before = read(path)
+                    view, viewer = open_tab(path)
+                    other = clone(view) if with_clone else None
+                    mark(viewer)
+                    if kind == "refused":
+                        flush_fails(path)
+                    CLOSE_BEFORE_POST[0] = before_write
+                    if before_write:
+                        EARLY.append(lambda view=view, command=command:
+                                     close(view, "nein", command=command))
+                    else:
+                        close_in_gap(view, "nein")
+                    try:
+                        menu_save(view)
+                    finally:
+                        BACKEND.write_fails = None
+                    run_for(2500)
+                    tried, landed = writes_at(path)
+                    left = [n for n in os.listdir(TEMP)
+                            if n.startswith(DECOYS)]
+                    ok = (not view.valid and not V.SAVES and not ours()
+                          and not left
+                          and (other is None or other.file_name() == path)
+                          and (read(path) != before) == (kind == "completed")
+                          and not landed)
+                    check("row 152: %s, %s save, %s clone, %s: nothing of "
+                          "the save left%s" % (
+                              "[UNREAL option] a close before the write"
+                              if before_write else "a close in the gap",
+                              kind, "a" if with_clone else "no",
+                              "ctrl+w" if command else "the tab's x",
+                              "; the write met the decoy or the hold"
+                              if before_write else ""),
+                          ok, "valid=%s records=%d holds=%s left=%s "
+                          "writes=%d/%d clone=%s" % (
+                              view.valid, len(V.SAVES), ours(), left,
+                              landed, tried, other.file_name()
+                              if other else None))
+
+
+@row(159)
+def _():
+    # 159b, C-30 (A12d): the original closed during its read-back with a
+    # clone open keeps the read-back; the heir's mark waits for the bytes.
+    # Revert: on_pre_close ends the read-back (the heir's undo runs before
+    # Sublime's state is the PDF's).
+    path = copy_of("heir mid-read.pdf")
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    mark(viewer)
+    READ_MS[0] = 3000
+    menu_save(view)
+    close(view)
+    wait_for(lambda: V.for_view(heir) is not None
+             and V.for_view(heir).layout is not None)
+    sublime.drain()
+    held = V.reading_back(heir)
+    del STATUS[:]
+    P.PdfPaneUndoMarkCommand(heir).run(None)
+    early = list(V.for_view(heir).pending)
+    said = any("being read back" in m for m in STATUS)
+    run_for(4000)
+    over = not V.reading_back(heir)
+    mark(V.for_view(heir))
+    check("row 159: 159b, C-30: the original closed mid-read with a clone "
+          "open: the read-back kept, the heir's mark waits for the bytes",
+          held and early == [] and said and over and heir.is_dirty(),
+          "held=%s early=%r said=%s over=%s dirty=%s" % (
+              held, early, said, over, heir.is_dirty()))
+
+
+@row(169)
+def _():
+    # G4 (v3.14.3): a one-shot raise at each statement of the opener's
+    # on_pre_save -- after the divert, in the hold, in its check, after the
+    # retarget, in set_save_status -- with RESCUE_LIMIT planted low, so no
+    # snapshot puts anything back: the save ends refused, never completed;
+    # the PDF is never named without a checked hold (each retarget onto it
+    # is watched); the PDF unchanged; no hold left after the post. A
+    # writable marked PDF whose flush fails, and a read-only one. Revert:
+    # the except removed (the save completes at the decoy); a release in a
+    # finally (the PDF named and unheld for the write); the retarget onto
+    # the PDF before the hold (Y1).
+    plants = ("after the divert", "in the hold", "in the check",
+              "after the retarget", "in set_save_status")
+    for cause in ("a failed flush", "read-only"):
+        for plant in plants:
+            reset()
+            path = copy_of("g4 %s %s.pdf" % (cause, plant))
+            before = read(path)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            if cause == "read-only":
+                read_only(path)
+            else:
+                flush_fails(path)
+            limit = L.RESCUE_LIMIT
+            L.RESCUE_LIMIT = 1
+            fired, named = [], []
+            real_retarget = view.retarget
+
+            def retarget(name, view=view, real=real_retarget):
+                real(name)
+                if name == path:
+                    named.append(WINAPI.refuses(os.path.realpath(path),
+                                                DELETE))
+                    if plant == "after the retarget" and not fired:
+                        fired.append(plant)
+                        raise RuntimeError("planted (the probe)")
+            view.retarget = retarget
+            restore = []
+
+            def plant_once(target, attribute):
+                real = getattr(target, attribute)
+
+                def once(*args, **kwargs):
+                    if not fired:
+                        fired.append(plant)
+                        if plant == "after the divert":
+                            real(*args, **kwargs)
+                        raise RuntimeError("planted (the probe)")
+                    return real(*args, **kwargs)
+                setattr(target, attribute, once)
+                restore.append((target, attribute, real))
+            if plant == "after the divert":
+                plant_once(L, "_divert")
+            elif plant == "in the hold":
+                plant_once(savenet, "hold")
+            elif plant == "in the check":
+                plant_once(savenet, "holds")
+            elif plant == "in set_save_status":
+                plant_once(V, "set_save_status")
+            try:
+                went = menu_save(view)
+            finally:
+                for target, attribute, real in restore:
+                    setattr(target, attribute, real)
+                view.retarget = real_retarget
+                L.RESCUE_LIMIT = limit
+                BACKEND.write_fails = None
+            tried, landed = writes_at(path)
+            check("row 169: G4, %s, a raise %s: refused, never named at the "
+                  "PDF without a checked hold, the PDF unchanged" % (
+                      cause, plant),
+                  fired and not went and all(named) and not landed
+                  and read(path) == before and not ours()
+                  and unwritten(view) == 1 and view.is_dirty()
+                  and view.file_name() == path and not RAISED,
+                  "fired=%s went=%s named-held=%r writes=%d/%d holds=%s "
+                  "raised=%r" % (fired, went, named, landed, tried, ours(),
+                                 RAISED))
+            writable(path)
+
+
 # ------------------------------------------- IX: the refusal at the PDF
 
 def refusal_case(name, cause):
@@ -4067,14 +4702,14 @@ def model_checks():
     for before_post in (False, True):
         path, view = text("closed in the gap %s.txt" % before_post)
         view.buf.modified = False       # clean: the close asks nothing
-        during(close_in_gap(view))
         CLOSE_BEFORE_POST[0] = before_post
+        close_in_gap(view)
         menu_save(view)
         order = [e[0] for e in LOG]
-        want = (["pre", "write", "close", "post"] if before_post else
+        want = (["pre", "close", "write", "post"] if before_post else
                 ["pre", "write", "post", "close"])
         ends("R1, a close in the gap: %s" % (
-                 "[UNREAL option] before the post" if before_post else
+                 "[UNREAL option] before the write" if before_post else
                  "after the post"), order == want and not view.valid,
              repr(order))
     # R5: his atomic_save true, a buffer with two views: one view false,

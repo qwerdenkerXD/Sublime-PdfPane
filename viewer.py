@@ -7465,6 +7465,8 @@ def keep_marked_dirty(view):
         # state is not the PDF's yet: a dirty buffer now would meet that
         # mismatch and get Sublime's "changed on disk" box (box-diag bd-e).
         # K0 runs where the read's bytes are taken out (read_back_done).
+        # Inside a save's gap the buffer is named at the decoy, and the
+        # same holds: K0 runs once the save is over (X, v3.14).
         return
     view.set_scratch(False)
     if view.is_dirty():
@@ -7505,6 +7507,18 @@ def keep_marked_dirty(view):
 # them there. No timer decides it: the poll only sets how soon PdfPane looks.
 _reading = set()        # buffer ids with a read-back in flight
 
+# X and G' (v3.14): A SAVE HOLDS THE TAB'S MARKS FROM ITS FIRST HOOK. One
+# record per buffer of its open saves, from the keyed view's on_pre_save to
+# the buffer's last on_post_save, kept by pdfpane's save hooks: buffer id ->
+# its record. While a buffer has one, its marks are held, X's "saved"
+# phase: File > Save, Save All and a build run the input queued meanwhile
+# after Sublime's write and before on_post_save, while the tab is still
+# diverted (A1, 27/27), and a mark made there would be touched dirty over
+# the decoy's state. The read-back after a completed save is the second
+# phase, kept apart (_reading): a read landing inside a later save's gap
+# ends only the read-back, never that save's hold (C9).
+SAVES = {}
+
 
 def read_back(view):
     """Have Sublime read the file this clean tab is named after into its
@@ -7522,45 +7536,70 @@ def read_back(view):
     return True
 
 
+def saving(view):
+    """Is a save of this tab's buffer open: X's "saved" phase."""
+    return view.is_valid() and view.buffer_id() in SAVES
+
+
 def reading_back(view):
-    """Is a read-back in flight for this tab. Only while it has a Viewer:
+    """Are this tab's marks held: a save of its buffer is open, or a
+    read-back is in flight. The read-back only while the tab has a Viewer:
     only a Viewer's write_buffer ends one, and only a Viewer makes marks,
     so a tab that lost its Viewer mid-read (its load failed, it is kept)
-    holds nothing back, and K0 never waits on a read nothing can end."""
-    return (view.is_valid() and view.buffer_id() in _reading
-            and for_view(view) is not None)
+    holds nothing back, and K0 never waits on a read nothing can end. A
+    save's record ends at the buffer's last on_post_save, which every pre
+    has (R1)."""
+    if not view.is_valid():
+        return False
+    return saving(view) or (view.buffer_id() in _reading
+                            and for_view(view) is not None)
 
 
 def read_landed(view):
     """Has a read-back's read put its bytes in this buffer: text PdfPane did
     not write, not empty (a PDF never reads as nothing; a buffer not read
     yet may be empty), and Sublime done loading it. Asked by write_buffer
-    before it writes."""
+    before it writes. The read-back's record alone: a save open meanwhile
+    keeps its own hold (C9)."""
     viewer = for_view(view)
-    return (reading_back(view) and viewer is not None
+    return (view.buffer_id() in _reading and viewer is not None
             and viewer.layout is not None and not view.is_loading()
             and view.size() > 0 and not viewer.buffer_is_ours())
 
 
 def say_reading_back(view):
-    """A mark asked for while Sublime reads the PDF back waits for the read
-    (ms for an ordinary PDF): made now, it would make the buffer dirty over
-    a state that is not the PDF's yet, or leave it clean over a mark."""
+    """A mark asked for while its tab is saved or read back waits for it
+    (ms for an ordinary PDF): made in a save's gap it would be touched dirty
+    over the decoy's state; during the read, it would make the buffer dirty
+    over a state that is not the PDF's yet, or leave it clean over a mark.
+    The line names the phase."""
     sublime.status_message(
-        "PdfPane: %s is being read back -- mark again in a moment"
-        % os.path.basename(view.settings().get("pdf_pane_path") or ""))
+        "PdfPane: %s is being %s -- mark again in a moment"
+        % (os.path.basename(view.settings().get("pdf_pane_path") or ""),
+           "saved" if saving(view) else "read back"))
 
 
 def read_back_done(view):
     """write_buffer has just taken a read-back's bytes out: Sublime read the
     file, so its state for the buffer is the file's. K0 now, which may make
-    the tab dirty without a box. True if it was one."""
+    the tab dirty without a box -- or, inside a later save's gap, waits for
+    that save's end (C9). True if it was one."""
     if view.buffer_id() not in _reading:
         return False
     _reading.discard(view.buffer_id())
     keep_dirty(view)
     keep_marked_dirty(view)
     return True
+
+
+def read_back_closed(view):
+    """`view` closes: the buffer's read-back goes with its LAST view (C-30).
+    A clone left open keeps it, and VI ends it where the heir's write_buffer
+    takes the bytes out, so the heir's marks wait for the read."""
+    others = [other for other in buffer_views(view)
+              if other.id() != view.id() and other.is_valid()]
+    if not others:
+        _reading.discard(view.buffer_id())
 
 
 def unwritten(view):
