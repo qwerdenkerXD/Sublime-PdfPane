@@ -178,6 +178,15 @@ class Buf:
         # name is one Sublime loaded (restored, a text file); new_file's has
         # never been read (diag312's rule 1 counts from here).
         self.reads = 1 if name else 0
+        # Where its last failed write failed (write_file's answer), and
+        # whether its next queued save opens Save As instead (link 1).
+        self.failed = None
+        self.save_as_next = False
+
+    def has_state(self):
+        """Does Sublime hold a file state for it: read or saved, not a
+        buffer it never read (v3.11's, diag312)."""
+        return self.state is not None and self.state[0] != "failed"
 
     def dirty(self):
         return self.modified and not self.scratch
@@ -295,7 +304,12 @@ class View:
     def run_command(self, name, args=None):
         self.commands.append(name)
         if name == "save":
-            return save_buffer(self.buf, origin=self)
+            # With no arguments its on_post_save runs inside the command
+            # (diag312): synchronous. {"async": true} is File > Save's.
+            args = args or {}
+            return save_buffer(self.buf, origin=self,
+                               sync=not args.get("async"),
+                               quiet=bool(args.get("quiet")))
         if name == "pdf_pane_replace":
             text = (args or {}).get("text", "")
             if self.buf.read_only:
@@ -465,20 +479,301 @@ STATUS = []                 # sublime.status_message
 sublime.status_message = lambda message: STATUS.append(message)
 
 
-def write_file(target, text):
-    if not target or not os.path.isdir(os.path.dirname(target)):
+# ------------------------------------------- v3.14's rules (design 14.23.8)
+#
+# Without them the model cannot show IX or X (build314 step 3):
+#   * P14's failure shapes: after a failed write, where it failed decides
+#     the next box (14.23.1's table); a file held by a handle that refuses
+#     writes fails the write as P14 measured it, in place and atomic;
+#   * Default's SaveOnFocusLost (4213, read from Default.sublime-package):
+#     a deactivation of a dirty view whose file exists queues one quiet
+#     save, run when the UI is free; every box and dialog deactivates the
+#     view first, twice (diag312: +4303 and +4332 before one A). Whether
+#     Sublime's U box does is unmeasured; it does here, the harsher guess;
+#   * A1's order and R1's: on an async save the input queued meanwhile
+#     runs after Sublime's write and before on_post_save (27/27); on a
+#     synchronous one, after on_post_text_command; every pre has its post,
+#     and a close dispatched in the gap comes after the post (R1 (a)-(e),
+#     R31 (b));
+#   * R5: Sublime writes in place only when every view of the buffer reads
+#     atomic_save false;
+#   * R29: W comes after on_post_save; its Overwrite is a new save, whose
+#     pres still see the file read-only, and Sublime clears the attribute
+#     after them, before its write;
+#   * a fake _winapi (IX's handle, P16), and an ineffective variant: a
+#     filesystem whose share modes refuse nothing. While a fake hold is
+#     open, why_unwritable's open of that path fails with a sharing
+#     violation (32), as P16 measured; under the ineffective one it does not;
+#   * a raise out of a hook is printed, and the listeners after the
+#     raising one do not run (4213's sublime_plugin.run_view_callbacks);
+#     Sublime's write still comes, at the buffer's name (V310-9);
+#   * UNREAL option: a close in the gap before the post (row 152's second
+#     arm); never measured, every measured close came after it.
+
+DELETE, GENERIC_READ, GENERIC_WRITE = 0x00010000, 0x80000000, 0x40000000
+FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE = 1, 2, 4
+
+
+class SharingViolation(PermissionError):
+    """An open Windows refused for another handle's share mode."""
+    winerror = 32
+
+
+class FakeWinapi:
+    """The stdlib's _winapi as IX calls it, on a model of Windows' share
+    modes: an open asking to write or delete a file is refused while a
+    handle on it does not share that (P16: 0 unheld, 32 held, 0 released).
+    `effective` False is a filesystem that enforces no share modes: every
+    open succeeds, so IX's check does not check (P16's refute row)."""
+
+    def __init__(self):
+        self.effective = True
+        self.handles = {}
+        self.invalid_closes = []
+        self._next = [400]
+
+    def CreateFile(self, name, access, share, security, disposition,
+                   flags, template):
+        path = os.path.realpath(name)
+        if not os.path.exists(path):
+            raise FileNotFoundError(2, "The system cannot find the file",
+                                    name)
+        if self.refuses(path, access):
+            raise SharingViolation(13, "The process cannot access the file "
+                                   "because it is being used by another "
+                                   "process", name)
+        self._next[0] += 1
+        self.handles[self._next[0]] = (path, access, share)
+        return self._next[0]
+
+    def CloseHandle(self, handle):
+        if self.handles.pop(handle, None) is None:
+            self.invalid_closes.append(handle)
+            raise OSError(6, "The handle is invalid")
+
+    def refuses(self, path, access):
+        if not self.effective:
+            return False
+        for held, _access, share in self.handles.values():
+            if held != path:
+                continue
+            if access & DELETE and not share & FILE_SHARE_DELETE:
+                return True
+            if access & GENERIC_WRITE and not share & FILE_SHARE_WRITE:
+                return True
         return False
+
+    def held(self, path):
+        """Would a write of `path` be refused (Sublime's, or the open for
+        update why_unwritable makes)?"""
+        return self.refuses(os.path.realpath(path), GENERIC_WRITE)
+
+    def open_handles(self, path=None):
+        return [h for h, (held, _a, _s) in self.handles.items()
+                if path is None or held == os.path.realpath(path)]
+
+
+WINAPI = FakeWinapi()
+_why_unwritable = savenet.why_unwritable
+
+
+def _model_open(path, mode="r"):
+    """why_unwritable's open for update, under the model's share modes."""
+    if WINAPI.held(path):
+        raise SharingViolation(13, "sharing violation", path)
+    return open(path, mode)
+
+
+def why_unwritable(path, access=os.access, opener=_model_open):
+    return _why_unwritable(path, access, opener)
+
+
+savenet.why_unwritable = why_unwritable
+
+FOCUS_LOST = [False]        # his save_on_focus_lost
+ATOMIC = [False]            # his global atomic_save (4213's default unknown)
+W_ANSWER = ["abbrechen"]    # the write-protected box: or "overwrite"
+CLOSE_BEFORE_POST = [False]  # UNREAL option (row 152's second arm)
+PROMPTS = []                # (box, file): S, D, A (Save As dialog), W
+QUEUED = []                 # Default's queued quiet saves, by view
+DURING = []                 # input queued while a save runs (A1)
+AFTER_POST = []             # what a save's posts let through (R1)
+RAISED = []                 # (hook, view id): a raise Sublime printed
+CASCADE_CAP = 40            # the model's 30 s: queued saves run at most
+CASCADES = []               # a row whose queue hit the cap
+
+
+class Recorder:
+    """A listener after PdfPane's (as SublimeLinter is): what it was
+    called with, and whatever a model check plants in it."""
+
+    def __init__(self):
+        self.seen = []
+        self.plant = {}
+
+    def __getattr__(self, hook):
+        if not hook.startswith("on_"):
+            raise AttributeError(hook)
+
+        def called(view):
+            self.seen.append((hook, view.id()))
+            if hook in self.plant:
+                self.plant[hook](view)
+        return called
+
+
+OTHER = Recorder()
+
+
+def hook(view, name):
+    """One view callback, as 4213's run_view_callbacks runs it: PdfPane's
+    listener, then the others. A raise is printed, and the listeners after
+    it do not run."""
+    try:
+        getattr(L, name)(view)
+    except Exception:
+        RAISED.append((name, view.id()))
+        traceback.print_exc()
+        return
+    getattr(OTHER, name)(view)
+
+
+def atomic(buf):
+    """R5: in place only when every view of the buffer reads atomic_save
+    false (a view's setting, else his global one)."""
+    return not all(v.settings().get("atomic_save", ATOMIC[0]) is False
+                   for v in buf.live())
+
+
+TEMPS = [0]
+
+
+def write_file(target, text, in_place=True):
+    """Sublime's write of the buffer. None when written, else where it
+    failed, which decides the next box (14.23.1's table, P14):
+    "missing" (no folder there: the T-child), "folder" (an existing path
+    that is not a file it can write: VII's folder), "held" (a handle that
+    refuses writes), "read-only" (the attribute: W comes), "denied"."""
+    folder = os.path.dirname(target) if target else ""
+    if not target or not os.path.isdir(folder):
+        return "missing"
+    if os.path.isdir(target):
+        return "folder"
+    exists = os.path.isfile(target)
+    if not in_place:
+        # atomic_save: a temp file beside the target, moved over it.
+        TEMPS[0] += 1
+        temp = os.path.join(folder, ".subl%04x.tmp" % TEMPS[0])
+        try:
+            with open(temp, "w", encoding="latin-1", newline="") as fh:
+                fh.write(text)
+        except OSError:
+            return "denied"
+        if exists and WINAPI.refuses(os.path.realpath(target), DELETE):
+            # MoveFileEx onto a held file fails. Read-only, Sublime skips
+            # W and LEAVES its temp file (P14's refuted arm, 16/16);
+            # writable, U only and nothing left.
+            if os.access(target, os.W_OK):
+                os.remove(temp)
+            return "held"
+        if exists and not os.access(target, os.W_OK):
+            os.remove(temp)             # the unheld control: W, then U
+            return "read-only"
+        os.replace(temp, target)
+        return None
+    if exists and not os.access(target, os.W_OK):
+        return "read-only"              # before the hold: P14's W then U
+    if exists and WINAPI.held(target):
+        return "held"
     try:
         with open(target, "w", encoding="latin-1", newline="") as fh:
             fh.write(text)
     except OSError:
-        return False
-    return True
+        return "denied"
+    return None
+
+
+def prompt(box, name, view):
+    """A box or dialog of Sublime's comes up: it takes focus first."""
+    PROMPTS.append((box, os.path.basename(name or "")))
+    deactivate(view)
+
+
+def deactivate(view):
+    """on_deactivated_async, twice per box (diag312), and Default's
+    SaveOnFocusLost: a dirty view whose file exists queues a quiet save."""
+    for _ in range(2):
+        name = view.file_name() if view.valid else None
+        if FOCUS_LOST[0] and name and view.is_dirty() \
+                and os.path.exists(name):
+            QUEUED.append(view)
+
+
+RUNNING = [False]
+
+
+def run_queued():
+    """Default's queued saves, when the UI is free: save {"quiet": true,
+    "async": true}. After a save that failed at a path that does not exist,
+    on a buffer Sublime holds a file state for, the next one opens the
+    Save As dialog and runs no hook (link 1: diag312 F1, P10, rcp (c));
+    escaped."""
+    if RUNNING[0]:
+        return
+    RUNNING[0] = True
+    try:
+        ran = 0
+        while QUEUED:
+            view = QUEUED.pop(0)
+            ran += 1
+            if ran > CASCADE_CAP:
+                CASCADES.append(ran)
+                del QUEUED[:]
+                break
+            if not view.valid:
+                continue
+            if view.buf.save_as_next:
+                view.buf.save_as_next = False
+                prompt("A", view.buf.name, view)
+                continue
+            save_buffer(view.buf, origin=view, quiet=True)
+    finally:
+        RUNNING[0] = False
+
+
+def during(fn):
+    """fn is input he gives while the next save runs (A1)."""
+    DURING.append(fn)
+
+
+def run_during():
+    while DURING:
+        DURING.pop(0)()
+
+
+def close_in_gap(view, answer="ja"):
+    """ctrl+w pressed during a save: its command hook at once, the close
+    itself after the save's posts (R1 (a): on_pre_close 120-330 ms after
+    the post), or before them under the UNREAL option."""
+    def press():
+        L.on_window_command(view.win, "close", {})
+        rest = lambda: close(view, answer, dispatched=True)
+        if CLOSE_BEFORE_POST[0]:
+            rest()
+        else:
+            AFTER_POST.append(rest)
+    return press
 
 
 def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
-                withhold_post=False):
-    """Sublime's save of one buffer. True if written."""
+                withhold_post=False, sync=False, quiet=False, clear=None):
+    """Sublime's save of one buffer. True if written.
+
+    `sync`: run with no arguments, its posts inside its command (ctrl+s's);
+    otherwise async, and the input queued meanwhile runs between the write
+    and the posts (A1). `quiet`: Default's queued save and the close's own
+    promptless one: no box. `clear`: W's Overwrite, which clears the
+    read-only attribute of that file after the pres (R29)."""
     # Its box names the file the save was asked for: the document for a
     # refused save, the target for a refused Save As (V312-6).
     asked = buf.name
@@ -486,30 +781,54 @@ def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
         else [origin]
     for view in views:
         LOG.append(("pre", os.path.basename(buf.name or "")))
-        L.on_pre_save(view)
+        hook(view, "on_pre_save")
     if after_first_pre is not None:
         after_first_pre()
     if gap is not None:
         run_for(gap)                    # UNREAL: the loop runs in the gap
-    ok = write_file(buf.name, buf.text)
-    LOG.append(("write", buf.name, ok))
+    if clear is not None:
+        writable(clear)
+    at = buf.name
+    failed = write_file(at, buf.text, in_place=not atomic(buf))
+    ok = failed is None
+    LOG.append(("write", at, ok))
     if ok:
-        buf.state = ("saved", buf.name)
+        buf.state = ("saved", at)
     elif buf.state is None or buf.state[0] == "failed":
         # A failed save leaves no state that matches on a buffer Sublime
         # never read (box-diag bq-i, bd-0); a read buffer keeps its own
         # (bt-i, measured for text).
-        buf.state = ("failed", buf.name)
+        buf.state = ("failed", at)
     if ok:
         buf.modified = False
+    else:
+        buf.failed = failed
+        if failed == "missing" and buf.has_state():
+            buf.save_as_next = True     # link 1
+    if not sync:
+        run_during()
     if not withhold_post:
+        # Every pre has its post (R1, 15/15; section 3, 109 runs), a view
+        # closed meanwhile's too (P18's inference, v313rig's logs).
         for view in views:
-            if view.valid:
-                LOG.append(("post", os.path.basename(buf.name or "")))
-                L.on_post_save(view)
-    if not ok:
+            LOG.append(("post", os.path.basename(buf.name or "")))
+            hook(view, "on_post_save")
+    while AFTER_POST:
+        AFTER_POST.pop(0)()
+    if not ok and failed == "folder" and buf.has_state():
+        CHANGED.append(os.path.basename(asked))   # P8: C after U, or alone
+    if not ok and not quiet:
+        box_at = origin if origin is not None else views[0]
+        if failed == "read-only":
+            # W after the post (R1 (d)), then U at its Abbrechen; Overwrite
+            # is a new save (R29).
+            prompt("W", asked, box_at)
+            if W_ANSWER[0] == "overwrite":
+                return save_buffer(buf, origin=origin, sync=sync, clear=at)
         BOXES.append(asked)
+        deactivate(box_at)
     sublime.drain()
+    run_queued()
     return ok
 
 
@@ -524,11 +843,13 @@ def ctrl_s(view):
     if view.settings().get("pdf_pane"):
         L.on_text_command(view, "pdf_pane_refuse_save", {})
         in_command(P.PdfPaneRefuseSaveCommand(view).run, None)
+        L.on_post_text_command(view, "pdf_pane_refuse_save", {})
+        run_during()                    # A1: after on_post_text_command
         sublime.drain()
         return
     instead = L.on_text_command(view, "save", {})
     if instead is None:
-        save_buffer(view.buf, origin=view)
+        save_buffer(view.buf, origin=view, sync=True)
     elif instead[0] == "pdf_pane_refuse_save":
         in_command(P.PdfPaneRefuseSaveCommand(view).run, None)
     sublime.drain()
@@ -539,10 +860,11 @@ def key(view, command="move"):
     L.on_text_command(view, command, {"by": "lines", "forward": True})
 
 
-def close(view, answer="ja", command="close"):
-    """ctrl+w ("close"), or the tab's x (None: no command hook at all)."""
+def close(view, answer="ja", command="close", dispatched=False):
+    """ctrl+w ("close"), or the tab's x (None: no command hook at all).
+    `dispatched`: its command hook ran already (close_in_gap)."""
     win, buf = view.win, view.buf
-    if command:
+    if command and not dispatched:
         L.on_window_command(win, command, {})
     posted = [False]
 
@@ -551,17 +873,51 @@ def close(view, answer="ja", command="close"):
             posted[0] = True
             L.on_post_window_command(win, command, {})
     if buf.dirty():
-        if answer == "abbrechen":
+        if FOCUS_LOST[0]:
+            goes = promptless(view, answer, post_window)
+        elif answer == "abbrechen":
+            goes = False
+        else:
+            goes = answer == "nein" or save_buffer(
+                buf, origin=view, after_first_pre=post_window)
+        if not goes:
             post_window()
-            return "stayed"
-        if answer == "ja" and not save_buffer(buf, origin=view,
-                                              after_first_pre=post_window):
+            run_queued()
             return "stayed"
     post_window()
+    LOG.append(("close", os.path.basename(buf.name or "")))
     L.on_pre_close(view)
     view.valid = False
     sublime.drain()
+    run_queued()
     return "closed"
+
+
+def promptless(view, answer, post_window):
+    """save_on_focus_lost's close (A2, P9, P14, diag312 F1): no "Save
+    Changes?" first; the core saves at once, with no box. A file that is
+    gone is not saved: D, and the close stays (A2). A failed save asks by
+    where it failed (14.23.1's table): a path that does not exist, on a
+    buffer with a file state, D, which no key answers before the queued
+    saves come (diag312, R31 (d)); any other failure S, answered `answer`
+    ("ja": the save again, with its box; "nein": closed, the edit dropped;
+    else Escape: the close stays). True if the close goes on."""
+    buf = view.buf
+    if not buf.name or not os.path.exists(buf.name):
+        prompt("D", buf.name, view)
+        return False
+    if save_buffer(buf, origin=view, after_first_pre=post_window,
+                   quiet=True):
+        return True
+    if buf.failed == "missing" and buf.has_state():
+        prompt("D", buf.name, view)
+        return False
+    prompt("S", buf.name, view)
+    if answer == "nein":
+        return True
+    if answer == "ja":
+        return save_buffer(buf, origin=view)
+    return False
 
 
 BETWEEN = []                # what fires between the buffers of a close
@@ -817,6 +1173,15 @@ def reset():
     PANELS.__init__()
     RESOLVED[0] = False
     READ_MS[0] = 20
+    for handle in list(WINAPI.handles):
+        WINAPI.CloseHandle(handle)
+    WINAPI.__init__()
+    for queue in (PROMPTS, QUEUED, DURING, AFTER_POST, RAISED, CASCADES,
+                  OTHER.seen):
+        del queue[:]
+    OTHER.plant.clear()
+    FOCUS_LOST[0] = ATOMIC[0] = CLOSE_BEFORE_POST[0] = False
+    W_ANSWER[0] = "abbrechen"
     V._reading.clear()
     del STARTS[:]
 
@@ -840,6 +1205,8 @@ def sentinel(row):
     run_for(2500)                       # every retarget's check has run
     check("row 140 after row %s: [model of box-diag] no \"changed on disk\" "
           "box" % row, not CHANGED, repr(CHANGED))
+    check("[model] after row %s: no hook raised, no cascade cut at the cap"
+          % row, not RAISED and not CASCADES, repr((RAISED, CASCADES)))
     check("row 33 after row %s: no buffer at the refusal path or a decoy, "
           "no refusal folder, no decoy left" % row,
           not stuck and not os.path.exists(REFUSAL_FOLDER) and not left,
@@ -3205,6 +3572,258 @@ def _():
         reset()
 
 
+# ----------------------------------------- the model's own rules, shown
+
+def hold_text(path):
+    """IX's handle on a file, taken by the check itself (P14's probe)."""
+    return WINAPI.CreateFile(path, GENERIC_READ, FILE_SHARE_READ, 0, 3, 0, 0)
+
+
+def listing(path):
+    return sorted(os.listdir(os.path.dirname(path)))
+
+
+def pres(name=None):
+    return sum(1 for e in LOG if e[0] == "pre"
+               and (name is None or e[1] == name))
+
+
+def model_checks():
+    """Each of v3.14's rules (design 14.23.8; build314 step 3) against the
+    measurement it is built from, on text files and Sublime alone: a
+    PdfPane row can only be as true as these."""
+    def text(name, mode=None):
+        path = os.path.join(folder(), name)
+        view = text_tab(path)
+        if mode == "read-only":
+            read_only(path)
+        return path, view
+
+    def ends(label, ok, detail=""):
+        check("model: " + label, ok, detail)
+        for path in made:
+            if os.path.exists(path):
+                writable(path)
+        reset()
+    made = []
+
+    # P14, in place: held writable U only; held read-only W then U.
+    for mode in ("writable", "read-only"):
+        path, view = text("h %s.txt" % mode, mode)
+        made.append(path)
+        before = listing(path)
+        hold_text(path)
+        menu_save(view)
+        want = [("W", os.path.basename(path))] if mode == "read-only" else []
+        ends("P14, a held %s file, in place: %s, the file and its folder "
+             "unchanged" % (mode, "W then U" if want else "U only"),
+             PROMPTS == want and BOXES == [path] and not CHANGED
+             and read(path) == b"original\n" and listing(path) == before
+             and view.is_dirty(), repr((PROMPTS, len(BOXES), listing(path))))
+    # P14 with atomic_save true: held read-only, U and the temp file LEFT
+    # (the refuted arm); held writable, U only; the unheld read-only
+    # control, W then U and nothing left.
+    for mode, held in (("read-only", True), ("writable", True),
+                       ("read-only", False)):
+        path, view = text("a %s %s.txt" % (mode, held), mode)
+        made.append(path)
+        before = listing(path)
+        if held:
+            hold_text(path)
+        ATOMIC[0] = True
+        menu_save(view)
+        left = [n for n in listing(path) if n not in before]
+        refuted = held and mode == "read-only"
+        want = [] if held else [("W", os.path.basename(path))]
+        ends("P14, atomic_save true, a %s %s file: %s" % (
+                 "held" if held else "unheld", mode,
+                 "U, no W, Sublime's temp file left beside it" if refuted
+                 else "W then U, nothing left" if want else
+                 "U only, nothing left"),
+             PROMPTS == want and BOXES == [path]
+             and read(path) == b"original\n"
+             and (len(left) == 1 and left[0].startswith(".subl")
+                  if refuted else not left),
+             repr((PROMPTS, len(BOXES), left)))
+    # P14's focus-lost close of a held file: S only, Escape ends it, three
+    # saves (the close's own and two queued), no C, D or A.
+    path, view = text("focus held.txt")
+    hold_text(path)
+    FOCUS_LOST[0] = True
+    stayed = close(view, "abbrechen") == "stayed"
+    ends("P14, a focus-lost close of a held file: S only, Escape ends it, "
+         "three saves, the tab dirty",
+         stayed and PROMPTS == [("S", "focus held.txt")] and pres() == 3
+         and not BOXES and not CHANGED and view.is_dirty(),
+         repr((stayed, PROMPTS, pres(), len(BOXES))))
+    # 14.23.1's table: a failure at a path that does not exist, on a buffer
+    # Sublime holds a file state for (the rig's own refusal, rcp (c)):
+    # under a focus-lost close, D, then the Save As dialog at each next
+    # queued save -- the cascade, cut at the model's cap.
+    path, view = text("missing.txt")
+    away = os.path.join(ROOT, "no such folder", "f.txt")
+    OTHER.plant["on_pre_save"] = lambda v: v.retarget(away)
+    OTHER.plant["on_post_save"] = lambda v: v.retarget(path)
+    FOCUS_LOST[0] = True
+    stayed = close(view, "abbrechen") == "stayed"
+    dialogs = [b for b, _n in PROMPTS]
+    cascade = bool(CASCADES)
+    del CASCADES[:]
+    ends("14.23.1, a refusal at a missing path under a focus-lost close: "
+         "D, then a Save As dialog per queued save (the cascade)",
+         stayed and dialogs[:2] == ["D", "A"] and dialogs.count("A") >= 3
+         and cascade, repr((stayed, dialogs[:6], cascade)))
+    # ... and at an existing other path (VII's folder): U, then C (P8).
+    path, view = text("folder.txt")
+    away = folder()
+    OTHER.plant["on_pre_save"] = lambda v: v.retarget(away)
+    OTHER.plant["on_post_save"] = lambda v: v.retarget(path)
+    menu_save(view)
+    changed = list(CHANGED)
+    del CHANGED[:]
+    ends("14.23.1, a refusal at an existing folder: U, then C (P8)",
+         BOXES == [path] and changed == ["folder.txt"],
+         repr((len(BOXES), changed)))
+    # A2: a file really deleted, a focus-lost close: one D, no save.
+    path, view = text("deleted.txt")
+    os.remove(path)
+    FOCUS_LOST[0] = True
+    stayed = close(view, "abbrechen") == "stayed"
+    ends("A2, a deleted file's focus-lost close: one D, no on_pre_save",
+         stayed and PROMPTS == [("D", "deleted.txt")] and pres() == 0,
+         repr((stayed, PROMPTS, pres())))
+    # A1: input during File > Save runs after Sublime's write, before
+    # on_post_save; during ctrl+s (synchronous), after on_post_text_command.
+    path, view = text("async.txt")
+    during(lambda: LOG.append(("input",)))
+    menu_save(view)
+    order = [e[0] for e in LOG]
+    ends("A1, input during File > Save: after the write, before the post",
+         order == ["pre", "write", "input", "post"], repr(order))
+    pdf = copy_of("sync.pdf")
+    view, viewer = open_tab(pdf)
+    mark(viewer)                        # ctrl+s saves only over a mark
+    del LOG[:]
+    real = L.on_post_text_command
+
+    def posted(v, name, args):
+        LOG.append(("post_text_command",))
+        return real(v, name, args)
+    L.on_post_text_command = posted
+    try:
+        during(lambda: LOG.append(("input",)))
+        ctrl_s(view)
+    finally:
+        del L.on_post_text_command
+    order = [e[0] for e in LOG]
+    ends("A1, input during ctrl+s: after on_post_text_command",
+         order[-2:] == ["post_text_command", "input"]
+         and order.index("post") < order.index("post_text_command"),
+         repr(order))
+    # R1: a close given in the gap comes after the post; the UNREAL option
+    # puts it before.
+    for before_post in (False, True):
+        path, view = text("closed in the gap %s.txt" % before_post)
+        view.buf.modified = False       # clean: the close asks nothing
+        during(close_in_gap(view))
+        CLOSE_BEFORE_POST[0] = before_post
+        menu_save(view)
+        order = [e[0] for e in LOG]
+        want = (["pre", "write", "close", "post"] if before_post else
+                ["pre", "write", "post", "close"])
+        ends("R1, a close in the gap: %s" % (
+                 "[UNREAL option] before the post" if before_post else
+                 "after the post"), order == want and not view.valid,
+             repr(order))
+    # R5: his atomic_save true, a buffer with two views: one view false,
+    # the file replaced (a new inode); both, written in place.
+    for both in (False, True):
+        path, view = text("two views %s.txt" % both)
+        other = clone(view)
+        ATOMIC[0] = True
+        view.settings().set("atomic_save", False)
+        if both:
+            other.settings().set("atomic_save", False)
+        inode = os.stat(path).st_ino
+        menu_save(view)
+        same = os.stat(path).st_ino == inode
+        ends("R5, atomic_save false on %s view(s) of two: %s" % (
+                 2 if both else 1, "in place" if both else "replaced"),
+             same == both and read(path) == b"edited\n",
+             "same inode=%s" % same)
+    # R29: Overwrite is a new save; at its pre the file is still read-only,
+    # Sublime clears the attribute after it, before its write. Unheld, a
+    # text file's Overwrite writes at once; held, U (P14's Overwrite arm).
+    for held in (False, True):
+        path, view = text("overwrite %s.txt" % held, "read-only")
+        made.append(path)
+        if held:
+            hold_text(path)
+        seen = []
+        OTHER.plant["on_pre_save"] = lambda v: seen.append(
+            os.access(path, os.W_OK))
+        W_ANSWER[0] = "overwrite"
+        menu_save(view)
+        cleared = os.access(path, os.W_OK)
+        ends("R29, W's Overwrite (%s): a second pre and post, read-only at "
+             "both pres, the attribute cleared, %s" % (
+                 "held" if held else "unheld",
+                 "then U" if held else "written"),
+             seen == [False, False] and pres() == 2 and cleared
+             and PROMPTS == [("W", os.path.basename(path))]
+             and (BOXES == [path] and read(path) == b"original\n" if held
+                  else not BOXES and read(path) == b"edited\n"),
+             repr((seen, pres(), cleared, PROMPTS, len(BOXES))))
+    # The fake _winapi: held, the DELETE check is refused (32) and
+    # why_unwritable says "held"; released, both clear; ineffective, both
+    # clear while held.
+    for effective in (True, False):
+        path, view = text("fake %s.txt" % effective)
+        WINAPI.effective = effective
+        handle = hold_text(path)
+        try:
+            WINAPI.CloseHandle(WINAPI.CreateFile(path, DELETE, 7, 0, 3, 0, 0))
+            check_code = 0
+        except OSError as e:
+            check_code = getattr(e, "winerror", None)
+        cause = savenet.why_unwritable(path)
+        WINAPI.CloseHandle(handle)
+        try:
+            WINAPI.CloseHandle(WINAPI.CreateFile(path, DELETE, 7, 0, 3, 0, 0))
+            after = 0
+        except OSError as e:
+            after = getattr(e, "winerror", None)
+        later = savenet.why_unwritable(path)
+        ends("the fake _winapi%s: held, the DELETE open %s and the cause %s; "
+             "released, 0 and None" % (
+                 "" if effective else ", ineffective",
+                 "32" if effective else "0", "held" if effective else "None"),
+             check_code == (32 if effective else 0)
+             and cause == ("held" if effective else None)
+             and after == 0 and later is None,
+             repr((check_code, cause, after, later)))
+    # A raise in a hook: printed, the listeners after it skipped, and
+    # Sublime's write still comes at the buffer's name (V310-9).
+    path, view = text("raised.txt")
+
+    def raising(v):
+        raise RuntimeError("planted in on_pre_save (the model's check)")
+    L.on_pre_save = raising
+    try:
+        menu_save(view)
+    finally:
+        del L.on_pre_save
+    raised = list(RAISED)
+    del RAISED[:]
+    ends("a raise in on_pre_save: printed, the listeners after it skipped, "
+         "the write at the buffer's name",
+         raised == [("on_pre_save", view.id())]
+         and ("on_pre_save", view.id()) not in OTHER.seen
+         and ("on_post_save", view.id()) in OTHER.seen
+         and read(path) == b"edited\n" and not BOXES,
+         repr((raised, OTHER.seen)))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():
@@ -3243,8 +3862,9 @@ def capture(fn):
 
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
+only_model = "model" in sys.argv[1:] and not wanted
 for number in sorted(ROWS):
-    if wanted and number not in wanted:
+    if (wanted and number not in wanted) or only_model:
         continue
     reset()
     check("row %d: the control tab saves intact and writes its mark"
@@ -3256,8 +3876,11 @@ for number in sorted(ROWS):
         traceback.print_exc()
         check("row %d ran to its end" % number, False, repr(e))
     sentinel(number)
-if not wanted or "once" in sys.argv[1:]:
+if not only_model and (not wanted or "once" in sys.argv[1:]):
     once_only()
+if not wanted or "model" in sys.argv[1:]:
+    reset()
+    model_checks()
 reset()
 check("row 71: [model] the lift: no edit refused on a read-only buffer, "
       "across every row run", not REFUSED_EDITS, repr(REFUSED_EDITS[:5]))
