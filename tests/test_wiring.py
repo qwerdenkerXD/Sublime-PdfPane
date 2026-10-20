@@ -1971,6 +1971,64 @@ class TestTheSaveNet(unittest.TestCase):
                          2)
 
 
+    # -- save net v3.14, IX: the refusal fails at the PDF itself
+
+    def test_the_own_path_only_under_a_checked_hold(self):
+        """The hold before the check, the check before the retarget onto
+        the PDF, and the PDF named only inside the check's branch; never
+        for a Save As (C-5)."""
+        node = self.PDFPANE["PdfPaneListener._refuse"]
+        code = _code(node)
+        self.assertLess(code.index("savenet.hold(path)"),
+                        code.index("savenet.holds(path)"))
+        self.assertLess(code.index("savenet.holds(path)"),
+                        code.index("view.retarget(target)"))
+        branches = [sub for sub in ast.walk(node) if isinstance(sub, ast.If)
+                    and "savenet.holds(path)" in ast.unparse(sub.test)]
+        self.assertEqual(len(branches), 1)
+        self.assertIn("target, kind = (path, 'held')",
+                      "\n".join(ast.unparse(x) for x in branches[0].body))
+        self.assertEqual(code.count("target, kind = (path"), 1)
+        save_as = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
+        self.assertEqual(save_as.count("self._refuse("),
+                         save_as.count("own=False"))
+
+    def test_a_hold_is_released_by_its_save_and_by_plugin_unloaded(self):
+        """on_post_save (through _undivert) and the unload belt (C-32);
+        nothing else, on_pre_close included (14.23.17.11)."""
+        releasing = {name for name, node in self.PDFPANE.items()
+                     if "release" in _refs(node)}
+        self.assertEqual(releasing, {"PdfPaneListener._refuse",
+                                     "PdfPaneListener._undivert",
+                                     "plugin_unloaded"})
+        refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])
+        self.assertEqual(refuse.count("savenet.release("), 1)
+        self.assertIn("savenet.release(handle)", refuse.split(
+            "else:", 1)[1])
+
+    def test_winapi_is_imported_only_inside_the_hold(self):
+        """The purity rule's twin: _winapi exists only on Windows, so a
+        top-level import would break the headless suite (A22)."""
+        importing = set()
+
+        def walk(node, module, inside):
+            for sub in ast.iter_child_nodes(node):
+                if isinstance(sub, (ast.FunctionDef, ast.ClassDef)):
+                    walk(sub, module, sub.name)
+                    continue
+                if (isinstance(sub, ast.Import) and any(
+                        a.name == "_winapi" for a in sub.names)) or (
+                        isinstance(sub, ast.ImportFrom)
+                        and sub.module == "_winapi"):
+                    importing.add((module, inside))
+                walk(sub, module, inside)
+        for module in _package_modules():
+            walk(_tree(module), module, "<module>")
+        self.assertEqual(importing, {("savenet.py", "hold"),
+                                     ("savenet.py", "holds"),
+                                     ("savenet.py", "release")})
+
+
 def _sync_refs(node):
     """Every name and attribute a node refers to on its own thread: not
     inside the callback a set_timeout hands to the UI thread."""

@@ -1134,19 +1134,24 @@ class PdfPaneListener(sublime_plugin.EventListener):
     _rescue = {}
     # view id -> [pdf path, temp path, kind, name]: a save whose destination
     # was moved off the document for the duration of the write. Kind
-    # "diverted" points at a temp file; "refused" at REFUSAL, where
-    # Sublime's write fails, the temp file is gone (None when there never
-    # was one). `name` is file_name() right after that retarget: what
+    # "diverted" points at a temp file; "held" back at the PDF under IX's
+    # hold, and "refused" at REFUSAL, where Sublime's write fails, the
+    # temp file gone (None when there never was one). `name` is file_name() right after that retarget: what
     # Sublime made of it (E-4). See on_pre_save. The 5 s timer acts only
     # while the record is its own and the tab still answers with `name`.
     _diverted = {}
     # Save As targets whose write is waiting for Sublime to finish. See
-    # _save_as_copy: the copy is written in on_post_save, not on_pre_save.
+    # _save_as_copy: the copy is put over it in on_post_save.
     _saving_as = {}
+    # view id -> the holds its refusals took, one per refused save and
+    # released by that save's on_post_save (IX). Counted, so a save inside
+    # another save's gap cannot release the first one's hold early.
+    _holds = {}
     RESCUE_LIMIT = 256 * 1024 * 1024
-    # Where a refused save is pointed: under the package's own path, a zip
-    # once installed and a folder two levels short unpacked. Both refuse the
-    # write and create nothing (measured, RC-B). Never the document's folder.
+    # Where a refused save is pointed when the PDF cannot be held (the
+    # T-child): under the package's own path, a zip once installed and a
+    # folder two levels short unpacked. Both refuse the write and create
+    # nothing (measured, RC-B). Never the document's folder.
     REFUSAL = savenet.refusal_path(os.path.dirname(os.path.abspath(__file__)))
     def _pdf_of(self, view):
         """The PDF this tab shows, from the SETTING rather than the Viewer.
@@ -1291,14 +1296,31 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
 
-    def _refuse(self, view, path, reason, divert=None, named=None):
+    def _refuse(self, view, path, reason, divert=None, named=None, own=True):
         """Make this save fail, and say why on the tab.
 
-        The tab is retargeted to REFUSAL, where Sublime's write cannot
-        land, so Sublime reports the save failed: the buffer stays dirty,
+        IX (v3.14): the write fails AT THE PDF ITSELF, as a read-only text
+        file's does. The tab goes back on the PDF, and PdfPane holds the
+        file against writes (savenet.hold) and checks that the hold holds
+        (savenet.holds) before it relies on it. Sublime's write then fails
+        at the buffer's own unchanged file, the one failure that leaves no
+        box beyond a text file's: U, or W then U on a read-only PDF (P14).
+        Failed anywhere else, the next box came from what Sublime found
+        there: a path that does not exist asked "Save Deleted File?" at a
+        focus-lost close and cascaded into Save As dialogs (diag312 F1), an
+        existing other path gave "changed on disk" (P8, P9). The hold is
+        released by this save's on_post_save, which fires for a failed save
+        too.
+
+        THE T-CHILD where the PDF cannot be held: it is missing, the hold
+        cannot be taken (another program writes it) or does not check (a
+        filesystem without share modes), not Windows, or `own` is False (a
+        Save As's refusal, C-5). The tab is retargeted to REFUSAL, where
+        Sublime's write cannot land, and the name goes back in on_post_save.
+        Either way Sublime reports the save failed: the buffer stays dirty,
         and a close, a window close or an exit waiting on it stays (all
-        measured on 4213, with Sublime's own box naming the document). The
-        name goes back in on_post_save, which fires for a failed save too.
+        measured on 4213, with Sublime's own box naming the document).
+
         `divert` is this save's record; with none (no room for one) the
         refusal makes its own. `named` is the file the line names when it
         is not `path`: a Save As's target (v3.13). The line is set only
@@ -1309,17 +1331,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if divert is None:
             divert = [path, None, "refused", None]
             self._diverted[view.id()] = divert
+        target, kind = self.REFUSAL, "refused"
+        if own and os.path.isfile(path):
+            handle = savenet.hold(path)
+            if handle is not None and savenet.holds(path):
+                self._holds.setdefault(view.id(), []).append(handle)
+                target, kind = path, "held"
+            else:
+                savenet.release(handle)
+                if sublime.platform() == "windows":
+                    print("PdfPane: could not hold %s against writes (%s); "
+                          "the save is refused away from it"
+                          % (os.path.basename(path), "the hold did not check"
+                             if handle is not None else "no handle"))
         try:
-            view.retarget(self.REFUSAL)
+            view.retarget(target)
         except Exception as e:               # an API that grew a guard
             print("PdfPane: could not refuse the save (%s)" % e)
-        divert[3] = view.file_name()        # what Sublime made of REFUSAL
+        divert[3] = view.file_name()        # what Sublime made of it
         if divert[1]:
             try:
                 os.unlink(divert[1])
             except OSError:
                 pass
-        divert[2] = "refused"
+        divert[2] = kind
         if reason == "noroom" or V.unwritten(view):
             line = V.set_save_status(view, reason,
                                      os.path.basename(named or path))
@@ -1438,7 +1473,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # (a)). Its buffer was read back before it held a mark, so the
             # put-back raises no "changed on disk" (v3.12; rcp (a)'s second
             # box was that, on a buffer Sublime never read).
-            return self._refuse(view, ours, "not open")
+            return self._refuse(view, ours, "not open", own=False)
         if V.for_view(view) is None or not target:
             # Nothing to write a copy WITH. Sublime's own write is all that
             # would happen, and the tab's buffer must not be it.
@@ -1464,7 +1499,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except OSError as e:
             print("PdfPane: could not make room for the Save As copy (%s)"
                   % e)
-            return self._refuse(view, ours, "noroom", named=target)
+            return self._refuse(view, ours, "noroom", named=target,
+                                own=False)
         try:
             result = V.for_view(view).write_copy(made)
         except Exception as e:
@@ -1481,7 +1517,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
             sublime.status_message(message)
             # With marks, the save line says it and stays until they are
             # written (F2); with none, the message above is all there is.
-            return self._refuse(view, ours, "other", named=target)
+            return self._refuse(view, ours, "other", named=target,
+                                own=False)
         self._saving_as[view.id()] = (target, ours, (made, result), existed)
         # If Sublime's own write fails -- a read-only folder -- on_post_save
         # never comes and the tab is left wearing a name with no file behind
@@ -1659,6 +1696,24 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return None
         del self._diverted[view.id()]
         path, temp, kind = diverted[:3]
+        if kind == "held":
+            # IX: the tab is on the PDF already, and nothing was written or
+            # read. This save's hold ends with its own on_post_save: every
+            # write that can follow it -- W's Overwrite included -- begins
+            # with an on_pre_save of its own, which decides afresh (P14
+            # ow-a0, R1 (d), R29).
+            held = self._holds.get(view.id()) or []
+            if held:
+                savenet.release(held.pop(0))
+            if not held:
+                self._holds.pop(view.id(), None)
+            if temp:
+                try:
+                    os.unlink(temp)
+                except OSError:
+                    pass
+            self._repair(view)
+            return None
         # The caption first, then the file. A rename the tab followed left
         # the old caption on it, and set_name clears file_name() on 4200
         # (not on 4213), so the retarget has to come after it.
@@ -3768,6 +3823,12 @@ def _settings_changed():
 
 
 def plugin_unloaded():
+    # Every hold a refusal still has (IX): a belt, since its own save's
+    # on_post_save releases each, and no reload comes inside a save (R4).
+    for handles in PdfPaneListener._holds.values():
+        for handle in handles:
+            savenet.release(handle)
+    PdfPaneListener._holds.clear()
     V.settings().clear_on_change("pdfpane")
     sublime.load_settings(PREFERENCES).clear_on_change("pdfpane")
     V.shutdown()

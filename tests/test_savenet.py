@@ -2,7 +2,8 @@
 
 Rows 34, 38 and 57 of the save net's design (docs/PLAN.md, "The save net,
 stage 1"): who a file is, why it cannot be written, where a refused save
-is pointed, and the status line's words. The rest of the net needs the
+is pointed and how it is held (v3.14, IX, with a fake _winapi), and the
+status line's words. The rest of the net needs the
 editor's hooks and is driven by tools/harness/savenet_probe.py.
 """
 
@@ -135,6 +136,87 @@ class TestWhyUnwritable(unittest.TestCase):
             self.assertEqual(fh.read(), content)
         self.assertEqual(after.st_mtime_ns, before.st_mtime_ns)
         self.assertEqual(after.st_size, before.st_size)
+
+
+class FakeCreateFile:
+    """_winapi.CreateFile and CloseHandle, as IX calls them: every call
+    recorded, the DELETE open answered as asked."""
+
+    def __init__(self, check_error=None, hold_error=None):
+        self.calls, self.closed = [], []
+        self.check_error, self.hold_error = check_error, hold_error
+
+    def create(self, path, access, share, security, disposition, flags,
+               template):
+        self.calls.append((path, access, share, disposition))
+        error = self.check_error if access == savenet.DELETE \
+            else self.hold_error
+        if error is not None:
+            raise error
+        return 100 + len(self.calls)
+
+    def close(self, handle):
+        self.closed.append(handle)
+
+
+def windows_error(winerror):
+    error = OSError(13, "refused")
+    error.winerror = winerror
+    return error
+
+
+class TestHold(unittest.TestCase):
+    """IX (v3.14): the hold a refusal fails at, and its check."""
+
+    def test_the_hold_reads_and_shares_reading_only(self):
+        fake = FakeCreateFile()
+        self.assertEqual(savenet.hold("c.pdf", create=fake.create), 101)
+        self.assertEqual(fake.calls, [("c.pdf", savenet.GENERIC_READ,
+                                       savenet.FILE_SHARE_READ,
+                                       savenet.OPEN_EXISTING)])
+
+    def test_a_hold_that_cannot_be_taken_is_none(self):
+        fake = FakeCreateFile(hold_error=windows_error(32))
+        self.assertIsNone(savenet.hold("c.pdf", create=fake.create))
+
+    def test_the_check_is_a_delete_open_sharing_everything(self):
+        fake = FakeCreateFile(check_error=windows_error(32))
+        self.assertTrue(savenet.holds("c.pdf", create=fake.create,
+                                      close=fake.close))
+        self.assertEqual(fake.calls, [("c.pdf", savenet.DELETE,
+                                       savenet.FILE_SHARE_ALL,
+                                       savenet.OPEN_EXISTING)])
+        self.assertEqual(fake.closed, [])
+
+    def test_a_check_that_opens_does_not_check_and_closes_its_handle(self):
+        """P16's refute row: a filesystem that ignores share modes."""
+        fake = FakeCreateFile()
+        self.assertFalse(savenet.holds("c.pdf", create=fake.create,
+                                       close=fake.close))
+        self.assertEqual(fake.closed, [101])
+
+    def test_only_a_sharing_violation_checks(self):
+        for code in (5, 33, None):
+            fake = FakeCreateFile(check_error=windows_error(code))
+            self.assertFalse(savenet.holds("c.pdf", create=fake.create,
+                                           close=fake.close), code)
+
+    def test_release_closes_and_none_is_no_hold(self):
+        fake = FakeCreateFile()
+        savenet.release(7, close=fake.close)
+        savenet.release(None, close=fake.close)
+        self.assertEqual(fake.closed, [7])
+
+    @unittest.skipIf(os.name == "nt", "the platform answer off Windows")
+    def test_no_hold_and_no_check_off_windows(self):
+        """No share modes: every refusal takes the T-child (D-9)."""
+        path = os.path.join(tempfile.mkdtemp(), "c.pdf")
+        with open(path, "wb") as fh:
+            fh.write(b"%PDF-1.4\n")
+        self.assertIsNone(savenet.hold(path))
+        self.assertFalse(savenet.holds(path))
+        self.assertNotIn("_winapi", sys.modules)
+        shutil.rmtree(os.path.dirname(path))
 
 
 class TestRefusalPath(unittest.TestCase):

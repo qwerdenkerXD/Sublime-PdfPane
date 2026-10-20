@@ -121,8 +121,9 @@ def check(label, ok, detail=""):
 
 class Gated:
     """The real MuPDF backend, with geometry() held at a gate (a tab still
-    loading) or failing (a load that fails), and write_annotations able to
-    fail as a held file does. Everything else is the real thing."""
+    loading) or failing (a load that fails), write_annotations able to
+    fail as a held file does, and every write refused on a file the fake
+    _winapi holds. Everything else is the real thing."""
 
     def __init__(self, real):
         self.real = real
@@ -140,10 +141,25 @@ class Gated:
             raise R.RendererError("geometry failed (the probe)")
         return self.real.geometry(pdf, password=password)
 
-    def write_annotations(self, *args, **kwargs):
+    def write_annotations(self, pdf, *args, **kwargs):
         if self.write_fails is not None:
             raise self.write_fails
-        return self.real.write_annotations(*args, **kwargs)
+        self._writable(pdf)
+        return self.real.write_annotations(pdf, *args, **kwargs)
+
+    def delete_annotations(self, pdf, *args, **kwargs):
+        self._writable(pdf)
+        return self.real.delete_annotations(pdf, *args, **kwargs)
+
+    def update_annotations(self, pdf, *args, **kwargs):
+        self._writable(pdf)
+        return self.real.update_annotations(pdf, *args, **kwargs)
+
+    def _writable(self, pdf):
+        """mutool's open fails on a file the model's share modes hold."""
+        if WINAPI.held(pdf):
+            raise SharingViolation(13, "mutool: cannot open the file "
+                                   "(held)", pdf)
 
 
 REAL = R.detect_backend("mupdf")
@@ -538,7 +554,7 @@ class FakeWinapi:
         if not os.path.exists(path):
             raise FileNotFoundError(2, "The system cannot find the file",
                                     name)
-        if self.refuses(path, access):
+        if self.refuses(path, access, share):
             raise SharingViolation(13, "The process cannot access the file "
                                    "because it is being used by another "
                                    "process", name)
@@ -551,16 +567,23 @@ class FakeWinapi:
             self.invalid_closes.append(handle)
             raise OSError(6, "The handle is invalid")
 
-    def refuses(self, path, access):
+    SHARES = ((GENERIC_READ, FILE_SHARE_READ),
+              (GENERIC_WRITE, FILE_SHARE_WRITE), (DELETE, FILE_SHARE_DELETE))
+
+    def refuses(self, path, access, share=FILE_SHARE_READ | FILE_SHARE_WRITE
+                | FILE_SHARE_DELETE):
+        """Windows' rule: an open is refused when it asks what an open
+        handle does not share, or shares less than that handle asks."""
         if not self.effective:
             return False
-        for held, _access, share in self.handles.values():
+        for held, their_access, their_share in self.handles.values():
             if held != path:
                 continue
-            if access & DELETE and not share & FILE_SHARE_DELETE:
-                return True
-            if access & GENERIC_WRITE and not share & FILE_SHARE_WRITE:
-                return True
+            for want, shared in self.SHARES:
+                if access & want and not their_share & shared:
+                    return True
+                if their_access & want and not share & shared:
+                    return True
         return False
 
     def held(self, path):
@@ -589,6 +612,48 @@ def why_unwritable(path, access=os.access, opener=_model_open):
 
 
 savenet.why_unwritable = why_unwritable
+
+# IX's hold through the fake, while the model is Windows (WINDOWS[0]);
+# off it, savenet's own answer: no hold anywhere but Windows (D-9).
+WINDOWS = [True]
+_hold, _holds, _release = savenet.hold, savenet.holds, savenet.release
+
+
+def _hold_in_model(path, create=None):
+    return _hold(path, create=create or (WINAPI.CreateFile if WINDOWS[0]
+                                         else None))
+
+
+def _holds_in_model(path, create=None, close=None):
+    if not WINDOWS[0]:
+        return _holds(path, create, close)
+    return _holds(path, create or WINAPI.CreateFile,
+                  close or WINAPI.CloseHandle)
+
+
+def _release_in_model(handle, close=None):
+    return _release(handle, close or WINAPI.CloseHandle)
+
+
+savenet.hold = _hold_in_model
+savenet.holds = _holds_in_model
+savenet.release = _release_in_model
+FOREIGN = set()             # handles another program holds (a row's)
+
+
+def another_program(path, writes=False):
+    """Another program has the file open: reading, sharing reading only (a
+    viewer's lock: IX can still hold it), or writing (IX cannot)."""
+    handle = WINAPI.CreateFile(
+        path, GENERIC_READ | (GENERIC_WRITE if writes else 0),
+        FILE_SHARE_READ | (FILE_SHARE_WRITE if writes else 0), 0, 3, 0, 0)
+    FOREIGN.add(handle)
+    return handle
+
+
+def ours():
+    """The handles open on the fake that no row opened: PdfPane's holds."""
+    return [h for h in WINAPI.handles if h not in FOREIGN]
 
 FOCUS_LOST = [False]        # his save_on_focus_lost
 ATOMIC = [False]            # his global atomic_save (4213's default unknown)
@@ -950,6 +1015,13 @@ def close_all(win, command, answer="ja"):
         if not first:
             for between in BETWEEN:
                 between(view)
+        if FOCUS_LOST[0] and command != "save_all":
+            first = False
+            if not promptless(view, answer, post_window):
+                post_window()
+                run_queued()
+                return False
+            continue
         if command != "save_all":
             if answer == "abbrechen":
                 post_window()
@@ -966,6 +1038,7 @@ def close_all(win, command, answer="ja"):
             L.on_pre_close(view)
             view.valid = False
     sublime.drain()
+    run_queued()
     return True
 
 
@@ -1096,7 +1169,10 @@ def lost(view, path, before):
 
 
 def wrote_over(path):
-    return any(entry[0] == "write" and entry[1] == path for entry in LOG)
+    """Did a write of Sublime's land on `path`? A refusal under IX tries
+    the PDF itself, and fails there (v3.14)."""
+    return any(entry[0] == "write" and entry[1] == path and entry[2]
+               for entry in LOG)
 
 
 # Sublime 4213's Default/rename.py, RenameFileCommand.run, line by line.
@@ -1153,7 +1229,8 @@ def reset():
     V.VIEWERS.clear()
     V._SHARED.clear()
     V._ticking = False
-    for table in ("_diverted", "_rescue", "_saving_as", "_closing"):
+    for table in ("_diverted", "_rescue", "_saving_as", "_closing",
+                  "_holds"):
         if hasattr(L, table):
             getattr(L, table).clear()
     for queue in (sublime._pending, sublime._delayed, sublime._errors, LOG,
@@ -1176,6 +1253,8 @@ def reset():
     for handle in list(WINAPI.handles):
         WINAPI.CloseHandle(handle)
     WINAPI.__init__()
+    FOREIGN.clear()
+    WINDOWS[0] = True
     for queue in (PROMPTS, QUEUED, DURING, AFTER_POST, RAISED, CASCADES,
                   OTHER.seen):
         del queue[:]
@@ -1189,7 +1268,7 @@ def reset():
 def sentinel(row):
     """Row 33, after every row: nothing is left named at the refusal path
     or a decoy, the refusal path's folder was never made, no decoy is left
-    behind."""
+    behind, and no hold of PdfPane's is open (v3.14)."""
     stuck = []
     for window in sublime._windows:
         for view in window.views_:
@@ -1207,12 +1286,13 @@ def sentinel(row):
           "box" % row, not CHANGED, repr(CHANGED))
     check("[model] after row %s: no hook raised, no cascade cut at the cap"
           % row, not RAISED and not CASCADES, repr((RAISED, CASCADES)))
+    held = ours()
     check("row 33 after row %s: no buffer at the refusal path or a decoy, "
-          "no refusal folder, no decoy left" % row,
-          not stuck and not os.path.exists(REFUSAL_FOLDER) and not left,
-          "stuck=%s folder=%s left=%s" % (stuck,
-                                          os.path.exists(REFUSAL_FOLDER),
-                                          left))
+          "no refusal folder, no decoy left, no hold open" % row,
+          not stuck and not os.path.exists(REFUSAL_FOLDER) and not left
+          and not held,
+          "stuck=%s folder=%s left=%s holds=%s" % (
+              stuck, os.path.exists(REFUSAL_FOLDER), left, held))
 
 
 def control():
@@ -1457,6 +1537,7 @@ def _():
         mark(viewer)
         if kind == "refused":
             read_only(path)
+            WINDOWS[0] = False          # the T-child: IX does not hold here
             L.on_window_command(WIN, "close", {})
         menu_save(view, withhold_post=True)
         during = view.file_name() != path
@@ -3078,6 +3159,7 @@ def _():
             if kind == "decoy":
                 menu_save(view, withhold_post=True)
             else:
+                WINDOWS[0] = False      # the T-child: IX does not hold here
                 no_room(lambda: menu_save(view, withhold_post=True))
             during = view.file_name()
             run_for(6000)
@@ -3570,6 +3652,195 @@ def _():
               and viewer.pending[0].op == "remove",
               "held=%s pending=%r" % (held, [m.op for m in viewer.pending]))
         reset()
+
+
+# ------------------------------------------- IX: the refusal at the PDF
+
+def refusal_case(name, cause):
+    """A marked tab whose save cannot write the marks, for `cause`, with the
+    PDF present: (path, the tab, its undo). "read-only" and "held" (another
+    program reads it, sharing reading only: a viewer's lock) on a loaded
+    tab; "loading" and "not open" on a clone heir (row 129's routes)."""
+    path = copy_of(name)
+    if cause in ("read-only", "held"):
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if cause == "read-only":
+            read_only(path)
+        else:
+            another_program(path)
+    elif cause == "loading":
+        original, viewer = open_tab(path)
+        mark(viewer)
+        view = clone(original)
+        BACKEND.gate.clear()            # the heir's load is held
+        close(original, "nein")
+        sublime.drain()
+    else:
+        path, view, _ = kept_heir(name)
+    WIN.active = view
+
+    def undo():
+        BACKEND.gate.set()
+        for handle in list(FOREIGN):
+            WINAPI.CloseHandle(handle)
+            FOREIGN.discard(handle)
+        writable(path)
+    return path, view, undo
+
+
+def writes_at(path):
+    """Sublime's writes at `path`: (how many were tried, how many landed)."""
+    tried = [e for e in LOG if e[0] == "write" and e[1] == path]
+    return len(tried), sum(1 for e in tried if e[2])
+
+
+CLOSE_ROUTES = {
+    "ctrl+w": lambda view: close(view, "ja") == "closed",
+    "the tab's x": lambda view: close(view, "ja", command=None) == "closed",
+    "alt+f4": lambda view: close_all(WIN, "close_window", "ja"),
+    "the last window's x": lambda view: close_all(WIN, None, "ja"),
+    "Exit": lambda view: close_all(WIN, "exit", "ja"),
+}
+SAVE_ROUTES_IX = dict(CLOSE_ROUTES, **{
+    "File > Save": menu_save,
+    "Save All": lambda view: close_all(WIN, "save_all"),
+    "a build's Save All": lambda view: save_all_by_api(WIN),
+})
+
+
+@row(146)
+def _():
+    # IX (v3.14): every route x cause with the PDF present (V312-2's set,
+    # and the explicit saves): Sublime's write fails AT THE PDF ITSELF,
+    # under PdfPane's checked hold; the control's boxes (a held text
+    # file's U, or a read-only one's W then U, P14); no C, D or A; the PDF
+    # unchanged; the hold closed by the save's own on_post_save; the tab
+    # stays, dirty, the mark pending. Revert: the T-child for every cause
+    # (Z1: the write never at the PDF), or the own path with no hold (Z0:
+    # page lines over the PDF, which the belt puts back).
+    for cause in ("read-only", "held", "loading", "not open"):
+        for route, act in SAVE_ROUTES_IX.items():
+            reset()
+            path, view, undo = refusal_case(
+                "ix %s %s.pdf" % (cause, route.replace(">", "")), cause)
+            before = read(path)
+            del LOG[:], BOXES[:], PROMPTS[:]
+            try:
+                went = act(view)
+                held = ours()
+            finally:
+                undo()
+            tried, landed = writes_at(path)
+            want = ([("W", os.path.basename(path))] if cause == "read-only"
+                    else [])
+            check("row 146: IX, %s, %s: refused at the PDF itself, the "
+                  "control's boxes, the PDF unchanged, the hold closed"
+                  % (cause, route),
+                  not went and view.valid and tried and not landed
+                  and BOXES == [path] and PROMPTS == want
+                  and read(path) == before and not held
+                  and view.file_name() == path and view.is_dirty()
+                  and unwritten(view) == 1,
+                  "went=%s writes=%d/%d boxes=%d %r holds=%s dirty=%s "
+                  "pending=%d" % (went, landed, tried, len(BOXES), PROMPTS,
+                                  held, view.is_dirty(), unwritten(view)))
+
+
+@row(143)
+def _():
+    # F1 under IX: save_on_focus_lost, a read-only marked tab, closed by
+    # ctrl+w, the tab's x, alt+f4 and Exit. The close's own promptless
+    # save fails at the PDF itself, so Sublime asks S, as for a read-only
+    # text file, and Escape ends the close: at most three quiet saves, no
+    # D, A or C (P9's r.txt, P14). The tab stays, dirty, the mark pending,
+    # the PDF unchanged. Revert: the T-child for every cause (Z1: "Save
+    # Deleted File?", then a Save As dialog per queued save).
+    closes = {
+        "ctrl+w": lambda view: close(view, "abbrechen") == "closed",
+        "the tab's x": lambda view: close(view, "abbrechen",
+                                          command=None) == "closed",
+        "alt+f4": lambda view: close_all(WIN, "close_window", "abbrechen"),
+        "Exit": lambda view: close_all(WIN, "exit", "abbrechen"),
+    }
+    for route, act in closes.items():
+        reset()
+        path, view, undo = refusal_case("f1 %s.pdf" % route, "read-only")
+        before = read(path)
+        FOCUS_LOST[0] = True
+        del LOG[:]
+        try:
+            went = act(view)
+        finally:
+            undo()
+        tried, landed = writes_at(path)
+        check("row 143: F1, a focus-lost close by %s of a read-only marked "
+              "tab: S only, Escape ends it, at most three quiet saves" % route,
+              not went and view.valid and PROMPTS == [("S", os.path.basename(
+                  path))] and 1 <= tried <= 3 and not landed and not BOXES
+              and read(path) == before and view.is_dirty()
+              and unwritten(view) == 1,
+              "went=%s %r saves=%d boxes=%d dirty=%s pending=%d" % (
+                  went, PROMPTS, tried, len(BOXES), view.is_dirty(),
+                  unwritten(view)))
+
+
+@row(147)
+def _():
+    # The T-child where IX cannot hold (v3.12's U only, its put-back in
+    # on_post_save): the PDF missing; a check that does not check (a
+    # filesystem without share modes: the ineffective fake); another
+    # program writing the PDF (the hold cannot be taken); not Windows. The
+    # PDF unchanged (still absent, when it was), nothing written at it.
+    # And no longer over RESCUE_LIMIT (C-2's gate gone, 14.23.15.3): IX
+    # there. Revert: the own path without the check (Z2: the page lines
+    # over the PDF in the ineffective fake); C-2's gate back (the T-child
+    # over the limit).
+    for case in ("missing", "a check that does not check",
+                 "another program writes it", "not Windows",
+                 "over RESCUE_LIMIT"):
+        reset()
+        path = copy_of("t-child %s.pdf" % case)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        before = read(path)
+        if case == "missing":
+            os.remove(path)
+        elif case == "a check that does not check":
+            WINAPI.effective = False
+        elif case == "another program writes it":
+            another_program(path, writes=True)
+        elif case == "not Windows":
+            WINDOWS[0] = False
+        if case != "missing":
+            # The flush fails for a cause the file does not show.
+            BACKEND.write_fails = OSError(5, "the flush failed (the probe)")
+        limit = L.RESCUE_LIMIT
+        if case == "over RESCUE_LIMIT":
+            L.RESCUE_LIMIT = len(before) - 1
+        del LOG[:], BOXES[:], PROMPTS[:]
+        try:
+            went = menu_save(view)
+            held = ours()
+        finally:
+            L.RESCUE_LIMIT = limit
+            BACKEND.write_fails = None
+            for handle in list(FOREIGN):
+                WINAPI.CloseHandle(handle)
+                FOREIGN.discard(handle)
+        tried, landed = writes_at(path)
+        ix = case == "over RESCUE_LIMIT"
+        unchanged = (not os.path.exists(path) if case == "missing"
+                     else read(path) == before)
+        check("row 147: %s: %s, the PDF unchanged" % (
+                  case, "IX, refused at the PDF itself" if ix else
+                  "the T-child, U only, nothing written at the PDF"),
+              not went and (bool(tried) == ix) and not landed
+              and BOXES == [path] and not PROMPTS and unchanged and not held
+              and view.file_name() == path and view.is_dirty()
+              and unwritten(view) == 1,
+              "writes=%d/%d boxes=%d %r unchanged=%s holds=%s" % (
+                  landed, tried, len(BOXES), PROMPTS, unchanged, held))
 
 
 # ----------------------------------------- the model's own rules, shown

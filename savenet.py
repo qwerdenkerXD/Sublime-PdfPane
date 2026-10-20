@@ -1,5 +1,5 @@
 """The save net's rules that need no editor: who a file is, why it cannot be
-written, where a refused save is pointed, and what the status line says.
+written, how a refused save is made to fail, and what the status line says.
 
 The design is `docs/PLAN.md`, "The save net, stage 1". What this module
 holds:
@@ -14,11 +14,17 @@ holds:
     "read-only"), then the permission bit, then an open for update, whose
     Windows error tells another program holding the file (32, 33) from a
     refused access (5).
-  * **refusal_path** -- a save PdfPane refuses is retargeted to a file
-    under a folder that cannot exist: under the package's own path, which
-    is a zip once installed and a folder two levels short unpacked. Both
-    were measured to refuse the write and create nothing. Never the
-    document's own folder.
+  * **hold**, **holds** and **release** -- a save PdfPane refuses fails at
+    the PDF itself, as a read-only text file's does (v3.14, IX): PdfPane
+    holds the file against writes for the save's length, and checks the
+    hold before it relies on it. Windows only (share modes); `_winapi` is
+    imported inside the three and injectable, so the rules run headless.
+  * **refusal_path** -- where a refused save goes when the PDF cannot be
+    held (it is missing, the hold cannot be taken or does not check, not
+    Windows): a file under a folder that cannot exist, under the package's
+    own path, which is a zip once installed and a folder two levels short
+    unpacked. Both were measured to refuse the write and create nothing.
+    Never the document's own folder.
   * **status_line** -- the one line a refusal, a failed write or a save
     that could not try the marks leaves on the tab, with the noun and the
     verb agreeing with the count. A cause is said as the last save attempt
@@ -90,6 +96,69 @@ def why_unwritable(path, access=os.access, opener=open):
         if code == ACCESS_DENIED:
             return "denied"
     return None
+
+
+# IX's handle and its check, in Windows' own numbers: an open for reading
+# that shares reading only, and an open for DELETE that shares everything.
+GENERIC_READ = 0x80000000
+DELETE = 0x00010000
+FILE_SHARE_READ = 1
+FILE_SHARE_ALL = 7                  # read, write and delete
+OPEN_EXISTING = 3
+
+
+def hold(path, create=None):
+    """Hold `path` against writes, for a refused save to fail at (IX): a
+    handle open for reading that shares reading only. While it is open,
+    Windows refuses every open that asks to write, rename or delete the
+    file, Sublime's included (it runs in another process than the plugin
+    host). Returns the handle, or None when it cannot be taken -- another
+    program holds the file for writing -- and everywhere but Windows, which
+    alone has share modes. `create` is _winapi.CreateFile."""
+    if create is None:
+        if os.name != "nt":
+            return None
+        import _winapi
+        create = _winapi.CreateFile
+    try:
+        return create(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING,
+                      0, 0)
+    except OSError:
+        return None
+
+
+def release(handle, close=None):
+    """Close a hold. None is no hold. `close` is _winapi.CloseHandle."""
+    if handle is None:
+        return
+    if close is None:
+        import _winapi
+        close = _winapi.CloseHandle
+    try:
+        close(handle)
+    except OSError:
+        pass
+
+
+def holds(path, create=None, close=None):
+    """Does the hold on `path` hold: an open of it for DELETE, sharing
+    everything, fails with a sharing violation (32). That open writes and
+    deletes nothing, and it asks for what an atomic_save's replace and the
+    clearing of read-only by W's Overwrite would need. Not an open for
+    update: on a read-only file the attribute answers that first (5),
+    whatever the hold does. False where it opens -- a filesystem that does
+    not enforce share modes (P16) -- and everywhere but Windows."""
+    if create is None:
+        if os.name != "nt":
+            return False
+        import _winapi
+        create = _winapi.CreateFile
+    try:
+        handle = create(path, DELETE, FILE_SHARE_ALL, 0, OPEN_EXISTING, 0, 0)
+    except OSError as e:
+        return getattr(e, "winerror", None) == SHARING_VIOLATION
+    release(handle, close)
+    return False
 
 
 def refusal_path(package_dir):
