@@ -2006,6 +2006,18 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertIn("savenet.release(handle)", refuse.split(
             "else:", 1)[1])
 
+    def test_ctrl_s_is_synchronous_and_its_read_is_issued_again(self):
+        """X (C-4 gone): `save` with no arguments, so its on_post_save runs
+        inside the command; its read-back's Revert again at the command's
+        on_post_text_command, where a Revert reads (P21)."""
+        run = _code(self.PDFPANE["PdfPaneRefuseSaveCommand.run"])
+        self.assertIn("view.run_command('save')", run)
+        self.assertNotIn("async", run)
+        post = _code(self.PDFPANE["PdfPaneListener.on_post_text_command"])
+        self.assertIn("command_name == 'pdf_pane_refuse_save'", post)
+        self.assertLess(post.index("V.reading_back(view)"),
+                        post.index("view.run_command('revert')"))
+
     def test_winapi_is_imported_only_inside_the_hold(self):
         """The purity rule's twin: _winapi exists only on Windows, so a
         top-level import would break the headless suite (A22)."""

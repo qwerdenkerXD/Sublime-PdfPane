@@ -371,6 +371,12 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
             # on_pre_save is the hook every route runs through, and going
             # around it would mean one route that writes without the
             # snapshot, the diversion and the mtime claim behind it.
+            #
+            # With no arguments, so synchronous (v3.14, X): its on_post_save
+            # runs inside this command, and no input runs between the
+            # save's hooks (A1 measured File > Save's async gap, 27/27). The
+            # read-back's Revert there reads nothing, so it is issued again
+            # at this command's on_post_text_command (P21).
             view.run_command("save")
             return
         sublime.status_message(
@@ -984,6 +990,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_post_text_command", command_name)
+        if command_name == "pdf_pane_refuse_save" and view is not None \
+                and V.reading_back(view):
+            # ctrl+s's read-back, issued again: its Revert ran inside the
+            # command, where a Revert reads nothing, and the bytes would wait
+            # 1.50-1.64 s for Sublime's own re-read (diag312). Here it is not
+            # inside it. The read-back still ends where the bytes are taken
+            # out (VI), whichever read brings them.
+            view.run_command("revert")
 
     def on_post_window_command(self, window, command_name, args):
         self._seen(window, "on_post_window_command", command_name)

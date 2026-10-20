@@ -3654,6 +3654,77 @@ def _():
         reset()
 
 
+# ------------------------------------------- X: ctrl+s is synchronous
+
+def undo_key(view, command="undo"):
+    """ctrl+z, or Edit > Undo from the menu: `undo` reaches on_text_command,
+    which hands a PdfPane tab its mark's undo (V312-3 measured the menu's)."""
+    instead = L.on_text_command(view, command, {})
+    if instead and instead[0] == "pdf_pane_undo_mark":
+        P.PdfPaneUndoMarkCommand(view).run(None)
+    sublime.drain()
+
+
+@row(145)
+def _():
+    # X (v3.14; C-4 gone): ctrl+s runs Sublime's save with no arguments,
+    # so its on_post_save runs inside the command and input given meanwhile
+    # waits until after on_post_text_command: nothing runs between the
+    # save's hooks (A1's rule). Its read-back's Revert, inside the command,
+    # reads nothing (rule 2); issued again at on_post_text_command, the read
+    # ends within 300 ms (P21) instead of at Sublime's own re-read 1.5 s
+    # later. Revert: save {"async": true} again (Y4': the input lands in
+    # the gap), or no Revert at on_post_text_command.
+    path = copy_of("synchronous ctrl+s.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    saves = []
+    real = view.run_command
+
+    def spy(name, args=None):
+        if name == "save":
+            saves.append(args)
+        return real(name, args)
+    view.run_command = spy
+    seen = []
+    during(lambda: seen.extend(e[0] for e in LOG))
+    del LOG[:]
+    try:
+        ctrl_s(view)
+    finally:
+        view.run_command = real
+    run_for(300)
+    check("row 145: ctrl+s saves with no arguments, the input after its "
+          "post, the read re-issued and over within 300 ms",
+          saves == [None] and seen[-1:] == ["post"]
+          and not V.reading_back(view) and annots(path) == before + 1,
+          "saves=%r input after %r reading=%s %d -> %d" % (
+              saves, seen, V.reading_back(view), before, annots(path)))
+
+
+@row(141)
+def _():
+    # V312-1's and V312-3's symptom: a mark, ctrl+s, the read, then a new
+    # mark, and ctrl+z (or Edit > Undo from the menu): the new mark comes
+    # off. Revert: the end at on_load again (14.22.7's Y1: the read-back
+    # never ends, and the undo waits for ever).
+    path = copy_of("undo after a save.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)
+    written = annots(path)
+    run_for(2500)
+    mark(viewer)
+    del STATUS[:]
+    undo_key(view)
+    check("row 141: after a save and its read, ctrl+z takes the new mark "
+          "off (and Edit > Undo, the same command)",
+          not viewer.pending and annots(path) == written
+          and not any("being" in m for m in STATUS),
+          "pending=%r %r" % ([m.op for m in viewer.pending], STATUS[-1:]))
+
+
 # ------------------------------------------- IX: the refusal at the PDF
 
 def refusal_case(name, cause):
