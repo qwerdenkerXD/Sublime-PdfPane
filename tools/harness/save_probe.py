@@ -253,7 +253,15 @@ class FakeViewer:
         import contextlib
         return contextlib.nullcontext()
 
-    def flush_pending(self, into=None):
+    def write_copy(self, into):
+        """A Save As's copy, written into PdfPane's own temp file before
+        Sublime writes the target (v3.13), the tab untouched."""
+        self.copied_into = into
+        with open(into, "wb") as fh:
+            fh.write(b"%PDF-1.4\n% a copy\n")
+        return len(self.pending), [], 0
+
+    def flush_pending(self, into=None, made=None):
         if self.view is not None:
             self.named_during_write = self.view.file_name()
         # `into` is a Save As. The fake could not take it at first, so the
@@ -265,8 +273,8 @@ class FakeViewer:
         self.pending = []
         self.wrote_into = into
         if into:
-            with open(into, "wb") as fh:
-                fh.write(b"%PDF-1.4\n% a copy\n")
+            # The finished copy over Sublime's write, as the real one does.
+            shutil.copyfile(made[0], into)
         return n
 
     def ensure_buffer(self):
@@ -342,8 +350,15 @@ MESSAGES[:] = []
 listener.on_pre_save(marked)
 check("the tab is left where Sublime put it, so the save can finish",
       marked.file_name() == chosen, marked.file_name())
-check("and nothing of ours is written before Sublime is done",
-      not MESSAGES, repr(MESSAGES[-1:]))
+# v3.13: the copy is written here, into a temp file of PdfPane's own, so
+# that everything that can fail fails before Sublime writes the target; but
+# nothing of ours lands AT the target until Sublime is done with it.
+check("the copy is written before Sublime's write, but not at the target",
+      getattr(viewer, "copied_into", chosen) != chosen
+      and os.path.isfile(viewer.copied_into) and not MESSAGES,
+      repr((getattr(viewer, "copied_into", None), MESSAGES[-1:])))
+with open(chosen, "w") as fh:
+    fh.write("\n\n\n")                 # Sublime's own write of the buffer
 listener.on_post_save(marked)
 check("the copy is written once Sublime has finished, naming both files",
       bool(MESSAGES) and "a copy.pdf" in MESSAGES[-1]
@@ -351,6 +366,9 @@ check("the copy is written once Sublime has finished, naming both files",
 check("and afterwards the tab wears the COPY, not the original -- a Save "
       "As moves you onto what you saved",
       marked.file_name() == chosen, marked.file_name())
+check("the target holds the copy, and the temp copy is gone",
+      open(chosen, "rb").read().startswith(b"%PDF")
+      and not os.path.exists(viewer.copied_into))
 
 # AND IF THE COPY CANNOT BE WRITTEN, the tab stays where it was. This is
 # what the first version got wrong: it diverted onto the target before the
@@ -364,7 +382,7 @@ broken.settings().set("pdf_pane_path", pdf)
 
 
 class RefusingViewer(FakeViewer):
-    def flush_pending(self, into=None):
+    def write_copy(self, into):
         raise IOError("no room on device")
 
 
@@ -380,15 +398,14 @@ check("and says so, rather than reporting a copy nobody has",
       repr(MESSAGES[-1:]))
 check("and writes nothing at the path that was named",
       not os.path.exists(os.path.join(tmp, "nowhere.pdf")))
-# v3.12: Sublime reads the document back first (its state is the target's
-# after the Save As), and K0 waits for that read's on_load -- dirty then,
-# with no "changed on disk" (box-diag).
-reading = "revert" in broken.ran and not broken.is_dirty()
-listener.on_load(broken)                     # the read-back's own event
-check("and the tab reads dirty over the marks it still holds, once the "
-      "document is read back (save net v3.11 M1; v3.12)",
-      reading and broken.is_dirty() and "pdf_pane_touch" in broken.ran
-      and broken.read_only, repr(broken.ran))
+# v3.13: the copy failed before Sublime's write, so the Save As was refused
+# (a refused save reads nothing back, and Sublime's state stays the
+# PDF's): the tab reads dirty over the marks it still holds at once, with
+# no "changed on disk" (box-diag).
+check("and the tab reads dirty over the marks it still holds (save net "
+      "v3.11 M1; v3.13: refused before Sublime's write, nothing read)",
+      broken.is_dirty() and "pdf_pane_touch" in broken.ran
+      and "revert" not in broken.ran and broken.read_only, repr(broken.ran))
 
 # And the revert-check: with no file name, the whole path goes dead. This
 # is what the shipped default used to do to every reader.

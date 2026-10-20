@@ -2162,12 +2162,42 @@ class TestTheKeptTab(unittest.TestCase):
         self.assertLess(body.index("reading_back(view)"),
                         body.index("view.set_scratch(False)"))
 
-    def test_the_read_back_ends_at_its_own_on_load(self):
+    # -- save net v3.13: a read ends at its bytes; the Save As copy first
+
+    def test_the_read_back_ends_where_write_buffer_takes_its_bytes_out(self):
+        """VI: no event ends it (a read-only buffer's later reads raise
+        none, diag312); write_buffer asks before it writes, and ends it."""
         self.assertEqual(self.callers("read_back_done"),
-                         {"PdfPaneListener.on_load"})
+                         {"Viewer.write_buffer"})
+        body = _code(self.VIEWER["Viewer.write_buffer"])
+        self.assertLess(body.index("read_landed(self.view)"),
+                        body.index("pdf_pane_replace"))
+        self.assertLess(body.index("pdf_pane_replace"),
+                        body.index("read_back_done(self.view)"))
+
+    def test_on_load_repairs_a_read_back_at_once(self):
         body = _code(self.PDFPANE["PdfPaneListener.on_load"])
-        self.assertLess(body.index("V.read_back_done(view)"),
+        self.assertLess(body.index("V.reading_back(view)"),
+                        body.index("viewer.ensure_buffer()"))
+        self.assertLess(body.index("viewer.ensure_buffer()"),
                         body.index("V.loaded_keyed(view)"))
+
+    def test_a_read_back_needs_a_viewer(self):
+        for name in ("read_back", "reading_back"):
+            self.assertIn("for_view", _refs(self.VIEWER[name]), name)
+        body = _code(self.VIEWER["_open_pdf"])
+        self.assertLess(body.index("VIEWERS[view.id()] = viewer"),
+                        body.index("read_back(view)"))
+
+    def test_the_save_as_copy_is_written_before_sublime_writes(self):
+        """VIII: write_copy in on_pre_save, before the Save As is
+        registered; on_post_save adopts only the finished copy."""
+        body = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
+        self.assertLess(body.index(".write_copy(made)"),
+                        body.index("self._saving_as[view.id()] ="))
+        finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
+        self.assertEqual(finish.count("flush_pending("), 1)
+        self.assertIn("flush_pending(into=target, made=made)", finish)
 
     def test_no_mark_command_runs_mid_read(self):
         for name in ("PdfPaneHighlightHereCommand", "PdfPaneRemoveHereCommand",

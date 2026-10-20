@@ -27,6 +27,10 @@ The Sublime around them is a model built from what was measured on 4213
     no command hook; the tab's x closes with no command hook at all;
   * a retarget makes Sublime read the file into a buffer that is not dirty,
     about a second later; 4213's set_name keeps the file name;
+  * diag312 (design v3.13, rules 1 and 2): on a read-only buffer only the
+    buffer's first read raises on_load, and a later Revert or re-read lands
+    the bytes silently; a Revert issued inside a TextCommand reads nothing,
+    and Sublime's own re-read after the retarget brings the bytes;
   * the honest model (the v3.6 attack's ro_plant and mod_plant): read-only
     is the buffer's, and an edit on a read-only buffer is refused, a
     plugin's included (rig F-RO); a replace with the text already there is
@@ -170,6 +174,10 @@ class Buf:
         # after it read the file; ("saved", path) after a completed save;
         # ("failed", path) after a failed save on a buffer it never read.
         self.state = None
+        # How often Sublime has read a file into it: a buffer made with a
+        # name is one Sublime loaded (restored, a text file); new_file's has
+        # never been read (diag312's rule 1 counts from here).
+        self.reads = 1 if name else 0
 
     def dirty(self):
         return self.modified and not self.scratch
@@ -338,15 +346,26 @@ class View:
         return lambda *a, **k: None
 
 
-def reread(buf, name, view=None):
-    if buf.name != name or buf.dirty() or not os.path.isfile(name):
-        return
+def read_into(buf, name, view):
+    """Sublime's read of `name` into the buffer: the bytes, clean, the
+    state the file's. Its on_load fires on a read-only buffer only for the
+    buffer's FIRST read (v3.13's rule 1, diag312: a later Revert or re-read
+    lands the bytes and raises nothing, 0 of 9, 0 of 9, 0 of 6); on a
+    writable one, every time (bd-c)."""
     with open(name, "rb") as fh:
         buf.text = fh.read().decode("latin-1")
     buf.modified = False
     buf.state = ("read", name)
-    if view is not None and view.valid:
-        L.on_load(view)                 # the reload's own event (bd-c)
+    first = not buf.reads
+    buf.reads += 1
+    if view is not None and view.valid and (first or not buf.read_only):
+        L.on_load(view)
+
+
+def reread(buf, name, view=None):
+    if buf.name != name or buf.dirty() or not os.path.isfile(name):
+        return
+    read_into(buf, name, view)          # the reload (bd-c)
 
 
 def changed_check(buf, name, view):
@@ -366,23 +385,34 @@ def changed_check(buf, name, view):
 READ_MS = [20]              # how long Sublime's read of the PDF takes
 
 
+IN_COMMAND = [0]            # inside a TextCommand's run (rule 2)
+
+
 def revert(view):
     """Sublime's Revert: the file read into the buffer when the read ends
     (READ_MS later), what was typed meanwhile discarded, the state the
-    file's from then, then on_load."""
+    file's from then, then on_load (read_into's rule). Issued inside a
+    TextCommand it reads nothing (v3.13's rule 2, diag312: ctrl+s's
+    read-back came only with Sublime's own re-read, 1.50-1.64 s later --
+    the retarget's check, below)."""
     buf, name = view.buf, view.buf.name
-    if not name or not os.path.isfile(name):
+    if not name or not os.path.isfile(name) or IN_COMMAND[0]:
         return
 
     def done():
         if not view.valid or buf.name != name:
             return
-        with open(name, "rb") as fh:
-            buf.text = fh.read().decode("latin-1")
-        buf.modified = False
-        buf.state = ("read", name)
-        L.on_load(view)
+        read_into(buf, name, view)
     sublime.set_timeout(done, READ_MS[0])
+
+
+def in_command(fn, *args):
+    """fn run as a TextCommand's run: a Revert inside it reads nothing."""
+    IN_COMMAND[0] += 1
+    try:
+        return fn(*args)
+    finally:
+        IN_COMMAND[0] -= 1
 
 
 class Panels:
@@ -449,6 +479,9 @@ def write_file(target, text):
 def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
                 withhold_post=False):
     """Sublime's save of one buffer. True if written."""
+    # Its box names the file the save was asked for: the document for a
+    # refused save, the target for a refused Save As (V312-6).
+    asked = buf.name
     views = buf.live() if HOOKS[0] == "per-view" or origin is None \
         else [origin]
     for view in views:
@@ -475,7 +508,7 @@ def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
                 LOG.append(("post", os.path.basename(buf.name or "")))
                 L.on_post_save(view)
     if not ok:
-        BOXES.append(buf.name)
+        BOXES.append(asked)
     sublime.drain()
     return ok
 
@@ -490,14 +523,14 @@ def ctrl_s(view):
     on_text_command, and its own save reaches no hook."""
     if view.settings().get("pdf_pane"):
         L.on_text_command(view, "pdf_pane_refuse_save", {})
-        P.PdfPaneRefuseSaveCommand(view).run(None)
+        in_command(P.PdfPaneRefuseSaveCommand(view).run, None)
         sublime.drain()
         return
     instead = L.on_text_command(view, "save", {})
     if instead is None:
         save_buffer(view.buf, origin=view)
     elif instead[0] == "pdf_pane_refuse_save":
-        P.PdfPaneRefuseSaveCommand(view).run(None)
+        in_command(P.PdfPaneRefuseSaveCommand(view).run, None)
     sublime.drain()
 
 
@@ -2866,27 +2899,53 @@ def _():
           "clean: kept", mirror(view) == 1, "mirror=%d" % mirror(view))
 
 
+SAVE_ROUTES = {
+    "ctrl+s": ctrl_s,
+    "File > Save": menu_save,
+    "Save All": lambda view: save_all_by_api(view.win),
+    "a plugin's save": lambda view: view.run_command("save"),
+}
+
+
+def read_back_ends(view, viewer, route):
+    """A save by `route`, then the read-back to its end: (started, ended,
+    the read's bytes landed in between, the buffer ours again)."""
+    reads = view.buf.reads
+    SAVE_ROUTES[route](view)
+    started = V.reading_back(view)
+    run_for(2500)                       # Sublime's re-read, and the poll's
+    ended = not V.reading_back(view)
+    return (started, ended, view.buf.reads > reads,
+            view.buf.state == ("read", view.file_name())
+            and viewer.buffer_is_ours())
+
+
 @row(125)
 def _():
-    # T12 under v3.12: right after a save Sublime reads the PDF back (the
-    # read-back, at the put-back); a mark waits for its on_load, then makes
-    # the tab dirty at once over a state that is the PDF's -- no box (row
-    # 140). Revert: no read-back at the put-back (the box, as v3.11).
-    path = copy_of("marked after.pdf")
-    view, viewer = open_tab(path)
-    mark(viewer)
-    ctrl_s(view)
-    reading = V.reading_back(view)
-    run_for(200)                        # the read's on_load
-    done = not V.reading_back(view) and view.buf.state == ("read", path)
-    mark(viewer)
-    check("row 125: a save reads the PDF back; then a mark: dirty at once",
-          reading and done and view.is_dirty(),
-          "reading=%s done=%s dirty=%s" % (reading, done, view.is_dirty()))
-    reset()
-    # M1: a Save As whose copy cannot be written: Sublime called the buffer
-    # saved at the target; K0 before anything snapshots it. Revert: no
-    # keep_marked_dirty in _finish_save_as.
+    # T12 under v3.13 (VI): right after a completed save Sublime reads the
+    # PDF back (the read-back, at the put-back), on every route. A
+    # read-only buffer's later reads raise no event (rule 1), and ctrl+s's
+    # Revert, inside its command, reads nothing (rule 2): its bytes come
+    # with Sublime's own re-read. The read-back ends where write_buffer
+    # takes the bytes out, and a mark then makes the tab dirty at once over
+    # a state that is the PDF's -- no box (row 140). Revert: the end at
+    # on_load again (14.22.7's Y1: the read-back never ends after the
+    # first read).
+    for route in SAVE_ROUTES:
+        path = copy_of("marked after %s.pdf" % route.replace(">", ""))
+        view, viewer = open_tab(path)
+        mark(viewer)
+        started, ended, read, ours = read_back_ends(view, viewer, route)
+        mark(viewer)
+        check("row 125: %s: the save reads the PDF back; it ends where its "
+              "bytes are taken out; then a mark: dirty at once" % route,
+              started and ended and read and ours and view.is_dirty(),
+              "started=%s ended=%s read=%s ours=%s dirty=%s" % (
+                  started, ended, read, ours, view.is_dirty()))
+        reset()
+    # M1: a Save As whose copy cannot be written is refused before
+    # Sublime's write (v3.13, VIII), and K0 runs at its on_post_save before
+    # anything snapshots it.
     path = copy_of("save as fails.pdf")
     view, viewer = open_tab(path)
     mark(viewer)
@@ -2895,12 +2954,12 @@ def _():
     BACKEND.write_fails = OSError(13, "Permission denied")
     try:
         menu_save(view)
-        run_for(200)                    # v3.12: K0 at the read-back's on_load
+        run_for(200)
         dirty = view.is_dirty()
     finally:
         BACKEND.write_fails = None
-    check("row 125: M1, Save As whose copy fails: dirty once the document "
-          "is read back, the mark pending", dirty and unwritten(view) == 1,
+    check("row 125: M1, Save As whose copy fails: refused, dirty, the mark "
+          "pending", dirty and unwritten(view) == 1,
           "dirty=%s pending=%d" % (dirty, unwritten(view)))
 
 
@@ -2913,7 +2972,7 @@ def _():
     view, viewer = open_tab(path)
     mark(viewer)
     ctrl_s(view)
-    run_for(200)                        # v3.12: the read-back ends first
+    run_for(2500)                       # the read-back ends first (VI)
     view.buf.modified = False
     text, seen_busy = view.buf.text, []
     real = view.run_command
@@ -3020,9 +3079,9 @@ def _():
 @row(132)
 def _():
     # S-B with a slow read (a large PDF): a mark lands while Sublime still
-    # reads the PDF back after a save. K0 waits for the read's on_load, so
-    # the buffer is clean when Sublime checks it (a silent reload, no box),
-    # and dirty after. Revert: K0 not deferred while reading (X3: the touch
+    # reads the PDF back after a save. K0 waits until the read's bytes are
+    # taken out (VI), so the buffer is clean when Sublime checks it (a
+    # silent reload, no box), and dirty after. Revert: K0 not deferred while reading (X3: the touch
     # meets the decoy's state -- the box).
     path = copy_of("large read.pdf")
     view, viewer = open_tab(path)
@@ -3034,8 +3093,8 @@ def _():
     mark(viewer)                        # by the API, past the commands' hold
     mid = view.is_dirty()
     run_for(4000)
-    check("row 132: a mark during a slow read-back: clean until its on_load, "
-          "then dirty; no \"changed on disk\" box",
+    check("row 132: a mark during a slow read-back: clean until its bytes "
+          "are taken out, then dirty; no \"changed on disk\" box",
           not mid and view.is_dirty() and unwritten(view) == 1 and not CHANGED,
           "mid=%s dirty=%s changed=%r" % (mid, view.is_dirty(), CHANGED))
 
@@ -3066,30 +3125,34 @@ def _():
 
 @row(134)
 def _():
-    # F2: a Save As whose copy still cannot be written fails visibly: the
-    # save line (it stays until the marks are written), a true message
-    # about the target, the tab back on the document and dirty after the
-    # read-back, no box. Revert: no save line (X6).
+    # VIII (v3.13): a Save As whose copy cannot be written fails before
+    # Sublime writes the target: refused, one box naming the target,
+    # nothing at the target, back on the document, dirty, the line naming
+    # the target, no "changed on disk" (row 140). Revert: the copy after
+    # Sublime's write (14.22.7's Y3: Sublime's page lines at the target,
+    # and no box).
     path = copy_of("copy fails.pdf")
     view, viewer = open_tab(path)
     mark(viewer)
     target = os.path.join(os.path.dirname(path), "copy that fails.pdf")
     view.buf.name = target
     BACKEND.write_fails = OSError(28, "No space left on device")
+    del BOXES[:]
     try:
         menu_save(view)
     finally:
         BACKEND.write_fails = None
-    run_for(200)
+    run_for(2500)
     said = line(view)
-    true_text = any("a copy of copy fails.pdf without your marks" in m
-                    for m in STATUS)
-    check("row 134: F2, a Save As whose copy fails: the line, a true "
-          "message, back on the document, dirty, no box",
-          "copy that fails.pdf" in said and true_text
-          and view.file_name() == path and view.is_dirty()
-          and unwritten(view) == 1,
-          "%r true=%s dirty=%s" % (said, true_text, view.is_dirty()))
+    check("row 134: VIII, a Save As whose copy fails: refused, one box "
+          "naming the target, nothing there, back on the document, dirty, "
+          "the line naming the target",
+          BOXES == [target] and not os.path.exists(target)
+          and "copy that fails.pdf" in said and view.file_name() == path
+          and view.is_dirty() and unwritten(view) == 1,
+          "boxes=%r there=%s %r dirty=%s" % (
+              [os.path.basename(b or "") for b in BOXES],
+              os.path.exists(target), said, view.is_dirty()))
 
 
 @row(135)
@@ -3117,24 +3180,29 @@ def _():
 @row(136)
 def _():
     # The hold: a mark command while Sublime reads the PDF back does
-    # nothing but say so; after the read's on_load it works. Revert: the
-    # commands' guard off (X4: the undo runs mid-read).
-    path = copy_of("held undo.pdf")
-    view, viewer = open_tab(path)
-    mark(viewer)
-    ctrl_s(view)
-    reading = V.reading_back(view)
-    del STATUS[:]
-    P.PdfPaneUndoMarkCommand(view).run(None)
-    held = (reading and not viewer.pending
-            and any("being read back" in m for m in STATUS))
-    run_for(200)
-    P.PdfPaneUndoMarkCommand(view).run(None)
-    check("row 136: a mark command during a read-back waits (the line); "
-          "after its on_load it runs",
-          held and len(viewer.pending) == 1
-          and viewer.pending[0].op == "remove",
-          "held=%s pending=%r" % (held, [m.op for m in viewer.pending]))
+    # nothing but say so; once the read's bytes are taken out it works --
+    # on ctrl+s (the bytes by Sublime's re-read, no event) and on File >
+    # Save (the Revert's read, no event). Revert: the end at on_load again
+    # (14.22.7's Y1: held for ever), or the commands' guard off (X4: the
+    # undo runs mid-read).
+    for route in ("ctrl+s", "File > Save"):
+        path = copy_of("held undo %s.pdf" % route.replace(">", ""))
+        view, viewer = open_tab(path)
+        mark(viewer)
+        SAVE_ROUTES[route](view)
+        reading = V.reading_back(view)
+        del STATUS[:]
+        P.PdfPaneUndoMarkCommand(view).run(None)
+        held = (reading and not viewer.pending
+                and any("being read back" in m for m in STATUS))
+        run_for(2500)
+        P.PdfPaneUndoMarkCommand(view).run(None)
+        check("row 136: %s: a mark command during a read-back waits (the "
+              "line); once its bytes are taken out it runs" % route,
+              held and len(viewer.pending) == 1
+              and viewer.pending[0].op == "remove",
+              "held=%s pending=%r" % (held, [m.op for m in viewer.pending]))
+        reset()
 
 
 # ------------------------------------------------- the once-only option

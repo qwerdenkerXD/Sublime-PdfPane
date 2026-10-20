@@ -1718,6 +1718,11 @@ class Viewer:
         host line's space and suffix while set_suffix() has laid one.
         """
         n = self.n_pages()
+        # A read-back's bytes, about to be written over: its read is done
+        # (v3.13; read_landed). Asked first, while the host line is still
+        # known to buffer_is_ours, and before the write makes the buffer
+        # ours again.
+        landed = bool(_reading) and read_landed(self.view)
         # Our fold goes before the text it folded. Nothing measured says
         # whether a fold outlives a replace of all of its text, and one left
         # at the host line's start would hide that page's title and page in
@@ -1774,6 +1779,8 @@ class Viewer:
         self._shared.generation += 1
         self._shared.rewrites += 1
         self._seen_rewrites = self._shared.rewrites
+        if landed:
+            read_back_done(self.view)
 
     def buffer_is_ours(self):
         """Is the buffer still one empty line per page?
@@ -3621,7 +3628,28 @@ class Viewer:
             self.repaint_pages(pages)
         self.update_status()
 
-    def flush_pending(self, into=None):
+    def write_copy(self, into):
+        """A Save As copy at `into`, the pending marks written into it, and
+        the tab left exactly as it was (as a print's copy is): the part of
+        a Save As that can fail. Returns write_pending's (written, edits,
+        changed). The bookkeeping is flush_pending's, once the copy is where
+        he asked for it."""
+        # copy2, for the mtime as well as the bytes: poll() compares
+        # against it, and a copy that arrives with an mtime other than the
+        # document's would reload the tab against its own write.
+        shutil.copy2(self.path, into)
+        # copy2 copies the mode too: a read-only PDF gave a read-only
+        # copy that mutool could not open, and the mark was never
+        # written (attack v3.11 F2). His decision: the copy is writable.
+        os.chmod(into, stat.S_IMODE(os.stat(into).st_mode) | stat.S_IWRITE)
+        if not self.pending:
+            return 0, [], 0
+        return write_pending(
+            self.backend, into, self.password, self.pending,
+            (settings().get("annotation_author") or "").strip(),
+            settings().get("annotation_edit", "keep"))
+
+    def flush_pending(self, into=None, made=None):
         """Write what is pending into the document. Returns how many.
 
         Called from on_pre_save, which is the one hook every save route runs
@@ -3632,7 +3660,10 @@ class Viewer:
         first, the marks are written into the copy, and the tab adopts it --
         so the original keeps whatever it had and the reader ends up looking
         at the file they named, which is what Save As means for every other
-        file type in the editor.
+        file type in the editor. `made` is that copy finished BEFORE
+        Sublime's write (write_copy, v3.13): its temp file and its counts.
+        It is put over `into` by one byte copy at on_post_save, and only
+        the bookkeeping is left.
 
         The copy comes first and everything else follows it, so a failure to
         copy leaves the original untouched, the marks still pending, and the
@@ -3640,23 +3671,24 @@ class Viewer:
         """
         if not self.pending and into is None:
             return 0
-        if into:
-            # copy2, for the mtime as well as the bytes: poll() compares
-            # against it, and a copy that arrives with an mtime other than
-            # the document's would reload the tab against its own write.
-            shutil.copy2(self.path, into)
-            # copy2 copies the mode too: a read-only PDF gave a read-only
-            # copy that mutool could not open, and the mark was never
-            # written (attack v3.11 F2). His decision: the copy is writable.
-            os.chmod(into, stat.S_IMODE(os.stat(into).st_mode) | stat.S_IWRITE)
         target = into or self.path
         pages = {m.annot.page for m in self.pending}
         going = [m.annot for m in self.pending if m.op == "remove"]
         coming = [m.annot for m in self.pending if m.op == "add"]
-        written, edits, changed = write_pending(
-            self.backend, target, self.password, self.pending,
-            (settings().get("annotation_author") or "").strip(),
-            settings().get("annotation_edit", "keep"))
+        if into and made is not None:
+            # A Save As whose copy was finished BEFORE Sublime's own write
+            # (v3.13, write_copy): it goes over that write now, and only the
+            # bookkeeping below is left. A plain byte copy into the file
+            # Sublime has just written.
+            shutil.copyfile(made[0], into)
+            written, edits, changed = made[1]
+        elif into:
+            written, edits, changed = self.write_copy(into)
+        else:
+            written, edits, changed = write_pending(
+                self.backend, target, self.password, self.pending,
+                (settings().get("annotation_author") or "").strip(),
+                settings().get("annotation_edit", "keep"))
         if edits and changed >= len(edits):
             # The read model has to move with the file, or the next
             # edit matches on text that is no longer there.
@@ -7039,13 +7071,15 @@ def _open_pdf(window, path, transient, on_ready, password=None):
     view = window.new_file(flags=sublime.TRANSIENT if transient else 0)
     view.set_name(os.path.basename(path))
     prepare_view(view, path)
-    # Sublime never read this buffer from the PDF (new_file + retarget), so
-    # it records no state that matches it, and the first refused save's
-    # put-back would get "changed on disk" (box-diag bq-i, bd-0). It reads
-    # it once now, while the tab is clean and holds no mark (v3.12).
-    read_back(view)
     viewer = Viewer(view, path, _backend, password=password)
     VIEWERS[view.id()] = viewer
+    # Sublime never read this buffer from the PDF (new_file + retarget), so
+    # it records no state that matches it, and the first refused save's
+    # put-back would get "changed on disk" (box-diag bq-i, bd-0); a hot-exit
+    # restart, the restart box (V312-5). It reads it once now, while the tab
+    # is clean and holds no mark (v3.12), and the Viewer's first write of
+    # the page lines over those bytes ends it (v3.13).
+    read_back(view)
     _tried.add(view.id())
     viewer.start(on_ready=on_ready,
                  on_error=lambda message: _open_failed(view, path, message))
@@ -7430,7 +7464,7 @@ def keep_marked_dirty(view):
         # Sublime is reading the PDF back into this buffer, so its file
         # state is not the PDF's yet: a dirty buffer now would meet that
         # mismatch and get Sublime's "changed on disk" box (box-diag bd-e).
-        # The read's own on_load runs K0 (read_back_done).
+        # K0 runs where the read's bytes are taken out (read_back_done).
         return
     view.set_scratch(False)
     if view.is_dirty():
@@ -7457,16 +7491,31 @@ def keep_marked_dirty(view):
 # So PdfPane makes a buffer dirty only while Sublime's state for it is the
 # PDF's: Sublime reads the PDF back into the CLEAN buffer at the tab's birth
 # and after every completed save, and no mark is made while that read is in
-# flight. No timer: the read ends at its own on_load.
+# flight.
+#
+# v3.13: THE READ ENDS WHERE ITS BYTES ARE TAKEN OUT, not at an event. A
+# PdfPane tab is read-only, and Sublime reads a read-only view without any
+# event except on the buffer's FIRST read (on_load): a Revert, or Sublime's
+# own re-read after the put-back, raises no on_load, on_revert, on_reload or
+# on_modified, yet the bytes land (diag312, 3/3 each). So v3.12's end at
+# on_load came once, at the birth, and never again. What every read does
+# leave is the PDF's bytes in the buffer, and write_buffer is the one place
+# that writes the page lines over them, whoever calls it: the load, on_load,
+# on_activated, the poll's repair. The read is over when that write finds
+# them there. No timer decides it: the poll only sets how soon PdfPane looks.
 _reading = set()        # buffer ids with a read-back in flight
 
 
 def read_back(view):
     """Have Sublime read the file this clean tab is named after into its
-    buffer, so the state it records for the buffer is the file's. Its
-    on_load ends it (read_back_done). True if one started."""
+    buffer, so the state it records for the buffer is the file's. It ends
+    where write_buffer takes the read's bytes out (read_back_done). Only for
+    a tab with a Viewer: nothing else writes the page lines, and only a
+    Viewer can make a mark. True if one started."""
     name = view.file_name() if view.is_valid() else None
     if not name or not os.path.isfile(name) or view.is_dirty():
+        return False
+    if for_view(view) is None:
         return False
     _reading.add(view.buffer_id())
     view.run_command("revert")
@@ -7474,7 +7523,23 @@ def read_back(view):
 
 
 def reading_back(view):
-    return view.is_valid() and view.buffer_id() in _reading
+    """Is a read-back in flight for this tab. Only while it has a Viewer:
+    only a Viewer's write_buffer ends one, and only a Viewer makes marks,
+    so a tab that lost its Viewer mid-read (its load failed, it is kept)
+    holds nothing back, and K0 never waits on a read nothing can end."""
+    return (view.is_valid() and view.buffer_id() in _reading
+            and for_view(view) is not None)
+
+
+def read_landed(view):
+    """Has a read-back's read put its bytes in this buffer: text PdfPane did
+    not write, not empty (a PDF never reads as nothing; a buffer not read
+    yet may be empty), and Sublime done loading it. Asked by write_buffer
+    before it writes."""
+    viewer = for_view(view)
+    return (reading_back(view) and viewer is not None
+            and viewer.layout is not None and not view.is_loading()
+            and view.size() > 0 and not viewer.buffer_is_ours())
 
 
 def say_reading_back(view):
@@ -7487,15 +7552,12 @@ def say_reading_back(view):
 
 
 def read_back_done(view):
-    """The read-back's on_load: the buffer holds the file's bytes and
-    Sublime's state is the file's. The page lines come back (the repair),
-    then K0, which may now make it dirty without a box. True if it was one."""
+    """write_buffer has just taken a read-back's bytes out: Sublime read the
+    file, so its state for the buffer is the file's. K0 now, which may make
+    the tab dirty without a box. True if it was one."""
     if view.buffer_id() not in _reading:
         return False
     _reading.discard(view.buffer_id())
-    viewer = for_view(view)
-    if viewer is not None and viewer.layout is not None:
-        viewer.ensure_buffer()
     keep_dirty(view)
     keep_marked_dirty(view)
     return True
