@@ -699,6 +699,7 @@ def _release_in_model(handle, close=None):
 savenet.hold = _hold_in_model
 savenet.holds = _holds_in_model
 savenet.release = _release_in_model
+V.on_windows = lambda: WINDOWS[0]       # Y's platform gate (check-2 F14)
 FOREIGN = set()             # handles another program holds (a row's)
 
 # The own-name rule's folders (names_the_pdf, 14.23.17.18 D; row 174), on
@@ -4899,9 +4900,10 @@ def _():
     # (the project's, Y) -- and otherwise at the T-child: U only, no W,
     # nothing written at the PDF or beside it. A read-only marked tab, File
     # > Save; and the same through G4 (a raise after the divert). R5 (iii):
-    # false on one view of two is not enough. Revert: the precondition
-    # removed (the model's write then takes the atomic path under IX's hold:
-    # U, no W, its temp file left beside the PDF -- row 33).
+    # false on one view of two is not enough. The views are ones Y has not
+    # reached (step 9b puts it on every view it meets). Revert: the
+    # precondition removed (the model's write then takes the atomic path
+    # under IX's hold: U, no W, its temp file left beside the PDF -- row 33).
     arms = (("his atomic_save false", False, (), True),
             ("his atomic_save true", True, (), False),
             ("his true, the tab's own view false, a clone without", True,
@@ -4918,6 +4920,9 @@ def _():
             mark(viewer)
             read_only(path)
             ATOMIC[0] = his
+            for each in (view, other):
+                if each is not None:        # views Y has not reached
+                    each.settings().erase("atomic_save")
             for which in set_on:
                 (view if which == "tab" else other).settings().set(
                     "atomic_save", False)
@@ -4955,6 +4960,34 @@ def _():
                   "went=%s writes=%d/%d boxes=%d %r beside=%s holds=%s "
                   "fired=%s" % (went, landed, tried, len(BOXES), PROMPTS,
                                 beside, held, fired))
+    # (b) A9 (R31 (d); step 9b): a view Y has not reached, his atomic_save
+    # true, save_on_focus_lost, a focus-lost close of a read-only marked
+    # tab: the T-child, then "has been deleted, save anyway?", then at most
+    # one Save As dialog -- the T-child's refusal put Y on every view, so
+    # every queued save after it is IX's, with no box -- and the close
+    # stays, the PDF unchanged. Revert: the T-child not setting Y (a Save
+    # As dialog per queued save, cut at the cap).
+    reset()
+    ATOMIC[0] = True
+    path = copy_of("chain.pdf", SMALL)
+    view, viewer = open_tab(path)
+    view.settings().erase("atomic_save")    # a view the sweep did not reach
+    mark(viewer)
+    read_only(path)
+    before = read(path)
+    FOCUS_LOST[0] = True
+    try:
+        stayed = close(view, "abbrechen") == "stayed"
+    finally:
+        writable(path)
+    dialogs = [b for b, _n in PROMPTS]
+    cascade = bool(CASCADES)
+    check("row 172 (b): a view without Y, a focus-lost close: D, then at most "
+          "one Save As dialog, then IX; the close stays",
+          stayed and "D" in dialogs and dialogs.count("A") <= 1
+          and not cascade and read(path) == before and has_y(view),
+          "stayed=%s %r cascade=%s y=%s" % (stayed, dialogs[:8], cascade,
+                                             has_y(view)))
 
 
 # ------------------------------------- names_the_pdf (step 8a; part D)
@@ -7005,8 +7038,10 @@ OVERWRITE_ROUTES = {
 }
 
 
-def overwrite_case(name, atomic_on, answer="overwrite", reader=False):
-    """A read-only marked tab, his atomic_save `atomic_on`, W answered
+def overwrite_case(name, atomic_on, answer="overwrite", reader=False,
+                   reached=True):
+    """A read-only marked tab, his atomic_save `atomic_on`, Y on its view
+    unless `reached` is False (a view Y has not reached), W answered
     `answer`: (path, the tab, what each pre saw -- PdfPane's holds open, the
     attribute writable --, what each post left -- the holds, the line).
     The listener after PdfPane's records them. `reader`: another program
@@ -7019,6 +7054,8 @@ def overwrite_case(name, atomic_on, answer="overwrite", reader=False):
     if reader:
         another_program(path)
     ATOMIC[0] = atomic_on
+    if not reached:
+        view.settings().erase("atomic_save")
     W_ANSWER[0] = answer
     at_pre, at_post = [], []
     OTHER.plant["on_pre_save"] = lambda v: at_pre.append(
@@ -7044,16 +7081,18 @@ def _():
     # after the pres): refused again under IX, with a hold of its own, so
     # its write fails at the hold and nothing reaches the PDF; the
     # attribute is clear afterwards, the tab dirty, the mark pending. With
-    # his atomic_save true (no Y before step 9b): the T-child (step 9a), U
-    # "path not found", no W, no retry. Revert: the retry's pre takes no
-    # hold (its write, after the attribute is cleared, puts page lines over
-    # the PDF).
-    for atomic_on in (False, True):
+    # his atomic_save true the same, since Y is on the view (step 9b); on a
+    # view Y has not reached, the T-child (step 9a), U "path not found", no
+    # W, no retry. Revert: the retry's pre takes no hold (its write, after
+    # the attribute is cleared, puts page lines over the PDF).
+    for his, reached in ((False, True), (True, True), (True, False)):
+        atomic_on = his and not reached
         for route, act in OVERWRITE_ROUTES.items():
             reset()
             path, view, at_pre, at_post = overwrite_case(
-                "overwrite %s %s.pdf" % (atomic_on, route.replace(">", "")),
-                atomic_on)
+                "overwrite %s %s %s.pdf" % (his, reached,
+                                            route.replace(">", "")),
+                his, reached=reached)
             before = read(path)
             try:
                 went = act(view)
@@ -7071,8 +7110,9 @@ def _():
                          and not PROMPTS and not tried
                          and view.buf.failed == "missing"
                          and not os.access(path, os.W_OK))
-            check("row 167: Overwrite, %s, his atomic_save %s: %s" % (
-                      route, "true" if atomic_on else "false",
+            check("row 167: Overwrite, %s, his atomic_save %s%s: %s" % (
+                      route, "true" if his else "false",
+                      "" if reached else ", a view Y has not reached",
                       "the T-child, U only, no W and no retry" if atomic_on
                       else "each pre holds, each post releases before W, "
                       "the retry refused at its hold"),
@@ -7104,12 +7144,15 @@ def _():
             ("Abbrechen", False, "abbrechen", False),
             ("Overwrite, another program reading it", False, "overwrite",
              True),
-            ("Overwrite, his atomic_save true", True, "overwrite", False))
+            ("Overwrite, his atomic_save true, Y on the view", True,
+             "overwrite", False),
+            ("Overwrite, his atomic_save true, a view Y has not reached", True,
+             "overwrite", False))
     for arm, atomic_on, answer, reader in arms:
         reset()
         path, view, at_pre, at_post = overwrite_case(
             "writable now %s.pdf" % arm.replace(",", ""), atomic_on, answer,
-            reader)
+            reader, reached="not reached" not in arm)
         name = os.path.basename(path)
         try:
             menu_save(view)
@@ -7118,7 +7161,8 @@ def _():
         lines = [text for _n, text in at_post]
         first = bool(lines) and "found it read-only" in lines[0]
         last = line(view)
-        if arm == "Overwrite":
+        if arm.startswith("Overwrite") and "not reached" not in arm \
+                and not reader:
             want = (len(lines) == 2 and first
                     and lines[1] == last == "PdfPane: %s %s" % (name, now))
             said = "read-only, then \"writable now\""
@@ -7141,6 +7185,135 @@ def _():
               and not line(view),
               "%d -> %d pending=%d line=%r" % (before, annots(path),
                                                unwritten(view), line(view)))
+
+
+def has_y(view):
+    """Does the view carry Y in its own layer (not his global setting)?"""
+    return view.settings().has("atomic_save") \
+        and view.settings().get("atomic_save") is False
+
+
+@row(163)
+def _():
+    # Y (14.23.16.2, 14.23.17.3, 14.23.17.14; step 9b): on Windows, every
+    # view of a keyed buffer carries atomic_save false in its own layer --
+    # the birth, a Split View clone (on_activated, then on_clone), a view
+    # in another group (on_activated alone), a restore (plugin_loaded's
+    # sweep, before rebuild_views: the restored clone carries no key,
+    # R28), an heir (attach) -- so with his atomic_save true Sublime's
+    # atomic path, which leaves its temp file beside a held read-only PDF,
+    # is never taken. Off Windows, no Y. Reverts: no view setting (Z18);
+    # Y set off Windows (the gate removed); y_everywhere keyed on the
+    # view's own pdf_pane_path (the restored clone).
+    reset()
+    ATOMIC[0] = True
+    path = copy_of("y everywhere.pdf", SMALL)
+    view, viewer = open_tab(path)
+    born = has_y(view)
+    split = clone(view)
+    L.on_activated(split)
+    L.on_clone(split)
+    group = clone(view)
+    L.on_activated(group)
+    mark(viewer)
+    read_only(path)
+    before = listing(path)
+    menu_save(view)
+    left = [n for n in listing(path) if n not in before]
+    check("row 163: Y on the birth, a clone, a view in another group: his "
+          "atomic_save true, the refusal W then U, nothing beside the PDF",
+          born and has_y(split) and has_y(group)
+          and PROMPTS == [("W", os.path.basename(path))] and not left,
+          "born=%s clone=%s group=%s %r left=%r" % (
+              born, has_y(split), has_y(group), PROMPTS, left))
+    writable(path)
+    reset()
+    ATOMIC[0] = True
+    path = copy_of("y restored.pdf", SMALL)
+    new_host()
+    restored_view = sublime_restored(path, marks=0, dirty=False)
+    restored_clone = clone(restored_view)    # no key (R28), no Y
+    V.y_sweep()                              # plugin_loaded, then rebuilt
+    rebuilt()
+    wait_for(lambda: loaded(restored_view))
+    check("row 163: a restore: the sweep puts Y on the keyed view and on "
+          "its restored clone, which carries no key",
+          has_y(restored_view) and has_y(restored_clone),
+          "view=%s clone=%s" % (has_y(restored_view), has_y(restored_clone)))
+    reset()
+    ATOMIC[0] = True
+    path = copy_of("y heir.pdf", SMALL)
+    view, viewer = open_tab(path)
+    heir = clone(view)                       # never activated: no hook
+    close(view, "nein")
+    sublime.drain()
+    wait_for(lambda: loaded(heir))
+    check("row 163: an heir: attach puts Y on it", has_y(heir),
+          "heir=%s" % has_y(heir))
+    reset()
+    WINDOWS[0] = False
+    path = copy_of("y off windows.pdf", SMALL)
+    view, viewer = open_tab(path)
+    other = clone(view)
+    L.on_activated(other)
+    L.on_clone(other)
+    V.y_sweep()
+    check("row 163: off Windows, no Y: atomic_save follows his own setting",
+          not view.settings().has("atomic_save")
+          and not other.settings().has("atomic_save"),
+          "view=%r clone=%r" % (dict(view.settings()), dict(other.settings())))
+
+
+@row(189)
+def _():
+    # D-12 (14.23.17.18 E; his decision 2026-10-24, refuse): a Save As onto
+    # an existing other spelling of the PDF that same_identity sees -- a
+    # hard link, an 8.3 name, subst Q:, mapped R:, \\localhost\c$ -- is
+    # refused at the T-child with "that is thesis.pdf itself -- use ctrl+s
+    # to save it, or choose another name", and nothing is written anywhere.
+    # The model maps each spelling to the PDF's own file, in its stat and in
+    # its write (check-2 F13): a hard link, else a symlink. A case alias in
+    # a folder that ignores case is names_the_pdf's "same file" and is never
+    # refused: the own route, the mark written into the PDF, no box (R38
+    # (d)). Reverts: same_identity disabled (page lines through the alias
+    # onto the PDF); D-12 before names_the_pdf (the case alias refused); the
+    # low 64 bits of st_ino (test_savenet: a ReFS sibling pair refused).
+    for alias in ("a hard link", "an 8.3 name", "subst Q:", "mapped R:",
+                  "\\\\localhost\\c$"):
+        reset()
+        path = copy_of("thesis.pdf", SMALL)
+        before = read(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        place = folder()
+        spelled = os.path.join(place, "thesis.pdf")
+        if alias == "a hard link":
+            os.link(path, spelled)
+        else:
+            os.symlink(path, spelled)
+        said = save_as(view, spelled)
+        landed = [e[1] for e in LOG if e[0] == "write" and e[2]]
+        check("row 189: D-12, a Save As onto %s of the PDF: refused, the "
+              "line, nothing written anywhere" % alias,
+              read(path) == before and not landed and BOXES == [spelled]
+              and view.file_name() == path and unwritten(view) == 1
+              and any("that is thesis.pdf itself -- use ctrl+s to save it, "
+                      "or choose another name" in m for m in said),
+              "landed=%r boxes=%d %r" % (landed, len(BOXES), said[-1:]))
+    reset()
+    path = copy_of("thesis.pdf", SMALL)
+    alias = spelling(path, "Thesis.pdf")
+    ignoring_case(os.path.dirname(path))
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    said = save_as(view, alias)
+    check("row 189: a case alias in a folder that ignores case (R38 (d)): "
+          "never refused; the mark written into the PDF, no box",
+          annots(path) == before + 1 and not BOXES
+          and not any("itself" in m for m in said),
+          "%d -> %d boxes=%d %r" % (before, annots(path), len(BOXES),
+                                    said[-1:]))
 
 
 # ----------------------------------------- the model's own rules, shown

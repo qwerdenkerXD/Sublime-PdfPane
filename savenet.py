@@ -12,6 +12,8 @@ holds:
   * **only_page_lines** -- a Save As's outcome, read from its target: does
     it hold nothing but what Sublime's write of the page lines could have
     put there (design 14.23.17.18 C).
+  * **same_identity** -- whether two spellings are one file, by the
+    volume and the file id (D-12), for a Save As onto the PDF itself.
   * **names_the_pdf** -- whether the file name a tab reports is the
     document's: the exact string, else a fold gate the same on every OS,
     then the filesystem asked by exact names (design 14.23.17.18 D).
@@ -157,6 +159,26 @@ def same_bytes(a, b):
         return digests[0] == digests[1]
     except OSError:
         return False
+
+
+def same_identity(a, b, stat=os.stat, windows=os.name == "nt"):
+    """Are the existing files `a` and `b` one file, whatever their spellings
+    (D-12, design 14.23.17.18 E)? On Windows the low 32 bits of st_dev
+    (CPython's two encodings of the volume serial, F3) and the FULL st_ino
+    (the low 64 would pair ReFS's per-directory ids, c4); elsewhere both in
+    full. None of them may be zero, and a stat that fails is no answer:
+    False, "different" -- R34 found st_dev 0 for every 9p file, and a 9p
+    collision is real. `stat` is injectable."""
+    try:
+        sa, sb = stat(a), stat(b)
+    except (OSError, ValueError):
+        return False
+    mask = 0xFFFFFFFF if windows else -1
+    devs = (sa.st_dev & mask, sb.st_dev & mask)
+    inos = (sa.st_ino, sb.st_ino)
+    if not all(devs) or not all(inos):
+        return False
+    return devs[0] == devs[1] and inos[0] == inos[1]
 
 
 def fold_case(text):

@@ -7132,6 +7132,8 @@ def prepare_view(view, path):
     s.set("pdf_pane_path", path)
     for key, value in VIEW_SETTINGS.items():
         s.set(key, value)
+    # Y: every view of the buffer saves in place from here on (v3.14.2).
+    y_everywhere(view)
     # Scratch unless marks are waiting: a tab that carries them -- a clone
     # handed the document by a closing original (hand_over), a restored tab
     # -- must ask before it closes, and _load_pending only says so once the
@@ -7724,6 +7726,44 @@ def buffer_views(view):
     buffer = getattr(view, "buffer", None)
     views = buffer().views() if buffer is not None else []
     return views or [view]
+
+
+def on_windows():
+    """Is this Windows, where IX's hold exists and Y is set (14.23.17.14)?
+    A function, so the Linux suite can say yes (check-2 F14)."""
+    return sublime.platform() == "windows"
+
+
+def y_everywhere(view):
+    """Y (v3.14.2, Fix 2): `atomic_save: false` on every view of a buffer
+    PdfPane keys, so Sublime writes it in place -- false on one view of two
+    still replaced the file (R5 (iii)), and set inside on_pre_save it is too
+    late for that save (R5 (ii)). The buffer is asked, not the view: a
+    restored Split View clone carries no pdf_pane_path (R28, 14.23.17.3).
+    Windows only (14.23.17.14): elsewhere IX does not exist, and Y would
+    bring only a hard link's write-through. True if the buffer is keyed."""
+    views = buffer_views(view)
+    if not any(other.settings().get("pdf_pane_path") for other in views):
+        return False
+    if not on_windows():
+        return True
+    for other in views:
+        try:
+            # The view's own layer, whatever his reads now: a later change
+            # of his setting does not reach a view that sets its own.
+            other.settings().set("atomic_save", False)
+        except Exception:
+            pass                    # a view is a view, but not always ours
+    return True
+
+
+def y_sweep():
+    """plugin_loaded, before rebuild_views: Y on every view of every keyed
+    buffer -- a session written before this build, a view made while
+    PdfPane was disabled or being upgraded (14.23.16.2)."""
+    for window in sublime.windows():
+        for view in window.views():
+            y_everywhere(view)
 
 
 def writes_in_place(view):

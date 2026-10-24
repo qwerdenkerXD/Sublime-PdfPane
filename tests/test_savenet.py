@@ -294,6 +294,64 @@ class Disk:
                                      lexists=self.lexists)
 
 
+class TestSameIdentity(unittest.TestCase):
+    """D-12's test (design 14.23.17.18 E): the low 32 bits of st_dev on
+    Windows, the full st_ino, none zero; a stat that fails is "different"."""
+
+    @staticmethod
+    def stats(**table):
+        def stat(name):
+            if table[name] is None:
+                raise PermissionError(13, "Permission denied", name)
+            dev, ino = table[name]
+            return SimpleNamespace(st_dev=dev, st_ino=ino)
+        return stat
+
+    def ask(self, a, b, windows=True):
+        return savenet.same_identity("a", "b", stat=self.stats(a=a, b=b),
+                                     windows=windows)
+
+    def test_one_file(self):
+        self.assertTrue(self.ask((7, 9), (7, 9)))
+
+    def test_two_files(self):
+        self.assertFalse(self.ask((7, 9), (7, 10)))
+        self.assertFalse(self.ask((7, 9), (8, 9)))
+
+    def test_the_volume_serials_two_encodings(self):
+        """F3: CPython's 64-bit VolumeSerialNumber and the handle path's
+        32-bit one: equal in the low 32 bits."""
+        self.assertTrue(self.ask((0x1234ABCD | (5 << 32), 9), (0x1234ABCD, 9)))
+        self.assertFalse(self.ask((0x1234ABCD | (5 << 32), 9),
+                                  (0x1234ABCD, 9), windows=False))
+
+    def test_the_full_file_id(self):
+        """c4: ReFS's 128-bit ids that share their low 64 bits are two
+        files."""
+        low = 0x00000000DEADBEEF
+        self.assertFalse(self.ask((7, low | (1 << 64)), (7, low | (2 << 64))))
+
+    def test_zero_is_no_answer(self):
+        """R34: every 9p file has st_dev 0."""
+        self.assertFalse(self.ask((0, 9), (0, 9)))
+        self.assertFalse(self.ask((7, 0), (7, 0)))
+
+    def test_a_stat_that_fails_is_different(self):
+        """R34, R42: PermissionError 13 on a \\wsl.localhost\...\mnt\c
+        spelling."""
+        self.assertFalse(self.ask(None, (7, 9)))
+
+    def test_on_this_filesystem(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        a, b = os.path.join(tmp, "a"), os.path.join(tmp, "b")
+        open(a, "w").close()
+        os.link(a, os.path.join(tmp, "link"))
+        open(b, "w").close()
+        self.assertTrue(savenet.same_identity(a, os.path.join(tmp, "link")))
+        self.assertFalse(savenet.same_identity(a, b))
+
+
 class TestNamesThePdf(unittest.TestCase):
     """Design 14.23.17.18 D, as round 3 left it (N1, N2): the fold gate,
     then the filesystem by exact names. Row 174 drives the callers."""

@@ -2208,6 +2208,35 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(closed.index("view.retarget(pdf)"),
                         closed.index("view.retarget(self.REFUSAL)"))
 
+    def test_y_on_every_view_and_d12_after_the_own_name(self):
+        """Step 9b: Y is put on every view of a keyed buffer by the hooks
+        that make or meet a view, by plugin_loaded's sweep before the
+        rebuild, and by the refusal a view without it took (A9); it asks the
+        buffer, not the view (R28, F16), and only on Windows (F14). D-12
+        lives in _save_as_copy alone -- after names_the_pdf called the
+        spelling not the PDF -- and before anything else there."""
+        callers = {name for table in (self.PDFPANE, self.VIEWER)
+                   for name, node in table.items()
+                   if "y_everywhere" in _refs(node) and name != "y_everywhere"}
+        self.assertEqual(callers, {"prepare_view", "y_sweep",
+                                   "PdfPaneListener.on_activated",
+                                   "PdfPaneListener.on_clone",
+                                   "PdfPaneListener._refuse",
+                                   "PdfPaneListener._fail_closed"})
+        y = _code(self.VIEWER["y_everywhere"])
+        self.assertIn("for other in views", y)
+        self.assertIn("other.settings().get('pdf_pane_path')", y)
+        self.assertLess(y.index("on_windows()"), y.index("set('atomic_save'"))
+        loaded = _code(self.PDFPANE["plugin_loaded"])
+        self.assertLess(loaded.index("V.y_sweep()"),
+                        loaded.index("V.with_backend(V.rebuild_views)"))
+        same = {name for name, node in self.PDFPANE.items()
+                if "same_identity" in _refs(node)}
+        self.assertEqual(same, {"PdfPaneListener._save_as_copy"})
+        copy = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
+        self.assertLess(copy.index("savenet.same_identity(target, ours)"),
+                        copy.index("_not_ready(view, ours)"))
+
     def test_ix_only_when_every_view_writes_in_place(self):
         """IX's precondition (step 9a; R5, P14's refuted arm): no hold is
         taken, in _refuse or in G4's _fail_closed, unless every view of the

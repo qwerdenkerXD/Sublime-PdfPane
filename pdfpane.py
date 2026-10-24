@@ -989,6 +989,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if findui.is_find_widget(view):
             findui.typed(view)
 
+    def on_clone(self, view):
+        """A Split View clone of a PdfPane tab saves in place too (Y)."""
+        V.y_everywhere(view)
+
     def on_activated(self, view):
         """Which tab a find panel would belong to, and where the panel is.
 
@@ -1004,6 +1008,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         paragraph above is about: this callback is how the find panel is
         found.
         """
+        # Y on a view of a keyed buffer that PdfPane has not met: a click
+        # into another group makes one with no on_load and no on_clone, and
+        # Split View's clone is activated before its on_clone (rigcheck-1017,
+        # the native-open rig).
+        V.y_everywhere(view)
         findui.note_active(view)
         findui.recheck_vim(view)
         if findui.stale_mark(view):
@@ -1383,6 +1392,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         pdf = gap.pdf or view.settings().get("pdf_pane_path")
         try:
             if not V.writes_in_place(view):
+                V.y_everywhere(view)        # for the next save (A9)
                 raise OSError("a view of %s saves with atomic_save on" % pdf)
             if not gap.holds:
                 handle = savenet.hold(pdf)
@@ -1431,7 +1441,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
 
-    def _refuse(self, view, path, reason, gap, named=None, own=True):
+    def _refuse(self, view, path, reason, gap, named=None, own=True,
+                line=True):
         """Make this save fail, and say why on the tab.
 
         IX (v3.14): the write fails AT THE PDF ITSELF, as a read-only text
@@ -1466,11 +1477,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         it into a completed save (G rule 6). `named` is the file the line
         names when it is not `path`: a Save As's target (v3.13). The line is
         set only over unwritten marks, or for "noroom"; a Save As whose copy
-        failed with none has said so in its own message.
+        failed with none has said so in its own message, and `line` False
+        is a refusal that has said why in its own words (D-12).
         """
         target, kind = self.REFUSAL, "refused"
         if own and os.path.isfile(path):
             in_place = V.writes_in_place(view)
+            if not in_place:
+                # Too late for this save (R5 (ii)); the next one is IX's,
+                # which bounds the T-child's chain to one Save As dialog
+                # per focus-lost close (R31 (d), A9).
+                V.y_everywhere(view)
             handle = savenet.hold(path) if in_place else None
             if handle is not None:
                 gap.holds.append(handle)
@@ -1493,10 +1510,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print("PdfPane: could not refuse the save (%s)" % e)
         self._unlink_decoy(gap)
         self._snapshot(view, path)           # the belt, after the refusal
-        if reason == "noroom" or V.unwritten(view):
-            line = V.set_save_status(view, reason,
-                                     os.path.basename(named or path))
-            print(line)
+        if line and (reason == "noroom" or V.unwritten(view)):
+            print(V.set_save_status(view, reason,
+                                    os.path.basename(named or path)))
 
     def _is_save_as(self, view, ours):
         """Is this save headed somewhere other than our document?
@@ -1579,6 +1595,22 @@ class PdfPaneListener(sublime_plugin.EventListener):
         target = view.file_name()
         gap.pdf = ours
         viewer = V.for_view(view)
+        if os.path.lexists(target) and savenet.same_identity(target, ours):
+            # D-12 (14.23.17.18 E; his decision 2026-10-24, refuse): a Save
+            # As onto the PDF itself under another spelling -- a hard link,
+            # an 8.3 name, a subst or mapped drive, \\localhost\c$ -- which
+            # under Y writes the page lines through to it (R5 (vii)). Only
+            # after names_the_pdf called the spelling not the PDF: a case
+            # alias it accepts takes the own-name route and is never
+            # refused, and neither is a ctrl+s (R38 (f): file_name() never
+            # drifts beyond case). Sublime abandons the dialog's write at the
+            # T-child (rcp (a)); nothing is written anywhere.
+            message = ("PdfPane: that is %s itself -- use ctrl+s to save it, "
+                       "or choose another name" % os.path.basename(ours))
+            print(message)
+            sublime.status_message(message)
+            return self._refuse(view, ours, "other", gap, named=target,
+                                own=False, line=False)
         if V.unwritten(view):
             # The plain save's readiness rule, in S3's order (14.23.3 (a)):
             # "missing", "not open" -- a kept tab, with nothing to write a
@@ -4114,6 +4146,8 @@ def plugin_loaded():
     # Sublime's own decision is read first, before anything of PdfPane's
     # touches a buffer and before discovery makes rebuild_views wait.
     V.judge_all()
+    # Y on every view of every keyed buffer, before anything can save one.
+    V.y_sweep()
     if any(view.settings().get("pdf_pane_path")
            for window in sublime.windows() for view in window.views()):
         V.with_backend(V.rebuild_views)
