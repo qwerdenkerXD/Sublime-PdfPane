@@ -5196,7 +5196,9 @@ def _():
         real = REAL._run_js
 
         def counted(script, *args, **kwargs):
-            runs.append(script is R._FLUSH_JS)
+            # The flush script with its spec in (review F2's literal).
+            runs.append(script.startswith(
+                R._FLUSH_JS.split("/*SPEC*/null")[0]))
             return real(script, *args, **kwargs)
         REAL._run_js = counted
         try:
@@ -7546,6 +7548,44 @@ def _():
                       for a in REAL.annotations(path)),
               "landed=%r reopened=%s status=%r" % (landed, reopened,
                                                   status[-2:]))
+
+
+@row(204)
+def _():
+    # Review F2: a note holding a character outside the BMP. (a) His own,
+    # added and saved, then ctrl+z and saved again: removed, no orphan
+    # line. (b) A colleague's, edited and saved: written. Revert: the
+    # flush script's surrogate join off (both orphaned as "changed by
+    # another program", the tab clean).
+    reset()
+    path = copy_of("emoji.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_at(0, 300.0, 400.0, "looks good \U0001F44D")
+    ctrl_s(view)
+    run_for(1500)
+    written = notes_in(path)
+    P.PdfPaneUndoMarkCommand(view).run(None)
+    said = console(lambda: ctrl_s(view))
+    run_for(1500)
+    check("row 204 (a): his own emoji note, ctrl+z then save: removed, no "
+          "orphan line",
+          written == ["looks good \U0001F44D"] and notes_in(path) == []
+          and "not written" not in said,
+          ascii((written, notes_in(path), said[-200:])))
+    reset()
+    path = copy_of("emoji theirs.pdf", SMALL)
+    saved_notes(path, ["\U0001F600 from a colleague"], author="a colleague")
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_annotation(record_of(viewer, "\U0001F600 from a colleague"),
+                           "his fix \U00020000")
+    said = console(lambda: ctrl_s(view))
+    check("row 204 (b): a colleague's emoji note, edited and saved: written",
+          len(notes_in(path)) == 1
+          and notes_in(path)[0].startswith("his fix \U00020000")
+          and "not written" not in said and not unwritten(view),
+          ascii((notes_in(path), said[-200:])))
 
 
 # ----------------------------------------- the model's own rules, shown

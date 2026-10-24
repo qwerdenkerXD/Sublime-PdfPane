@@ -3342,6 +3342,34 @@ class TestOneRunFlush(unittest.TestCase):
                     note[0], note[0].contents)])
                 self.assertEqual(done.removed, {0: 1})
 
+    @needs_mupdf
+    def test_a_note_outside_the_bmp_is_edited_and_removed(self):
+        """Review F2 (shipped since the first edit): a note or an author
+        holding a character outside the BMP -- an emoji, CJK Extension B
+        -- is edited and removed. The spec's ASCII JSON spells it as a
+        surrogate pair, which MuJS's JSON.parse kept as two characters, so
+        the base never matched and every edit and removal was orphaned."""
+        for text, author in (("ok \U0001F600 note", ""),
+                             ("\U00020000 and \U0001F44D", ""),
+                             ("a colleague's note", "\U0001F600 colleague")):
+            with self.subTest(ascii(text + author)):
+                pdf = self.copy()
+                MUPDF.write_annotations(pdf, [self.note(0, 100.0, text)],
+                                        author=author)
+                note = self.notes_of(pdf, text)
+                self.assertEqual(len(note), 1, [a.contents for a in
+                                                MUPDF.annotations(pdf)])
+                done = MUPDF.apply_annotations(pdf, edits=[(
+                    note[0], "edited \U0001F600", note[0].contents)])
+                self.assertEqual((done.changed, done.orphans), ({0}, []))
+                note = self.notes_of(pdf, "edited \U0001F600")
+                self.assertEqual(len(note), 1)
+                done = MUPDF.apply_annotations(pdf, removals=[(
+                    note[0], note[0].contents)])
+                self.assertEqual((done.removed, done.orphans), ({0: 1}, []))
+                self.assertFalse([a for a in MUPDF.annotations(pdf)
+                                  if a.kind == "Text"])
+
     def test_every_reader_of_a_script_goes_through_the_parser(self):
         """M12: no MuPdfBackend method that runs a script splits its
         output with splitlines(); the JS's tolerance is savenet's."""
