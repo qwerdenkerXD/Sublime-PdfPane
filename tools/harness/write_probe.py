@@ -581,6 +581,10 @@ v2.pending = []
 v2.undone = []
 v2.made = []
 view.set_scratch(True)
+# The completed save above started a read-back, and this fake's Revert
+# reads nothing: Sublime's read lands, and write_buffer takes it out. Left
+# in flight, every mark below is held (X: _highlight_done asks, v3.14).
+V.read_back_done(view)
 v2.annots_state = "absent"
 v2.start_annots()
 for _ in range(80):

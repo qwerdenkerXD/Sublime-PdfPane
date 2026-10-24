@@ -3247,13 +3247,48 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                    else "Note on this %s (shift+enter for a line break):"
                         % annot.kind.lower())
 
-        def done(text):
+        handle = getattr(self.view, "buffer", None)
+        buffer = handle() if handle is not None else None
+        name = os.path.basename(self.view.settings().get("pdf_pane_path")
+                                or "")
+
+        def done(typed):
             # .strip() only: the breaks INSIDE are the note's own.
-            text = text.strip()
+            text = typed.strip()
+            if annot is None and not text:
+                return              # an empty new note is not a note
+            # The commit runs in a task of its own, after run() returned
+            # (the third attack's #5), so it asks again what run() asked --
+            # its Viewer first, found at commit time (C8): the tab may have
+            # closed meanwhile, handing the document to its clone, and the
+            # captured Viewer is closed then. Each refusal gives back what
+            # he TYPED, not the file's text (his decision, 2026-10-24), at
+            # the next tick: the panel's own on_done is still running. The
+            # annotation stays the one captured at run() until marks have
+            # an identity (step 12b).
+            keyed = self._keyed_now(buffer)
+            now = V.for_view(keyed) if keyed is not None else None
+            if keyed is None:
+                sublime.status_message(
+                    "PdfPane: %s is no longer open in a tab -- your note is "
+                    "still in the panel" % name)
+                return sublime.set_timeout(lambda: ask(window, typed), 0)
+            if V.reading_back(keyed):
+                # X: a save's gap, or its read-back (14.23.4).
+                V.say_reading_back(keyed, "press Enter again")
+                return sublime.set_timeout(
+                    lambda: ask(keyed.window() or window, typed), 0)
+            if now is None or now.layout is None:
+                # Not laid out: an heir before its load, a reload (E10).
+                sublime.status_message(
+                    "PdfPane: %s has not finished loading -- press Enter "
+                    "again in a moment" % name)
+                return sublime.set_timeout(
+                    lambda: ask(keyed.window() or window, typed), 0)
             if annot is not None:
-                if not text and not viewer.text_of(annot).strip():
+                if not text and not now.text_of(annot).strip():
                     return          # nothing was there, nothing was typed
-                did = viewer.note_annotation(annot, text)
+                did = now.note_annotation(annot, text)
                 if did == "unchanged":
                     # Opening the prompt and pressing enter is not an edit,
                     # and saying nothing at all about it would look like
@@ -3268,27 +3303,42 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                     "PdfPane: note %s -- ctrl+s to keep it"
                     % ("cleared" if not text else "written"))
                 return
-            if not text:
-                return              # an empty new note is not a note
-            viewer.note_at(page, x_pt, y_pt, text)
+            now.note_at(page, x_pt, y_pt, text)
             sublime.status_message(
                 "PdfPane: note added -- ctrl+s to keep it")
 
-        widget = window.show_input_panel(caption, existing, done, None, None)
-        # Sublime hands back an input panel with its initial text SELECTED.
-        # For the find query that is right, and findui.py relies on it: the
-        # next thing typed replaces the query, which is what re-opening a
-        # search is for. For a note it is a trap -- the reader right-clicks
-        # meaning to add a sentence, types one character, and the body the
-        # README advertises as multi-line is gone, with enter committing it.
-        # So the caret goes to the end instead, which is what every other
-        # note editor does. Reported from the editor 2026-08-28.
-        if existing:
-            try:
-                widget.sel().clear()
-                widget.sel().add(sublime.Region(widget.size()))
-            except Exception:
-                pass                # a widget is a view, but not our view
+        def ask(window, initial):
+            widget = window.show_input_panel(caption, initial, done, None,
+                                             None)
+            # Sublime hands back an input panel with its initial text
+            # SELECTED. For the find query that is right, and findui.py
+            # relies on it: the next thing typed replaces the query, which
+            # is what re-opening a search is for. For a note it is a trap --
+            # the reader right-clicks meaning to add a sentence, types one
+            # character, and the body the README advertises as multi-line is
+            # gone, with enter committing it. So the caret goes to the end
+            # instead, which is what every other note editor does. Reported
+            # from the editor 2026-08-28. The same for the text a refused
+            # commit gives back.
+            if initial:
+                try:
+                    widget.sel().clear()
+                    widget.sel().add(sublime.Region(widget.size()))
+                except Exception:
+                    pass            # a widget is a view, but not our view
+
+        ask(window, existing)
+
+    def _keyed_now(self, buffer):
+        """The view a note's commit writes into: the tab it was opened in,
+        while that is open; else a view of its buffer that carries the
+        keys now -- the heir a closed original handed them to (C8). None
+        when the buffer has no keyed view left."""
+        views = [self.view] + (buffer.views() if buffer is not None else [])
+        for view in views:
+            if view.is_valid() and view.settings().get("pdf_pane_path"):
+                return view
+        return None
 
 
 class PdfPaneRemoveHereCommand(PdfPaneBase):

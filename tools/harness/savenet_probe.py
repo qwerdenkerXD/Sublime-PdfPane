@@ -246,7 +246,7 @@ class Win:
 
     def show_input_panel(self, caption, initial, on_done, on_change,
                          on_cancel):
-        return PANELS.show(caption, on_done, on_cancel)
+        return PANELS.show(caption, on_done, on_cancel, initial)
     def active_group(self): return 0
     def project_data(self): return None
     def find_output_panel(self, name): return None
@@ -470,6 +470,28 @@ def in_command(fn, *args):
         IN_COMMAND[0] -= 1
 
 
+class Widget:
+    """The input panel's view: its text, and its selection as the plugin
+    left it -- the initial text all selected, as Sublime hands it back."""
+
+    def __init__(self, text):
+        self.text = text
+        self.selection = [sublime.Region(0, len(text))]
+
+    def size(self): return len(self.text)
+
+    def sel(self):
+        selection = self.selection
+
+        class Selection(list):
+            def clear(self): del selection[:]
+            def add(self, region): selection.append(region)
+        return Selection(selection)
+
+    def caret_at_end(self):
+        return [(r.a, r.b) for r in self.selection] == [(len(self.text),) * 2]
+
+
 class Panels:
     """Sublime's input panel, one per window, as rigcheck-1017 measured it:
     a second show_input_panel calls the first one's on_cancel at once."""
@@ -477,13 +499,15 @@ class Panels:
     def __init__(self):
         self.up = None
         self.shown = []
+        self.widgets = []           # each panel's view, in order
 
-    def show(self, caption, on_done, on_cancel):
+    def show(self, caption, on_done, on_cancel, initial=""):
         first, self.up = self.up, (caption, on_done, on_cancel)
         self.shown.append(caption)
+        self.widgets.append(Widget(initial or ""))
         if first is not None and first[2]:
             first[2]()
-        return None
+        return self.widgets[-1]
 
     def answer(self, text):
         up, self.up = self.up, None
@@ -1187,6 +1211,20 @@ def clone(view):
 def mark(viewer):
     viewer.add_pending(R.PageAnnotation(
         0, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "", V.HIGHLIGHT_COLOUR))
+
+
+ELSEWHERE = (300.0, 400.0, 340.0, 412.0)   # a word mark() does not cover
+
+
+def open_note(view, viewer, annot=None, page=0):
+    """The note's panel opened from `view` (PdfPaneNoteHereCommand.run),
+    on bare paper of `page` or over `annot`. Its hit-test is not the save
+    net, so the command is handed its target."""
+    command = P.PdfPaneNoteHereCommand(view)
+    command._target = lambda event: (viewer, annot, page, ELSEWHERE[0],
+                                     ELSEWHERE[1])
+    command.run(None, {"x": 0.0, "y": 0.0})
+    return command
 
 
 def annots(path):
@@ -4196,6 +4234,66 @@ def _():
               "in the gap: unchanged=%r said=%s; %d -> %d pending=%d "
               "dirty=%s" % (unchanged, said, before, annots(into),
                             len(viewer.pending), view.is_dirty()))
+    # And the two tasks that change the list after their command returned
+    # (14.23.4, step 10): a note's commit -- its panel opened before the
+    # save, Enter pressed in the gap -- is refused "being saved", and the
+    # panel comes back with what he typed, which a later Enter commits; a
+    # highlight whose page read completes in the gap is refused alike.
+    # Revert: no hold check in the commit, or in _highlight_done (a mark
+    # in the gap).
+    for task in ("a note's commit", "a highlight's completion"):
+        for route in ("File > Save", "Save All", "a Save As"):
+            reset()
+            path = copy_of("gap %s %s.pdf" % (task.replace("'", ""),
+                                              route.replace(">", "")))
+            view, viewer = open_tab(path)
+            before = annots(path)
+            mark(viewer)
+            if task == "a note's commit":
+                open_note(view, viewer)
+            into = path
+            if route == "a Save As":
+                into = os.path.join(os.path.dirname(path), "gap copy.pdf")
+                view.buf.name = into
+            seen = []
+
+            def press(viewer=viewer, task=task):
+                del STATUS[:]
+                held = list(viewer.pending)
+                if task == "a note's commit":
+                    PANELS.answer("typed in the gap")
+                else:
+                    viewer._highlight_done(0, ("word", ELSEWHERE), None)
+                seen.append((viewer.pending == held,
+                             any("being saved" in m for m in STATUS)))
+            during(press)
+            if route == "Save All":
+                close_all(WIN, "save_all")
+            else:
+                menu_save(view)
+            run_for(2500)
+            unchanged, said = seen[0] if seen else (None, None)
+            back = (task != "a note's commit" or PANELS.up is not None
+                    and PANELS.widgets[-1].text == "typed in the gap")
+            check("row 149: X, %s in the gap of %s: refused \"being "
+                  "saved\"%s; booked equals written" % (
+                      task, route, ", the panel back with the typed text"
+                      if task == "a note's commit" else ""),
+                  unchanged and said and back and annots(into) == before + 1
+                  and not viewer.pending and not view.is_dirty(),
+                  "in the gap: unchanged=%r said=%s back=%s; %d -> %d "
+                  "pending=%d dirty=%s" % (unchanged, said, back, before,
+                                           annots(into), len(viewer.pending),
+                                           view.is_dirty()))
+            if task == "a note's commit":
+                PANELS.answer(PANELS.widgets[-1].text)
+                now = V.for_view(view)
+                check("row 149: and after %s, Enter commits the typed note"
+                      % route,
+                      [(m.op, m.annot.kind, m.annot.contents)
+                       for m in now.pending]
+                      == [("add", "Text", "typed in the gap")],
+                      repr([(m.op, m.annot.kind) for m in now.pending]))
     reset()
     path = copy_of("gap discard.pdf")
     view, viewer = open_tab(path)
@@ -4754,6 +4852,159 @@ def _():
                   "went=%s writes=%d/%d boxes=%d %r beside=%s holds=%s "
                   "fired=%s" % (went, landed, tried, len(BOXES), PROMPTS,
                                 beside, held, fired))
+
+
+# ----------------------------------- the note's commit (step 10; part B)
+
+def saved_note(viewer):
+    """verify.pdf's "A short note." (page 15), as the Viewer read it."""
+    assert wait_for(lambda: viewer.annots_state == "ready"), \
+        viewer.annots_state
+    return [a for a in viewer.annots_by_page.get(15) or ()
+            if a.kind == "Text" and a.contents == "A short note."][0]
+
+
+def reopened(typed):
+    """The panel is up again with what he typed, the caret at its end."""
+    widget = PANELS.widgets[-1] if PANELS.widgets else None
+    return (PANELS.up is not None and widget is not None
+            and widget.text == typed and widget.caret_at_end())
+
+
+def loading_heir(name):
+    """A tab and its clone; the note's panel opened on the tab, then the
+    tab closed with the clone's load held: the heir has the keys and a
+    Viewer with no layout. (path, the tab, the heir)."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    open_note(view, viewer)
+    BACKEND.gate.clear()
+    close(view, "nein")
+    sublime.drain()
+    return path, view, heir
+
+
+@row(166)
+def _():
+    # C8 (14.23.15.3): the note's commit finds its Viewer when Enter is
+    # pressed. The tab closed while the panel was up, with a clone open:
+    # the note lands in the heir's pending list, and ctrl+s there writes
+    # it. With no clone, nothing is written anywhere: the panel comes back
+    # with the typed text, and the line says the tab is gone. Revert: the
+    # captured Viewer (Z21: the note goes into the closed tab's Viewer).
+    reset()
+    path = copy_of("note heir.pdf")
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    open_note(view, viewer)
+    close(view, "nein")
+    sublime.drain()
+    laid = wait_for(lambda: V.for_view(heir) is not None
+                    and V.for_view(heir).layout is not None)
+    run_for(1500)
+    PANELS.answer("on the heir")
+    sublime.drain()
+    pending = [(m.op, m.annot.contents) for m in V.for_view(heir).pending] \
+        if laid else None
+    before = annots(path)
+    ctrl_s(heir)
+    check("row 166: C8, a note committed after the tab closed with a clone "
+          "open: in the heir's pending list, and written from there",
+          laid and not view.valid and pending == [("add", "on the heir")]
+          and annots(path) == before + 1 and not unwritten(heir),
+          "laid=%s pending=%r %d -> %d" % (laid, pending, before,
+                                           annots(path)))
+    reset()
+    path = copy_of("note gone.pdf")
+    view, viewer = open_tab(path)
+    before = read(path)
+    open_note(view, viewer)
+    close(view, "nein")
+    sublime.drain()
+    del STATUS[:]
+    PANELS.answer("nowhere to go")
+    sublime.drain()
+    check("row 166: C8, the tab closed with no clone: nothing written, the "
+          "panel back with the typed text, the line says the tab is gone",
+          reopened("nowhere to go") and read(path) == before
+          and any("no longer open" in m for m in STATUS) and not V.VIEWERS,
+          "reopened=%s %r" % (reopened("nowhere to go"), STATUS))
+    PANELS.cancel()
+
+
+@row(170)
+def _():
+    # (a) E10: the note's commit is refused while its Viewer has no layout
+    # -- the heir of a closed tab before its load lands: the line says so,
+    # nothing is added, and the panel comes back with the typed text; once
+    # laid out, Enter adds it. ((b), the annotation re-resolved by
+    # identity, is step 12b's.) Revert: no layout check in the commit.
+    reset()
+    path, view, heir = loading_heir("note not laid out.pdf")
+    now = V.for_view(heir)
+    del STATUS[:]
+    PANELS.answer("while it loads")
+    sublime.drain()
+    refused = (now is not None and now.layout is None
+               and not now.pending and not unwritten(heir)
+               and any("has not finished loading" in m for m in STATUS)
+               and reopened("while it loads"))
+    BACKEND.gate.set()
+    laid = wait_for(lambda: now.layout is not None)
+    run_for(1500)
+    PANELS.answer(PANELS.widgets[-1].text)
+    sublime.drain()
+    check("row 170 (a): the commit while its Viewer has no layout: refused, "
+          "the panel back with the typed text; laid out, Enter adds it",
+          refused and laid and [(m.op, m.annot.contents) for m in now.pending]
+          == [("add", "while it loads")],
+          "refused=%s laid=%s pending=%r status=%r" % (
+              refused, laid, [(m.op, m.annot.contents) for m in now.pending],
+              STATUS[-3:]))
+
+
+@row(180)
+def _():
+    # Part B (his decision, 2026-10-24): a refused commit reopens the panel
+    # with the text he TYPED, not the file's, with the caret at its end --
+    # a new note and an edit of a saved one ("A short note."), refused
+    # while held (Enter in a save's gap) and while not laid out (an heir
+    # loading). The changed-base and gone-mark arms need the mark identity
+    # (step 12b). Revert: reopen with text_of.
+    for cause in ("held", "not laid out"):
+        for which in ("a new note", "an edit of a saved note"):
+            reset()
+            typed = "what he typed, %s" % cause
+            if cause == "held":
+                path = copy_of("typed held %s.pdf" % which)
+                view, viewer = open_tab(path)
+                mark(viewer)
+                annot = saved_note(viewer) if "edit" in which else None
+                open_note(view, viewer, annot, 15 if annot else 0)
+                during(lambda: PANELS.answer(typed))
+                menu_save(view)
+                run_for(2500)
+            else:
+                path = copy_of("typed loading %s.pdf" % which)
+                view, viewer = open_tab(path)
+                heir = clone(view)
+                annot = saved_note(viewer) if "edit" in which else None
+                open_note(view, viewer, annot, 15 if annot else 0)
+                BACKEND.gate.clear()
+                close(view, "nein")
+                sublime.drain()
+                PANELS.answer(typed)
+                sublime.drain()
+                BACKEND.gate.set()
+            why = "being saved" if cause == "held" else "not finished loading"
+            check("row 180: %s refused %s: the panel back with the typed "
+                  "text, the caret at its end" % (which, cause),
+                  reopened(typed) and any(why in m for m in STATUS),
+                  "up=%s text=%r sel=%r" % (
+                      PANELS.up is not None, PANELS.widgets[-1].text,
+                      [(r.a, r.b) for r in PANELS.widgets[-1].selection]))
+            PANELS.cancel()
 
 
 OVERWRITE_ROUTES = {

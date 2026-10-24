@@ -3388,6 +3388,11 @@ class Viewer:
         threading.Thread(target=work, daemon=True).start()
 
     def _highlight_done(self, page, word, error):
+        # The page's text came back in its own task, after the command had
+        # asked the hold: it asks again, as every task that changes the
+        # mark list does (X, 14.23.4). Held, the highlight is not made.
+        if reading_back(self.view):
+            return say_reading_back(self.view)
         if error:
             return self._set_sync_status(
                 "PdfPane: could not read that page's text -- %s" % error)
@@ -7613,16 +7618,17 @@ def read_landed(view):
             and not viewer.buffer_was_written())
 
 
-def say_reading_back(view):
+def say_reading_back(view, again="mark again"):
     """A mark asked for while its tab is saved or read back waits for it
     (ms for an ordinary PDF): made in a save's gap it would be touched dirty
     over the decoy's state; during the read, it would make the buffer dirty
     over a state that is not the PDF's yet, or leave it clean over a mark.
-    The line names the phase."""
+    The line names the phase, and `again` what to do then: a note's commit
+    is "press Enter again" in its reopened panel (14.23.4)."""
     sublime.status_message(
-        "PdfPane: %s is being %s -- mark again in a moment"
+        "PdfPane: %s is being %s -- %s in a moment"
         % (os.path.basename(view.settings().get("pdf_pane_path") or ""),
-           "saved" if saving(view) else "read back"))
+           "saved" if saving(view) else "read back", again))
 
 
 def read_back_done(view):

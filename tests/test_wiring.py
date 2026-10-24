@@ -504,8 +504,9 @@ class TestNoteBreaks(unittest.TestCase):
         self.assertTrue(source, "the note command is gone")
         self.assertNotIn("' '.join(existing.split())", source)
         self.assertNotIn('" ".join(existing.split())', source)
-        self.assertIn("show_input_panel(caption, existing", source,
+        self.assertIn("ask(window, existing)", source,
                       "the note goes into the prompt as it is")
+        self.assertIn("show_input_panel(caption, initial", source)
 
     def test_and_every_caption_says_how_to_type_one(self):
         """EVERY one. The prompt has two captions -- a new note and a note
@@ -2404,6 +2405,28 @@ class TestTheKeptTab(unittest.TestCase):
             first = [n for n in body if not (isinstance(n, ast.Expr)
                      and isinstance(getattr(n, "value", None), ast.Constant))][0]
             self.assertIn("V.reading_back(self.view)", ast.unparse(first), name)
+
+    def test_the_tasks_after_a_command_ask_the_hold_too(self):
+        """14.23.4 (step 10): the note's commit, found in its own task,
+        re-finds its Viewer (C8) and asks the hold and the layout before it
+        changes the list; each refusal gives the typed text back at the
+        next tick (part B). _highlight_done asks the hold first."""
+        run = self.PDFPANE["PdfPaneNoteHereCommand.run"]
+        done = [n for n in ast.walk(run) if isinstance(n, ast.FunctionDef)
+                and n.name == "done"][0]
+        code = _code(done)
+        for asked in ("self._keyed_now(buffer)", "V.reading_back(keyed)",
+                      "now.layout is None"):
+            for change in ("now.note_at(", "now.note_annotation("):
+                self.assertLess(code.index(asked), code.index(change),
+                                (asked, change))
+        self.assertNotIn("viewer.", code)
+        self.assertEqual(code.count("ask(window, typed)")
+                         + code.count("ask(keyed.window() or window, typed)"),
+                         3)
+        self.assertEqual(code.count("sublime.set_timeout("), 3)
+        highlight = self.VIEWER["Viewer._highlight_done"].body
+        self.assertIn("reading_back(self.view)", ast.unparse(highlight[0]))
 
     def test_retry_is_asked_only_from_on_activated_async(self):
         """K7: the file test runs off the UI thread, at an activation, and
