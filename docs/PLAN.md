@@ -360,7 +360,7 @@ every test of `follow_rename` gone).
 `tests/test_savenet.py` holds `savenet.py` (rows 34, 38), and `test_wiring.py` pins no modal
 reachable from `on_pre_save` or `ctrl+s`, one delayed timer in the save code, and the three close
 commands. *(Since v3.14 `test_wiring.py` pins no delayed timer at all, and no close commands, which
-went with the close scope; `savenet_probe.py` runs rows 1–209.)*
+went with the close scope; `savenet_probe.py` runs rows 1–210.)*
 
 **Residues of stage 1.** A retarget that raises leaves only the snapshot (never observed); the
 put-back re-reads a big PDF (about 25 s at 283 MB); a refused buffer asked first stops a window close
@@ -385,10 +385,10 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-24: the save net v3.14 is built — 1047 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+**2026-10-24: the save net v3.14 is built — 1048 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its round 1 fixed below; for the dev rig's acceptance, VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
 §14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
-`savenet_probe.py` gained rows 141–209, and every new check fails under its named revert (`build314/reverts.txt`).
+`savenet_probe.py` gained rows 141–210, and every new check fails under its named revert (`build314/reverts.txt`).
 What a save of a PDF tab does now:
 - **A save that cannot write the marks fails at the PDF itself** (IX), as a read-only text file's does: PdfPane holds
   the file against writes (`savenet.hold`, checked by a `DELETE` open, P16) and Sublime's write fails there — U,
@@ -428,6 +428,12 @@ What a save of a PDF tab does now:
   (F3, row 205); four rules pinned (F4: rows 149, 169, 187, A30's fresh open); a dangling-symlink Save As target keeps
   the link (F5, row 206); M7 pairs by (page, number) (F6 (a), row 207); open note panels are the buffer's (F6 (b),
   row 208); `pdf_pane_identity` as strings, its write never failing an open (row 209); docs and whole-line pins (F9).
+- **Its round 2:** the spec is one string literal JSON.parse reads, which lifts F2's object literal's cap of 505 marks
+  per flush (N1, 1,000 additions and removals in one run); a Save As target is kept by its path (N2, row 205 (c)); the
+  print names the changes its flush could not fit (F8 4, print_probe T7c); a rectless addition is left out and said
+  (F8 7, row 210). And not in the design, from 12b's amend: **an annotation read carries a generation
+  (`_annots_gen`), and a read overtaken by a later one is dropped**, so a slow read landing after a flush's own read
+  cannot hide what the flush booked (row 196).
 
 **Found on the way, in the code that ships today (master), his to decide** (REPORT's open decisions): a removal
 matched by contents and the first quad deletes a two-line highlight for the one-line one that shares its first line
@@ -453,10 +459,15 @@ save tries it; another package's `on_pre_save` editing the buffer after PdfPane'
 a save's pre to its end; a G′ record open at a close on an unmeasured route; FAT, exFAT, cloud drives and symlinks
 unmeasured (D-17). Added by the review's round 1: a Save As started by another plugin's API inside a plain save's gap
 writes page lines at its target with no line (the review's F7; the dialog's route is measured out, R31 (a), and rule
-3's third case that would refuse it stays deleted); a mutool run killed by its timeout after its save writes its
-additions again at the next save, and one whose reopen of the saved file fails books no new mark, so ctrl+z cannot
-take it back (F6 (c), (d): simulated only, no real trigger found: the read after the save takes 0.1 s at 2800 pages,
-against a 120 s timeout); a
+3's third case that would refuse it stays deleted); a mutool run killed by its 120 s timeout after its save
+writes its additions again at the next save and orphans its edits (F6 (c)) -- **with a real trigger**: P13 measured
+the flush at 50 MB on /mnt/c through WSL at 112.8–123.7 s, and the reopen after the save adds to it (round 2, N3).
+Not built: a killed mutool's buffered stdout is lost (MEASURED: `b""` after the kill, and `subprocess.run` gives
+`None` on POSIX), so its SAVED cannot be read; a marker file the script writes after its save does survive the kill
+(MEASURED), which is a construction for his word. One whose reopen of the saved file fails books no new mark, so
+ctrl+z cannot take it back (F6 (d), simulated only); an edit and a removal made through the same page of an object
+that is in two pages' /Annots send the removal only (M7), so the object keeps its old text on the other page with
+no line (round 2, N4; such files are rare, o7); a
 serial-keyed note panel across its tab's close still reads "gone", since `booked` is not handed over (K8); a Save
 As target's line keeps its remedy, "save again when it is back", for a target that was never there (F3). W1, the 50 MB flush on a WSL-local copy, is step 14 and waits for his word on D-16.
 
