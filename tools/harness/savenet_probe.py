@@ -258,6 +258,16 @@ class Win:
         return lambda *a, **k: None
 
 
+class ViewSettings(sublime._Settings):
+    """A view's settings over his Preferences, as Sublime layers them: a
+    key the view does not set reads his own value (atomic_save: ATOMIC)."""
+
+    def get(self, k, d=None):
+        if k == "atomic_save" and k not in self:
+            return ATOMIC[0]
+        return dict.get(self, k, d)
+
+
 class View:
     _next = [10]
 
@@ -269,7 +279,7 @@ class View:
         buf.views.append(self)
         win.views_.append(self)
         win.active = self
-        self._s = sublime._Settings()
+        self._s = ViewSettings()
         self.valid = True
         self.status = {}
         self.caption = ""
@@ -724,8 +734,8 @@ def hook(view, name):
 
 def atomic(buf):
     """R5: in place only when every view of the buffer reads atomic_save
-    false (a view's setting, else his global one)."""
-    return not all(v.settings().get("atomic_save", ATOMIC[0]) is False
+    false (a view's setting, else his global one: ViewSettings)."""
+    return not all(v.settings().get("atomic_save") is False
                    for v in buf.live())
 
 
@@ -1326,8 +1336,16 @@ def reset():
 def sentinel(row):
     """Row 33, after every row: nothing is left named at the refusal path
     or a decoy, the refusal path's folder was never made, no decoy is left
-    behind, and no hold of PdfPane's is open (v3.14)."""
+    behind, no hold of PdfPane's is open (v3.14), and no temp file of an
+    atomic save is left beside a file (P14's refuted arm; IX's precondition,
+    step 9a)."""
     stuck = []
+    beside = []
+    for here, _dirs, names in os.walk(ROOT):
+        for name in names:
+            if name.startswith(".subl") and name.endswith(".tmp"):
+                beside.append(name)
+                os.remove(os.path.join(here, name))
     for window in sublime._windows:
         for view in window.views_:
             name = view.file_name() or ""
@@ -1346,11 +1364,12 @@ def sentinel(row):
           % row, not RAISED and not CASCADES, repr((RAISED, CASCADES)))
     held = ours()
     check("row 33 after row %s: no buffer at the refusal path or a decoy, "
-          "no refusal folder, no decoy left, no hold open" % row,
+          "no refusal folder, no decoy left, no hold open, no temp file "
+          "beside a file" % row,
           not stuck and not os.path.exists(REFUSAL_FOLDER) and not left
-          and not held,
-          "stuck=%s folder=%s left=%s holds=%s" % (
-              stuck, os.path.exists(REFUSAL_FOLDER), left, held))
+          and not held and not beside,
+          "stuck=%s folder=%s left=%s holds=%s beside=%s" % (
+              stuck, os.path.exists(REFUSAL_FOLDER), left, held, beside))
 
 
 def control():
@@ -4669,6 +4688,72 @@ def _():
               and unwritten(view) == 1,
               "writes=%d/%d boxes=%d %r unchanged=%s holds=%s" % (
                   landed, tried, len(BOXES), PROMPTS, unchanged, held))
+
+
+@row(172)
+def _():
+    # (a) IX's precondition (14.23.16.2, 14.23.17.18 E; step 9a): a refusal
+    # fails at the PDF itself only when every view of the buffer reads
+    # atomic_save false -- his own setting, or a layer every view reads
+    # (the project's, Y) -- and otherwise at the T-child: U only, no W,
+    # nothing written at the PDF or beside it. A read-only marked tab, File
+    # > Save; and the same through G4 (a raise after the divert). R5 (iii):
+    # false on one view of two is not enough. Revert: the precondition
+    # removed (the model's write then takes the atomic path under IX's hold:
+    # U, no W, its temp file left beside the PDF -- row 33).
+    arms = (("his atomic_save false", False, (), True),
+            ("his atomic_save true", True, (), False),
+            ("his true, the tab's own view false, a clone without", True,
+             ("tab",), False),
+            ("his true, every view false", True, ("tab", "clone"), True))
+    for raised in (False, True):
+        for arm, his, set_on, ix in arms:
+            reset()
+            path = copy_of("precondition %s %s.pdf" % (raised, arm))
+            before = read(path)
+            view, viewer = open_tab(path)
+            two = "clone" in arm or "clone" in set_on
+            other = clone(view) if two else None
+            mark(viewer)
+            read_only(path)
+            ATOMIC[0] = his
+            for which in set_on:
+                (view if which == "tab" else other).settings().set(
+                    "atomic_save", False)
+            fired = []
+            real = L._divert
+
+            def divert(*args, real=real, fired=fired):
+                done = real(*args)
+                if not fired:
+                    fired.append(True)
+                    raise RuntimeError("planted (the probe)")
+                return done
+            if raised:
+                L._divert = divert
+            del LOG[:], BOXES[:], PROMPTS[:]
+            try:
+                went = menu_save(view)
+                held = ours()
+            finally:
+                if raised:
+                    del L._divert
+                writable(path)
+            tried, landed = writes_at(path)
+            want = [("W", os.path.basename(path))] if ix else []
+            beside = [n for n in listing(path) if n.startswith(".subl")]
+            check("row 172 (a): %s%s: %s" % (
+                      arm, ", a raise after the divert (G4)" if raised else "",
+                      "IX, W then U at the PDF itself" if ix else
+                      "the T-child, U only, nothing at or beside the PDF"),
+                  not went and bool(tried) == ix and not landed
+                  and BOXES == [path] and PROMPTS == want and not beside
+                  and read(path) == before and not held
+                  and view.file_name() == path and view.is_dirty()
+                  and unwritten(view) == 1 and bool(fired) == raised,
+                  "went=%s writes=%d/%d boxes=%d %r beside=%s holds=%s "
+                  "fired=%s" % (went, landed, tried, len(BOXES), PROMPTS,
+                                beside, held, fired))
 
 
 # ----------------------------------------- the model's own rules, shown

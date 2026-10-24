@@ -7409,6 +7409,19 @@ def buffer_views(view):
     return views or [view]
 
 
+def writes_in_place(view):
+    """Does Sublime write this buffer in place: every view of it reads
+    atomic_save false, from whichever layer (R5: false on one view of two
+    still replaced the file, 3/3 each; a project's layer counts, R5 (iv)).
+
+    IX's precondition (v3.14, 14.23.16.2; build step 9a). An atomic save of
+    a held read-only PDF fails at its move, skips W, and leaves Sublime's
+    .sublXXXX.tmp beside the PDF (P14's refuted arm, 16/16), so a refusal
+    takes the T-child unless this holds."""
+    return all(other.settings().get("atomic_save") is False
+               for other in buffer_views(view))
+
+
 # ------------------------------------------- Sublime's own decision (v3.10)
 # The views this plugin host has already met. Kept on Sublime's own
 # sublime_plugin module, which lives as long as the plugin host does: a

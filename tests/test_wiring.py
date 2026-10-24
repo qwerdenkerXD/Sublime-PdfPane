@@ -1940,6 +1940,7 @@ class TestTheSaveNet(unittest.TestCase):
     VIEWER_SAVE_CODE = ("follow_rename", "hand_over", "_finish_hand_over",
                         "attach", "_kept", "unwritten", "set_save_status",
                         "clear_save_status", "save_reason", "buffer_views",
+                        "writes_in_place",
                         "refresh_save_status", "keep_dirty", "reopen",
                         "may_close", "kept_cancelled", "loaded_keyed",
                         "retry_wanted", "retry_on_activation", "file_state",
@@ -2084,6 +2085,21 @@ class TestTheSaveNet(unittest.TestCase):
                         closed.index("view.retarget(pdf)"))
         self.assertLess(closed.index("view.retarget(pdf)"),
                         closed.index("view.retarget(self.REFUSAL)"))
+
+    def test_ix_only_when_every_view_writes_in_place(self):
+        """IX's precondition (step 9a; R5, P14's refuted arm): no hold is
+        taken, in _refuse or in G4's _fail_closed, unless every view of the
+        buffer reads atomic_save false; otherwise the T-child."""
+        refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])
+        self.assertLess(refuse.index("V.writes_in_place(view)"),
+                        refuse.index("savenet.hold(path)"))
+        self.assertIn("savenet.hold(path) if in_place else None", refuse)
+        closed = _code(self.PDFPANE["PdfPaneListener._fail_closed"])
+        self.assertLess(closed.index("V.writes_in_place(view)"),
+                        closed.index("savenet.hold(pdf)"))
+        test = _code(self.VIEWER["writes_in_place"])
+        self.assertIn("buffer_views(view)", test)
+        self.assertIn("get('atomic_save') is False", test)
 
     def test_the_refusal_comes_before_its_snapshot(self):
         refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])

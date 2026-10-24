@@ -1357,15 +1357,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """G4 (v3.14.3): a raise in the opener's work ends in a refusal,
         never a completed save -- one left at the decoy completed over
         unwritten marks, and a close's Ja went ahead (V310-9). Named at the
-        PDF under a checked hold (IX), or else at the T-child. The hold
-        always comes before the PDF is named, never after (Y1), and no hold
-        is released here: only the buffer's last on_post_save does that.
+        PDF under a checked hold (IX), or else at the T-child: also where a
+        view of the buffer saves atomically (IX's precondition, as in
+        _refuse). The hold always comes before the PDF is named, never after
+        (Y1), and no hold is released here: only the buffer's last
+        on_post_save does that.
         The T-child needs nothing made (RC-B) and is the last statement. A
         raise after a successful flush fails closed as well: a false U over
         written marks, which the next save clears (C-33)."""
         gap.kind = "refused"
         pdf = gap.pdf or view.settings().get("pdf_pane_path")
         try:
+            if not V.writes_in_place(view):
+                raise OSError("a view of %s saves with atomic_save on" % pdf)
             if not gap.holds:
                 handle = savenet.hold(pdf)
                 if handle is not None:
@@ -1432,9 +1436,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         THE T-CHILD where the PDF cannot be held: it is missing, the hold
         cannot be taken (another program writes it) or does not check (a
         filesystem without share modes), not Windows, or `own` is False (a
-        Save As's refusal, C-5). The tab is retargeted to REFUSAL, where
-        Sublime's write cannot land, and the name goes back at the save's
-        finish.
+        Save As's refusal, C-5). And wherever a view of the buffer saves
+        atomically (V.writes_in_place, IX's precondition): the hold then
+        fails Sublime's move, not its write, and a read-only PDF gets
+        Sublime's temp file left beside it (P14). The tab is retargeted to
+        REFUSAL, where Sublime's write cannot land, and the name goes back
+        at the save's finish.
         Either way Sublime reports the save failed: the buffer stays dirty,
         and a close, a window close or an exit waiting on it stays (all
         measured on 4213, with Sublime's own box naming the document).
@@ -1449,7 +1456,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         target, kind = self.REFUSAL, "refused"
         if own and os.path.isfile(path):
-            handle = savenet.hold(path)
+            in_place = V.writes_in_place(view)
+            handle = savenet.hold(path) if in_place else None
             if handle is not None:
                 gap.holds.append(handle)
                 if savenet.holds(path):
@@ -1460,7 +1468,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
             if kind != "held" and sublime.platform() == "windows":
                 print("PdfPane: could not hold %s against writes (%s); "
                       "the save is refused away from it"
-                      % (os.path.basename(path), "the hold did not check"
+                      % (os.path.basename(path),
+                         "a view of it saves with atomic_save on"
+                         if not in_place else "the hold did not check"
                          if handle is not None else "no handle"))
         gap.kind = kind
         try:
