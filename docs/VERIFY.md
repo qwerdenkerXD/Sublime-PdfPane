@@ -720,7 +720,10 @@ between are your hands.
       route and cause, with R28's PdfPane arm), R32 (the *writable now*
       line), R33, R26, R11–R17, R19, R21, R22, R27, R42, R38's restart arm,
       D-12's alias arm, and R28's sweep arm (check-2 F17), as
-      `build314/BRIEF.md` lists them.
+      `build314/BRIEF.md` lists them; with R38's restart arm, whether
+      `pdf_pane_identity` comes back exactly, and whether attach's caption
+      and retarget onto the name a restored dirty tab already has raises a
+      box or reads the file again (the review's §5 and F8 1).
 
 ## 7. Before release (M5), and only then
 
