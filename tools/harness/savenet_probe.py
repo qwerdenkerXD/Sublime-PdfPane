@@ -4394,6 +4394,60 @@ def _():
                        for m in now.pending]
                       == [("add", "Text", "typed in the gap")],
                       repr([(m.op, m.annot.kind) for m in now.pending]))
+    # ctrl+y and the context menu's Remove in the gap (review F4): refused
+    # "being saved", nothing put back or removed; what is written is the
+    # one pending mark. Revert: either command's hold guard off (the
+    # undone mark comes back pending, or the saved note is queued for
+    # removal, in the gap).
+    for command in ("ctrl+y", "Remove"):
+        for route in ("File > Save", "Save All", "a Save As"):
+            reset()
+            path = copy_of("gap %s %s.pdf" % (command.replace("+", " "),
+                                              route.replace(">", "")))
+            if command == "Remove":
+                saved_notes(path, ["keep me"])
+            view, viewer = open_tab(path)
+            annots_ready(viewer)
+            before = annots(path)
+            mark(viewer)
+            if command == "ctrl+y":
+                viewer.add_pending(R.PageAnnotation(
+                    0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+                P.PdfPaneUndoMarkCommand(view).run(None)
+            into = path
+            if route == "a Save As":
+                into = os.path.join(os.path.dirname(path), "gap copy.pdf")
+                view.buf.name = into
+            seen = []
+
+            def press(view=view, viewer=viewer, command=command):
+                del STATUS[:]
+                held = list(viewer.pending)
+                if command == "ctrl+y":
+                    P.PdfPaneRedoMarkCommand(view).run(None)
+                else:
+                    remove = P.PdfPaneRemoveHereCommand(view)
+                    note = record_of(viewer, "keep me")
+                    remove._annot_under = lambda event: (viewer, note)
+                    remove.run(None, {"x": 0.0, "y": 0.0})
+                seen.append((viewer.pending == held,
+                             any("being saved" in m for m in STATUS)))
+            during(press)
+            if route == "Save All":
+                close_all(WIN, "save_all")
+            else:
+                menu_save(view)
+            run_for(2500)
+            unchanged, said = seen[0] if seen else (None, None)
+            kept = command != "Remove" or "keep me" in notes_in(into)
+            check("row 149: X, %s in the gap of %s: refused \"being saved\", "
+                  "nothing changed; booked equals written" % (command, route),
+                  unchanged and said and kept and annots(into) == before + 1
+                  and not viewer.pending and not view.is_dirty(),
+                  "in the gap: unchanged=%r said=%s kept=%s; %d -> %d "
+                  "pending=%d dirty=%s" % (unchanged, said, kept, before,
+                                           annots(into), len(viewer.pending),
+                                           view.is_dirty()))
     reset()
     path = copy_of("gap discard.pdf")
     view, viewer = open_tab(path)
@@ -4520,11 +4574,15 @@ def _():
     # writable marked PDF whose flush fails, and a read-only one. Revert:
     # the except removed (the save completes at the decoy); a release in a
     # finally (the PDF named and unheld for the write); the retarget onto
-    # the PDF before the hold (Y1).
+    # the PDF before the hold (Y1). And a hold that does not check (a
+    # filesystem without share modes, the ineffective fake), a raise after
+    # the divert: the T-child, the PDF never named (review F4). Revert: the
+    # check removed from _fail_closed (page lines over the PDF).
     plants = ("after the divert", "in the hold", "in the check",
               "after the retarget", "in set_save_status")
-    for cause in ("a failed flush", "read-only"):
-        for plant in plants:
+    for cause in ("a failed flush", "read-only", "a hold that does not check"):
+        for plant in (plants if cause != "a hold that does not check"
+                      else ("after the divert",)):
             reset()
             path = copy_of("g4 %s %s.pdf" % (cause, plant))
             before = read(path)
@@ -4534,6 +4592,8 @@ def _():
                 read_only(path)
             else:
                 flush_fails(path)
+            if cause == "a hold that does not check":
+                WINAPI.effective = False
             limit = L.RESCUE_LIMIT
             L.RESCUE_LIMIT = 1
             fired, named = [], []
@@ -4578,11 +4638,17 @@ def _():
                 view.retarget = real_retarget
                 L.RESCUE_LIMIT = limit
                 BACKEND.write_fails = None
+                WINAPI.effective = True
             tried, landed = writes_at(path)
-            check("row 169: G4, %s, a raise %s: refused, never named at the "
-                  "PDF without a checked hold, the PDF unchanged" % (
-                      cause, plant),
-                  fired and not went and all(named) and not landed
+            check("row 169: G4, %s, a raise %s: refused, %s, the PDF "
+                  "unchanged" % (
+                      cause, plant, "at the T-child, the PDF named only at "
+                      "the post" if cause == "a hold that does not check"
+                      else "never named at the PDF without a checked hold"),
+                  # (No hold to check in the T-child's arm: its post puts
+                  # the tab back on the PDF after the write.)
+                  fired and not went and not landed
+                  and (all(named) or cause == "a hold that does not check")
                   and read(path) == before and not ours()
                   and unwritten(view) == 1 and view.is_dirty()
                   and view.file_name() == path and not RAISED,
@@ -6380,6 +6446,8 @@ def _():
     # another, and B's note does not change A. Revert: a counter from 1
     # per plugin host.
     reset()
+    V.shutdown()            # A is the first mark of a plugin host (F4)
+    V._tried.clear()
     path = copy_of("serial.pdf", SMALL)
     view, viewer = open_tab(path)
     viewer.note_at(0, 300.0, 400.0, "A")
@@ -6402,15 +6470,21 @@ def _():
     wait_for(lambda: loaded(restored_view))
     viewer = V.for_view(restored_view)
     after_restore = [m.annot.serial for m in viewer.pending]
-    viewer.note_at(0, 300.0, 500.0, "B")
-    b = viewer.pending[-1].annot
-    viewer.note_annotation(b, "B, edited")
+    # New marks, each edited: a counter that starts again in the new host
+    # gives the first of them A's serial (review F4: the control tab's mark
+    # had made A the second, and one B missed it; A is now the first of its
+    # host, and ten Bs leave room).
+    for i in range(10):
+        viewer.note_at(0, 300.0, 420.0 + 20 * i, "B%d" % i)
+        viewer.note_annotation(viewer.pending[-1].annot, "B%d, edited" % i)
+    serials = [m.annot.serial for m in viewer.pending]
     texts = [m.annot.contents for m in viewer.pending]
-    check("row 187: A's serial through a reload and a restore; B another; "
-          "B's note leaves A",
+    check("row 187: A's serial through a reload and a restore; ten new marks "
+          "each another; their notes leave A",
           after_reload == [serial] and after_restore == [serial]
-          and b.serial != serial and texts == ["A", "B, edited"],
-          "%r %r %r" % (after_reload, after_restore, texts))
+          and len(set(serials)) == 11
+          and texts == ["A"] + ["B%d, edited" % i for i in range(10)],
+          "%r %r %r %r" % (after_reload, after_restore, serials, texts))
 
 
 @row(188)

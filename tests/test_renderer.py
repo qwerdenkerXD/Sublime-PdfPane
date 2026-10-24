@@ -3507,6 +3507,29 @@ print("OK");
                          now.author, now.when, now.record))
 
     @needs_mupdf
+    def test_a30_the_booking_is_read_from_the_file_on_disk(self):
+        """A30, the fresh open (review F4): the records the run prints come
+        from the file opened again after its save, not from the document
+        in memory. Here the save is planted to write nothing: the file
+        still holds "old" and no addition, and so do the records -- the
+        in-memory document would say "new" and "added"."""
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [self.note(0, 100.0, "old")])
+        old = self.notes_of(pdf, "old")[0]
+        from unittest import mock
+        saving = 'doc.save(scriptArgs[0], "incremental");'
+        self.assertEqual(renderer._FLUSH_JS.count(saving), 1)
+        with mock.patch.object(renderer, "_FLUSH_JS",
+                               renderer._FLUSH_JS.replace(saving, "")):
+            done = MUPDF.apply_annotations(
+                pdf, edits=[(old, "new", old.contents)],
+                additions=[self.note(0, 300.0, "added")])
+        self.assertEqual([(r.obj, r.contents) for r in done.records],
+                         [(old.obj, "old")])
+        self.assertEqual([a.contents for a in MUPDF.annotations(pdf)],
+                         ["old"])
+
+    @needs_mupdf
     def test_m1_the_number_not_the_position(self):
         """verify.pdf page 16: /Annots holds Links and Popups that
         getAnnotations() skips (o5). Each mark removed by its number takes
