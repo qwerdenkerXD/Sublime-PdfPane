@@ -4717,6 +4717,68 @@ def _():
                   "raised=%r" % (fired, went, named, landed, tried, ours(),
                                  RAISED))
             writable(path)
+    # 15d (A39, C-55): a one-shot raise at _refuse's _unlink_decoy (after
+    # its retarget, R26's arm), planted so the staticmethod stays one:
+    # _fail_closed removes the decoy itself, first, so it is gone when
+    # on_pre_save returns -- checked at the model's write -- and after the
+    # post. (The rig's plant restored a plain function in the staticmethod's
+    # place, so the post's own _unlink_decoy raised TypeError; that, not
+    # the design, left R26's empty decoys.) Revert: _fail_closed without
+    # the unlink (the decoy present at the model's write).
+    global write_file
+    for cause in ("a failed flush", "read-only"):
+        reset()
+        path = copy_of("g4 decoy %s.pdf" % cause)
+        before = read(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if cause == "read-only":
+            read_only(path)
+        else:
+            flush_fails(path)
+        limit = L.RESCUE_LIMIT
+        L.RESCUE_LIMIT = 1
+        decoys, at_write, fired = [], [], []
+        real_divert, real_write = L._divert, write_file
+        kept = P.PdfPaneListener.__dict__["_unlink_decoy"]
+
+        def divert(*a, real=real_divert, **k):
+            out = real(*a, **k)
+            gap = V.SAVES.get(view.buffer_id())
+            decoys.append(gap.decoy if gap is not None else None)
+            return out
+
+        def once(gap, kept=kept):
+            P.PdfPaneListener._unlink_decoy = kept
+            fired.append(True)
+            raise RuntimeError("planted (the probe): _unlink_decoy")
+
+        def writing(target, text, in_place=True, real=real_write):
+            at_write.append([d for d in decoys if d and os.path.exists(d)])
+            return real(target, text, in_place)
+        L._divert = divert
+        P.PdfPaneListener._unlink_decoy = staticmethod(once)
+        write_file = writing
+        try:
+            went = menu_save(view)
+            run_for(500)
+        finally:
+            P.PdfPaneListener._unlink_decoy = kept
+            L._divert = real_divert
+            write_file = real_write
+            L.RESCUE_LIMIT = limit
+            BACKEND.write_fails = None
+        left = [d for d in decoys if d and os.path.exists(d)]
+        check("row 169: G4, %s, a raise at _refuse's decoy removal: the decoy "
+              "gone before Sublime's write and after the post, refused, the "
+              "PDF unchanged" % cause,
+              fired and decoys and at_write == [[]] and not left
+              and not went and read(path) == before and not RAISED,
+              "fired=%s decoys=%d at-write=%r left=%r went=%s raised=%r" % (
+                  fired, len(decoys), at_write, left, went, RAISED))
+        for d in left:
+            os.unlink(d)
+        writable(path)
 
 
 # ------------------------------------- VI': what PdfPane last wrote (v3.14)

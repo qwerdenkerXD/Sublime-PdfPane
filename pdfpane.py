@@ -1397,6 +1397,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
         raise after a successful flush fails closed as well: a false U over
         written marks, which the next save clears (C-33)."""
         gap.kind = "refused"
+        # The record's decoy first, in its own try (15d, A39, C-55): a
+        # refusal's decoy goes at once, so no raise after the retarget can
+        # leave it; the post's finally stays the second net.
+        try:
+            self._unlink_decoy(gap)
+        except Exception as e:
+            print("PdfPane: could not remove the save's temp file (%s)" % e)
         pdf = gap.pdf or view.settings().get("pdf_pane_path")
         try:
             if not V.writes_in_place(view):
