@@ -2208,6 +2208,24 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(closed.index("view.retarget(pdf)"),
                         closed.index("view.retarget(self.REFUSAL)"))
 
+    def test_attach_follows_a_rename_first(self):
+        """Step 8c (14.23.17.18 L): attach asks follow_rename before it
+        says "not there"; the identity is kept on the view and handed to an
+        heir; follow_rename reads it when there is no Viewer."""
+        attach = _code(self.VIEWER["attach"])
+        self.assertLess(attach.index("follow_rename(view, name)"),
+                        attach.index("is not there right now"))
+        self.assertIn("'pdf_pane_identity'",
+                      _code(self.VIEWER["Viewer.stat"]))
+        self.assertIn("view.settings().get('pdf_pane_identity')",
+                      _code(self.VIEWER["follow_rename"]))
+        self.assertIn("savenet.same_file(recorded, st)",
+                      _code(self.VIEWER["follow_rename"]))
+        handed = [n for n in _tree("viewer.py").body
+                  if isinstance(n, ast.Assign)
+                  and ast.unparse(n.targets[0]) == "_HANDED"][0]
+        self.assertIn("pdf_pane_identity", ast.unparse(handed.value))
+
     def test_y_on_every_view_and_d12_after_the_own_name(self):
         """Step 9b: Y is put on every view of a keyed buffer by the hooks
         that make or meet a view, by plugin_loaded's sweep before the

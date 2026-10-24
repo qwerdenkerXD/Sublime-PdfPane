@@ -7316,6 +7316,108 @@ def _():
                                     said[-1:]))
 
 
+def restart():
+    """A hot-exit restart: the plugin host's Viewers gone, the tabs and
+    their settings kept as the session has them, then plugin_loaded's
+    rebuild."""
+    V.shutdown()
+    V._tried.clear()
+    new_host()
+    V.y_sweep()
+    rebuilt()
+
+
+@row(202)
+def _():
+    # 14.23.17.18 L (step 8c; R38's finding, 3/3 on \\wsl.localhost): a
+    # rename by Sublime's rename_file, then a restart with no save between:
+    # the tab's key the gone name, its file_name() the new one. Attach
+    # follows by follow_rename's one rule, with the identity the session
+    # kept (pdf_pane_identity): (a) a case-only rename in a case-sensitive
+    # folder, (b) a rename to another name -- the mark list kept, ctrl+s
+    # writes it once into the renamed file; (c) a file_name() naming
+    # another file (a decoy left by a crash in a gap, a different
+    # Thesis.pdf): no follow, "not there right now", nothing written; (d)
+    # no identity recorded (a session before this build): no follow, as
+    # before; (e) a clone heir, handed the identity, follows too. Reverts:
+    # no follow at attach ((a), (b)); a follow without the identity ((c));
+    # the identity not persisted ((a)); not handed over ((e)).
+    for case, new_name in (("(a) a case-only rename", "Thesis.pdf"),
+                           ("(b) a rename to another name", "final.pdf"),
+                           ("(e) a clone heir", "Thesis.pdf")):
+        reset()
+        path = copy_of("thesis.pdf", SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if case.startswith("(e)"):
+            # The original closes and hands the keys over; the rename and
+            # the restart come before the heir's own Viewer has recorded
+            # anything: what it follows by is what hand_over carried.
+            heir = clone(view)
+            drain = sublime.drain
+            sublime.drain = lambda *a, **k: None    # the hand-over's tick held
+            try:
+                close(view, "nein")
+            finally:
+                sublime.drain = drain
+            assert heir.settings().get("pdf_pane_path") == path \
+                and V.for_view(heir) is None
+            view, viewer = heir, None
+        WIN.active = view
+        palette_rename(WIN, new_name)
+        new = os.path.join(os.path.dirname(path), new_name)
+        said = console(restart)
+        wait_for(lambda: loaded(view))
+        before = annots(new)
+        followed = (view.settings().get("pdf_pane_path") == new
+                    and "was renamed to %s -- this tab follows it" % new_name
+                    in said and unwritten(view) == 1)
+        ctrl_s(view)
+        check("row 202 %s, then a restart: attach follows it; ctrl+s writes "
+              "the mark once into %s" % (case, new_name),
+              followed and annots(new) == before + 1 and not unwritten(view),
+              "followed=%s %d -> %d said=%r" % (followed, before, annots(new),
+                                                said[-160:]))
+    for other in ("a decoy left by a crash", "a different Thesis.pdf"):
+        reset()
+        path = copy_of("thesis.pdf", SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if other == "a decoy left by a crash":
+            elsewhere = os.path.join(TEMP, "pdfpane-save-crashed.txt")
+            with open(elsewhere, "w") as fh:
+                fh.write("\n" * 3)
+        else:
+            elsewhere = os.path.join(os.path.dirname(path), "Thesis.pdf")
+            shutil.copy(SMALL, elsewhere)
+        theirs = read(elsewhere)
+        os.remove(path)
+        view.buf.name = elsewhere
+        said = console(restart)
+        sublime.drain()
+        check("row 202 (c) the old name gone, file_name() %s: no follow, "
+              "\"not there right now\", nothing written there" % other,
+              view.settings().get("pdf_pane_path") == path
+              and "is not there right now" in said
+              and read(elsewhere) == theirs and V.for_view(view) is None,
+              "key=%s said=%r" % (os.path.basename(
+                  view.settings().get("pdf_pane_path")), said[-160:]))
+        if os.path.exists(elsewhere) and elsewhere.startswith(TEMP):
+            os.remove(elsewhere)
+        view.buf.name = path                # no tab left at a decoy
+    reset()
+    path = copy_of("thesis.pdf", SMALL)
+    view, viewer = open_tab(path)
+    WIN.active = view
+    palette_rename(WIN, "Thesis.pdf")
+    view.settings().erase("pdf_pane_identity")      # a pre-build session
+    said = console(restart)
+    sublime.drain()
+    check("row 202 (d) no identity recorded: no follow, as before",
+          view.settings().get("pdf_pane_path") == path
+          and "is not there right now" in said, repr(said[-160:]))
+
+
 # ----------------------------------------- the model's own rules, shown
 
 def hold_text(path):

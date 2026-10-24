@@ -1614,6 +1614,12 @@ class Viewer:
             return
         self.mtime = st.st_mtime
         self.identity = savenet.identity(st)
+        # And on the view, which the session keeps (Sublime's state, as
+        # pdf_pane_page is): a restart, whose new Viewer has recorded
+        # nothing, still follows a rename it restored (14.23.17.18 L).
+        if self.view.is_valid():
+            self.view.settings().set("pdf_pane_identity",
+                                     list(self.identity))
 
     def close(self):
         VIEWERS.pop(self.view.id(), None)
@@ -7645,6 +7651,13 @@ def attach(view, password=None, unlockable=True, on_error=None):
     # Every attempt counts, an early return's too: a tab restored with its
     # PDF missing (E2) is kept by definition (kept-attack-v37 2).
     _tried.add(view.id())
+    # A rename restored without a save (R38's finding, 14.23.17.18 L): the
+    # tab named after the file it was renamed to, its key the gone name.
+    # Followed by follow_rename's one rule, never by a name alone.
+    name = view.file_name()
+    if not os.path.isfile(path) and name and name != path \
+            and os.path.isfile(name) and follow_rename(view, name):
+        path = name
     if not os.path.isfile(path):
         _failed_at[view.id()] = file_state(path)
         message = ("PdfPane: %s is not there right now -- PdfPane: "
@@ -7715,7 +7728,8 @@ SAVE_STATUS = "pdfpane_save"
 
 # What a clone takes from the original closing on it, besides the keys and
 # the marks.
-_HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert")
+_HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert",
+           "pdf_pane_identity")
 
 
 def buffer_views(view):
@@ -8124,26 +8138,33 @@ def follow_rename(view, new):
     it did.
 
     Only when the old path is gone and the file at `new` is the document
-    itself -- the identity stat() last recorded. Anything else is not a
-    rename: a Save As, a different file, a tab with no Viewer. The marks
-    stay pending and go into the file at its new name."""
+    itself -- the identity stat() last recorded: the Viewer's, or with no
+    Viewer -- attach after a restart -- the one the session kept in
+    `pdf_pane_identity` (14.23.17.18 L). Anything else is not a rename: a
+    Save As, a different file, a tab with nothing recorded. The marks stay
+    pending and go into the file at its new name."""
     viewer = for_view(view)
-    if viewer is None or viewer.identity is None:
-        return False
-    old = viewer.path
-    if os.path.exists(old):
+    if viewer is not None:
+        recorded, old = viewer.identity, viewer.path
+    else:
+        recorded = view.settings().get("pdf_pane_identity")
+        old = view.settings().get("pdf_pane_path")
+    if recorded is None or not old or os.path.exists(old):
         return False
     try:
         st = os.stat(new)
     except OSError:
         return False
-    if not savenet.same_file(viewer.identity, st):
+    if not savenet.same_file(recorded, st):
         return False
     print("PdfPane: %s was renamed to %s -- this tab follows it"
           % (os.path.basename(old), os.path.basename(new)))
-    viewer.path = new
     view.settings().set("pdf_pane_path", new)
-    viewer.stat()
+    if viewer is not None:
+        viewer.path = new
+        viewer.stat()
+    else:
+        view.settings().set("pdf_pane_identity", list(savenet.identity(st)))
     return True
 
 
