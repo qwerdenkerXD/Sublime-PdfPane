@@ -1627,10 +1627,16 @@ class Viewer:
         self.identity = savenet.identity(st)
         # And on the view, which the session keeps (Sublime's state, as
         # pdf_pane_page is): a restart, whose new Viewer has recorded
-        # nothing, still follows a rename it restored (14.23.17.18 L).
-        if self.view.is_valid():
-            self.view.settings().set("pdf_pane_identity",
-                                     list(self.identity))
+        # nothing, still follows a rename it restored (14.23.17.18 L). As
+        # strings, every digit kept (savenet.identity_text). Never a raise:
+        # every open comes through here first.
+        try:
+            if self.view.is_valid():
+                self.view.settings().set(
+                    "pdf_pane_identity", savenet.identity_text(self.identity))
+        except Exception as e:
+            print("PdfPane: could not keep the identity of %s on its tab (%s)"
+                  % (os.path.basename(self.path), e))
 
     @property
     def open_panels(self):
@@ -8202,7 +8208,8 @@ def follow_rename(view, new):
     if viewer is not None:
         recorded, old = viewer.identity, viewer.path
     else:
-        recorded = view.settings().get("pdf_pane_identity")
+        recorded = savenet.identity_of_text(
+            view.settings().get("pdf_pane_identity"))
         old = view.settings().get("pdf_pane_path")
     if recorded is None or not old or os.path.exists(old):
         return False
@@ -8219,7 +8226,8 @@ def follow_rename(view, new):
         viewer.path = new
         viewer.stat()
     else:
-        view.settings().set("pdf_pane_identity", list(savenet.identity(st)))
+        view.settings().set("pdf_pane_identity",
+                            savenet.identity_text(savenet.identity(st)))
     return True
 
 

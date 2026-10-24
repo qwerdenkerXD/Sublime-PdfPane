@@ -7529,6 +7529,52 @@ def _():
           and "is not there right now" in said, repr(said[-160:]))
 
 
+@row(209)
+def _():
+    # Review F8: pdf_pane_identity is kept as strings, every digit of a
+    # 128-bit st_ino and an st_mtime_ns beyond 2**53 (savenet.identity_text),
+    # and writing it never fails an open: Viewer.stat() runs first in every
+    # one. (a) The stored value is the stat's identity as text. (b) UNREAL
+    # option: the setting's set raises (as a too-large int might): the PDF
+    # still opens, and a mark is written by ctrl+s. Reverts: the ints kept
+    # ((a)); the guard off ((b): the open fails).
+    reset()
+    path = copy_of("identity text.pdf", SMALL)
+    view, viewer = open_tab(path)
+    stored = view.settings().get("pdf_pane_identity")
+    check("row 209 (a): pdf_pane_identity is the stat's identity, as text",
+          isinstance(stored, list) and all(isinstance(n, str) for n in stored)
+          and savenet.identity_of_text(stored)
+          == savenet.identity(os.stat(path)), repr(stored))
+    reset()
+    path = copy_of("identity raises.pdf", SMALL)
+    real_set = sublime._Settings.set
+
+    def refusing(self, key, value):
+        if key == "pdf_pane_identity":
+            raise OverflowError("planted (the probe): int too large")
+        return real_set(self, key, value)
+    sublime._Settings.set = refusing
+    try:
+        try:
+            said = console(lambda: open_tab(path))
+        except Exception as e:      # the open itself failed
+            said = repr(e)
+    finally:
+        sublime._Settings.set = real_set
+    opened = [v for v in WIN.views_ if v.file_name() == path]
+    view = opened[0] if opened else None
+    viewer = V.for_view(view) if view is not None else None
+    ok = viewer is not None and viewer.layout is not None
+    if ok:
+        before = annots(path)
+        mark(viewer)
+        ctrl_s(view)
+        ok = annots(path) == before + 1 and not unwritten(view)
+    check("row 209 (b): the identity's setting raising: the PDF opens, and "
+          "ctrl+s writes its mark", ok, repr(said)[-200:])
+
+
 @row(203)
 def _():
     # Review F1: a note panel open on a mark while another program gives

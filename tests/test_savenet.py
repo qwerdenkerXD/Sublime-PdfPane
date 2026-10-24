@@ -7,6 +7,7 @@ status line's words. The rest of the net needs the
 editor's hooks and is driven by tools/harness/savenet_probe.py.
 """
 
+import json
 import os
 import shutil
 import stat
@@ -64,6 +65,28 @@ class TestSameFile(unittest.TestCase):
 
     def test_nothing_recorded_matches_nothing(self):
         self.assertFalse(savenet.same_file(None, fake_stat()))
+
+    def test_the_identity_as_text_keeps_every_digit(self):
+        """Review F8: pdf_pane_identity is kept as strings, so a 128-bit
+        st_ino (ReFS, a Dev Drive) and an st_mtime_ns beyond 2**53 come
+        back exactly -- as JSON doubles they would not."""
+        st = fake_stat(dev=2 ** 63 + 5, ino=2 ** 127 + 3,
+                       mtime_ns=1792000000123456789)
+        text = savenet.identity_text(savenet.identity(st))
+        self.assertTrue(all(isinstance(n, str) for n in text))
+        kept = json.loads(json.dumps(text))
+        self.assertTrue(savenet.same_file(savenet.identity_of_text(kept), st))
+        self.assertNotEqual(int(float(st.st_mtime_ns)), st.st_mtime_ns)
+
+    def test_an_identity_setting_read_back(self):
+        """An older build's ints read back as themselves; anything else
+        is no identity, never a raise."""
+        st = fake_stat()
+        self.assertEqual(savenet.identity_of_text(list(savenet.identity(st))),
+                         savenet.identity(st))
+        for junk in (None, "", 5, ["a", "b", "c", "d"], ["1", "2", "3"],
+                     [1.5, None, 2, 3]):
+            self.assertIsNone(savenet.identity_of_text(junk), junk)
 
     def test_a_real_rename_keeps_the_identity(self):
         folder = tempfile.mkdtemp(prefix="savenet test ")

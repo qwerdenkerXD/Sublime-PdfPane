@@ -73,6 +73,24 @@ def identity(st):
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
+def identity_text(ident):
+    """An identity() as a view setting keeps it: its four numbers as
+    decimal strings. Sublime's settings are JSON, whose numbers may be
+    doubles: an st_mtime_ns (about 1.8e18) is beyond 2**53, and an st_ino
+    on ReFS or a Dev Drive has up to 128 bits (review F8)."""
+    return [str(int(n)) for n in ident]
+
+
+def identity_of_text(value):
+    """identity_text's value read back, or None for anything else -- a
+    tab of an older build kept ints, which read back as themselves."""
+    try:
+        ident = tuple(int(n) for n in value)
+    except (TypeError, ValueError):
+        return None
+    return ident if len(ident) == 4 else None
+
+
 def same_file(recorded, st):
     """Is the file `st` describes the one `recorded` (an identity())?
 
