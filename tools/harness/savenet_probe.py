@@ -691,6 +691,53 @@ savenet.holds = _holds_in_model
 savenet.release = _release_in_model
 FOREIGN = set()             # handles another program holds (a row's)
 
+# The own-name rule's folders (names_the_pdf, 14.23.17.18 D; row 174), on
+# this POSIX filesystem. A folder that ignores case (NTFS's default, APFS,
+# WSL's /mnt/c) is modelled by its other spellings: each is a symlink to
+# the one entry, so it opens, and Sublime's write and mutool's go through
+# it to that one file, as they would there; the folder's listing shows
+# its entries alone, never a spelling (an 8.3 name included). A folder
+# that will not list is a real one (no read bit). Every listing is counted.
+IGNORES_CASE = set()        # folders (realpath) that ignore case
+LISTED = []                 # every folder names_the_pdf listed
+_names_the_pdf = savenet.names_the_pdf
+
+
+def _model_scandir(folder):
+    LISTED.append(folder)
+    if os.path.realpath(folder) not in IGNORES_CASE:
+        return os.scandir(folder)
+    with os.scandir(folder) as entries:
+        listed = [e for e in entries if not e.is_symlink()]
+
+    class Listing(list):
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+    return Listing(listed)
+
+
+def _names_in_model(name, pdf, path=os.path, scandir=None,
+                    lexists=os.path.lexists):
+    return _names_the_pdf(name, pdf, path=path,
+                          scandir=scandir or _model_scandir, lexists=lexists)
+
+
+savenet.names_the_pdf = _names_in_model
+
+
+def ignoring_case(folder):
+    """`folder` from now on ignores case, as NTFS's default does."""
+    IGNORES_CASE.add(os.path.realpath(folder))
+    return folder
+
+
+def spelling(path, other):
+    """`other` (a name in `path`'s folder, or a folder of its parent) is
+    another spelling of `path` in a folder that ignores case."""
+    alias = os.path.join(os.path.dirname(path), other)
+    os.symlink(os.path.basename(path), alias)
+    return alias
+
 
 def another_program(path, writes=False):
     """Another program has the file open: reading, sharing reading only (a
@@ -1369,6 +1416,8 @@ def reset():
     V._reading.clear()
     V.SAVES.clear()
     del STARTS[:]
+    IGNORES_CASE.clear()
+    del LISTED[:]
 
 
 def sentinel(row):
@@ -4852,6 +4901,185 @@ def _():
                   "went=%s writes=%d/%d boxes=%d %r beside=%s holds=%s "
                   "fired=%s" % (went, landed, tried, len(BOXES), PROMPTS,
                                 beside, held, fired))
+
+
+# ------------------------------------- names_the_pdf (step 8a; part D)
+
+NAME_ROUTES = {"ctrl+s": ctrl_s, "File > Save": menu_save}
+
+
+def saved_by_own_route(view, viewer, pdf, spellings, act):
+    """A mark, then `act`: True when it went into `pdf` once by the own
+    route -- Sublime's write at the decoy, none landing on any of
+    `spellings` -- and nothing is left unwritten."""
+    before = annots(pdf)
+    mark(viewer)
+    del LOG[:]
+    act(view)
+    landed = [e[1] for e in LOG if e[0] == "write" and e[2]
+              and e[1] in spellings]
+    return (annots(pdf) == before + 1 and is_pdf(pdf) and not landed
+            and not unwritten(view)), "%d -> %d landed=%s pending=%d" % (
+                before, annots(pdf), [os.path.basename(n) for n in landed],
+                unwritten(view))
+
+
+@row(174)
+def _():
+    # The own-name rule (14.23.17.18 D; round 3, N1-N3), here on posixpath
+    # with model folders (IGNORES_CASE: other spellings that open the one
+    # entry and are never listed); test_savenet runs it on ntpath and
+    # posixpath alike, the drive letter included. (a) The exact spelling:
+    # nothing listed. (b) A case spelling in a folder that ignores case:
+    # the own route, by ctrl+s and File > Save. (c) A different existing
+    # Thesis.pdf in a case-sensitive folder: a Save As; thesis.pdf
+    # unchanged. (d) A case-only rename there: followed, on ctrl+s and File
+    # > Save. (e) Both spellings missing: refused "missing", a Ja refused,
+    # nothing made at either. (f) A folder that will not list: folded, the
+    # own route, nothing adopted. (g) N1, a case-only rename in a folder
+    # that ignores case (APFS, /mnt/c): the PDF. (h) N2: an 8.3 component,
+    # final sigma and the dotless i. (i) N3: a confirmed spelling adopted
+    # once; later calls list nothing.
+    reset()
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    del LISTED[:]
+    ok, detail = saved_by_own_route(view, viewer, path, (path,), ctrl_s)
+    check("row 174 (a): the exact spelling: the own route, nothing listed",
+          ok and not LISTED, "%s listed=%d" % (detail, len(LISTED)))
+    for route, act in NAME_ROUTES.items():
+        reset()
+        path = copy_of("thesis.pdf")
+        alias = spelling(path, "Thesis.pdf")
+        ignoring_case(os.path.dirname(path))
+        view, viewer = open_tab(path)
+        view.buf.name = alias
+        ok, detail = saved_by_own_route(view, viewer, path, (path, alias),
+                                        act)
+        check("row 174 (b): %s on a case spelling in a folder that ignores "
+              "case: the own route" % route,
+              ok and view.settings().get("pdf_pane_path") in (path, alias),
+              detail)
+    reset()
+    path = copy_of("thesis.pdf")
+    alias = spelling(path, "Thesis.pdf")
+    ignoring_case(os.path.dirname(path))
+    view, viewer = open_tab(path)
+    view.buf.name = alias
+    key(view)
+    first = len(LISTED)
+    key(view)
+    key(view)
+    check("row 174 (i): the confirmed spelling adopted at the first ask; "
+          "later asks list nothing",
+          first >= 1 and len(LISTED) == first
+          and view.settings().get("pdf_pane_path") == alias
+          and viewer.path == alias,
+          "listed %d then %d, pdf_pane_path=%s" % (
+              first, len(LISTED),
+              os.path.basename(view.settings().get("pdf_pane_path"))))
+    reset()
+    path = copy_of("thesis.pdf")
+    other = os.path.join(os.path.dirname(path), "Thesis.pdf")
+    shutil.copy(FIXTURE, other)
+    before, theirs = read(path), annots(other)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    view.buf.name = other               # Sublime renames before the pre
+    menu_save(view)
+    run_for(2500)
+    check("row 174 (c): a different Thesis.pdf in a case-sensitive folder: a "
+          "Save As, the copy there, thesis.pdf unchanged",
+          annots(other) == theirs + 1 and is_pdf(other)
+          and read(path) == before,
+          "%d -> %d, thesis.pdf unchanged=%s" % (
+              theirs, annots(other), read(path) == before))
+    for route, act in NAME_ROUTES.items():
+        reset()
+        path = copy_of("thesis.pdf")
+        view, viewer = open_tab(path)
+        palette_rename(WIN, "Thesis.pdf")
+        new = os.path.join(os.path.dirname(path), "Thesis.pdf")
+        ok, detail = saved_by_own_route(view, viewer, new, (path, new), act)
+        check("row 174 (d): %s after a case-only rename in a case-sensitive "
+              "folder: followed, the mark in the renamed file" % route,
+              ok and view.settings().get("pdf_pane_path") == new
+              and "deleted or moved" not in line(view),
+              "%s line=%r" % (detail, line(view)))
+    for route, act in dict(NAME_ROUTES, **{"ctrl+w, Ja": lambda view: close(
+            view, "ja")}).items():
+        reset()
+        path = copy_of("thesis.pdf")
+        view, viewer = open_tab(path)
+        mark(viewer)
+        os.remove(path)
+        alias = os.path.join(os.path.dirname(path), "Thesis.pdf")
+        view.buf.name = alias
+        act(view)
+        run_for(2500)
+        check("row 174 (e): %s, both spellings missing: refused \"deleted "
+              "or moved\", nothing made at either" % route,
+              view.valid and "deleted or moved" in line(view)
+              and not os.path.lexists(alias) and not os.path.lexists(path)
+              and unwritten(view) == 1,
+              "valid=%s line=%r made=%s" % (view.valid, line(view),
+                                            os.path.lexists(alias)))
+    reset()
+    path = copy_of("thesis.pdf")
+    alias = spelling(path, "Thesis.pdf")
+    folder_ = ignoring_case(os.path.dirname(path))
+    view, viewer = open_tab(path)
+    view.buf.name = alias
+    os.chmod(folder_, 0o300)            # traverse and write, no listing
+    try:
+        ok, detail = saved_by_own_route(view, viewer, path, (path, alias),
+                                        ctrl_s)
+    finally:
+        os.chmod(folder_, 0o755)
+    check("row 174 (f): a folder that will not list: folded, the own route, "
+          "nothing adopted",
+          ok and view.settings().get("pdf_pane_path") == path, detail)
+    for route, act in NAME_ROUTES.items():
+        reset()
+        old = copy_of("thesis.pdf")
+        new = os.path.join(os.path.dirname(old), "Thesis.pdf")
+        view, viewer = open_tab(old)
+        os.rename(old, new)             # one entry, its case changed...
+        os.symlink("Thesis.pdf", old)   # ...and the old case still opens it
+        ignoring_case(os.path.dirname(new))
+        view.retarget(new)
+        sublime.drain()
+        ok, detail = saved_by_own_route(view, viewer, new, (old, new), act)
+        check("row 174 (g): POSIX, %s after a case-only rename in a folder "
+              "that ignores case: the PDF, by the own route" % route,
+              ok, detail)
+    base = folder()
+    real = os.path.join(base, "papers folder")
+    os.mkdir(real)
+    for short in ("PAPERS~1", "papers~1"):
+        os.symlink("papers folder", os.path.join(base, short))
+    ignoring_case(base)
+    cases = (("an 8.3 component", os.path.join(base, "PAPERS~1",
+                                                "thesis.pdf"),
+              os.path.join(base, "papers~1", "thesis.pdf")),
+             ("final sigma", "ΟΔΟΣ.pdf", "οδος.pdf"),
+             ("the dotless i", "diploma.pdf", "d\u0131ploma.pdf"))
+    for case, pdf, other in cases:
+        reset()
+        ignoring_case(base)
+        if case == "an 8.3 component":
+            if not os.path.exists(pdf):
+                shutil.copy(FIXTURE, os.path.join(real, "thesis.pdf"))
+        else:
+            pdf = copy_of(pdf)
+            other = spelling(pdf, other)
+            ignoring_case(os.path.dirname(pdf))
+        view, viewer = open_tab(pdf)
+        view.buf.name = other
+        ok, detail = saved_by_own_route(view, viewer, pdf, (pdf, other),
+                                        ctrl_s)
+        check("row 174 (h): N2, %s in a folder that ignores case: the PDF"
+              % case, ok, detail)
 
 
 # ----------------------------------- the note's commit (step 10; part B)

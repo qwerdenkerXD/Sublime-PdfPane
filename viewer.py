@@ -6859,8 +6859,7 @@ def prepare_view(view, path):
     # file into the buffer, and a clone handed the document already names
     # it: its buffer holds the marks' modified state, not the PDF's bytes.
     name = view.file_name()
-    if not name or os.path.normcase(os.path.abspath(name)) != \
-            os.path.normcase(os.path.abspath(path)):
+    if not name or savenet.names_the_pdf(name, path) == "not":
         try:
             view.retarget(path)
         except Exception as e:              # an API that grew a guard
@@ -6890,12 +6889,12 @@ def find_view(window, path):
     focus_view() on a view owned by another one does nothing visible.
     _open_pdf() focuses it through the window that owns it.
     """
-    target = os.path.normcase(os.path.abspath(path))
-
     def showing(where):
         for view in where.views():
             shown = view.settings().get("pdf_pane_path")
-            if shown and os.path.normcase(shown) == target:
+            # The own-name rule (names_the_pdf, 14.23.17.18 D): a case
+            # spelling is this document only where the filesystem says so.
+            if shown and savenet.names_the_pdf(path, shown) != "not":
                 return view
         return None
 
@@ -7725,6 +7724,30 @@ def clear_save_status(view):
     for other in buffer_views(view):
         other.erase_status(SAVE_STATUS)
         other.settings().erase("pdf_pane_save_reason")
+
+
+def own_name(view, name, path):
+    """The spelling this tab is its PDF by, when its file name `name` names
+    the document `path` (its pdf_pane_path; savenet.names_the_pdf), else
+    None.
+
+    A "same file" answer is a spelling the filesystem confirmed (a
+    case-only rename by Sublime in a folder that ignores case): it is
+    ADOPTED once, into viewer.path and pdf_pane_path, outside an open save
+    record, so the next call is "exact" and no folder is listed per
+    keystroke -- _undo_instead asks on every on_text_command (round 3, N3).
+    "folded" (neither spelling exists, or a folder would not list) never
+    adopts: nothing said the two are one file (C-51)."""
+    answer = savenet.names_the_pdf(name, path)
+    if answer == "not":
+        return None
+    if answer == "same file" and not saving(view):
+        viewer = for_view(view)
+        if viewer is not None:
+            viewer.path = name
+        view.settings().set("pdf_pane_path", name)
+        return name
+    return path
 
 
 def follow_rename(view, new):

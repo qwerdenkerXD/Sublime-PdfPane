@@ -219,6 +219,188 @@ class TestHold(unittest.TestCase):
         shutil.rmtree(os.path.dirname(path))
 
 
+def _upcase(text):
+    """NTFS's upcase table, as near as one character to one goes: ß, whose
+    Python upper is two characters, stays as it is."""
+    return "".join(c.upper() if len(c.upper()) == 1 else c for c in text)
+
+
+class Folder:
+    """A model folder for names_the_pdf: its entries (a Folder, or None for
+    a file), whether it tells case apart, whether it lists, and the 8.3
+    names Windows answers for its long ones (never listed)."""
+
+    def __init__(self, entries, sensitive=False, listable=True, short=None):
+        self.entries = entries
+        self.sensitive = sensitive
+        self.listable = listable
+        self.short = short or {}
+
+    def find(self, part):
+        """The entry `part` opens here, by this folder's rule, or KeyError."""
+        if part in self.entries:
+            return self.entries[part]
+        if self.sensitive:
+            raise KeyError(part)
+        for name, entry in self.entries.items():
+            if _upcase(name) == _upcase(part):
+                return entry
+        for alias, name in self.short.items():
+            if _upcase(alias) == _upcase(part):
+                return self.entries[name]
+        raise KeyError(part)
+
+
+class Disk:
+    """A filesystem of model folders: the lexists and scandir names_the_pdf
+    is given, on `path` (ntpath or posixpath); the drive (or UNC share) is
+    matched case-insensitively, as Windows does."""
+
+    def __init__(self, path, roots):
+        self.path, self.roots, self.listed = path, roots, []
+
+    def walk(self, name):
+        parts = savenet._components(self.path.abspath(name), self.path)
+        here = [r for d, r in self.roots.items()
+                if d.upper() == parts[0].upper()][0]
+        for part in parts[1:]:
+            if not isinstance(here, Folder):
+                raise KeyError(part)
+            here = here.find(part)
+        return here
+
+    def lexists(self, name):
+        try:
+            self.walk(name)
+            return True
+        except KeyError:
+            return False
+
+    def scandir(self, name):
+        self.listed.append(name)
+        folder = self.walk(name)
+        if not folder.listable:
+            raise PermissionError(13, "Access is denied", name)
+        entries = [SimpleNamespace(name=n) for n in folder.entries]
+
+        class Listing(list):
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        return Listing(entries)
+
+    def ask(self, name, pdf):
+        return savenet.names_the_pdf(name, pdf, path=self.path,
+                                     scandir=self.scandir,
+                                     lexists=self.lexists)
+
+
+class TestNamesThePdf(unittest.TestCase):
+    """Design 14.23.17.18 D, as round 3 left it (N1, N2): the fold gate,
+    then the filesystem by exact names. Row 174 drives the callers."""
+
+    import ntpath
+    import posixpath
+
+    def windows(self, papers, sensitive=False, listable=True, short=None):
+        return Disk(self.ntpath, {"C:": Folder({"Users": Folder(
+            {"papers": Folder(papers, sensitive, listable)},
+            short=short)})})
+
+    def test_the_exact_spelling_is_asked_nothing(self):
+        disk = self.windows({"thesis.pdf": None})
+        self.assertEqual(disk.ask(r"C:\Users\papers\thesis.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "exact")
+        self.assertEqual(disk.ask("C:/Users/papers/thesis.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "exact")
+        self.assertEqual(disk.listed, [])
+
+    def test_a_case_spelling_in_a_folder_that_ignores_case(self):
+        disk = self.windows({"thesis.pdf": None})
+        pdf = r"C:\Users\papers\thesis.pdf"
+        for name in (r"c:\Users\papers\thesis.pdf",
+                     r"C:\Users\papers\Thesis.pdf",
+                     r"C:\USERS\Papers\THESIS.PDF"):
+            self.assertEqual(disk.ask(name, pdf), "same file", name)
+        # The drive letter alone is not asked.
+        disk.listed[:] = []
+        disk.ask(r"c:\Users\papers\thesis.pdf", pdf)
+        self.assertEqual(disk.listed, [])
+
+    def test_two_files_in_a_folder_that_tells_case_apart(self):
+        disk = self.windows({"thesis.pdf": None, "Thesis.pdf": None},
+                            sensitive=True)
+        self.assertEqual(disk.ask(r"C:\Users\papers\Thesis.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "not")
+
+    def test_a_rename_there_is_not_the_pdf(self):
+        """Exactly one spelling exists: follow_rename's case (c5)."""
+        disk = self.windows({"Thesis.pdf": None}, sensitive=True)
+        self.assertEqual(disk.ask(r"C:\Users\papers\Thesis.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "not")
+
+    def test_neither_existing_is_folded(self):
+        """A deleted PDF's own tab is still the PDF (T4): refused
+        "missing", never a Save As."""
+        disk = self.windows({})
+        self.assertEqual(disk.ask(r"C:\Users\papers\Thesis.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "folded")
+
+    def test_a_folder_that_will_not_list_is_folded(self):
+        disk = self.windows({"thesis.pdf": None}, listable=False)
+        self.assertEqual(disk.ask(r"C:\Users\papers\Thesis.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "folded")
+
+    def test_another_name_is_not_asked(self):
+        disk = self.windows({"thesis.pdf": None, "other.pdf": None})
+        self.assertEqual(disk.ask(r"C:\Users\papers\other.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "not")
+        self.assertEqual(disk.ask(r"C:\Users\thesis.pdf",
+                                  r"C:\Users\papers\thesis.pdf"), "not")
+        self.assertEqual(disk.listed, [])
+
+    def test_n2_short_names_final_sigma_and_the_dotless_i(self):
+        """An 8.3 component in another case, σ against ς, ı against i: the
+        gate lets each in, and no folder lists both exact names."""
+        disk = Disk(self.ntpath, {"C:": Folder({"Users": Folder({
+            "Long Folder Name": Folder({"thesis.pdf": None}),
+            "ΟΔΟΣ": Folder({"diploma.pdf": None})},
+            short={"LONGFO~1": "Long Folder Name"})})})
+        self.assertEqual(disk.ask(r"C:\Users\longfo~1\thesis.pdf",
+                                  r"C:\Users\LONGFO~1\thesis.pdf"),
+                         "same file")
+        self.assertEqual(disk.ask("C:\\Users\\οδος\\diploma.pdf",
+                                  "C:\\Users\\ΟΔΟΣ\\diploma.pdf"),
+                         "same file")
+        self.assertEqual(disk.ask("C:\\Users\\ΟΔΟΣ\\d\u0131ploma.pdf",
+                                  "C:\\Users\\ΟΔΟΣ\\diploma.pdf"),
+                         "same file")
+
+    def test_two_names_one_fold_both_listed_are_two_files(self):
+        """ß and ss fold alike, and NTFS keeps them apart: the folder lists
+        both exact names."""
+        disk = self.windows({"Straße.pdf": None, "strasse.pdf": None})
+        self.assertEqual(disk.ask("C:\\Users\\papers\\strasse.pdf",
+                                  "C:\\Users\\papers\\Straße.pdf"), "not")
+
+    def test_n1_posix_folders_that_ignore_case(self):
+        """APFS's default, FAT, WSL's /mnt/c: posixpath.normcase is a no-op,
+        and the gate is not it."""
+        disk = Disk(self.posixpath, {"": Folder({"Users": Folder(
+            {"thesis.pdf": None})})})
+        self.assertEqual(disk.ask("/Users/Thesis.pdf", "/Users/thesis.pdf"),
+                         "same file")
+        sensitive = Disk(self.posixpath, {"": Folder({"home": Folder(
+            {"thesis.pdf": None, "Thesis.pdf": None}, sensitive=True)})})
+        self.assertEqual(sensitive.ask("/home/Thesis.pdf",
+                                       "/home/thesis.pdf"), "not")
+
+    def test_fold_case(self):
+        self.assertEqual(savenet.fold_case("ΟΔΟΣ"), savenet.fold_case("οδος"))
+        self.assertEqual(savenet.fold_case("d\u0131ploma"), "diploma")
+        self.assertEqual(savenet.fold_case("\u017fein"), "sein")
+        self.assertEqual(savenet.fold_case("Straße"), "strasse")
+
+
 class TestRefusalPath(unittest.TestCase):
 
     def test_two_levels_under_the_package(self):

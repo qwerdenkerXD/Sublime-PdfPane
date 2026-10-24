@@ -352,8 +352,7 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
         # read as "read-only" and the save it would have taken never ran.
         ours = view.settings().get("pdf_pane_path")
         name = view.file_name()
-        if ours and name and os.path.normcase(os.path.abspath(name)) != \
-                os.path.normcase(os.path.abspath(ours)):
+        if ours and name and V.own_name(view, name, ours) is None:
             V.follow_rename(view, name)
         # The marks a tab holds, the mirror's included: a clone handed the
         # document still loading has them there and nowhere else.
@@ -1199,15 +1198,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         name = view.file_name()
         if not path or not name:
             return None
-        # normcase/abspath on both sides, not ==. retarget() is given an
-        # abspath and file_name() gives back whatever Sublime made of it, and
-        # on Windows those differ by case and by separator often enough that
-        # a plain comparison silently turns the net off -- which is the one
-        # failure mode this net must not have.
-        if os.path.normcase(os.path.abspath(name)) != \
-                os.path.normcase(os.path.abspath(path)):
-            return None
-        return path
+        # Not ==. retarget() is given an abspath and file_name() gives back
+        # whatever Sublime made of it, and on Windows those differ by case
+        # and by separator often enough that a plain comparison silently
+        # turns the net off -- which is the one failure mode this net must
+        # not have. Nor normcase, which took a different Thesis.pdf in a
+        # case-sensitive folder for thesis.pdf (F2), and on POSIX folds
+        # nothing (N1): the own-name rule, savenet.names_the_pdf, asked
+        # through V.own_name, which adopts a confirmed spelling once.
+        return V.own_name(view, name, path)
 
     def on_pre_save(self, view):
         """Every save of a PdfPane buffer passes here, once per view of the
@@ -1516,8 +1515,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # here. Read as a Save As, it copied the document onto the
         # throwaway and moved the tab there (caught by write_probe).
         try:
-            return os.path.normcase(os.path.abspath(name)) != \
-                os.path.normcase(os.path.abspath(ours))
+            return savenet.names_the_pdf(name, ours) == "not"
         except (OSError, ValueError):
             return False
 

@@ -2055,6 +2055,31 @@ class TestTheSaveNet(unittest.TestCase):
                          {"PdfPaneListener._open",
                           "PdfPaneListener.on_post_save"})
 
+    def test_the_own_name_rule_at_its_five_sites(self):
+        """14.23.17.18 D (step 8a): _pdf_of, _is_save_as, ctrl+s's rename
+        check, prepare_view's retarget test and find_view ask
+        savenet.names_the_pdf, the first and third through own_name, which
+        adopts a confirmed spelling outside an open save record (N3). No
+        normcase decides a save; remember_page's keys keep it (C-45)."""
+        self.assertIn("V.own_name(view, name, path)",
+                      _code(self.PDFPANE["PdfPaneListener._pdf_of"]))
+        self.assertIn("V.own_name(view, name, ours)",
+                      _code(self.PDFPANE["PdfPaneRefuseSaveCommand.run"]))
+        self.assertIn("savenet.names_the_pdf(name, ours) == 'not'",
+                      _code(self.PDFPANE["PdfPaneListener._is_save_as"]))
+        self.assertIn("savenet.names_the_pdf(name, path) == 'not'",
+                      _code(self.VIEWER["prepare_view"]))
+        self.assertIn("savenet.names_the_pdf(path, shown) != 'not'",
+                      _code(self.VIEWER["find_view"]))
+        own = _code(self.VIEWER["own_name"])
+        self.assertLess(own.index("not saving(view)"),
+                        own.index("view.settings().set('pdf_pane_path', "
+                                  "name)"))
+        normcased = {name for table in (self.PDFPANE, self.VIEWER)
+                     for name, node in table.items()
+                     if "normcase" in _code(node)}
+        self.assertEqual(normcased, {"remember_page", "remembered_page"})
+
     def test_the_line_reads_its_cause_again_after_the_release(self):
         """14.23.17.1 (C-35): after the finally that releases every hold,
         never inside it; only for a refusal that found the PDF read-only,

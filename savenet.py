@@ -9,6 +9,9 @@ holds:
     and mtime. Where the filesystem reports no inode (st_ino 0), size and
     mtime are all there is. A different file at the new name, however alike,
     has its own inode, so it is never taken for the document.
+  * **names_the_pdf** -- whether the file name a tab reports is the
+    document's: the exact string, else a fold gate the same on every OS,
+    then the filesystem asked by exact names (design 14.23.17.18 D).
   * **why_unwritable** -- the cause of a write that failed, asked of the
     file without writing anything: missing first (a deleted file is not
     "read-only"), then the permission bit, then an open for update, whose
@@ -75,6 +78,71 @@ def same_file(recorded, st):
     if recorded[1] and now[1]:
         return tuple(recorded) == now
     return tuple(recorded[2:]) == now[2:]
+
+
+def fold_case(text):
+    """The fold of names_the_pdf's gate: casefold, then the dotless i and
+    the long s, which casefold leaves alone. The same on every OS, and
+    wider than any filesystem's fold on purpose: it only lets a pair of
+    spellings be asked (round 3, N1, C-48)."""
+    return text.casefold().replace("\u0131", "i").replace("\u017f", "s")
+
+
+def _components(name, path):
+    """`name` (absolute) as [its drive or UNC share, each component]."""
+    drive, rest = path.splitdrive(name)
+    return [drive] + [part for part in rest.split(path.sep) if part]
+
+
+def names_the_pdf(name, pdf, path=os.path, scandir=os.scandir,
+                  lexists=os.path.lexists):
+    """Does the file name `name` a tab reports name the document `pdf`?
+    One of four answers (design 14.23.17.18 D, round 3):
+
+      * "exact" -- the same absolute path, as a string;
+      * "not" -- a different file, or no spelling of it at all;
+      * "same file" -- another spelling of it, which the filesystem said
+        is one file: both exist, and no folder where they differ lists
+        both exact names;
+      * "folded" -- taken for it without the filesystem having said so:
+        neither spelling exists (a deleted PDF's own tab must still be
+        recognised and refused "missing"), or a folder would not list.
+
+    The callers take "same file" and "folded" as the PDF. Never
+    path.normcase: posixpath's is a no-op, so on APFS, FAT or WSL's /mnt/c
+    a case-only rename by Sublime turned ctrl+s into a Save As onto the PDF
+    itself (N1, MEASURED on /mnt/c). The gate is fold_case, and then only
+    exact names are trusted: a folder that tells case apart lists both
+    spellings that exist, one that does not lists at most one of them (none
+    for an 8.3 component), so no fold of Python's has to guess the
+    filesystem's (N2). The drive letter and a UNC server and share differ
+    only in case, which Windows never distinguishes, and are not asked.
+    `path`, `scandir` and `lexists` are injectable: the suite runs ntpath
+    and posixpath against model folders."""
+    name, pdf = path.abspath(name), path.abspath(pdf)
+    if name == pdf:
+        return "exact"
+    ours, theirs = _components(name, path), _components(pdf, path)
+    if len(ours) != len(theirs) or any(
+            fold_case(a) != fold_case(b) for a, b in zip(ours, theirs)):
+        return "not"
+    here, there = lexists(name), lexists(pdf)
+    if not here and not there:
+        return "folded"
+    if here != there:
+        return "not"
+    try:
+        for i in range(1, len(ours)):
+            if ours[i] == theirs[i]:
+                continue
+            parent = ours[0] + path.sep + path.sep.join(ours[1:i])
+            with scandir(parent) as entries:
+                listed = {entry.name for entry in entries}
+            if ours[i] in listed and theirs[i] in listed:
+                return "not"
+    except OSError:
+        return "folded"         # today's fold: the safe direction (c3, C-42)
+    return "same file"
 
 
 def why_unwritable(path, access=os.access, opener=open):
