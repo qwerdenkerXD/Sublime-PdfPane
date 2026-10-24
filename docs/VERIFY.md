@@ -643,7 +643,8 @@ next. What is left here is yours, on your own files.
       this tab follows it`.
 - [ ] **A locked PDF, then ctrl+w.** A highlight pending, the PDF open in
       Acrobat (or made read-only in its Properties), `ctrl+w`, *Save*.
-      **Looks like:** Sublime's own *Unable to save* box, one only; after its
+      **Looks like:** Sublime's own *Unable to save* box, one only (made
+      read-only: its *write-protected* box first, then that one); after its
       OK the tab is still there, still modified, and the status bar says
       *your 1 mark is not in … yet -- the last save attempt found it open in
       another program; close it there, then save again* (or *… found it
@@ -684,6 +685,37 @@ the review.
 - [ ] [dev rig] **B5, a persistent failure** (a complete file that will not
       open), 10 activations. **Working:** one failure line, and no further
       probe of the file (the console shows one "could not open").
+
+### 10b. The save net v3.14 — new, 2026-10-24
+
+A refused save fails at the PDF itself, as a read-only text file's does; a
+Save As is judged by what its target holds; marks are named by their
+object in the file (`docs/PLAN.md`, the 2026-10-24 entry). The headless half
+is `savenet_probe.py` rows 141–202, `tests/test_savenet.py` and
+`tests/test_renderer.py`'s one-run flush. The dev rig drives the first and
+the last, 3 runs each, and you judge the first by its frames; the two
+between are your hands.
+
+- [ ] [dev rig] **The note panel gives your text back** (R40). A note's
+      panel, text typed, and enter pressed three times: while the rig holds
+      a save of the tab open, after *PdfPane: Reload*, and after the note
+      was edited in another program. **Looks like:** each time the panel comes back holding what
+      you typed, the caret at its end; the third time the status bar says
+      *that note was changed by another program while you typed*, and a
+      second enter writes yours.
+- [ ] **The typed Save As dialog** (R24, R25). *File ▸ Save As…*, a name
+      typed, with a highlight pending; then onto a folder you cannot write.
+      **Looks like:** the copy with the mark at the name; for the folder,
+      Sublime's box, and the status bar's *the Save As did not create … --
+      nothing was written there*, the tab still on the PDF, modified.
+- [ ] **A dragged tab** (R28). Drag a PDF tab with a Split View clone to
+      another group, then save from each view. **Looks like:** no box but
+      Sublime's own, and the mark written once.
+- [ ] [dev rig] **The rig acceptance of `save-net-314`**: R10 (IX on every
+      route and cause, with R28's PdfPane arm), R32 (the *writable now*
+      line), R33, R26, R11–R17, R19, R21, R22, R27, R42, R38's restart arm,
+      D-12's alias arm, and R28's sweep arm (check-2 F17), as
+      `build314/BRIEF.md` lists them.
 
 ## 7. Before release (M5), and only then
 
@@ -772,7 +804,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Is a PDF with no annotations untouched — no hands, no tooltips, nothing read? | **Yes.** |
 | Does a pending mark survive a plugin reload? | **Yes** — it is mirrored onto the view's settings for exactly this. |
 | File ▸ Save on a copy: same pages, same page, same spacing, and does Reload keep both? | **Yes.** |
-| Does the save net catch a save from his own binding, on a copy? | **Yes.** The mark was written (152 annotations, one more), the save *"reached this tab and the refusal did not take it"*, the file was snapshotted, and the save was diverted — 279 bytes to a temp file, the PDF never opened for writing. The watcher's `reloading` and the buffer rebuild after it are the known tail, accepted 2026-08-29. |
+| Does the save net catch a save from his own binding, on a copy? | **Yes.** The mark was written (152 annotations, one more), the file was snapshotted (*"… is snapshotted for this save"*), and the save was diverted — 279 bytes to a temp file, the PDF never opened for writing. The watcher's `reloading` and the buffer rebuild after it are the known tail, accepted 2026-08-29. |
 | Does an escape pressed in another tab reach that tab rather than the prompt? | **Yes.** |
 | Does the row merge keep a table's columns apart? | **Yes** — *"tables look normal"*. |
 | After a rebuild, does forward search still work? | **Yes** — the index no longer stalls. |

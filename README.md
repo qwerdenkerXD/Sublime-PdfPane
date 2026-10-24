@@ -76,6 +76,19 @@ position.
   the file never changed. Every write is an append, so the document you had
   is still at the head of the document you get.
 
+  A mark is named by its object in the file, never by its text or its
+  place, so a save changes exactly the marks you changed. **If another
+  program changes the file** while you have unsaved changes to its marks, a
+  change that no longer fits the file is held back, never applied to
+  another mark: the status bar says *N of your change(s) do not fit
+  thesis.pdf as it reads now*, and the next save tries them against the
+  file and lists any that no longer fit in the console, with any text you
+  typed. A note changed by another program while you type in its panel
+  comes back to you with your text kept: enter writes it over theirs, escape
+  keeps theirs. An annotation the file keeps inside its page's list rather
+  than as an object of its own (some tools write them) is shown with its
+  comment, but cannot be removed or edited here.
+
   Set `annotation_author` and the marks you make carry your name, the way
   every other reader writes it. It ships empty, and empty means the mark
   carries no author at all: a name in a file you hand to someone else should
@@ -335,19 +348,38 @@ your marks and nothing else, and every other save that reaches the tab —
 *File ▸ Save*, *Save All*, a build that saves — is pointed at a throwaway
 file while it runs, with the PDF's bytes kept as a second net up to
 256 MB. A PDF renamed under its tab (*File: Rename File*, the side bar's
-*Rename…*) is followed, and closing the original of a Split View hands the
-document and your unsaved marks to the other view. When your marks cannot be written — the PDF is
-read-only, another program has it open, it was deleted or moved — they stay
-unsaved and the status bar says why; and if that happens while `ctrl+w`,
-*Close Window* or *Exit* is closing the tab, the save fails on purpose, so
-Sublime shows its own *Unable to save* box and nothing closes with your
-marks. A tab holding unsaved marks whose PDF cannot be opened — caught
+*Rename…*) is followed, after a restart too, and closing the original of a
+Split View hands the document and your unsaved marks to the other view.
+
+**When your marks cannot be written** — the PDF is read-only, another
+program has it open, it was deleted or moved, the tab is still loading —
+the save fails, as a read-only text file's does: Sublime shows its own
+*Unable to save* box naming the document, the tab stays modified with your
+marks, and the status bar says why. A close, *Close Window*, *Exit* or a
+project switch waiting on that save stays open, whichever way it was
+started — `ctrl+w`, the tab's ✕, a middle click, the window's buttons. For
+a read-only PDF Sublime first asks in its *write-protected* box: *Overwrite*
+there makes the file writable but writes nothing, and the status bar then
+says *thesis.pdf is writable now -- save again to write your marks*. With
+`save_on_focus_lost` on, a view of the PDF that PdfPane has not met yet (not
+seen in practice) may get Sublime's *has been deleted, save anyway?* box
+once at a close, and then at most one *Save As* dialog.
+
+*File ▸ Save As…* writes a copy with your marks to the file you name, and
+the tab moves onto the copy; the original is not touched. Where Sublime
+did not leave its own write at that path — another program holds the file,
+the folder refuses it — PdfPane leaves the file as it is and says so: *the
+Save As did not create X -- nothing was written there*, or *X holds
+something other than the tab's pages -- PdfPane left it as it is*; your
+marks stay unsaved. A Save As onto the PDF itself under another name — a
+hard link, a short 8.3 name, a substituted or mapped drive,
+`\\localhost\c$` — is refused: *that is thesis.pdf itself -- use ctrl+s to
+save it, or choose another name*. A tab holding unsaved marks whose PDF
+cannot be opened — caught
 mid-compile, missing or encrypted after a restart — stays open with them
 and reads as modified: *PdfPane: Reload* opens it again, and it reopens by
 itself when you come back to it once its file has changed and is complete.
-An encrypted one asks for its password in that tab. The tab's ✕ and a middle click do not get that refusal yet: the
-status bar says your marks are not in the PDF yet, and the tab can still
-close with them. One consequence worth knowing if you run build systems
+An encrypted one asks for its password in that tab. One consequence worth knowing if you run build systems
 from the keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the
 `.tex` beside it.
 

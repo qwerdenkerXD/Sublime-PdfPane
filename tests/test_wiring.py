@@ -2208,6 +2208,63 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(closed.index("view.retarget(pdf)"),
                         closed.index("view.retarget(self.REFUSAL)"))
 
+    # The save net's v3.14 lines (step 13): each said by the code as the
+    # design words it, and the ones README quotes quoted as said.
+    LINES = (
+        ("savenet.py", "is writable now -- save again to write your marks",
+         True),
+        ("pdfpane.py", "itself -- use ctrl+s to save it, or choose another "
+         "name", True),
+        ("pdfpane.py", "-- nothing was written there, and your marks are "
+         "still unsaved", False),
+        ("pdfpane.py", "holds something other than the tab's pages -- "
+         "PdfPane left it as it is", True),
+        ("pdfpane.py", "to check the Save As (%s) -- PdfPane did not put the "
+         "copy there; %s may hold the buffer behind the tab's pages, not a "
+         "PDF", False),
+        ("pdfpane.py", "is not a PDF: it holds what the Save As left there "
+         "-- PdfPane could not put the copy there", False),
+        ("pdfpane.py", "holds an incomplete file -- do not rely on it",
+         False),
+        ("viewer.py", "(it was changed by another program) -- they were not "
+         "written; the console lists them", False),
+        ("viewer.py", "as it reads now -- hidden; a save tries them against "
+         "the file and lists any that no longer fit", False),
+        ("pdfpane.py", "that note was changed by another program while you "
+         "typed -- your text is kept: enter writes it over theirs, esc keeps "
+         "theirs", False),
+        ("pdfpane.py", "that note is gone -- your text is in the console",
+         False),
+        ("pdfpane.py", "is no longer open -- your note text is in the "
+         "console", False),
+        ("pdfpane.py", "has not finished loading -- press Enter again in a "
+         "moment", False),
+        ("pdfpane.py", "%s %s -- Save As again in a moment", False),
+    )
+    README_SAYS = ("the Save As did not create X -- nothing was written there",
+                   "X holds something other than the tab's pages -- PdfPane "
+                   "left it as it is",
+                   "do not fit thesis.pdf as it reads now",
+                   "has been deleted, save anyway?",
+                   "*Overwrite* there makes the file writable but writes "
+                   "nothing")
+
+    def test_the_new_lines_are_said_and_quoted(self):
+        readme = " ".join(_read("README.md").split())
+        for module, line, quoted in self.LINES:
+            said = [n.value for n in ast.walk(_tree(module))
+                    if isinstance(n, ast.Constant)
+                    and isinstance(n.value, str) and line in n.value]
+            self.assertTrue(said, "%s does not say %r" % (module, line))
+            if quoted:
+                self.assertIn(line.replace("%s", "thesis.pdf"), readme, line)
+        for line in self.README_SAYS:
+            self.assertIn(line, readme)
+        # A24 (c): not the refuted "Overwrite ... saves your marks".
+        self.assertNotIn("Overwrite* there makes the file writable and "
+                         "saves", readme)
+        self.assertIn("cannot be removed or edited here", readme)
+
     def test_attach_follows_a_rename_first(self):
         """Step 8c (14.23.17.18 L): attach asks follow_rename before it
         says "not there"; the identity is kept on the view and handed to an

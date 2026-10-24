@@ -191,7 +191,8 @@ adopt-in-place), so Sublime believes the buffer of page lines is the document. E
 reaches the tab must miss the PDF, and a close must not take unwritten marks with it. The design,
 its attacks and his decisions D1–D8 are in `~/.claude-scratch/pdfpane/save-net/design.md` (v3.4,
 amended by its §14, v3.7.1: the kept tab); this is the record of what was built from it. Stage 2
-(below) is not built.
+(below) was not built as listed: v3.14 (2026-10-24, branch `save-net-314`, under "Where 2026-09-23 left it")
+replaces this section's refusal path, its timer and its Save As handling, and says what a save does now.
 
 **The losses it fixes, each measured live on 4213** (`~/.claude-scratch/pdfpane/save-net/`):
 
@@ -253,6 +254,7 @@ amended by its §14, v3.7.1: the kept tab); this is the record of what was built
 
 **The one timer** is today's 5 s put-back, now armed at the end of `on_pre_save` (after the flush)
 and acting only on its own divert's record: a later save's divert is never put back in its gap.
+(Gone in v3.14: the put-back runs at the buffer's last `on_post_save`, and no save code arms a timer.)
 
 **The kept tab** *(design v3.7.1, his decisions of 2026-10-17; built 2026-10-18, branch
 `save-net-371`).* A tab is **kept** when it is keyed (`pdf_pane_path`), holds no Viewer, and PdfPane
@@ -360,7 +362,8 @@ commands.
 put-back re-reads a big PDF (about 25 s at 283 MB); a refused buffer asked first stops a window close
 or exit and the other tabs are not asked (nothing lost); outside the scope a failed flush leaves the
 tab clean until the put-back's re-read, as before; the tab's ✕ and a middle click dispatch no
-command, so T7 by them is today's loss, with S5's line in place of the modal.
+command, so T7 by them is today's loss, with S5's line in place of the modal. (In v3.14 their save
+fails at the PDF itself, IX, or takes the T-child.)
 
 **Stage 2, not built** (his decisions, with the design's B1–B19): Save As refusals and failures
 (B1); `save_on_focus_lost` (B2); renames stage 1 cannot follow — a failed tab, a folder rename
@@ -377,6 +380,63 @@ to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 i
 better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
+
+**2026-10-24: the save net v3.14 is built — 1043 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+merged; for review and the dev rig's acceptance, VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
+§14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
+`savenet_probe.py` gained rows 141–202, and every new check fails under its named revert (`build314/reverts.txt`).
+What a save of a PDF tab does now:
+- **A save that cannot write the marks fails at the PDF itself** (IX), as a read-only text file's does: PdfPane holds
+  the file against writes (`savenet.hold`, checked by a `DELETE` open, P16) and Sublime's write fails there — U,
+  or W then U on a read-only PDF. Elsewhere (missing, a hold that does not check, not Windows, a view saving
+  atomically) the T-child as before. A focus-lost close then asks S only, and Escape ends it: F1's cascade of Save
+  As dialogs is gone natively (P14). Overwrite on W clears the attribute and writes nothing (R29, 9/9), and the line
+  then says *thesis.pdf is writable now -- save again to write your marks* (D-6, his decision).
+- **Every view of a PDF tab saves in place** (Y, Windows only): `atomic_save: false` in each view's own layer, since
+  false on one view of two still replaced the file (R5 (iii)), and IX runs only when every view carries it.
+- **One record per buffer of its open saves** (G′): the keyed view's pre does the work, a clone's counts and does
+  nothing (R28: a restored clone has no key), a raise anywhere ends in a refusal (G4), no timers at all, and
+  `on_pre_close` touches no open save (every measured close comes after the post, R1, R31 (b)).
+- **ctrl+s is synchronous** again, its read-back re-issued after the command; marks are held from a save's first hook
+  until its read lands (X), and that read ends where its bytes are taken out (VI′, against what PdfPane last wrote).
+- **Save As** writes its copy before Sublime writes the target, then judges the target by what it holds
+  (`savenet.only_page_lines`: nothing but what a write of the page lines could leave, in any encoding — R36, R37 47
+  runs); every save first clears the find panel's host line, so that is n − 1 newlines (R41 36/36: an edit inside
+  `on_pre_save` is what Sublime writes). A target holding anything else is left alone, with a true line; a Save As
+  onto the PDF itself under another spelling (hard link, 8.3, subst, mapped, `\\localhost\c$`) is refused (D-12,
+  his decision; `same_identity`, R34).
+- **The own name without `normcase`** (`savenet.names_the_pdf`): a fold gate the same on every OS, then the filesystem
+  by exact names, so a case-only rename on POSIX folders is a save and a different `Thesis.pdf` in a case-sensitive
+  one is a Save As; a rename restored without a save is followed at attach (R38's finding, `pdf_pane_identity`).
+- **One mutool run per flush, a mark named by its object number** (H1, H2 CONFIRMED 3/3): the script validates the
+  whole record and the base, orphans what no longer fits instead of applying it elsewhere, and books what the saved
+  file says; Python hides an op the file no longer fits at a re-read and only the flush orphans it. A note's commit
+  re-finds its mark by identity and gives his typed text back on every refusal (his decision).
+- **Two console lines of every plain save over marks now say what is true** (R38 logged them): *"… is snapshotted for
+  this save (N bytes) and will be put back if the save lands on it"* replaces *"a save reached this tab and the refusal
+  did not take it"*, a false alarm since every save comes there; and the read-back's rebuild says *"Sublime read … back
+  after its save -- rebuilding it"*, while any other repair keeps *"is not one line per page any more"*. The divert's
+  line is unchanged. After attach follows a rename, the caption follows too, as a save's does.
+
+**Found on the way, in the code that ships today (master), his to decide** (REPORT's open decisions): a removal
+matched by contents and the first quad deletes a two-line highlight for the one-line one that shares its first line
+(round 1, MEASURED); a direct-dictionary annotation's edit or removal reports success and changes nothing; and
+`str.splitlines()` in `annotations()` cuts a note holding U+2028, U+2029 or U+0085, so master's delete removes nothing
+(round 3's K1, MEASURED) — one line to fix on master.
+
+**Declared residues** (README says what a user sees; `BRIEF.md`'s list is the whole one): W before U on a read-only
+PDF; the sharing-violation text in U; Overwrite writes nothing; a view Y has not reached meeting a focus-lost close
+(one false *has been deleted* box and one Save As dialog); the T-child's cascade where IX cannot hold (another
+program writing the PDF, a filesystem without share modes) and on every Linux and macOS refusal (D-9, unmeasured);
+a deleted PDF's Ja refused; D-12's misses (`\\wsl$` against `\\wsl.localhost`, 9p aliases, `C:\` against
+`\\wsl.localhost\…\mnt\c`) and its false "same" (Samba across datasets, a cloned volume); a typed Save As onto a
+case spelling takes the own route; F9 (Sublime's failed in-place write truncates an existing target, which PdfPane's
+copy then repairs); a target of whitespace or NULs with at most 4 other bytes is taken as no document; an unlistable
+case-sensitive folder folds the case; a direct dictionary is shown, never changed; an old mirror's edit or removal,
+and an op that no longer fits, are orphaned with their text in the console; a hidden op keeps the tab dirty until a
+save tries it; another package's `on_pre_save` editing the buffer after PdfPane's; the find panel's decoys gone from
+a save's pre to its end; a G′ record open at a close on an unmeasured route; FAT, exFAT, cloud drives and symlinks
+unmeasured (D-17). W1, the 50 MB flush on a WSL-local copy, is step 14 and waits for his word on D-16.
 
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's
