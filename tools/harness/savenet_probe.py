@@ -7734,6 +7734,27 @@ def _():
           second and os.path.basename(path) not in first + second
           and os.path.isfile(path),
           repr((first, second)))
+    # (c) Review round 2, N2: the target with the PDF's own file name in
+    # another folder (a backup copy's common shape). The refresh still
+    # names the target, kept by its path -- never the PDF, which is there.
+    # Revert: the target kept by its basename (read as the PDF's line).
+    reset()
+    path = copy_of("same name.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(os.path.dirname(path), "no such folder",
+                          "same name.pdf")
+    save_as(view, target)
+    run_for(2500)
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+    kept = V.save_reason(view)
+    check("row 205 (c): a target named like the PDF in another folder: the "
+          "refresh keeps the target, by its path",
+          kept == ("missing", target) and os.path.isfile(path)
+          and "your 2 marks are not in same name.pdf" in
+          (view.get_status("pdfpane_save") or ""),
+          repr((kept, view.get_status("pdfpane_save"))))
     # (b) A line said of the PDF follows the PDF's name: a ctrl+s refused
     # at a read-only PDF, the PDF renamed and followed, one more mark: the
     # refresh names it as it is called now. Revert: the name kept always

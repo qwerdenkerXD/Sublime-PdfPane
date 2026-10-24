@@ -8103,15 +8103,18 @@ def refresh_save_status(view):
     _loaded, _kept and _finish_hand_over, where a Viewer comes or goes. No
     poll writes it (K3), so nothing on another thread can write a count
     the UI thread has just changed."""
-    reason, name = save_reason(view)
+    reason, at = save_reason(view)
     if reason is None:
         return
     if not unwritten(view):
         return clear_save_status(view)
-    # The file the cause was found at, kept: a Save As's target's cause is
-    # never said of the PDF (review F3).
+    # The file the cause was found at, kept by its path: a Save As's
+    # target's cause is never said of the PDF (review F3), not even of a
+    # target with the PDF's file name in another folder (round 2, N2).
+    if at:
+        return set_save_status(view, reason, os.path.basename(at), at=at)
     path = view.settings().get("pdf_pane_path") or ""
-    set_save_status(view, reason, name or os.path.basename(path))
+    set_save_status(view, reason, os.path.basename(path))
 
 
 def _loaded_viewer(view):
@@ -8119,9 +8122,13 @@ def _loaded_viewer(view):
     return viewer is not None and viewer.layout is not None
 
 
-def set_save_status(view, reason, name):
+def set_save_status(view, reason, name, at=None):
     """Say on every view of the buffer why a save did not write the marks.
     Returns `view`'s line.
+
+    `at` is the path of the file the cause was found at when that is not
+    the PDF -- a Save As's target -- and is kept for the refresh; without
+    it, the line is the PDF's, which a refresh names as it is called then.
 
     `view` is the keyed tab, and the count is its own (twins are B6). The
     words are each view's: the keyed tab with no loaded Viewer is "this
@@ -8132,10 +8139,10 @@ def set_save_status(view, reason, name):
     n = unwritten(view)
     views = buffer_views(view)
     opened = any(_loaded_viewer(other) for other in views)
-    # Kept only for another file than the PDF, so a refresh after a rename
-    # names the PDF as it is called now.
-    pdf = os.path.basename(view.settings().get("pdf_pane_path") or "")
-    elsewhere = name if name != pdf else ""
+    # Kept only for another file than the PDF, by its path, so a refresh
+    # after a rename names the PDF as it is called now.
+    elsewhere = (at if at and at != view.settings().get("pdf_pane_path")
+                 else "")
     line = None
     for other in views:
         here = (bool(other.settings().get("pdf_pane_path"))

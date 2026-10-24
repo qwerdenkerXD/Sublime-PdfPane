@@ -1510,7 +1510,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self._snapshot(view, path)           # the belt, after the refusal
         if line and (reason == "noroom" or V.unwritten(view)):
             print(V.set_save_status(view, reason,
-                                    os.path.basename(named or path)))
+                                    os.path.basename(named or path),
+                                    at=named))
 
     def _is_save_as(self, view, ours):
         """Is this save headed somewhere other than our document?
@@ -1788,7 +1789,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # v3.12; v3.13).
             if V.unwritten(view):
                 V.set_save_status(view, savenet.why_unwritable(target)
-                                  or "other", name)
+                                  or "other", name, at=target)
             V.read_back(view)
             V.keep_marked_dirty(view)
             self._repair(view)
@@ -1822,7 +1823,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             pass
         if V.unwritten(view):
             V.set_save_status(view, savenet.why_unwritable(target) or "other",
-                              os.path.basename(target))
+                              os.path.basename(target), at=target)
         # A write of Sublime's that did land left the buffer clean and its
         # state the target's: the document is read back, and K0 waits for
         # it. One that failed left it dirty, with the document's state.
