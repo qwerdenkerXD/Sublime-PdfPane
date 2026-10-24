@@ -7576,6 +7576,45 @@ def _():
           "ctrl+s writes its mark", ok, repr(said)[-200:])
 
 
+@row(210)
+def _():
+    # Review F8 7: a mirror item with no rectangles (damaged, or edited by
+    # hand) beside a good one, loaded after a plugin reload. ctrl+s writes
+    # the good one and leaves the damaged one out, with a console line;
+    # the tab ends clean, and the next save is not blocked. Revert: the
+    # rectless addition sent (the script throws and every save fails).
+    reset()
+    path = copy_of("rectless mirror.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    before = annots(path)
+    items = [{"op": "add", "text": None, "page": 0, "kind": "Highlight",
+              "rects": [[72.0, 72.0, 200.0, 90.0]], "contents": "",
+              "colour": [1.0, 1.0, 0.0], "serial": "good"},
+             {"op": "add", "text": None, "page": 0, "kind": "Highlight",
+              "rects": [], "contents": "", "colour": [1.0, 1.0, 0.0],
+              "serial": "damaged"}]
+    view.settings().set("pdf_pane_pending", items)
+    V.shutdown()
+    V._tried.clear()
+    rebuilt()
+    wait_for(lambda: loaded(view))
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    said = console(lambda: ctrl_s(view))
+    first = annots(path)
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+    ctrl_s(view)
+    check("row 210: a rectless mirror item is left out and said; the good "
+          "one is written, and the next save is not blocked",
+          first == before + 1 and annots(path) == before + 2
+          and "has no place on the page" in said
+          and not unwritten(view) and not view.is_dirty(),
+          "%d -> %d -> %d said=%r" % (before, first, annots(path),
+                                     said[-200:]))
+
+
 @row(203)
 def _():
     # Review F1: a note panel open on a mark while another program gives

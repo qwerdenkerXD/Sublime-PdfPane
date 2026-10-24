@@ -1133,8 +1133,15 @@ def write_pending(backend, path, password, marks, author, edit_mode):
     noted = [m for m in marks if m.op == "note" and m.annot.obj]
     dropped = [m for m in noted if (m.annot.page, m.annot.obj) in removed]
     noted = [m for m in noted if (m.annot.page, m.annot.obj) not in removed]
-    coming = [m for m in marks if m.op == "add"]
+    coming = [m for m in marks if m.op == "add" and m.annot.rects]
     for mark in marks:
+        if mark.op == "add" and not mark.annot.rects:
+            # A damaged mark (a mirror item without its rectangles): the
+            # script cannot place it, and sent it would fail every save of
+            # the tab (review F8 7). Skipped, never sent, and said.
+            print("PdfPane: not written: a %s on page %d has no place on "
+                  "the page (a damaged unsaved mark), so it was left out"
+                  % (mark.annot.kind, mark.annot.page + 1))
         if mark.op != "add" and not mark.annot.obj:
             print("PdfPane: not written: %s on page %d has no object of its "
                   "own (a direct dictionary), so it can be shown but not "
