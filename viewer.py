@@ -318,14 +318,19 @@ STALE = object()
 
 
 class NotePanel:
-    """An open note panel's mark (M10, K5): its identity, and the record's
-    contents when the panel opened -- the commit compares the record then
-    with the record now. A flush that writes the mark rebases it."""
+    """An open note panel's mark (M10, K5): its identity, the record it
+    was read as when the panel opened (None for a pending addition, which
+    the file has not read back yet), and that record's contents. The
+    commit asks M3's whole-record rule of the record then and the record
+    now -- a number another program gave to another mark is "gone" -- and
+    compares the contents apart. A flush that writes the mark rebases
+    both."""
 
-    __slots__ = ("key", "contents")
+    __slots__ = ("key", "record", "contents")
 
-    def __init__(self, key, contents):
+    def __init__(self, key, record, contents):
         self.key = key
+        self.record = record
         self.contents = contents
 
 
@@ -4053,10 +4058,12 @@ class Viewer:
             if key and key[0] == "serial" and key[1] in self.booked:
                 # Written now: the record it was booked as, under its serial
                 # still -- so a booked record gone stale reads "gone" (M3).
-                panel.contents = self.booked[key[1]].contents
+                panel.record = self.booked[key[1]]
+                panel.contents = panel.record.contents
             if key and key[0] == "obj":
                 for rec in fresh.get(key[2], ()):
                     if rec.page == key[1]:
+                        panel.record = rec
                         panel.contents = rec.contents
 
     def _refresh_failed(self, target):

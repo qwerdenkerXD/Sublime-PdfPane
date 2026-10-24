@@ -6665,6 +6665,38 @@ def _():
           not refused and len(notes_in(path)) == 1
           and notes_in(path)[0].startswith("new"),
           "refused=%s notes=%r" % (refused, notes_in(path)))
+    # (d) The same with "claim", whose write moves the note's author and
+    # date: the record the panel opened on is rebased with its contents,
+    # so the commit is not "gone" (review F1's rule). Revert: the flush
+    # rebases the contents only ((d) reads "gone").
+    reset()
+    settings.set("annotation_author", "R. Marginal")
+    settings.set("annotation_edit", "claim")
+    try:
+        path = copy_of("rebased claim.pdf", SMALL)
+        saved_notes(path, ["old"], author="a colleague")
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        viewer.note_annotation(record_of(viewer, "old"), "mid")
+        open_note(view, viewer, record_of(viewer, "old"))
+        ctrl_s(view)
+        run_for(1500)
+        authors = [a.author for a in REAL.annotations(path)
+                   if a.kind == "Text"]
+        del STATUS[:]
+        PANELS.answer("new")
+        sublime.drain()
+        status = list(STATUS)
+        ctrl_s(view)
+    finally:
+        settings.set("annotation_author", kept[0] or "")
+        settings.set("annotation_edit", kept[1] or "keep")
+    check("row 197 (d): a save with \"claim\" (author and date moved) while "
+          "the panel is open: the commit after it writes, not \"gone\"",
+          authors == ["R. Marginal"] and notes_in(path) == ["new"]
+          and not any("gone" in m or "another program" in m
+                      for m in status),
+          "authors=%r status=%r notes=%r" % (authors, status, notes_in(path)))
 
 
 @row(198)
@@ -7419,6 +7451,101 @@ def _():
     check("row 202 (d) no identity recorded: no follow, as before",
           view.settings().get("pdf_pane_path") == path
           and "is not there right now" in said, repr(said[-160:]))
+
+
+@row(203)
+def _():
+    # Review F1: a note panel open on a mark while another program gives
+    # that mark's number to ANOTHER mark. The commit applies M3's
+    # whole-record rule to the open panel: the record under the number is
+    # not the one the panel opened on, so the note is "gone" -- his text in
+    # the console, no reopen, nothing written into the other mark. (a) and
+    # (b) by the model's move (another program reusing a number), (c) and
+    # (d) by a real `mutool clean -gggg`, as a LaTeX rebuild renumbers;
+    # notes with other text, and highlights with none (equal contents, so
+    # only the record can tell them apart).
+    def renumbered(path, real):
+        """The read records before, and {obj: record} after another
+        program renumbered the file (in place)."""
+        before = {a.obj: a for a in REAL.annotations(path)}
+        if real:
+            cleaned = path + ".cleaned.pdf"
+            R.subprocess.run(["mutool", "clean", "-gggg", path, cleaned],
+                             capture_output=True, timeout=120)
+            after = {a.obj: a for a in REAL.annotations(cleaned)}
+            moved = [o for o in sorted(before) if o in after and (
+                after[o].contents, after[o].rects) != (before[o].contents,
+                                                       before[o].rects)]
+            return before, after, moved, lambda: (
+                shutil.copyfile(cleaned, path), os.unlink(cleaned))
+        return before, None, None, None
+
+    for case, highlights, real in (
+            ("(a) notes, the number moved to a colleague's", False, False),
+            ("(b) empty highlights, the number moved to a colleague's",
+             True, False),
+            ("(c) notes, mutool clean -gggg", False, True),
+            ("(d) empty highlights, mutool clean -gggg", True, True)):
+        reset()
+        path = copy_of("panel renumbered %s.pdf" % case[:3], SMALL)
+        if real:
+            if highlights:
+                REAL.write_annotations(path, [R.PageAnnotation(
+                    0, "Highlight", [(72.0, 100.0 + 25 * i, 200.0,
+                                      118.0 + 25 * i)], "",
+                    (1.0, 1.0, 0.0)) for i in range(10)])
+            else:
+                saved_notes(path, ["note %d" % i for i in range(12)])
+        elif highlights:
+            REAL.write_annotations(path, [R.PageAnnotation(
+                0, "Highlight", [(72.0, 300.0, 200.0, 318.0)], "",
+                (1.0, 1.0, 0.0))], author="him")
+            REAL.write_annotations(path, [R.PageAnnotation(
+                0, "Highlight", [(72.0, 500.0, 200.0, 518.0)], "",
+                (0.0, 1.0, 0.0))], author="a colleague")
+        else:
+            saved_notes(path, ["his note"], author="him")
+            saved_notes(path, ["colleague's note"], author="a colleague",
+                        colour=(0.0, 1.0, 0.0))
+        before, after, moved, swap = renumbered(path, real)
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        kinds = [a for a in viewer.annots_by_page[0]
+                 if a.kind == ("Highlight" if highlights else "Text")]
+        if real:
+            assert moved, "the renumbering moved no mark"
+            his = [a for a in kinds if a.obj == moved[0]][0]
+            open_note(view, viewer, his)
+            swap()
+            other = after[his.obj]
+        else:
+            his, hers = kinds
+            open_note(view, viewer, his)
+            move_into(path, his.obj, hers.obj)
+            other = hers
+        viewer.stat()
+        read_again(viewer, path)
+        del STATUS[:]
+        said = console(lambda: (PANELS.answer("HIS TYPED TEXT"),
+                                sublime.drain()))
+        reopened = PANELS.up is not None
+        if reopened:                # the old rule: a second Enter writes
+            PANELS.answer(PANELS.widgets[-1].text)
+            sublime.drain()
+        status = list(STATUS)
+        ctrl_s(view)
+        landed = [(a.obj, a.contents, a.author) for a in REAL.annotations(path)
+                  if "HIS TYPED TEXT" in (a.contents or "")]
+        check("row 203 %s: the commit says the note is gone, his text in the "
+              "console, and nothing lands in the other mark" % case,
+              not landed and not reopened
+              and any("that note is gone" in m for m in status)
+              and "HIS TYPED TEXT" in said
+              and any(a.obj == his.obj and V.same_record(other, a)
+                      and a.contents == other.contents
+                      for a in REAL.annotations(path)),
+              "landed=%r reopened=%s status=%r" % (landed, reopened,
+                                                  status[-2:]))
 
 
 # ----------------------------------------- the model's own rules, shown

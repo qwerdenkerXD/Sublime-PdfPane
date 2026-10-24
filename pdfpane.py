@@ -3367,9 +3367,12 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         name = os.path.basename(self.view.settings().get("pdf_pane_path")
                                 or "")
         # What the panel is open on, kept by the Viewer so that a flush
-        # writing that mark rebases it (M10, K5): its identity, and the
-        # record's contents now. One per window, as the panel is.
+        # writing that mark rebases it (M10, K5): its identity, the record
+        # the file was read as (a saved mark's; a pending one has none yet),
+        # and its contents now. One per window, as the panel is.
         panel = V.NotePanel(V.identity(annot),
+                            annot if annot is not None and annot.obj
+                            else None,
                             annot.contents if annot is not None else None)
         viewer.open_panels[window.id()] = panel
 
@@ -3416,8 +3419,14 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             # The mark, by its identity now (M10): its serial while pending,
             # else the record it was booked as when written; its number in
             # the file. Not found -- removed, undone, orphaned, hidden, or
-            # marked for removal (K8) -- there is nothing to edit.
+            # marked for removal (K8) -- there is nothing to edit. Nor when
+            # the record under that number is not the one the panel opened
+            # on, every field but its contents (M3's whole-record rule, K2):
+            # another program gave the number to another mark (review F1).
             mark = now.resolve(panel.key)
+            if mark is not None and panel.record is not None \
+                    and not V.same_record(panel.record, mark):
+                mark = None
             if mark is None:
                 print("PdfPane: that note is gone -- your text: %s"
                       % json.dumps(text))
