@@ -809,7 +809,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Is a PDF with no annotations untouched — no hands, no tooltips, nothing read? | **Yes.** |
 | Does a pending mark survive a plugin reload? | **Yes** — it is mirrored onto the view's settings for exactly this. |
 | File ▸ Save on a copy: same pages, same page, same spacing, and does Reload keep both? | **Yes.** |
-| Does the save net catch a save from his own binding, on a copy? | **Yes.** The mark was written (152 annotations, one more), the file was snapshotted (*"… is snapshotted for this save"*), and the save was diverted — 279 bytes to a temp file, the PDF never opened for writing. The watcher's `reloading` and the buffer rebuild after it are the known tail, accepted 2026-08-29. |
+| Does the save net catch a save from his own binding, on a copy? | **Yes.** The mark was written (152 annotations, one more), the save *"reached this tab and the refusal did not take it"* (the console's words then; reworded 2026-10-24, PLAN), the file was snapshotted, and the save was diverted — 279 bytes to a temp file, the PDF never opened for writing. The watcher's `reloading` and the buffer rebuild after it are the known tail, accepted 2026-08-29. |
 | Does an escape pressed in another tab reach that tab rather than the prompt? | **Yes.** |
 | Does the row merge keep a table's columns apart? | **Yes** — *"tables look normal"*. |
 | After a rebuild, does forward search still work? | **Yes** — the index no longer stalls. |

@@ -2208,62 +2208,78 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(closed.index("view.retarget(pdf)"),
                         closed.index("view.retarget(self.REFUSAL)"))
 
-    # The save net's v3.14 lines (step 13): each said by the code as the
-    # design words it, and the ones README quotes quoted as said.
+    # The save net's v3.14 lines (step 13): each said by the code whole,
+    # as the design words it -- one string constant equal to the line, so
+    # no word of it can change unseen (review F9) -- and, where README
+    # quotes it, README's quote, with X for the target and thesis.pdf for
+    # the PDF, inside the line and in README.
     LINES = (
-        ("savenet.py", "is writable now -- save again to write your marks",
-         True),
-        ("pdfpane.py", "itself -- use ctrl+s to save it, or choose another "
-         "name", True),
-        ("pdfpane.py", "-- nothing was written there, and your marks are "
-         "still unsaved", False),
-        ("pdfpane.py", "holds something other than the tab's pages -- "
-         "PdfPane left it as it is", True),
-        ("pdfpane.py", "to check the Save As (%s) -- PdfPane did not put the "
-         "copy there; %s may hold the buffer behind the tab's pages, not a "
-         "PDF", False),
-        ("pdfpane.py", "is not a PDF: it holds what the Save As left there "
-         "-- PdfPane could not put the copy there", False),
-        ("pdfpane.py", "holds an incomplete file -- do not rely on it",
-         False),
-        ("viewer.py", "(it was changed by another program) -- they were not "
-         "written; the console lists them", False),
-        ("viewer.py", "as it reads now -- hidden; a save tries them against "
-         "the file and lists any that no longer fit", False),
-        ("pdfpane.py", "that note was changed by another program while you "
-         "typed -- your text is kept: enter writes it over theirs, esc keeps "
-         "theirs", False),
-        ("pdfpane.py", "that note is gone -- your text is in the console",
-         False),
-        ("pdfpane.py", "is no longer open -- your note text is in the "
-         "console", False),
-        ("pdfpane.py", "has not finished loading -- press Enter again in a "
-         "moment", False),
-        ("pdfpane.py", "%s %s -- Save As again in a moment", False),
+        ("savenet.py", "PdfPane: %s is writable now -- save again to write "
+         "your marks", "thesis.pdf is writable now -- save again to write "
+         "your marks"),
+        ("pdfpane.py", "PdfPane: that is %s itself -- use ctrl+s to save it, "
+         "or choose another name", "that is thesis.pdf itself -- use ctrl+s "
+         "to save it, or choose another name"),
+        ("pdfpane.py", "PdfPane: the Save As did not create %s -- nothing was "
+         "written there, and your marks are still unsaved",
+         "the Save As did not create X -- nothing was written there"),
+        ("pdfpane.py", "PdfPane: %s holds something other than the tab's "
+         "pages -- PdfPane left it as it is, and your marks are still "
+         "unsaved", "X holds something other than the tab's pages -- "
+         "PdfPane left it as it is"),
+        ("pdfpane.py", "PdfPane: could not read %s to check the Save As (%s) "
+         "-- PdfPane did not put the copy there; %s may hold the buffer "
+         "behind the tab's pages, not a PDF, and your marks are still "
+         "unsaved", None),
+        ("pdfpane.py", "%s is not a PDF: it holds what the Save As left "
+         "there -- PdfPane could not put the copy there", None),
+        ("pdfpane.py", "%s holds an incomplete file -- do not rely on it",
+         None),
+        ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s (it was "
+         "changed by another program) -- they were not written; the console "
+         "lists them", None),
+        ("viewer.py", "PdfPane: %d of your change(s) do not fit %s as it "
+         "reads now -- hidden; a save tries them against the file and lists "
+         "any that no longer fit", "do not fit thesis.pdf as it reads now"),
+        ("pdfpane.py", "PdfPane: that note was changed by another program "
+         "while you typed -- your text is kept: enter writes it over theirs, "
+         "esc keeps theirs", None),
+        ("pdfpane.py", "PdfPane: that note is gone -- your text is in the "
+         "console", None),
+        ("pdfpane.py", "PdfPane: %s is no longer open -- your note text is "
+         "in the console", None),
+        ("pdfpane.py", "PdfPane: %s has not finished loading -- press Enter "
+         "again in a moment", None),
+        ("pdfpane.py", "PdfPane: %s %s -- Save As again in a moment", None),
     )
-    README_SAYS = ("the Save As did not create X -- nothing was written there",
-                   "X holds something other than the tab's pages -- PdfPane "
-                   "left it as it is",
-                   "do not fit thesis.pdf as it reads now",
-                   "has been deleted, save anyway?",
+    README_SAYS = ("has been deleted, save anyway?",
                    "*Overwrite* there makes the file writable but writes "
-                   "nothing")
+                   "nothing",
+                   "cannot be removed or edited here")
 
     def test_the_new_lines_are_said_and_quoted(self):
+        import re
         readme = " ".join(_read("README.md").split())
-        for module, line, quoted in self.LINES:
+        for module, line, quote in self.LINES:
             said = [n.value for n in ast.walk(_tree(module))
-                    if isinstance(n, ast.Constant)
-                    and isinstance(n.value, str) and line in n.value]
+                    if isinstance(n, ast.Constant) and n.value == line]
             self.assertTrue(said, "%s does not say %r" % (module, line))
-            if quoted:
-                self.assertIn(line.replace("%s", "thesis.pdf"), readme, line)
+            if quote is not None:
+                self.assertIn(quote, readme)
+                self.assertIn(re.sub(r"\bX\b", "%s", quote).replace(
+                    "thesis.pdf", "%s"), line)
         for line in self.README_SAYS:
             self.assertIn(line, readme)
-        # A24 (c): not the refuted "Overwrite ... saves your marks".
-        self.assertNotIn("Overwrite* there makes the file writable and "
-                         "saves", readme)
-        self.assertIn("cannot be removed or edited here", readme)
+        # A24 (c): no sentence of README says Overwrite writes the marks
+        # (the refuted "Overwrite ... saves your marks"), and the one that
+        # names it says it writes nothing.
+        overwrite = [sentence for sentence in re.split(r"(?<=[.!?]) ", readme)
+                     if "Overwrite" in sentence]
+        self.assertTrue(overwrite)
+        for sentence in overwrite:
+            self.assertNotRegex(sentence, r"Overwrite\*?[^.]*\b(saves|writes|"
+                                r"keeps) (your|the) marks")
+            self.assertIn("writes nothing", sentence)
 
     def test_attach_follows_a_rename_first(self):
         """Step 8c (14.23.17.18 L): attach asks follow_rename before it

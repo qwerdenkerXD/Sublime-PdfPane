@@ -1,22 +1,30 @@
 """The save net's rules that need no editor: who a file is, why it cannot be
 written, how a refused save is made to fail, and what the status line says.
 
-The design is `docs/PLAN.md`, "The save net, stage 1". What this module
-holds:
+The record is `docs/PLAN.md`, "The save net, stage 1" and its 2026-10-24
+entry (v3.14); the design is the save net's design.md, section 14.23. What
+this module holds:
 
   * **identity** -- a PDF renamed under its open tab is followed only when
     the file at the new name IS the document: the same device, inode, size
     and mtime. Where the filesystem reports no inode (st_ino 0), size and
     mtime are all there is. A different file at the new name, however alike,
     has its own inode, so it is never taken for the document.
+    **identity_text** and **identity_of_text** keep it as a view setting,
+    as strings, every digit of a 128-bit inode included.
   * **only_page_lines** -- a Save As's outcome, read from its target: does
     it hold nothing but what Sublime's write of the page lines could have
-    put there (design 14.23.17.18 C).
+    put there (design 14.23.17.18 C), with **page_line_bounds**; and
+    **same_bytes**, whether a copy that raised still landed (C4).
+  * **note_text** -- a note's text as compared, every break a "\\n" (M5),
+    and **NEAR_PT**, the one tolerance two read-backs of a mark's rects
+    are the same mark within (M3).
   * **same_identity** -- whether two spellings are one file, by the
     volume and the file id (D-12), for a Save As onto the PDF itself.
   * **names_the_pdf** -- whether the file name a tab reports is the
     document's: the exact string, else a fold gate the same on every OS,
-    then the filesystem asked by exact names (design 14.23.17.18 D).
+    then the filesystem asked by exact names (design 14.23.17.18 D), the
+    gate being **fold_case**.
   * **why_unwritable** -- the cause of a write that failed, asked of the
     file without writing anything: missing first (a deleted file is not
     "read-only"), then the permission bit, then an open for update, whose
@@ -44,15 +52,6 @@ No `sublime` import: tests/test_savenet.py runs every rule here headless.
 
 import hashlib
 import os
-
-
-def is_pdf_file(path):
-    """Does `path` hold a PDF: its header within the first 1024 bytes."""
-    try:
-        with open(path, "rb") as fh:
-            return b"%PDF-" in fh.read(1024)
-    except OSError:
-        return False
 
 
 # The leaf of the refusal path. Fixed, so nothing can ever be named after a

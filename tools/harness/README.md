@@ -288,8 +288,8 @@ job in flight — that is how the links race above was reproduced.
   K2). A value pdfpane.py assigned into viewer at its import was erased by
   viewer's own turn at every start (rig F-HOOK).
 
-- `savenet_probe.py` — **the save net**, rows 1-84 of its design (stage 1
-  and the kept tab, docs/PLAN.md), against the real pdfpane.py and
+- `savenet_probe.py` — **the save net**, rows 1-209 of its design (stage 1,
+  the kept tab and v3.14 with its review's rows, docs/PLAN.md), against the real pdfpane.py and
   viewer.py, real mutool writes and copies of verify.pdf in folders whose
   names have spaces. The Sublime around them is built from what the rig
   measured on 4213 and nothing kinder: the save hooks per view, the close,

@@ -117,7 +117,7 @@ def unlock(window, path, proceed, on_cancel=None):
     which is a document that opens and then renders no pages.
 
     `on_cancel` replaces the "stays closed" line Cancel gives: native
-    opening's give back passes its own (its §4.2). The save net's in-place
+    opening's give back passes its own. The save net's in-place
     ask for a tab that is already open goes through prompt_password.
     """
     name = os.path.basename(path)
@@ -261,7 +261,7 @@ def prompt_password(window, path, view, on_error=None, on_cancel=None):
     test is not asked again -- a linearized PDF keeps /Encrypt near its
     start. The answer's attach passes unlockable=False: one ask per load.
 
-    `on_error` and `on_cancel` are native opening's give back (its §4.3);
+    `on_error` and `on_cancel` are native opening's give back;
     the save net passes neither: V._kept for a load that still fails, and
     V.kept_cancelled for Cancel (a tab without marks closes, one with marks
     stays).
@@ -1177,14 +1177,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # so it runs here, off the UI thread; the reopen is handed back.
             V.retry_on_activation(view)
 
-    # The command interception above is the guard; this is what happens if it
-    # ever fails. Sublime is being told the buffer belongs to the PDF, and the
-    # buffer is one line per page -- so a save that gets through replaces a
-    # document with a few bytes of buffer, and the reader loses work that
-    # PdfPane never had a right to touch. on_pre_save keeps the bytes,
-    # on_post_save puts them back if what is on disk is no longer a PDF.
-    #
-    # In normal operation this never runs: no save reaches a PdfPane tab.
+    # The belt under the divert and the refusal. Sublime is being told the
+    # buffer belongs to the PDF, and the buffer is one line per page -- so a
+    # save that got through to the PDF would replace a document with a few
+    # bytes of buffer. Every save that reaches on_pre_save keeps the bytes
+    # here first (_snapshot, below RESCUE_LIMIT), and on_post_save puts them
+    # back if what is on disk is no longer a PDF. The snapshot is taken on
+    # every save; the put-back is for a save that landed on the PDF after
+    # all, which no measured route does.
     _rescue = {}
     # A save's destination, its hold and its Save As copy are not kept
     # here: they are its buffer's record of open saves (_Gap, V.SAVES),
@@ -1416,9 +1416,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         try:
             size = os.path.getsize(path)
             if size > self.RESCUE_LIMIT:
-                # The divert carries a document this size alone.
-                print("PdfPane: %s is too large to snapshot (%d MB); the "
-                      "save is diverted, with nothing to put back"
+                # The divert, or the refusal, carries a document this size
+                # alone.
+                print("PdfPane: %s is too large to snapshot (%d MB) -- there "
+                      "is nothing to put back if this save lands on it"
                       % (os.path.basename(path), size // (1 << 20)))
                 return
             with open(path, "rb") as f:

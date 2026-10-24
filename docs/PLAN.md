@@ -232,7 +232,9 @@ replaces this section's refusal path, its timer and its Save As handling, and sa
   goes back in `on_post_save`. Not `on_post_window_command` as the end: a multi-buffer window close
   or exit, and Save All, run every later buffer's save after it (measured). **Outside the scope
   every save behaves as before** (Save All, a build, *File ▸ Save*, focus-lost): divert, try the
-  flush, keep the marks on failure — so Save All is never stopped by S3.
+  flush, keep the marks on failure — so Save All is never stopped by S3. *(Gone since v3.11's
+  refusal on every route, which v3.14 keeps: there is no close scope and no `CLOSE_COMMANDS`; every
+  save that cannot write the marks is refused, whatever started it.)*
 - **S4, the clone inherits.** `on_pre_close` hands a keyed tab's keys, reading place and marks to
   the first other view of its buffer (`V.hand_over`), and the next tick gives it a Viewer through
   `V.attach` (rebuild_views' loop body, factored out) — unless the clone went too, or the original
@@ -296,7 +298,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   do not survive a restart, RC-K3) and goes; a shown one is this process's and stays (his C13 = B).
 - **K4, a save that could not try the marks says so.** Outside a close, `_not_ready`'s reason sets
   the line and the save goes on (his QA), K0 keeping the tab dirty; inside a close it refuses, as
-  before.
+  before. *(Since v3.11 `_not_ready`'s reason refuses the save on every route, with the line.)*
 - **The lines** (`savenet.status_line`, design §14.4): a cause is said in the past tense, as the
   last save attempt found it ("your 2 marks are not in thesis.pdf yet -- the last save attempt found
   it read-only; clear that, then save again"), so it stays true after the cause is gone; no line
@@ -314,7 +316,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   costing a probe per activation; `_locked` keeps Cancel's re-activation from asking again (RC-K9(c)).
 - **The timer** compares the tab's name with what Sublime made of the decoy or `REFUSAL`, recorded
   right after the retarget (E-4), so a resolved link no longer leaves it stuck, and a tab moved
-  elsewhere before the 5 s is left alone.
+  elsewhere before the 5 s is left alone. *(Gone in v3.14 with the timer itself: the put-back runs at the
+  buffer's last `on_post_save`, on its own save's record.)*
 
 **Its tests.** `savenet_probe.py` rows 42–84 (44 in `print_probe.py`, 56 in `test_wiring.py`, 57 in
 `test_savenet.py`, 77 in `loader_probe.py`; 51, 58, 61–63 and 82 dropped), in the honest model:
@@ -356,7 +359,8 @@ is kept from S2 by the old path still existing and by the identity both (row 31 
 every test of `follow_rename` gone).
 `tests/test_savenet.py` holds `savenet.py` (rows 34, 38), and `test_wiring.py` pins no modal
 reachable from `on_pre_save` or `ctrl+s`, one delayed timer in the save code, and the three close
-commands.
+commands. *(Since v3.14 `test_wiring.py` pins no delayed timer at all, and no close commands, which
+went with the close scope; `savenet_probe.py` runs rows 1–209.)*
 
 **Residues of stage 1.** A retarget that raises leaves only the snapshot (never observed); the
 put-back re-reads a big PDF (about 25 s at 283 MB); a refused buffer asked first stops a window close
@@ -420,9 +424,13 @@ What a save of a PDF tab does now:
 
 **Found on the way, in the code that ships today (master), his to decide** (REPORT's open decisions): a removal
 matched by contents and the first quad deletes a two-line highlight for the one-line one that shares its first line
-(round 1, MEASURED); a direct-dictionary annotation's edit or removal reports success and changes nothing; and
+(round 1, MEASURED); a direct-dictionary annotation's edit or removal changes nothing, and reports either a false success
+(`CHANGED 1` / `REMOVED 1`, round 2 and the review's six cases, the edit appending a rewrite of the same dictionary,
+the removal leaving the file byte-identical) or a silent no-op (`CHANGED 0`, H2's control), both MEASURED; and
 `str.splitlines()` in `annotations()` cuts a note holding U+2028, U+2029 or U+0085, so master's delete removes nothing
-(round 3's K1, MEASURED) — one line to fix on master.
+(round 3's K1, MEASURED) — one line to fix on master; and a note or author holding a character outside the BMP
+(an emoji, CJK Extension B) is never edited or removed, since the spec's ASCII JSON spells it as a surrogate pair that
+MuJS keeps as two characters (the review's F2, MEASURED; fixed on this branch by putting the spec into the script).
 
 **Declared residues** (README says what a user sees; `BRIEF.md`'s list is the whole one): W before U on a read-only
 PDF; the sharing-violation text in U; Overwrite writes nothing; a view Y has not reached meeting a focus-lost close
@@ -436,7 +444,14 @@ case-sensitive folder folds the case; a direct dictionary is shown, never change
 and an op that no longer fits, are orphaned with their text in the console; a hidden op keeps the tab dirty until a
 save tries it; another package's `on_pre_save` editing the buffer after PdfPane's; the find panel's decoys gone from
 a save's pre to its end; a G′ record open at a close on an unmeasured route; FAT, exFAT, cloud drives and symlinks
-unmeasured (D-17). W1, the 50 MB flush on a WSL-local copy, is step 14 and waits for his word on D-16.
+unmeasured (D-17). Added by the review's round 1: a Save As started by another plugin's API inside a plain save's gap
+writes page lines at its target with no line (the review's F7; the dialog's route is measured out, R31 (a), and rule
+3's third case that would refuse it stays deleted); a mutool run killed by its timeout after its save writes its
+additions again at the next save, and one whose reopen of the saved file fails books no new mark, so ctrl+z cannot
+take it back (F6 (c), (d): simulated only, no real trigger found: the read after the save takes 0.1 s at 2800 pages,
+against a 120 s timeout); a
+serial-keyed note panel across its tab's close still reads "gone", since `booked` is not handed over (K8); a Save
+As target's line keeps its remedy, "save again when it is back", for a target that was never there (F3). W1, the 50 MB flush on a WSL-local copy, is step 14 and waits for his word on D-16.
 
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's

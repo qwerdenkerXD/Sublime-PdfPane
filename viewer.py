@@ -1980,7 +1980,9 @@ class Viewer:
         return True
 
     def _rewrite_buffer(self, why, relay=False):
-        """Write the buffer again because our picture of it was wrong.
+        """Write the buffer again: Sublime read the PDF back into it after a
+        save (a read-back's normal end), or something else replaced what
+        PdfPane wrote.
 
         `relay`: a repair of something that was not ours, such as Edit >
         Undo from the menu taking back a splice. The host line it takes away
@@ -3854,9 +3856,10 @@ class Viewer:
     def write_copy(self, into):
         """A Save As copy at `into`, the pending marks written into it, and
         the tab left exactly as it was (as a print's copy is): the part of
-        a Save As that can fail. Returns write_pending's (written, edits,
-        changed). The bookkeeping is flush_pending's, once the copy is where
-        he asked for it."""
+        a Save As that can fail. Returns write_pending's four (written,
+        edits, changed, the run's Flushed) and the marks it wrote: five.
+        The bookkeeping is flush_pending's, once the copy is where he asked
+        for it, and it books exactly those marks."""
         # copy2, for the mtime as well as the bytes: poll() compares
         # against it, and a copy that arrives with an mtime other than the
         # document's would reload the tab against its own write.
@@ -3876,24 +3879,23 @@ class Viewer:
             settings().get("annotation_edit", "keep")) + (marks,)
 
     def flush_pending(self, into=None, made=None):
-        """Write what is pending into the document. Returns how many.
+        """Write what is pending into the document, and book what was
+        written. Returns how many.
 
-        Called from on_pre_save, which is the one hook every save route runs
-        through -- that was measured, and it is why the refusal is a message
-        rather than a guarantee.
+        A plain save calls it from the keyed view's on_pre_save, the one
+        hook every save route runs through (measured); a save it cannot
+        write is refused there (IX, or the T-child), never let through.
 
-        `into` makes it a SAVE AS: the document is copied to that path
-        first, the marks are written into the copy, and the tab adopts it --
-        so the original keeps whatever it had and the reader ends up looking
-        at the file they named, which is what Save As means for every other
-        file type in the editor. `made` is that copy finished BEFORE
-        Sublime's write (write_copy, v3.13): its temp file and its counts.
-        It is put over `into` by one byte copy at on_post_save, and only
-        the bookkeeping is left.
+        `into` makes it a SAVE AS onto that path, finished at on_post_save
+        (C2): `made` is the copy write_copy finished BEFORE Sublime's write
+        (v3.13) -- its temp file, and write_copy's five -- put over `into`
+        by one byte copy; without `made`, write_copy makes the copy here.
+        The tab then adopts the file he named, which is what Save As means
+        for every other file type in the editor.
 
-        The copy comes first and everything else follows it, so a failure to
-        copy leaves the original untouched, the marks still pending, and the
-        tab still on the file it was on. Nothing half-done.
+        Only the marks the copy or the save wrote are booked, as the run's
+        fresh read of the file says they are (M4); a failure before that
+        raises, leaving the original untouched and the marks pending.
         """
         if not self.pending and into is None:
             return 0

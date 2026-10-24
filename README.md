@@ -85,9 +85,14 @@ position.
   file and lists any that no longer fit in the console, with any text you
   typed. A note changed by another program while you type in its panel
   comes back to you with your text kept: enter writes it over theirs, escape
-  keeps theirs. An annotation the file keeps inside its page's list rather
-  than as an object of its own (some tools write them) is shown with its
-  comment, but cannot be removed or edited here.
+  keeps theirs; one whose place in the file another program gave to another
+  mark is gone, and your text is in the console. An annotation the file
+  keeps inside its page's list rather than as an object of its own (some
+  tools write them) is shown with its comment, but cannot be removed or
+  edited here. A tab left modified across an update from a PdfPane older
+  than this one keeps its unsaved new marks; its unsaved edits and
+  removals, which that version named by their text, are dropped when it
+  opens, each listed in the console with any text you typed.
 
   Set `annotation_author` and the marks you make carry your name, the way
   every other reader writes it. It ships empty, and empty means the mark
@@ -353,35 +358,60 @@ Split View hands the document and your unsaved marks to the other view.
 
 **When your marks cannot be written** — the PDF is read-only, another
 program has it open, it was deleted or moved, the tab is still loading —
-the save fails, as a read-only text file's does: Sublime shows its own
-*Unable to save* box naming the document, the tab stays modified with your
-marks, and the status bar says why. A close, *Close Window*, *Exit* or a
-project switch waiting on that save stays open, whichever way it was
-started — `ctrl+w`, the tab's ✕, a middle click, the window's buttons. For
-a read-only PDF Sublime first asks in its *write-protected* box: *Overwrite*
-there makes the file writable but writes nothing, and the status bar then
-says *thesis.pdf is writable now -- save again to write your marks*. With
+the save is refused, the tab stays modified with your marks, and the status
+bar says why. A close, *Close Window*, *Exit* or a project switch waiting on
+that save stays open, whichever way it was started — `ctrl+w`, the tab's ✕,
+a middle click, the window's buttons.
+
+On Windows the save fails at the PDF itself, as a read-only text file's
+does: PdfPane holds the file against writes while the save runs, and Sublime
+shows its own *Unable to save* box naming the document. Unless the PDF is
+read-only, its error text says the file is in use by another process: that
+process is PdfPane's own hold. For a read-only PDF Sublime first asks in its
+*write-protected* box: *Overwrite* there makes the file writable but writes
+nothing, and the status bar then says *thesis.pdf is writable now -- save
+again to write your marks*. For this, PdfPane sets `atomic_save` to false in
+the views of a PDF (only there: your setting for every other file is
+untouched), since a save that replaces the file cannot be held. With
 `save_on_focus_lost` on, a view of the PDF that PdfPane has not met yet (not
 seen in practice) may get Sublime's *has been deleted, save anyway?* box
 once at a close, and then at most one *Save As* dialog.
 
+Where the PDF cannot be held — on Linux and macOS, and on Windows when the
+PDF was deleted or moved, another program is writing it, or its drive has no
+file locking — the save is pointed at a path that cannot be written instead,
+and Sublime's box names that path. A deleted PDF gets Sublime's *has been
+deleted, save anyway?* box: its *Yes* is refused the same way, and the marks
+stay in the tab until the file is back. With `save_on_focus_lost` on, a
+close there can also bring up a *Save As* dialog for each save Sublime had
+queued; cancel them.
+
 *File ▸ Save As…* writes a copy with your marks to the file you name, and
-the tab moves onto the copy; the original is not touched. Where Sublime
-did not leave its own write at that path — another program holds the file,
-the folder refuses it — PdfPane leaves the file as it is and says so: *the
-Save As did not create X -- nothing was written there*, or *X holds
-something other than the tab's pages -- PdfPane left it as it is*; your
-marks stay unsaved. A Save As onto the PDF itself under another name — a
-hard link, a short 8.3 name, a substituted or mapped drive,
-`\\localhost\c$` — is refused: *that is thesis.pdf itself -- use ctrl+s to
-save it, or choose another name*. A tab holding unsaved marks whose PDF
-cannot be opened — caught
-mid-compile, missing or encrypted after a restart — stays open with them
-and reads as modified: *PdfPane: Reload* opens it again, and it reopens by
-itself when you come back to it once its file has changed and is complete.
-An encrypted one asks for its password in that tab. One consequence worth knowing if you run build systems
-from the keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the
-`.tex` beside it.
+the tab moves onto the copy; the original is not touched, with two
+exceptions. A Save As onto the PDF's own name in another letter case
+(*Thesis.pdf* for *thesis.pdf*) in a folder that ignores case is a save of
+the PDF: your marks go into it. And a Save As onto a spelling of the PDF
+that PdfPane cannot recognise as the same file — `\\wsl$` for
+`\\wsl.localhost`, a hard link inside a WSL folder, `C:\` for its
+`\\wsl.localhost\…\mnt\c` spelling — writes the copy over the PDF itself; if
+that copy cannot be written, the PDF is left holding the empty page lines
+Sublime wrote there. Onto an existing file, Sublime may show its *Unable to
+save* box although PdfPane's copy then lands there: the status bar's line is
+the true one. Where Sublime did not leave its own write at that path —
+another program holds the file, the folder refuses it — PdfPane leaves the
+file as it is and says so: *the Save As did not create X -- nothing was
+written there*, or *X holds something other than the tab's pages -- PdfPane
+left it as it is*; your marks stay unsaved. A Save As onto the PDF itself
+under another name — a hard link, a short 8.3 name, a substituted or mapped
+drive, `\\localhost\c$` — is refused: *that is thesis.pdf itself -- use
+ctrl+s to save it, or choose another name*. A tab holding unsaved marks
+whose PDF cannot be opened — caught mid-compile, missing or encrypted after
+a restart — stays open with them and reads as modified: *PdfPane: Reload*
+opens it again, and it reopens by itself when you come back to it once its
+file has changed and is complete. An encrypted one asks for its password in
+that tab. One consequence worth knowing if you run build systems from the
+keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the `.tex`
+beside it.
 
 ### Printing
 

@@ -12,13 +12,14 @@ PDFPANE_TEST_BACKENDS=mupdf   python3 tests/run.py
 PDFPANE_TEST_BACKENDS=poppler python3 tests/run.py
 ```
 
-900 tests, no Sublime and no third-party packages. Many of them spawn real
+Over a thousand tests, no Sublime and no third-party packages. Many of them spawn real
 `mutool` and `pdftoppm` against `tests/fixtures/`, which is the point: the
 failures this suite exists to catch only appear once a real tool has read a
 real document.
 
 **The purity rule.** `renderer.py`, `layout.py`, `pdftext.py`, `overlay.py`,
-`synctex.py`, `decoys.py`, `scheme.py` and `viewport.py` must never `import sublime`. `tests/run.py`
+`synctex.py`, `decoys.py`, `scheme.py`, `viewport.py`, `printout.py` and `savenet.py` must never
+`import sublime` (`tests/run.py`'s `PURE_MODULES`). `tests/run.py`
 refuses to run if one of them does, and a test asserts `sublime` is not in
 `sys.modules`. That is not tidiness — it is what makes the logic that can
 actually be wrong testable at all. When something is hard to test, the answer

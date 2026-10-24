@@ -5826,7 +5826,8 @@ def _():
     # holding Sublime's page lines (the copy fails at the open): "not a
     # PDF: it holds what the Save As left there"; part way: "an incomplete
     # file"; after its last byte: equal to the copy, a success (C-46).
-    # Revert: the is_pdf_file labelling.
+    # Revert: the labelling by a PDF header test (savenet.is_pdf_file,
+    # removed since as dead code).
     arms = (("a new", "at the open", "nothing was written there"),
             ("a new", "part way", "nothing was written there"),
             ("an existing", "at the open", "holds what the Save As left "

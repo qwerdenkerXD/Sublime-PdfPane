@@ -360,7 +360,7 @@ class TestSameIdentity(unittest.TestCase):
         self.assertFalse(self.ask((7, 0), (7, 0)))
 
     def test_a_stat_that_fails_is_different(self):
-        """R34, R42: PermissionError 13 on a \\wsl.localhost\...\mnt\c
+        r"""R34, R42: PermissionError 13 on a \\wsl.localhost\...\mnt\c
         spelling."""
         self.assertFalse(self.ask(None, (7, 9)))
 
