@@ -702,7 +702,12 @@ between are your hands.
       was edited in another program. **Looks like:** each time the panel comes back holding what
       you typed, the caret at its end; the third time the status bar says
       *that note was changed by another program while you typed*, and a
-      second enter writes yours.
+      second enter writes yours. The first cause is recorded already
+      (3/3 at `931130e`; `PdfPane-DevRig/runs/20261024-145653-r40-held`,
+      `-150254-` and `-150349-r40-held`, shots `29-after-enter-in-hold`
+      and `32-reopened`): your text in the panel, the caret right after
+      it, nothing selected; an empty panel, selected text or no panel is
+      the failure.
 - [ ] **The typed Save As dialog** (R24, R25). *File ▸ Save As…*, a name
       typed, with a highlight pending; then onto a folder you cannot write.
       **Looks like:** the copy with the mark at the name; for the folder,
