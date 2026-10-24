@@ -674,7 +674,8 @@ class _Gap:
         self.pdf = None         # the document the work is for
         self.decoy = None       # a diverted save's temp file
         self.holds = []         # IX's handles, each in at once (G rule 6)
-        self.save_as = None     # (target, ours, the finished copy, existed)
+        self.save_as = None     # (target, ours, the finished copy, existed,
+        #                          the buffer's text Sublime is to write)
         self.reason = None      # a refusal's cause, as its line names it
 
 
@@ -1246,6 +1247,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
     def _pre_save(self, view, gap):
         """The work of a save, the keyed view's, recorded in `gap`."""
+        # EVERY SAVE FIRST TAKES THE FIND PANEL'S HOST LINE AWAY (C1, round
+        # 3): plain save, refusal and Save As alike, so that Sublime writes
+        # page lines alone -- a Save As's outcome is judged by them, and on
+        # a Hexadecimal-loaded tab a host line with a non-hex character
+        # raised "Not all characters are representable" on every save
+        # (R37). Nothing lays it again until X ends (findui's _lay), and
+        # its end relays it (V.relay_host). After a completed save the
+        # read-back's write_buffer dropped it anyway.
+        viewer = V.for_view(view)
+        if viewer is not None and viewer.layout is not None \
+                and viewer.suffix_region() is not None:
+            viewer.clear_suffix(relay=True)
         path = self._pdf_of(view)
         if path is None:
             ours, name = view.settings().get("pdf_pane_path"), view.file_name()
@@ -1564,20 +1577,40 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         target = view.file_name()
         gap.pdf = ours
-        if V.for_view(view) is None and V.unwritten(view):
-            # A kept tab: nothing to write a copy WITH, and marks it cannot
-            # write. The Save As fails visibly (his F2 decision): refused,
-            # Sublime's box naming the target, the line, put back on the
-            # document in on_post_save (measured for a refused Save As, rcp
-            # (a)). Its buffer was read back before it held a mark, so the
-            # put-back raises no "changed on disk" (v3.12; rcp (a)'s second
-            # box was that, on a buffer Sublime never read).
-            return self._refuse(view, ours, "not open", gap, own=False)
-        if V.for_view(view) is None or not target:
+        viewer = V.for_view(view)
+        if V.unwritten(view):
+            # The plain save's readiness rule, in S3's order (14.23.3 (a)):
+            # "missing", "not open" -- a kept tab, with nothing to write a
+            # copy WITH -- or "loading", whose marks are only in the mirror
+            # and a copy written now would lose. Refused visibly (his F2
+            # decision): Sublime's box naming the target, the line, put
+            # back on the document at the finish (rcp (a)). A kept tab's
+            # buffer was read back before it held a mark, so the put-back
+            # raises no "changed on disk" (v3.12).
+            reason = _not_ready(view, ours)
+            if reason:
+                return self._refuse(view, ours, reason, gap, named=target,
+                                    own=False)
+        if viewer is None or not target:
             # Nothing to write a copy WITH. Sublime's own write is all that
             # would happen, and the tab's buffer must not be it.
             self._divert(view, ours, gap)
             return
+        # THE BUFFER IS PAGE LINES, or the Save As is refused (C1, every
+        # Save As, marks or none): the outcome at the post is read from
+        # what Sublime wrote, which is this buffer. The layout first,
+        # because buffer_is_ours() answers True when it cannot tell, and it
+        # cannot tell without one (check-2 F1); then a read-back whose
+        # bytes may stand in it; then the shape itself. The host line was
+        # cleared at the start of this pre.
+        if viewer.layout is None or V.read_back_in_flight(view) \
+                or not viewer.buffer_is_ours():
+            sublime.status_message(
+                "PdfPane: %s %s -- Save As again in a moment"
+                % (os.path.basename(ours), "has not finished loading"
+                   if viewer.layout is None else "is being read back"))
+            return self._refuse(view, ours, "loading", gap, named=target,
+                                own=False)
         # THE COPY FIRST (v3.13). Everything of a Save As that can fail --
         # the copy, the marks written into it -- is done here, BEFORE
         # Sublime writes the target, into a file of PdfPane's own. When it
@@ -1599,7 +1632,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return self._refuse(view, ours, "noroom", gap, named=target,
                                 own=False)
         try:
-            result = V.for_view(view).write_copy(made)
+            result = viewer.write_copy(made)
         except Exception as e:
             traceback.print_exc()
             try:
@@ -1617,7 +1650,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return self._refuse(view, ours, "other", gap, named=target,
                                 own=False)
         gap.kind = "save as"
-        gap.save_as = (target, ours, (made, result), existed)
+        # LAST, after write_copy: the buffer's text, which is what Sublime
+        # is about to write (C1). Page lines by the test above, n - 1
+        # newlines since the clear; the post judges the target against it
+        # (savenet.only_page_lines).
+        gap.save_as = (target, ours, (made, result), existed,
+                       view.substr(sublime.Region(0, view.size())))
 
     @staticmethod
     def _discard_copy(made):
@@ -1629,9 +1667,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
             except OSError:
                 pass
 
-    def _finish_save_as(self, view, target, ours, made=None, existed=True):
+    def _finish_save_as(self, view, target, ours, made=None, existed=True,
+                        text=""):
         """Put the finished copy over the buffer Sublime just put at
-        `target`, and adopt it.
+        `target`, and adopt it -- when the target holds nothing but what
+        Sublime's write of the buffer's text `text` could have put there
+        (C2, savenet.only_page_lines). Otherwise PdfPane leaves it as it
+        is, and the line says what is true of it.
 
         `made` is the copy _save_as_copy finished before Sublime's write
         (v3.13): its temp file and write_pending's counts. The copy goes
@@ -1648,14 +1690,34 @@ class PdfPaneListener(sublime_plugin.EventListener):
             if V.unwritten(view):
                 V.set_save_status(view, "not open", os.path.basename(ours))
             return
+        name = os.path.basename(target)
+        try:
+            landed = savenet.only_page_lines(target, text)
+        except OSError as e:
+            # Unreadable (round 3, landed finding 2): an existing target's
+            # \\wsl.localhost\...\mnt\c spelling raises PermissionError at
+            # its stat (R34). Its own verdict, never "absent" or "left as it
+            # is": what is there cannot be said.
+            return self._save_as_left(view, ours, target, made, (
+                "PdfPane: could not read %s to check the Save As (%s) -- "
+                "PdfPane did not put the copy there; %s may hold the buffer "
+                "behind the tab's pages, not a PDF, and your marks are still "
+                "unsaved" % (name, e, name)))
+        if not landed:
+            return self._save_as_left(view, ours, target, made, (
+                "PdfPane: the Save As did not create %s -- nothing was "
+                "written there, and your marks are still unsaved" % name
+                if not os.path.lexists(target) else
+                "PdfPane: %s holds something other than the tab's pages -- "
+                "PdfPane left it as it is, and your marks are still unsaved"
+                % name))
         try:
             written = viewer.flush_pending(into=target, made=made)
         except Exception as e:
             # `target` is not the reader's document -- it is the path they
             # just named, and Sublime has already put its buffer there. So
-            # this describes what is at that path rather than claiming
-            # nothing happened; the old wording said "%s is unchanged" over
-            # a file that had just been created.
+            # this describes what is at that path, read from it (F6, C4),
+            # rather than claiming nothing happened.
             traceback.print_exc()
             try:
                 view.retarget(ours)
@@ -1671,23 +1733,27 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     os.unlink(target)
                 except OSError:
                     pass
-            held = ("nothing" if not os.path.exists(target) else
-                    "a copy of %s without your marks" % os.path.basename(ours)
-                    if savenet.is_pdf_file(target) else
-                    "the buffer behind the tab's pages, not a PDF")
+            try:
+                left = savenet.only_page_lines(target, text)
+            except OSError:
+                left = False
+            held = ("nothing was written there" if not os.path.lexists(target)
+                    else "%s is not a PDF: it holds what the Save As left "
+                    "there -- PdfPane could not put the copy there" % name
+                    if left else
+                    "%s holds an incomplete file -- do not rely on it" % name)
             message = ("PdfPane: could not write %s (%s) -- %s is unchanged "
-                       "and your marks are still unsaved. The file at the "
-                       "path you named holds %s."
-                       % (os.path.basename(target), e,
-                          os.path.basename(ours), held))
+                       "and your marks are still unsaved; %s"
+                       % (name, e, os.path.basename(ours), held))
             print(message)
             # Visibly (his F2 decision): the save line says it and stays
             # until the marks are written. Sublime has called the buffer
             # saved at the target; it reads the document back, and K0 runs
             # where that read's bytes are taken out (M1, without the box:
             # v3.12; v3.13).
-            V.set_save_status(view, savenet.why_unwritable(target) or "other",
-                              os.path.basename(target))
+            if V.unwritten(view):
+                V.set_save_status(view, savenet.why_unwritable(target)
+                                  or "other", name)
             V.read_back(view)
             V.keep_marked_dirty(view)
             self._repair(view)
@@ -1698,8 +1764,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.read_back(view)
         message = ("PdfPane: wrote %s%s -- this tab now shows the copy, and "
                    "%s is unchanged"
-                   % (os.path.basename(target),
-                      (" with %d mark(s)" % written) if written else "",
+                   % (name, (" with %d mark(s)" % written) if written else "",
                       os.path.basename(ours)))
         print(message)
         sublime.status_message(message)
@@ -1710,6 +1775,27 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # what actually catches it either way.
         self._repair(view)
         sublime.set_timeout(lambda: self._repair(view), 0)
+
+    def _save_as_left(self, view, ours, target, made, message):
+        """A Save As whose target PdfPane does not touch (C2): back on the
+        document, the finished copy discarded, the marks still pending,
+        and `message` -- what is true of the target -- said."""
+        self._discard_copy(made)
+        try:
+            view.retarget(ours)
+        except Exception:
+            pass
+        if V.unwritten(view):
+            V.set_save_status(view, savenet.why_unwritable(target) or "other",
+                              os.path.basename(target))
+        # A write of Sublime's that did land left the buffer clean and its
+        # state the target's: the document is read back, and K0 waits for
+        # it. One that failed left it dirty, with the document's state.
+        V.read_back(view)
+        V.keep_marked_dirty(view)
+        self._repair(view)
+        print(message)
+        sublime.status_message(message)
 
     def _divert(self, view, path, gap):
         """Point the tab at a temp file for the length of this save.
@@ -1869,6 +1955,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
             if gap.save_as is not None:
                 self._discard_copy(gap.save_as[2])
         self._read_cause_again(keyed, gap)
+        # X's end when no read-back follows (a refusal, a Save As that did
+        # not land): the decoys the pre took away are laid again (C1).
+        V.relay_host(keyed)
 
     @staticmethod
     def _read_cause_again(view, gap):

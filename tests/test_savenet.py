@@ -401,6 +401,109 @@ class TestNamesThePdf(unittest.TestCase):
         self.assertEqual(savenet.fold_case("Straße"), "strasse")
 
 
+class TestOnlyPageLines(unittest.TestCase):
+    """C2's rule (design 14.23.17.18 C), as a function of the target's
+    bytes: Sublime's write of page lines in every shape it can take reads
+    True, a document reads False, the read is bounded, and an unreadable
+    target raises (the caller's own verdict). Row 175 drives the hooks."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def target(self, data):
+        path = os.path.join(self.dir, "target")
+        with open(path, "wb") as fh:
+            fh.write(data)
+        return path
+
+    T = "\n" * 69                   # page lines, the host line cleared (C1)
+    HOST = "\n" * 3 + " αβγδεζηθικλ" + "\n" * 66   # a host of 12 characters
+
+    def test_the_bounds(self):
+        self.assertEqual(savenet.page_line_bounds(self.T), (8 * 70 + 4, 4))
+        self.assertEqual(savenet.page_line_bounds("")[1], 4)
+        self.assertEqual(savenet.page_line_bounds(self.HOST)[1], 4 * 11 + 4)
+
+    def test_every_shape_of_a_write_of_page_lines(self):
+        for shape in (self.T.encode(), b"\xef\xbb\xbf" + self.T.encode(),
+                      self.T.replace("\n", "\r\n").encode(),
+                      self.T.replace("\n", "\r").encode(),
+                      self.T.encode("utf-16"), b"\xfe\xff"
+                      + self.T.encode("utf-16-be"), b"",
+                      self.T[:30].encode(), (self.T + "\n").encode()):
+            self.assertTrue(savenet.only_page_lines(self.target(shape),
+                                                    self.T), shape[:8])
+        # A host line, as R36 wrote it in a legacy code page: one byte per
+        # character outside the set, within 4 per character.
+        self.assertTrue(savenet.only_page_lines(self.target(
+            self.HOST.encode("cp1253")), self.HOST))
+        self.assertTrue(savenet.only_page_lines(self.target(
+            self.HOST.encode("utf-16")), self.HOST))
+
+    def test_no_host_line_arms(self):
+        """check-2 F2: a BOM is the +4; UTF-16's NULs are in the set; a
+        one-page buffer is empty."""
+        self.assertTrue(savenet.only_page_lines(self.target(
+            b"\xef\xbb\xbf"), ""))
+        self.assertTrue(savenet.only_page_lines(self.target(
+            ("\n" * 4).encode("utf-16")), "\n" * 4))
+
+    def test_a_document_is_not(self):
+        with open(os.path.join(HERE, "fixtures", "print", "userunit.pdf"),
+                  "rb") as fh:
+            pdf = fh.read()
+        self.assertFalse(savenet.only_page_lines(self.target(pdf), self.T))
+        self.assertFalse(savenet.only_page_lines(self.target(
+            self.T.encode() + b"TODO!"), self.T))
+        self.assertFalse(savenet.only_page_lines(
+            os.path.join(self.dir, "absent"), self.T))
+
+    def test_tiny_no_document_targets_are_taken(self):
+        """C3's declared residue: at most 4 bytes outside the set."""
+        self.assertTrue(savenet.only_page_lines(self.target(b"TODO"), self.T))
+        self.assertTrue(savenet.only_page_lines(self.target(
+            b"\x00" * 300), self.T))
+
+    def test_the_read_is_bounded(self):
+        cap = savenet.page_line_bounds(self.T)[0]
+        reads = []
+
+        def opener(name, mode):
+            fh = open(name, mode)
+            real = fh.read
+            fh.read = lambda n=-1: reads.append(n) or real(n)
+            return fh
+        big = self.target(b"\n" * (cap + 1))
+        self.assertFalse(savenet.only_page_lines(big, self.T, opener=opener))
+        self.assertEqual(reads, [])
+        at_cap = self.target(b"\n" * cap)
+        self.assertTrue(savenet.only_page_lines(at_cap, self.T,
+                                                opener=opener))
+        self.assertEqual(reads, [cap + 1])
+
+    def test_an_unreadable_target_raises(self):
+        def denied(*args, **kwargs):
+            raise PermissionError(13, "denied")
+        path = self.target(self.T.encode())
+        with self.assertRaises(PermissionError):
+            savenet.only_page_lines(path, self.T, stat=denied)
+        with self.assertRaises(PermissionError):
+            savenet.only_page_lines(path, self.T, opener=denied)
+
+    def test_same_bytes(self):
+        a, b = self.target(b"one"), os.path.join(self.dir, "b")
+        with open(b, "wb") as fh:
+            fh.write(b"one")
+        self.assertTrue(savenet.same_bytes(a, b))
+        with open(b, "wb") as fh:
+            fh.write(b"two")
+        self.assertFalse(savenet.same_bytes(a, b))
+        self.assertFalse(savenet.same_bytes(a, os.path.join(self.dir, "x")))
+
+
 class TestRefusalPath(unittest.TestCase):
 
     def test_two_levels_under_the_package(self):

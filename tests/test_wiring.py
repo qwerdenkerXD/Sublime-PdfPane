@@ -2055,6 +2055,48 @@ class TestTheSaveNet(unittest.TestCase):
                          {"PdfPaneListener._open",
                           "PdfPaneListener.on_post_save"})
 
+    def test_every_save_clears_the_host_line_first(self):
+        """C1 (round 3, step 8b): the keyed pre's work begins with the
+        clear, relay marked; findui lays nothing while X holds; the relay
+        runs at a read-back's end and at the finish."""
+        pre = _code(self.PDFPANE["PdfPaneListener._pre_save"])
+        self.assertLess(pre.index("viewer.clear_suffix(relay=True)"),
+                        pre.index("self._pdf_of(view)"))
+        findui = _defs(_tree("findui.py"))
+        for name in ("_lay", "_ensure_suffix"):
+            body = [n for n in findui[name].body if not (
+                isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+            self.assertIn("V.reading_back(view)", ast.unparse(body[0]), name)
+        self.assertEqual({name for table in (self.PDFPANE, self.VIEWER)
+                          for name, node in table.items()
+                          if "relay_host" in _refs(node)
+                          and name != "relay_host"},
+                         {"read_back_done", "PdfPaneListener.on_post_save"})
+        post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
+        self.assertLess(post.index("savenet.release(handle)"),
+                        post.index("V.relay_host(keyed)"))
+
+    def test_the_save_as_outcome_is_read_from_the_target(self):
+        """C1, C2, C4: the refusal while the buffer is not page lines
+        (the layout first), the text recorded after write_copy, the
+        verdict only_page_lines, an unreadable target its own verdict, and
+        no is_pdf_file labelling."""
+        copy = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
+        self.assertLess(copy.index("viewer.layout is None"),
+                        copy.index("V.read_back_in_flight(view)"))
+        self.assertLess(copy.index("V.read_back_in_flight(view)"),
+                        copy.index("viewer.buffer_is_ours()"))
+        self.assertLess(copy.index("viewer.buffer_is_ours()"),
+                        copy.index("viewer.write_copy(made)"))
+        self.assertLess(copy.index("viewer.write_copy(made)"),
+                        copy.index("view.substr("))
+        self.assertIn("_not_ready(view, ours)", copy)
+        finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
+        self.assertLess(finish.index("savenet.only_page_lines(target, text)"),
+                        finish.index("flush_pending("))
+        self.assertIn("except OSError as e:", finish)
+        self.assertNotIn("is_pdf_file", finish)
+
     def test_the_own_name_rule_at_its_five_sites(self):
         """14.23.17.18 D (step 8a): _pdf_of, _is_save_as, ctrl+s's rename
         check, prepare_view's retarget test and find_view ask

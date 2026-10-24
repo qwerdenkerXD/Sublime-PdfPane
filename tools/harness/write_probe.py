@@ -75,7 +75,11 @@ class FakeView:
     def erase_status(self, k): self._status.pop(k, None)
     def settings(self): return self._s
     def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
-    def size(self): return 0
+    # The buffer's text, as pdf_pane_replace leaves it: a Save As judges
+    # the buffer it writes by it (C1, step 8b); a fake answering 0 for every
+    # buffer was "not page lines" for every tab of more than one page.
+    def size(self): return len(self.text)
+    def substr(self, region): return self.text[region.begin():region.end()]
     def set_scratch(self, flag): self.scratch = flag
     def is_scratch(self): return self.scratch
     # Sublime's own reading (v3.10 reads it): this fake's scratch is the
@@ -776,6 +780,9 @@ V.VIEWERS[cv.id()] = cw
 cw.layout = Layout(backend.geometry(copy_src), chrome=24.0)
 cw.layout.set_width(WIDTH)
 cw.width = WIDTH
+# The page lines, as a loaded tab's buffer holds them: a Save As of a
+# buffer that is anything else is refused (C1, step 8b).
+cw.write_buffer()
 cw.add_pending(PageAnnotation(0, "Highlight", [(60.0, 60.0, 140.0, 74.0)],
                               "", V.HIGHLIGHT_COLOUR))
 check("a mark is pending on the original", len(cw.pending) == 1)
@@ -848,6 +855,10 @@ check("the copy overwrote what Sublime wrote, so it is a PDF",
 # while its save is open only protects (G', v3.14): no second copy, and the
 # one save's post finishes it.
 again = os.path.join(as_tmp, "saved as twice.pdf")
+# The first Save As's read-back of the copy, landed as Sublime's read would
+# land it: this fake's Revert reads nothing, and a Save As during a
+# read-back is refused (C1, step 8b).
+V.read_back_done(cv)
 cw.add_pending(PageAnnotation(0, "Highlight", [(60.0, 60.0, 140.0, 74.0)],
                               "", V.HIGHLIGHT_COLOUR))
 cv._name = again

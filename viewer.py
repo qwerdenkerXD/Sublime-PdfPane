@@ -2011,8 +2011,14 @@ class Viewer:
             view.fold(region)
         return region
 
-    def clear_suffix(self):
-        """Take the host line's space and suffix away: every line empty."""
+    def clear_suffix(self, relay=False):
+        """Take the host line's space and suffix away: every line empty.
+
+        `relay`, as _rewrite_buffer's: the find wiring of the view that laid
+        it lays it again when it may (_relay_if_mine). A save's keyed pre
+        clears it so (C1, round 3), and X's end relays."""
+        if relay and self._host is not None:
+            self._shared.lost_owner = self._shared.owner
         with self.busy():
             self.ensure_buffer()
             if not self._remove_host():
@@ -3674,12 +3680,15 @@ class Viewer:
         # copy that mutool could not open, and the mark was never
         # written (attack v3.11 F2). His decision: the copy is writable.
         os.chmod(into, stat.S_IMODE(os.stat(into).st_mode) | stat.S_IWRITE)
-        if not self.pending:
-            return 0, [], 0
+        # The marks it writes, as they are now: flush_pending books
+        # exactly these, whatever comes between the hooks (14.23.3 (b)).
+        marks = list(self.pending)
+        if not marks:
+            return 0, [], 0, marks
         return write_pending(
-            self.backend, into, self.password, self.pending,
+            self.backend, into, self.password, marks,
             (settings().get("annotation_author") or "").strip(),
-            settings().get("annotation_edit", "keep"))
+            settings().get("annotation_edit", "keep")) + (marks,)
 
     def flush_pending(self, into=None, made=None):
         """Write what is pending into the document. Returns how many.
@@ -3704,23 +3713,32 @@ class Viewer:
         if not self.pending and into is None:
             return 0
         target = into or self.path
-        pages = {m.annot.page for m in self.pending}
-        going = [m.annot for m in self.pending if m.op == "remove"]
-        coming = [m.annot for m in self.pending if m.op == "add"]
+        marks = list(self.pending)
         if into and made is not None:
             # A Save As whose copy was finished BEFORE Sublime's own write
             # (v3.13, write_copy): it goes over that write now, and only the
             # bookkeeping below is left. A plain byte copy into the file
-            # Sublime has just written.
-            shutil.copyfile(made[0], into)
-            written, edits, changed = made[1]
+            # Sublime has just written. A copy that raised and left the
+            # target equal to the finished copy did land (C4, C-46).
+            try:
+                shutil.copyfile(made[0], into)
+            except OSError:
+                if not savenet.same_bytes(made[0], into):
+                    raise
+            written, edits, changed, marks = made[1]
         elif into:
-            written, edits, changed = self.write_copy(into)
+            written, edits, changed, marks = self.write_copy(into)
         else:
             written, edits, changed = write_pending(
-                self.backend, target, self.password, self.pending,
+                self.backend, target, self.password, marks,
                 (settings().get("annotation_author") or "").strip(),
                 settings().get("annotation_edit", "keep"))
+        # Exactly the marks that were written are booked (14.23.3 (b)): a
+        # Save As's are the ones write_copy wrote at its pre; any made since
+        # stays pending.
+        pages = {m.annot.page for m in marks}
+        going = [m.annot for m in marks if m.op == "remove"]
+        coming = [m.annot for m in marks if m.op == "add"]
         if edits and changed >= len(edits):
             # The read model has to move with the file, or the next
             # edit matches on text that is no longer there.
@@ -3731,7 +3749,8 @@ class Viewer:
         self.made.extend(coming)
         for annot in going:
             self.made = [a for a in self.made if a is not annot]
-        self.pending = []
+        self.pending = [m for m in self.pending
+                        if not any(m is k for k in marks)]
         # Nothing written can be taken back by a redo: it would append a
         # second copy of a mark the document already has. Deleting one that
         # is already in the file is a different operation and is not built.
@@ -3750,7 +3769,7 @@ class Viewer:
         # console because the failing line is the thing worth having.
         try:
             self._save_pending()
-            if self.view.is_valid():
+            if self.view.is_valid() and not self.pending:
                 self.view.set_scratch(True)
         except Exception:
             self._refresh_failed(target)
@@ -7641,7 +7660,23 @@ def read_back_done(view):
     _reading.discard(view.buffer_id())
     keep_dirty(view)
     keep_marked_dirty(view)
+    relay_host(view)
     return True
+
+
+def relay_host(view):
+    """X is over for this buffer (C1, round 3): the find panel's decoys a
+    save's keyed pre took away are laid again by the wiring of the view
+    that laid them -- with the panel up and a query, a tick later; else the
+    next act lays them. Asked at a read-back's end and at the finish of a
+    save no read-back follows; inside a later save's gap, that save's end
+    asks instead."""
+    if reading_back(view):
+        return
+    for other in buffer_views(view):
+        viewer = for_view(other)
+        if viewer is not None:
+            viewer._relay_if_mine()
 
 
 def read_back_closed(view):

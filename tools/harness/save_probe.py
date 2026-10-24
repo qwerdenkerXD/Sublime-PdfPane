@@ -87,6 +87,10 @@ class FakeView:
     def is_loading(self): return False
     def set_status(self, k, v): pass
     def erase_status(self, k): pass
+    # A buffer of no text, which is page lines for one page: what a Save As
+    # records as the buffer Sublime writes (C1, step 8b).
+    def size(self): return 0
+    def substr(self, region): return ""
 
 
 class FakeWindow:
@@ -253,6 +257,18 @@ class FakeViewer:
         import contextlib
         return contextlib.nullcontext()
 
+    def suffix_region(self):
+        """No find panel's host line on this tab (C1, step 8b)."""
+        return None
+
+    def _relay_if_mine(self):
+        """X's end relays a host line a save cleared: none here."""
+
+    def buffer_is_ours(self):
+        """The tab's buffer is its page lines: a Save As of any other is
+        refused (C1, step 8b)."""
+        return True
+
     def write_copy(self, into):
         """A Save As's copy, written into PdfPane's own temp file before
         Sublime writes the target (v3.13), the tab untouched."""
@@ -345,6 +361,10 @@ listener.on_post_save(marked)
 # moves under it -- measured 2026-08-29, "Unable to save <target>" with an
 # empty error string, over a copy that was written and correct.
 chosen = os.path.join(tmp, "a copy.pdf")
+# The plain save's read-back, landed as Sublime's read would land it: this
+# fake's Revert reads nothing, and a Save As while a read-back is in flight
+# is refused (C1, step 8b).
+V.read_back_done(marked)
 marked._name = chosen
 MESSAGES[:] = []
 listener.on_pre_save(marked)

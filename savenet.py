@@ -9,6 +9,9 @@ holds:
     and mtime. Where the filesystem reports no inode (st_ino 0), size and
     mtime are all there is. A different file at the new name, however alike,
     has its own inode, so it is never taken for the document.
+  * **only_page_lines** -- a Save As's outcome, read from its target: does
+    it hold nothing but what Sublime's write of the page lines could have
+    put there (design 14.23.17.18 C).
   * **names_the_pdf** -- whether the file name a tab reports is the
     document's: the exact string, else a fold gate the same on every OS,
     then the filesystem asked by exact names (design 14.23.17.18 D).
@@ -37,6 +40,7 @@ holds:
 No `sublime` import: tests/test_savenet.py runs every rule here headless.
 """
 
+import hashlib
 import os
 
 
@@ -78,6 +82,68 @@ def same_file(recorded, st):
     if recorded[1] and now[1]:
         return tuple(recorded) == now
     return tuple(recorded[2:]) == now[2:]
+
+
+# What Sublime's write of PdfPane's page lines can put in a file besides
+# characters of its own: whitespace, a line ending, a BOM's NULs.
+PAGE_LINE_BYTES = frozenset(b"\x00\t\n\r ")
+
+
+def page_line_bounds(text):
+    """(cap, ink) for a Save As whose buffer was `text` at its pre (design
+    14.23.17.18 C1): Sublime's write of it is at most `cap` bytes -- four
+    per character, every line break a CRLF in UTF-16, one added final
+    newline and a BOM -- with at most `ink` of them outside
+    PAGE_LINE_BYTES -- four per character that is not whitespace, and a
+    BOM's. For page lines, cleared of the find's host line at pre, `ink`
+    is 4."""
+    cap = 8 * (len(text) + 1) + 4
+    ink = 4 * sum(1 for c in text if c not in " \t\r\n") + 4
+    return cap, ink
+
+
+def only_page_lines(target, text, stat=os.stat, opener=open):
+    """Does `target` hold nothing but what Sublime's write of `text` could
+    have put there (C2)? The Save As outcome: True, PdfPane's finished copy
+    goes over it; False, PdfPane leaves it as it is.
+
+    True when the target exists, is at most `cap` bytes, and has at most
+    `ink` bytes outside PAGE_LINE_BYTES (page_line_bounds). Any encoding,
+    line ending, trim or truncation of a write of page lines is that; a
+    document is not (C3). The read is bounded: one stat, then at most cap +
+    1 bytes, and only within cap (c6). A missing target is False; any other
+    error of the stat or the read is raised: the caller's own verdict
+    (round 3, landed finding 2). `stat` and `opener` are injectable."""
+    cap, ink = page_line_bounds(text)
+    try:
+        size = stat(target).st_size
+    except FileNotFoundError:
+        return False
+    if size > cap:
+        return False
+    with opener(target, "rb") as fh:
+        data = fh.read(cap + 1)
+    if len(data) > cap:
+        return False
+    return sum(1 for byte in data if byte not in PAGE_LINE_BYTES) <= ink
+
+
+def same_bytes(a, b):
+    """Do the files `a` and `b` hold the same bytes: the sizes, then a
+    sha256 of each only when they agree. False if either cannot be read."""
+    try:
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        digests = []
+        for name in (a, b):
+            sha = hashlib.sha256()
+            with open(name, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    sha.update(chunk)
+            digests.append(sha.digest())
+        return digests[0] == digests[1]
+    except OSError:
+        return False
 
 
 def fold_case(text):

@@ -198,6 +198,7 @@ class Buf:
         # whether its next queued save opens Save As instead (link 1).
         self.failed = None
         self.save_as_next = False
+        self.undo = []              # the texts Sublime's undo goes back to
 
     def has_state(self):
         """Does Sublime hold a file state for it: read or saved, not a
@@ -345,6 +346,7 @@ class View:
                 # The same text again is not a change (the honest model's
                 # IDENT=1: unmeasured, and the harsher assumption).
                 return
+            self.buf.undo.append(self.buf.text)
             self.buf.text = text
             self.buf.modified = True
         if name == "pdf_pane_splice":
@@ -353,8 +355,21 @@ class View:
             a, b, text = args["a"], args["b"], args["text"]
             if not 0 <= a <= b <= len(self.buf.text):
                 return
+            self.buf.undo.append(self.buf.text)
             self.buf.text = self.buf.text[:a] + text + self.buf.text[b:]
             self.buf.modified = True
+        if name == "undo":
+            # Sublime's own undo, where nothing replaced it (Edit > Undo from
+            # the menu, unmeasured; ctrl+z in a save's gap, A1): every edit a
+            # plugin's TextCommand made is on the stack (R41: the clear's
+            # splice too), and a read leaves it there (unmeasured: the
+            # harsher guess). On a read-only buffer it does nothing (F-RO's
+            # rule for an edit; R41 lifted read-only to undo), unless the
+            # UNREAL option says it ignores read-only.
+            if self.buf.undo and (UNDO_IGNORES_READ_ONLY[0]
+                                  or not self.buf.read_only):
+                self.buf.text = self.buf.undo.pop()
+                self.buf.modified = True
         if name == "revert":
             return revert(self)
         if name == "pdf_pane_touch":
@@ -377,6 +392,7 @@ class View:
     def line_height(self): return 18.0
     def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
     def text_point(self, row, col): return row
+    def folded_regions(self): return []     # folds are not the save net
     def set_read_only(self, flag): self.buf.read_only = bool(flag)
     def is_read_only(self): return self.buf.read_only
     def assign_syntax(self, syntax): pass
@@ -395,6 +411,7 @@ class View:
 
 
 SWALLOWED = [False]         # the model's variant (row 155): see read_into
+UNDO_IGNORES_READ_ONLY = [False]    # UNREAL option (row 191's undo arms)
 
 
 def read_into(buf, name, view):
@@ -723,6 +740,7 @@ def _names_in_model(name, pdf, path=os.path, scandir=None,
 
 
 savenet.names_the_pdf = _names_in_model
+_only_page_lines = savenet.only_page_lines   # a row may wrap it (177, 192)
 
 
 def ignoring_case(folder):
@@ -811,6 +829,23 @@ def atomic(buf):
 
 
 TEMPS = [0]
+# What Sublime's write of a buffer's text is, in bytes: latin-1 by default;
+# a row plants the encoding, line ending or trim it models (SHAPE), a write
+# that fails part way at a target (PARTIAL: Sublime's failed in-place write
+# leaves a prefix, F9), or bytes a third party adds just after it
+# (AFTER_WRITE). WRITTEN records what each target was given and PRIOR what
+# it held before the save, for row 176's oracle (never only_page_lines).
+SHAPE = [None]
+PARTIAL = set()
+AFTER_WRITE = []
+WRITTEN = {}
+PRIOR = {}
+TEXTS = []                  # (where, the buffer's text) of every write tried
+HEX_DIGITS = set("0123456789abcdefABCDEF \t\r\n")
+
+
+def encoded(text):
+    return SHAPE[0](text) if SHAPE[0] else text.encode("latin-1")
 
 
 def write_file(target, text, in_place=True):
@@ -830,8 +865,8 @@ def write_file(target, text, in_place=True):
         TEMPS[0] += 1
         temp = os.path.join(folder, ".subl%04x.tmp" % TEMPS[0])
         try:
-            with open(temp, "w", encoding="latin-1", newline="") as fh:
-                fh.write(text)
+            with open(temp, "wb") as fh:
+                fh.write(encoded(text))
         except OSError:
             return "denied"
         if exists and WINAPI.refuses(os.path.realpath(target), DELETE):
@@ -850,11 +885,17 @@ def write_file(target, text, in_place=True):
         return "read-only"              # before the hold: P14's W then U
     if exists and WINAPI.held(target):
         return "held"
+    data = encoded(text)
     try:
-        with open(target, "w", encoding="latin-1", newline="") as fh:
-            fh.write(text)
+        with open(target, "wb") as fh:
+            if target in PARTIAL:
+                fh.write(data[:len(data) // 2])
+                WRITTEN[target] = data
+                return "denied"
+            fh.write(data)
     except OSError:
         return "denied"
+    WRITTEN[target] = data
     return None
 
 
@@ -991,9 +1032,18 @@ def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
     if clear is not None:
         writable(clear)
     at = buf.name
+    if getattr(buf, "hexadecimal", False) and set(buf.text) - HEX_DIGITS:
+        # R37 (3/3): a Hexadecimal-loaded buffer holding a character that is
+        # not a hex digit: Sublime's modal box, then its UTF-8 fallback.
+        PROMPTS.append(("X", os.path.basename(at or "")))
+    if at not in PRIOR:
+        PRIOR[at] = read(at) if at and os.path.isfile(at) else None
+    TEXTS.append((at, buf.text))
     failed = write_file(at, buf.text, in_place=not atomic(buf))
     ok = failed is None
     LOG.append(("write", at, ok))
+    for after in AFTER_WRITE:
+        after(at)
     if ok:
         buf.state = ("saved", at)
     elif buf.state is None or buf.state[0] == "failed":
@@ -1411,13 +1461,20 @@ def reset():
         del queue[:]
     OTHER.plant.clear()
     FOCUS_LOST[0] = ATOMIC[0] = CLOSE_BEFORE_POST[0] = False
-    CLONE_FIRST[0] = SWALLOWED[0] = False
+    CLONE_FIRST[0] = SWALLOWED[0] = UNDO_IGNORES_READ_ONLY[0] = False
     W_ANSWER[0] = "abbrechen"
     V._reading.clear()
     V.SAVES.clear()
     del STARTS[:]
     IGNORES_CASE.clear()
     del LISTED[:]
+    SHAPE[0] = None
+    PARTIAL.clear()
+    del AFTER_WRITE[:]
+    WRITTEN.clear()
+    PRIOR.clear()
+    del TEXTS[:]
+    savenet.only_page_lines = _only_page_lines
 
 
 def sentinel(row):
@@ -4574,10 +4631,14 @@ def reload_mid_read(name, twins=False, host=False):
     viewers = [viewer]
     if twins:
         viewers.append(twin(view)[1])
-    laid = not host or viewer.set_suffix(3, "a find's host line") is not None
     mark(viewer)
     READ_MS[0] = 3000
     menu_save(view)
+    # Laid inside the read-back, directly: since every save's pre clears it
+    # and findui lays nothing until X ends (C1, step 8b), only a direct
+    # set_suffix puts a host line in a read-back's buffer -- what VI''s
+    # record must still hold against (C10).
+    laid = not host or viewer.set_suffix(3, "a find's host line") is not None
     started = V.read_back_in_flight(view) and laid and (
         not host or viewer._host is not None)
     replace_pdf(path, SMALL)
@@ -5080,6 +5141,791 @@ def _():
                                         ctrl_s)
         check("row 174 (h): N2, %s in a folder that ignores case: the PDF"
               % case, ok, detail)
+
+
+# ------------------------------------- the Save As outcome (step 8b; part C)
+
+SMALL_TARGETS = {
+    "userunit.pdf": os.path.join(REPO, "tests", "fixtures", "print",
+                                 "userunit.pdf"),
+    "links.pdf": os.path.join(REPO, "tests", "fixtures", "print",
+                              "links.pdf"),
+    "annot-flags.pdf": os.path.join(REPO, "tests", "fixtures", "print",
+                                    "annot-flags.pdf"),
+}
+SMALL_TEXTS = {
+    "refs.bib": "@article{knuth84,\n  author = {Donald E. Knuth},\n  title "
+                "= {Literate Programming},\n  journal = {The Computer "
+                "Journal},\n  year = 1984,\n}\n" * 4,
+    "note.txt": "Ask about section 3 before Friday: the bound in Lemma 2 "
+                "needs the constant from the appendix.\n" * 6,
+}
+UNREADABLE = []             # row 192: the outcome's stat or read raised
+
+
+def save_as(view, target, act=None):
+    """A Save As by the API onto `target` (Sublime renames the view before
+    its pre), File > Save's route; the editor's loop run past it. The
+    PdfPane lines it left, from the status bar."""
+    view.buf.name = target
+    del STATUS[:]
+    (act or menu_save)(view)
+    run_for(2500)
+    return list(STATUS)
+
+
+def page_lines_of(viewer):
+    return "\n" * (viewer.n_pages() - 1)
+
+
+def lay_host(view, viewer, query):
+    """The find panel's decoys for `query`, laid as findui lays them, on
+    page 3: the host line Sublime would write if no save cleared it."""
+    import PdfPane.decoys as D
+    region = viewer.set_suffix(3, D.layout(query).text)
+    assert region is not None and viewer.owns_suffix
+    return region
+
+
+def save_as_oracle(row, target):
+    """Row 176 (C3): every Save As line's claim matches the target's bytes,
+    judged from the model's own record -- what its Sublime wrote there, what
+    the target held before -- never by calling only_page_lines."""
+    name = os.path.basename(target)
+    now = read(target) if os.path.lexists(target) else None
+    wrote, prior = WRITTEN.get(target), PRIOR.get(target)
+
+    def sublimes(data):
+        """Is `data` Sublime's write of the buffer, or a prefix of it?"""
+        return wrote is not None and data is not None and wrote.startswith(
+            data)
+    claims, wrong = 0, []
+    for message in STATUS:
+        if name not in message:
+            continue
+        for words, holds in (
+                ("this tab now shows the copy", now is not None
+                 and now.startswith(b"%PDF") and not sublimes(now)
+                 and now != prior),
+                ("nothing was written there", now is None),
+                ("left it as it is", now is not None and not sublimes(now)),
+                ("holds what the Save As left there", now is not None
+                 and not now.startswith(b"%PDF")
+                 and (sublimes(now) or now == prior)),
+                ("holds an incomplete file", now is not None
+                 and not sublimes(now)),
+                ("could not read", bool(UNREADABLE))):
+            if words in message:
+                claims += 1
+                if not holds:
+                    wrong.append(words)
+    check("row 176 after row %s: every Save As line matches %s's bytes"
+          % (row, name), not wrong,
+          "claims=%d wrong=%r now=%r" % (claims, wrong,
+                                         now[:24] if now else now))
+
+
+def copy_over_fails(how):
+    """The finished copy's byte copy over Sublime's write fails (C4): at
+    the open, part way, or after its last byte. Only that copy."""
+    real = V.shutil.copyfile
+
+    def copyfile(src, dst, *args, **kwargs):
+        if not os.path.basename(src).startswith("pdfpane-saveas-"):
+            return real(src, dst, *args, **kwargs)
+        if how == "at the open":
+            raise OSError(28, "No space left on device (the probe)")
+        data = read(src)
+        with open(dst, "wb") as fh:
+            fh.write(data if how == "after the last byte"
+                     else data[:len(data) // 2])
+        raise OSError(28, "No space left on device (the probe)")
+    V.shutil = type("shutil", (), dict(vars(shutil), copyfile=staticmethod(
+        copyfile)))
+    return lambda: setattr(V, "shutil", shutil)
+
+
+def held_by_another(path):
+    """Another program holds `path` open, sharing reading only: Sublime's
+    write of it fails there."""
+    another_program(path)
+
+
+def release_others():
+    for handle in list(FOREIGN):
+        WINAPI.CloseHandle(handle)
+        FOREIGN.discard(handle)
+
+
+@row(144)
+def _():
+    # A Save As whose final copy over Sublime's write fails (C4): a new
+    # target is removed; an existing one is left as the line says. Revert:
+    # no removal (Y6). Row 179 runs the whole ladder.
+    for existed in (False, True):
+        reset()
+        path = copy_of("final copy fails %s.pdf" % existed)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(os.path.dirname(path), "the copy.pdf")
+        if existed:
+            with open(target, "w") as fh:
+                fh.write("old notes\n")
+        undo = copy_over_fails("at the open")
+        try:
+            said = save_as(view, target)
+        finally:
+            undo()
+        there = os.path.lexists(target)
+        check("row 144: the copy over fails, %s target: %s" % (
+                  "an existing" if existed else "a new",
+                  "left, the line says what it holds" if existed
+                  else "removed, \"nothing was written there\""),
+              (there if existed else not there)
+              and view.file_name() == path and unwritten(view) == 1
+              and any("could not write the annotations" not in m
+                      and ("not a PDF" in m if existed else
+                           "nothing was written there" in m) for m in said),
+              "there=%s said=%r" % (there, said[-1:]))
+        save_as_oracle(144, target)
+
+
+@row(150)
+def _():
+    # 14.23.3 (a): a Save As of a restored tab still loading, its marks in
+    # the mirror only: refused "loading", the marks kept, nothing at the
+    # target. Revert: no _not_ready on the Save As path (Z5: the marks
+    # erased) -- with C1's layout test (every Save As) also gone; either
+    # alone refuses.
+    reset()
+    path = copy_of("loading save as.pdf")
+    original, viewer = open_tab(path)
+    mark(viewer)
+    view = clone(original)
+    BACKEND.gate.clear()
+    close(original, "nein")
+    sublime.drain()
+    target = os.path.join(os.path.dirname(path), "too early.pdf")
+    try:
+        said = save_as(view, target)
+    finally:
+        BACKEND.gate.set()
+    run_for(1500)
+    check("row 150: a Save As while the heir still loads, its mark in the "
+          "mirror: refused \"loading\", the mark kept, nothing at the target",
+          not os.path.lexists(target) and unwritten(view) == 1
+          and view.file_name() == path and len(BOXES) == 1,
+          "there=%s pending=%d name=%s %r" % (
+              os.path.lexists(target), unwritten(view),
+              os.path.basename(view.file_name() or ""), said[-1:]))
+    save_as_oracle(150, target)
+
+
+@row(151)
+def _():
+    # 14.23.3 (b): exactly the marks write_copy wrote are booked. A mark
+    # forced into the pending list between write_copy and the post (the
+    # harness bypasses X) stays pending and is not booked. Revert: booking
+    # the list as it is at on_post_save (Z6).
+    reset()
+    path = copy_of("exact booking.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    forced = R.PageAnnotation(1, "Highlight", [(72.0, 72.0, 200.0, 90.0)],
+                              "", V.HIGHLIGHT_COLOUR)
+    OTHER.plant["on_pre_save"] = lambda v: viewer.pending.append(
+        V.PendingMark("add", forced))
+    target = os.path.join(os.path.dirname(path), "booked.pdf")
+    try:
+        save_as(view, target)
+    finally:
+        OTHER.plant.clear()
+    held = [m.annot for m in viewer.pending]
+    check("row 151: a mark forced in after write_copy: still pending, not "
+          "booked; the copy holds the one written",
+          annots(target) == before + 1 and any(a is forced for a in held)
+          and not any(a is forced for a in viewer.made),
+          "%d -> %d pending=%d made=%d" % (before, annots(target),
+                                           len(held), len(viewer.made)))
+    save_as_oracle(151, target)
+
+
+@row(153)
+def _():
+    # C2: a Save As whose own write fails, the target unchanged (another
+    # program holds an existing PDF there): nothing over it, back on the
+    # document, dirty, the line. The F9 arm: Sublime's in-place write fails
+    # part way over an existing target, a prefix of the page lines left
+    # there; the copy goes over it and the Save As succeeds; with the copy
+    # failing too, "not a PDF: it holds what the Save As left there".
+    # Reverts: copying over regardless (Z8); 14.23.17.17's UTF-8 content
+    # test (the prefix read as "did not land", "nothing was written").
+    reset()
+    path = copy_of("own write fails.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(os.path.dirname(path), "someone else's.pdf")
+    shutil.copy(SMALL, target)
+    theirs = read(target)
+    held_by_another(target)
+    try:
+        said = save_as(view, target)
+    finally:
+        release_others()
+    check("row 153: the Save As's own write fails: the target untouched, back "
+          "on the document, dirty, \"left it as it is\"",
+          read(target) == theirs and view.file_name() == path
+          and view.is_dirty() and unwritten(view) == 1
+          and any("left it as it is" in m for m in said),
+          "unchanged=%s name=%s %r" % (read(target) == theirs,
+                                       os.path.basename(view.file_name()),
+                                       said[-1:]))
+    save_as_oracle(153, target)
+    for copy_fails in (False, True):
+        reset()
+        path = copy_of("f9 %s.pdf" % copy_fails)
+        view, viewer = open_tab(path)
+        before = annots(path)
+        mark(viewer)
+        target = os.path.join(os.path.dirname(path), "old draft %s.txt"
+                              % copy_fails)
+        with open(target, "w") as fh:
+            fh.write("an old draft he chose to replace\n" * 40)
+        PARTIAL.add(target)
+        undo = copy_over_fails("at the open") if copy_fails else (
+            lambda: None)
+        try:
+            said = save_as(view, target)
+        finally:
+            undo()
+        if copy_fails:
+            ok = (view.file_name() == path and unwritten(view) == 1
+                  and any("is not a PDF: it holds what the Save As left "
+                          "there" in m for m in said))
+        else:
+            ok = (annots(target) == before + 1 and is_pdf(target)
+                  and view.file_name() == target and not unwritten(view))
+        check("row 153: F9, Sublime's in-place write fails part way: %s" % (
+                  "the copy fails too: \"not a PDF: it holds what the Save "
+                  "As left there\"" if copy_fails else
+                  "the copy goes over the prefix, the Save As succeeds"),
+              ok, "said=%r name=%s" % (said[-1:],
+                                       os.path.basename(view.file_name())))
+        save_as_oracle(153, target)
+
+
+@row(173)
+def _():
+    # E9 (C2): a third party's change to the target while write_copy runs,
+    # Sublime's own write then failing at that party's hold: PdfPane's copy
+    # never goes over it. And round 3's real host: the find panel's decoys
+    # laid ("Lemma", "Theorem 3.2") over 0.5-2 KB targets, a PDF and a text
+    # file. Reverts: the identity taken before write_copy (copied over the
+    # change); no clear at pre (the host in T: ink in the hundreds, the
+    # small target copied over).
+    cases = [("a document", "PdfPane's notes.pdf", None, None)]
+    for query in ("Lemma", "Theorem 3.2"):
+        for name, source in sorted(SMALL_TARGETS.items()):
+            cases.append(("a small PDF", name, source, query))
+        for name in sorted(SMALL_TEXTS):
+            cases.append(("a small text", name, None, query))
+    for kind, name, source, query in cases:
+        reset()
+        path = copy_of("third party %s %s.pdf" % (name, query))
+        view, viewer = open_tab(path)
+        mark(viewer)
+        if query:
+            lay_host(view, viewer, query)
+        target = os.path.join(os.path.dirname(path), name)
+        with open(target, "wb") as fh:
+            fh.write(b"%PDF-1.4 placeholder\n" * 3)
+        real = viewer.write_copy
+
+        def their_change(into, real=real, target=target, source=source,
+                         name=name):
+            done = real(into)
+            # Their program writes the target, and keeps it open for writing.
+            if source:
+                shutil.copyfile(source, target)
+            elif name in SMALL_TEXTS:
+                with open(target, "w") as fh:
+                    fh.write(SMALL_TEXTS[name])
+            else:
+                shutil.copyfile(SMALL, target)
+            held_by_another(target)
+            return done
+        viewer.write_copy = their_change
+        try:
+            said = save_as(view, target)
+            theirs = read(target)
+        finally:
+            del viewer.write_copy
+            release_others()
+        check("row 173: a third party's change to %s (%s%s) during write_copy:"
+              " left as it is, \"left it as it is\"" % (
+                  name, kind, ", the host of %r laid" % query if query
+                  else ""),
+              view.file_name() == path and unwritten(view) == 1
+              and not read(target).startswith(b"\n")
+              and read(target) == theirs
+              and any("left it as it is" in m for m in said),
+              "%r" % said[-1:])
+        save_as_oracle(173, target)
+
+
+SHAPES = {
+    "UTF-8": lambda t: t.encode("utf-8"),
+    "UTF-8 with BOM": lambda t: b"\xef\xbb\xbf" + t.encode("utf-8"),
+    "CRLF": lambda t: t.replace("\n", "\r\n").encode("utf-8"),
+    "CR": lambda t: t.replace("\n", "\r").encode("utf-8"),
+    "UTF-16 LE with BOM": lambda t: t.encode("utf-16"),
+    "UTF-16 BE with BOM": lambda t: b"\xfe\xff" + t.encode("utf-16-be"),
+    "Hexadecimal (no bytes)": lambda t: b"",
+    "a final newline added": lambda t: (t + "\n").encode("utf-8"),
+    "trimmed": lambda t: t.rstrip("\n").encode("utf-8"),
+}
+
+
+@row(175)
+def _():
+    # C2: the outcome is only_page_lines, over the target as the model's
+    # Sublime wrote it in each shape (the host line cleared at pre, so T is
+    # n - 1 newlines): copied over in every encoding, line ending, BOM,
+    # Hexadecimal and trim; the no-host arms over five pages and over one
+    # (an empty T: check-2 F2). Left untouched, each with its line: absent
+    # (Sublime could not create it), an unchanged real PDF (held), page
+    # lines with a third party's bytes after them (f4p-file). F4: the
+    # buffer changed after the pre still copies over. Reverts: 14.23.17.17's
+    # UTF-8 decode; fe836d3's identity test; the dirty verdict; ink without
+    # its +4; 0x00 out of the byte set.
+    five = os.path.join(REPO, "tests", "fixtures", "slides.pdf")
+    one = os.path.join(ROOT, "one page.pdf")
+    if not os.path.exists(one):
+        R.subprocess.run(["mutool", "merge", "-o", one, FIXTURE, "1"],
+                         capture_output=True, timeout=120)
+    arms = [(shape, FIXTURE) for shape in SHAPES]
+    arms += [("UTF-8 with BOM", five), ("UTF-16 LE with BOM", five),
+             ("UTF-8 with BOM", one), ("UTF-8", one)]
+    for shape, source in arms:
+        reset()
+        path = copy_of("shape %s %d.pdf" % (shape, len(arms)), source)
+        view, viewer = open_tab(path)
+        before = annots(path)
+        mark(viewer)
+        target = os.path.join(os.path.dirname(path), "as %s.pdf" % shape)
+        SHAPE[0] = SHAPES[shape]
+        said = save_as(view, target)
+        check("row 175: Sublime's write as %s over %d page(s): copied over" % (
+                  shape, viewer.n_pages()),
+              annots(target) == before + 1 and is_pdf_any(target)
+              and view.file_name() == target and not unwritten(view),
+              "%d -> %d %r" % (before, annots(target), said[-1:]))
+        save_as_oracle(175, target)
+    reset()
+    path = copy_of("changed after the pre.pdf")
+    view, viewer = open_tab(path)
+    before = annots(path)
+    mark(viewer)
+    during(lambda: view.run_command("pdf_pane_splice", {"a": 0, "b": 0,
+                                                        "text": " "}))
+    target = os.path.join(os.path.dirname(path), "after the pre.pdf")
+    said = save_as(view, target)
+    check("row 175: F4, the buffer changed after the pre: copied over",
+          annots(target) == before + 1 and view.file_name() == target,
+          "%d -> %d %r" % (before, annots(target), said[-1:]))
+    save_as_oracle(175, target)
+    for case in ("absent", "an unchanged real PDF", "page lines and their "
+                 "bytes"):
+        reset()
+        path = copy_of("untouched %s.pdf" % case)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        where = folder()
+        target = os.path.join(where, "untouched.pdf")
+        if case == "absent":
+            os.chmod(where, 0o555)      # Sublime cannot create it there
+        elif case == "an unchanged real PDF":
+            shutil.copy(SMALL, target)
+            held_by_another(target)
+        else:
+            AFTER_WRITE.append(lambda at, target=target: at == target and (
+                open(at, "ab").write(b"their own bytes, appended")))
+        try:
+            said = save_as(view, target)
+        finally:
+            os.chmod(where, 0o755)
+            release_others()
+        word = ("did not create" if case == "absent"
+                else "left it as it is")
+        check("row 175: %s: untouched, back on the document, \"%s\"" % (
+                  case, word),
+              view.file_name() == path and unwritten(view) == 1
+              and any(word in m for m in said), "%r" % said[-1:])
+        save_as_oracle(175, target)
+
+
+def is_pdf_any(path):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(5).startswith(b"%PDF")
+    except OSError:
+        return False
+
+
+@row(177)
+def _():
+    # C2 bounded (c6): a 300 MB sparse target whose write failed: one stat,
+    # nothing read; a target of exactly cap bytes: at most cap + 1 read.
+    # Revert: reading the whole target.
+    for size in ("300 MB", "cap"):
+        reset()
+        path = copy_of("bounded %s.pdf" % size)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(os.path.dirname(path), "big %s.bin" % size)
+        cap = savenet.page_line_bounds(page_lines_of(viewer))[0]
+        with open(target, "wb") as fh:
+            if size == "300 MB":
+                fh.truncate(300 * 1024 * 1024)
+            else:
+                fh.write(b"x" * cap)    # a document, cap bytes long
+        held_by_another(target)
+        stats, reads = [], []
+
+        def counted_stat(name):
+            stats.append(name)
+            return os.stat(name)
+
+        class Counted:
+            def __init__(self, name, mode):
+                self.fh = open(name, mode)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.fh.close()
+
+            def read(self, n=-1):
+                data = self.fh.read(n)
+                reads.append(len(data))
+                return data
+
+        def counted(target, text, real=_only_page_lines):
+            return real(target, text, stat=counted_stat, opener=Counted)
+        savenet.only_page_lines = counted
+        try:
+            said = save_as(view, target)
+        finally:
+            savenet.only_page_lines = _only_page_lines
+            release_others()
+        bound = 0 if size == "300 MB" else cap + 1
+        check("row 177: a %s target whose write failed: one stat, at most %d "
+              "bytes read" % (size, bound),
+              len(stats) >= 1 and sum(reads) <= bound
+              and view.file_name() == path and unwritten(view) == 1,
+              "stats=%d read=%d %r" % (len(stats), sum(reads), said[-1:]))
+        os.remove(target)
+
+
+@row(178)
+def _():
+    # C1: a Save As is refused while its buffer is not page lines -- a
+    # read-back in flight, buffer_is_ours() False, and (check-2 F1) an
+    # unmarked tab whose Viewer has no layout: the T-child, the model's
+    # write abandoned (nothing at the target), the line, the marks kept.
+    # Reverts: no refusal (the in-flight buffer's bytes at the target); the
+    # layout test only with marks (the unmarked arm: T the PDF's bytes).
+    for case in ("a read-back in flight", "not page lines",
+                 "an unmarked tab with no layout"):
+        reset()
+        path = copy_of("not page lines %s.pdf" % case)
+        if case == "an unmarked tab with no layout":
+            original, viewer = open_tab(path)
+            view = clone(original)
+            BACKEND.gate.clear()
+            close(original, "nein")
+            sublime.drain()
+        else:
+            view, viewer = open_tab(path)
+            mark(viewer)
+            if case == "a read-back in flight":
+                READ_MS[0] = 4000
+                mark(viewer)
+                menu_save(view)         # its read-back now in flight
+                mark(viewer)
+            else:
+                view.buf.text = read(path).decode("latin-1")
+        target = os.path.join(os.path.dirname(path), "too soon.pdf")
+        try:
+            del STATUS[:]
+            view.buf.name = target
+            menu_save(view)
+            said = list(STATUS)
+        finally:
+            BACKEND.gate.set()
+        here = os.path.lexists(target)
+        run_for(5000)
+        check("row 178: a Save As with %s: refused, nothing at the target, "
+              "\"Save As again in a moment\"" % case,
+              not here and view.file_name() == path
+              and any("Save As again in a moment" in m for m in said),
+              "there=%s name=%s %r" % (here, os.path.basename(
+                  view.file_name() or ""), said[-1:]))
+        save_as_oracle(178, target)
+
+
+@row(179)
+def _():
+    # C4, F6's ladder when the copy over fails: a new target removed (at
+    # the open, part way), "nothing was written there"; an existing one
+    # holding Sublime's page lines (the copy fails at the open): "not a
+    # PDF: it holds what the Save As left there"; part way: "an incomplete
+    # file"; after its last byte: equal to the copy, a success (C-46).
+    # Revert: the is_pdf_file labelling.
+    arms = (("a new", "at the open", "nothing was written there"),
+            ("a new", "part way", "nothing was written there"),
+            ("an existing", "at the open", "holds what the Save As left "
+             "there"),
+            ("an existing", "part way", "holds an incomplete file"),
+            ("an existing", "after the last byte", None))
+    for which, how, words in arms:
+        reset()
+        path = copy_of("ladder %s %s.pdf" % (which, how))
+        view, viewer = open_tab(path)
+        before = annots(path)
+        mark(viewer)
+        target = os.path.join(os.path.dirname(path), "ladder.pdf")
+        if which == "an existing":
+            with open(target, "w") as fh:
+                fh.write("his notes, replaced on purpose\n")
+        undo = copy_over_fails(how)
+        try:
+            said = save_as(view, target)
+        finally:
+            undo()
+        if words is None:
+            ok = (annots(target) == before + 1 and view.file_name() == target
+                  and not unwritten(view))
+        else:
+            ok = (view.file_name() == path and unwritten(view) == 1
+                  and any(words in m for m in said)
+                  and os.path.lexists(target) == (which == "an existing"))
+        check("row 179: the copy over fails %s, %s target: %s" % (
+                  how, which, words or "equal to the copy: a success"),
+              ok, "%r" % said[-1:])
+        save_as_oracle(179, target)
+
+
+class Watcher:
+    """The find wiring of a tab whose panel is up with a query, as far as
+    the host line goes (findui's _Tab): rewritten lays the decoys again."""
+
+    def __init__(self, view, viewer, query):
+        self.view, self.viewer, self.query = view, viewer, query
+        self.up = True
+        self.calls = 0
+
+    def active(self):
+        return self.up
+
+    def rewritten(self):
+        self.calls += 1
+        self.lay()
+
+    def lay(self):
+        import PdfPane.findui as F
+        F._ensure_suffix(WIN, self.view, self.viewer, self.query)
+        self.viewer.suffix_watcher = self    # _tab hands it findui's own
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+@row(191)
+def _():
+    # C1 (round 3): every save's keyed pre clears the find panel's host
+    # line first -- a plain save, a refusal, a Save As -- so the decoy, the
+    # refusal's write and the Save As target get n - 1 page lines; a find
+    # keystroke in the gap lays nothing; at X's end the relay lays the
+    # decoys again with the panel up, and not with it closed. On a
+    # Hexadecimal-loaded tab with a host that is not hex, no box (R37).
+    # Reverts: the clear on Save As only (the plain save's decoy carries
+    # the host; the hex box); no relay; laying allowed in the gap.
+    import PdfPane.findui as F
+    for kind in ("a plain save", "a refusal", "a Save As",
+                 "a plain save, the panel closed", "a plain save, a hex tab"):
+        reset()
+        path = copy_of("host %s.pdf" % kind.replace(",", ""))
+        view, viewer = open_tab(path)
+        mark(viewer)
+        watcher = Watcher(view, viewer, "Lemma")
+        F._TABS.pop(view.id(), None)
+        watcher.lay()
+        laid = viewer.owns_suffix
+        if "closed" in kind:
+            watcher.up = False
+        if "hex" in kind:
+            view.buf.hexadecimal = True
+        if kind == "a refusal":
+            flush_fails(path)
+        gap = []
+
+        def keystroke():
+            watcher.lay()
+            gap.append(viewer.host_text)
+        during(keystroke)
+        try:
+            if kind == "a Save As":
+                target = os.path.join(os.path.dirname(path), "host copy.pdf")
+                view.buf.name = target
+            menu_save(view)
+        finally:
+            BACKEND.write_fails = None
+        written = [text for _at, text in TEXTS]
+        run_for(4000)
+        sublime.drain()
+        relaid = viewer.owns_suffix
+        boxes = [p for p in PROMPTS if p[0] == "X"]
+        want = page_lines_of(viewer)
+        check("row 191: %s with the find's decoys laid: Sublime writes %d "
+              "page lines and no host, nothing laid in the gap, %s" % (
+                  kind, viewer.n_pages() - 1,
+                  "laid again by the relay" if watcher.up else
+                  "left to the next act"),
+              laid and written and all(t == want for t in written)
+              and gap == [None] and relaid == watcher.up
+              and (watcher.calls >= 1) == watcher.up and not boxes,
+              "laid=%s writes=%r gap=%r relaid=%s relays=%d boxes=%r" % (
+                  laid, [len(t) for t in written], gap, relaid,
+                  watcher.calls, boxes))
+    # R41: the clear's splice is on Sublime's undo stack. No undo route
+    # brings the host line back past the buffer's repair, or a dirty dot
+    # onto a tab whose marks are written: ctrl+z is PdfPane's own while the
+    # tab names its PDF; in a save's gap it is Sublime's (A1), and Edit >
+    # Undo may be (unmeasured) -- both meet a read-only buffer. With the
+    # UNREAL option that Sublime's undo ignores read-only, the stack's
+    # entries come back and the repair puts page lines over them.
+    for ignores in (False, True):
+        for route in ("ctrl+z in the gap", "Edit > Undo after the save"):
+            reset()
+            UNDO_IGNORES_READ_ONLY[0] = ignores
+            path = copy_of("undo %s %s.pdf" % (ignores, route.replace(
+                ">", "")))
+            view, viewer = open_tab(path)
+            mark(viewer)
+            watcher = Watcher(view, viewer, "Lemma")
+            F._TABS.pop(view.id(), None)
+            watcher.lay()
+            watcher.up = False          # the panel closed: nothing relays
+
+            undone = []
+
+            def native_undo(view=view, hooked=True):
+                before = view.buf.text
+                if not hooked or L.on_text_command(view, "undo", {}) is None:
+                    view.run_command("undo")
+                undone.append(view.buf.text != before)
+            if route == "ctrl+z in the gap":
+                during(native_undo)
+            menu_save(view)
+            run_for(2500)
+            if route != "ctrl+z in the gap":
+                native_undo(hooked=False)       # the menu: no command hook
+            for _ in range(3):
+                run_for(500)
+                viewer.poll()
+                sublime.drain()
+            check("row 191: R41, %s%s: no host line, page lines, no dirty "
+                  "dot on the saved tab" % (
+                      route, " [UNREAL option: undo ignores read-only]"
+                      if ignores else ""),
+                  viewer.buffer_is_ours() and viewer.host_text is None
+                  and view.buf.text == page_lines_of(viewer)
+                  and not view.is_dirty() and not unwritten(view)
+                  and undone == [ignores],
+                  "undone=%r ours=%s host=%r text=%d dirty=%s" % (
+                      undone, viewer.buffer_is_ours(), viewer.host_text,
+                      len(view.buf.text), view.is_dirty()))
+
+
+@row(192)
+def _():
+    # C2 (round 3, landed finding 2): the outcome's stat raises
+    # PermissionError (R34: an existing file's \\wsl.localhost\...\mnt\c
+    # spelling), and in a second arm its read raises: the target untouched,
+    # back on the document, the "could not read X ... may hold" line, no
+    # raise out of on_post_save. Reverts: the error mapped to False ("left
+    # it as it is" over the model's page lines: row 176); the error raised
+    # (the tab left named after the target).
+    for where in ("the stat", "the read"):
+        reset()
+        path = copy_of("unreadable %s.pdf" % where)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(os.path.dirname(path), "over wsl.pdf")
+
+        def denied(*args, **kwargs):
+            UNREADABLE.append(where)
+            raise PermissionError(13, "Permission denied", target)
+
+        def unreadable(target, text, real=_only_page_lines):
+            return real(target, text,
+                        stat=denied if where == "the stat" else os.stat,
+                        opener=denied if where == "the read" else open)
+        del UNREADABLE[:]
+        savenet.only_page_lines = unreadable
+        try:
+            said = save_as(view, target)
+        finally:
+            savenet.only_page_lines = _only_page_lines
+        check("row 192: %s raises: the target untouched, back on the "
+              "document, \"could not read\"" % where,
+              read(target) == WRITTEN.get(target) and view.file_name() == path
+              and unwritten(view) == 1 and not RAISED
+              and any("could not read over wsl.pdf" in m for m in said),
+              "name=%s raised=%r %r" % (os.path.basename(view.file_name()),
+                                        RAISED, said[-1:]))
+        save_as_oracle(192, target)
+        del UNREADABLE[:]
+    # R42 (measured on the rig): an existing file's \\wsl.localhost\...\mnt\c
+    # spelling -- os.path.exists answers False, stat and open raise 13, and
+    # Sublime's write never lands (U). Nothing raises, the target is never
+    # taken for one the Save As made (no removal), and the line is C2's
+    # "could not read".
+    reset()
+    path = copy_of("over wsl mnt c.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(os.path.dirname(path), "his existing.pdf")
+    shutil.copy(SMALL, target)
+    theirs = read(target)
+    held_by_another(target)
+    real_exists = os.path.exists
+
+    def denied(*args, **kwargs):
+        UNREADABLE.append("R42")
+        raise PermissionError(13, "Permission denied", target)
+    os.path.exists = lambda name: False if name == target else real_exists(
+        name)
+    savenet.only_page_lines = lambda target_, text, real=_only_page_lines: (
+        real(target_, text, stat=denied, opener=denied))
+    try:
+        said = save_as(view, target)
+    finally:
+        os.path.exists = real_exists
+        savenet.only_page_lines = _only_page_lines
+        release_others()
+    check("row 192: R42, exists False, stat and open raising 13, the write "
+          "failed: nothing raised, the target his, \"could not read\"",
+          read(target) == theirs and view.file_name() == path
+          and unwritten(view) == 1 and not RAISED
+          and any("could not read his existing.pdf" in m for m in said),
+          "name=%s raised=%r %r" % (os.path.basename(view.file_name()),
+                                    RAISED, said[-1:]))
+    save_as_oracle(192, target)
+    del UNREADABLE[:]
 
 
 # ----------------------------------- the note's commit (step 10; part B)

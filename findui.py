@@ -1141,7 +1141,13 @@ def _ensure_suffix(window, view, viewer, text):
     this tab's own host line if it has one, else on the reader's page.
     `text` is the field's, whoever named the query: the decoys are there
     for Sublime's own find, which searches the field.
+
+    Not while the tab's save is open or its read-back in flight (X): the
+    save's pre cleared the host line so that Sublime writes page lines
+    alone, and its end lays them again (C1, round 3; viewer.relay_host).
     """
+    if V.reading_back(view):
+        return
     tab = _tab(view, viewer)
     if viewer.owns_suffix and tab.layout is not None \
             and tab.layout.query == text:
@@ -1155,8 +1161,11 @@ def _lay(window, view, viewer, query, page):
     """The decoys for `query` on page `page`'s line, folded and parked.
 
     The region laid, or None: an empty or multi-line query gets no decoys
-    (rule 8), and a splice that did not take leaves nothing laid.
+    (rule 8), a splice that did not take leaves nothing laid, and nothing
+    is laid while the tab's save is open or its read-back in flight (C1).
     """
+    if V.reading_back(view):
+        return None
     tab = _tab(view, viewer)
     # The calibration's regions describe the decoys it was sent over.
     _state(window).calibration = None
