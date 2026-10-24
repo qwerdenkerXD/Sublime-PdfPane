@@ -1157,6 +1157,26 @@ def write_pending(backend, path, password, marks, author, edit_mode):
     return written, edits, len(done.changed), done
 
 
+def orphan_lines(done):
+    """One console line per op a flush's script could not fit to the file
+    (M6), with any typed text: the tab's flush prints them (_orphan), and
+    so does a print's flush into its copy (review F8 4)."""
+    sent = getattr(done, "sent", None)
+    if not sent or not done.orphans:
+        return []
+    lines = []
+    for op, index, why in done.orphans:
+        mark = sent[op][index]
+        lines.append("PdfPane: not written (%s): %s on page %d, %s%s"
+                     % ("its page is gone" if why == "page"
+                        else "changed by another program", mark.annot.kind,
+                        mark.annot.page + 1, "object %d" % mark.annot.obj
+                        if mark.annot.obj else "a new mark",
+                        " -- your text: %s" % json.dumps(mark.text or "")
+                        if mark.op == "note" else ""))
+    return lines
+
+
 # --------------------------------------------------------------- heartbeat
 
 def ensure_ticking():
@@ -4056,18 +4076,11 @@ class Viewer:
         the pending list -- not onto `undone`, a redo would apply them
         again -- one console line each, with any typed text, and the
         tab's line once."""
-        sent = getattr(done, "sent", None)
-        if not sent or not done.orphans:
+        lines = orphan_lines(done)
+        if not lines:
             return
-        for op, index, why in done.orphans:
-            mark = sent[op][index]
-            print("PdfPane: not written (%s): %s on page %d, %s%s"
-                  % ("its page is gone" if why == "page"
-                     else "changed by another program", mark.annot.kind,
-                     mark.annot.page + 1, "object %d" % mark.annot.obj
-                     if mark.annot.obj else "a new mark",
-                     " -- your text: %s" % json.dumps(mark.text or "")
-                     if mark.op == "note" else ""))
+        for line in lines:
+            print(line)
         self._set_sync_status(
             "PdfPane: %d of your change(s) no longer fit %s (it was changed "
             "by another program) -- they were not written; the console "

@@ -1523,6 +1523,32 @@ if mupdf is not None:
           [m.op for m in viewer.pending] == ["add", "remove", "note"]
           and blue.contents != "edited for the print")
 
+    # T7c (review F8 4): a pending edit that no longer fits the file is
+    # not on the paper, and the console says so, as master did -- the
+    # print's flush orphans it, and its line names it with his text.
+    # Revert: the print path ignoring its flush's orphans (silent).
+    import copy
+    reset()
+    shutil.copyfile(os.path.join(FIX, "print", "annot-flags.pdf"), flags)
+    view = View(window, file_name=flags, settings={"pdf_pane_path": flags})
+    viewer = FakeViewer(view, flags, mupdf, boxes=mupdf.geometry(flags))
+    V.VIEWERS[view.id()] = viewer
+    blue = sorted(mupdf.annotations(flags), key=lambda a: a.rects[0][0])[2]
+    stale = copy.copy(blue)
+    stale.contents = "what the file said before another program"
+    viewer.pending = [V.PendingMark("note", stale, "his print edit")]
+    with quiet() as said:
+        html_print(view)
+        job = PR._job
+        wait_job(job, 60)
+    said = said.getvalue()
+    check("T7c a pending edit that no longer fits: the print runs, and the "
+          "console names it with his text",
+          job.final == "done" and "1 of your unsaved change(s) are not in "
+          "the print" in said and "not written (changed by another "
+          "program): %s on page 1, object %d -- your text: \"his print "
+          "edit\"" % (blue.kind, blue.obj) in said, said[-400:])
+
 
 # ---------------------------------------------------------------- the end
 

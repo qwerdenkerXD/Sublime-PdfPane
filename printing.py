@@ -692,9 +692,9 @@ class Job:
         self._open()
         if self.marks:
             try:
-                self._call(V.write_pending, self.backend, source,
-                           self.password, self.marks, self.author,
-                           self.edit_mode)
+                done = self._call(V.write_pending, self.backend, source,
+                                  self.password, self.marks, self.author,
+                                  self.edit_mode)[3]
             except R.PrintCancelled:
                 raise
             except Exception:
@@ -702,6 +702,15 @@ class Job:
                       "into the print copy:")
                 traceback.print_exc()
                 raise _Refused(MARKS_FAILED, MARKS_WORDS)
+            # What no longer fits the file is not on the paper, and the
+            # console says which (review F8 4; master said it too).
+            lines = V.orphan_lines(done)
+            if lines:
+                print("PdfPane: %d of your unsaved change(s) are not in the "
+                      "print -- they no longer fit %s:"
+                      % (len(lines), self.name))
+                for line in lines:
+                    print(line)
         self._check()
         if not self._call(self.backend.prepare_print, self.runner, source,
                           self.password):
