@@ -7788,12 +7788,20 @@ def _():
     viewer.add_pending(R.PageAnnotation(
         0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
     kept = V.save_reason(view)
+    line = view.get_status("pdfpane_save") or ""
     check("row 205 (c): a target named like the PDF in another folder: the "
           "refresh keeps the target, by its path",
-          kept == ("missing", target) and os.path.isfile(path)
-          and "your 2 marks are not in same name.pdf" in
-          (view.get_status("pdfpane_save") or ""),
-          repr((kept, view.get_status("pdfpane_save"))))
+          kept == ("missing", target) and os.path.isfile(path),
+          repr((kept, line)))
+    # (d) The review's row 904, by its text: the line names that target
+    # with its folder, so it never reads as the PDF's ("not in same
+    # name.pdf yet" is what the PDF's own line would say). Revert: the
+    # basename only.
+    check("row 205 (d): the line names the target with its folder, never "
+          "as the PDF",
+          "your 2 marks are not in same name.pdf (in %s) yet"
+          % os.path.dirname(target) in line
+          and "not in same name.pdf yet" not in line, repr(line))
     # (b) A line said of the PDF follows the PDF's name: a ctrl+s refused
     # at a read-only PDF, the PDF renamed and followed, one more mark: the
     # refresh names it as it is called now. Revert: the name kept always

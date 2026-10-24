@@ -8149,6 +8149,7 @@ def set_save_status(view, reason, name, at=None):
     `at` is the path of the file the cause was found at when that is not
     the PDF -- a Save As's target -- and is kept for the refresh; without
     it, the line is the PDF's, which a refresh names as it is called then.
+    A target with the PDF's file name is named with its folder.
 
     `view` is the keyed tab, and the count is its own (twins are B6). The
     words are each view's: the keyed tab with no loaded Viewer is "this
@@ -8161,8 +8162,14 @@ def set_save_status(view, reason, name, at=None):
     opened = any(_loaded_viewer(other) for other in views)
     # Kept only for another file than the PDF, by its path, so a refresh
     # after a rename names the PDF as it is called now.
-    elsewhere = (at if at and at != view.settings().get("pdf_pane_path")
-                 else "")
+    pdf = view.settings().get("pdf_pane_path") or ""
+    elsewhere = at if at and at != pdf else ""
+    if elsewhere and os.path.basename(elsewhere) == os.path.basename(pdf):
+        # A target with the PDF's own file name (a backup copy elsewhere):
+        # named with its folder, so the line never reads as the PDF's
+        # (review round 2, N2).
+        name = "%s (in %s)" % (os.path.basename(elsewhere),
+                               os.path.dirname(elsewhere))
     line = None
     for other in views:
         here = (bool(other.settings().get("pdf_pane_path"))
