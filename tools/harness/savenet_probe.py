@@ -4756,6 +4756,151 @@ def _():
                                 beside, held, fired))
 
 
+OVERWRITE_ROUTES = {
+    "File > Save": menu_save,
+    "ctrl+w, Ja": lambda view: close(view, "ja") == "closed",
+    "Save All": lambda view: close_all(WIN, "save_all"),
+}
+
+
+def overwrite_case(name, atomic_on, answer="overwrite", reader=False):
+    """A read-only marked tab, his atomic_save `atomic_on`, W answered
+    `answer`: (path, the tab, what each pre saw -- PdfPane's holds open, the
+    attribute writable --, what each post left -- the holds, the line).
+    The listener after PdfPane's records them. `reader`: another program
+    reads the PDF meanwhile, sharing reading only (a viewer's lock: IX can
+    still hold it)."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    if reader:
+        another_program(path)
+    ATOMIC[0] = atomic_on
+    W_ANSWER[0] = answer
+    at_pre, at_post = [], []
+    OTHER.plant["on_pre_save"] = lambda v: at_pre.append(
+        (len(ours()), os.access(path, os.W_OK)))
+    OTHER.plant["on_post_save"] = lambda v: at_post.append(
+        (len(ours()), line(v)))
+    del LOG[:], BOXES[:], PROMPTS[:]
+    return path, view, at_pre, at_post
+
+
+def end_overwrite_case():
+    OTHER.plant.clear()
+    for handle in list(FOREIGN):
+        WINAPI.CloseHandle(handle)
+        FOREIGN.discard(handle)
+
+
+@row(167)
+def _():
+    # A7 (14.23.17.1; R29, R1 (d)): each hold ends at its own save's
+    # on_post_save, and W comes after it. Overwrite starts a new save whose
+    # pre still finds the PDF read-only (R29: Sublime clears the attribute
+    # after the pres): refused again under IX, with a hold of its own, so
+    # its write fails at the hold and nothing reaches the PDF; the
+    # attribute is clear afterwards, the tab dirty, the mark pending. With
+    # his atomic_save true (no Y before step 9b): the T-child (step 9a), U
+    # "path not found", no W, no retry. Revert: the retry's pre takes no
+    # hold (its write, after the attribute is cleared, puts page lines over
+    # the PDF).
+    for atomic_on in (False, True):
+        for route, act in OVERWRITE_ROUTES.items():
+            reset()
+            path, view, at_pre, at_post = overwrite_case(
+                "overwrite %s %s.pdf" % (atomic_on, route.replace(">", "")),
+                atomic_on)
+            before = read(path)
+            try:
+                went = act(view)
+            finally:
+                end_overwrite_case()
+            tried, landed = writes_at(path)
+            posted = [n for n, _line in at_post]
+            if not atomic_on:
+                shape = (at_pre == [(1, False), (1, False)]
+                         and posted == [0, 0] and tried == 2
+                         and PROMPTS == [("W", os.path.basename(path))]
+                         and os.access(path, os.W_OK))
+            else:
+                shape = (at_pre == [(0, False)] and posted == [0]
+                         and not PROMPTS and not tried
+                         and view.buf.failed == "missing"
+                         and not os.access(path, os.W_OK))
+            check("row 167: Overwrite, %s, his atomic_save %s: %s" % (
+                      route, "true" if atomic_on else "false",
+                      "the T-child, U only, no W and no retry" if atomic_on
+                      else "each pre holds, each post releases before W, "
+                      "the retry refused at its hold"),
+                  shape and not went and not landed and BOXES == [path]
+                  and read(path) == before and not ours()
+                  and view.file_name() == path and view.is_dirty()
+                  and unwritten(view) == 1,
+                  "went=%s pres=%r posts=%r %r writes=%d/%d boxes=%d "
+                  "failed=%s" % (went, at_pre, posted, PROMPTS, landed, tried,
+                                 len(BOXES), view.buf.failed))
+            writable(path)
+
+
+@row(171)
+def _():
+    # A17 (14.23.17.1, C-35): a refusal that found the PDF read-only reads
+    # its cause again at its post, AFTER its hold is released. The first
+    # post comes before W and keeps the read-only line; Overwrite's retry
+    # is refused, and at its post the attribute is gone: "PdfPane: X is
+    # writable now -- save again to write your marks", and the next ctrl+s
+    # writes the mark once. Abbrechen keeps the read-only line. A cause the
+    # re-read finds instead gets its own line (another program reading the
+    # PDF meanwhile: "open in another program"). His atomic_save true: the
+    # T-child, no W, no "writable now". Reverts: the re-read before the
+    # release (it finds PdfPane's own hold: "open in another program"); the
+    # line shown at the first post.
+    now = "is writable now -- save again to write your marks"
+    arms = (("Overwrite", False, "overwrite", False),
+            ("Abbrechen", False, "abbrechen", False),
+            ("Overwrite, another program reading it", False, "overwrite",
+             True),
+            ("Overwrite, his atomic_save true", True, "overwrite", False))
+    for arm, atomic_on, answer, reader in arms:
+        reset()
+        path, view, at_pre, at_post = overwrite_case(
+            "writable now %s.pdf" % arm.replace(",", ""), atomic_on, answer,
+            reader)
+        name = os.path.basename(path)
+        try:
+            menu_save(view)
+        finally:
+            end_overwrite_case()
+        lines = [text for _n, text in at_post]
+        first = bool(lines) and "found it read-only" in lines[0]
+        last = line(view)
+        if arm == "Overwrite":
+            want = (len(lines) == 2 and first
+                    and lines[1] == last == "PdfPane: %s %s" % (name, now))
+            said = "read-only, then \"writable now\""
+        elif reader:
+            want = (len(lines) == 2 and first and lines[1] == last
+                    and "found it open in another program" in last)
+            said = "read-only, then the re-read cause's own"
+        else:
+            want = len(lines) == 1 and first and lines[0] == last
+            said = "read-only, and no \"writable now\""
+        check("row 171: %s: the line at each post %s" % (arm, said), want,
+              "lines=%r" % lines)
+        before = annots(path)
+        ATOMIC[0] = False
+        writable(path)
+        ctrl_s(view)
+        check("row 171: %s: then writable, ctrl+s writes the mark once, the "
+              "line gone" % arm,
+              annots(path) == before + 1 and not unwritten(view)
+              and not line(view),
+              "%d -> %d pending=%d line=%r" % (before, annots(path),
+                                               unwritten(view), line(view)))
+
+
 # ----------------------------------------- the model's own rules, shown
 
 def hold_text(path):

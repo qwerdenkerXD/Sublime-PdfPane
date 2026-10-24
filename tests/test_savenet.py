@@ -260,6 +260,8 @@ class TestStatusLine(unittest.TestCase):
                    "when it is back",
         "noroom": "PdfPane: the last save attempt found no room in the temp "
                   "folder -- nothing was written",
+        "writable now": "PdfPane: thesis.pdf is writable now -- save again "
+                        "to write your marks",
     }
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
@@ -292,6 +294,8 @@ class TestStatusLine(unittest.TestCase):
         """Row 38: the verb agrees with the count, in every line that
         counts."""
         for reason in savenet.REASONS:
+            if reason == "writable now":
+                continue        # no count: the design's words (14.23.17.1)
             for opened in (True, False):
                 one = savenet.status_line(reason, 1, "thesis.pdf",
                                           opened=opened)
@@ -360,7 +364,7 @@ class TestStatusLine(unittest.TestCase):
         for reason, line in self.NO_VIEWER.items():
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False), line, reason)
-        for reason in ("not open", "loading", "noroom"):
+        for reason in ("not open", "loading", "noroom", "writable now"):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False),
                 self.TABLE[reason], reason)

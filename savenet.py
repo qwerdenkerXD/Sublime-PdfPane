@@ -206,8 +206,12 @@ REMEDIES = {
 REMEDIES["other"] = REMEDIES["denied"]
 
 # The reasons a line can be for: the two present states ("not open",
-# "loading"), "noroom", and the causes a save attempt found.
-REASONS = ("not open", "loading", "noroom") + tuple(sorted(FOUND))
+# "loading"), "noroom", the causes a save attempt found, and "writable
+# now": a refusal that found the PDF read-only, whose cause re-read after
+# its hold was released finds nothing (W's Overwrite cleared the attribute,
+# R29; design 14.23.17.1).
+REASONS = (("not open", "loading", "noroom", "writable now")
+           + tuple(sorted(FOUND)))
 
 
 def status_line(reason, n, name, here=True, opened=True):
@@ -231,6 +235,10 @@ def status_line(reason, n, name, here=True, opened=True):
     if reason == "noroom":
         return ("PdfPane: the last save attempt found no room in the temp "
                 "folder -- nothing was written")
+    if reason == "writable now":
+        # The design's words exactly (R32 reads them), with no count.
+        return ("PdfPane: %s is writable now -- save again to write your "
+                "marks" % name)
     cause = reason if reason in FOUND else "other"
     with_viewer, without = REMEDIES[cause]
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"

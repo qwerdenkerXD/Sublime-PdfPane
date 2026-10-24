@@ -676,6 +676,7 @@ class _Gap:
         self.decoy = None       # a diverted save's temp file
         self.holds = []         # IX's handles, each in at once (G rule 6)
         self.save_as = None     # (target, ours, the finished copy, existed)
+        self.reason = None      # a refusal's cause, as its line names it
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -1472,7 +1473,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                          "a view of it saves with atomic_save on"
                          if not in_place else "the hold did not check"
                          if handle is not None else "no handle"))
-        gap.kind = kind
+        gap.kind, gap.reason = kind, reason
         try:
             view.retarget(target)
         except Exception as e:               # an API that grew a guard
@@ -1849,7 +1850,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         write precedes its own post, R1), and the save's record is finished
         there, once (G'): the record leaves the ledger, its work's ending
         runs (_finish), and every hold is released and the decoy and the
-        Save As copy removed whatever that ending does (G rule 6)."""
+        Save As copy removed whatever that ending does (G rule 6). Then,
+        with nothing of PdfPane's holding the PDF, the line reads its cause
+        again (_read_cause_again)."""
         gap = V.SAVES.get(view.buffer_id())
         if gap is None:
             return
@@ -1857,8 +1860,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if gap.entries > 0:
             return
         del V.SAVES[view.buffer_id()]
+        keyed = self._keyed_view(view, gap)
         try:
-            self._finish(self._keyed_view(view, gap), gap)
+            self._finish(keyed, gap)
         finally:
             for handle in gap.holds:
                 savenet.release(handle)
@@ -1866,6 +1870,29 @@ class PdfPaneListener(sublime_plugin.EventListener):
             self._unlink_decoy(gap)
             if gap.save_as is not None:
                 self._discard_copy(gap.save_as[2])
+        self._read_cause_again(keyed, gap)
+
+    @staticmethod
+    def _read_cause_again(view, gap):
+        """A refusal that found the PDF read-only asks why_unwritable again,
+        AFTER the save's holds are released -- read before, it found
+        PdfPane's own hold and said "open in another program" (F4).
+        W's Overwrite starts a new save whose pre still finds the PDF
+        read-only, and Sublime clears the attribute only after it (R29,
+        9/9): that retry is refused too, and writes nothing (his decision,
+        D-6). So its post is where the attribute is first seen gone, and
+        the line says to save again (14.23.17.1, C-35). The first save's
+        post comes before W (R1 (d)), and keeps the read-only line. Any
+        other cause the re-read finds gets its own line."""
+        if gap.reason != "read-only" or not view.is_valid() \
+                or not V.unwritten(view):
+            return
+        cause = savenet.why_unwritable(gap.pdf)
+        if cause == "read-only":
+            return
+        line = V.set_save_status(view, cause or "writable now",
+                                 os.path.basename(gap.pdf))
+        print(line)
 
     @staticmethod
     def _keyed_view(view, gap):

@@ -1934,6 +1934,7 @@ class TestTheSaveNet(unittest.TestCase):
                  "PdfPaneListener._divert", "PdfPaneListener._undivert",
                  "PdfPaneListener.on_post_save", "PdfPaneListener._finish",
                  "PdfPaneListener._finish_save_as",
+                 "PdfPaneListener._read_cause_again",
                  "PdfPaneListener.on_pre_close",
                  "PdfPaneListener.on_post_text_command",
                  "PdfPaneRefuseSaveCommand.run", "_not_ready")
@@ -2052,6 +2053,23 @@ class TestTheSaveNet(unittest.TestCase):
                           if "gap.entries" in _code(node)},
                          {"PdfPaneListener._open",
                           "PdfPaneListener.on_post_save"})
+
+    def test_the_line_reads_its_cause_again_after_the_release(self):
+        """14.23.17.1 (C-35): after the finally that releases every hold,
+        never inside it; only for a refusal that found the PDF read-only,
+        and "writable now" only when the re-read finds nothing."""
+        post = self.PDFPANE["PdfPaneListener.on_post_save"]
+        code = _code(post)
+        tries = [sub for sub in ast.walk(post) if isinstance(sub, ast.Try)]
+        self.assertNotIn("_read_cause_again", ast.unparse(tries[0]))
+        self.assertLess(code.index("savenet.release(handle)"),
+                        code.index("self._read_cause_again(keyed, gap)"))
+        again = _code(self.PDFPANE["PdfPaneListener._read_cause_again"])
+        self.assertIn("gap.reason != 'read-only'", again)
+        self.assertIn("cause or 'writable now'", again)
+        self.assertEqual({name for name, node in self.PDFPANE.items()
+                          if "_read_cause_again" in _refs(node)},
+                         {"PdfPaneListener.on_post_save"})
 
     def test_the_keyed_pre_does_the_work_and_a_later_one_only_protects(self):
         """C-36 and 14.23.17.3: an unkeyed pre counts and acts on nothing;
