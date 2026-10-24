@@ -2214,7 +2214,11 @@ class TestTheSaveNet(unittest.TestCase):
         heir; follow_rename reads it when there is no Viewer."""
         attach = _code(self.VIEWER["attach"])
         self.assertLess(attach.index("follow_rename(view, name)"),
+                        attach.index("name_tab(view, path)"))
+        self.assertLess(attach.index("name_tab(view, path)"),
                         attach.index("is not there right now"))
+        self.assertIn("V.name_tab(view, path)",
+                      _code(self.PDFPANE["PdfPaneListener._undivert"]))
         self.assertIn("'pdf_pane_identity'",
                       _code(self.VIEWER["Viewer.stat"]))
         self.assertIn("view.settings().get('pdf_pane_identity')",

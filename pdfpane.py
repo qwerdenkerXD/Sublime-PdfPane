@@ -1899,20 +1899,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             if kind == "held":
                 self._repair(view)
             return None
-        # The caption first, then the file. A rename the tab followed left
-        # the old caption on it, and set_name clears file_name() on 4200
-        # (not on 4213), so the retarget has to come after it.
-        name = os.path.basename(path)
-        try:
-            if view.name() != name:
-                view.set_name(name)
-        except Exception:
-            pass                # a view is a view, but not always ours
-        try:
-            view.retarget(path)
-        except Exception as e:
-            print("PdfPane: could not put %s back on this tab (%s)"
-                  % (os.path.basename(path), e))
+        V.name_tab(view, path)
         landed = self._unlink_decoy(gap)
         quiet = False
         if kind == "refused":

@@ -7664,6 +7664,7 @@ def attach(view, password=None, unlockable=True, on_error=None):
     if not os.path.isfile(path) and name and name != path \
             and os.path.isfile(name) and follow_rename(view, name):
         path = name
+        name_tab(view, path)            # its caption too, as a save's
     if not os.path.isfile(path):
         _failed_at[view.id()] = file_state(path)
         message = ("PdfPane: %s is not there right now -- PdfPane: "
@@ -8137,6 +8138,24 @@ def own_name(view, name, path):
         view.settings().set("pdf_pane_path", name)
         return name
     return path
+
+
+def name_tab(view, path):
+    """Name the tab after `path`: its caption, then its file. A rename the
+    tab followed left the old caption on it, and set_name clears
+    file_name() on 4200 (not on 4213), so the retarget comes after it.
+    The save's put-back and attach's follow of a rename both end here, so
+    the tab never names a file that is not there."""
+    name = os.path.basename(path)
+    try:
+        if view.name() != name:
+            view.set_name(name)
+    except Exception:
+        pass                # a view is a view, but not always ours
+    try:
+        view.retarget(path)
+    except Exception as e:
+        print("PdfPane: could not put %s back on this tab (%s)" % (name, e))
 
 
 def follow_rename(view, new):

@@ -7371,13 +7371,15 @@ def _():
         before = annots(new)
         followed = (view.settings().get("pdf_pane_path") == new
                     and "was renamed to %s -- this tab follows it" % new_name
-                    in said and unwritten(view) == 1)
+                    in said and unwritten(view) == 1
+                    and view.name() == new_name)
         ctrl_s(view)
-        check("row 202 %s, then a restart: attach follows it; ctrl+s writes "
-              "the mark once into %s" % (case, new_name),
+        check("row 202 %s, then a restart: attach follows it, the caption "
+              "with it; ctrl+s writes the mark once into %s" % (case,
+                                                                 new_name),
               followed and annots(new) == before + 1 and not unwritten(view),
-              "followed=%s %d -> %d said=%r" % (followed, before, annots(new),
-                                                said[-160:]))
+              "followed=%s caption=%r %d -> %d said=%r" % (
+                  followed, view.name(), before, annots(new), said[-160:]))
     for other in ("a decoy left by a crash", "a different Thesis.pdf"):
         reset()
         path = copy_of("thesis.pdf", SMALL)
