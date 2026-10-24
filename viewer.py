@@ -1105,7 +1105,10 @@ def write_pending(backend, path, password, marks, author, edit_mode):
     it was read is orphaned by the script, never applied to another mark.
     A direct dictionary has no number (M2): it is never put in the spec.
     A mark with both a removal and an edit pending is sent its removal
-    only (M7): the edit is neither written nor orphaned.
+    only (M7): the edit is neither written nor orphaned. The mark is its
+    identity, (page, number) (M1): one object in two pages' /Annots, edited
+    through one page and removed through the other, keeps its edit, since
+    the removal takes only that page's entry (M8; review F6 (a)).
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
     "claim"). Returns (written, edits, changed, done): what the save
@@ -1119,10 +1122,10 @@ def write_pending(backend, path, password, marks, author, edit_mode):
         return (mark.base if mark.base is not None
                 else savenet.note_text(mark.annot.contents))
     going = [m for m in marks if m.op == "remove" and m.annot.obj]
-    removed = {m.annot.obj for m in going}
+    removed = {(m.annot.page, m.annot.obj) for m in going}
     noted = [m for m in marks if m.op == "note" and m.annot.obj]
-    dropped = [m for m in noted if m.annot.obj in removed]
-    noted = [m for m in noted if m.annot.obj not in removed]
+    dropped = [m for m in noted if (m.annot.page, m.annot.obj) in removed]
+    noted = [m for m in noted if (m.annot.page, m.annot.obj) not in removed]
     coming = [m for m in marks if m.op == "add"]
     for mark in marks:
         if mark.op != "add" and not mark.annot.obj:

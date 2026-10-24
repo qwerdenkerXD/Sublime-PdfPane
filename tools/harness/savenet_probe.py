@@ -7760,6 +7760,36 @@ def _():
         os.unlink(link)
 
 
+@row(207)
+def _():
+    # Review F6 (a): one object on two pages (row 199's file), an edit
+    # through page 1 and a removal through page 2, one flush. The removal
+    # takes page 2's entry only (M8), so the edit is the mark's on page 1
+    # and is written there (M7 by the mark's identity, (page, number)).
+    # Revert: M7 by the number alone (the edit dropped silently).
+    reset()
+    path = copy_of("two pages, edit and remove.pdf", SMALL)
+    saved_notes(path, ["on two pages"])
+    obj = [a for a in REAL.annotations(path)
+           if a.contents == "on two pages"][0].obj
+    rc, out, err = REAL._run_js(DUPLICATE % {"to": 1, "obj": obj}, path)
+    assert "DUPLICATED" in out, (out, err)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    one = record_of(viewer, "on two pages")
+    two = record_of(viewer, "on two pages", page=1)
+    viewer.note_annotation(one, "his edit through page 1")
+    viewer.remove_annotation(two)
+    said = console(lambda: ctrl_s(view))
+    left = [(a.page, a.contents) for a in REAL.annotations(path)
+            if a.obj == obj]
+    check("row 207: an edit through page 1 and a removal through page 2 of "
+          "one object: page 2's entry gone, the edit written on page 1",
+          left == [(0, "his edit through page 1")]
+          and "not written" not in said and not unwritten(view),
+          "left=%r said=%r" % (left, said[-200:]))
+
+
 # ----------------------------------------- the model's own rules, shown
 
 def hold_text(path):
