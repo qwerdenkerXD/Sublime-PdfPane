@@ -896,7 +896,7 @@ def listing(folder):
 
 # --- a failed marks write stops the job
 class NoWrite(FakeBackend):
-    def write_annotations(self, *a, **k):
+    def apply_annotations(self, *a, **k):
         raise R.RendererError("the disk said no")
 
 
@@ -1007,8 +1007,8 @@ view, viewer = pdf_tab(window, backend=backend, pages=2)
 viewer.pending = [V.PendingMark("add", R.PageAnnotation(
     0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
 written = []
-backend.write_annotations = lambda *a, **k: written.append(
-    len(BROWSER.opened)) or 1
+backend.apply_annotations = lambda *a, **k: written.append(
+    len(BROWSER.opened)) or R.Flushed()
 html_print(view)
 job = PR._job
 wait_job(job)

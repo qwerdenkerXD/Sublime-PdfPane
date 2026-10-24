@@ -279,7 +279,7 @@ class Failing:
     supports_annotations = True
     supports_stext = True
 
-    def write_annotations(self, *a, **k):
+    def apply_annotations(self, *a, **k):
         raise RendererError("no")
 
 

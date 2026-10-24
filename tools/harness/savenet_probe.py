@@ -121,7 +121,7 @@ def check(label, ok, detail=""):
 
 class Gated:
     """The real MuPDF backend, with geometry() held at a gate (a tab still
-    loading) or failing (a load that fails), write_annotations able to
+    loading) or failing (a load that fails), its flush able to
     fail as a held file does, and every write refused on a file the fake
     _winapi holds. Everything else is the real thing."""
 
@@ -141,19 +141,12 @@ class Gated:
             raise R.RendererError("geometry failed (the probe)")
         return self.real.geometry(pdf, password=password)
 
-    def write_annotations(self, pdf, *args, **kwargs):
+    def apply_annotations(self, pdf, *args, **kwargs):
+        """The flush's one run (step 12a)."""
         if self.write_fails is not None:
             raise self.write_fails
         self._writable(pdf)
-        return self.real.write_annotations(pdf, *args, **kwargs)
-
-    def delete_annotations(self, pdf, *args, **kwargs):
-        self._writable(pdf)
-        return self.real.delete_annotations(pdf, *args, **kwargs)
-
-    def update_annotations(self, pdf, *args, **kwargs):
-        self._writable(pdf)
-        return self.real.update_annotations(pdf, *args, **kwargs)
+        return self.real.apply_annotations(pdf, *args, **kwargs)
 
     def _writable(self, pdf):
         """mutool's open fails on a file the model's share modes hold."""
@@ -5141,6 +5134,55 @@ def _():
                                         ctrl_s)
         check("row 174 (h): N2, %s in a folder that ignores case: the PDF"
               % case, ok, detail)
+
+
+# ------------------------------------------- one mutool run (step 12a)
+
+@row(164)
+def _():
+    # B4 (14.23.15.3, C-21): one mutool run per flush -- a removal, a note
+    # edit and an addition in one save are one run of the flush script --
+    # and a raise inside it before its save leaves the PDF unchanged and
+    # every mark pending (the save refused). Revert: three runs (Z19: the
+    # removal's own save appends to the PDF, and the marks stay pending).
+    for raising in (False, True):
+        reset()
+        path = copy_of("one run %s.pdf" % raising)
+        view, viewer = open_tab(path)
+        saved = [a for a in viewer.annots_by_page.get(15) or ()
+                 if a.kind == "Text"] if wait_for(
+            lambda: viewer.annots_state == "ready") else []
+        viewer.remove_annotation(saved[0])
+        viewer.note_annotation(saved[1], "edited in the same save")
+        mark(viewer)
+        if raising:
+            viewer.add_pending(R.PageAnnotation(
+                0, "NoSuchKind", [(10.0, 10.0, 20.0, 20.0)], ""))
+        before = read(path)
+        runs = []
+        real = REAL._run_js
+
+        def counted(script, *args, **kwargs):
+            runs.append(script is R._FLUSH_JS)
+            return real(script, *args, **kwargs)
+        REAL._run_js = counted
+        try:
+            ctrl_s(view)
+        finally:
+            del REAL._run_js
+        if raising:
+            ok = (read(path) == before and unwritten(view) == 4
+                  and view.is_dirty())
+        else:
+            ok = (read(path) != before and not unwritten(view)
+                  and sum(runs) == 1)
+        check("row 164: B4, a removal, an edit and an addition in one save%s:"
+              " %s" % (", the run raising" if raising else "",
+                       "the PDF unchanged, every mark pending" if raising
+                       else "one run of the flush script"),
+              ok and sum(runs) <= 1,
+              "runs=%d unchanged=%s pending=%d" % (
+                  sum(runs), read(path) == before, unwritten(view)))
 
 
 # ------------------------------------- the Save As outcome (step 8b; part C)

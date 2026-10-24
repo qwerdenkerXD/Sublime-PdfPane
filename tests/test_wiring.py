@@ -2055,6 +2055,15 @@ class TestTheSaveNet(unittest.TestCase):
                          {"PdfPaneListener._open",
                           "PdfPaneListener.on_post_save"})
 
+    def test_one_mutool_run_per_flush(self):
+        """B4, C-21 (step 12a): write_pending makes one run, and the three
+        old writers are not its parts any more."""
+        code = _code(self.VIEWER["write_pending"])
+        self.assertEqual(code.count("backend.apply_annotations("), 1)
+        for gone in ("write_annotations", "delete_annotations",
+                     "update_annotations"):
+            self.assertNotIn(gone, code)
+
     def test_every_save_clears_the_host_line_first(self):
         """C1 (round 3, step 8b): the keyed pre's work begins with the
         clear, relay marked; findui lays nothing while X holds; the relay

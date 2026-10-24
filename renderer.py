@@ -44,8 +44,10 @@ import zlib
 
 try:
     from . import printout          # inside the package
+    from . import savenet
 except ImportError:
     import printout                 # the headless suite imports us bare
+    import savenet
 
 CREATE_NO_WINDOW = 0x08000000
 
@@ -163,13 +165,21 @@ class PageAnnotation:
     does not sign the marks it makes, because a reader annotating their own
     document has nobody to tell apart, and inventing a name for them would
     put a stranger's word into their file.
+
+    `obj` is its PDF object number, its identity in the file (design
+    14.23.17.18 M1): `getObject().asIndirect()` of the entry
+    `getAnnotations()` gives, never its position in /Annots. 0 for an
+    annotation that is a direct dictionary, which is no identity (M2), and
+    for one not yet in a file. `record` is what readMark printed for the
+    fields a script validates it by -- (colour, author, date) as strings --
+    or None for one not read from a file (M3).
     """
 
     __slots__ = ("page", "kind", "rects", "contents", "colour",
-                 "author", "when")
+                 "author", "when", "obj", "record")
 
     def __init__(self, page, kind, rects, contents="", colour=None,
-                 author="", when=""):
+                 author="", when="", obj=0, record=None):
         self.page = page            # 0-based
         self.kind = kind            # "Highlight", "Text", "Square", ...
         self.rects = list(rects)    # [(x0, y0, x1, y1), ...]
@@ -177,6 +187,8 @@ class PageAnnotation:
         self.colour = colour
         self.author = author        # /T, or ""
         self.when = when            # /M as ISO 8601, or ""
+        self.obj = obj              # its object number, 0 for none
+        self.record = record        # readMark's (colour, author, date)
 
     def byline(self):
         """"R. Marginal, 20 Aug 2024", or as much of it as the file says.
@@ -1741,6 +1753,14 @@ class Backend:
         """The annotations already in a file, or [] where unsupported."""
         return []
 
+    def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
+                          password=None, author="", claim=False):
+        """Change a file's annotations in one run (MuPdfBackend's). Raises
+        where unsupported, because a write that silently does nothing loses
+        the reader's work."""
+        raise RendererError(
+            "the %s backend cannot write annotations" % self.name)
+
     def write_annotations(self, pdf, annots, password=None, author=""):
         """Append annotations to a file. Raises where unsupported, because
         a write that silently does nothing loses the reader's work."""
@@ -1885,14 +1905,20 @@ if (locked) {
 #
 #   getLinks() bounds are in the rendered box's space, the same one the
 #   structured text uses, so no separate transform is needed.
-# The annotations a file already carries. One line per RECT rather than per
-# annotation, with the annotation's index on it, because a text-markup
-# annotation has one quad per line of text it covers and joining them here
-# would mean inventing a separator that the contents could contain.
+# One annotation as every script reads it (design 14.23.17.18 M1, M4): the
+# reading of the file and the flush's fresh read after its save use the
+# same function, spliced into both, so what the flush books is what the next
+# read will say. One line per RECT rather than per annotation, with the
+# annotation's index on it, because a text-markup annotation has one quad
+# per line of text it covers and joining them here would mean inventing a
+# separator that the contents could contain.
 #
 # Quads first, rect second, and getBounds() nowhere: see PageAnnotation for
-# what that ordering is protecting against.
-_ANNOTS_JS = _OPEN_JS + r"""
+# what that ordering is protecting against. The object number is the
+# entry's own (getObject().asIndirect()), 0 for a direct dictionary: never
+# the position in /Annots, which on verify.pdf page 16 holds Links and
+# Popups getAnnotations() skips (o5, MEASURED).
+_READ_MARK_JS = r"""
 function boxOfQuad(q) {
 	var x0 = q[0], y0 = q[1], x1 = q[0], y1 = q[1];
 	for (var i = 2; i < 8; i += 2) {
@@ -1903,6 +1929,64 @@ function boxOfQuad(q) {
 	}
 	return [x0, y0, x1, y1];
 }
+function readMark(i, j, a) {
+	var kind = "Unknown";
+	try { kind = String(a.getType()); } catch (e) { }
+	var contents = "";
+	try { contents = String(a.getContents()); } catch (e) { }
+	var colour = "";
+	try {
+		var c = a.getColor();
+		if (c && c.length) colour = c.join(",");
+	} catch (e) { }
+	/* MEASURED 2026-08-28 against mutool 1.23.10: getAuthor() returns a
+	 * STRING, and getModificationDate() a Date OBJECT -- not the
+	 * "D:20240820190655-06'00'" the file stores. An annotation with no
+	 * date reads back at the epoch, so the Python side treats anything
+	 * before 1990 as absent rather than printing 1970 under every note. */
+	var author = "";
+	try { author = String(a.getAuthor()); } catch (e) { }
+	var when = "";
+	try {
+		var d = a.getModificationDate();
+		if (d && typeof d.toISOString === "function")
+			when = d.toISOString();
+	} catch (e) { }
+	var rects = [];
+	try {
+		var q = a.getQuadPoints();
+		for (var k = 0; k < q.length; k++)
+			rects.push(boxOfQuad(q[k]));
+	} catch (e) { }
+	if (rects.length === 0) {
+		try { rects.push(a.getRect()); } catch (e) { }
+	}
+	var obj = 0;
+	try {
+		var o = a.getObject();
+		if (o.isIndirect()) obj = o.asIndirect();
+	} catch (e) { obj = 0; }
+	return {page: i, index: j, obj: obj, kind: kind, contents: contents,
+	        colour: colour, author: author, when: when, rects: rects};
+}
+function printMark(m) {
+	for (var k = 0; k < m.rects.length; k++) {
+		var r = m.rects[k];
+		/* The JSON stays LAST, because the Python side splits with a
+		 * maxsplit and a note's text is the one field that can hold
+		 * anything. Author goes through JSON too -- a name is as
+		 * free-form as a note. */
+		print("N\t" + m.page + "\t" + m.index + "\t" + m.obj + "\t" +
+		      r[0] + "\t" + r[1] + "\t" + r[2] + "\t" + r[3] + "\t" +
+		      m.kind.replace(/[\r\n\t]+/g, " ") + "\t" + m.colour +
+		      "\t" + JSON.stringify(m.author) + "\t" + m.when +
+		      "\t" + JSON.stringify(m.contents));
+	}
+}
+"""
+
+# The annotations a file already carries.
+_ANNOTS_JS = _OPEN_JS + _READ_MARK_JS + r"""
 if (locked) {
 	reportLock();
 } else {
@@ -1911,65 +1995,47 @@ if (locked) {
 		var page = doc.loadPage(i);
 		var annots = [];
 		try { annots = page.getAnnotations(); } catch (e) { annots = []; }
-		for (var j = 0; j < annots.length; j++) {
-			var a = annots[j];
-			var kind = "Unknown";
-			try { kind = String(a.getType()); } catch (e) { }
-			var contents = "";
-			try { contents = String(a.getContents()); } catch (e) { }
-			var colour = "";
-			try {
-				var c = a.getColor();
-				if (c && c.length) colour = c.join(",");
-			} catch (e) { }
-			/* MEASURED 2026-08-28 against mutool 1.23.10: getAuthor()
-			 * returns a STRING, and getModificationDate() a Date OBJECT --
-			 * not the "D:20240820190655-06'00'" the file stores. An
-			 * annotation with no date reads back at the epoch, so the
-			 * Python side treats anything before 1990 as absent rather
-			 * than printing 1970 under every note. */
-			var author = "";
-			try { author = String(a.getAuthor()); } catch (e) { }
-			var when = "";
-			try {
-				var d = a.getModificationDate();
-				if (d && typeof d.toISOString === "function")
-					when = d.toISOString();
-			} catch (e) { }
-			var rects = [];
-			try {
-				var q = a.getQuadPoints();
-				for (var k = 0; k < q.length; k++)
-					rects.push(boxOfQuad(q[k]));
-			} catch (e) { }
-			if (rects.length === 0) {
-				try { rects.push(a.getRect()); } catch (e) { }
-			}
-			for (var k = 0; k < rects.length; k++) {
-				var r = rects[k];
-				/* The JSON stays LAST, because the Python side splits with
-				 * a maxsplit and a note's text is the one field that can
-				 * hold anything. Author goes through JSON too -- a name is
-				 * as free-form as a note. */
-				print("N\t" + i + "\t" + j + "\t" + r[0] + "\t" + r[1] +
-				      "\t" + r[2] + "\t" + r[3] + "\t" +
-				      kind.replace(/[\r\n\t]+/g, " ") + "\t" + colour +
-				      "\t" + JSON.stringify(author) + "\t" + when +
-				      "\t" + JSON.stringify(contents));
-			}
-		}
+		for (var j = 0; j < annots.length; j++)
+			printMark(readMark(i, j, annots[j]));
 	}
 }
 """
 
 
 # Writing annotations INTO a document -- the only thing in this package
-# that changes a file the reader owns.
+# that changes a file the reader owns. ONE run per flush (design
+# 14.23.15.3, C-21): its removals, then its note edits, then its additions
+# (the order R9 measured), then ONE incremental save. Three runs, each with
+# a save of its own, left the PDF appended to with every mark still pending
+# when the second or third failed (B4; R9 16/16); one run is all or
+# nothing, but for a kill inside the save itself.
 #
 # `doc.save(path, "incremental")` appends: measured, the original bytes are
 # byte-for-byte the first 116,140 of the resulting file. So a failed write
 # leaves a longer file whose original is intact at the head, which is what
-# makes writing to the document itself defensible rather than reckless.
+# makes writing to the document itself defensible rather than reckless. A
+# delete is an append too (it GREW the file by 186 bytes, 2026-08-27), and
+# so is an edit (690 bytes): setContents in place keeps the annotation's
+# identity, author, date and appearance, where a removal and an addition
+# would drop them.
+#
+# A removal or an edit names its mark by OBJECT NUMBER on the op's page
+# (M9), never by contents and never by index: master's key -- kind, exact
+# contents, the first quad's box -- deleted a two-line highlight A for the
+# one-line B that shares its first line, and never matched a note holding
+# "\r" (round 1, MEASURED). The object found must still be the record the
+# op was made against, every field but its contents (M3, K2: by kind and
+# rects alone a removal after a renumbering deleted a colleague's green
+# twin, and the save reported success), and its contents must still be the
+# op's base (M5): else the op is ORPHANED -- printed, nothing changed --
+# never applied elsewhere. A removal deletes every entry of the number on
+# that page (M8). An addition whose page the file no longer has is orphaned
+# too, not the end of the run (K3: "Page not found", nothing written).
+#
+# After the save, the file is opened afresh in the same run and every entry
+# of each object edited or added is printed by readMark (M4, K7): what the
+# flush books is what the file now says, /UserUnit's 180 x 180 note and a
+# note's own /AP included (o3, RNOTE; H2 (a), (e) CONFIRMED).
 #
 # The rects go in as QuadPoints for the text-markup kinds and as a Rect for
 # the rest, and never through getBounds -- see PageAnnotation for the
@@ -1978,13 +2044,90 @@ if (locked) {
 # lower-left, lower-right.
 _MARKUP_KINDS = ("Highlight", "Underline", "StrikeOut", "Squiggly")
 
-_WRITE_ANNOTS_JS = _OPEN_JS + r"""
+_FLUSH_JS = _OPEN_JS + _READ_MARK_JS + r"""
+function near(a, b) { return Math.abs(a - b) < %(near)s; }
+function noteText(t) {
+	return String(t).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
+function byNumber(page, obj) {
+	var an = page.getAnnotations(), hits = [];
+	for (var j = 0; j < an.length; j++) {
+		var o = an[j].getObject();
+		if (o.isIndirect() && o.asIndirect() === obj) hits.push(an[j]);
+	}
+	return hits;
+}
+function fits(m, r) {
+	if (m.kind !== r.kind || m.colour !== r.colour ||
+	    m.author !== r.author || m.when !== r.when) return false;
+	if (m.rects.length !== r.rects.length) return false;
+	for (var k = 0; k < m.rects.length; k++)
+		for (var e = 0; e < 4; e++)
+			if (!near(m.rects[k][e], r.rects[k][e])) return false;
+	return true;
+}
+/* The entries of op s's mark on its page, or [] after printing it as an
+ * orphan: gone, another mark under its number, or edited since. */
+function found(what, i, s) {
+	if (!(s.obj > 0) || s.page < 0 || s.page >= doc.countPages()) {
+		print("ORPHAN\t" + what + "\t" + i + "\tgone");
+		return [];
+	}
+	var page = doc.loadPage(s.page);
+	var hits = byNumber(page, s.obj);
+	if (!hits.length) {
+		print("ORPHAN\t" + what + "\t" + i + "\tgone");
+		return [];
+	}
+	var m = readMark(s.page, -1, hits[0]);
+	if (!fits(m, s.record)) {
+		print("ORPHAN\t" + what + "\t" + i + "\tanother");
+		return [];
+	}
+	if (noteText(m.contents) !== s.base) {
+		print("ORPHAN\t" + what + "\t" + i + "\tedited");
+		return [];
+	}
+	return [page, hits];
+}
 if (locked) {
 	reportLock();
 } else {
-	var spec = JSON.parse(scriptArgs[2]);
-	for (var i = 0; i < spec.length; i++) {
-		var s = spec[i];
+	var ops = JSON.parse(scriptArgs[2]);
+	var touched = {};
+	for (var i = 0; i < ops.remove.length; i++) {
+		var f = found("remove", i, ops.remove[i]);
+		if (!f.length) continue;
+		for (var h = 0; h < f[1].length; h++) f[0].deleteAnnotation(f[1][h]);
+		print("REMOVED\t" + i + "\t" + f[1].length);
+	}
+	for (var i = 0; i < ops.edit.length; i++) {
+		var s = ops.edit[i];
+		var f = found("edit", i, s);
+		if (!f.length) continue;
+		var a = f[1][0];
+		a.setContents(s.text);
+		/* `claim` makes the annotation the editor's: author and date both
+		 * move. `keep` leaves the provenance alone -- a reviewer's comment
+		 * stays theirs, with their date, after you fix a typo in it -- and
+		 * the fact that it was edited is carried in the text instead,
+		 * composed on the Python side where the previous such line can be
+		 * found and rewritten rather than stacked. */
+		if (s.claim) {
+			if (s.author) a.setAuthor(s.author);
+			a.setModificationDate(new Date());
+		}
+		a.update();
+		touched[s.obj] = true;
+		print("CHANGED\t" + i);
+	}
+	var pages = doc.countPages();
+	for (var i = 0; i < ops.add.length; i++) {
+		var s = ops.add[i];
+		if (s.page < 0 || s.page >= pages) {
+			print("ORPHAN\tadd\t" + i + "\tpage");
+			continue;
+		}
 		var page = doc.loadPage(s.page);
 		var a = page.createAnnotation(s.kind);
 		if (s.quads) {
@@ -2011,131 +2154,25 @@ if (locked) {
 		if (s.author) a.setAuthor(s.author);
 		a.setModificationDate(new Date());
 		a.update();
+		var obj = a.getObject().asIndirect();
+		touched[obj] = true;
+		print("ADDED\t" + i + "\t" + obj);
 	}
 	saveIncremental();
-	print("SAVED\t" + spec.length);
-}
-"""
-
-
-# Removing an annotation, which is also an append: measured 2026-08-27, a
-# delete + incremental save GREW the file by 186 bytes. So taking a mark
-# out is as non-destructive as putting one in -- the document that was
-# there is still there, at the head, and the removal is recorded after it.
-#
-# Matched by CONTENT, never by index. The index of an annotation on a page
-# is only meaningful against the read that produced it, and if the file has
-# changed underneath -- another program, another window -- a stale index
-# deletes something else. Matching refuses instead: no match, nothing
-# deleted, and the caller is told how many it actually removed.
-_DELETE_ANNOTS_JS = _OPEN_JS + r"""
-function near(a, b) { return Math.abs(a - b) < 0.5; }
-if (locked) {
-	reportLock();
-} else {
-	var spec = JSON.parse(scriptArgs[2]);
-	var removed = 0;
-	for (var i = 0; i < spec.length; i++) {
-		var s = spec[i];
-		var page = doc.loadPage(s.page);
-		var annots = page.getAnnotations();
-		for (var j = 0; j < annots.length; j++) {
-			var a = annots[j];
-			if (String(a.getType()) !== s.kind) continue;
-			if (String(a.getContents()) !== s.contents) continue;
-			var box = null;
-			try {
-				var q = a.getQuadPoints();
-				if (q.length) {
-					box = [q[0][0], q[0][1], q[0][0], q[0][1]];
-					for (var k = 2; k < 8; k += 2) {
-						if (q[0][k] < box[0]) box[0] = q[0][k];
-						if (q[0][k] > box[2]) box[2] = q[0][k];
-						if (q[0][k + 1] < box[1]) box[1] = q[0][k + 1];
-						if (q[0][k + 1] > box[3]) box[3] = q[0][k + 1];
-					}
-				}
-			} catch (e) { box = null; }
-			if (box === null) {
-				try { box = a.getRect(); } catch (e) { continue; }
-			}
-			if (near(box[0], s.rect[0]) && near(box[1], s.rect[1]) &&
-			    near(box[2], s.rect[2]) && near(box[3], s.rect[3])) {
-				page.deleteAnnotation(a);
-				removed += 1;
-				break;
-			}
+	print("SAVED");
+	var fresh = Document.openDocument(scriptArgs[0]);
+	if (fresh.needsPassword()) fresh.authenticatePassword(pw);
+	var n = fresh.countPages();
+	for (var p = 0; p < n; p++) {
+		var an = [];
+		try { an = fresh.loadPage(p).getAnnotations(); } catch (e) { an = []; }
+		for (var j = 0; j < an.length; j++) {
+			var m = readMark(p, j, an[j]);
+			if (m.obj > 0 && touched[m.obj]) printMark(m);
 		}
 	}
-	saveIncremental();
-	print("REMOVED\t" + removed);
 }
-"""
-
-
-# Changing an annotation's text, which is the third append. Measured
-# 2026-08-27: setContents + update + incremental save grew the file by 690
-# bytes and read back with the new text, so an edit does not have to be a
-# removal and an addition -- which would give the annotation a new identity
-# and lose whatever else it carries.
-#
-# Matched the same way a removal is, and for the same reason: by what the
-# annotation IS, never by where it sits in a list.
-_UPDATE_ANNOTS_JS = _OPEN_JS + r"""
-function near(a, b) { return Math.abs(a - b) < 0.5; }
-if (locked) {
-	reportLock();
-} else {
-	var spec = JSON.parse(scriptArgs[2]);
-	var changed = 0;
-	for (var i = 0; i < spec.length; i++) {
-		var s = spec[i];
-		var page = doc.loadPage(s.page);
-		var annots = page.getAnnotations();
-		for (var j = 0; j < annots.length; j++) {
-			var a = annots[j];
-			if (String(a.getType()) !== s.kind) continue;
-			if (String(a.getContents()) !== s.contents) continue;
-			var box = null;
-			try {
-				var q = a.getQuadPoints();
-				if (q.length) {
-					box = [q[0][0], q[0][1], q[0][0], q[0][1]];
-					for (var k = 2; k < 8; k += 2) {
-						if (q[0][k] < box[0]) box[0] = q[0][k];
-						if (q[0][k] > box[2]) box[2] = q[0][k];
-						if (q[0][k + 1] < box[1]) box[1] = q[0][k + 1];
-						if (q[0][k + 1] > box[3]) box[3] = q[0][k + 1];
-					}
-				}
-			} catch (e) { box = null; }
-			if (box === null) {
-				try { box = a.getRect(); } catch (e) { continue; }
-			}
-			if (near(box[0], s.rect[0]) && near(box[1], s.rect[1]) &&
-			    near(box[2], s.rect[2]) && near(box[3], s.rect[3])) {
-				a.setContents(s.text);
-				/* `claim` makes the annotation the editor's: author and
-				 * date both move. `keep` leaves the provenance alone --
-				 * a reviewer's comment stays theirs, with their date,
-				 * after you fix a typo in it -- and the fact that it was
-				 * edited is carried in the text instead, composed on the
-				 * Python side where the previous such line can be found
-				 * and rewritten rather than stacked. */
-				if (s.claim) {
-					if (s.author) a.setAuthor(s.author);
-					a.setModificationDate(new Date());
-				}
-				a.update();
-				changed += 1;
-				break;
-			}
-		}
-	}
-	saveIncremental();
-	print("CHANGED\t" + changed);
-}
-"""
+""" % {"near": repr(savenet.NEAR_PT)}
 
 
 _LINKS_JS = _OPEN_JS + r"""
@@ -2396,6 +2433,104 @@ for (var i = 3; i < scriptArgs.length; i++) {
 """
 
 
+def _script_lines(out):
+    """A script's output, line by line: split on "\n" alone, one trailing
+    "\r" stripped (design 14.23.17.18 M12). Never str.splitlines(): MuJS's
+    JSON.stringify leaves U+2028, U+2029 and U+0085 unescaped, and
+    splitlines() broke a line at each -- a note "first line<U+2028>second
+    line" read as '"first line', and master's delete matched nothing (K1,
+    MEASURED: a shipped bug). JSON escapes every other control character,
+    so "\n" is the one line break left in the output."""
+    return [line[:-1] if line.endswith("\r") else line
+            for line in (out or "").split("\n")]
+
+
+def _parse_marks(lines):
+    """PageAnnotations from readMark's "N" lines (printMark), in order:
+    one per entry of a page's getAnnotations(), its rects gathered from
+    its lines. One object in two entries of one page is one mark: the
+    first is kept (M8). A direct dictionary (obj 0) is never deduplicated
+    -- each is its own record, shown and never changed (M2, check-2 F6)."""
+    found = {}
+    order = []
+    seen = set()
+    for line in lines:
+        if not line.startswith("N\t"):
+            continue
+        fields = line.split("\t", 12)
+        if len(fields) < 13:
+            continue
+        try:
+            page = int(fields[1])
+            index = int(fields[2])
+            obj = int(fields[3])
+            rect = tuple(float(v) for v in fields[4:8])
+        except ValueError:
+            continue
+        key = (page, index)
+        if key not in found:
+            if obj > 0 and (page, obj) in seen:
+                found[key] = None           # another entry of one mark
+                continue
+            seen.add((page, obj))
+            colour = None
+            if fields[9]:
+                try:
+                    parts = tuple(float(v) for v in fields[9].split(","))
+                    colour = parts if len(parts) == 3 else None
+                except ValueError:
+                    colour = None
+            try:
+                author = json.loads(fields[10])
+            except ValueError:
+                author = fields[10]
+            if not isinstance(author, str):
+                author = ""
+            # An annotation with no date reads back at the epoch, so
+            # anything before 1990 means "the file does not say" rather
+            # than "written in 1970". Measured against mutool 1.23.10: the
+            # fixture with no /M came back 1969-12-31T23:59:59Z.
+            stamp = fields[11].strip()
+            when = stamp if stamp and stamp >= "1990" else ""
+            try:
+                # JSON on the wire, so a note keeps its line breaks.
+                contents = json.loads(fields[12])
+            except ValueError:
+                contents = fields[12]
+            if not isinstance(contents, str):
+                contents = str(contents)
+            # \r\n and a bare \r both mean a line break in a PDF string;
+            # the rest of this package only knows \n (savenet.note_text).
+            contents = savenet.note_text(contents)
+            # The rects arrive in the order mupdf reports the quads, which
+            # is reading order within the annotation. `record` is the
+            # fields as readMark printed them, which a script validates.
+            found[key] = PageAnnotation(
+                page, fields[8], [], contents, colour, author, when, obj,
+                (fields[9], author, stamp))
+            order.append(key)
+        if found[key] is not None:
+            found[key].rects.append(rect)
+    return [found[key] for key in order]
+
+
+class Flushed:
+    """What one run of _FLUSH_JS did: `removed` {removal's index: entries
+    deleted}, `changed` {edit's index}, `added` {addition's index: its
+    object number}, `orphans` [(op, index, why)] -- "gone", "another" (its
+    number names another record now) or "edited" (not its base), or
+    "page" for an addition whose page the file no longer has -- and
+    `records`, every entry of each object it edited or added, read afresh
+    from the saved file (M4)."""
+
+    def __init__(self, records=()):
+        self.removed = {}
+        self.changed = set()
+        self.added = {}
+        self.orphans = []
+        self.records = list(records)
+
+
 class MuPdfBackend(Backend):
 
     name = "mupdf"
@@ -2488,7 +2623,7 @@ class MuPdfBackend(Backend):
         count = None
         boxes = []
         seen = []
-        for line in out.splitlines():
+        for line in _script_lines(out):
             if line.startswith("PAGES "):
                 count = int(line.split()[1])
             elif line.startswith("P "):
@@ -2733,7 +2868,7 @@ class MuPdfBackend(Backend):
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
         entries = []
-        for line in out.splitlines():
+        for line in _script_lines(out):
             if not line.startswith("O "):
                 continue
             f = line.split(" ", 3)
@@ -2750,7 +2885,7 @@ class MuPdfBackend(Backend):
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
         links = []
-        for line in out.splitlines():
+        for line in _script_lines(out):
             if not line.startswith("K\t"):
                 continue
             fields = line.split("\t")
@@ -2770,31 +2905,45 @@ class MuPdfBackend(Backend):
                                   target if target >= 0 else None, uri))
         return links
 
-    def write_annotations(self, pdf, annots, password=None, author=""):
-        """Append annotations to `pdf`, in place. Returns how many.
+    def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
+                          password=None, author="", claim=False):
+        """Change the annotations of `pdf`, in place, in ONE mutool run
+        with one incremental save (_FLUSH_JS): `removals` (annotation,
+        base) pairs, `edits` (annotation, new text, base) triples, then
+        `additions`. Returns a Flushed.
 
         In place, and that is the point: an incremental save leaves the
         original bytes untouched at the head of the file and adds to the
         end, so the document a reader has open is still the document they
         had if anything goes wrong. Nothing here rewrites a PDF.
 
-        `annots` are PageAnnotation objects whose rects are in the space
-        the structured text uses -- the same space `annotations()` reads
+        A removal or an edit names an annotation as READ from the file
+        (`obj`, and the `record` its read printed) and the base its op was
+        made against, its contents normalised by savenet.note_text: an op
+        whose mark is no longer that record, or whose contents are no
+        longer its base, is orphaned by the script and changes nothing.
+        `additions` are PageAnnotation objects whose rects are in the space
+        the structured text uses -- the same space annotations() reads
         back, and the same one a press arrives in.
 
-        `author` goes in as /T, and "" means the mark carries no author
-        key at all -- not the word "anonymous", which every other reader
-        would display as somebody's name. The modification date is always
-        written: it is a fact rather than an identity, and mutool sets
-        neither on its own.
+        `author` goes in as /T for an addition, and "" means the mark
+        carries no author key at all -- not the word "anonymous", which
+        every other reader would display as somebody's name. Its
+        modification date is always written. `claim` decides what an edit
+        does to the provenance: False leaves /T and /M as they were, so a
+        reviewer's comment stays theirs after a typo is fixed in it; True
+        makes the annotation the editor's.
         """
-        if not annots:
-            return 0
-        spec = []
-        for annot in annots:
-            if not annot.rects:
-                continue
-            spec.append({
+        spec = {"remove": [], "edit": [], "add": []}
+        for annot, base in removals or ():
+            spec["remove"].append(self._named(annot, base))
+        for annot, text, base in edits or ():
+            entry = self._named(annot, base)
+            entry.update({"text": text or "", "author": author or "",
+                          "claim": bool(claim)})
+            spec["edit"].append(entry)
+        for annot in additions or ():
+            spec["add"].append({
                 "page": int(annot.page),
                 "kind": annot.kind,
                 "quads": annot.kind in _MARKUP_KINDS,
@@ -2804,177 +2953,98 @@ class MuPdfBackend(Backend):
                 "contents": annot.contents or "",
                 "author": author or "",
             })
-        if not spec:
-            return 0
+        if not any(spec.values()):
+            return Flushed()
         # A LIST, because _run_js spreads its args -- handing it the JSON
         # string bare spreads the string into one argument per character.
-        rc, out, err = self._run_js(_WRITE_ANNOTS_JS, pdf,
-                                    [json.dumps(spec)], password=password)
+        rc, out, err = self._run_js(_FLUSH_JS, pdf, [json.dumps(spec)],
+                                    password=password)
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
-        for line in out.splitlines():
-            if line.startswith("SAVED\t"):
-                return len(spec)
-        # A write that says nothing wrote nothing, and the caller has to
-        # know that: the alternative is a tab that clears its own pending
-        # marks and a file that never received them.
-        raise RendererError(
-            "mutool did not report saving the annotations (rc=%s) %s"
-            % (rc, (err or out or "").strip()[:200]))
+        lines = _script_lines(out)
+        if "SAVED" not in lines:
+            # A write that says nothing wrote nothing, and the caller has to
+            # know that: the alternative is a tab that clears its own
+            # pending marks and a file that never received them.
+            raise RendererError(
+                "mutool did not report saving the annotations (rc=%s) %s"
+                % (rc, (err or out or "").strip()[:200]))
+        done = Flushed(records=_parse_marks(lines))
+        for line in lines:
+            fields = line.split("\t")
+            try:
+                if fields[0] == "REMOVED":
+                    done.removed[int(fields[1])] = int(fields[2])
+                elif fields[0] == "CHANGED":
+                    done.changed.add(int(fields[1]))
+                elif fields[0] == "ADDED":
+                    done.added[int(fields[1])] = int(fields[2])
+                elif fields[0] == "ORPHAN":
+                    done.orphans.append((fields[1], int(fields[2]),
+                                         fields[3]))
+            except (IndexError, ValueError):
+                continue
+        return done
+
+    @staticmethod
+    def _named(annot, base):
+        """A removal's or an edit's name for its mark in the script: its
+        object on its page, the record it must still be, and its base."""
+        colour, author, when = annot.record or ("", "", "")
+        return {"page": int(annot.page), "obj": int(annot.obj or 0),
+                "record": {"kind": annot.kind,
+                           "rects": [[float(v) for v in r]
+                                     for r in annot.rects],
+                           "colour": colour, "author": author,
+                           "when": when},
+                "base": savenet.note_text(base)}
+
+    def write_annotations(self, pdf, annots, password=None, author=""):
+        """Append annotations to `pdf`, in place (apply_annotations).
+        Returns how many."""
+        if not annots:
+            return 0
+        done = self.apply_annotations(pdf, additions=[
+            a for a in annots if a.rects], password=password, author=author)
+        return len(done.added)
 
     def delete_annotations(self, pdf, annots, password=None):
-        """Remove annotations from `pdf`, in place. Returns how many went.
-
-        Also an append -- a delete plus an incremental save grows the file,
-        so the original is still at the head of it. Matched by kind,
-        contents and first rectangle rather than by index, because an index
-        means nothing against a file that has changed since it was read,
-        and deleting the wrong annotation is worse than deleting none.
+        """Remove annotations read from `pdf`, in place, each by its object
+        number (apply_annotations). Returns how many went.
 
         The count is the answer, not a promise: a caller that asked for
         three and is told two has to decide what that means. It usually
-        means the file moved on.
-        """
+        means the file moved on."""
         if not annots:
             return 0
-        spec = []
-        for annot in annots:
-            if not annot.rects:
-                continue
-            spec.append({
-                "page": int(annot.page),
-                "kind": annot.kind,
-                "contents": annot.contents or "",
-                "rect": [float(v) for v in annot.rects[0]],
-            })
-        if not spec:
-            return 0
-        rc, out, err = self._run_js(_DELETE_ANNOTS_JS, pdf,
-                                    [json.dumps(spec)], password=password)
-        _raise_for_stderr(err, os.path.basename(pdf), password)
-        self._raise_for_lock(out, pdf, password)
-        for line in out.splitlines():
-            if line.startswith("REMOVED\t"):
-                try:
-                    return int(line.split("\t", 1)[1])
-                except ValueError:
-                    break
-        raise RendererError(
-            "mutool did not report removing the annotations (rc=%s) %s"
-            % (rc, (err or out or "").strip()[:200]))
+        done = self.apply_annotations(
+            pdf, removals=[(a, a.contents) for a in annots],
+            password=password)
+        return len(done.removed)
 
     def update_annotations(self, pdf, changes, password=None,
                            author="", claim=False):
-        """Set the text of annotations already in `pdf`. Returns how many.
-
-        `changes` are (PageAnnotation, new_text) pairs, the annotation being
-        the one as it was READ -- its old contents are part of what
-        identifies it.
+        """Set the text of annotations read from `pdf` (apply_annotations).
+        `changes` are (PageAnnotation, new_text) pairs, the annotation as
+        it was READ. Returns how many.
 
         An edit rather than a removal and an addition, because those two
         would give the annotation a new identity and drop whatever else it
         carries: its author, its creation date, the appearance mupdf built
-        for it. Also an append, like everything else here.
-
-        `claim` decides what an edit does to the provenance. False leaves
-        /T and /M exactly as they were, so a reviewer's comment stays
-        theirs after a typo is fixed in it; True makes the annotation the
-        editor's, which is what a modification date literally means. The
-        setting that chooses is `annotation_edit`, and the "who edited it"
-        line the False path leaves in the text is composed by the caller.
-        """
-        spec = []
-        for annot, text in changes or ():
-            if not annot.rects:
-                continue
-            spec.append({
-                "page": int(annot.page),
-                "kind": annot.kind,
-                "contents": annot.contents or "",
-                "rect": [float(v) for v in annot.rects[0]],
-                "text": text or "",
-                "author": author or "",
-                "claim": bool(claim),
-            })
-        if not spec:
+        for it. Also an append, like everything else here."""
+        changes = list(changes or ())
+        if not changes:
             return 0
-        rc, out, err = self._run_js(_UPDATE_ANNOTS_JS, pdf,
-                                    [json.dumps(spec)], password=password)
-        _raise_for_stderr(err, os.path.basename(pdf), password)
-        self._raise_for_lock(out, pdf, password)
-        for line in out.splitlines():
-            if line.startswith("CHANGED\t"):
-                try:
-                    return int(line.split("\t", 1)[1])
-                except ValueError:
-                    break
-        raise RendererError(
-            "mutool did not report changing the annotations (rc=%s) %s"
-            % (rc, (err or out or "").strip()[:200]))
+        done = self.apply_annotations(
+            pdf, edits=[(a, text, a.contents) for a, text in changes],
+            password=password, author=author, claim=claim)
+        return len(done.changed)
 
     def annotations(self, pdf, password=None):
         rc, out, err = self._run_js(_ANNOTS_JS, pdf, password=password)
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
-        found = {}
-        order = []
-        for line in out.splitlines():
-            if not line.startswith("N\t"):
-                continue
-            fields = line.split("\t", 11)
-            if len(fields) < 12:
-                continue
-            try:
-                page = int(fields[1])
-                index = int(fields[2])
-                rect = tuple(float(v) for v in fields[3:7])
-            except ValueError:
-                continue
-            colour = None
-            if fields[8]:
-                try:
-                    parts = tuple(float(v) for v in fields[8].split(","))
-                    colour = parts if len(parts) == 3 else None
-                except ValueError:
-                    colour = None
-            key = (page, index)
-            if key not in found:
-                try:
-                    author = json.loads(fields[9])
-                except ValueError:
-                    author = fields[9]
-                if not isinstance(author, str):
-                    author = ""
-                # An annotation with no date reads back at the epoch, so
-                # anything before 1990 means "the file does not say" rather
-                # than "written in 1970". Measured against mutool 1.23.10:
-                # the fixture with no /M came back 1969-12-31T23:59:59Z.
-                when = fields[10].strip()
-                if not when or when < "1990":
-                    when = ""
-                try:
-                    # JSON on the wire, so a note keeps its line breaks --
-                    # see _ANNOTS_JS for what flattening them cost.
-                    contents = json.loads(fields[11])
-                except ValueError:
-                    contents = fields[11]
-                if not isinstance(contents, str):
-                    contents = str(contents)
-                # \r\n and a bare \r both mean a line break in a PDF
-                # string; the rest of this package only knows \n.
-                # UNTESTED: every producer met so far writes \n, and mupdf
-                # hands those straight through, so nothing here has ever
-                # exercised this line. It stays because the format allows
-                # \r and a note arriving as one long line would look like
-                # the bug this replaced.
-                contents = contents.replace("\r\n", "\n").replace("\r", "\n")
-                # The rects arrive in the order mupdf reports the quads,
-                # which is reading order within the annotation.
-                found[key] = PageAnnotation(page, fields[7], [], contents,
-                                            colour, author, when)
-                order.append(key)
-            found[key].rects.append(rect)
-        return [found[key] for key in order]
+        return _parse_marks(_script_lines(out))
 
 
     # -- printing ----------------------------------------------------------

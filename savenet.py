@@ -84,6 +84,19 @@ def same_file(recorded, st):
     return tuple(recorded[2:]) == now[2:]
 
 
+# How near two read-backs of one mark's rects must be, on every side, to be
+# the same mark (strictly less than this): the one tolerance of the
+# package, in Python and in the scripts' JS, which gets it from here when
+# they are built (design 14.23.17.18 M3).
+NEAR_PT = 0.5
+
+
+def note_text(text):
+    """A note's contents as compared: every line break a "\\n". One
+    function for both sides of the base check (M5)."""
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
+
+
 # What Sublime's write of PdfPane's page lines can put in a file besides
 # characters of its own: whitespace, a line ending, a BOM's NULs.
 PAGE_LINE_BYTES = frozenset(b"\x00\t\n\r ")

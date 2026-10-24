@@ -1034,51 +1034,58 @@ def reader_state(view):
 
 
 def write_pending(backend, path, password, marks, author, edit_mode):
-    """Write pending `marks` into the PDF at `path`, in the save's order.
+    """Write pending `marks` into the PDF at `path`: ONE mutool run, its
+    removals, then its note edits, then its additions, then one
+    incremental save (backend.apply_annotations; design 14.23.15.3).
 
-    What a save writes, and nothing else: the removals first (matched
-    against the file as it is now, so an addition in the same save cannot
-    be taken for one), then the note edits, then the additions. It touches
-    no mark and no annotation -- no `contents`, and no pending, made or
-    undone list -- so a print can write a deep copy of the marks into its
-    own copy of the file and leave the tab exactly as it was;
-    Viewer.flush_pending calls this and then does that bookkeeping itself.
+    What a save writes, and nothing else. It touches no mark and no
+    annotation -- no `contents`, and no pending, made or undone list -- so
+    a print can write a deep copy of the marks into its own copy of the
+    file and leave the tab exactly as it was; Viewer.flush_pending calls
+    this and then does that bookkeeping itself.
+
+    A removal and an edit name their mark by its object number, as READ,
+    and carry its contents as their base (M5): an op whose mark the file no
+    longer has as it was read is orphaned by the script and printed here,
+    never applied to another mark. A direct dictionary has no number (M2):
+    it is never put in the spec.
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
-    "claim"). Returns (written, edits, changed): what the save reports, the
-    note edits as written -- with the "Edited by" line where "keep" adds
-    one -- and how many of them the file matched.
+    "claim"). Returns (written, edits, changed, done): what the save
+    reports, the note edits as written -- with the "Edited by" line where
+    "keep" adds one -- how many of them the file matched, and the run's
+    Flushed, whose records are what the file now says (M4).
     """
     going = [m.annot for m in marks if m.op == "remove"]
     coming = [m.annot for m in marks if m.op == "add"]
     edits = [(m.annot, m.text) for m in marks if m.op == "note"]
-    gone = changed = 0
-    if going:
-        gone = backend.delete_annotations(path, going, password=password)
-        if gone < len(going):
-            print("PdfPane: %d of %d marks could not be found to "
-                  "remove -- the file has changed since it was read"
-                  % (len(going) - gone, len(going)))
-    if edits:
-        # "keep" without a name behaves as "claim": an edit note signed
-        # by nobody says nothing, and leaving the date untouched as
-        # well would make an edited note indistinguishable from an
-        # untouched one.
-        claim = edit_mode == "claim" or not author
-        if not claim:
-            edits = [(annot, _edited_by(text, author)) for annot, text
-                     in edits]
-        changed = backend.update_annotations(
-            path, edits, password=password, author=author, claim=claim)
-        if changed < len(edits):
-            print("PdfPane: %d of %d notes could not be matched -- the "
-                  "file has changed since it was read"
-                  % (len(edits) - changed, len(edits)))
-    written = len(edits)
-    if coming:
-        written = backend.write_annotations(path, coming, password=password,
-                                            author=author)
-    return written + gone, edits, changed
+    # "keep" without a name behaves as "claim": an edit note signed by
+    # nobody says nothing, and leaving the date untouched as well would make
+    # an edited note indistinguishable from an untouched one.
+    claim = edit_mode == "claim" or not author
+    if edits and not claim:
+        edits = [(annot, _edited_by(text, author)) for annot, text in edits]
+    direct = [a for a in going + [annot for annot, _t in edits]
+              if not a.obj]
+    for annot in direct:
+        print("PdfPane: not written: %s on page %d has no object of its own "
+              "(a direct dictionary), so it can be shown but not changed"
+              % (annot.kind, annot.page + 1))
+    going = [a for a in going if a.obj]
+    edits = [(a, text) for a, text in edits if a.obj]
+    done = backend.apply_annotations(
+        path, removals=[(a, a.contents) for a in going],
+        edits=[(a, text, a.contents) for a, text in edits],
+        additions=coming, password=password, author=author, claim=claim)
+    for op, index, why in done.orphans:
+        annot = (going if op == "remove" else coming if op == "add"
+                 else [a for a, _t in edits])[index]
+        print("PdfPane: not written (%s): %s on page %d, object %d"
+              % ({"page": "its page is gone"}.get(why, "changed by another "
+                                                      "program"),
+                 annot.kind, annot.page + 1, annot.obj))
+    written = len(done.removed) + len(done.changed) + len(done.added)
+    return written, edits, len(done.changed), done
 
 
 # --------------------------------------------------------------- heartbeat
@@ -3684,7 +3691,7 @@ class Viewer:
         # exactly these, whatever comes between the hooks (14.23.3 (b)).
         marks = list(self.pending)
         if not marks:
-            return 0, [], 0, marks
+            return 0, [], 0, R.Flushed(), marks
         return write_pending(
             self.backend, into, self.password, marks,
             (settings().get("annotation_author") or "").strip(),
@@ -3725,11 +3732,11 @@ class Viewer:
             except OSError:
                 if not savenet.same_bytes(made[0], into):
                     raise
-            written, edits, changed, marks = made[1]
+            written, edits, changed, done, marks = made[1]
         elif into:
-            written, edits, changed, marks = self.write_copy(into)
+            written, edits, changed, done, marks = self.write_copy(into)
         else:
-            written, edits, changed = write_pending(
+            written, edits, changed, done = write_pending(
                 self.backend, target, self.password, marks,
                 (settings().get("annotation_author") or "").strip(),
                 settings().get("annotation_edit", "keep"))
@@ -3745,8 +3752,14 @@ class Viewer:
             for annot, text in edits:
                 annot.contents = text
         # What was written can be taken back again, which is what makes
-        # ctrl+z reach a mark that has already been saved.
-        self.made.extend(coming)
+        # ctrl+z reach a mark that has already been saved: as the file now
+        # says it is, from the run's own fresh read (M4) -- its object
+        # number, and its rects as read back (/UserUnit's 180 x 180 note).
+        fresh = {(r.page, r.obj): r for r in done.records}
+        for index, annot in enumerate(coming):
+            obj = done.added.get(index)
+            if obj is not None:
+                self.made.append(fresh.get((annot.page, obj), annot))
         for annot in going:
             self.made = [a for a in self.made if a is not annot]
         self.pending = [m for m in self.pending
@@ -3920,7 +3933,11 @@ class Viewer:
              "kind": m.annot.kind,
              "rects": [list(r) for r in m.annot.rects],
              "contents": m.annot.contents,
-             "colour": list(m.annot.colour) if m.annot.colour else None}
+             "colour": list(m.annot.colour) if m.annot.colour else None,
+             # A saved mark's identity and the record it was read as
+             # (M1, M3): what the flush names it by.
+             "obj": m.annot.obj,
+             "record": list(m.annot.record) if m.annot.record else None}
             for m in self.pending]
 
     def _load_pending(self):
@@ -3939,6 +3956,9 @@ class Viewer:
                         [tuple(float(v) for v in r) for r in item["rects"]],
                         item.get("contents", ""),
                         tuple(item["colour"]) if item.get("colour")
+                        else None,
+                        obj=int(item.get("obj") or 0),
+                        record=tuple(item["record"]) if item.get("record")
                         else None),
                     item.get("text")))
             except (KeyError, TypeError, ValueError) as e:

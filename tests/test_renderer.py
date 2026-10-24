@@ -3191,5 +3191,308 @@ class TestVerifyFixture(unittest.TestCase):
             self.assertEqual(got, raw, form)
 
 
+class TestOneRunFlush(unittest.TestCase):
+    """The flush's one mutool run (design 14.23.15.3, 14.23.17.18 A; step
+    12a): removals, edits and additions, each removal or edit by its object
+    number on its page and validated against the record it was made
+    against, one incremental save, and the saved file read afresh by the
+    same readMark. And one parser for every script's output (M12)."""
+
+    WRITABLE = ("slides.pdf", "inherited-box.pdf", "outline.pdf",
+                "photograph.pdf", "rotated-and-large.pdf", "scanned.pdf",
+                "verify.pdf", "synctex/main.pdf", "synctex/cropped.pdf",
+                "synctex/rotated.pdf", "print/annot-flags.pdf",
+                "print/fid.pdf", "print/links.pdf", "print/links-f4.pdf",
+                "print/userunit.pdf")
+
+    def copy(self, name="slides.pdf"):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        dst = os.path.join(tmp, os.path.basename(name))
+        shutil.copy(os.path.join(FIXTURES, name), dst)
+        return dst
+
+    def sha(self, pdf):
+        import hashlib
+        with open(pdf, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+
+    @staticmethod
+    def note(page, y, text, colour=(1.0, 1.0, 0.0)):
+        return PageAnnotation(page, "Text", [(100.0, y, 118.0, y + 18.0)],
+                              text, colour)
+
+    def read(self, pdf):
+        return [(a.page, a.kind, a.contents, len(a.rects))
+                for a in MUPDF.annotations(pdf)]
+
+    def notes_of(self, pdf, text):
+        return [a for a in MUPDF.annotations(pdf) if a.contents == text]
+
+    @needs_mupdf
+    def test_one_run_equals_three_on_the_fixtures(self):
+        """A18: the merged script's result against the three runs', by
+        annotation and contents: a removal, an edit and an addition."""
+        for name in self.WRITABLE:
+            with self.subTest(name):
+                one, three = self.copy(name), self.copy(name)
+                for pdf in (one, three):
+                    MUPDF.write_annotations(pdf, [
+                        self.note(0, 100.0, "to remove"),
+                        self.note(0, 200.0, "to edit")])
+                gone, edited = (self.notes_of(one, "to remove")[0],
+                                self.notes_of(one, "to edit")[0])
+                MUPDF.apply_annotations(
+                    one, removals=[(gone, gone.contents)],
+                    edits=[(edited, "edited", edited.contents)],
+                    additions=[self.note(0, 300.0, "added")])
+                gone, edited = (self.notes_of(three, "to remove")[0],
+                                self.notes_of(three, "to edit")[0])
+                MUPDF.delete_annotations(three, [gone])
+                MUPDF.update_annotations(
+                    three, [(self.notes_of(three, "to edit")[0], "edited")])
+                MUPDF.write_annotations(three, [self.note(0, 300.0, "added")])
+                self.assertEqual(sorted(self.read(one)),
+                                 sorted(self.read(three)))
+                self.assertTrue({"edited", "added"} <= {
+                    a.contents for a in MUPDF.annotations(one)})
+
+    @needs_mupdf
+    def test_a_raise_inside_the_run_writes_nothing(self):
+        """All or nothing: a removal before an addition that raises -- the
+        sha unchanged, no SAVED, an error."""
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [self.note(0, 100.0, "stays")])
+        before = self.sha(pdf)
+        stays = self.notes_of(pdf, "stays")[0]
+        with self.assertRaises(RendererError):
+            MUPDF.apply_annotations(
+                pdf, removals=[(stays, stays.contents)],
+                additions=[PageAnnotation(0, "NoSuchKind",
+                                          [(1.0, 1.0, 9.0, 9.0)], "")])
+        self.assertEqual(self.sha(pdf), before)
+
+    @needs_mupdf
+    def test_a_hybrid_reference_pdf_keeps_its_edited_note(self):
+        """slides.pdf (Word's /XRefStm): an edit alone in the run keeps
+        every note (R9b, saveIncremental)."""
+        pdf = self.copy("slides.pdf")
+        MUPDF.write_annotations(pdf, [self.note(0, 100.0, "first"),
+                                      self.note(0, 200.0, "second")])
+        second = self.notes_of(pdf, "second")[0]
+        MUPDF.apply_annotations(pdf, edits=[(second, "second, edited",
+                                             second.contents)])
+        self.assertEqual(sorted(a.contents for a in MUPDF.annotations(pdf)
+                                if a.kind == "Text"),
+                         ["first", "second, edited"])
+
+    @needs_mupdf
+    def test_a_removal_of_b_never_deletes_a(self):
+        """A29, round 1's measured bug: a two-line highlight A whose first
+        line is B's one line. Master's key deleted A; the number deletes
+        B."""
+        pdf = self.copy()
+        line = (72.0, 72.0, 200.0, 90.0)
+        MUPDF.write_annotations(pdf, [
+            PageAnnotation(0, "Highlight", [line, (72.0, 92.0, 150.0, 110.0)],
+                           "", (1.0, 1.0, 0.0)),
+            PageAnnotation(0, "Highlight", [line], "", (1.0, 1.0, 0.0))])
+        marks = MUPDF.annotations(pdf)
+        b = [a for a in marks if len(a.rects) == 1][0]
+        done = MUPDF.apply_annotations(pdf, removals=[(b, b.contents)])
+        self.assertEqual(done.removed, {0: 1})
+        left = MUPDF.annotations(pdf)
+        self.assertEqual([len(a.rects) for a in left], [2])
+
+    @needs_mupdf
+    def test_a_note_holding_a_carriage_return_is_found(self):
+        """A29: mupdf reads "\\r" as "\\n"; the base is compared through
+        one function on both sides, so the note is edited and removed."""
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [self.note(0, 100.0, "one\rtwo")])
+        note = [a for a in MUPDF.annotations(pdf) if a.kind == "Text"][0]
+        self.assertEqual(note.contents, "one\ntwo")
+        done = MUPDF.apply_annotations(pdf, edits=[(note, "three",
+                                                    note.contents)])
+        self.assertEqual(done.changed, {0})
+        note = self.notes_of(pdf, "three")[0]
+        done = MUPDF.apply_annotations(pdf, removals=[(note, note.contents)])
+        self.assertEqual(done.removed, {0: 1})
+        self.assertFalse(self.notes_of(pdf, "three"))
+
+    @needs_mupdf
+    def test_m12_line_separators_in_a_note_are_read_whole(self):
+        """Row 193 (K1, a shipped bug): U+2028, U+2029 and U+0085 stay in
+        the note, which is then edited and removed (CHANGED 1, REMOVED 1).
+        splitlines() truncated every one."""
+        for char in (" ", " ", "\u0085"):
+            with self.subTest(hex(ord(char))):
+                pdf = self.copy()
+                text = "first line%ssecond line" % char
+                MUPDF.write_annotations(pdf, [self.note(0, 100.0, text)])
+                note = self.notes_of(pdf, text)
+                self.assertEqual(len(note), 1, [a.contents for a in
+                                                MUPDF.annotations(pdf)])
+                done = MUPDF.apply_annotations(pdf, edits=[(
+                    note[0], "edited" + char, note[0].contents)])
+                self.assertEqual(done.changed, {0})
+                note = self.notes_of(pdf, "edited" + char)
+                self.assertEqual(len(note), 1)
+                done = MUPDF.apply_annotations(pdf, removals=[(
+                    note[0], note[0].contents)])
+                self.assertEqual(done.removed, {0: 1})
+
+    def test_every_reader_of_a_script_goes_through_the_parser(self):
+        """M12: no MuPdfBackend method that runs a script splits its
+        output with splitlines(); the JS's tolerance is savenet's."""
+        import inspect
+        source = inspect.getsource(MuPdfBackend)
+        self.assertNotIn("out.splitlines()", source)
+        self.assertNotIn("_decode(out).splitlines()", inspect.getsource(
+            MuPdfBackend.annotations))
+        self.assertIn("< %r;" % renderer.savenet.NEAR_PT, renderer._FLUSH_JS)
+        self.assertIn("readMark", renderer._ANNOTS_JS)
+        self.assertEqual(renderer._FLUSH_JS.count("function readMark"), 1)
+
+    def test_the_one_parser(self):
+        """M12: "\\n" alone splits, one trailing "\\r" goes."""
+        self.assertEqual(renderer._script_lines("a b\r\nc\u0085d\n"),
+                         ["a b", "c\u0085d", ""])
+
+    def duplicate(self, pdf, to_page):
+        """Page 1's last /Annots entry, its indirect object, put into
+        `to_page`'s /Annots again (o7's two shapes)."""
+        script = renderer._OPEN_JS + r'''
+var p0 = doc.findPage(0), p1 = doc.findPage(%d);
+var a0 = p0.get("Annots");
+var ref = a0.get(a0.length - 1);
+var a1 = p1.get("Annots");
+if (!a1 || !a1.isArray()) { a1 = doc.newArray(); p1.put("Annots", a1); }
+a1.push(ref);
+saveIncremental();
+print("OK");
+''' % to_page
+        rc, out, err = MUPDF._run_js(script, pdf)
+        self.assertIn("OK", out, err)
+
+    @needs_mupdf
+    def test_m8_one_object_twice_on_one_page_is_one_mark(self):
+        """Row 185: read once; a removal deletes every entry of the
+        number on the page, so the highlight is gone after the save."""
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "", (1.0, 1.0, 0.0))])
+        self.duplicate(pdf, 0)
+        marks = MUPDF.annotations(pdf)
+        self.assertEqual(len(marks), 1)
+        done = MUPDF.apply_annotations(pdf, removals=[(marks[0], "")])
+        self.assertEqual(done.removed, {0: 2})
+        self.assertEqual(MUPDF.annotations(pdf), [])
+
+    @needs_mupdf
+    def test_m8_one_object_on_two_pages_is_two_marks(self):
+        """Row 185: a removal on page 2 leaves page 1's entry."""
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "", (1.0, 1.0, 0.0))])
+        self.duplicate(pdf, 1)
+        marks = MUPDF.annotations(pdf)
+        self.assertEqual(sorted(a.page for a in marks), [0, 1])
+        self.assertEqual(len({a.obj for a in marks}), 1)
+        second = [a for a in marks if a.page == 1][0]
+        MUPDF.apply_annotations(pdf, removals=[(second, "")])
+        self.assertEqual([a.page for a in MUPDF.annotations(pdf)], [0])
+
+    @needs_mupdf
+    def test_k2_another_record_under_the_number_is_not_removed(self):
+        """Row 194's script half (M3, K2): his yellow highlight's record
+        sent with the number that now names a colleague's green twin --
+        orphaned "another", the green one kept. Its own record removes
+        it: the validation is what decides."""
+        pdf = self.copy()
+        rect = (72.0, 72.0, 200.0, 90.0)
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [rect], "", (1.0, 1.0, 0.0))], author="him")
+        MUPDF.write_annotations(pdf, [PageAnnotation(
+            0, "Highlight", [rect], "", (0.0, 1.0, 0.0))],
+            author="a colleague")
+        yellow, green = MUPDF.annotations(pdf)
+        stale = PageAnnotation(0, "Highlight", list(yellow.rects), "",
+                               yellow.colour, yellow.author, yellow.when,
+                               green.obj, yellow.record)
+        done = MUPDF.apply_annotations(pdf, removals=[(stale, "")])
+        self.assertEqual(done.orphans, [("remove", 0, "another")])
+        self.assertEqual([a.author for a in MUPDF.annotations(pdf)],
+                         ["him", "a colleague"])
+        done = MUPDF.apply_annotations(pdf, removals=[(green, "")])
+        self.assertEqual(done.removed, {0: 1})
+
+    @needs_mupdf
+    def test_an_edit_whose_base_changed_is_orphaned(self):
+        """M5: another program edited the note since: nothing changed."""
+        pdf = self.copy()
+        MUPDF.write_annotations(pdf, [self.note(0, 100.0, "theirs")])
+        note = self.notes_of(pdf, "theirs")[0]
+        done = MUPDF.apply_annotations(pdf, edits=[(note, "mine", "old")])
+        self.assertEqual(done.orphans, [("edit", 0, "edited")])
+        self.assertTrue(self.notes_of(pdf, "theirs"))
+
+    @needs_mupdf
+    def test_k3_an_addition_whose_page_is_gone_is_orphaned(self):
+        """K3: "Page not found" aborted the whole run; now that addition is
+        orphaned and the others are written."""
+        pdf = self.copy()
+        done = MUPDF.apply_annotations(pdf, additions=[
+            self.note(99, 100.0, "nowhere"), self.note(0, 100.0, "here")])
+        self.assertEqual(done.orphans, [("add", 0, "page")])
+        self.assertEqual(list(done.added), [1])
+        self.assertTrue(self.notes_of(pdf, "here"))
+
+    @needs_mupdf
+    def test_m4_the_fresh_records_equal_the_next_read(self):
+        """A30's file half: what the run prints of every object it edited
+        or added is what the next annotations() reads."""
+        for name in ("slides.pdf", "print/userunit.pdf", "verify.pdf"):
+            with self.subTest(name):
+                pdf = self.copy(name)
+                MUPDF.write_annotations(pdf, [self.note(0, 100.0, "old")])
+                old = self.notes_of(pdf, "old")[0]
+                done = MUPDF.apply_annotations(
+                    pdf, edits=[(old, "new", old.contents)],
+                    additions=[self.note(0, 300.0, "added"),
+                               PageAnnotation(0, "Highlight",
+                                              [(72.0, 72.0, 200.0, 90.0)],
+                                              "", (1.0, 1.0, 0.0))])
+                read = {(a.page, a.obj): a for a in MUPDF.annotations(pdf)}
+                self.assertEqual(len(done.records), 3)
+                for rec in done.records:
+                    now = read[(rec.page, rec.obj)]
+                    self.assertEqual(
+                        (rec.kind, rec.rects, rec.contents, rec.colour,
+                         rec.author, rec.when, rec.record),
+                        (now.kind, now.rects, now.contents, now.colour,
+                         now.author, now.when, now.record))
+
+    @needs_mupdf
+    def test_m1_the_number_not_the_position(self):
+        """verify.pdf page 16: /Annots holds Links and Popups that
+        getAnnotations() skips (o5). Each mark removed by its number takes
+        exactly itself out."""
+        src = self.copy("verify.pdf")
+        marks = [a for a in MUPDF.annotations(src) if a.page == 15]
+        self.assertTrue(marks)
+        self.assertEqual(len({a.obj for a in marks}), len(marks))
+        for mark in marks:
+            with self.subTest(mark.obj):
+                pdf = self.copy("verify.pdf")
+                done = MUPDF.apply_annotations(pdf, removals=[(mark,
+                                                               mark.contents)])
+                self.assertEqual(done.removed, {0: 1})
+                left = [(a.kind, a.contents) for a in MUPDF.annotations(pdf)
+                        if a.page == 15]
+                want = [(a.kind, a.contents) for a in marks if a is not mark]
+                self.assertEqual(left, want)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
