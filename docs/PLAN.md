@@ -385,10 +385,11 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-24: the save net v3.14 is built — 1048 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
-merged; reviewed FIX FIRST at `b2f2dea`, its round 1 fixed below; for the dev rig's acceptance, VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
+**2026-10-24: the save net v3.14 is built — 1050 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
+steps 15a–15d; for the rest of the dev rig's acceptance, VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
 §14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
-`savenet_probe.py` gained rows 141–210, and every new check fails under its named revert (`build314/reverts.txt`).
+`savenet_probe.py` gained rows 141–213, and every new check fails under its named revert (`build314/reverts.txt`).
 What a save of a PDF tab does now:
 - **A save that cannot write the marks fails at the PDF itself** (IX), as a read-only text file's does: PdfPane holds
   the file against writes (`savenet.hold`, checked by a `DELETE` open, P16) and Sublime's write fails there — U,
@@ -434,6 +435,22 @@ What a save of a PDF tab does now:
   (F8 7, row 210). And not in the design, from 12b's amend: **an annotation read carries a generation
   (`_annots_gen`), and a read overtaken by a later one is dropped**, so a slow read landing after a flush's own read
   cannot hide what the flush booked (row 196).
+- **The rig acceptance's fixes** (design §14.23.17.19; `v314rig/README.txt`, ACCEPTANCE b2f2dea):
+  - **15a:** a read-back ends only over the file its read began on. R16 (a) MEASURED a replace 37 ms into a save's
+    read-back, the read-back ending at its landing, a mark 50 ms later, and "changed on disk" 2 s on (3 of 9). Now
+    `read_back` records the PDF's identity before its revert, and a changed identity at the landing issues the read
+    again and keeps the hold (row 211; premise R44, the re-run).
+  - **15b:** another program's handle that already denies writes (R43, MEASURED 3/3: the probe answers 32 for a
+    writer sharing reading only or nothing, and for a reader sharing reading only, Acrobat's kind; it opens for a
+    writer sharing writes and a reader sharing all). Where PdfPane's own hold cannot be had and the probe answers 32,
+    the refusal names the PDF with no hold, within `RESCUE_LIMIT`: U, the sha unchanged, 0 D and 0 A in 30 s where
+    R19 counted 12 A (row 213).
+  - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
+    (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
+    3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).
+  - **15d:** G4 removes the refusal's decoy first (row 169's decoy arms). R26's leftover decoys (3/3) were the
+    plant's doing, checked in the model: its one-shot restored `_unlink_decoy` as a plain function, not a
+    staticmethod, so the post's own removal raised TypeError; a plant that keeps the staticmethod leaves no decoy.
 
 **Found on the way, in the code that ships today (master), his to decide** (REPORT's open decisions): a removal
 matched by contents and the first quad deletes a two-line highlight for the one-line one that shares its first line
@@ -448,7 +465,8 @@ MuJS keeps as two characters (the review's F2, MEASURED; fixed on this branch by
 **Declared residues** (README says what a user sees; `BRIEF.md`'s list is the whole one): W before U on a read-only
 PDF; the sharing-violation text in U; Overwrite writes nothing; a view Y has not reached meeting a focus-lost close
 (one false *has been deleted* box and one Save As dialog); the T-child's cascade where IX cannot hold (another
-program writing the PDF, a filesystem without share modes) and on every Linux and macOS refusal (D-9, unmeasured);
+program writing the PDF and sharing writes, a filesystem without share modes, a deny-write handle on a PDF over
+`RESCUE_LIMIT`) and on every Linux and macOS refusal (D-9, unmeasured);
 a deleted PDF's Ja refused; D-12's misses (`\\wsl$` against `\\wsl.localhost`, 9p aliases, `C:\` against
 `\\wsl.localhost\…\mnt\c`) and its false "same" (Samba across datasets, a cloned volume); a typed Save As onto a
 case spelling takes the own route; F9 (Sublime's failed in-place write truncates an existing target, which PdfPane's
@@ -457,7 +475,11 @@ case-sensitive folder folds the case; a direct dictionary is shown, never change
 and an op that no longer fits, are orphaned with their text in the console; a hidden op keeps the tab dirty until a
 save tries it; another package's `on_pre_save` editing the buffer after PdfPane's; the find panel's decoys gone from
 a save's pre to its end; a G′ record open at a close on an unmeasured route; FAT, exFAT, cloud drives and symlinks
-unmeasured (D-17). Added by the review's round 1: a Save As started by another plugin's API inside a plain save's gap
+unmeasured (D-17). Added by 15a: a PDF rewritten again and again (a running `latexmk -pvc`) keeps a read-back's
+hold until it settles; a change within the identity's granularity (FAT's 2 s mtime, the same size) is not seen. Added
+by 15b (R43 (c), MEASURED 3/3): another program's handle closing in the few milliseconds between the naming and
+Sublime's open lets the write land on the PDF; the snapshot belt restores it, and Sublime's "changed on disk" box
+follows about 2.8 s later. Added by the review's round 1: a Save As started by another plugin's API inside a plain save's gap
 writes page lines at its target with no line (the review's F7; the dialog's route is measured out, R31 (a), and rule
 3's third case that would refuse it stays deleted); a mutool run killed by its 120 s timeout after its save
 writes its additions again at the next save and orphans its edits (F6 (c)) -- **with a real trigger**: P13 measured

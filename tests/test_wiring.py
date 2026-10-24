@@ -2272,8 +2272,14 @@ class TestTheSaveNet(unittest.TestCase):
         ("pdfpane.py", "PdfPane: %s has not finished loading -- press Enter "
          "again in a moment", None),
         ("pdfpane.py", "PdfPane: %s %s -- Save As again in a moment", None),
+        ("pdfpane.py", "PdfPane: another program's handle on %s denies "
+         "writes; the save is refused at the PDF itself", None),
+        ("pdfpane.py", "PdfPane: could not remove the save's temp file (%s)",
+         None),
+        ("viewer.py", "PdfPane: %s is being %s -- %s in a moment", None),
     )
     README_SAYS = ("has been deleted, save anyway?",
+                   "being read back -- mark again in a moment",
                    "*Overwrite* there makes the file writable but writes "
                    "nothing",
                    "cannot be removed or edited here")

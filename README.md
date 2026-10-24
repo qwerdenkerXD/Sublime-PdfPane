@@ -354,7 +354,10 @@ your marks and nothing else, and every other save that reaches the tab —
 file while it runs, with the PDF's bytes kept as a second net up to
 256 MB. A PDF renamed under its tab (*File: Rename File*, the side bar's
 *Rename…*) is followed, after a restart too, and closing the original of a
-Split View hands the document and your unsaved marks to the other view.
+Split View hands the document and your unsaved marks to the other view. A
+Split View of a PDF tab stays open through every save. If another program
+replaces the PDF while Sublime reads it back after a save, a new mark waits
+(*being read back -- mark again in a moment*) until the file holds still.
 
 **When your marks cannot be written** — the PDF is read-only, another
 program has it open, it was deleted or moved, the tab is still loading —
@@ -377,14 +380,18 @@ untouched), since a save that replaces the file cannot be held. With
 seen in practice) may get Sublime's *has been deleted, save anyway?* box
 once at a close, and then at most one *Save As* dialog.
 
+A program that holds the PDF open and lets no one else write to it — a
+writer, or a viewer that locks the file as Acrobat does — makes the save fail
+at the PDF in the same way, with no hold of PdfPane's.
+
 Where the PDF cannot be held — on Linux and macOS, and on Windows when the
-PDF was deleted or moved, another program is writing it, or its drive has no
-file locking — the save is pointed at a path that cannot be written instead,
-and Sublime's box names that path. A deleted PDF gets Sublime's *has been
-deleted, save anyway?* box: its *Yes* is refused the same way, and the marks
-stay in the tab until the file is back. With `save_on_focus_lost` on, a
-close there can also bring up a *Save As* dialog for each save Sublime had
-queued; cancel them.
+PDF was deleted or moved, another program is writing it and lets others
+write too, or its drive has no file locking — the save is pointed at a path
+that cannot be written instead, and Sublime's box names that path. A deleted
+PDF gets Sublime's *has been deleted, save anyway?* box: its *Yes* is
+refused the same way, and the marks stay in the tab until the file is back.
+With `save_on_focus_lost` on, a close there can also bring up a *Save As*
+dialog for each save Sublime had queued; cancel them.
 
 *File ▸ Save As…* writes a copy with your marks to the file you name, and
 the tab moves onto the copy; the original is not touched, with two
