@@ -7736,8 +7736,9 @@ def _kept(view, path, message, unlockable=True):
 
 # The keyed status a refusal, a failed write or a save that could not try
 # the marks leaves. The view setting `pdf_pane_save_reason` says what it is
-# for, as [reason, cause]. Since the line says what the last save attempt
-# found, the reason IS the cause, and the second is always "".
+# for, as [reason, name]: the cause the last save attempt found, and the
+# file it found it at -- the PDF, or a Save As's target, whose cause is the
+# target's (review F3). "" names the PDF (pdf_pane_path).
 SAVE_STATUS = "pdfpane_save"
 
 # What a clone takes from the original closing on it, besides the keys and
@@ -8061,7 +8062,7 @@ def unwritten(view):
 
 
 def save_reason(view):
-    """(reason, cause) of the save status on this tab, or (None, "")."""
+    """(reason, name) of the save status on this tab, or (None, "")."""
     value = view.settings().get("pdf_pane_save_reason")
     if isinstance(value, list) and len(value) == 2:
         return value[0], value[1]
@@ -8078,13 +8079,15 @@ def refresh_save_status(view):
     _loaded, _kept and _finish_hand_over, where a Viewer comes or goes. No
     poll writes it (K3), so nothing on another thread can write a count
     the UI thread has just changed."""
-    reason = save_reason(view)[0]
+    reason, name = save_reason(view)
     if reason is None:
         return
     if not unwritten(view):
         return clear_save_status(view)
+    # The file the cause was found at, kept: a Save As's target's cause is
+    # never said of the PDF (review F3).
     path = view.settings().get("pdf_pane_path") or ""
-    set_save_status(view, reason, os.path.basename(path))
+    set_save_status(view, reason, name or os.path.basename(path))
 
 
 def _loaded_viewer(view):
@@ -8105,13 +8108,17 @@ def set_save_status(view, reason, name):
     n = unwritten(view)
     views = buffer_views(view)
     opened = any(_loaded_viewer(other) for other in views)
+    # Kept only for another file than the PDF, so a refresh after a rename
+    # names the PDF as it is called now.
+    pdf = os.path.basename(view.settings().get("pdf_pane_path") or "")
+    elsewhere = name if name != pdf else ""
     line = None
     for other in views:
         here = (bool(other.settings().get("pdf_pane_path"))
                 and not _loaded_viewer(other))
         text = savenet.status_line(reason, n, name, here=here, opened=opened)
         other.set_status(SAVE_STATUS, text)
-        other.settings().set("pdf_pane_save_reason", [reason, ""])
+        other.settings().set("pdf_pane_save_reason", [reason, elsewhere])
         if other.id() == view.id():
             line = text
     return line

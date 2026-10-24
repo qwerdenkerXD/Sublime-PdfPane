@@ -7588,6 +7588,59 @@ def _():
           ascii((notes_in(path), said[-200:])))
 
 
+@row(205)
+def _():
+    # Review F3: a Save As whose target Sublime never creates (no parent
+    # folder). Its save line names the target with the target's cause;
+    # one more mark rewrites it (refresh_save_status) with the new count
+    # and still of the target, never of the PDF, which is there. Revert:
+    # the refresh names pdf_pane_path ("your 2 marks are not in <the
+    # PDF> yet -- ... deleted or moved").
+    reset()
+    path = copy_of("status after saveas.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(os.path.dirname(path), "no such folder", "out.pdf")
+    save_as(view, target)
+    first = view.get_status("pdfpane_save") or ""
+    run_for(2500)
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+    second = view.get_status("pdfpane_save") or ""
+    check("row 205: after a Save As that created nothing, the save line and "
+          "its refresh name the target, never the PDF",
+          "not in out.pdf" in first and "your 2 marks are not in out.pdf" in
+          second and os.path.basename(path) not in first + second
+          and os.path.isfile(path),
+          repr((first, second)))
+    # (b) A line said of the PDF follows the PDF's name: a ctrl+s refused
+    # at a read-only PDF, the PDF renamed and followed, one more mark: the
+    # refresh names it as it is called now. Revert: the name kept always
+    # (the old name, which is gone).
+    reset()
+    path = copy_of("status before rename.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    read_only(path)
+    ctrl_s(view)
+    first = view.get_status("pdfpane_save") or ""
+    writable(path)
+    WIN.active = view
+    palette_rename(WIN, "status renamed.pdf")
+    new = os.path.join(os.path.dirname(path), "status renamed.pdf")
+    followed = V.follow_rename(view, new)
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+    second = view.get_status("pdfpane_save") or ""
+    ctrl_s(view)            # written under its new name, as row 2's save
+    check("row 205 (b): a line said of the PDF names it as it is called "
+          "after a rename",
+          followed and "not in status before rename.pdf" in first
+          and "your 2 marks are not in status renamed.pdf" in second
+          and annots(new) == 2 and not unwritten(view),
+          repr((followed, first, second, annots(new))))
+
+
 # ----------------------------------------- the model's own rules, shown
 
 def hold_text(path):
