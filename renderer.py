@@ -172,14 +172,16 @@ class PageAnnotation:
     annotation that is a direct dictionary, which is no identity (M2), and
     for one not yet in a file. `record` is what readMark printed for the
     fields a script validates it by -- (colour, author, date) as strings --
-    or None for one not read from a file (M3).
+    or None for one not read from a file (M3). `serial` is a pending
+    mark's identity until it is written (uuid4().hex, given by the Viewer;
+    M1), or None.
     """
 
     __slots__ = ("page", "kind", "rects", "contents", "colour",
-                 "author", "when", "obj", "record")
+                 "author", "when", "obj", "record", "serial")
 
     def __init__(self, page, kind, rects, contents="", colour=None,
-                 author="", when="", obj=0, record=None):
+                 author="", when="", obj=0, record=None, serial=None):
         self.page = page            # 0-based
         self.kind = kind            # "Highlight", "Text", "Square", ...
         self.rects = list(rects)    # [(x0, y0, x1, y1), ...]
@@ -189,6 +191,7 @@ class PageAnnotation:
         self.when = when            # /M as ISO 8601, or ""
         self.obj = obj              # its object number, 0 for none
         self.record = record        # readMark's (colour, author, date)
+        self.serial = serial        # a pending mark's identity, or None
 
     def byline(self):
         """"R. Marginal, 20 Aug 2024", or as much of it as the file says.

@@ -2055,6 +2055,33 @@ class TestTheSaveNet(unittest.TestCase):
                          {"PdfPaneListener._open",
                           "PdfPaneListener.on_post_save"})
 
+    def test_the_lookups_compare_identities(self):
+        """M10 (step 12b): no lookup of the mark lists compares objects by
+        `is`; an op's base is the read record's contents, never text_of
+        (M5, K5); the note's commit resolves its mark by identity and,
+        with no tab left, reopens nothing (part B)."""
+        for name in ("Viewer.text_of", "Viewer.note_annotation",
+                     "Viewer.remove_annotation", "Viewer.is_pending",
+                     "Viewer.marked_for_removal", "Viewer.annot_at",
+                     "Viewer.resolve", "Viewer._pending_add"):
+            code = _code(self.VIEWER[name])
+            self.assertIsNone(re.search(r"\bis annot\b|\bannot is "
+                                        r"(?!None|not None)", code), name)
+        for name in ("Viewer.note_annotation", "Viewer.remove_annotation",
+                     "Viewer.undo_mark"):
+            code = _code(self.VIEWER[name])
+            self.assertIn("base=savenet.note_text(annot.contents)", code,
+                          name)
+            self.assertNotIn("base=self.text_of", code, name)
+        run = self.PDFPANE["PdfPaneNoteHereCommand.run"]
+        done = [n for n in ast.walk(run) if isinstance(n, ast.FunctionDef)
+                and n.name == "done"][0]
+        code = _code(done)
+        self.assertIn("now.resolve(panel.key)", code)
+        branch = [n for n in ast.walk(done) if isinstance(n, ast.If)
+                  and ast.unparse(n.test) == "keyed is None"][0]
+        self.assertNotIn("ask(", ast.unparse(branch))
+
     def test_one_mutool_run_per_flush(self):
         """B4, C-21 (step 12a): write_pending makes one run, and the three
         old writers are not its parts any more."""
@@ -2497,9 +2524,12 @@ class TestTheKeptTab(unittest.TestCase):
                 self.assertLess(code.index(asked), code.index(change),
                                 (asked, change))
         self.assertNotIn("viewer.", code)
+        for asked in ("V.reading_back(keyed)", "now.layout is None"):
+            self.assertLess(code.index(asked),
+                            code.index("now.resolve(panel.key)"))
         self.assertEqual(code.count("ask(window, typed)")
                          + code.count("ask(keyed.window() or window, typed)"),
-                         3)
+                         3)              # held, not laid out, changed base
         self.assertEqual(code.count("sublime.set_timeout("), 3)
         highlight = self.VIEWER["Viewer._highlight_done"].body
         self.assertIn("reading_back(self.view)", ast.unparse(highlight[0]))

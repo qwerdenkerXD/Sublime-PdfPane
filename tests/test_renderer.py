@@ -3367,8 +3367,13 @@ var p0 = doc.findPage(0), p1 = doc.findPage(%d);
 var a0 = p0.get("Annots");
 var ref = a0.get(a0.length - 1);
 var a1 = p1.get("Annots");
-if (!a1 || !a1.isArray()) { a1 = doc.newArray(); p1.put("Annots", a1); }
-a1.push(ref);
+if (!a1 || !a1.isArray()) {
+	a1 = doc.newArray();
+	a1.push(ref);
+	p1.put("Annots", a1);          /* a new array is put once filled */
+} else {
+	a1.push(ref);
+}
 saveIncremental();
 print("OK");
 ''' % to_page

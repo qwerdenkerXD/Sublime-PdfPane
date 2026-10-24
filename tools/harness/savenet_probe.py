@@ -5970,6 +5970,818 @@ def _():
     del UNREADABLE[:]
 
 
+# --------------------------------------- the mark's identity (step 12b; A)
+
+def read_again(viewer, path):
+    """The file read again -- a poll reload's, PdfPane: Reload's, a
+    recompile's -- its annotations delivered to the Viewer (M3)."""
+    viewer._deliver_annots(REAL.annotations(path), None)
+
+
+def annots_ready(viewer):
+    assert wait_for(lambda: viewer.annots_state == "ready"), \
+        viewer.annots_state
+
+
+def saved_notes(path, texts, page=0, author="", colour=(1.0, 1.0, 0.0)):
+    """Notes another program put in the file, one per text, down page 1."""
+    REAL.write_annotations(path, [R.PageAnnotation(
+        page, "Text", [(100.0, 100.0 + 20 * i, 118.0, 118.0 + 20 * i)], text,
+        colour) for i, text in enumerate(texts)], author=author)
+
+
+def record_of(viewer, contents, page=0):
+    found = [a for a in viewer.annots_by_page.get(page, ())
+             if a.contents == contents]
+    assert len(found) == 1, (contents, [a.contents for a in
+                                        viewer.annots_by_page.get(page, ())])
+    return found[0]
+
+
+def notes_in(path):
+    return sorted(a.contents for a in REAL.annotations(path)
+                  if a.kind == "Text" and a.page == 0)
+
+
+def ops(viewer):
+    return [(m.op, m.annot.obj, m.text, m.stale) for m in viewer.pending]
+
+
+MOVE_INTO = R._OPEN_JS + r"""
+/* Another program reuses an object number: object B's dictionary moves
+ * into object A, and B's own entry leaves the page (what a renumbering
+ * leaves: A's number names B's record now). */
+var a = doc.newIndirect(%(a)d, 0), b = doc.newIndirect(%(b)d, 0);
+var keys = [];
+b.forEach(function (v, k) { keys.push([k, v]); });
+var old = [];
+a.forEach(function (v, k) { old.push(k); });
+for (var i = 0; i < old.length; i++) a.delete(old[i]);
+for (var i = 0; i < keys.length; i++) a.put(keys[i][0], keys[i][1]);
+var annots = doc.findPage(%(page)d).get("Annots");
+for (var i = annots.length - 1; i >= 0; i--) {
+	var e = annots.get(i);
+	if (e.isIndirect() && e.asIndirect() === %(b)d) annots.delete(i);
+}
+saveIncremental();
+print("MOVED");
+"""
+
+
+def move_into(path, a, b, page=0):
+    """Object `a`'s number names object `b`'s record from now on."""
+    rc, out, err = REAL._run_js(MOVE_INTO % {"a": a, "b": b, "page": page},
+                                path)
+    assert "MOVED" in out, (rc, out, err)
+    stamp = os.path.getmtime(path)
+    return stamp
+
+
+DUPLICATE = R._OPEN_JS + r"""
+var p0 = doc.findPage(0), p1 = doc.findPage(%(to)d);
+var a0 = p0.get("Annots"), ref = null;
+for (var i = 0; i < a0.length; i++)          /* not its Popup's entry */
+	if (a0.get(i).isIndirect() && a0.get(i).asIndirect() === %(obj)d)
+		ref = a0.get(i);
+var a1 = p1.get("Annots");
+if (!a1 || !a1.isArray()) {
+	a1 = doc.newArray();
+	a1.push(ref);
+	p1.put("Annots", a1);          /* a new array is put once filled */
+} else {
+	a1.push(ref);
+}
+saveIncremental();
+print("DUPLICATED");
+"""
+
+BUILD = R._OPEN_JS + r"""
+var p0 = doc.findPage(0);
+var arr = p0.get("Annots");
+if (!arr || !arr.isArray()) { arr = doc.newArray(); p0.put("Annots", arr); }
+function arrOf(v) { var a = doc.newArray(); for (var k = 0; k < v.length; k++) a.push(v[k]); return a; }
+function form(bbox, ops) {
+	var d = doc.newDictionary(); d.put("Type", doc.newName("XObject"));
+	d.put("Subtype", doc.newName("Form")); d.put("BBox", arrOf(bbox));
+	return doc.addStream(ops, d);
+}
+var what = scriptArgs[2];
+if (what === "ap") {
+	/* o3: a note with its own 24 x 24 /AP, a Square with /BS /W 4. */
+	var n = doc.newDictionary();
+	n.put("Type", doc.newName("Annot")); n.put("Subtype", doc.newName("Text"));
+	n.put("Rect", arrOf([100, 600, 124, 624])); n.put("Contents", doc.newString("o3 note"));
+	n.put("C", arrOf([1, 1, 0]));
+	var ap = doc.newDictionary(); ap.put("N", form([0, 0, 24, 24], "1 1 0 rg 0 0 24 24 re f")); n.put("AP", ap);
+	arr.push(doc.addObject(n));
+	var q = doc.newDictionary();
+	q.put("Type", doc.newName("Annot")); q.put("Subtype", doc.newName("Square"));
+	q.put("Rect", arrOf([100, 281.9, 200, 341.9])); q.put("Contents", doc.newString("o3 square"));
+	q.put("C", arrOf([1, 0, 0]));
+	var bs = doc.newDictionary(); bs.put("W", 4); q.put("BS", bs);
+	var ap2 = doc.newDictionary(); ap2.put("N", form([0, 0, 100, 60], "1 0 0 RG 4 w 2 2 96 56 re S")); q.put("AP", ap2);
+	arr.push(doc.addObject(q));
+} else {
+	/* M2: two direct dictionaries on one page. */
+	var d1 = doc.newDictionary();
+	d1.put("Type", doc.newName("Annot")); d1.put("Subtype", doc.newName("Text"));
+	d1.put("Rect", arrOf([200, 600, 218, 618])); d1.put("Contents", doc.newString("direct note"));
+	arr.push(d1);
+	var d2 = doc.newDictionary();
+	d2.put("Type", doc.newName("Annot")); d2.put("Subtype", doc.newName("Square"));
+	d2.put("Rect", arrOf([200, 300, 260, 340])); d2.put("Contents", doc.newString("direct square"));
+	arr.push(d2);
+}
+saveIncremental();
+print("BUILT");
+"""
+
+
+def build(path, what):
+    rc, out, err = REAL._run_js(BUILD, path, [what])
+    assert "BUILT" in out, (rc, out, err)
+
+
+def console(fn):
+    """What fn printed to the console (still printed)."""
+    return capture(fn)
+
+
+@row(181)
+def _():
+    # M1, M7, M10: twins never share an identity, so each lookup hits its
+    # own mark -- row 127's duplicate (two identical highlights), one word
+    # highlighted twice by two reviewers, and a removal followed by a
+    # re-highlight of the same word. And an edit then a removal of one
+    # saved note in one flush: removed, no orphan line (M7). Reverts: the
+    # geometry key (twins swap); the edit not dropped (a false orphan).
+    rect = (72.0, 300.0, 200.0, 318.0)
+    for case in ("row 127's duplicate", "two reviewers"):
+        reset()
+        path = copy_of("twins %s.pdf" % case.replace("'", ""), SMALL)
+        REAL.write_annotations(path, [R.PageAnnotation(
+            0, "Highlight", [rect], "", (1.0, 1.0, 0.0))], author="him")
+        REAL.write_annotations(path, [R.PageAnnotation(
+            0, "Highlight", [rect], "", (1.0, 1.0, 0.0) if
+            case == "row 127's duplicate" else (0.0, 1.0, 0.0))],
+            author="him" if case == "row 127's duplicate" else "her")
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        first, second = [a for a in viewer.annots_by_page[0]
+                         if a.kind == "Highlight"]
+        viewer.remove_annotation(second)
+        hits = (viewer.marked_for_removal(second),
+                viewer.marked_for_removal(first))
+        ctrl_s(view)
+        left = [a for a in REAL.annotations(path) if a.kind == "Highlight"]
+        check("row 181: %s: a removal of the second hits it alone" % case,
+              hits == (True, False) and len(left) == 1
+              and left[0].obj == first.obj,
+              "hits=%r left=%r" % (hits, [a.obj for a in left]))
+    reset()
+    path = copy_of("twins rehighlight.pdf", SMALL)
+    REAL.write_annotations(path, [R.PageAnnotation(
+        0, "Highlight", [rect], "", (1.0, 1.0, 0.0))])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    old = [a for a in viewer.annots_by_page[0] if a.kind == "Highlight"][0]
+    viewer.remove_annotation(old)
+    new = R.PageAnnotation(0, "Highlight", [rect], "", V.HIGHLIGHT_COLOUR)
+    viewer.add_pending(new)
+    looks = (viewer.marked_for_removal(old), viewer.is_pending(new),
+             viewer.is_pending(old), viewer.marked_for_removal(new))
+    ctrl_s(view)
+    left = [a for a in REAL.annotations(path) if a.kind == "Highlight"]
+    check("row 181: a removal and a re-highlight of the same word: each "
+          "lookup its own; one highlight left, the new",
+          looks == (True, True, False, False) and len(left) == 1
+          and left[0].obj != old.obj,
+          "looks=%r left=%r" % (looks, [a.obj for a in left]))
+    reset()
+    path = copy_of("edit then remove.pdf", SMALL)
+    saved_notes(path, ["edited, then removed"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    note = record_of(viewer, "edited, then removed")
+    viewer.note_annotation(note, "an edit first")
+    viewer.remove_annotation(note)
+    said = console(lambda: ctrl_s(view))
+    check("row 181: an edit then a removal of one note in one flush: "
+          "removed, no orphan line",
+          "edited, then removed" not in notes_in(path)
+          and "an edit first" not in notes_in(path)
+          and "not written" not in said and not viewer.pending,
+          "notes=%r said=%r" % (notes_in(path), said[-200:]))
+
+
+@row(182)
+def _():
+    # M3, M6 (amended, K4): a renumbering re-read -- `mutool clean -gggg` of
+    # the file -- with a pending edit and a pending removal whose numbers
+    # name other notes now: both hidden at the re-read, with the line;
+    # neither shown on the note that took its number; the flush orphans
+    # both, a console line each with the typed text, and the tab is clean.
+    # Reverts: validation only in the script (the edit's text shows on the
+    # note that took its number); orphaning at the re-read (row 196).
+    reset()
+    path = copy_of("renumbered.pdf", SMALL)
+    saved_notes(path, ["note %d" % i for i in range(12)])
+    cleaned = os.path.join(os.path.dirname(path), "cleaned.pdf")
+    R.subprocess.run(["mutool", "clean", "-gggg", path, cleaned],
+                     capture_output=True, timeout=120)
+    before = {a.obj: a.contents for a in REAL.annotations(path)}
+    after = {a.obj: a.contents for a in REAL.annotations(cleaned)}
+    moved = [o for o in sorted(before) if o in after
+             and after[o] != before[o]]
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    edited, removed = (record_of(viewer, before[moved[0]]),
+                       record_of(viewer, before[moved[1]]))
+    viewer.note_annotation(edited, "his edit, typed")
+    viewer.remove_annotation(removed)
+    shutil.copyfile(cleaned, path)
+    viewer.stat()                       # the document's own reload aside
+    del STATUS[:]
+    read_again(viewer, path)
+    hidden = [m.stale for m in viewer.pending]
+    took = [a for a in viewer.annots_by_page[0]
+            if a.obj in (edited.obj, removed.obj)]
+    shown = [(viewer.text_of(a), viewer.marked_for_removal(a)) for a in took]
+    check("row 182: a renumbering re-read: the edit and the removal hidden, "
+          "neither on the note that took its number, the line",
+          hidden == [True, True] and len(took) == 2
+          and all(text == a.contents and not struck
+                  for a, (text, struck) in zip(took, shown))
+          and "do not fit" in view.get_status("pdfpane_sync"),
+          "hidden=%r shown=%r" % (hidden, shown))
+    said = console(lambda: ctrl_s(view))
+    check("row 182: the flush orphans both: a console line each, the typed "
+          "text kept, the tab clean",
+          said.count("not written (changed by another program)") == 2
+          and '"his edit, typed"' in said and not viewer.pending
+          and not view.is_dirty() and not unwritten(view),
+          "said=%r pending=%r" % (said[-300:], ops(viewer)))
+
+
+@row(183)
+def _():
+    # M5 (amended, K4): a removal queued, then another program edits the
+    # note keeping its number: at the re-read the removal is hidden and the
+    # note shows the new text unstruck; the flush orphans it and deletes
+    # nothing. Revert: a removal without a base.
+    reset()
+    path = copy_of("their edit.pdf", SMALL)
+    saved_notes(path, ["as he read it"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.remove_annotation(record_of(viewer, "as he read it"))
+    REAL.update_annotations(path, [([a for a in REAL.annotations(path)
+                                     if a.contents == "as he read it"][0],
+                                    "their edit")])
+    viewer.stat()
+    read_again(viewer, path)
+    now = record_of(viewer, "their edit")
+    check("row 183: another program's edit, the number kept: the removal "
+          "hidden, the note shown with their text, unstruck",
+          [m.stale for m in viewer.pending] == [True]
+          and not viewer.marked_for_removal(now)
+          and viewer.text_of(now) == "their edit", repr(ops(viewer)))
+    said = console(lambda: ctrl_s(view))
+    check("row 183: the flush orphans it, and deletes nothing",
+          "their edit" in notes_in(path) and "not written" in said
+          and not viewer.pending, "notes=%r" % notes_in(path))
+
+
+@row(184)
+def _():
+    # M4: the flush books what the file now says. A note with its own /AP
+    # (24 x 24, read back 18 x 18 after PdfPane's edit) and a Square with
+    # /BS /W 4: an edit of each, then in the read-back gap -- before the
+    # annotations are read again -- a second edit of the note and a removal
+    # of the Square: no false orphan. On /UserUnit, a note added, saved,
+    # undone with ctrl+z and saved: removed. Reverts: booking the written
+    # rect (the /UserUnit note stays); booking the pre-op read (the /AP arm:
+    # a false orphan).
+    reset()
+    path = copy_of("own ap.pdf")
+    build(path, "ap")
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    note, square = record_of(viewer, "o3 note"), record_of(viewer, "o3 square")
+    viewer.note_annotation(note, "first edit")
+    viewer.note_annotation(square, "square edited")
+    gate = threading.Event()
+    real = REAL.annotations
+    REAL.annotations = lambda *a, **k: gate.wait(30) and None or real(
+        *a, **k)
+    try:
+        ctrl_s(view)
+        run_for(1500)
+        note = [a for a in viewer.annots_by_page[0] if a.obj == note.obj][0]
+        square = [a for a in viewer.annots_by_page[0]
+                  if a.obj == square.obj][0]
+        viewer.note_annotation(note, "second edit")
+        viewer.remove_annotation(square)
+    finally:
+        gate.set()
+        del REAL.annotations
+    said = console(lambda: ctrl_s(view))
+    check("row 184: on a note with its own /AP, a second edit and a removal "
+          "in the read-back gap: no false orphan",
+          "not written" not in said and "second edit" in notes_in(path)
+          and "o3 square" not in [a.contents for a in
+                                  REAL.annotations(path)],
+          "said=%r notes=%r" % (said[-200:], notes_in(path)))
+    reset()
+    path = copy_of("user unit.pdf", SMALL_TARGETS["userunit.pdf"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    before = annots(path)
+    viewer.note_at(0, 20.0, 20.0, "on /UserUnit")
+    ctrl_s(view)
+    run_for(1500)
+    written = annots(path)
+    P.PdfPaneUndoMarkCommand(view).run(None)
+    said = console(lambda: ctrl_s(view))
+    check("row 184: /UserUnit, a note added, saved, then ctrl+z and saved: "
+          "removed (its booked rect is its read-back)",
+          written == before + 1 and annots(path) == before
+          and "not written" not in said,
+          "%d -> %d -> %d said=%r" % (before, written, annots(path),
+                                      said[-200:]))
+
+
+@row(186)
+def _():
+    # M2: direct-dictionary annotations (obj 0) are shown and never
+    # changed: both of two on one page read and shown (their tooltips),
+    # neither offered for Remove or Edit, never in a spec. Reverts: offering
+    # them (an op queued, then "not written"); deduplicating obj 0 (one
+    # lost).
+    reset()
+    path = copy_of("direct.pdf")
+    build(path, "direct")
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    direct = [a for a in viewer.annots_by_page.get(0, ()) if not a.obj]
+    w, h = viewer.layout.page_size(0)
+    titles = " ".join(t or "" for t in viewer.page_bands(0, w, h)[2])
+    offered = [viewer.changeable(a) for a in direct]
+    did = [viewer.remove_annotation(a) for a in direct] + [
+        viewer.note_annotation(a, "his edit") for a in direct]
+    check("row 186: two direct dictionaries on one page: both shown, "
+          "neither offered, nothing queued",
+          len(direct) == 2 and "direct note" in titles
+          and "direct square" in titles and offered == [False, False]
+          and not viewer.pending,
+          "direct=%d offered=%r did=%r pending=%r" % (
+              len(direct), offered, did, ops(viewer)))
+
+
+@row(187)
+def _():
+    # M1: a pending addition A keeps its serial across a plugin reload
+    # (rebuild_views) and a hot-exit restore (the mirror); a new mark B gets
+    # another, and B's note does not change A. Revert: a counter from 1
+    # per plugin host.
+    reset()
+    path = copy_of("serial.pdf", SMALL)
+    view, viewer = open_tab(path)
+    viewer.note_at(0, 300.0, 400.0, "A")
+    serial = viewer.pending[0].annot.serial
+    V.shutdown()
+    V._tried.clear()
+    rebuilt()
+    wait_for(lambda: loaded(view))
+    viewer = V.for_view(view)
+    after_reload = [m.annot.serial for m in viewer.pending]
+    items = view.settings().get("pdf_pane_pending")
+    WIN.views_.remove(view)             # the session ends with the tab
+    view.valid = False
+    new_host()
+    restored_view = sublime_restored(path, marks=0, dirty=True)
+    restored_view.settings().set("pdf_pane_pending", items)
+    V.shutdown()
+    V._tried.clear()
+    rebuilt()
+    wait_for(lambda: loaded(restored_view))
+    viewer = V.for_view(restored_view)
+    after_restore = [m.annot.serial for m in viewer.pending]
+    viewer.note_at(0, 300.0, 500.0, "B")
+    b = viewer.pending[-1].annot
+    viewer.note_annotation(b, "B, edited")
+    texts = [m.annot.contents for m in viewer.pending]
+    check("row 187: A's serial through a reload and a restore; B another; "
+          "B's note leaves A",
+          after_reload == [serial] and after_restore == [serial]
+          and b.serial != serial and texts == ["A", "B, edited"],
+          "%r %r %r" % (after_reload, after_restore, texts))
+
+
+@row(188)
+def _():
+    # M6: an orphan leaves the pending list. A later save shows no orphan
+    # line again, and a redo cannot bring it back. Revert: orphans kept
+    # pending (the line on every save).
+    reset()
+    path = copy_of("orphan once.pdf", SMALL)
+    saved_notes(path, ["as read"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_annotation(record_of(viewer, "as read"), "his edit")
+    REAL.update_annotations(path, [([a for a in REAL.annotations(path)
+                                     if a.contents == "as read"][0],
+                                    "theirs")])
+    first = console(lambda: ctrl_s(view))
+    mark(viewer)
+    second = console(lambda: ctrl_s(view))
+    redo = viewer.redo_mark()
+    check("row 188: orphaned once: not pending, no line at the next save, "
+          "no redo",
+          "not written" in first and "not written" not in second
+          and redo is None and not viewer.pending,
+          "first=%r second=%r redo=%r" % (first[-120:], second[-120:], redo))
+
+
+@row(190)
+def _():
+    # M11: an old-format mirror (HEAD's items: no obj, no serial, no base)
+    # with an addition, an edit and a removal, loaded after a plugin
+    # reload: the addition pending with a uuid; the edit and the removal
+    # orphaned, a console line each with the typed text; the mark as the
+    # file has it. Reverts: an old "note" treated as an addition (a second
+    # note written); an old item matched by its contents and first rect (a
+    # third key).
+    reset()
+    path = copy_of("old mirror.pdf", SMALL)
+    saved_notes(path, ["in the file"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    rec = record_of(viewer, "in the file")
+    old = [{"op": "add", "text": None, "page": 0, "kind": "Text",
+            "rects": [[300.0, 400.0, 318.0, 418.0]], "contents": "old add",
+            "colour": [1.0, 1.0, 0.0]},
+           {"op": "note", "text": "old edit, typed", "page": 0,
+            "kind": "Text", "rects": [list(r) for r in rec.rects],
+            "contents": "in the file", "colour": [1.0, 1.0, 0.0]},
+           {"op": "remove", "text": None, "page": 0, "kind": "Text",
+            "rects": [list(r) for r in rec.rects],
+            "contents": "in the file", "colour": [1.0, 1.0, 0.0]}]
+    view.settings().set("pdf_pane_pending", old)
+    V.shutdown()
+    V._tried.clear()
+    said = console(lambda: (rebuilt(), wait_for(lambda: loaded(view))))
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    kept = [(m.op, m.annot.contents, bool(m.annot.serial))
+            for m in viewer.pending]
+    ctrl_s(view)
+    check("row 190: an old mirror: the addition kept with a uuid, the edit "
+          "and the removal orphaned with their text, the mark as the file "
+          "has it",
+          kept == [("add", "old add", True)]
+          and said.count("not written (made by an older PdfPane") == 2
+          and '"old edit, typed"' in said
+          and notes_in(path) == sorted(["in the file", "old add"]),
+          "kept=%r notes=%r said=%r" % (kept, notes_in(path), said[-300:]))
+
+
+@row(194)
+def _():
+    # M3, K2 (the probe half): his yellow highlight's removal queued; then
+    # the number of it holds a colleague's green twin (another program,
+    # MOVE_INTO). At the re-read the removal is hidden; the flush orphans
+    # it; the colleague's highlight is still there after the save. Revert:
+    # validation without colour, author and date (her mark deleted).
+    reset()
+    path = copy_of("twin of hers.pdf", SMALL)
+    rect = (72.0, 300.0, 200.0, 318.0)
+    REAL.write_annotations(path, [R.PageAnnotation(
+        0, "Highlight", [rect], "", (1.0, 1.0, 0.0))], author="him")
+    REAL.write_annotations(path, [R.PageAnnotation(
+        0, "Highlight", [rect], "", (0.0, 1.0, 0.0))], author="a colleague")
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    his, hers = [a for a in viewer.annots_by_page[0]
+                 if a.kind == "Highlight"]
+    viewer.remove_annotation(his)
+    move_into(path, his.obj, hers.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    hidden = [m.stale for m in viewer.pending]
+    said = console(lambda: ctrl_s(view))
+    left = [a.author for a in REAL.annotations(path)]
+    check("row 194: his number holding her green twin: the removal hidden, "
+          "orphaned at the flush, her highlight kept",
+          hidden == [True] and left == ["a colleague"]
+          and "not written" in said, "hidden=%r left=%r" % (hidden, left))
+
+
+@row(195)
+def _():
+    # M3, K3: pending additions on page 3 and on page 1; the file shrinks to
+    # one page. At the re-read the page-3 addition is hidden; the flush
+    # orphans it and writes the page-1 one. Revert: no page check in the
+    # script ("Page not found", nothing written, the save refused).
+    reset()
+    path = copy_of("shrinks.pdf", SMALL)
+    view, viewer = open_tab(path)
+    viewer.note_at(2, 100.0, 100.0, "on page 3")
+    viewer.note_at(0, 100.0, 100.0, "on page 1")
+    one = os.path.join(os.path.dirname(path), "one page.pdf")
+    R.subprocess.run(["mutool", "merge", "-o", one, SMALL, "1"],
+                     capture_output=True, timeout=120)
+    replace_pdf(path, one)
+    reloaded = reload_now([viewer], 1)
+    annots_ready(viewer)
+    hidden = [(m.annot.contents, m.stale) for m in viewer.pending]
+    said = console(lambda: ctrl_s(view))
+    check("row 195: the file shrunk to one page: the page-3 note hidden, "
+          "then orphaned; the page-1 note written",
+          reloaded and hidden == [("on page 3", True), ("on page 1", False)]
+          and notes_in(path) == ["on page 1"] and "its page is gone" in said
+          and not viewer.pending,
+          "hidden=%r notes=%r said=%r" % (hidden, notes_in(path),
+                                          said[-200:]))
+
+
+@row(196)
+def _():
+    # M3, K4: a re-read taken while another program writes the file in
+    # place (a partial prefix, MEASURED to read without raising, the mark
+    # missing), then the whole file: the ops on that mark hidden, then
+    # shown again, and the flush writes them. Revert: orphaning at the
+    # re-read (the ops lost).
+    reset()
+    path = copy_of("partial read.pdf", SMALL)
+    saved_notes(path, ["to edit", "to remove"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    edited, removed = record_of(viewer, "to edit"), record_of(viewer,
+                                                               "to remove")
+    viewer.note_annotation(edited, "edited")
+    viewer.remove_annotation(removed)
+    whole = REAL.annotations(path)
+    viewer._deliver_annots([a for a in whole if a.obj not in (
+        edited.obj, removed.obj)], None)
+    hidden = [m.stale for m in viewer.pending]
+    viewer._deliver_annots(REAL.annotations(path), None)
+    shown = [m.stale for m in viewer.pending]
+    ctrl_s(view)
+    check("row 196: a partial read hides the ops, the whole one shows them "
+          "again, the flush writes them",
+          hidden == [True, True] and shown == [False, False]
+          and notes_in(path) == ["edited"],
+          "hidden=%r shown=%r notes=%r" % (hidden, shown, notes_in(path)))
+    # And a read asked for before a flush asked for its own -- the open's,
+    # slow -- is dropped when it lands late: it describes the file before
+    # the flush, and would hide what the flush booked (ctrl+z refused).
+    reset()
+    path = copy_of("late read.pdf", SMALL)
+    gates = [threading.Event(), threading.Event()]
+    real = REAL.annotations
+    asked = []
+
+    def slow(*args, **kwargs):
+        n = len(asked)
+        asked.append(n)
+        out = real(*args, **kwargs)         # the file as it is now
+        gates[min(n, 1)].wait(30)
+        return out
+    REAL.annotations = slow
+    try:
+        view, viewer = open_tab(path)
+        assert wait_for(lambda: asked)
+        mark(viewer)
+        ctrl_s(view)
+        run_for(1500)
+        gates[0].set()                  # the open's read lands, late
+        wait_for(lambda: len(asked) > 1)
+        run_for(500)
+        sublime.drain()
+        undo = viewer.undo_mark()       # before the flush's own read lands
+    finally:
+        for gate in gates:
+            gate.set()
+        del REAL.annotations
+    check("row 196: the open's read, landing after a flush's: dropped; the "
+          "written mark is not hidden, and ctrl+z reaches it",
+          undo is not V.STALE and undo is not None and undo.op == "remove",
+          "undo=%r unfit=%r" % (undo, viewer.unfit))
+
+
+@row(197)
+def _():
+    # M5, M10, K5: the base is the read record's contents, never text_of.
+    # (a) a second edit before saving -- "old" in the file, "mid" pending,
+    # "new" typed: written, no refusal; (b) an edit then a removal: removed,
+    # no orphan; (c) a save with annotation_edit "keep" and an author while
+    # the panel is open on the edited note: the commit after it writes, no
+    # "changed by another program". Reverts: the base from text_of ((a)
+    # refused, (b) orphaned); no rebase at the flush ((c) refused).
+    reset()
+    path = copy_of("second edit.pdf", SMALL)
+    saved_notes(path, ["old"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_annotation(record_of(viewer, "old"), "mid")
+    open_note(view, viewer, record_of(viewer, "old"))
+    del STATUS[:]
+    PANELS.answer("new")
+    sublime.drain()
+    refused = any("changed by another program" in m for m in STATUS)
+    ctrl_s(view)
+    check("row 197 (a): a second edit before saving: written, no refusal",
+          not refused and notes_in(path) == ["new"],
+          "refused=%s notes=%r" % (refused, notes_in(path)))
+    reset()
+    path = copy_of("edit and remove.pdf", SMALL)
+    saved_notes(path, ["old"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_annotation(record_of(viewer, "old"), "mid")
+    viewer.remove_annotation(record_of(viewer, "old"))
+    said = console(lambda: ctrl_s(view))
+    check("row 197 (b): an edit then a removal: removed, no orphan",
+          notes_in(path) == [] and "not written" not in said,
+          "notes=%r said=%r" % (notes_in(path), said[-200:]))
+    reset()
+    settings = V.settings()
+    kept = settings.get("annotation_author"), settings.get("annotation_edit")
+    settings.set("annotation_author", "R. Marginal")
+    settings.set("annotation_edit", "keep")
+    try:
+        path = copy_of("rebased.pdf", SMALL)
+        saved_notes(path, ["old"])
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        viewer.note_annotation(record_of(viewer, "old"), "mid")
+        open_note(view, viewer, record_of(viewer, "old"))
+        ctrl_s(view)
+        run_for(1500)
+        del STATUS[:]
+        PANELS.answer("new")
+        sublime.drain()
+        refused = any("changed by another program" in m for m in STATUS)
+        ctrl_s(view)
+    finally:
+        settings.set("annotation_author", kept[0] or "")
+        settings.set("annotation_edit", kept[1] or "keep")
+    check("row 197 (c): a save with \"keep\" while the panel is open: the "
+          "commit after it writes, no \"changed by another program\"",
+          not refused and len(notes_in(path)) == 1
+          and notes_in(path)[0].startswith("new"),
+          "refused=%s notes=%r" % (refused, notes_in(path)))
+
+
+@row(198)
+def _():
+    # M3, K6: `undone`, `made` and `booked` are validated at every read. A
+    # removal undone into `undone`, then the number names another mark:
+    # ctrl+y refused with the line, no other mark struck. The same for a
+    # stale `made` entry and ctrl+z, and for a stale `booked` entry at a
+    # note's commit ("gone", the text in the console). Revert: undone, made
+    # and booked not validated.
+    rect = (72.0, 300.0, 200.0, 318.0)
+    reset()
+    path = copy_of("stale undone.pdf", SMALL)
+    REAL.write_annotations(path, [R.PageAnnotation(
+        0, "Highlight", [rect], "", (1.0, 1.0, 0.0))])
+    saved_notes(path, ["took the number"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    high = [a for a in viewer.annots_by_page[0] if a.kind == "Highlight"][0]
+    other = record_of(viewer, "took the number")
+    viewer.remove_annotation(high)
+    viewer.undo_mark()
+    move_into(path, high.obj, other.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    redo = viewer.redo_mark()
+    struck = [viewer.marked_for_removal(a) for a in viewer.annots_by_page[0]]
+    check("row 198: a stale undone removal: ctrl+y refused, nothing struck",
+          redo is V.STALE and not any(struck) and not viewer.pending,
+          "redo=%r struck=%r" % (redo, struck))
+    reset()
+    path = copy_of("stale made.pdf", SMALL)
+    saved_notes(path, ["took the number"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    other = record_of(viewer, "took the number")
+    mark(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    made = viewer.made[-1]
+    move_into(path, made.obj, other.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    undo = viewer.undo_mark()
+    check("row 198: a stale made entry: ctrl+z refused, nothing queued",
+          undo is V.STALE and not viewer.pending,
+          "undo=%r pending=%r" % (undo, ops(viewer)))
+    reset()
+    path = copy_of("stale booked.pdf", SMALL)
+    saved_notes(path, ["took the number"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    other = record_of(viewer, "took the number")
+    viewer.note_at(0, 300.0, 400.0, "pending, then written")
+    open_note(view, viewer, viewer.pending[-1].annot)
+    ctrl_s(view)
+    run_for(1500)
+    booked = list(viewer.booked.values())[0]
+    move_into(path, booked.obj, other.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer("typed on it"), sublime.drain()))
+    check("row 198: a stale booked entry at the commit: \"gone\", the text "
+          "in the console, nothing queued",
+          any("that note is gone" in m for m in STATUS)
+          and '"typed on it"' in said and not viewer.pending
+          and PANELS.up is None,
+          "status=%r pending=%r" % (STATUS[-1:], ops(viewer)))
+
+
+@row(199)
+def _():
+    # M8, K7: one object on two pages; an edit through page 1 and then
+    # through page 2 before one flush: one edit, written, no orphan; both
+    # pages show it. Revert: edits keyed by (page, obj) (the second
+    # orphaned as "changed by another program").
+    reset()
+    path = copy_of("two pages.pdf", SMALL)
+    saved_notes(path, ["on two pages"])
+    obj = [a for a in REAL.annotations(path)
+           if a.contents == "on two pages"][0].obj
+    rc, out, err = REAL._run_js(DUPLICATE % {"to": 1, "obj": obj}, path)
+    assert "DUPLICATED" in out, (out, err)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    one, two = record_of(viewer, "on two pages"), record_of(
+        viewer, "on two pages", page=1)
+    viewer.note_annotation(one, "through page 1")
+    viewer.note_annotation(two, "through page 2")
+    count = len(viewer.pending)
+    said = console(lambda: ctrl_s(view))
+    shown = sorted(viewer.text_of(a) for p in (0, 1)
+                   for a in viewer.annots_by_page.get(p, ())
+                   if a.obj == one.obj)
+    check("row 199: one object on two pages, edited through each: one edit, "
+          "written, no orphan, both pages show it",
+          count == 1 and "not written" not in said
+          and shown == ["through page 2", "through page 2"],
+          "ops=%d shown=%r said=%r" % (count, shown, said[-200:]))
+
+
+@row(200)
+def _():
+    # M7, K8: the note panel open on N, N removed through the context menu,
+    # then Enter: "gone", the typed text in the console, nothing queued.
+    # Revert: a mark marked for removal accepted by the commit (its text
+    # dropped silently at the flush).
+    reset()
+    path = copy_of("removed while typing.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, record_of(viewer, "N"))
+    viewer.remove_annotation(record_of(viewer, "N"))
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer("typed into N"), sublime.drain()))
+    check("row 200: a note removed while its panel is open: \"gone\", the "
+          "typed text in the console, nothing queued but the removal",
+          any("that note is gone" in m for m in STATUS)
+          and '"typed into N"' in said and PANELS.up is None
+          and [m.op for m in viewer.pending] == ["remove"],
+          "status=%r ops=%r" % (STATUS[-1:], ops(viewer)))
+
+
+@row(201)
+def _():
+    # Part B, C8's no-tab case (the coordinator's call 2026-10-24): the
+    # panel open, its tab and every clone closed, then Enter: no reopen; the
+    # typed text in the console; the line "thesis.pdf is no longer open --
+    # your note text is in the console"; nothing written. Revert: a reopen
+    # with no Viewer (a panel whose commit can never land).
+    reset()
+    path = copy_of("note gone.pdf", SMALL)
+    view, viewer = open_tab(path)
+    before = read(path)
+    open_note(view, viewer)
+    close(view, "nein")
+    sublime.drain()
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer("nowhere to go"), sublime.drain()))
+    check("row 201: the tab and every clone closed: no reopen, the text in "
+          "the console, the line, nothing written",
+          PANELS.up is None and '"nowhere to go"' in said
+          and any("note gone.pdf is no longer open -- your note text is in "
+                  "the console" in m for m in STATUS)
+          and read(path) == before and not V.VIEWERS,
+          "up=%s status=%r" % (PANELS.up is not None, STATUS[-1:]))
+
+
 # ----------------------------------- the note's commit (step 10; part B)
 
 def saved_note(viewer):
@@ -6006,9 +6818,8 @@ def _():
     # C8 (14.23.15.3): the note's commit finds its Viewer when Enter is
     # pressed. The tab closed while the panel was up, with a clone open:
     # the note lands in the heir's pending list, and ctrl+s there writes
-    # it. With no clone, nothing is written anywhere: the panel comes back
-    # with the typed text, and the line says the tab is gone. Revert: the
-    # captured Viewer (Z21: the note goes into the closed tab's Viewer).
+    # it. (With no clone left: row 201.) Revert: the captured Viewer (Z21:
+    # the note goes into the closed tab's Viewer).
     reset()
     path = copy_of("note heir.pdf")
     view, viewer = open_tab(path)
@@ -6031,22 +6842,6 @@ def _():
           and annots(path) == before + 1 and not unwritten(heir),
           "laid=%s pending=%r %d -> %d" % (laid, pending, before,
                                            annots(path)))
-    reset()
-    path = copy_of("note gone.pdf")
-    view, viewer = open_tab(path)
-    before = read(path)
-    open_note(view, viewer)
-    close(view, "nein")
-    sublime.drain()
-    del STATUS[:]
-    PANELS.answer("nowhere to go")
-    sublime.drain()
-    check("row 166: C8, the tab closed with no clone: nothing written, the "
-          "panel back with the typed text, the line says the tab is gone",
-          reopened("nowhere to go") and read(path) == before
-          and any("no longer open" in m for m in STATUS) and not V.VIEWERS,
-          "reopened=%s %r" % (reopened("nowhere to go"), STATUS))
-    PANELS.cancel()
 
 
 @row(170)
@@ -6078,6 +6873,45 @@ def _():
           "refused=%s laid=%s pending=%r status=%r" % (
               refused, laid, [(m.op, m.annot.contents) for m in now.pending],
               STATUS[-3:]))
+    # (b) M10 (step 12b): the commit re-resolves the mark by its identity
+    # -- across a flush (a pending note's serial, through `booked`), across
+    # a Save As's adoption, and in an heir -- and the edit lands on it.
+    # Revert: `is` (each reads "gone").
+    for case in ("across a flush", "across a Save As", "in an heir"):
+        reset()
+        path = copy_of("by identity %s.pdf" % case, SMALL)
+        if case != "across a flush":
+            saved_notes(path, ["in the file"])
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        if case == "across a flush":
+            viewer.note_at(0, 300.0, 400.0, "pending")
+            target = viewer.pending[-1].annot
+        else:
+            target = record_of(viewer, "in the file")
+        open_note(view, viewer, target)
+        heir = view
+        if case == "across a flush":
+            ctrl_s(view)
+        elif case == "across a Save As":
+            save_as(view, os.path.join(os.path.dirname(path), "adopted.pdf"))
+        else:
+            heir = clone(view)
+            close(view, "nein")
+            sublime.drain()
+            wait_for(lambda: loaded(heir))
+        run_for(1500)
+        now = V.for_view(heir)
+        annots_ready(now)
+        del STATUS[:]
+        PANELS.answer("edited %s" % case)
+        sublime.drain()
+        got = [(m.op, m.text) for m in now.pending]
+        check("row 170 (b): the commit re-resolves its mark by identity %s"
+              % case,
+              got == [("note", "edited %s" % case)]
+              and not any("gone" in m for m in STATUS),
+              "pending=%r status=%r" % (got, STATUS[-1:]))
 
 
 @row(180)
@@ -6121,6 +6955,47 @@ def _():
                       PANELS.up is not None, PANELS.widgets[-1].text,
                       [(r.a, r.b) for r in PANELS.widgets[-1].selection]))
             PANELS.cancel()
+    # The changed-base and gone arms (step 12b). Another program edits the
+    # note while the panel is open: the panel back with HIS text, theirs in
+    # the console, and a second Enter writes his over theirs, knowingly. A
+    # note gone meanwhile (taken back with ctrl+z): no reopen, his text in
+    # the console.
+    reset()
+    path = copy_of("typed changed base.pdf", SMALL)
+    saved_notes(path, ["as he opened it"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, record_of(viewer, "as he opened it"))
+    REAL.update_annotations(path, [([a for a in REAL.annotations(path)
+                                     if a.contents == "as he opened it"][0],
+                                    "theirs, meanwhile")])
+    viewer.stat()
+    read_again(viewer, path)
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer("his text"), sublime.drain()))
+    back = reopened("his text") and any(
+        "changed by another program while you typed" in m for m in STATUS)
+    PANELS.answer(PANELS.widgets[-1].text)
+    sublime.drain()
+    ctrl_s(view)
+    check("row 180: a changed base: the panel back with his text, theirs in "
+          "the console, and the second Enter writes his",
+          back and '"theirs, meanwhile"' in said
+          and notes_in(path) == ["his text"],
+          "back=%s notes=%r" % (back, notes_in(path)))
+    reset()
+    path = copy_of("typed gone.pdf", SMALL)
+    view, viewer = open_tab(path)
+    viewer.note_at(0, 300.0, 400.0, "taken back")
+    open_note(view, viewer, viewer.pending[-1].annot)
+    P.PdfPaneUndoMarkCommand(view).run(None)
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer("typed on it"), sublime.drain()))
+    check("row 180: a gone mark: no reopen, the typed text in the console",
+          PANELS.up is None and '"typed on it"' in said
+          and any("that note is gone" in m for m in STATUS)
+          and not viewer.pending,
+          "up=%s status=%r" % (PANELS.up is not None, STATUS[-1:]))
 
 
 OVERWRITE_ROUTES = {

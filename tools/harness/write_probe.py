@@ -554,14 +554,17 @@ check("which is what lands",
       [a.contents for a in notes()] == ["second go"],
       str([a.contents for a in notes()]))
 
-# The same object, edited again across a save, WITHOUT re-reading it. That
-# is what a reader does -- annots_by_page holds these objects -- and it
-# only works if the flush moves the model with the file: the match is on
-# the annotation's old contents, so a model still saying the old thing
-# matches nothing the second time.
+# The same note, edited again across a save, WITHOUT re-reading the file.
+# That is what a reader does -- the menu's annot_at answers from
+# annots_by_page -- and it only works if the flush moves the model with the
+# file: an edit's base is the record's contents (M5), so a model still
+# saying the old thing would be read as another program's edit. The flush
+# books what it wrote into annots_by_page, from its own fresh read (M4).
 same = notes()[0]
 v2.note_annotation(same, "round one")
 v2.flush_pending()
+same = [a for a in v2.annots_by_page.get(same.page, ())
+        if a.obj == same.obj][0]
 v2.note_annotation(same, "round two")
 v2.flush_pending()
 check("the same note can be edited again without re-reading it",

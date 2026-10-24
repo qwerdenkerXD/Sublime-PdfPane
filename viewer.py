@@ -47,6 +47,7 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 
 import sublime
 import sublime_plugin
@@ -216,14 +217,23 @@ class PendingMark:
     reader has asked for and has not yet committed -- so they go in one
     ordered list, and undo walks back along it without caring which is
     which.
+
+    `base` is, for a "note" or a "remove", the contents of the file's
+    record the op was made against (savenet.note_text), never a pending
+    edit's text (M5, K5): the script changes nothing if the file no longer
+    says it. `stale` marks an op the last read of the file did not fit: it
+    is hidden -- not shown, struck, found or applied -- until a read fits it
+    again, and only the flush orphans it (M3, K4).
     """
 
-    __slots__ = ("op", "annot", "text")
+    __slots__ = ("op", "annot", "text", "base", "stale")
 
-    def __init__(self, op, annot, text=None):
+    def __init__(self, op, annot, text=None, base=None):
         self.op = op                # "add", "remove" or "note"
         self.annot = annot
         self.text = text            # "note" only: what it will say
+        self.base = base            # "note", "remove": the record's text
+        self.stale = False
 
     def __repr__(self):
         return "PendingMark(%s, %r)" % (self.op, self.annot)
@@ -301,6 +311,47 @@ ANNOT_PANEL = "pdfpane_note"
 
 ANNOT_TOOLTIP_COLS = 68
 ANNOT_TOOLTIP_LINES = 24
+
+
+# A stale `made` or `undone` entry: its ctrl+z or ctrl+y is refused (M3).
+STALE = object()
+
+
+class NotePanel:
+    """An open note panel's mark (M10, K5): its identity, and the record's
+    contents when the panel opened -- the commit compares the record then
+    with the record now. A flush that writes the mark rebases it."""
+
+    __slots__ = ("key", "contents")
+
+    def __init__(self, key, contents):
+        self.key = key
+        self.contents = contents
+
+
+def identity(annot):
+    """A mark's identity (design 14.23.17.18 M1): ("obj", page, number)
+    once it is in the file, ("serial", uuid) while it is pending, None for
+    a direct dictionary, which has none and is never changed (M2)."""
+    if annot is None:
+        return None
+    if annot.obj:
+        return ("obj", annot.page, annot.obj)
+    if annot.serial:
+        return ("serial", annot.serial)
+    return None
+
+
+def same_record(old, new):
+    """Is `new` (a read of the file) still the record `old` was read as,
+    every field but its contents (M3, K2): the kind, the rects -- as many,
+    each side strictly within savenet.NEAR_PT -- and the colour, author and
+    date as readMark printed them."""
+    return (old.kind == new.kind and len(old.rects) == len(new.rects)
+            and all(abs(a - b) < savenet.NEAR_PT
+                    for r, q in zip(old.rects, new.rects)
+                    for a, b in zip(r, q))
+            and tuple(old.record or ()) == tuple(new.record or ()))
 
 
 def _pending_label(mark):
@@ -1045,45 +1096,48 @@ def write_pending(backend, path, password, marks, author, edit_mode):
     this and then does that bookkeeping itself.
 
     A removal and an edit name their mark by its object number, as READ,
-    and carry its contents as their base (M5): an op whose mark the file no
-    longer has as it was read is orphaned by the script and printed here,
-    never applied to another mark. A direct dictionary has no number (M2):
-    it is never put in the spec.
+    and carry their base (M5): an op whose mark the file no longer has as
+    it was read is orphaned by the script, never applied to another mark.
+    A direct dictionary has no number (M2): it is never put in the spec.
+    A mark with both a removal and an edit pending is sent its removal
+    only (M7): the edit is neither written nor orphaned.
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
     "claim"). Returns (written, edits, changed, done): what the save
     reports, the note edits as written -- with the "Edited by" line where
     "keep" adds one -- how many of them the file matched, and the run's
-    Flushed, whose records are what the file now says (M4).
+    Flushed, whose records are what the file now says (M4), with `sent`
+    ({"remove", "edit", "add"}: the marks behind each spec index) and
+    `dropped` (the edits M7 left out).
     """
-    going = [m.annot for m in marks if m.op == "remove"]
-    coming = [m.annot for m in marks if m.op == "add"]
-    edits = [(m.annot, m.text) for m in marks if m.op == "note"]
+    def base(mark):
+        return (mark.base if mark.base is not None
+                else savenet.note_text(mark.annot.contents))
+    going = [m for m in marks if m.op == "remove" and m.annot.obj]
+    removed = {m.annot.obj for m in going}
+    noted = [m for m in marks if m.op == "note" and m.annot.obj]
+    dropped = [m for m in noted if m.annot.obj in removed]
+    noted = [m for m in noted if m.annot.obj not in removed]
+    coming = [m for m in marks if m.op == "add"]
+    for mark in marks:
+        if mark.op != "add" and not mark.annot.obj:
+            print("PdfPane: not written: %s on page %d has no object of its "
+                  "own (a direct dictionary), so it can be shown but not "
+                  "changed" % (mark.annot.kind, mark.annot.page + 1))
     # "keep" without a name behaves as "claim": an edit note signed by
     # nobody says nothing, and leaving the date untouched as well would make
     # an edited note indistinguishable from an untouched one.
     claim = edit_mode == "claim" or not author
-    if edits and not claim:
-        edits = [(annot, _edited_by(text, author)) for annot, text in edits]
-    direct = [a for a in going + [annot for annot, _t in edits]
-              if not a.obj]
-    for annot in direct:
-        print("PdfPane: not written: %s on page %d has no object of its own "
-              "(a direct dictionary), so it can be shown but not changed"
-              % (annot.kind, annot.page + 1))
-    going = [a for a in going if a.obj]
-    edits = [(a, text) for a, text in edits if a.obj]
+    edits = [(m.annot, m.text if claim else _edited_by(m.text, author))
+             for m in noted]
     done = backend.apply_annotations(
-        path, removals=[(a, a.contents) for a in going],
-        edits=[(a, text, a.contents) for a, text in edits],
-        additions=coming, password=password, author=author, claim=claim)
-    for op, index, why in done.orphans:
-        annot = (going if op == "remove" else coming if op == "add"
-                 else [a for a, _t in edits])[index]
-        print("PdfPane: not written (%s): %s on page %d, object %d"
-              % ({"page": "its page is gone"}.get(why, "changed by another "
-                                                      "program"),
-                 annot.kind, annot.page + 1, annot.obj))
+        path, removals=[(m.annot, base(m)) for m in going],
+        edits=[(m.annot, text, base(m)) for m, (_a, text)
+               in zip(noted, edits)],
+        additions=[m.annot for m in coming], password=password,
+        author=author, claim=claim)
+    done.sent = {"remove": going, "edit": noted, "add": coming}
+    done.dropped = dropped
     written = len(done.removed) + len(done.changed) + len(done.added)
     return written, edits, len(done.changed), done
 
@@ -1270,6 +1324,7 @@ class Viewer:
         self._index_want = None     # (lo, hi) chunk the worker should read
         self._links_want = False    # one whole-document link pass
         self._annots_want = False   # and one for the annotations
+        self._annots_gen = 0        # which read of them is the latest
         self._outline_want = False  # and one for the outline
         self._repairing = False     # a buffer repair is queued on the UI thread
         self.last_anchor = None     # where the reader was, while the buffer
@@ -1338,8 +1393,19 @@ class Viewer:
         self.undone = []
         # And what this session has actually written, so that ctrl+z can
         # reach a mark the reader has already saved: undoing one queues its
-        # removal, which the next save carries out.
+        # removal, which the next save carries out. Each as the flush's own
+        # fresh read of the file has it (M4).
         self.made = []
+        # A written addition's serial -> its record in the file, from the
+        # same read (M4): a note panel opened on it while it was pending
+        # finds it there. And the identities of `made` and `booked` records
+        # the last read of the file did not fit: stale, refused on use (M3).
+        self.booked = {}
+        self.unfit = set()
+        # The note panels open on this tab's marks, by window: what each was
+        # opened on, its identity and the record's contents then (M10, K5).
+        # A flush that writes the mark rebases it on what it wrote.
+        self.open_panels = {}
 
         # -- SyncTeX ---------------------------------------------------------
         # Unmerged text boxes, page -> array('f') of flat quads in rendered
@@ -2957,7 +3023,7 @@ class Viewer:
             return ("links",)
         if self._annots_want:
             self._annots_want = False
-            return ("annots",)
+            return ("annots", self._annots_gen)
         if self._outline_want:
             self._outline_want = False
             return ("outline",)
@@ -3082,9 +3148,14 @@ class Viewer:
             return
 
         # Same reasoning: an annotation belongs to the document, not to a
-        # query, so the search stamp must not gate it either.
+        # query, so the search stamp must not gate it either. But a read
+        # asked for before a later one -- the open's, still in flight when
+        # a flush asked again -- describes the file before that flush: it
+        # is dropped, and the later read's delivery is the one validated
+        # (M3), or it would hide what the flush just booked.
         if job[0] == "annots":
-            self._deliver_annots(payload, error)
+            if job[1] == self._annots_gen:
+                self._deliver_annots(payload, error)
             return
 
         # And an outline belongs to the document too.
@@ -3305,6 +3376,7 @@ class Viewer:
         self.annots_state = "reading"
         self._ensure_text_worker()
         with self.text_cond:
+            self._annots_gen += 1
             self._annots_want = True
             self._text_wake = True
             self.text_cond.notify()
@@ -3321,10 +3393,60 @@ class Viewer:
                 by_page.setdefault(annot.page, []).append(annot)
         self.annots_by_page = by_page
         self.annots_state = "ready"
+        pages = self._validate_marks()
         if by_page:
             debug("annotations: %d on %d page(s)"
                   % (sum(len(v) for v in by_page.values()), len(by_page)))
-            self.repaint_pages(set(by_page))
+        if by_page or pages:
+            self.repaint_pages(set(by_page) | pages)
+
+    def _validate_marks(self):
+        """Every read of the file asks whether what PdfPane holds about it
+        still fits (design 14.23.17.18 M3; K2, K4, K6): each pending op on a
+        saved mark -- its (page, obj) must name a record that is still the
+        one it was made against, every field but the contents, and whose
+        contents are still its base -- each pending addition's page, and
+        every `undone`, `made` and `booked` entry. What does not fit is
+        HIDDEN, never shown on or applied to another mark, and shown again
+        when a later read fits it: a read taken while another program
+        writes the file in place can miss a mark and cost nothing (K4).
+        Only the flush orphans an op. The pages whose marks changed."""
+        by_key = {(a.page, a.obj): a for page in self.annots_by_page.values()
+                  for a in page if a.obj}
+        n = self.n_pages() if self.layout else None
+        pages = set()
+
+        def fits(mark):
+            if mark.op == "add":
+                return n is None or 0 <= mark.annot.page < n
+            if not mark.annot.obj:
+                return False
+            rec = by_key.get((mark.annot.page, mark.annot.obj))
+            return (rec is not None and same_record(mark.annot, rec)
+                    and savenet.note_text(rec.contents) == (
+                        mark.base if mark.base is not None
+                        else savenet.note_text(mark.annot.contents)))
+        hidden = 0
+        for mark in self.pending + self.undone:
+            stale = not fits(mark)
+            if stale != mark.stale:
+                pages.add(mark.annot.page)
+            mark.stale = stale
+            if stale and any(mark is m for m in self.pending):
+                hidden += 1
+        self.unfit = set()
+        for annot in self.made + list(self.booked.values()):
+            rec = by_key.get((annot.page, annot.obj))
+            if rec is None or not same_record(annot, rec):
+                self.unfit.add(identity(annot))
+        if hidden:
+            self._set_sync_status(self._unfit_line(hidden))
+        return pages
+
+    def _unfit_line(self, n):
+        return ("PdfPane: %d of your change(s) do not fit %s as it reads now "
+                "-- hidden; a save tries them against the file and lists any "
+                "that no longer fit" % (n, os.path.basename(self.path)))
 
     def _deliver_outline(self, entries, error):
         if error or entries is None:
@@ -3544,7 +3666,7 @@ class Viewer:
         for annot in self.annots_by_page.get(page) or ():
             if covers(annot) and not self.marked_for_removal(annot):
                 return True
-        return any(m.op == "add" and m.annot.page == page
+        return any(m.op == "add" and not m.stale and m.annot.page == page
                    and covers(m.annot) for m in self.pending)
 
     def note_at(self, page, x_pt, y_pt, text):
@@ -3566,37 +3688,46 @@ class Viewer:
         a `note` action -- which mupdf carries out IN PLACE, where a
         removal and an addition would give it a new identity and drop its
         author, its date and the appearance built for it.
+
+        Found by identity, never by `is` (M10): a pending addition by its
+        serial; a saved mark's edit by its object number alone (K7), so an
+        edit through either page of one object on two amends the one edit.
+        Its base is the file record's contents, kept when it is amended
+        (M5, K5). A direct dictionary is never changed (M2).
         """
         if text == self.text_of(annot):
             return "unchanged"
+        added = self._pending_add(annot)
+        if added is not None:
+            added.annot.contents = text
+            self._save_pending()
+            self.repaint_pages({added.annot.page})
+            self.update_status()
+            return "edited"
+        if not annot.obj:
+            return "unchanged"
         for i, mark in enumerate(self.pending):
-            if mark.annot is not annot:
+            if mark.op != "note" or mark.stale or mark.annot.obj != annot.obj:
                 continue
-            if mark.op == "add":
-                mark.annot.contents = text
+            if savenet.note_text(text) == mark.base:
+                # Back to what the document says: there is nothing to
+                # write, so the action goes rather than being amended into
+                # a no-op that still shows as an edit.
+                del self.pending[i]
+                self.undone.append(mark)
                 self._save_pending()
+                if not self.pending and self.view.is_valid():
+                    self.view.set_scratch(True)
                 self.repaint_pages({annot.page})
                 self.update_status()
-                return "edited"
-            if mark.op == "note":
-                if text == (annot.contents or ""):
-                    # Back to what the document says: there is nothing to
-                    # write, so the action goes rather than being amended
-                    # into a no-op that still shows as an edit.
-                    del self.pending[i]
-                    self.undone.append(mark)
-                    self._save_pending()
-                    if not self.pending and self.view.is_valid():
-                        self.view.set_scratch(True)
-                    self.repaint_pages({annot.page})
-                    self.update_status()
-                    return "reverted"
-                mark.text = text
-                self._save_pending()
-                self.repaint_pages({annot.page})
-                self.update_status()
-                return "amended"
-        self._push(PendingMark("note", annot, text))
+                return "reverted"
+            mark.text = text
+            self._save_pending()
+            self.repaint_pages({annot.page})
+            self.update_status()
+            return "amended"
+        self._push(PendingMark("note", annot, text,
+                               base=savenet.note_text(annot.contents)))
         return "queued"
 
     def remove_annotation(self, annot):
@@ -3606,24 +3737,29 @@ class Viewer:
         never reached the document, so removing it is dropping the action
         -- nothing is written and nothing needs to be. One already saved is
         in the file, so it gets a removal queued: struck through until a
-        save carries it out, and `ctrl+z` can call it off.
+        save carries it out, and `ctrl+z` can call it off. Its base is the
+        file record's contents, not a pending edit's (M5, K5); a direct
+        dictionary is never removed (M2).
         """
-        for i, mark in enumerate(self.pending):
-            if mark.op == "add" and mark.annot is annot:
-                del self.pending[i]
-                self.undone.append(mark)
-                self._save_pending()
-                if not self.pending and self.view.is_valid():
-                    self.view.set_scratch(True)
-                self.repaint_pages({annot.page})
-                self.update_status()
-                self._set_sync_status(
-                    "PdfPane: took the %s back -- it was never saved"
-                    % annot.kind.lower())
-                return "dropped"
+        added = self._pending_add(annot)
+        if added is not None:
+            self.pending.remove(added)
+            self.undone.append(added)
+            self._save_pending()
+            if not self.pending and self.view.is_valid():
+                self.view.set_scratch(True)
+            self.repaint_pages({annot.page})
+            self.update_status()
+            self._set_sync_status(
+                "PdfPane: took the %s back -- it was never saved"
+                % annot.kind.lower())
+            return "dropped"
+        if not annot.obj:
+            return "fixed"
         if self.marked_for_removal(annot):
             return "already"
-        self._push(PendingMark("remove", annot))
+        self._push(PendingMark("remove", annot,
+                               base=savenet.note_text(annot.contents)))
         self._set_sync_status(
             "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
             "keep it" % annot.kind.lower())
@@ -3637,8 +3773,11 @@ class Viewer:
         document because they clicked is exactly what that whole apparatus
         exists to prevent. So a new annotation is pending, the tab goes
         modified so the dot appears and closing asks, and `ctrl+s` is what
-        commits it.
+        commits it. It gets its identity here: a uuid4, which no plugin
+        reload, upgrade or restart can issue twice (M1, o1, C-38).
         """
+        if not annot.serial:
+            annot.serial = uuid.uuid4().hex
         self._push(PendingMark("add", annot))
 
     def _push(self, mark):
@@ -3742,26 +3881,38 @@ class Viewer:
                 settings().get("annotation_edit", "keep"))
         # Exactly the marks that were written are booked (14.23.3 (b)): a
         # Save As's are the ones write_copy wrote at its pre; any made since
-        # stays pending.
+        # stays pending. And they are booked as the file now says they are,
+        # from the run's own fresh read (M4): an edited mark's records
+        # replace the read ones, every entry of its object (K7); a written
+        # addition goes into `made` -- so ctrl+z reaches it, /UserUnit's
+        # 180 x 180 note included -- and into `booked`, under its serial.
         pages = {m.annot.page for m in marks}
-        going = [m.annot for m in marks if m.op == "remove"]
-        coming = [m.annot for m in marks if m.op == "add"]
-        if edits and changed >= len(edits):
-            # The read model has to move with the file, or the next
-            # edit matches on text that is no longer there.
-            for annot, text in edits:
-                annot.contents = text
-        # What was written can be taken back again, which is what makes
-        # ctrl+z reach a mark that has already been saved: as the file now
-        # says it is, from the run's own fresh read (M4) -- its object
-        # number, and its rects as read back (/UserUnit's 180 x 180 note).
-        fresh = {(r.page, r.obj): r for r in done.records}
-        for index, annot in enumerate(coming):
+        sent = getattr(done, "sent", {"remove": [], "edit": [], "add": []})
+        fresh = {}
+        for rec in done.records:
+            fresh.setdefault(rec.obj, []).append(rec)
+            pages.add(rec.page)
+        for index, mark in enumerate(sent["edit"]):
+            if index in done.changed:
+                self._book(fresh.get(mark.annot.obj, ()))
+        for index, mark in enumerate(sent["add"]):
             obj = done.added.get(index)
-            if obj is not None:
-                self.made.append(fresh.get((annot.page, obj), annot))
-        for annot in going:
-            self.made = [a for a in self.made if a is not annot]
+            records = fresh.get(obj, ())
+            rec = next((r for r in records if r.page == mark.annot.page),
+                       None)
+            if rec is not None:
+                self._book(records)
+                self.made.append(rec)
+                self.booked[mark.annot.serial] = rec
+        for index, mark in enumerate(sent["remove"]):
+            if index in done.removed:
+                key = identity(mark.annot)
+                self.made = [a for a in self.made if identity(a) != key]
+                self.annots_by_page[mark.annot.page] = [
+                    a for a in self.annots_by_page.get(mark.annot.page, ())
+                    if identity(a) != key]
+        self._orphan(done)
+        self._rebase_panels(fresh)
         self.pending = [m for m in self.pending
                         if not any(m is k for k in marks)]
         # Nothing written can be taken back by a redo: it would append a
@@ -3851,6 +4002,51 @@ class Viewer:
             self._refresh_failed(target)
         return written
 
+    def _book(self, records):
+        """Put records the flush read from the file in place of the ones
+        annots_by_page holds for the same (page, obj), or beside them."""
+        for rec in records:
+            here = [a for a in self.annots_by_page.get(rec.page, ())
+                    if a.obj != rec.obj]
+            self.annots_by_page[rec.page] = here + [rec]
+
+    def _orphan(self, done):
+        """The ops the flush's script could not fit to the file (M6): off
+        the pending list -- not onto `undone`, a redo would apply them
+        again -- one console line each, with any typed text, and the
+        tab's line once."""
+        sent = getattr(done, "sent", None)
+        if not sent or not done.orphans:
+            return
+        for op, index, why in done.orphans:
+            mark = sent[op][index]
+            print("PdfPane: not written (%s): %s on page %d, %s%s"
+                  % ("its page is gone" if why == "page"
+                     else "changed by another program", mark.annot.kind,
+                     mark.annot.page + 1, "object %d" % mark.annot.obj
+                     if mark.annot.obj else "a new mark",
+                     " -- your text: %s" % json.dumps(mark.text or "")
+                     if mark.op == "note" else ""))
+        self._set_sync_status(
+            "PdfPane: %d of your change(s) no longer fit %s (it was changed "
+            "by another program) -- they were not written; the console "
+            "lists them" % (len(done.orphans), os.path.basename(self.path)))
+
+    def _rebase_panels(self, fresh):
+        """A flush that wrote the mark an open note panel is on rebases the
+        panel on what it wrote (M10, K5): PdfPane's own write -- an "Edited
+        by" line, a claimed date -- is never "another program"."""
+        for panel in self.open_panels.values():
+            key = panel.key
+            if key and key[0] == "serial" and key[1] in self.booked:
+                # Written now: the record it was booked as, under its serial
+                # still -- so a booked record gone stale reads "gone" (M3).
+                panel.contents = self.booked[key[1]].contents
+            if key and key[0] == "obj":
+                for rec in fresh.get(key[2], ()):
+                    if rec.page == key[1]:
+                        panel.contents = rec.contents
+
     def _refresh_failed(self, target):
         """Say that the WRITE succeeded and the repaint did not.
 
@@ -3884,8 +4080,13 @@ class Viewer:
             self.update_status()
             return mark
         if self.made:
+            if identity(self.made[-1]) in self.unfit:
+                # The file no longer has it as it was written (M3, K6): its
+                # number may name another mark now. Refused, kept.
+                return STALE
             annot = self.made.pop()
-            self._push(PendingMark("remove", annot))
+            self._push(PendingMark("remove", annot,
+                                   base=savenet.note_text(annot.contents)))
             # _push cleared the redo line, which is right: this IS a new
             # action. Undoing it again cancels the removal, and the mark
             # goes back to being saved and untouched.
@@ -3896,6 +4097,8 @@ class Viewer:
         """Put back what undo took. Returns the action, or None."""
         if not self.undone:
             return None
+        if self.undone[-1].stale:
+            return STALE                # it does not fit the file (M3, K6)
         mark = self.undone.pop()
         self.pending.append(mark)
         self._save_pending()
@@ -3934,10 +4137,13 @@ class Viewer:
              "rects": [list(r) for r in m.annot.rects],
              "contents": m.annot.contents,
              "colour": list(m.annot.colour) if m.annot.colour else None,
-             # A saved mark's identity and the record it was read as
-             # (M1, M3): what the flush names it by.
+             # A saved mark's identity, the record it was read as and the
+             # op's base (M1, M3, M5): what the flush names it by. A
+             # pending addition's serial (M1).
              "obj": m.annot.obj,
-             "record": list(m.annot.record) if m.annot.record else None}
+             "record": list(m.annot.record) if m.annot.record else None,
+             "base": m.base,
+             "serial": m.annot.serial}
             for m in self.pending]
 
     def _load_pending(self):
@@ -3948,9 +4154,10 @@ class Viewer:
             return
         raw = self.view.settings().get("pdf_pane_pending") or []
         restored = []
+        old = 0
         for item in raw:
             try:
-                restored.append(PendingMark(item.get("op", "add"),
+                mark = PendingMark(item.get("op", "add"),
                     R.PageAnnotation(
                         int(item["page"]), item["kind"],
                         [tuple(float(v) for v in r) for r in item["rects"]],
@@ -3959,10 +4166,35 @@ class Viewer:
                         else None,
                         obj=int(item.get("obj") or 0),
                         record=tuple(item["record"]) if item.get("record")
-                        else None),
-                    item.get("text")))
+                        else None,
+                        serial=item.get("serial")),
+                    item.get("text"), item.get("base"))
             except (KeyError, TypeError, ValueError) as e:
                 debug("dropping an unreadable pending annotation: %s" % e)
+                continue
+            if mark.op == "add":
+                # An old item (before this build) has no serial: it gets
+                # one, and is an addition as before (M11).
+                if not mark.annot.serial:
+                    mark.annot.serial = uuid.uuid4().hex
+            elif not mark.annot.obj:
+                # An old edit or removal names a saved mark by nothing that
+                # identifies it (M11): orphaned at load, its text kept in
+                # the console. Matching it by its old key -- contents and
+                # the first rect -- is the third key that deleted the wrong
+                # mark (round 1).
+                old += 1
+                print("PdfPane: not written (made by an older PdfPane, "
+                      "which named marks by their text): %s on page %d%s"
+                      % (mark.annot.kind, mark.annot.page + 1,
+                         " -- your text: %s" % json.dumps(mark.text or "")
+                         if mark.op == "note" else ""))
+                continue
+            restored.append(mark)
+        if old:
+            self._set_sync_status(
+                "PdfPane: %d unsaved change(s) from an older PdfPane cannot "
+                "be applied -- the console lists them" % old)
         self.pending = restored
         if restored:
             self.view.set_scratch(False)
@@ -3976,16 +4208,21 @@ class Viewer:
         back prefilled, and the test for whether it has anything to say at
         all. Reported from the editor -- an edited note went on showing the
         old text everywhere until a save, which is the package telling the
-        reader their edit did not happen.
+        reader their edit did not happen. The edit is found by the mark's
+        object number (M10, K7); a hidden one shows nothing (M3).
         """
-        for mark in self.pending:
-            if mark.annot is annot and mark.op == "note":
-                return mark.text or ""
+        if annot.obj:
+            for mark in self.pending:
+                if mark.op == "note" and not mark.stale \
+                        and mark.annot.obj == annot.obj:
+                    return mark.text or ""
         return annot.contents or ""
 
     def marked_for_removal(self, annot):
-        return any(m.op == "remove" and m.annot is annot
-                   for m in self.pending)
+        key = identity(annot)
+        return key is not None and key[0] == "obj" and any(
+            m.op == "remove" and not m.stale and identity(m.annot) == key
+            for m in self.pending)
 
     def annot_at(self, page, x_pt, y_pt):
         """The annotation under a point, or None.
@@ -4012,14 +4249,51 @@ class Viewer:
             if under(annot) and not self.marked_for_removal(annot):
                 found = annot
         for mark in self.pending:
-            if mark.op == "add" and mark.annot.page == page \
-                    and under(mark.annot):
+            if mark.op == "add" and not mark.stale \
+                    and mark.annot.page == page and under(mark.annot):
                 found = mark.annot
         return found
 
+    def _pending_add(self, annot):
+        """The pending addition that is `annot`, by its serial, or None."""
+        if annot is None or not annot.serial:
+            return None
+        for mark in self.pending:
+            if mark.op == "add" and not mark.stale \
+                    and mark.annot.serial == annot.serial:
+                return mark
+        return None
+
     def is_pending(self, annot):
         """Is this a mark that has not been written yet?"""
-        return any(m.op == "add" and m.annot is annot for m in self.pending)
+        return self._pending_add(annot) is not None
+
+    def changeable(self, annot):
+        """May the reader edit or remove `annot`: a pending mark, or one in
+        the file with an object of its own. A direct dictionary is shown,
+        never changed (M2)."""
+        return annot is not None and (bool(annot.obj)
+                                      or self.is_pending(annot))
+
+    def resolve(self, key):
+        """The mark an identity names now (M10), or None: a pending
+        addition by its serial, else the record it was booked as when it
+        was written; a saved mark's current record. None too when it is
+        hidden or stale (M3), or marked for removal (K8): nothing to edit."""
+        if key is None:
+            return None
+        if key[0] == "serial":
+            for mark in self.pending:
+                if mark.op == "add" and mark.annot.serial == key[1]:
+                    return None if mark.stale else mark.annot
+            rec = self.booked.get(key[1])
+            if rec is None or identity(rec) in self.unfit:
+                return None
+            key = identity(rec)
+        for annot in self.annots_by_page.get(key[1]) or ():
+            if annot.obj == key[2]:
+                return None if self.marked_for_removal(annot) else annot
+        return None
 
     def _show_annot(self, annot):
         """Show an annotation's full text, in a panel.
@@ -5406,8 +5680,8 @@ class Viewer:
         if self.pending and self.layout:
             width_pt = self.layout.boxes[page].w_pt
             for mark in self.pending:
-                if mark.annot.page != page:
-                    continue
+                if mark.annot.page != page or mark.stale:
+                    continue            # a hidden op is shown nowhere (M3)
                 src = (self.bands["pending"] if mark.op == "add"
                        else self.bands["removing"])
                 for rect in mark.annot.rects:

@@ -6,6 +6,7 @@ shapes this file is that PdfPane must never take a tab away from someone
 before it can put a page in its place.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -3152,6 +3153,10 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         if viewer is None:
             return
         mark = viewer.undo_mark()
+        if mark is V.STALE:
+            # The saved mark it would take back does not fit the file as it
+            # reads now: its number may name another mark (M3, K6).
+            return sublime.status_message(viewer._unfit_line(1))
         if mark is None:
             sublime.status_message(
                 "PdfPane: nothing to undo"
@@ -3179,6 +3184,8 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
         if viewer is None:
             return
         mark = viewer.redo_mark()
+        if mark is V.STALE:
+            return sublime.status_message(viewer._unfit_line(1))
         sublime.status_message(
             "PdfPane: nothing to redo" if mark is None else
             "PdfPane: %s one %s"
@@ -3281,7 +3288,12 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         if hit is None:
             return viewer, None, None, None, None
         page, x_pt, y_pt = hit
-        return viewer, viewer.annot_at(page, x_pt, y_pt), page, x_pt, y_pt
+        # A direct dictionary is shown, never edited (M2): over one, the
+        # menu offers a new note at the point, not "Edit this note".
+        annot = viewer.annot_at(page, x_pt, y_pt)
+        if not viewer.changeable(annot):
+            annot = None
+        return viewer, annot, page, x_pt, y_pt
 
     def is_visible(self, event=None):
         viewer = self.viewer()
@@ -3338,6 +3350,12 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         buffer = handle() if handle is not None else None
         name = os.path.basename(self.view.settings().get("pdf_pane_path")
                                 or "")
+        # What the panel is open on, kept by the Viewer so that a flush
+        # writing that mark rebases it (M10, K5): its identity, and the
+        # record's contents now. One per window, as the panel is.
+        panel = V.NotePanel(V.identity(annot),
+                            annot.contents if annot is not None else None)
+        viewer.open_panels[window.id()] = panel
 
         def done(typed):
             # .strip() only: the breaks INSIDE are the note's own.
@@ -3348,18 +3366,21 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             # (the third attack's #5), so it asks again what run() asked --
             # its Viewer first, found at commit time (C8): the tab may have
             # closed meanwhile, handing the document to its clone, and the
-            # captured Viewer is closed then. Each refusal gives back what
-            # he TYPED, not the file's text (his decision, 2026-10-24), at
-            # the next tick: the panel's own on_done is still running. The
-            # annotation stays the one captured at run() until marks have
-            # an identity (step 12b).
+            # captured Viewer is closed then. A refusal that can be pressed
+            # again gives back what he TYPED, not the file's text (his
+            # decision, 2026-10-24), at the next tick: the panel's own
+            # on_done is still running. One that cannot -- no tab, the mark
+            # gone -- reopens nothing, and the text goes to the console.
             keyed = self._keyed_now(buffer)
             now = V.for_view(keyed) if keyed is not None else None
             if keyed is None:
-                sublime.status_message(
-                    "PdfPane: %s is no longer open in a tab -- your note is "
-                    "still in the panel" % name)
-                return sublime.set_timeout(lambda: ask(window, typed), 0)
+                # No tab of the document is left (part B, C8's none case):
+                # a panel reopened here could never land.
+                print("PdfPane: the note for %s was not written -- your "
+                      "text: %s" % (name, json.dumps(text)))
+                return sublime.status_message(
+                    "PdfPane: %s is no longer open -- your note text is in "
+                    "the console" % name)
             if V.reading_back(keyed):
                 # X: a save's gap, or its read-back (14.23.4).
                 V.say_reading_back(keyed, "press Enter again")
@@ -3372,27 +3393,53 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                     "again in a moment" % name)
                 return sublime.set_timeout(
                     lambda: ask(keyed.window() or window, typed), 0)
-            if annot is not None:
-                if not text and not now.text_of(annot).strip():
-                    return          # nothing was there, nothing was typed
-                did = now.note_annotation(annot, text)
-                if did == "unchanged":
-                    # Opening the prompt and pressing enter is not an edit,
-                    # and saying nothing at all about it would look like
-                    # the command failing.
-                    return sublime.status_message(
-                        "PdfPane: the note is unchanged")
-                if did == "reverted":
-                    return sublime.status_message(
-                        "PdfPane: the note is back to what is saved -- "
-                        "nothing left to write")
+            if annot is None:
+                now.note_at(page, x_pt, y_pt, text)
+                return sublime.status_message(
+                    "PdfPane: note added -- ctrl+s to keep it")
+            # The mark, by its identity now (M10): its serial while pending,
+            # else the record it was booked as when written; its number in
+            # the file. Not found -- removed, undone, orphaned, hidden, or
+            # marked for removal (K8) -- there is nothing to edit.
+            mark = now.resolve(panel.key)
+            if mark is None:
+                print("PdfPane: that note is gone -- your text: %s"
+                      % json.dumps(text))
+                return sublime.status_message(
+                    "PdfPane: that note is gone -- your text is in the "
+                    "console")
+            if savenet.note_text(mark.contents) \
+                    != savenet.note_text(panel.contents):
+                # Another program edited it while the panel was open: the
+                # record now against the record at the open, never
+                # text_of() (K5). His text is kept, theirs printed, and the
+                # reopened commit's base is theirs, so a second Enter writes
+                # over it knowingly, once.
+                print("PdfPane: %s's note was changed by another program -- "
+                      "their text: %s" % (name, json.dumps(mark.contents)))
+                panel.contents = mark.contents
                 sublime.status_message(
-                    "PdfPane: note %s -- ctrl+s to keep it"
-                    % ("cleared" if not text else "written"))
-                return
-            now.note_at(page, x_pt, y_pt, text)
+                    "PdfPane: that note was changed by another program while "
+                    "you typed -- your text is kept: enter writes it over "
+                    "theirs, esc keeps theirs")
+                return sublime.set_timeout(
+                    lambda: ask(keyed.window() or window, typed), 0)
+            if not text and not now.text_of(mark).strip():
+                return              # nothing was there, nothing was typed
+            did = now.note_annotation(mark, text)
+            if did == "unchanged":
+                # Opening the prompt and pressing enter is not an edit,
+                # and saying nothing at all about it would look like the
+                # command failing.
+                return sublime.status_message(
+                    "PdfPane: the note is unchanged")
+            if did == "reverted":
+                return sublime.status_message(
+                    "PdfPane: the note is back to what is saved -- nothing "
+                    "left to write")
             sublime.status_message(
-                "PdfPane: note added -- ctrl+s to keep it")
+                "PdfPane: note %s -- ctrl+s to keep it"
+                % ("cleared" if not text else "written"))
 
         def ask(window, initial):
             widget = window.show_input_panel(caption, initial, done, None,
@@ -3457,9 +3504,12 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         if viewer is None or not viewer.backend.supports_annotations:
             return False
         found = self._annot_under(event)
-        if found[1] is not None:
+        # Never over a direct dictionary, which has no object of its own
+        # to remove (M2).
+        if found[1] is not None and viewer.changeable(found[1]):
             _MENU_TARGET[("remove", self.view.id())] = found
-        return found[1] is not None
+            return True
+        return False
 
     def is_enabled(self, event=None):
         return self.is_visible(event)
@@ -3476,9 +3526,9 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         if V.reading_back(self.view):
             return V.say_reading_back(self.view)   # none mid-save, mid-read
         viewer, annot = self._annot_under(event)
-        if viewer is None or annot is None:
+        if viewer is None or not viewer.changeable(annot):
             return sublime.status_message(
-                "PdfPane: there is no annotation there")
+                "PdfPane: there is no annotation there that can be removed")
         viewer.remove_annotation(annot)
 
 
