@@ -2100,16 +2100,19 @@ function found(what, i, s) {
 if (locked) {
 	reportLock();
 } else {
-	/* The spec is a literal of this script's own source, put there by
-	 * apply_annotations as JSON with every character as itself: the script
-	 * file is UTF-8 on every route to mutool, wsl.exe or native, so no
-	 * command line's encoding comes into it. Not an argument of ASCII JSON:
+	/* The spec is a string literal of this script's own source, which
+	 * JSON.parse reads, put there by apply_annotations as JSON with every
+	 * character as itself: the script file is UTF-8 on every route to
+	 * mutool, wsl.exe or native, so no command line's encoding comes into
+	 * it, and no command line's length. Not an argument of ASCII JSON:
 	 * that spells a character outside the BMP as a surrogate pair, which
 	 * MuJS's JSON.parse -- and its lexer, in a literal -- keeps as two
 	 * characters where getContents() gives one (MEASURED, mutool 1.23.10),
-	 * so a note with an emoji never matched its base (review F2). Joining
-	 * the halves in JS crashed mutool (SIGSEGV, depending on the script's
-	 * path: MEASURED); the literal needs no JS at all. */
+	 * so a note with an emoji never matched its base (review F2). Not an
+	 * object literal: it compiled to bytecode per element, and past 505
+	 * marks MuJS failed with "jump address integer overflow" (review round
+	 * 2, N1). Joining the halves in JS crashed mutool (SIGSEGV, depending
+	 * on the script's path: MEASURED). */
 	var ops = /*SPEC*/null;
 	var touched = {};
 	for (var i = 0; i < ops.remove.length; i++) {
@@ -2974,12 +2977,16 @@ class MuPdfBackend(Backend):
             return Flushed()
         # In the script's source, every character as itself, not an argument
         # (review F2; the comment at `var ops`). Escaped still: U+2028 and
-        # U+2029, which end a line in a JS string literal, and a lone
-        # surrogate, which UTF-8 cannot carry (a paired one is never a
-        # surrogate in a Python str) -- each as ASCII JSON spelled it.
-        literal = _LITERAL_ESCAPES.sub(
+        # U+2029, which MuJS's JSON.parse refuses raw, and a lone surrogate,
+        # which UTF-8 cannot carry (a paired one is never a surrogate in a
+        # Python str) -- each as ASCII JSON spelled it. As one STRING
+        # literal that JSON.parse reads: an object literal compiles to
+        # bytecode per element, and MuJS's jump addresses overflowed past
+        # 505 marks in one flush (review round 2, N1; MEASURED).
+        inner = _LITERAL_ESCAPES.sub(
             lambda m: "\\u%04x" % ord(m.group()),
             json.dumps(spec, ensure_ascii=False))
+        literal = "JSON.parse(%s)" % json.dumps(inner, ensure_ascii=False)
         rc, out, err = self._run_js(
             _FLUSH_JS.replace("/*SPEC*/null", literal, 1), pdf,
             password=password)

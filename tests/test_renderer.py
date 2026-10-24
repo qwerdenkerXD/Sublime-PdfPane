@@ -3370,6 +3370,30 @@ class TestOneRunFlush(unittest.TestCase):
                 self.assertFalse([a for a in MUPDF.annotations(pdf)
                                   if a.kind == "Text"])
 
+    @needs_mupdf
+    def test_a_thousand_additions_and_removals_in_one_flush(self):
+        """Review round 2, N1: the spec as an object literal capped one
+        flush at 505 marks (MuJS: "jump address integer overflow", every
+        save refused). As a string JSON.parse reads, 1,000 additions and
+        then 1,000 removals each go in one run, their texts exact."""
+        pdf = self.copy()
+        adds = [PageAnnotation(0, "Highlight", [(10.0 + i % 50,
+                                                10.0 + i // 50 * 5,
+                                                20.0 + i % 50,
+                                                14.0 + i // 50 * 5)],
+                               '"%d" \\ \u2028 \U0001F600 */ /*SPEC*/null' % i,
+                               (1.0, 1.0, 0.0)) for i in range(1000)]
+        done = MUPDF.apply_annotations(pdf, additions=adds)
+        read = MUPDF.annotations(pdf)
+        self.assertEqual((len(done.added), len(read)), (1000, 1000))
+        self.assertEqual(sorted(a.contents for a in read),
+                         sorted(renderer.savenet.note_text(a.contents)
+                                for a in adds))
+        done = MUPDF.apply_annotations(
+            pdf, removals=[(a, a.contents) for a in read])
+        self.assertEqual((len(done.removed), done.orphans), (1000, []))
+        self.assertEqual(MUPDF.annotations(pdf), [])
+
     def test_every_reader_of_a_script_goes_through_the_parser(self):
         """M12: no MuPdfBackend method that runs a script splits its
         output with splitlines(); the JS's tolerance is savenet's."""
