@@ -270,6 +270,11 @@ check("and poll() will not reload against our own write",
 # The save's other half, as Sublime runs it: every pre has its post (R1),
 # and the buffer's save is one record until its last post (G', v3.14).
 listener.on_post_save(view)
+# Its read-back, landed as Sublime's read would land it, right after the
+# save: this fake's Revert reads nothing. Landed later, after the writes
+# below changed the file, it would be read again and held (15a: a
+# read-back ends only over the file its read began on).
+V.read_back_done(view)
 
 # ----------------------------------------------------------------------
 # 5. a write that fails keeps the marks
@@ -588,10 +593,8 @@ v2.pending = []
 v2.undone = []
 v2.made = []
 view.set_scratch(True)
-# The completed save above started a read-back, and this fake's Revert
-# reads nothing: Sublime's read lands, and write_buffer takes it out. Left
-# in flight, every mark below is held (X: _highlight_done asks, v3.14).
-V.read_back_done(view)
+# The completed save's read-back landed right after it (section 4): left
+# in flight, every mark below would be held (X: _highlight_done asks).
 v2.annots_state = "absent"
 v2.start_annots()
 for _ in range(80):

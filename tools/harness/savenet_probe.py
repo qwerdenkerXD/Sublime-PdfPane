@@ -183,6 +183,9 @@ class Buf:
         # after it read the file; ("saved", path) after a completed save;
         # ("failed", path) after a failed save on a buffer it never read.
         self.state = None
+        # The identity of the file its last read read (savenet.identity),
+        # which Sublime's watcher compares with the disk (R16 (a), 15a).
+        self.read_identity = None
         # How often Sublime has read a file into it: a buffer made with a
         # name is one Sublime loaded (restored, a text file); new_file's has
         # never been read (diag312's rule 1 counts from here).
@@ -407,7 +410,7 @@ SWALLOWED = [False]         # the model's variant (row 155): see read_into
 UNDO_IGNORES_READ_ONLY = [False]    # UNREAL option (row 191's undo arms)
 
 
-def read_into(buf, name, view):
+def read_into(buf, name, view, data=None, ident=None):
     """Sublime's read of `name` into the buffer: the bytes, clean, the
     state the file's. Its on_load fires on a read-only buffer only for the
     buffer's FIRST read (v3.13's rule 1, diag312: a later Revert or re-read
@@ -416,11 +419,15 @@ def read_into(buf, name, view):
     155): a read whose bytes never stand in the buffer, because the
     Viewer's load wrote its page lines while Sublime still read -- the
     second attack's #4, plausible on a 50 MB birth, unmeasured."""
-    if not SWALLOWED[0]:
+    if data is None:
         with open(name, "rb") as fh:
-            buf.text = fh.read().decode("latin-1")
+            data = fh.read()
+        ident = savenet.identity(os.stat(name))
+    if not SWALLOWED[0]:
+        buf.text = data.decode("latin-1")
     buf.modified = False
     buf.state = ("read", name)
+    buf.read_identity = ident
     first = not buf.reads
     buf.reads += 1
     if view is not None and view.valid and (first or not buf.read_only):
@@ -450,6 +457,39 @@ def changed_check(buf, name, view):
 READ_MS = [20]              # how long Sublime's read of the PDF takes
 
 
+WATCH_MS = 2000             # R16 (a): Sublime's watcher, ~2 s after a write
+
+
+def another_program_replaces(path, source):
+    """Another program replaces the PDF (os.replace: a new file), as
+    pdflatex does, and Sublime's watcher looks ~2 s later: a buffer whose
+    last read was another file reloads -- silently when clean, with
+    "changed on disk" when dirty (box-diag; R16 (a))."""
+    temp = path + ".new"
+    shutil.copyfile(source, temp)
+    stamp = os.path.getmtime(path) + 30
+    os.utime(temp, (stamp, stamp))
+    os.replace(temp, path)
+    seen = set()
+    for view in list(WIN.views_):
+        if view.valid and view.buf.name == path and id(view.buf) not in seen:
+            seen.add(id(view.buf))
+            buf = view.buf
+            sublime.set_timeout(lambda buf=buf, view=view:
+                                watcher_check(buf, path, view), WATCH_MS)
+
+
+def watcher_check(buf, name, view):
+    if buf.name != name or not os.path.isfile(name):
+        return
+    if buf.read_identity == savenet.identity(os.stat(name)):
+        return                          # it read this file: nothing
+    if buf.dirty():
+        CHANGED.append(os.path.basename(name))
+        return
+    read_into(buf, name, view)          # the silent reload (bd-c)
+
+
 IN_COMMAND = [0]            # inside a TextCommand's run (rule 2)
 
 
@@ -463,11 +503,17 @@ def revert(view):
     buf, name = view.buf, view.buf.name
     if not name or not os.path.isfile(name) or IN_COMMAND[0]:
         return
+    # The read begins now: what lands READ_MS later is the file that was
+    # there when it began, and its state is that file's (R16 (a): a replace
+    # 37 ms into the revert left Sublime's state the old file's).
+    with open(name, "rb") as fh:
+        data = fh.read()
+    ident = savenet.identity(os.stat(name))
 
     def done():
         if not view.valid or buf.name != name:
             return
-        read_into(buf, name, view)
+        read_into(buf, name, view, data, ident)
     sublime.set_timeout(done, READ_MS[0])
 
 
@@ -7613,6 +7659,71 @@ def _():
           and not unwritten(view) and not view.is_dirty(),
           "%d -> %d -> %d said=%r" % (before, first, annots(path),
                                      said[-200:]))
+
+
+@row(211)
+def _():
+    # 15a (A36, R16 (a)): another program replaces the PDF right after a
+    # save's read-back was issued (+0, the read under way), with and
+    # without the find panel's host line. The read lands with the old
+    # file, whose identity is not the disk's: the read is issued again and
+    # the hold stays, so a mark right after that landing is refused with
+    # the line; once a read lands over the unchanged file the hold ends,
+    # and a mark makes the tab dirty; Sublime's watcher (the model's, 2 s)
+    # sees its state equal the disk: no "changed on disk" (row 140).
+    # Revert: the read-back ends at its first landing whatever the identity
+    # (the mark made over the old file's state, and the model's C).
+    for host in (False, True):
+        reset()
+        path = copy_of("replaced in read %s.pdf" % host)
+        view, viewer = open_tab(path)
+        if host:
+            lay_host(view, viewer, "theorem")
+        mark(viewer)
+        reverts, at_landing = [], []
+        real_run = view.run_command
+
+        def run_command(name, args=None, real=real_run, path=path):
+            result = real(name, args)
+            if name == "revert":
+                reverts.append(sublime._now[0])
+                if len(reverts) == 1:
+                    another_program_replaces(path, FIXTURE)
+            return result
+        view.run_command = run_command
+        real_done = V.read_back_done
+
+        def done(v, real=real_done, viewer=viewer):
+            ended = real(v)
+            if not at_landing and reverts:
+                # A mark the moment the first read has landed.
+                del STATUS[:]
+                held = len(viewer.pending)
+                viewer._highlight_done(0, ("word", ELSEWHERE), None)
+                at_landing.append((len(viewer.pending) == held,
+                                   any("being read back" in m
+                                       for m in STATUS)))
+            return ended
+        V.read_back_done = done
+        try:
+            menu_save(view)
+            run_for(4000)
+        finally:
+            V.read_back_done = real_done
+            view.run_command = real_run
+        settled = not V.reading_back(view)
+        viewer._highlight_done(0, ("word", ELSEWHERE), None)
+        made = unwritten(view) == 1 and view.is_dirty()
+        run_for(2500)
+        refused = at_landing[0] if at_landing else (None, None)
+        check("row 211: a replace during the read-back%s: the read issued "
+              "again, a mark at its first landing refused, then the hold "
+              "ends and a mark goes dirty, no box" % (
+                  " (with the host line)" if host else ""),
+              len(reverts) >= 2 and refused == (True, True) and settled
+              and made and not CHANGED,
+              "reverts=%d at-landing=%r settled=%s made=%s changed=%r" % (
+                  len(reverts), refused, settled, made, CHANGED))
 
 
 @row(203)

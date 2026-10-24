@@ -7977,7 +7977,9 @@ def keep_marked_dirty(view):
 # them there -- measured against what PdfPane last wrote, not the layout
 # installed now (VI', v3.14) -- or, for the birth read, at its on_load. No
 # timer decides it: the poll only sets how soon PdfPane looks.
-_reading = set()        # buffer ids with a read-back in flight
+# buffer id -> the PDF's identity when its read-back was issued (or None
+# when the stat failed): a read-back ends only over that file (15a).
+_reading = {}
 
 # X and G' (v3.14): A SAVE HOLDS THE TAB'S MARKS FROM ITS FIRST HOOK. One
 # record per buffer of its open saves, from the keyed view's on_pre_save to
@@ -8003,9 +8005,19 @@ def read_back(view):
         return False
     if for_view(view) is None:
         return False
-    _reading.add(view.buffer_id())
+    # The file Sublime is about to read, as it is now: the read-back ends
+    # only over this file (R16 (a), 15a; read_back_done).
+    _reading[view.buffer_id()] = _identity_now(name)
     view.run_command("revert")
     return True
+
+
+def _identity_now(path):
+    """The file at `path` as savenet.identity knows it, or None."""
+    try:
+        return savenet.identity(os.stat(path))
+    except OSError:
+        return None
 
 
 def read_back_in_flight(view):
@@ -8061,10 +8073,21 @@ def read_back_done(view):
     on_load came (the birth's: v3.14): Sublime read the file, so its state
     for the buffer is the file's. K0 now, which may make the tab dirty
     without a box -- or, inside a later save's gap, waits for that save's
-    end (C9). True if it was one; a second call finds none."""
+    end (C9). True if it ended; a second call finds none.
+
+    Only over the file its read began on (R16 (a), 15a): if the PDF's
+    identity changed since the read-back was issued, Sublime's recorded
+    state is the file that was there then, and its watcher would reload
+    the buffer -- with "changed on disk" over a mark made now. So the read
+    is issued again at once, recording the new file, and the hold stays
+    (X): no timer, the read-back ends at the first read over an unchanged
+    file."""
     if view.buffer_id() not in _reading:
         return False
-    _reading.discard(view.buffer_id())
+    recorded = _reading.pop(view.buffer_id())
+    name = view.file_name() if view.is_valid() else None
+    if name and _identity_now(name) != recorded and read_back(view):
+        return False
     keep_dirty(view)
     keep_marked_dirty(view)
     relay_host(view)
@@ -8093,7 +8116,7 @@ def read_back_closed(view):
     others = [other for other in buffer_views(view)
               if other.id() != view.id() and other.is_valid()]
     if not others:
-        _reading.discard(view.buffer_id())
+        _reading.pop(view.buffer_id(), None)
 
 
 def unwritten(view):
