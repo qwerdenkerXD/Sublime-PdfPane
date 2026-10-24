@@ -1651,6 +1651,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # the document in on_post_save, dirty, and the line says why.
         # Before, the copy came after Sublime's write, and a failed copy
         # left Sublime's page lines at the target (69 bytes, diag312).
+        # Whether a file was there, decided at the path Sublime's write goes
+        # to: through a symlink, its destination (review F5).
         existed = os.path.exists(target)
         try:
             handle, made = tempfile.mkstemp(prefix="pdfpane-saveas-",
@@ -1737,7 +1739,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return self._save_as_left(view, ours, target, made, (
                 "PdfPane: the Save As did not create %s -- nothing was "
                 "written there, and your marks are still unsaved" % name
-                if not os.path.lexists(target) else
+                if not os.path.exists(target) else
                 "PdfPane: %s holds something other than the tab's pages -- "
                 "PdfPane left it as it is, and your marks are still unsaved"
                 % name))
@@ -1758,16 +1760,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 # Sublime made this file a moment ago, with the tab's page
                 # lines, and the copy over it failed (whole or in part):
                 # what was there before the Save As is nothing, and nothing
-                # is what is left (v3.13).
+                # is what is left (v3.13). At the path the write went to:
+                # a dangling symlink's destination, never the link itself,
+                # which is his (review F5).
                 try:
-                    os.unlink(target)
+                    os.unlink(os.path.realpath(target))
                 except OSError:
                     pass
             try:
                 left = savenet.only_page_lines(target, text)
             except OSError:
                 left = False
-            held = ("nothing was written there" if not os.path.lexists(target)
+            held = ("nothing was written there" if not os.path.exists(target)
                     else "%s is not a PDF: it holds what the Save As left "
                     "there -- PdfPane could not put the copy there" % name
                     if left else

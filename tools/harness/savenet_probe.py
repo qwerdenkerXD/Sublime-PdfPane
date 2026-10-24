@@ -7715,6 +7715,51 @@ def _():
           repr((followed, first, second, annots(new))))
 
 
+@row(206)
+def _():
+    # Review F5: a Save As onto a dangling symlink (link.pdf -> a missing
+    # file). (a) Sublime's write lands at the link's destination and the
+    # copy over it fails: the destination Sublime made is removed, the link
+    # is left as his, and the line says nothing was written there -- the
+    # destination holds nothing. (b) The destination's folder is missing,
+    # so Sublime's write fails: "did not create", the link left. Both: the
+    # PDF unchanged, the mark pending, the tab back on the PDF. Revert: the
+    # removal at the link itself (his symlink gone, the page lines left at
+    # the destination under "nothing was written there").
+    for case in ("(a) the copy over fails", "(b) Sublime's write fails"):
+        reset()
+        path = copy_of("dangling %s.pdf" % case[:3])
+        before = read(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        folder = os.path.dirname(path)
+        elsewhere = os.path.join(folder, "elsewhere" if case.startswith("(a)")
+                                 else "no such folder")
+        if case.startswith("(a)"):
+            os.mkdir(elsewhere)
+        dest = os.path.join(elsewhere, "dest.pdf")
+        link = os.path.join(folder, "link.pdf")
+        os.symlink(dest, link)
+        undo = copy_over_fails("at the open") if case.startswith("(a)") \
+            else (lambda: None)
+        try:
+            said = save_as(view, link)
+        finally:
+            undo()
+        words = ("nothing was written there" if case.startswith("(a)")
+                 else "did not create link.pdf -- nothing was written there")
+        check("row 206 %s onto a dangling symlink: the link left, nothing at "
+              "its destination, a true line" % case,
+              os.path.islink(link) and os.readlink(link) == dest
+              and not os.path.lexists(dest)
+              and any(words in m for m in said)
+              and read(path) == before and view.file_name() == path
+              and unwritten(view) == 1,
+              "link=%s dest=%s said=%r" % (os.path.islink(link),
+                                           os.path.lexists(dest), said[-1:]))
+        os.unlink(link)
+
+
 # ----------------------------------------- the model's own rules, shown
 
 def hold_text(path):
