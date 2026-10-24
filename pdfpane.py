@@ -1423,17 +1423,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return
             with open(path, "rb") as f:
                 self._rescue[view.id()] = (path, f.read())
-            # Reaching here at all means the refusal did NOT take this save:
-            # a refused command never starts one, so on_pre_save never runs
-            # for it. So this line is not chatter -- it is the only report
-            # that a save route got past the interception, and which routes
-            # do is not answerable from outside the editor. File > Save is
-            # `save` with {"async": true} where ctrl+s is `save` with no
-            # args, and whether a menu dispatch reaches on_text_command at
-            # all is exactly what this says.
-            print("PdfPane: a save reached this tab and the refusal did not "
-                  "take it -- %s is snapshotted (%d bytes) and will be put "
-                  "back if the save lands on it"
+            # Every save that reaches on_pre_save comes here: a plain save
+            # over marks, which ctrl+s starts on purpose (S6), File > Save,
+            # which no command hook sees, and a refusal, after it refused.
+            # Once, when the command refusal was all there was, reaching
+            # here meant a route had got past it; it no longer does, and the
+            # line says only what is true (R38 logged it on every save).
+            print("PdfPane: %s is snapshotted for this save (%d bytes) and "
+                  "will be put back if the save lands on it"
                   % (os.path.basename(path), size))
         except Exception as e:
             # Every exception, not only OSError: it runs after the refusal

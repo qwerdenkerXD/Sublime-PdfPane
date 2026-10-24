@@ -1942,8 +1942,14 @@ class Viewer:
         self._repairing = False
         if self.buffer_is_ours():
             return False
-        self._rewrite_buffer("the buffer of %s is not one line per page any "
-                             "more" % os.path.basename(self.path), relay=True)
+        # After a completed save this is the read-back's expected end, not
+        # damage: Sublime read the PDF back into the buffer (v3.12, VI), and
+        # its bytes are taken out here.
+        self._rewrite_buffer(
+            ("Sublime read %s back after its save"
+             if read_back_in_flight(self.view) else
+             "the buffer of %s is not one line per page any more")
+            % os.path.basename(self.path), relay=True)
         return True
 
     def _rewrite_buffer(self, why, relay=False):

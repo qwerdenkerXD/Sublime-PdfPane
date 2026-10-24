@@ -40,6 +40,7 @@ class FakeView:
         # `size() -> 0` cannot tell a correct buffer from a clobbered one.
         self._text = ""
     def id(self): return 1
+    def buffer_id(self): return 1   # every view has one; this one alone
     def is_valid(self): return True
     def window(self): return None
     def viewport_position(self): return (self.x, self.y)
