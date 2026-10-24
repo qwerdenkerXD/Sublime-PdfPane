@@ -1106,6 +1106,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return
         if view.settings().get("pdf_pane"):
             return
+        # A view of a PdfPane buffer is never a binary PDF to open: a Split
+        # View clone carries no pdf_pane_* setting (14.23.17.3), and its
+        # first read -- a save's read-back -- fires on_load like a fresh
+        # .pdf's, so it was closed for the original tab (15c, A38, C-54;
+        # the same code on master). The test y_everywhere uses.
+        if any(other.settings().get("pdf_pane_path")
+               for other in V.buffer_views(view)):
+            return
         if not V.settings().get("auto_open_pdfs", True):
             return
         window = view.window() or sublime.active_window()

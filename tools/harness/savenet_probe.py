@@ -282,6 +282,11 @@ class View:
         self.caption = ""
         self.commands = []
         self.y = 0.0
+        # Whether a read of its buffer has reached this view: a clone made
+        # after the buffer's reads has seen none, and its first read fires
+        # its on_load (the measured first-read rule; 15c, design
+        # 14.23.17.19 C). Views made with the buffer saw its loading read.
+        self.read_seen = not buf.views[:-1]
 
     def id(self): return self.vid
     def is_valid(self): return self.valid
@@ -432,6 +437,16 @@ def read_into(buf, name, view, data=None, ident=None):
     buf.reads += 1
     if view is not None and view.valid and (first or not buf.read_only):
         L.on_load(view)
+    if view is not None:
+        view.read_seen = True
+    for other in list(buf.views):
+        # A view this read is the first to reach -- a Split View clone
+        # made since -- gets its on_load, and on_load_async after it.
+        if other.valid and not getattr(other, "read_seen", True):
+            other.read_seen = True
+            L.on_load(other)
+            sublime.set_timeout(lambda other=other: other.valid
+                                and L.on_load_async(other), 0)
 
 
 def reread(buf, name, view=None):
@@ -7724,6 +7739,64 @@ def _():
               and made and not CHANGED,
               "reverts=%d at-landing=%r settled=%s made=%s changed=%r" % (
                   len(reverts), refused, settled, made, CHANGED))
+
+
+@row(212)
+def _():
+    # 15c (A38): auto-open never acts on a view of a PdfPane buffer. (a) A
+    # Split View clone of a PdfPane tab, then a save and its read-back --
+    # the clone's first read, which fires its on_load and on_load_async
+    # (the model's first-read rule): the clone stays, no new tab, the
+    # original's Viewer unchanged. (b) The original closed first (the heir
+    # keyed), then a save and its read: the heir stays. (c) The control: a
+    # .pdf opened as text, no PdfPane view of its buffer, is auto-opened
+    # and its binary tab closed. Revert: today's `pdf_pane` test alone
+    # ((a) the clone closed; (b) a fresh tab).
+    for case in ("(a) a clone", "(b) the heir"):
+        reset()
+        path = copy_of("clone read %s.pdf" % case[:3])
+        view, viewer = open_tab(path)
+        other = clone(view)
+        mark(viewer)
+        if case.startswith("(b)"):
+            close(view, "nein")
+            sublime.drain()
+            wait_for(lambda: V.for_view(other) is not None
+                     and V.for_view(other).layout is not None)
+            run_for(1500)
+            keeper = other
+        else:
+            keeper = view
+        tabs = len([v for v in WIN.views_ if v.valid])
+        kept_viewer = V.for_view(keeper)
+        menu_save(keeper)
+        run_for(4000)
+        wait_for(lambda: not other.valid, seconds=3)   # an auto-open's close
+        run_for(500)
+        check("row 212 %s: a save's read-back reaches it first: it stays, no "
+              "new tab, the Viewer unchanged" % case,
+              other.valid and len([v for v in WIN.views_ if v.valid]) == tabs
+              and V.for_view(keeper) is kept_viewer and keeper.valid,
+              "clone valid=%s tabs %d -> %d viewer same=%s" % (
+                  other.valid, tabs, len([v for v in WIN.views_ if v.valid]),
+                  V.for_view(keeper) is kept_viewer))
+    reset()
+    path = copy_of("opened as text.pdf")
+    with open(path, "rb") as fh:
+        raw = fh.read().decode("latin-1")
+    buf = Buf(path, raw, modified=False, scratch=False)
+    buf.state = ("read", path)
+    binary = View(buf, WIN)
+    L.on_load_async(binary)
+    wait_for(lambda: not binary.valid)
+    run_for(1500)
+    pdfpane = [v for v in WIN.views_ if v.valid
+               and v.settings().get("pdf_pane_path") == path]
+    check("row 212 (c): a .pdf opened as text is auto-opened, its binary tab "
+          "closed", not binary.valid and len(pdfpane) == 1
+          and V.for_view(pdfpane[0]) is not None,
+          "binary valid=%s pdfpane tabs=%d same=%s" % (
+              binary.valid, len(pdfpane), pdfpane and pdfpane[0] is binary))
 
 
 @row(203)
