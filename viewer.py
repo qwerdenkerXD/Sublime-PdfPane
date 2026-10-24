@@ -788,6 +788,13 @@ class _SharedBuffer:
 
 _SHARED = {}                    # buffer key -> _SharedBuffer
 
+# The note panels open on a buffer's marks, by window (M10, K5): the
+# buffer's, not a Viewer's, and kept past its Viewers -- a panel opened in
+# a tab that then closed onto its clone is rebased by the heir's flush,
+# whose Viewer is made after the closing one is gone (review F6 (b)). Gone
+# with the buffer's last view.
+_PANELS = {}                    # buffer key -> {window id: NotePanel}
+
 
 def _buffer_key(view):
     """The buffer behind `view`. Every View answers buffer_id(); a probe's
@@ -1410,10 +1417,6 @@ class Viewer:
         # the last read of the file did not fit: stale, refused on use (M3).
         self.booked = {}
         self.unfit = set()
-        # The note panels open on this tab's marks, by window: what each was
-        # opened on, its identity and the record's contents then (M10, K5).
-        # A flush that writes the mark rebases it on what it wrote.
-        self.open_panels = {}
 
         # -- SyncTeX ---------------------------------------------------------
         # Unmerged text boxes, page -> array('f') of flat quads in rendered
@@ -1629,8 +1632,18 @@ class Viewer:
             self.view.settings().set("pdf_pane_identity",
                                      list(self.identity))
 
+    @property
+    def open_panels(self):
+        """The note panels open on this buffer's marks, by window: what each
+        was opened on (NotePanel). A flush that writes the mark rebases it
+        on what it wrote (_rebase_panels). Kept per buffer (_PANELS)."""
+        return _PANELS.setdefault(self._shared_key, {})
+
     def close(self):
         VIEWERS.pop(self.view.id(), None)
+        if not any(other.id() != self.view.id() and other.is_valid()
+                   for other in buffer_views(self.view)):
+            _PANELS.pop(self._shared_key, None)
         # The buffer's record goes with its last Viewer: a clone still open
         # keeps it, host line and all.
         # A copy: close() is reachable from the async thread, and a dict

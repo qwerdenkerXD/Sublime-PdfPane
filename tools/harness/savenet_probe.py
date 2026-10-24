@@ -7790,6 +7790,52 @@ def _():
           "left=%r said=%r" % (left, said[-200:]))
 
 
+@row(208)
+def _():
+    # Review F6 (b): row 197 (c) and (d) in an heir. "mid" pending on the
+    # file's "old", the panel opened on the tab, the tab closed onto its
+    # clone (C8), ctrl+s in the heir while the panel is up, then Enter: the
+    # heir's flush rebases the panel (open panels are the buffer's), so
+    # PdfPane's own write is neither "another program" ("keep") nor "gone"
+    # ("claim"). Revert: the panels a Viewer's own (the heir rebases none).
+    settings = V.settings()
+    kept = settings.get("annotation_author"), settings.get("annotation_edit")
+    for mode in ("keep", "claim"):
+        reset()
+        settings.set("annotation_author", "R. Marginal")
+        settings.set("annotation_edit", mode)
+        try:
+            path = copy_of("rebased heir %s.pdf" % mode, SMALL)
+            saved_notes(path, ["old"], author="a colleague")
+            view, viewer = open_tab(path)
+            annots_ready(viewer)
+            viewer.note_annotation(record_of(viewer, "old"), "mid")
+            heir = clone(view)
+            open_note(view, viewer, record_of(viewer, "old"))
+            close(view, "nein")
+            sublime.drain()
+            wait_for(lambda: V.for_view(heir) is not None
+                     and V.for_view(heir).layout is not None)
+            run_for(1500)
+            annots_ready(V.for_view(heir))
+            ctrl_s(heir)
+            run_for(1500)
+            del STATUS[:]
+            PANELS.answer("new")
+            sublime.drain()
+            status = list(STATUS)
+            ctrl_s(heir)
+        finally:
+            settings.set("annotation_author", kept[0] or "")
+            settings.set("annotation_edit", kept[1] or "keep")
+        notes = notes_in(path)
+        check("row 208: \"%s\", a save in the heir while the panel is open: "
+              "the commit after it writes" % mode,
+              not any("another program" in m or "gone" in m for m in status)
+              and len(notes) == 1 and notes[0].startswith("new"),
+              "status=%r notes=%r" % (status, notes))
+
+
 # ----------------------------------------- the model's own rules, shown
 
 def hold_text(path):
