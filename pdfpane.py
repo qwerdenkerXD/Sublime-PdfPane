@@ -1413,6 +1413,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 handle = savenet.hold(pdf)
                 if handle is not None:
                     gap.holds.append(handle)
+                elif self._denied_elsewhere(pdf, gap):
+                    view.retarget(pdf)
+                    gap.kind = "held"
+                    return
             if not gap.holds or not savenet.holds(pdf):
                 raise OSError("%s cannot be held" % pdf)
             view.retarget(pdf)
@@ -1454,6 +1458,40 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
 
+    def _denied_elsewhere(self, path, gap):
+        """PdfPane's own hold on `path` could not be taken: may the refusal
+        still fail AT THE PDF (15b, C-53; design 14.23.17.19 B)? Yes when
+        another program's handle already denies writes to every other
+        opener (savenet.writes_denied: R43 (a) measured it for a writer
+        sharing reading only or nothing, and for a reader sharing reading
+        only), since Sublime's write at the PDF then fails there, with U
+        and no D or Save As dialog (R43 (b)). The own hold is tried once
+        more first -- the other program may have closed meanwhile -- and,
+        taken and checking, is IX's; taken and not checking, the T-child.
+        Only within RESCUE_LIMIT: the other handle can close in the few
+        milliseconds before Sublime's open, and then the write lands and
+        only the snapshot belt puts the PDF back (R43 (c)). True: name the
+        PDF, with the hold in `gap` if one was taken now, else none."""
+        try:
+            if os.path.getsize(path) > self.RESCUE_LIMIT:
+                return False
+        except OSError:
+            return False
+        if not savenet.writes_denied(path):
+            return False
+        handle = savenet.hold(path)
+        if handle is None:
+            print("PdfPane: another program's handle on %s denies writes; "
+                  "the save is refused at the PDF itself"
+                  % os.path.basename(path))
+            return True
+        gap.holds.append(handle)
+        if savenet.holds(path):
+            return True
+        gap.holds.remove(handle)
+        savenet.release(handle)
+        return False
+
     def _refuse(self, view, path, reason, gap, named=None, own=True,
                 line=True):
         """Make this save fail, and say why on the tab.
@@ -1471,9 +1509,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         released by the buffer's last on_post_save, which fires for a failed
         save too.
 
+        Where the hold cannot be taken because another program's handle
+        already denies writes, the PDF is named all the same, with no hold
+        of PdfPane's: Sublime's write fails there just as it does under the
+        hold (_denied_elsewhere, 15b; within RESCUE_LIMIT).
+
         THE T-CHILD where the PDF cannot be held: it is missing, the hold
-        cannot be taken (another program writes it) or does not check (a
-        filesystem without share modes), not Windows, or `own` is False (a
+        cannot be taken and writes are not denied (another program writes
+        it, sharing writes), the hold does not check (a filesystem without
+        share modes), not Windows, or `own` is False (a
         Save As's refusal, C-5). And wherever a view of the buffer saves
         atomically (V.writes_in_place, IX's precondition): the hold then
         fails Sublime's move, not its write, and a read-only PDF gets
@@ -1509,6 +1553,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 else:
                     gap.holds.remove(handle)
                     savenet.release(handle)
+            elif in_place and self._denied_elsewhere(path, gap):
+                target, kind, reason = path, "held", "held"
             if kind != "held" and sublime.platform() == "windows":
                 print("PdfPane: could not hold %s against writes (%s); "
                       "the save is refused away from it"

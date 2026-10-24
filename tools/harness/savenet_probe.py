@@ -757,9 +757,20 @@ def _release_in_model(handle, close=None):
     return _release(handle, close or WINAPI.CloseHandle)
 
 
+_writes_denied = savenet.writes_denied
+
+
+def _writes_denied_in_model(path, create=None, close=None):
+    if not WINDOWS[0]:
+        return _writes_denied(path, create, close)
+    return _writes_denied(path, create or WINAPI.CreateFile,
+                          close or WINAPI.CloseHandle)
+
+
 savenet.hold = _hold_in_model
 savenet.holds = _holds_in_model
 savenet.release = _release_in_model
+savenet.writes_denied = _writes_denied_in_model
 V.on_windows = lambda: WINDOWS[0]       # Y's platform gate (check-2 F14)
 FOREIGN = set()             # handles another program holds (a row's)
 
@@ -7859,6 +7870,124 @@ def _():
           and V.for_view(pdfpane[0]) is not None,
           "binary valid=%s pdfpane tabs=%d same=%s" % (
               binary.valid, len(pdfpane), pdfpane and pdfpane[0] is binary))
+
+
+@row(213)
+def _():
+    # 15b (C-53; design 14.23.17.19 B, R43): another program's handle on
+    # the PDF, PdfPane's hold not to be had. (a) A writer sharing reading
+    # only: the probe answers 32, the buffer is named at the PDF with no
+    # hold, Sublime's write fails there -- File > Save gets U and the PDF
+    # is unchanged; a focus-lost close by ctrl+w asks S only, no D, no A
+    # (R43 (b)). (b) A writer sharing writes too, and a flush that fails:
+    # the T-child, nothing written at the PDF. (c) The writer closes right after the naming:
+    # Sublime's write lands, and the snapshot belt puts the PDF back. (d)
+    # Over RESCUE_LIMIT: the T-child. Reverts: no probe ((a): the T-child,
+    # and the focus-lost close gives D and A); the naming without the size
+    # test ((d): a write tried at the PDF); naming at the PDF without the
+    # probe whenever the hold fails ((b): the write lands on the PDF).
+    def writer(path, shares_writes):
+        handle = WINAPI.CreateFile(
+            path, GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | (FILE_SHARE_WRITE if shares_writes else 0),
+            0, 3, 0, 0)
+        FOREIGN.add(handle)
+        return handle
+
+    def done():
+        for handle in list(FOREIGN):
+            WINAPI.CloseHandle(handle)
+            FOREIGN.discard(handle)
+
+    for route in ("File > Save", "a focus-lost close by ctrl+w"):
+        reset()
+        path = copy_of("deny-write writer %s.pdf" % route[:6])
+        view, viewer = open_tab(path)
+        mark(viewer)
+        before = read(path)
+        writer(path, False)
+        del LOG[:]
+        try:
+            if route == "File > Save":
+                went = menu_save(view)
+            else:
+                FOCUS_LOST[0] = True
+                WIN.active = view
+                went = close(view, "abbrechen") == "closed"
+        finally:
+            done()
+        tried, landed = writes_at(path)
+        prompts = [p[0] for p in PROMPTS]
+        check("row 213 (a) a writer sharing reading only, %s: refused at the "
+              "PDF with no hold, U there, no D or A, the PDF unchanged" % route,
+              not went and tried >= 1 and not landed and read(path) == before
+              and "D" not in prompts and "A" not in prompts
+              and (BOXES if route == "File > Save" else prompts == ["S"])
+              and not ours() and unwritten(view) == 1 and view.is_dirty(),
+              "went=%s writes=%d/%d prompts=%r boxes=%d holds=%r" % (
+                  went, landed, tried, PROMPTS, len(BOXES), ours()))
+    reset()
+    path = copy_of("sharing writer.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    before = read(path)
+    writer(path, True)
+    flush_fails(path)               # a writer that shares writes lets the
+    del LOG[:]                      # flush write: refused here for another
+    try:                            # cause, its hold not to be had
+        went = menu_save(view)
+    finally:
+        BACKEND.write_fails = None
+        done()
+    tried, landed = writes_at(path)
+    check("row 213 (b) a writer sharing writes: the T-child, nothing written "
+          "at the PDF", not went and not tried and read(path) == before
+          and unwritten(view) == 1,
+          "went=%s writes=%d/%d" % (went, landed, tried))
+    reset()
+    path = copy_of("writer closes.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    before = read(path)
+    writer(path, False)
+    real_retarget = view.retarget
+
+    def retarget(name, real=real_retarget):
+        real(name)
+        if name == path:
+            done()                      # it closes in the window
+    view.retarget = retarget
+    del LOG[:]
+    try:
+        said = console(lambda: menu_save(view))
+        run_for(500)
+    finally:
+        view.retarget = real_retarget
+        done()
+    tried, landed = writes_at(path)
+    check("row 213 (c) the writer closes right after the naming: Sublime's "
+          "write lands, and the belt puts the PDF back",
+          landed == 1 and read(path) == before and "was undone" in said
+          and unwritten(view) == 1,
+          "writes=%d/%d said=%r" % (landed, tried, said[-200:]))
+    reset()
+    path = copy_of("deny-write over the limit.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    before = read(path)
+    writer(path, False)
+    limit = L.RESCUE_LIMIT
+    L.RESCUE_LIMIT = 1
+    del LOG[:]
+    try:
+        went = menu_save(view)
+    finally:
+        L.RESCUE_LIMIT = limit
+        done()
+    tried, landed = writes_at(path)
+    check("row 213 (d) a writer sharing reading only, over RESCUE_LIMIT: the "
+          "T-child", not went and not tried and read(path) == before,
+          "went=%s writes=%d/%d" % (went, landed, tried))
 
 
 @row(203)

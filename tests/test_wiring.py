@@ -2000,15 +2000,21 @@ class TestTheSaveNet(unittest.TestCase):
                          save_as.count("own=False"))
 
     def test_a_hold_is_released_by_its_save_and_by_plugin_unloaded(self):
-        """The buffer's last on_post_save and the unload belt (C-32); _refuse
-        and _protect only a hold whose check failed, before the PDF is
-        named; nothing else, on_pre_close included (14.23.17.11)."""
+        """The buffer's last on_post_save and the unload belt (C-32); _refuse,
+        _protect and _denied_elsewhere (15b) only a hold whose check failed,
+        before the PDF is named; nothing else, on_pre_close included
+        (14.23.17.11)."""
         releasing = {name for name, node in self.PDFPANE.items()
                      if "release" in _refs(node)}
         self.assertEqual(releasing, {"PdfPaneListener._refuse",
                                      "PdfPaneListener._protect",
+                                     "PdfPaneListener._denied_elsewhere",
                                      "PdfPaneListener.on_post_save",
                                      "plugin_unloaded"})
+        denied = _code(self.PDFPANE["PdfPaneListener._denied_elsewhere"])
+        self.assertLess(denied.index("savenet.release(handle)"),
+                        denied.index("return False", denied.index(
+                            "savenet.release(handle)")))
         refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])
         self.assertEqual(refuse.count("savenet.release("), 1)
         self.assertIn("savenet.release(handle)", refuse.split(
@@ -2203,10 +2209,25 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertFalse(tries[0].finalbody)
         closed = _code(self.PDFPANE["PdfPaneListener._fail_closed"])
         self.assertNotIn("release", closed)
-        self.assertLess(closed.index("savenet.holds(pdf)"),
-                        closed.index("view.retarget(pdf)"))
-        self.assertLess(closed.index("view.retarget(pdf)"),
-                        closed.index("view.retarget(self.REFUSAL)"))
+        # Every naming of the PDF comes after a checked hold, or after
+        # _denied_elsewhere's answer (15b), and before the T-child.
+        at = [i for i in range(len(closed))
+              if closed.startswith("view.retarget(pdf)", i)]
+        self.assertEqual(len(at), 2)
+        self.assertIn("self._denied_elsewhere(pdf, gap)", closed[:at[0]])
+        self.assertNotIn("savenet.holds(pdf)", closed[:at[0]])
+        self.assertIn("savenet.holds(pdf)", closed[at[0]:at[1]])
+        self.assertLess(at[1], closed.index("view.retarget(self.REFUSAL)"))
+        # _denied_elsewhere: the size first (the belt must be able to undo
+        # the window), the probe before the second hold, a hold it keeps
+        # only when it checks.
+        denied = _code(self.PDFPANE["PdfPaneListener._denied_elsewhere"])
+        self.assertLess(denied.index("self.RESCUE_LIMIT"),
+                        denied.index("savenet.writes_denied(path)"))
+        self.assertLess(denied.index("savenet.writes_denied(path)"),
+                        denied.index("savenet.hold(path)"))
+        self.assertLess(denied.index("savenet.holds(path)"),
+                        denied.index("savenet.release(handle)"))
 
     # The save net's v3.14 lines (step 13): each said by the code whole,
     # as the design words it -- one string constant equal to the line, so
@@ -2385,7 +2406,8 @@ class TestTheSaveNet(unittest.TestCase):
             walk(_tree(module), module, "<module>")
         self.assertEqual(importing, {("savenet.py", "hold"),
                                      ("savenet.py", "holds"),
-                                     ("savenet.py", "release")})
+                                     ("savenet.py", "release"),
+                                     ("savenet.py", "writes_denied")})
 
 
 def _sync_refs(node):
