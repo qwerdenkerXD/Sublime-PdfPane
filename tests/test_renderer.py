@@ -3603,6 +3603,7 @@ class _Held:
         return getattr(self.f, name)(*args)
 
     def seek(self, *a): return self._call("seek", *a)
+    def read(self, n): return self._call("read", n)
     def write(self, b): return self._call("write", b)
     def flush(self): return self._call("flush")
     def truncate(self, n): return self._call("truncate", n)
@@ -3683,8 +3684,11 @@ class TestW1(unittest.TestCase):
         self.assertEqual(after[:len(before)], before)
         self.assertGreater(len(after), len(before))
         self.assertEqual(self.notes(pdf), ["w1"])
-        self.assertEqual([c[0] for c in self.holds[0].calls],
-                         ["seek", "write", "flush"])
+        calls = self.holds[0].calls
+        self.assertEqual(calls[0], ("seek", 0))       # the head's hash first
+        self.assertEqual([c[0] for c in calls[-3:]], ["seek", "write", "flush"])
+        self.assertEqual(calls[-3], ("seek", len(before)))
+        self.assertEqual({c[0] for c in calls[1:-3]}, {"read"})
         self.assertFalse(_Held.HELD)            # released
 
     def test_a_raise_after_the_write_began_cuts_the_handle_back(self):
@@ -3930,19 +3934,24 @@ class TestW1(unittest.TestCase):
                 os.unlink(os.path.join(self.bin, name))
 
     def test_a_frame_that_is_not_whole_is_none(self):
-        """W-8: the header, its six fields, and a body of exactly the
-        stated lengths; anything else is no frame."""
-        good = b"PDFPANE-W1 0 3 2 ab 10 1.5\nOUTTL"
+        """W-8: the header, its seven fields (h0 the last, step 14b), and
+        a body of exactly the stated lengths; anything else is no frame."""
+        good = b"PDFPANE-W1 0 3 2 ab 10 1.5 cd\nOUTTL"
         self.assertEqual(renderer._w1_frame(good)[:3], (0, b"OUT", b"TL"))
-        for blob in (good + b"X", good[:-1], b"PDFPANE-W1 0 3 2 ab 10\nOUTTL",
-                     b"W1 0 3 2 ab 10 1.5\nOUTTL", b"PDFPANE-W1 0 3 2 ab 10 1.5"):
+        self.assertEqual(renderer._w1_frame(good)[6], "cd")
+        self.assertIsNone(renderer._w1_frame(
+            b"PDFPANE-W1 71 0 0 ab - - -\n")[6])
+        for blob in (good + b"X", good[:-1],
+                     b"PDFPANE-W1 0 3 2 ab 10 1.5\nOUTTL",
+                     b"W1 0 3 2 ab 10 1.5 cd\nOUTTL",
+                     b"PDFPANE-W1 0 3 2 ab 10 1.5 cd"):
             self.assertIsNone(renderer._w1_frame(blob), blob)
 
     def test_a_pre_1970_mtime_parses_with_its_sign(self):
         """R3-5: -1.5 s is -1,500,000,000 ns, not -0.5 s."""
-        frame = renderer._w1_frame(b"PDFPANE-W1 71 0 0 ab 10 -1.500000000\n")
+        frame = renderer._w1_frame(b"PDFPANE-W1 71 0 0 ab 10 -1.500000000 -\n")
         self.assertEqual(frame[5], -1500000000)
-        frame = renderer._w1_frame(b"PDFPANE-W1 71 0 0 ab 10 -0.250000000\n")
+        frame = renderer._w1_frame(b"PDFPANE-W1 71 0 0 ab 10 -0.250000000 -\n")
         self.assertEqual(frame[5], -250000000)
 
     def test_a_write_that_takes_nothing_raises_and_cuts_back(self):
@@ -4049,6 +4058,59 @@ class TestW1(unittest.TestCase):
                     for u in undo:
                         u()
                 self.assertEqual(self.read(pdf), before)
+
+    def test_a_copy_of_another_head_is_refused(self):
+        """Step 14b (R3-3): WSL's copy-in read bytes that are not the held
+        file's -- a stale read through the mount, planted as the tool path
+        naming a file of the same size and the same mtime with one byte of
+        its head changed. Size, mtime and the handle's identity all pass;
+        the head hashed through the held handle against the frame's h0
+        refuses it, nothing appended."""
+        pdf = self.copy()
+        before = self.read(pdf)
+        other = os.path.join(self.dir, "a stale head.pdf")
+        stale = bytearray(before)
+        stale[10] ^= 0x01               # a byte of the binary comment line
+        with open(other, "wb") as f:
+            f.write(bytes(stale))
+        st = os.stat(pdf)
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+        real_path = self.w1.path
+        self.w1.path = (lambda p, real=real_path:
+                        real(other) if p == pdf else real(p))
+        try:
+            with self.assertRaises(RendererError) as caught:
+                self.w1.apply_annotations(pdf, additions=[self.note()])
+        finally:
+            del self.w1.path
+        self.assertIn("was not the file's own bytes", str(caught.exception))
+        self.assertEqual(self.read(pdf), before)
+        self.assertNotIn("write", [c[0] for c in self.holds[0].calls])
+
+    def test_the_head_is_hashed_through_the_held_handle(self):
+        """Step 14b: the first L bytes are read on the held handle, in
+        reads of at most W1_HASH_CHUNK, and the PDF is never opened by its
+        path on Windows' side (a 5 MB file: several reads)."""
+        pdf = self.copy("rotated-and-large.pdf")
+        length = os.path.getsize(pdf)
+        opened = []
+        real_open = open
+
+        def spy(path, *a, **k):
+            if isinstance(path, str) and os.path.abspath(path) == pdf:
+                opened.append(path)
+            return real_open(path, *a, **k)
+        renderer.open = spy
+        try:
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        finally:
+            del renderer.open
+        reads = [c[1] for c in self.holds[0].calls if c[0] == "read"]
+        self.assertEqual(self.holds[0].calls[0], ("seek", 0))
+        self.assertGreater(len(reads), 1)
+        self.assertTrue(all(n <= renderer.W1_HASH_CHUNK for n in reads))
+        self.assertEqual(sum(reads), length)
+        self.assertEqual(opened, [])
 
     def test_the_append_is_fsynced_on_the_handle(self):
         """R3-4: after the write, os.fsync of the held handle."""

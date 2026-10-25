@@ -2206,6 +2206,31 @@ class TestTheSaveNet(unittest.TestCase):
                      "retarget"):
             self.assertNotIn(work, protect)
 
+    def test_w1_appends_only_over_the_head_its_copy_read(self):
+        """Step 14b (R3-3): W1's frame carries the copy-in's h0; before a
+        byte is written, the first L bytes are hashed through the held
+        handle -- never by path -- after the size, mtime and identity gate,
+        and a mismatch refuses with its line."""
+        defs = _defs(_tree("renderer.py"))
+        source = open(os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "renderer.py"),
+            encoding="utf-8").read()
+        self.assertIn('"${hh:--}"', source)
+        self.assertIn('h0=$({ cat -- "$pdf"', source)
+        sha = _code(defs["_held_head_sha"])
+        self.assertIn("held.seek(0)", sha)
+        self.assertIn("held.read(min(W1_HASH_CHUNK, left))", sha)
+        self.assertNotIn("open(", sha)
+        apply = _code(defs["MuPdfBackend._apply_w1"])
+        for first, then in (("savenet.identity(now) != ident",
+                             "_held_head_sha(held, length) != head"),
+                            ("_held_head_sha(held, length) != head",
+                             "self._flushed(0"),
+                            ("_held_head_sha(held, length) != head",
+                             "held.seek(length)")):
+            self.assertLess(apply.index(first), apply.index(then))
+        self.assertIn("was not the file's own bytes -- nothing written", apply)
+
     def test_a_pdf_is_read_by_its_header_within_1024_bytes(self):
         """15g (the attack's F2 and its side note): the belt and 15e's alias
         check ask savenet.has_pdf_header of the first PDF_HEAD bytes; no

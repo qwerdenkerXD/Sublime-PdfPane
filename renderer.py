@@ -2569,8 +2569,10 @@ class Flushed:
 # from a file: $1 the flush script, $2 the file's tool path, $3 L (from
 # fstat of the held handle), $4 the password, $5 the mutool command. One
 # frame ends every path: `PDFPANE-W1 <rc> <len out> <len tail> <sha tail>
-# <size> <mtime>`, then mutool's whole output, then the tail only for rc
-# 0. Exits: 71 the copy-in failed (no room, a short copy, a read error),
+# <size> <mtime> <h0>`, then mutool's whole output, then the tail only for
+# rc 0. h0 is the copy-in's sha256 (`cat | tee | sha256sum`), "-" before
+# it: Windows hashes the first L bytes through the held handle and appends
+# only over that head (step 14b, R3-3). Exits: 71 the copy-in failed (no room, a short copy, a read error),
 # 73 mutool did not save (SAVED is a precondition), 74 not an append.
 W1_COPY_FAILED, W1_NOT_SAVED, W1_NOT_APPENDED = 71, 73, 74
 _W1_SH = r"""js=$1 pdf=$2 L=$3 pw=$4 mutool=$5
@@ -2582,13 +2584,14 @@ frame() {
 		t=$((n - L))
 		th=$(tail -c +$((L + 1)) -- "$f" | sha256sum)
 	fi
-	printf 'PDFPANE-W1 %s %s %s %s %s
-' "$rc" "$o" "$t" "${th%% *}" "${st:-- -}"
+	hh=${h0%% *}
+	printf 'PDFPANE-W1 %s %s %s %s %s %s
+' "$rc" "$o" "$t" "${th%% *}" "${st:-- -}" "${hh:--}"
 	if [ "$o" != 0 ]; then cat -- "$f.out"; fi
 	if [ "$rc" = 0 ]; then tail -c +$((L + 1)) -- "$f"; fi
 	exit "$rc"
 }
-f=
+f= h0=
 trap '[ -n "$f" ] && rm -f -- "$f" "$f.bad" "$f.out"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -2627,18 +2630,42 @@ def w1_trigger(mode, pdf):
         return False
 
 
+# The read size of the head's hash through the held handle (step 14b).
+W1_HASH_CHUNK = 1 << 20
+
+
+def _held_head_sha(held, length):
+    """The sha256 of the first `length` bytes of the held file, read
+    through its handle in W1_HASH_CHUNK reads -- never by path: the bytes
+    the append goes after, as Windows sees them under the hold (step 14b,
+    R3-3). MEASURED on the rig from the plugin host (R3-3-time): 0.12 s at
+    50 MB quiet, up to 0.23 s loaded; 0.5-0.95 s at 200 MB. A file that
+    ends early raises."""
+    digest = hashlib.sha256()
+    held.seek(0)
+    left = length
+    while left:
+        chunk = held.read(min(W1_HASH_CHUNK, left))
+        if not chunk:
+            raise OSError("the held file ended %d bytes short of its %d"
+                          % (left, length))
+        digest.update(chunk)
+        left -= len(chunk)
+    return digest.hexdigest()
+
+
 def _w1_frame(blob):
-    """W1's message: (rc, out bytes, tail bytes, sha, size, mtime_ns), or
-    None when it is not one whole frame -- a signal ended the script, or
-    bytes went missing (W-8). size and mtime_ns are None before the stat
-    (a failed mktemp)."""
+    """W1's message: (rc, out bytes, tail bytes, sha, size, mtime_ns, h0),
+    or None when it is not one whole frame -- a signal ended the script, or
+    bytes went missing (W-8). size and mtime_ns are None before the stat (a
+    failed mktemp), h0 before the copy-in."""
     if not blob.startswith(_W1_HEAD):
         return None
     end = blob.find(b"\n")
     if end < 0:
         return None
     fields = blob[len(_W1_HEAD):end].decode("ascii", "replace").split(" ")
-    if len(fields) != 6:
+    if len(fields) != 7:
         return None
     try:
         rc, olen, tlen = int(fields[0]), int(fields[1]), int(fields[2])
@@ -2659,7 +2686,8 @@ def _w1_frame(blob):
     body = blob[end + 1:]
     if len(body) != olen + tlen:
         return None
-    return rc, body[:olen], body[olen:], fields[3], size, mtime
+    head = None if fields[6] == "-" else fields[6]
+    return rc, body[:olen], body[olen:], fields[3], size, mtime, head
 
 
 class MuPdfBackend(Backend):
@@ -3197,7 +3225,9 @@ class MuPdfBackend(Backend):
         3. Every check before any byte is written: the frame whole,
            mutool's output parsed (BADPASSWORD raises WrongPassword, as
            today), and for 0 the tail's length and sha, the script's size
-           and mtime against the handle's, the handle's identity again.
+           and mtime against the handle's, the handle's identity again,
+           and -- what decides -- the first L bytes hashed through the
+           held handle against the copy-in's h0 (step 14b).
         4. seek(L), write, fsync on the held handle; an exception after the
            write began truncates that handle back to L -- never the path.
         5. Nothing raises after the fsync: the close is swallowed."""
@@ -3216,7 +3246,7 @@ class MuPdfBackend(Backend):
                 raise RendererError(
                     "the save's working copy did not report back whole "
                     "(rc=%s) %s" % (rc, (err or "").strip()[:200]))
-            code, out, tail, sha, size, mtime = frame
+            code, out, tail, sha, size, mtime, head = frame
             if code == W1_COPY_FAILED:
                 print("PdfPane: WSL's working copy of %s failed (exit 71): %s"
                       % (name, err.strip()[:400] or "it said nothing"))
@@ -3253,6 +3283,14 @@ class MuPdfBackend(Backend):
             if savenet.identity(now) != ident or now.st_size != length:
                 raise RendererError("%s changed under its hold -- nothing "
                                     "written" % name)
+            # What decides (step 14b, R3-3): the first L bytes, read through
+            # the held handle, are the bytes WSL's copy-in read. Size and
+            # mtime above are the cheap first gate; a stale read through
+            # the mount could pass them with another head.
+            if head is None or _held_head_sha(held, length) != head:
+                raise RendererError(
+                    "WSL's working copy of %s was not the file's own bytes "
+                    "-- nothing written" % name)
             done = self._flushed(0, text, err, pdf, password)
             began = False
             try:
