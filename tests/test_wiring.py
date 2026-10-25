@@ -2232,15 +2232,20 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertIn("was not the file's own bytes -- nothing written", apply)
 
     def test_the_belt_compares_with_its_snapshot_then_the_head(self):
-        """The belt and 15e's alias check (master's 35e981b, kept at the
-        merge; the attack on 15g's F2): the file equal to its snapshot, or
-        beginning %PDF, is untouched -- a PDF with junk before its header
-        is not rewritten -- and never a search for "%pdf" further in, which
-        the find panel's host line can hold."""
+        """The belt and 15e's alias check ask one rule, savenet.untouched
+        (the merge review, 2026-10-25): the snapshot's bytes, the %PDF
+        head, or a header in a file larger than the write cap the snapshot
+        recorded -- read from the file and its size by the open handle. The
+        snapshot records that cap from the buffer it was taken over, and
+        both pops unpack it."""
+        snap = _code(self.PDFPANE["PdfPaneListener._snapshot"])
+        self.assertIn("savenet.write_cap(view.size())", snap)
         for name in ("PdfPaneListener._finish", "PdfPaneListener._alias_landed"):
             code = _code(self.PDFPANE[name])
+            self.assertIn("path, blob, cap = saved", code, name)
             self.assertIn("contents = f.read(len(blob) + 1)", code, name)
-            self.assertIn("contents == blob or contents.startswith(b'%PDF')",
+            self.assertIn("os.fstat(f.fileno()).st_size", code, name)
+            self.assertIn("savenet.untouched(contents, size, blob, cap)",
                           code, name)
             self.assertNotIn("has_pdf_header", code, name)
 

@@ -1521,7 +1521,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                       % (os.path.basename(path), size // (1 << 20)))
                 return
             with open(path, "rb") as f:
-                self._rescue[view.id()] = (path, f.read())
+                # With the bytes, the most a write of the buffer as it is
+                # now can be: the belt's rule needs it (savenet.untouched).
+                self._rescue[view.id()] = (path, f.read(),
+                                           savenet.write_cap(view.size()))
             # Every save that reaches on_pre_save comes here: a plain save
             # over marks, which ctrl+s starts on purpose (S6), File > Save,
             # which no command hook sees, and a refusal, after it refused.
@@ -2172,16 +2175,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         saved = self._rescue.pop(gap.keyed, None)
         if saved is None:
             return False
-        path, blob = saved
+        path, blob, cap = saved
         try:
             with open(path, "rb") as f:
-                # The snapshot's own bytes first, then the head -- the belt's
-                # rule (master's 35e981b): a PDF with a byte order mark or
-                # junk before "%PDF" (the attack on 15g, F2) is his PDF
-                # untouched; never a search for "%pdf" further in, which
-                # the find panel's host line holds for a search of it.
+                # The belt's rule (savenet.untouched): the snapshot's own
+                # bytes, the head, or a header in a file larger than any
+                # write of the buffer could be -- a PDF with junk before
+                # its header, untouched or rewritten by another program in
+                # the gap, is his PDF (the attack on 15g, F2; the merge
+                # review's row 920), and page lines holding the find's host
+                # line for a search of "%PDF" are not (row 921).
                 contents = f.read(len(blob) + 1)
-                if contents == blob or contents.startswith(b"%PDF"):
+                size = os.fstat(f.fileno()).st_size
+                if savenet.untouched(contents, size, blob, cap):
                     return False
             with open(path, "wb") as f:
                 f.write(blob)
@@ -2270,7 +2276,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         saved = self._rescue.pop(gap.keyed, None)
         if saved is None:
             return
-        path, blob = saved
+        path, blob, cap = saved
         # Save As renames the buffer first, so the file Sublime just wrote is
         # NOT the file that was snapshotted. Writing the PDF's bytes into a
         # file the user has just named would be its own act of destruction,
@@ -2285,14 +2291,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print(message)
             return sublime.status_message(message)
         try:
-            # The snapshot's own bytes first: an untouched PDF with a byte
-            # order mark or junk before "%PDF" (which mutool opens) was
-            # rewritten and called undone. Then the head, as it always was
-            # -- never a search for "%pdf" further in, which the find
-            # panel's host line holds for a search of it.
+            # The belt's rule (savenet.untouched): the snapshot's own bytes
+            # (an untouched PDF with a byte order mark before "%PDF" was
+            # rewritten and called undone), the head, or a header in a file
+            # larger than any write of the buffer could be (another
+            # program's new version, the merge review's row 920) -- never a
+            # header alone, which page lines holding the find panel's host
+            # line for a search of "%PDF" have (row 921).
             with open(path, "rb") as f:
                 contents = f.read(len(blob) + 1)
-            if contents == blob or contents.startswith(b"%PDF"):
+                size = os.fstat(f.fileno()).st_size
+            if savenet.untouched(contents, size, blob, cap):
                 return                      # the save did not reach the file
             with open(path, "wb") as f:
                 f.write(blob)

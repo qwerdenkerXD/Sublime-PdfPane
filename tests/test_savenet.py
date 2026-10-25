@@ -683,6 +683,34 @@ class TestIsPdfFile(unittest.TestCase):
         self.assertFalse(savenet.is_pdf_file(self.folder))
 
 
+class TestUntouched(unittest.TestCase):
+    """The belt's rule (the merge review, 2026-10-25): the snapshot, the
+    head, or a header in a file larger than any write of the buffer."""
+
+    BLOB = b"\xef\xbb\xbf%PDF-1.7\n" + b"x" * 5000
+
+    def test_the_snapshot_or_the_head(self):
+        self.assertTrue(savenet.untouched(self.BLOB, len(self.BLOB),
+                                          self.BLOB, 100))
+        self.assertTrue(savenet.untouched(b"%PDF-1.4 new", 12, self.BLOB,
+                                          100))
+
+    def test_a_header_only_above_the_cap(self):
+        newer = self.BLOB + b"% newer\n"
+        self.assertTrue(savenet.untouched(newer, len(newer), self.BLOB, 100))
+        host = b"\n %PDF hit\n" + b"\n" * 60
+        self.assertFalse(savenet.untouched(host, len(host), self.BLOB,
+                                           savenet.write_cap(70)))
+
+    def test_page_lines_are_not(self):
+        lines = b"\n" * 69
+        self.assertFalse(savenet.untouched(lines, 69, self.BLOB, 564))
+
+    def test_the_cap_is_page_line_bounds(self):
+        self.assertEqual(savenet.write_cap(69),
+                         savenet.page_line_bounds("\n" * 69)[0])
+
+
 class TestRefusalPath(unittest.TestCase):
 
     def test_two_levels_under_the_package(self):

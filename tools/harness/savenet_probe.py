@@ -8163,8 +8163,15 @@ def _():
     # goes over it, not refused as "that is X itself". (c) Master's review
     # F1: page lines holding the find's host line for a search of "%PDF",
     # planted over the PDF after Sublime's write, are put back by the belt.
-    # Reverts: the belt's five bytes; the alias check's five bytes; the
-    # belt by a header search within 1024 bytes ((c)).
+    # The merge review's rule (savenet.untouched): (d) its row 920, a BOM
+    # PDF another program rewrote in the save's gap, also BOM-prefixed: his
+    # new version is left, nothing said undone; (e) the same in a Save As
+    # onto a target of unknown identity: not refused as "that is X itself";
+    # (f) its row 921, a survivor of a hookless close whose save lands as
+    # page lines holding the real decoys.layout("%PDF") host line: put
+    # back. Reverts: the belt's five bytes; the alias check's five bytes;
+    # the belt by a header search within 1024 bytes ((c), (f)); the rule
+    # without its header half ((d), (e)); without its cap ((c), (f)).
     reset()
     path = copy_of("bom belt.pdf", SMALL)
     data = read(path)
@@ -8218,6 +8225,74 @@ def _():
           "landed on the PDF: the belt puts the PDF back",
           landed and read(path) == before and "was undone" in printed,
           "landed=%r same=%s undone=%s" % (landed, read(path) == before,
+                                            "was undone" in printed))
+    reset()
+    path = copy_of("bom rewritten.pdf", SMALL)
+    data = read(path)
+    with open(path, "wb") as fh:
+        fh.write(b"\xef\xbb\xbf" + data)
+    view, viewer = open_tab(path)
+    newer = b"\xef\xbb\xbf" + data + b"\n% a newer version\n"
+    done = []
+
+    def rewrite(at, path=path):
+        if not done:
+            done.append(at)
+            with open(path, "wb") as fh:
+                fh.write(newer)
+    AFTER_WRITE.append(rewrite)
+    printed = console(lambda: (menu_save(view), run_for(2500)))
+    check("row 218 (d) (the merge review's row 920) a BOM PDF another program "
+          "rewrote in the gap: his new version is left, nothing said undone",
+          done and read(path) == newer and "was undone" not in printed,
+          "rewrote=%r newer_left=%s undone=%s" % (
+              done, read(path) == newer, "was undone" in printed))
+    reset()
+    path = copy_of("bom rewritten alias.pdf", SMALL)
+    data = read(path)
+    with open(path, "wb") as fh:
+        fh.write(b"\xef\xbb\xbf" + data)
+    view, viewer = open_tab(path)
+    newer = b"\xef\xbb\xbf" + data + b"\n% a newer version\n"
+    spelled = os.path.join(folder(), "thesis.pdf")
+    with open(spelled, "wb") as fh:
+        fh.write(b"his other file\n")
+    NINEP.update((spelled, path))
+    done = []
+
+    def rewrite_pdf(at, path=path):
+        if not done:
+            done.append(at)
+            with open(path, "wb") as fh:
+                fh.write(newer)
+    AFTER_WRITE.append(rewrite_pdf)
+    said = save_as(view, spelled)
+    run_for(1500)
+    check("row 218 (e) the same in a Save As onto a target of unknown "
+          "identity: his new version left, not refused as \"that is X "
+          "itself\"", done and read(path) == newer
+          and not any("itself" in m for m in said),
+          "rewrote=%r newer_left=%s said=%r" % (
+              done, read(path) == newer, said[-2:]))
+    from PdfPane import decoys as D
+    reset()
+    path, view, viewer, heir = survivor("r921 host.pdf", marks=False)
+    before = read(path)
+    junk = ("\n " + D.layout("%PDF").text + "\n" * 60).encode("utf-8")
+    done = []
+
+    def over(at, path=path):
+        if not done:
+            done.append(at)
+            with open(path, "wb") as fh:
+                fh.write(junk)
+    AFTER_WRITE.append(over)
+    with no_event_adoption():
+        printed = console(lambda: (ctrl_s(heir), run_for(2500)))
+    check("row 218 (f) (the merge review's row 921) a survivor's save landing "
+          "as page lines holding the real %PDF host line: put back",
+          done and read(path) == before and "was undone" in printed,
+          "planted=%s same=%s undone=%s" % (bool(done), read(path) == before,
                                             "was undone" in printed))
 
 @row(219)

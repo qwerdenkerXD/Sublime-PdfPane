@@ -46,6 +46,9 @@ this module holds:
     own path, which is a zip once installed and a folder two levels short
     unpacked. Both were measured to refuse the write and create nothing.
     Never the document's own folder.
+  * **untouched** and **write_cap** -- the rescue belt's rule: did a save
+    leave the snapshotted PDF as it was (the snapshot, the head, or a header
+    in a file larger than any write of the buffer).
   * **is_pdf_file** -- whether a path is a PDF's, by its extension or a
     header in its first PDF_HEAD bytes (**has_pdf_header**): the save net's
     last route to a buffer of page lines named after a PDF (15g, I1).
@@ -169,9 +172,30 @@ def page_line_bounds(text):
     PAGE_LINE_BYTES -- four per character that is not whitespace, and a
     BOM's. For page lines, cleared of the find's host line at pre, `ink`
     is 4."""
-    cap = 8 * (len(text) + 1) + 4
+    cap = write_cap(len(text))
     ink = 4 * sum(1 for c in text if c not in " \t\r\n") + 4
     return cap, ink
+
+
+def write_cap(chars):
+    """The most bytes Sublime's write of a buffer of `chars` characters can
+    be: four per character, every line break a CRLF in UTF-16, one added
+    final newline and a BOM (page_line_bounds' cap)."""
+    return 8 * (chars + 1) + 4
+
+
+def untouched(contents, size, blob, cap):
+    """The belt's rule (the merge review's, 2026-10-25): did a save leave
+    the PDF its snapshot `blob` was taken of untouched? `contents` is the
+    file's first len(blob) + 1 bytes, `size` its size, `cap` the write_cap
+    of the buffer at the snapshot. Untouched when it equals the snapshot;
+    or begins %PDF; or holds a PDF header in its first PDF_HEAD bytes AND
+    is larger than any write of the buffer could be -- so another
+    program's new version of a PDF with junk before its header is his, and
+    page lines holding the find panel's host line for a search of "%PDF",
+    always within the cap, are not."""
+    return (contents == blob or contents.startswith(b"%PDF")
+            or (size > cap and has_pdf_header(contents)))
 
 
 def only_page_lines(target, text, stat=os.stat, opener=open):

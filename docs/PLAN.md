@@ -419,9 +419,9 @@ rename still reads as a Save As. A false diversion, contrived: a read-only buffe
 saved to a name ending `.pdf`, reads as page lines and is not written (it says "leftover view"). Not run on the rig
 yet; the refusal path's "Unable to save" is the save net's rig measurement, not master's. Evidence: `~/.claude-scratch/pdfpane/master-i1/evidence/`.
 
-**Merged into the save net (branch `save-net-314`), whose 15g supersedes this patch:** there the clone is adopted -- keyed, its Viewer attached, a closed original's marks kept -- at its first event, at the orphan's poll or at its save's own pre, and the same three routes recognise the buffer; the belt keeps this patch's rule (the snapshot, then the head), and so does 15e's alias check. The leftover-view line is not said there: the clone is a PdfPane tab by then. `save_probe.py` section 5 modelled this patch's own `_diverted` path; on that branch its arms run in `savenet_probe.py` rows 216–219, and the section is a pointer.
+**Merged into the save net (branch `save-net-314`), whose 15g supersedes this patch:** there the clone is adopted -- keyed, its Viewer attached, a closed original's marks kept -- at its first event, at the orphan's poll or at its save's own pre, and the same three routes recognise the buffer; the belt keeps this patch's rule (the snapshot, then the head) with one condition more -- a header counts in a file larger than any write of the buffer, so another program's new version of a junk-prefixed PDF is not overwritten -- and so does 15e's alias check. The leftover-view line is not said there: the clone is a PdfPane tab by then. `save_probe.py` section 5 modelled this patch's own `_diverted` path; on that branch its arms run in `savenet_probe.py` rows 216–219, and the section is a pointer.
 
-**2026-10-24: the save net v3.14 is built — 1088 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+**2026-10-24: the save net v3.14 is built — 1092 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
 steps 15a–15d, 15f and 15g, and on his word of 2026-10-25 step 15e and step 14, W1, with 14b; for the rest of the dev rig's acceptance,
 VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
@@ -504,8 +504,13 @@ What a save of a PDF tab does now:
     liveness FIRST, before its `is_valid()` test that closed it with the marks within 0.27 s, and hands itself over
     on the UI thread, finding the survivors by its buffer key (C-59); `on_activated` and the first text command adopt
     too; every adoption re-tests "no live keyed view" when it runs (row 216). The rescue belt and 15e's alias check
-    take master's 35e981b rule at the merge: the file equal to its snapshot, or beginning `%PDF`, is untouched --
-    never a search for `%pdf` further in, which the find panel's host line can hold (row 218).
+    ask one rule since the merge's review (`savenet.untouched`): the file is untouched when it equals its snapshot,
+    begins `%PDF`, or holds a `%pdf` header in its first 1024 bytes AND is larger than any write of the buffer could
+    be (`8 × (buffer size at the snapshot + 1) + 4`, `page_line_bounds`' cap, recorded with the snapshot). So page lines
+    holding the find panel's host line for a search of `%PDF` are put back (master's review F1; row 218 (c), (f)), and
+    another program's new version of a PDF with junk before its header, written in the save's gap, is left -- in a
+    Save As too, with no false "that is X itself" (the merge review's row 920; row 218 (d), (e)). Each half of the
+    rule, reverted alone, fails its arms.
   - **15d:** G4 removes the refusal's decoy first (row 169's decoy arms). R26's leftover decoys (3/3) were the
     plant's doing, checked in the model: its one-shot restored `_unlink_decoy` as a plain function, not a
     staticmethod, so the post's own removal raised TypeError; a plant that keeps the staticmethod leaves no decoy.
