@@ -430,13 +430,13 @@ link to Windows took about 2 minutes. While that runs, PdfPane holds the PDF
 so that nothing else can write it, and checks that what comes back is
 exactly an append before a byte of it is written. If WSL cannot make its
 copy (no room on its disk, or a read error), the save goes the slow way, and
-the status bar says *WSL could not make the save's working copy (no room on
-its disk, or a read error) -- saved in place (slow)*. What stays true of
-every save that appends: a power loss or a crash in the middle of its final
-write can leave a PDF that opens as it was but that PdfPane cannot save
-again until another program re-saves it (`mutool clean` does). Around 200 MB
-a save can hold Sublime for several seconds, and a save that takes more than
-120 s — about 2–4 GB — is refused with nothing written.
+the status bar says *WSL could not make the save's working copy -- saved in
+place (slow); the console says why*. What stays true of every save that
+appends: a power loss or a crash in the middle of its final write can leave
+a PDF that opens as it was but that PdfPane cannot save again until another
+program re-saves it (`mutool clean` does). Around 200 MB a save can hold
+Sublime for several seconds, and a save that takes more than 120 s — about
+2–4 GB — is refused with nothing written.
 
 ### Printing
 

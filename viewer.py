@@ -1190,10 +1190,11 @@ def orphan_lines(done):
 
 
 # W1's fallback (W-5): its copy-in failed, and the save was written in
-# place instead. Only what is known: the console has cat's and tee's own
-# words.
-W1_IN_PLACE = ("PdfPane: WSL could not make the save's working copy (no room "
-               "on its disk, or a read error) -- saved in place (slow)")
+# place instead. Only what is known -- no room, a read error and a read the
+# hold refused all end at 71 (review round 3, R3-5): the console has cat's
+# and tee's own words.
+W1_IN_PLACE = ("PdfPane: WSL could not make the save's working copy -- saved "
+               "in place (slow); the console says why")
 
 
 # --------------------------------------------------------------- heartbeat

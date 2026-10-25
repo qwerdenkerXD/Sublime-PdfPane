@@ -19,6 +19,7 @@ Ground truth, measured from the fixtures themselves:
 
 import ast
 import base64
+import contextlib
 import io
 import json
 import os
@@ -3936,6 +3937,63 @@ class TestW1(unittest.TestCase):
         for blob in (good + b"X", good[:-1], b"PDFPANE-W1 0 3 2 ab 10\nOUTTL",
                      b"W1 0 3 2 ab 10 1.5\nOUTTL", b"PDFPANE-W1 0 3 2 ab 10 1.5"):
             self.assertIsNone(renderer._w1_frame(blob), blob)
+
+    def test_a_pre_1970_mtime_parses_with_its_sign(self):
+        """R3-5: -1.5 s is -1,500,000,000 ns, not -0.5 s."""
+        frame = renderer._w1_frame(b"PDFPANE-W1 71 0 0 ab 10 -1.500000000\n")
+        self.assertEqual(frame[5], -1500000000)
+        frame = renderer._w1_frame(b"PDFPANE-W1 71 0 0 ab 10 -0.250000000\n")
+        self.assertEqual(frame[5], -250000000)
+
+    def test_a_write_that_takes_nothing_raises_and_cuts_back(self):
+        """R3-5: write() answering 0 raises -- no loop on the UI thread --
+        and the file is cut back to L on the handle."""
+        pdf = self.copy()
+        before = self.read(pdf)
+        real_hold = self.w1.hold_for_append
+
+        def hold(path, **kw):
+            held = real_hold(path)
+            held.write = lambda b: 0
+            return held
+        self.w1.hold_for_append = hold
+        with self.assertRaises(OSError):
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        self.assertEqual(self.read(pdf), before)
+
+    def test_a_failed_fsync_after_the_cut_back_says_so(self):
+        """R3-5: the cut-back succeeded and only its fsync failed: the line
+        says the file is cut back, not that it could not be."""
+        pdf = self.copy()
+        self.hold_kw = {"fail_at": "write", "partial": True}
+        real = os.fsync
+
+        def fsync(fd):
+            if self.holds and not self.holds[-1].f.closed \
+                    and fd == self.holds[-1].fileno():
+                raise OSError(5, "planted (the test): fsync")
+            return real(fd)
+        os.fsync = fsync
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                with self.assertRaises(OSError):
+                    self.w1.apply_annotations(pdf, additions=[self.note()])
+        finally:
+            os.fsync = real
+        self.assertIn("is cut back to its", out.getvalue())
+        self.assertNotIn("could not cut", out.getvalue())
+
+    def test_no_fallback_when_the_hold_would_not_close(self):
+        """R3-5: after 71, a hold that raises at its close may still deny
+        the in-place write: refused, nothing written."""
+        pdf = self.copy()
+        before = self.read(pdf)
+        self.hold_kw = {"fail_at": "close"}
+        self.plant("cat", 'head -c 1000 -- "$2"; exit 1')
+        with self.assertRaises(RendererError):
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        self.assertEqual(self.read(pdf), before)
 
     def test_each_windows_check_refuses_alone(self):
         """R3-4: the size the script reports, the handle's identity at the

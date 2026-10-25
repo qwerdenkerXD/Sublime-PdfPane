@@ -2646,8 +2646,14 @@ def _w1_frame(blob):
         if fields[5] == "-":
             mtime = None
         else:
-            sec, _dot, frac = fields[5].partition(".")
+            # The sign is the whole value's: -1.5 s is -1,500,000,000 ns
+            # (a file dated before 1970; review round 3, R3-5).
+            text = fields[5]
+            negative = text.startswith("-")
+            sec, _dot, frac = text.lstrip("-").partition(".")
             mtime = int(sec) * 10 ** 9 + int((frac + "0" * 9)[:9])
+            if negative:
+                mtime = -mtime
     except ValueError:
         return None
     body = blob[end + 1:]
@@ -3196,6 +3202,7 @@ class MuPdfBackend(Backend):
            write began truncates that handle back to L -- never the path.
         5. Nothing raises after the fsync: the close is swallowed."""
         held = self.hold_for_append(pdf)
+        released = False
         try:
             st = os.fstat(held.fileno())
             ident, length = savenet.identity(st), st.st_size
@@ -3211,9 +3218,17 @@ class MuPdfBackend(Backend):
                     "(rc=%s) %s" % (rc, (err or "").strip()[:200]))
             code, out, tail, sha, size, mtime = frame
             if code == W1_COPY_FAILED:
-                if err.strip():
-                    print("PdfPane: WSL's copy of %s failed: %s"
-                          % (name, err.strip()[:400]))
+                print("PdfPane: WSL's working copy of %s failed (exit 71): %s"
+                      % (name, err.strip()[:400] or "it said nothing"))
+                # The in-place write needs the hold gone: one that would not
+                # close may still deny it, so then the save is refused (R3-5).
+                released = True
+                try:
+                    held.close()
+                except Exception as e:
+                    raise RendererError(
+                        "could not release %s's hold after WSL's copy failed "
+                        "(%s) -- not saved in place" % (name, e))
                 return None
             text = _decode(out)
             _raise_for_stderr(err, name, password)
@@ -3245,28 +3260,40 @@ class MuPdfBackend(Backend):
                 began = True
                 view = memoryview(tail)
                 while view:
-                    view = view[held.write(view):]
+                    # A write that took nothing would loop for ever on the
+                    # UI thread (R3-5): it raises, and the cut-back runs.
+                    took = held.write(view)
+                    if not took:
+                        raise OSError("the append to %s wrote nothing" % name)
+                    view = view[took:]
                 held.flush()
                 os.fsync(held.fileno())
             except BaseException:
                 if began:
                     try:
                         held.truncate(length)
-                        held.flush()
-                        os.fsync(held.fileno())
                     except Exception as e:
                         print("PdfPane: could not cut %s back to its %d "
                               "bytes (%s)" % (name, length, e))
+                    else:
+                        try:
+                            held.flush()
+                            os.fsync(held.fileno())
+                        except Exception as e:
+                            print("PdfPane: %s is cut back to its %d bytes, "
+                                  "but that could not be made durable (%s)"
+                                  % (name, length, e))
                 raise
             return done
         finally:
             # After a durable append nothing raises: the close and the
             # release are said, never raised (step 5).
-            try:
-                held.close()
-            except Exception as e:
-                print("PdfPane: could not release %s's hold (%s)"
-                      % (os.path.basename(pdf), e))
+            if not released:
+                try:
+                    held.close()
+                except Exception as e:
+                    print("PdfPane: could not release %s's hold (%s)"
+                          % (os.path.basename(pdf), e))
 
     @staticmethod
     def _named(annot, base):
