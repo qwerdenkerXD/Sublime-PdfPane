@@ -733,6 +733,8 @@ between are your hands.
       row 214's two arms (a Save As onto the `\\wsl.localhost\…\mnt\c`
       spelling and onto `\\wsl$` for a 9p PDF: the PDF put back, D-12's
       line). **Looks like:** at 50 MB a save that ends in about a second.
+      And 14b (R3-3's arm): two W1 saves with a render in between, and
+      Windows' sha of the head equal to the frame's `h0` each time.
 - [ ] [dev rig] **15f** (R17 and R17-REAL re-run on the build): ctrl+w ×3, the
       tab's ✕ ×3 and the API close ×3, each 20 ms into a save's read-back of
       a Split View pair. **Looks like:** the clone stays, keyed, with its

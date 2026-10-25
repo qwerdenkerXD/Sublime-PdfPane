@@ -428,7 +428,8 @@ working copy on WSL's own disk, where mutool is fast, and only the new marks
 are appended to your PDF: about 1 s at 50 MB where writing it over WSL's
 link to Windows took about 2 minutes. While that runs, PdfPane holds the PDF
 so that nothing else can write it, and checks that what comes back is
-exactly an append before a byte of it is written. If WSL cannot make its
+exactly an append, made on a copy of exactly the bytes it holds, before a
+byte of it is written. If WSL cannot make its
 copy (no room on its disk, or a read error), the save goes the slow way, and
 the status bar says *WSL could not make the save's working copy -- saved in
 place (slow); the console says why*. What stays true of every save that

@@ -387,9 +387,9 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-24: the save net v3.14 is built — 1085 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+**2026-10-24: the save net v3.14 is built — 1088 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
-steps 15a–15d, 15f and 15g, and on his word of 2026-10-25 step 15e and step 14, W1; for the rest of the dev rig's acceptance,
+steps 15a–15d, 15f and 15g, and on his word of 2026-10-25 step 15e and step 14, W1, with 14b; for the rest of the dev rig's acceptance,
 VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
 §14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
 `savenet_probe.py` gained rows 141–218, and every new check fails under its named revert (`build314/reverts.txt`).
@@ -483,8 +483,12 @@ What a save of a PDF tab does now:
     taken right then, else the T-child (R3-1; row 213 (e), (f)); each W1 check pinned alone (R3-4); W1's hardening
     -- a write that takes nothing raises, a pre-1970 mtime, the cut-back's fsync line, no in-place fallback when the
     hold would not close, 71's line saying only what is known (R3-5); the print keeps WSL's folder for the pages when
-    only the copy does not fit, and removes a failed copy (R3-6). **Held for his word:** R3-3, the copy-in hash in
-    the frame against the head hashed through the held handle (it would also settle R30 (b)'s mtime premise).
+    only the copy does not fit, and removes a failed copy (R3-6). **On his word (2026-10-25), step 14b:** R3-3, the
+    copy-in hash `h0` in the frame, and the first L bytes hashed through the held handle in 1 MB reads against it
+    before a byte is appended; size and mtime stay the cheap first gate, the hash decides, so the append is checked
+    end to end and R30 (b)'s mtime premise is no longer what holds it (TestW1's copy of another head, same size and
+    mtime: refused, nothing appended). MEASURED on the rig from the plugin host (R3-3-time): 0.12 s at 50 MB quiet,
+    up to 0.23 s loaded; 0.5–0.95 s at 200 MB, on the UI thread with the rest of W1.
   - **Step 14, W1:** a drive-letter PDF in wsl mode whose tool path is under `/mnt/<letter>/` is flushed on a
     WSL-local copy and its tail appended on a deny-write handle (`savenet.hold_for_append`), one tail rule for the
     flush and the Save As copy: W1-H3's script (traps first, the guarded `mktemp`, `cat | tee | sha256sum` with a
@@ -573,7 +577,8 @@ cleared at boot on systemd distros only; the VHDX grows by L per save; any faile
 write; a full host disk while the VHDX grows may remount the distro read-only (untested); **the 120 s timeout is the
 size ceiling, about 2–4 GB**; a print without `print_scratch` keeps today's slow chain; a program holding the PDF
 open for writing makes W1 refuse "held"; native mode on shares is unmeasured; and **W1 runs on the UI thread: about
-1.1 s at 50 MB quiet, about 2 s loaded, and the ghost-window risk from about 200 MB** (7.0–7.4 s loaded, D-16). The
+1.1 s at 50 MB quiet, about 2 s loaded, and the ghost-window risk from about 200 MB** (7.0–7.4 s loaded, D-16),
+14b's head hash adding 0.12–0.23 s at 50 MB and 0.5–0.95 s at 200 MB. The
 script's SAVED check is doubled on Windows' side, so the script's own check alone can be removed with every test
 green (its revert passes; both removed, the no-SAVED test fails).
 
