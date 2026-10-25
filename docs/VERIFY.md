@@ -733,6 +733,13 @@ between are your hands.
       row 214's two arms (a Save As onto the `\\wsl.localhost\…\mnt\c`
       spelling and onto `\\wsl$` for a 9p PDF: the PDF put back, D-12's
       line). **Looks like:** at 50 MB a save that ends in about a second.
+- [ ] [dev rig] **15f** (R17 and R17-REAL re-run on the build): ctrl+w ×3, the
+      tab's ✕ ×3 and the API close ×3, each 20 ms into a save's read-back of
+      a Split View pair. **Looks like:** the clone stays, keyed, with its
+      pages, and no fresh tab: one window, two tabs at the end -- the pair's
+      clone and nothing else. And R45 (your hands, with R28's dragged tab):
+      drag a keyed tab that has a clone to another window -- does PdfPane's
+      `on_pre_close` fire, and does the tab live on?
 
 ## 7. Before release (M5), and only then
 

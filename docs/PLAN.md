@@ -292,7 +292,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   `_open_pdf` went with it (E-9). Wiring pin: every `view.close()` stands behind `may_close` or acts
   on a view PdfPane never keyed.
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
-  `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over`. The count is the keyed
+  `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
+  the original's `on_pre_close`). The count is the keyed
   tab's, shown on every view of the buffer; at 0 the line goes; "noroom" goes at the next save that
   gets its decoy. A line whose status is not shown at `rebuild_views` is the last session's (statuses
   do not survive a restart, RC-K3) and goes; a shown one is this process's and stays (his C13 = B).
@@ -328,7 +329,8 @@ of the design's attacks (`kcases`, `xcases`, `lcases`, `scope_cases`, `v36cases`
 three times identical. Every row was revert-checked against the revert its design row names: 46
 reverts, each failing what it guards (`~/.claude-scratch/pdfpane/save-net/build2/`). Three guards
 are held twice in the model, and the evidence says so: a heir activated before `_finish_hand_over`
-is also held by the UI thread's second `retry_wanted` (the hand-over's tick is queued first); and
+is also held by the UI thread's second `retry_wanted` (the hand-over's tick is queued first; since 15f
+there is no tick, the heir attached inside the close); and
 `_locked` matters only for a file that changed since the failure, an unchanged one being held by
 the file test, so row 80's two `_locked` checks also run with the file rewritten in every round —
 where a `_locked` cleared at Cancel fails, and one set after the prompt call still holds (the
@@ -385,12 +387,12 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-24: the save net v3.14 is built — 1079 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+**2026-10-24: the save net v3.14 is built — 1080 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
 steps 15a–15d, and on his word of 2026-10-25 step 15e and step 14, W1; for the rest of the dev rig's acceptance,
 VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
 §14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
-`savenet_probe.py` gained rows 141–214, and every new check fails under its named revert (`build314/reverts.txt`).
+`savenet_probe.py` gained rows 141–215, and every new check fails under its named revert (`build314/reverts.txt`).
 What a save of a PDF tab does now:
 - **A save that cannot write the marks fails at the PDF itself** (IX), as a read-only text file's does: PdfPane holds
   the file against writes (`savenet.hold`, checked by a `DELETE` open, P16) and Sublime's write fails there — U,
@@ -449,6 +451,12 @@ What a save of a PDF tab does now:
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).
+  - **15f:** the hand-over finishes inside the original's `on_pre_close` (`V.finish_hand_over`); the tick and its
+    "original stayed" branch are gone. R17 and R17-REAL MEASURED 6/6 each that a closed view still answers
+    `is_valid()` with its settings after `on_close`, in either order of `on_close` and the tick, so the tick erased the
+    heir's keys and auto-open replaced him (row 215; premise: `on_pre_close` fires only for a close that goes ahead).
+    The finish runs for a kept original too (F5), each step guarded (F2), and `on_close` records closed ids so a
+    close of both never names a closed clone the heir (F1). Row 17's UNREAL "Cancel after `on_pre_close`" is deleted.
   - **15d:** G4 removes the refusal's decoy first (row 169's decoy arms). R26's leftover decoys (3/3) were the
     plant's doing, checked in the model: its one-shot restored `_unlink_decoy` as a plain function, not a
     staticmethod, so the post's own removal raised TypeError; a plant that keeps the staticmethod leaves no decoy.
@@ -499,7 +507,14 @@ case-sensitive folder folds the case; a direct dictionary is shown, never change
 and an op that no longer fits, are orphaned with their text in the console; a hidden op keeps the tab dirty until a
 save tries it; another package's `on_pre_save` editing the buffer after PdfPane's; the find panel's decoys gone from
 a save's pre to its end; a G′ record open at a close on an unmeasured route; FAT, exFAT, cloud drives and symlinks
-unmeasured (D-17). Added by 15a: a PDF rewritten again and again (a running `latexmk -pvc`), or one whose identity
+unmeasured (D-17). Added by 15f: a close that takes both views may start the heir's Viewer that the heir's own
+`on_pre_close` stops moments later (F6, accepted); the close routes not measured -- the tab menu's Close Other Tabs and
+Close Tabs to the Right, Quick Switch, `close_file` or `close_all` from another package -- rely on `on_pre_close`
+firing only for a close that goes ahead (F3); a tab dragged to another window, with a clone (R45, his hands: if a drag
+fired `on_pre_close` and the view lived on, its Viewer is closed there today, tick or not); and another package
+whose `on_pre_close` raises before PdfPane's skips PdfPane's hand-over, since 4213's `run_view_callbacks` catches
+nothing (PdfPane's own steps are guarded so that it never does that to the others). Added by 15a: a PDF rewritten
+again and again (a running `latexmk -pvc`), or one whose identity
 changes during every read, keeps a read-back's hold, and its marks refused, for as long as it does (R3-7: declared,
 and the right wait); a change within the identity's granularity (FAT's 2 s mtime, the same size) is not seen. Added
 by 15b (R43 (c), MEASURED 3/3): another program's handle closing in the few milliseconds between the naming and

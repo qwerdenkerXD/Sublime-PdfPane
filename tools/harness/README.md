@@ -293,7 +293,7 @@ job in flight — that is how the links race above was reproduced.
   runs per size; the folder is made and removed by the script. Not a probe:
   probes.sh does not run it.
 
-- `savenet_probe.py` — **the save net**, rows 1-214 of its design (stage 1,
+- `savenet_probe.py` — **the save net**, rows 1-215 of its design (stage 1,
   the kept tab and v3.14 with its review's rows, docs/PLAN.md), against the real pdfpane.py and
   viewer.py, real mutool writes and copies of verify.pdf in folders whose
   names have spaces. The Sublime around them is built from what the rig
