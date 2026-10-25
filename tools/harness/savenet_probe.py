@@ -8019,6 +8019,69 @@ def _():
     check("row 213 (d) a writer sharing reading only, over RESCUE_LIMIT: the "
           "T-child", not went and not tried and read(path) == before,
           "went=%s writes=%d/%d" % (went, landed, tried))
+    # (e) Review round 3's row 910: G4's path -- a raise after the divert
+    # -- with a writer sharing reading only, closing the moment the tab is
+    # named at the PDF. G4 takes no snapshot, so it may not name the PDF
+    # without a hold: _denied_elsewhere's own snapshot is the belt, and the
+    # PDF is back as it was. (f) Row 911: an exclusive writer (sharing
+    # nothing: the probe answers 32 too), which denies reading as well, so
+    # the snapshot fails -- the T-child, nothing written at the PDF. The
+    # model: pdfpane's open() obeys the model's share modes for reading.
+    # Revert: naming without a hold whatever the snapshot ((f): page lines
+    # over the PDF, nothing to put back).
+    import builtins
+
+    def model_open(name, mode="r", *args, **kwargs):
+        if "r" in mode and "+" not in mode and os.path.exists(name) and \
+                WINAPI.refuses(os.path.realpath(name), GENERIC_READ):
+            raise SharingViolation(13, "sharing violation (model)", name)
+        return builtins.open(name, mode, *args, **kwargs)
+    for case in ("(e) G4's path", "(f) an exclusive writer"):
+        reset()
+        path = copy_of("deny-write %s.pdf" % case[:3])
+        view, viewer = open_tab(path)
+        mark(viewer)
+        before = read(path)
+        handle = WINAPI.CreateFile(
+            path, GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ if case.startswith("(e)") else 0, 0, 3, 0, 0)
+        FOREIGN.add(handle)
+        fired = []
+        real_divert, real_retarget = L._divert, view.retarget
+
+        def once(*a, real=real_divert, **k):
+            if not fired:
+                fired.append(1)
+                real(*a, **k)
+                raise RuntimeError("planted (the probe): after the divert")
+            return real(*a, **k)
+
+        def retarget(name, real=real_retarget, path=path):
+            real(name)
+            if name == path:
+                done()              # the other program closes in the window
+        if case.startswith("(e)"):
+            L._divert = once
+        else:
+            P.open = model_open
+        view.retarget = retarget
+        del LOG[:]
+        try:
+            said = console(lambda: menu_save(view))
+            run_for(500)
+        finally:
+            L._divert = real_divert
+            view.retarget = real_retarget
+            if hasattr(P, "open") and P.open is model_open:
+                del P.open
+            done()
+        tried, landed = writes_at(path)
+        check("row 213 %s, the writer closing in the window: the PDF is as it "
+              "was" % case, read(path) == before and unwritten(view) == 1
+              and (fired or case.startswith("(f)")),
+              "writes=%d/%d same=%s said=%r" % (landed, tried,
+                                                read(path) == before,
+                                                said[-300:]))
 
 
 @row(214)

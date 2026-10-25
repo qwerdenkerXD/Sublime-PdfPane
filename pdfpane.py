@@ -1415,7 +1415,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 handle = savenet.hold(pdf)
                 if handle is not None:
                     gap.holds.append(handle)
-                elif self._denied_elsewhere(pdf, gap):
+                elif self._denied_elsewhere(view, pdf, gap):
                     view.retarget(pdf)
                     gap.kind = "held"
                     return
@@ -1460,7 +1460,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
 
-    def _denied_elsewhere(self, path, gap):
+    def _denied_elsewhere(self, view, path, gap):
         """PdfPane's own hold on `path` could not be taken: may the refusal
         still fail AT THE PDF (15b, C-53; design 14.23.17.19 B)? Yes when
         another program's handle already denies writes to every other
@@ -1472,8 +1472,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         taken and checking, is IX's; taken and not checking, the T-child.
         Only within RESCUE_LIMIT: the other handle can close in the few
         milliseconds before Sublime's open, and then the write lands and
-        only the snapshot belt puts the PDF back (R43 (c)). True: name the
-        PDF, with the hold in `gap` if one was taken now, else none."""
+        only the snapshot belt puts the PDF back (R43 (c)). So with no hold
+        the PDF is named only over a snapshot taken right here: a handle
+        that denies reading too (a writer sharing nothing) makes the
+        snapshot fail, and G4's path took none (review round 3, R3-1); then
+        the T-child. True: name the PDF, with the hold in `gap` if one was
+        taken now, else over this snapshot."""
         try:
             if os.path.getsize(path) > self.RESCUE_LIMIT:
                 return False
@@ -1483,6 +1487,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return False
         handle = savenet.hold(path)
         if handle is None:
+            self._rescue.pop(view.id(), None)
+            self._snapshot(view, path)
+            if view.id() not in self._rescue:
+                print("PdfPane: another program's handle on %s denies "
+                      "writes, and no copy of it could be kept -- the save "
+                      "is refused away from it" % os.path.basename(path))
+                return False
             print("PdfPane: another program's handle on %s denies writes; "
                   "the save is refused at the PDF itself"
                   % os.path.basename(path))
@@ -1540,6 +1551,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         is a refusal that has said why in its own words (D-12).
         """
         target, kind = self.REFUSAL, "refused"
+        snapped = False
         if own and os.path.isfile(path):
             in_place = V.writes_in_place(view)
             if not in_place:
@@ -1555,8 +1567,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 else:
                     gap.holds.remove(handle)
                     savenet.release(handle)
-            elif in_place and self._denied_elsewhere(path, gap):
+            elif in_place and self._denied_elsewhere(view, path, gap):
                 target, kind, reason = path, "held", "held"
+                snapped = not gap.holds     # its snapshot is just taken
             if kind != "held" and sublime.platform() == "windows":
                 print("PdfPane: could not hold %s against writes (%s); "
                       "the save is refused away from it"
@@ -1570,7 +1583,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception as e:               # an API that grew a guard
             print("PdfPane: could not refuse the save (%s)" % e)
         self._unlink_decoy(gap)
-        self._snapshot(view, path)           # the belt, after the refusal
+        if not snapped:
+            self._snapshot(view, path)       # the belt, after the refusal
         if line and (reason == "noroom" or V.unwritten(view)):
             print(V.set_save_status(view, reason,
                                     os.path.basename(named or path),

@@ -2214,7 +2214,7 @@ class TestTheSaveNet(unittest.TestCase):
         at = [i for i in range(len(closed))
               if closed.startswith("view.retarget(pdf)", i)]
         self.assertEqual(len(at), 2)
-        self.assertIn("self._denied_elsewhere(pdf, gap)", closed[:at[0]])
+        self.assertIn("self._denied_elsewhere(view, pdf, gap)", closed[:at[0]])
         self.assertNotIn("savenet.holds(pdf)", closed[:at[0]])
         self.assertIn("savenet.holds(pdf)", closed[at[0]:at[1]])
         self.assertLess(at[1], closed.index("view.retarget(self.REFUSAL)"))
@@ -2228,6 +2228,9 @@ class TestTheSaveNet(unittest.TestCase):
                         denied.index("savenet.hold(path)"))
         self.assertLess(denied.index("savenet.holds(path)"),
                         denied.index("savenet.release(handle)"))
+        # Without a hold, only over a snapshot taken right there (R3-1).
+        self.assertLess(denied.index("self._snapshot(view, path)"),
+                        denied.index("view.id() not in self._rescue"))
 
     # The save net's v3.14 lines (step 13): each said by the code whole,
     # as the design words it -- one string constant equal to the line, so
