@@ -196,12 +196,14 @@ close), a Viewer whose view is closed, or its content (read-only, page lines or 
 it acts for that view; otherwise the save is diverted to a decoy BEFORE the snapshot, so a PDF over `RESCUE_LIMIT` or
 one that is gone is diverted too, and the status line says the tab is a leftover view. With no room for a decoy (a
 full temp folder) the save is pointed at a file under a folder that cannot exist, under the package's own path, so
-Sublime's write fails ("Unable to save") and nothing reaches the PDF; the name comes back at the post or on the
-five-second timer. A raise in the recognition diverts a save named after a PDF and lets any other go on. The belt
+Sublime's write fails ("Unable to save") and nothing reaches the PDF; the name comes back at the post, which a refused
+save gets on every measured route (the five-second timer covers one without). Declared: under `save_on_focus_lost`,
+such a refusal followed by a close was measured on the save net's rig to bring "has been deleted, save anyway?" and
+then Save As dialogs; here it also needs a full temp folder, and the alternative is losing the PDF. A raise in the recognition diverts a save named after a PDF and lets any other go on. The belt
 first compares the file with its snapshot (an untouched PDF with a BOM before `%PDF` was rewritten and called
 "undone"), then master's own five-byte head test: a search for "%pdf" further in, tried in the first round, read page
 lines holding the find panel's host line for a search of `%PDF` as a PDF and left them over it (the review's F1).
-`save_probe.py` section 5 models one buffer under several views; 25 of its 74 checks fail on `7356f85`, and each part
+`save_probe.py` section 5 models one buffer under several views; 28 of its 79 checks fail on `7356f85`, and each part
 of the fix, reverted alone, fails one of them (`orphan_of` by a clone whose read-only flag another package cleared).
 **Declared limits:** no
 adoption (I2): the clone is not made a PdfPane tab, and a closed original's unsaved marks are not saved through it,

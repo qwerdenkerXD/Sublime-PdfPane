@@ -393,10 +393,11 @@ class Buffer:
         self.id = Buffer._next[0]
         Buffer._next[0] += 1
 
-    def save(self, first=None, skip=None):
+    def save(self, first=None, skip=None, post_if_failed=True):
         """Sublime's save of this buffer: the pres, the write, the posts.
         `first` runs its hooks before the other open views'; `skip`'s
-        never come (a hypothetical: every measured save ran them all)."""
+        never come (a hypothetical: every measured save ran them all).
+        False if the write failed ("Unable to save")."""
         order = sorted((v for v in self.open_views() if v is not skip),
                        key=lambda v: v is not first)
         for view in order:
@@ -405,14 +406,19 @@ class Buffer:
             with open(self.name, "wb") as handle:
                 handle.write(self.text.replace("\n", "\r\n")
                              .encode("utf-8"))
+            wrote = True
         except OSError:
-            # "Unable to save": and no post, the harsher reading of a save
-            # that failed outright (master's _divert has a timer for it).
-            return False
+            # "Unable to save". A refused save still gets its posts on
+            # every route measured (the save net's rig: rc2, rcp, R1);
+            # `post_if_failed=False` is the unmeasured case master's
+            # five-second timer covers.
+            wrote = False
+            if not post_if_failed:
+                return wrote
         for view in order:
             listener.on_post_save(sublime.fresh(view))
         sublime.drain()
-        return True
+        return wrote
 
     def open_views(self):
         return [v for v in self.views if v.open]
@@ -686,39 +692,42 @@ check("no hook, the clone made writable: the orphan Viewer keeps the PDF",
 V.VIEWERS.clear()
 
 # No room for a decoy (a full temp folder), over the limit so no snapshot
-# either (the review's R3): the save is pointed where it cannot land, and
-# the name comes back on the timer, a failed save having no post.
-pdf = a_pdf("noroom.pdf")
-tab, clone = keyed_tab(pdf)
-close(tab)
-real_mkstemp = P.tempfile.mkstemp
+# either (the review's R3): the save is pointed where it cannot land. As
+# measured, the failed save still gets its post, which puts the name back
+# (R5); then, unmeasured, a failed save with no post, where the timer does.
+for post in (True, False):
+    pdf = a_pdf("noroom.pdf")
+    tab, clone = keyed_tab(pdf)
+    close(tab)
+    real_mkstemp = P.tempfile.mkstemp
+    P.tempfile.mkstemp = lambda *args, **kwargs: (_ for _ in ()).throw(
+        OSError(28, "No space left on device"))
+    P.PdfPaneListener.RESCUE_LIMIT = 1
+    MESSAGES[:] = []
+    try:
+        wrote = clone.store.save(post_if_failed=post)
+    finally:
+        P.tempfile.mkstemp = real_mkstemp
+        P.PdfPaneListener.RESCUE_LIMIT = limit
+    how = "with its post" if post else "no post (unmeasured)"
+    check("no room for a decoy, %s: the save fails, the PDF is left" % how,
+          unchanged(pdf) and wrote is False, "%d bytes, wrote %r"
+          % (os.path.getsize(pdf), wrote))
+    check("  and the status line says refused",
+          any("save was refused" in m for m in MESSAGES), repr(MESSAGES[:1]))
+    refusal = getattr(listener, "REFUSAL", None)
+    check("  and nothing is made where it was pointed", refusal is not None
+          and not os.path.exists(os.path.dirname(refusal)), repr(refusal))
+    if post:
+        check("  and the post puts the name back, before any timer",
+              clone.file_name() == pdf and not listener._diverted,
+              clone.file_name())
+    sublime.drain_delayed()
+    check("  and after the timer the name is back", clone.file_name() == pdf
+          and not listener._diverted, clone.file_name())
+    listener._rescue.clear()
+    V.VIEWERS.clear()
 
-
-def no_room(*args, **kwargs):
-    raise OSError(28, "No space left on device")
-
-
-P.tempfile.mkstemp = no_room
-P.PdfPaneListener.RESCUE_LIMIT = 1
-MESSAGES[:] = []
-try:
-    wrote = clone.store.save()
-finally:
-    P.tempfile.mkstemp = real_mkstemp
-    P.PdfPaneListener.RESCUE_LIMIT = limit
-check("no room for a decoy, over the limit: the save fails, the PDF is left",
-      unchanged(pdf) and wrote is False, "%d bytes, wrote %r"
-      % (os.path.getsize(pdf), wrote))
-check("  and the status line says refused",
-      any("save was refused" in m for m in MESSAGES), repr(MESSAGES[:1]))
-refusal = getattr(listener, "REFUSAL", None)
-check("  and nothing is made where it was pointed", refusal is not None
-      and not os.path.exists(os.path.dirname(refusal)), repr(refusal))
-sublime.drain_delayed()
-check("  and the timer puts the name back", clone.file_name() == pdf
-      and not listener._diverted, clone.file_name())
-listener._rescue.clear()
-V.VIEWERS.clear()
 
 # The belt, for a divert that does not take (the case it exists for), over
 # page lines holding the find panel's host line for the query "%PDF"

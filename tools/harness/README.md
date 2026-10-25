@@ -206,7 +206,7 @@ job in flight — that is how the links race above was reproduced.
   View clone a closed tab leaves (measured 2026-10-25: its save wrote the
   page lines over the PDF): one buffer under several views, a closed view
   gone from `window.views()` and acting on nothing, a save that runs every
-  open view's pre, the write and the posts. 25 of its checks fail without
+  open view's pre, the write and the posts. 28 of its checks fail without
   the fix.
 
 - `click_probe.py` — **a press on a page, told where it landed.** Drives
