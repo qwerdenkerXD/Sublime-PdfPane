@@ -60,8 +60,10 @@ folder.
     cd "$D" && python3 savenet_probe.py [ROW ...]
 """
 import atexit
+import contextlib
 import functools
 import os
+import re
 import shutil
 import stat
 import sys
@@ -208,6 +210,14 @@ class Buf:
     def live(self):
         return sorted((v for v in self.views if v.valid), key=lambda v: v.vid)
 
+    def hooked(self):
+        """The views a save's hooks reach: the live ones still in their
+        window. A tab closed without a hook (hookless_close) answers
+        is_valid() and may stay among its buffer's views, but no save of the
+        buffer runs its hooks (the CLOSE-SELECTED pilot: the clone's ctrl+s
+        fired its own pre and post, and no divert)."""
+        return [v for v in self.live() if v in v.win.views_]
+
 
 class _BufferHandle:
     def __init__(self, buf): self.buf = buf
@@ -227,7 +237,8 @@ class Win:
         sublime._windows.append(self)
 
     def id(self): return self.wid
-    def views(self): return [v for v in self.views_ if v.valid]
+    def views(self, include_transient=False):
+        return [v for v in self.views_ if v.valid]
     def active_view(self): return self.active
 
     def new_file(self, flags=0):
@@ -310,6 +321,20 @@ class View:
 
     def substr(self, region):
         return self.buf.text[region.begin():region.end()]
+
+    def find(self, pattern, start, flags=0):
+        """The first match of the regex at or after `start`; Region(-1, -1)
+        when there is none, as 4213 answers."""
+        found = re.compile(pattern).search(self.buf.text, start)
+        if found is None:
+            return sublime.Region(-1, -1)
+        return sublime.Region(found.start(), found.end())
+
+    def line(self, point):
+        text = self.buf.text
+        begin = text.rfind("\n", 0, point) + 1
+        end = text.find("\n", point)
+        return sublime.Region(begin, len(text) if end < 0 else end)
 
     def retarget(self, name):
         if name is None:
@@ -1075,7 +1100,7 @@ def nested_save(view, post_first=False):
     def inner():
         buf = view.buf
         LOG.append(("pre", os.path.basename(buf.name or "")))
-        views = buf.live()
+        views = buf.hooked()
         for each in views:
             hook(each, "on_pre_save")
 
@@ -1111,7 +1136,7 @@ def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
     # Its box names the file the save was asked for: the document for a
     # refused save, the target for a refused Save As (V312-6).
     asked = buf.name
-    views = buf.live() if HOOKS[0] == "per-view" or origin is None \
+    views = buf.hooked() if HOOKS[0] == "per-view" or origin is None \
         else [origin]
     if CLONE_FIRST[0]:
         views = views[::-1]             # UNREAL (row 168)
@@ -8252,6 +8277,319 @@ def _():
               and not V.VIEWERS,
               "viewers=%r" % list(V.VIEWERS))
 
+
+def hookless_close(view, answer="nein", lingering=False):
+    """Close Selected Tabs over a PdfPane tab and another (the CLOSE-SELECTED
+    pilot on 437ae58): "Save Changes?" for a dirty buffer -- Ja saves it, its
+    hooks running; Nein keeps its changes in the clone (L1b) -- and then the
+    tab goes with NO on_pre_close and NO on_close. As measured (the pilot's
+    samples, the attack's F1): gone from its window and its buffer's views,
+    is_valid() False and its settings empty, at once (the first sample was
+    at 100 ms, the settings empty by +215). `lingering`, the routes still
+    being counted (R46) guessed as R17's ctrl+w: is_valid() True, its
+    settings readable, still among its buffer's views. Its Viewer, if it
+    has one, is left in VIEWERS: an orphan."""
+    if answer == "ja" and view.buf.dirty():
+        save_buffer(view.buf, origin=view)
+    view.win.views_.remove(view)
+    if not lingering:
+        view.buf.views.remove(view)
+        view.valid = False
+        view._s = ViewSettings()
+
+
+@contextlib.contextmanager
+def no_event_adoption():
+    """I2's adoption at an event and at the orphan's poll, planted off (row
+    217): only a save's own pre can adopt."""
+    planted = []
+    for owner, name in ((V, "adopt_survivor"), (V.Viewer, "_hand_on")):
+        if hasattr(owner, name):
+            planted.append((owner, name, getattr(owner, name)))
+            setattr(owner, name, lambda *a, **k: None)
+    try:
+        yield
+    finally:
+        for owner, name, real in planted:
+            setattr(owner, name, real)
+
+
+def survivor(name, marks=True, answer="nein", lingering=False, reload=False):
+    """A PdfPane tab, its Split View clone, the tab closed without a hook:
+    (path, the closed view, its orphan Viewer, the clone). `reload`: a
+    plugin reload after the close, which empties VIEWERS."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    if marks:
+        mark(viewer)
+    run_for(500)
+    hookless_close(view, answer, lingering)
+    if reload:
+        viewer.close()
+        V.VIEWERS.clear()
+        V._SHARED.clear()
+    return path, view, viewer, heir
+
+
+SURVIVOR_SAVES = {
+    "ctrl+s": lambda view: ctrl_s(view),
+    "Save All": lambda view: close_all(WIN, "save_all"),
+    "a focus-lost save": lambda view: (FOCUS_LOST.__setitem__(0, True),
+                                       deactivate(view), run_queued()),
+}
+
+
+def decoy_writes():
+    return [e for e in LOG if e[0] == "write"
+            and os.path.basename(e[1] or "").startswith("pdfpane-save-")]
+
+
+def settle(heir, clean=False):
+    """The editor's loop past a save: the read-back, the clone's Viewer."""
+    run_for(2500)
+    wait_for(lambda: V.for_view(heir) is not None
+             and V.for_view(heir).layout is not None
+             and (not clean or not heir.is_dirty()))
+    run_for(1500)
+
+
+def dirty_without_marks(view):
+    """Dirty with no mark (an undone one): Save All and a focus-lost save
+    save a dirty buffer only."""
+    view.buf.scratch = False
+    view.buf.modified = True
+
+
+@row(217)
+def _():
+    # 15g, I1 (A42; design 14.23.17.19 I, the design's row 209, renumbered;
+    # with the attack's F1-F3, F5 and F7): a hookless close (Close Selected
+    # Tabs, Nein) leaves the Split View clone unkeyed, the closed view
+    # is_valid() False with empty settings (as measured) or, for the routes
+    # being counted, lingering as R17's; adoption at an event and at the
+    # orphan's poll planted off, so only the save's own pre can see it.
+    # ctrl+s, Save All and a focus-lost save of the clone.
+    # (a) The orphan holding a mark, the save before its first tick: adopted
+    # at the pre, refused "not open", the mark kept, the PDF's bytes
+    # unchanged, the orphan closed; the clone's Viewer comes at the post,
+    # and the next ctrl+s writes the mark once. (a') After the orphan's
+    # first tick, which closes it (is_valid() False): the content route
+    # diverts, the PDF unchanged (the mark is lost with I1 alone: I2 keeps
+    # it, row 216). (b) No mark: diverted, the PDF unchanged, clean after
+    # its read-back. (c) No orphan (a plugin reload): the content route
+    # diverts, the PDF unchanged; also (c) over a PDF another program gave
+    # a byte order mark, over one with no header at all, with the PDF's own
+    # bytes standing in the read-only buffer, and over a deleted PDF (no
+    # file made at its name). (d) Controls: a writable text buffer of blank
+    # lines Saved As over a PDF is written; a raw PDF opened as text saves
+    # normally; a raise planted in the recognition lets a .txt save go on,
+    # and refuses a PDF's at the T-child. (e) F7: with the original live,
+    # only the clone's pre comes: it does the original's work, the mark
+    # written once.
+    # Reverts: today's _open; C-36 unamended; the content route without
+    # its read-only test; a raise refusing every save; a raise letting
+    # every save go on; the five-byte head test; no extension test; no
+    # PDF-bytes test; C-36's live keyed view only counting (F7).
+    for route, act in SURVIVOR_SAVES.items():
+        for lingering in (False, True):
+            case = "%s, %s" % (route, "lingering" if lingering else "gone")
+            reset()
+            path, view, viewer, heir = survivor("i1 a %s.pdf" % case,
+                                                lingering=lingering)
+            before, marks = read(path), annots(path)
+            with no_event_adoption():
+                act(heir)
+                settle(heir)
+            now = V.for_view(heir)
+            check("row 217 (a) %s, the orphan holding a mark: adopted at the "
+                  "pre and refused \"not open\", the mark kept, the PDF's "
+                  "bytes unchanged, the orphan closed, the clone's Viewer "
+                  "attached at the post" % case,
+                  read(path) == before
+                  and heir.settings().get("pdf_pane_path") == path
+                  and unwritten(heir) == 1 and heir.is_dirty()
+                  and viewer not in V.VIEWERS.values()
+                  and now is not None and len(now.pending) == 1
+                  and not decoy_writes(),
+                  "same=%s key=%r unwritten=%d dirty=%s orphan=%s viewer=%s "
+                  "decoys=%r line=%r" % (
+                      read(path) == before, heir.settings().get(
+                          "pdf_pane_path"), unwritten(heir), heir.is_dirty(),
+                      viewer in V.VIEWERS.values(), now is not None,
+                      decoy_writes(), line(heir)))
+            if route == "ctrl+s":
+                ctrl_s(heir)
+                run_for(2500)
+                check("row 217 (a) %s: the next ctrl+s writes the mark once"
+                      % case, annots(path) == marks + 1 and is_pdf(path)
+                      and not unwritten(heir),
+                      "%d -> %d pdf=%s unwritten=%d" % (
+                          marks, annots(path), is_pdf(path), unwritten(heir)))
+    for route, act in SURVIVOR_SAVES.items():
+        reset()
+        path, view, viewer, heir = survivor("i1 a2 %s.pdf" % route)
+        before = read(path)
+        with no_event_adoption():
+            run_for(1000)                   # the orphan's first ticks
+            gone = viewer not in V.VIEWERS.values()
+            del LOG[:]
+            act(heir)
+            settle(heir)
+        check("row 217 (a') %s, after the orphan's first tick closed it: the "
+              "content route diverts, the PDF's bytes unchanged" % route,
+              gone and read(path) == before and decoy_writes()
+              and writes_at(path) == (0, 0)
+              and heir.settings().get("pdf_pane_path") == path,
+              "gone=%s same=%s decoys=%r at=%r key=%r" % (
+                  gone, read(path) == before, decoy_writes(), writes_at(path),
+                  heir.settings().get("pdf_pane_path")))
+    for route, act in SURVIVOR_SAVES.items():
+        for arm, reload in (("(b) no mark", False),
+                            ("(c) no orphan, a plugin reload", True)):
+            reset()
+            path, view, viewer, heir = survivor(
+                "i1 %s %s.pdf" % (arm[1], route), marks=False, reload=reload)
+            if route != "ctrl+s":
+                dirty_without_marks(heir)
+            before = read(path)
+            del LOG[:]
+            with no_event_adoption():
+                act(heir)
+                settle(heir, clean=True)
+            now = V.for_view(heir)
+            check("row 217 %s, %s: diverted to the decoy, the PDF's bytes "
+                  "unchanged, the clone keyed after its own file, clean after "
+                  "its read-back, its Viewer attached" % (arm, route),
+                  read(path) == before and decoy_writes()
+                  and writes_at(path) == (0, 0)
+                  and heir.settings().get("pdf_pane_path") == path
+                  and heir.file_name() == path and not heir.is_dirty()
+                  and now is not None and now.buffer_is_ours()
+                  and viewer not in V.VIEWERS.values(),
+                  "same=%s decoys=%r at=%r key=%r name=%r dirty=%s viewer=%s "
+                  "ours=%s orphan=%s" % (
+                      read(path) == before, decoy_writes(), writes_at(path),
+                      heir.settings().get("pdf_pane_path"), heir.file_name(),
+                      heir.is_dirty(), now is not None,
+                      now is not None and now.buffer_is_ours(),
+                      viewer in V.VIEWERS.values()))
+
+    def bom(path):
+        with open(path, "wb") as fh:
+            fh.write(b"\xef\xbb\xbf" + original)
+
+    def headerless(path):
+        with open(path, "wb") as fh:
+            fh.write(original.replace(b"%PDF-", b"\n", 1))
+
+    def bytes_in_buffer(path):
+        heir.buf.text = original.decode("latin-1")
+        heir.buf.modified = False
+
+    for name, change in (("a byte order mark", bom),
+                         ("no header", headerless),
+                         ("its own bytes in the buffer", bytes_in_buffer),
+                         ("deleted", os.remove)):
+        reset()
+        path, view, viewer, heir = survivor("i1 c %s.PDF" % name[:9],
+                                            marks=False, reload=True)
+        original = read(path)
+        change(path)
+        before = read(path) if os.path.exists(path) else None
+        del LOG[:]
+        with no_event_adoption():
+            ctrl_s(heir)
+            run_for(4000)
+        after = read(path) if os.path.exists(path) else None
+        check("row 217 (c) %s, no orphan: recognised by its content, the "
+              "PDF's bytes unchanged%s" % (
+                  name, ", no file made at its name" if before is None
+                  else ""),
+              after == before and writes_at(path)[1] == 0
+              and heir.settings().get("pdf_pane_path") == path,
+              "same=%s at=%r key=%r" % (after == before, writes_at(path),
+                                        heir.settings().get("pdf_pane_path")))
+    # (d) the controls.
+    reset()
+    pdf = copy_of("i1 d blank.pdf")
+    blank = text_tab(os.path.join(folder(), "i1 d blank.txt"), "\n\n\n")
+    blank.buf.name = pdf                # Save As onto the PDF: his choice
+    menu_save(blank)
+    check("row 217 (d) a writable text buffer of blank lines Saved As over a "
+          "PDF: written, no false recognition",
+          read(pdf) == b"\n\n\n" and not V.SAVES
+          and not blank.settings().get("pdf_pane_path"),
+          "%r" % read(pdf)[:20])
+    reset()
+    raw = copy_of("i1 d raw.pdf")
+    edited = read(raw).decode("latin-1") + "% edited\n"
+    buf = Buf(raw, edited, modified=True, scratch=False)
+    buf.state = ("read", raw)
+    as_text = View(buf, WIN)
+    menu_save(as_text)
+    check("row 217 (d) a raw PDF opened as text saves normally",
+          read(raw) == edited.encode("latin-1") and not V.SAVES
+          and not as_text.settings().get("pdf_pane_path"),
+          "%d bytes" % len(read(raw)))
+    real_recognise = V.pdfpane_buffer
+
+    def recognise(view):
+        raise RuntimeError("planted (the probe): recognition")
+    for name, expect_written in (("i1 d raise.txt", True),
+                                 ("i1 d raise.pdf", False)):
+        reset()
+        if name.endswith(".pdf"):
+            target = copy_of(name)
+            original = read(target)
+            buf = Buf(target, original.decode("latin-1") + "% edited\n",
+                      modified=True, scratch=False)
+            buf.state = ("read", target)
+            saved = View(buf, WIN)
+        else:
+            target = os.path.join(folder(), name)
+            saved = text_tab(target, "his text\n")
+            original = read(target)
+        V.pdfpane_buffer = recognise
+        try:
+            menu_save(saved)
+            run_for(2500)
+        finally:
+            V.pdfpane_buffer = real_recognise
+        refused = [e for e in LOG if e[0] == "write"
+                   and REFUSAL_FOLDER in (e[1] or "")]
+        if expect_written:
+            check("row 217 (d) a raise planted in the recognition, a .txt: "
+                  "the save goes on", read(target) == b"his text\n"
+                  and not refused, "%r refused=%r" % (read(target), refused))
+        else:
+            check("row 217 (d) a raise planted in the recognition, a PDF: "
+                  "refused at the T-child, the PDF's bytes unchanged, its "
+                  "name back", read(target) == original and len(refused) == 1
+                  and saved.file_name() == target and saved.is_dirty(),
+                  "same=%s refused=%r name=%r dirty=%s" % (
+                      read(target) == original, refused, saved.file_name(),
+                      saved.is_dirty()))
+    # (e) F7: only the clone's pre comes, the original live and keyed.
+    reset()
+    path = copy_of("i1 e clone only.pdf")
+    view, viewer = open_tab(path)
+    other = clone(view)
+    before = annots(path)
+    mark(viewer)
+    HOOKS[0] = "once"                   # only the saving view's hooks
+    try:
+        menu_save(other)
+        run_for(2500)
+    finally:
+        HOOKS[0] = "per-view"
+    check("row 217 (e) the original live, only the clone's pre: it does the "
+          "original's work, the mark written once, the clone not adopted",
+          annots(path) == before + 1 and is_pdf(path) and not viewer.pending
+          and not other.settings().get("pdf_pane_path"),
+          "%d -> %d pdf=%s pending=%d key=%r" % (
+              before, annots(path), is_pdf(path), len(viewer.pending),
+              other.settings().get("pdf_pane_path")))
 
 @row(203)
 def _():

@@ -46,6 +46,9 @@ this module holds:
     own path, which is a zip once installed and a folder two levels short
     unpacked. Both were measured to refuse the write and create nothing.
     Never the document's own folder.
+  * **is_pdf_file** -- whether a path is a PDF's, by its extension or a
+    header in its first PDF_HEAD bytes (**has_pdf_header**): the save net's
+    last route to a buffer of page lines named after a PDF (15g, I1).
   * **status_line** -- the one line a refusal, a failed write or a save
     that could not try the marks leaves on the tab, with the noun and the
     verb agreeing with the count. A cause is said as the last save attempt
@@ -57,6 +60,38 @@ No `sublime` import: tests/test_savenet.py runs every rule here headless.
 
 import hashlib
 import os
+
+
+# How far into a file its PDF header is looked for: mutool opens a PDF
+# with a byte order mark, blanks, a PJL header or other junk before it
+# (the attack on 15g, F2, measured), and the header's 1024-byte allowance
+# is the PDF specification's own.
+PDF_HEAD = 1024
+
+
+def has_pdf_header(head):
+    """Do these first bytes of a file hold a PDF header: "%PDF" anywhere in
+    the first PDF_HEAD of them, in either case. Sublime's write of the page
+    lines never does."""
+    return b"%pdf" in bytes(head[:PDF_HEAD]).lower()
+
+
+def is_pdf_file(path):
+    """Is `path` a PDF's: its name ends ".pdf", in any case, or the file
+    there holds a PDF header (has_pdf_header). A missing file with a PDF's
+    name is one -- a deleted PDF is never taken for a file a save may make
+    -- and so is a PDF with no header that mutool still opens, by its
+    name. I1's third route and its fail-closed rule (design 14.23.17.19 I;
+    the attack's F2, F3); False for no path."""
+    if not path:
+        return False
+    if path.casefold().endswith(".pdf"):
+        return True
+    try:
+        with open(path, "rb") as fh:
+            return has_pdf_header(fh.read(PDF_HEAD))
+    except OSError:
+        return False
 
 
 # The leaf of the refusal path. Fixed, so nothing can ever be named after a

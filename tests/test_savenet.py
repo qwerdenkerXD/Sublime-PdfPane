@@ -641,6 +641,48 @@ class TestOnlyPageLines(unittest.TestCase):
         self.assertFalse(savenet.same_bytes(a, os.path.join(self.dir, "x")))
 
 
+class TestIsPdfFile(unittest.TestCase):
+    """15g, I1's third route (design 14.23.17.19 I; the attack's F2, F3):
+    a PDF by its extension, in any case, or a header in the first 1024
+    bytes, in either case -- what mutool still opens. A missing .pdf is a
+    PDF; a text file of page lines is not."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+
+    def write(self, name, data):
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as fh:
+            fh.write(data)
+        return path
+
+    def test_by_the_extension_in_any_case_and_missing(self):
+        for name in ("a.pdf", "b.PDF", "c.Pdf"):
+            self.assertTrue(savenet.is_pdf_file(self.write(name, b"\n\n")))
+        self.assertTrue(savenet.is_pdf_file(
+            os.path.join(self.folder, "gone.pdf")))
+
+    def test_by_a_header_within_1024_bytes(self):
+        body = b"%PDF-1.7\n1 0 obj\n"
+        for prefix in (b"", b"\xef\xbb\xbf", b"  \r\n",
+                       b"\x1b%-12345X@PJL ENTER LANGUAGE=PDF\n",
+                       b"<html>junk</html>\n"):
+            self.assertTrue(savenet.is_pdf_file(
+                self.write("x.bin", prefix + body)), prefix)
+        self.assertTrue(savenet.is_pdf_file(self.write("y.bin", b"%pdf-1.4")))
+        self.assertTrue(savenet.has_pdf_header(b" " * 1019 + b"%PDF-"))
+        self.assertFalse(savenet.has_pdf_header(b" " * 1021 + b"%PDF-"))
+
+    def test_not_page_lines_nothing_or_no_file(self):
+        self.assertFalse(savenet.is_pdf_file(self.write("p.txt", b"\n" * 69)))
+        self.assertFalse(savenet.is_pdf_file(
+            os.path.join(self.folder, "gone.txt")))
+        self.assertFalse(savenet.is_pdf_file(""))
+        self.assertFalse(savenet.is_pdf_file(None))
+        self.assertFalse(savenet.is_pdf_file(self.folder))
+
+
 class TestRefusalPath(unittest.TestCase):
 
     def test_two_levels_under_the_package(self):

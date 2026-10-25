@@ -680,6 +680,8 @@ class _Gap:
         self.reason = None      # a refusal's cause, as its line names it
         self.alias = False      # a Save As onto a target of unknown
         #                          identity, the PDF snapshotted (15e)
+        self.adopted = None     # (view id, password) of a view the pre
+        #                          adopted (C-60), attached at the post
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -1234,36 +1236,104 @@ class PdfPaneListener(sublime_plugin.EventListener):
         buffer, every pre before the write (section 3; R1, R3).
 
         G' (v3.14): the buffer's open saves are one record (_Gap). Every pre
-        counts into it, and only the KEYED view's -- the one carrying
-        pdf_pane_path -- does the work: a clone carries no key (R28), so a
-        clone's pre counts and acts on nothing, whichever comes first
-        (14.23.17.3). A keyed pre while the work is open only protects
-        (_protect): a twin's, or a save inside the gap. The work itself
-        (_pre_save) fails closed: a raise anywhere in it ends in a refusal,
-        never a completed save (G4, _fail_closed)."""
+        counts into it, and the FIRST pre does the work, as the KEYED view
+        -- the one carrying pdf_pane_path (_keyed_for): a clone carries no
+        key (R28), so its pre, coming first, does the work for a live keyed
+        view of its buffer, whose own pre then only protects -- whichever
+        order Sublime runs them in, and if the keyed view's never comes (the
+        attack on 15g, F7). With no keyed view live -- its tab closed
+        without a hook (15g) -- the clone is adopted on the spot and does
+        the work as itself (C-60). A keyed pre while the work is open only
+        protects (_protect): a twin's, or a save inside the gap; an unkeyed
+        one then only counts. The work itself (_pre_save) fails closed: a
+        raise anywhere in it ends in a refusal, never a completed save (G4,
+        _fail_closed)."""
         gap = self._open(view)
-        if gap is None or not view.settings().get("pdf_pane_path"):
+        keyed = None if gap is None else self._keyed_for(view, gap)
+        if keyed is None:
             return
         if gap.keyed is not None:
-            return self._protect(view, gap)
-        gap.keyed = view.id()
+            return self._protect(keyed, gap)
+        gap.keyed = keyed.id()
         try:
-            self._pre_save(view, gap)
+            self._pre_save(keyed, gap)
         except Exception:
             traceback.print_exc()
-            self._fail_closed(view, gap)
+            self._fail_closed(keyed, gap)
 
     def _open(self, view):
         """Count this pre into its buffer's record of open saves, making it
-        at the first: None for a buffer no view of which is PdfPane's."""
-        if not any(other.settings().get("pdf_pane_path")
-                   for other in V.buffer_views(view)):
+        at the first: None for a buffer that is not PdfPane's by any of I1's
+        routes (V.pdfpane_buffer: a live keyed view, an orphan Viewer, page
+        lines over a PDF), and None too once a fault there has refused it.
+        A raise in the recognition refuses a save named after a PDF, and
+        lets any other go on: a fault here never breaks a text save."""
+        try:
+            ours, fault = V.pdfpane_buffer(view), False
+        except Exception:
+            traceback.print_exc()
+            ours = fault = self._names_a_pdf(view)
+        if not ours:
             return None
         gap = V.SAVES.get(view.buffer_id())
         if gap is None:
             gap = V.SAVES[view.buffer_id()] = _Gap()
         gap.entries += 1
+        if fault:
+            return self._refuse_unrecognised(view, gap)
         return gap
+
+    def _keyed_for(self, view, gap):
+        """The keyed view this pre acts as, or None when it only counts. A
+        keyed view acts as itself (C-36). An unkeyed one only counts while
+        the work is open; else it acts for a live keyed view of its buffer
+        (F7), or, with none, is adopted here -- with the orphan's marks --
+        and acts as itself (C-60): the divert, or a refusal "not open" over
+        marks it has no Viewer for yet; its Viewer comes at the post
+        (_attach_adopted). A raise in the adoption refuses a save named
+        after a PDF, and lets any other go on."""
+        if view.settings().get("pdf_pane_path"):
+            return view
+        if gap.keyed is not None:
+            return None
+        try:
+            keyed = V.live_keyed(view)
+            if keyed is not None:
+                return keyed
+            adopted = V.adopt(view, attach_now=False)
+            if adopted is None:
+                return None
+            gap.adopted = (view.id(), adopted[0])
+            return view
+        except Exception:
+            traceback.print_exc()
+            if self._names_a_pdf(view):
+                self._refuse_unrecognised(view, gap)
+            return None
+
+    @staticmethod
+    def _names_a_pdf(view):
+        """Is the file this view saves to a PDF (savenet.is_pdf_file)?"""
+        try:
+            return savenet.is_pdf_file(view.file_name())
+        except Exception:
+            traceback.print_exc()
+            return False
+
+    def _refuse_unrecognised(self, view, gap):
+        """A raise in I1's recognition or adoption, for a save named after a
+        PDF: refused at the T-child, G4's second end, which needs nothing
+        made and nothing held; the post puts the name back. None."""
+        gap.kind = "refused"
+        if gap.keyed is None:
+            gap.keyed = view.id()
+        if gap.pdf is None:
+            gap.pdf = view.file_name()
+        try:
+            view.retarget(self.REFUSAL)
+        except Exception as e:              # an API that grew a guard
+            print("PdfPane: could not refuse the save (%s)" % e)
+        return None
 
     def _pre_save(self, view, gap):
         """The work of a save, the keyed view's, recorded in `gap`."""
@@ -2055,6 +2125,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return
         del V.SAVES[view.buffer_id()]
         keyed = self._keyed_view(view, gap)
+        self._attach_adopted(keyed, gap)
         try:
             self._finish(keyed, gap)
         finally:
@@ -2068,6 +2139,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # X's end when no read-back follows (a refusal, a Save As that did
         # not land): the decoys the pre took away are laid again (C1).
         V.relay_host(keyed)
+
+    @staticmethod
+    def _attach_adopted(view, gap):
+        """A view this save's pre adopted (C-60) gets its Viewer at the
+        buffer's last post, before the finish: its read-back then ends in
+        its own write_buffer, and its next save writes the marks."""
+        if gap.adopted is None or gap.adopted[0] != view.id():
+            return
+        try:
+            V.finish_hand_over(view, gap.adopted[1])
+        except Exception:
+            traceback.print_exc()
 
     def _alias_landed(self, view, gap):
         """15e: a Save As onto a target of unknown identity, the PDF

@@ -8335,25 +8335,33 @@ def hand_over(view):
     if not heirs:
         return None
     heir = heirs[0]
-    keys = heir.settings()
     try:
-        keys.set("pdf_pane", True)
-        keys.set("pdf_pane_path", path)
+        _give_keys(heir, path, settings, for_view(view))
     except Exception as e:
         print("PdfPane: could not hand %s to its clone (%s)"
               % (os.path.basename(path), e))
         return None
+    return heir
+
+
+def _give_keys(heir, path, settings, viewer):
+    """The keys a view takes over a document: `pdf_pane`, `pdf_pane_path`,
+    the reading place and the identity from `settings` (the view it takes
+    them from, or None), and the marks -- the Viewer's mirror while it is
+    loaded, else the list in `settings`. hand_over's core, and adopt's."""
+    keys = heir.settings()
+    keys.set("pdf_pane", True)
+    keys.set("pdf_pane_path", path)
     for key in _HANDED:
-        value = settings.get(key)
+        value = settings.get(key) if settings is not None else None
         if value is not None:
             keys.set(key, value)
-    viewer = for_view(view)
     if viewer is not None and viewer.layout is not None:
         keys.set("pdf_pane_pending", viewer.pending_items())
     else:
-        keys.set("pdf_pane_pending",
-                 list(settings.get("pdf_pane_pending") or []))
-    return heir
+        keys.set("pdf_pane_pending", list(
+            (settings.get("pdf_pane_pending") if settings is not None
+             else None) or []))
 
 
 def finish_hand_over(heir, password):
@@ -8372,6 +8380,141 @@ def finish_hand_over(heir, password):
 # The ids of views whose on_close has come: 4213 answers is_valid() True for
 # a closed view, with its settings, so this is what tells (15f's F1).
 CLOSED = set()
+
+
+# ------------------------------------------- a buffer whose keyed view went
+# Design 14.23.17.19 I (15g): Close Selected Tabs closes a PdfPane tab with
+# NO on_pre_close and NO on_close (CLOSE-SELECTED pilot on 437ae58), so no
+# hand-over runs, and a Split View clone is left unkeyed over the page
+# lines, its save writing them over the PDF. The closed view answers
+# is_valid() False within 100 ms and its settings read empty by +215 ms
+# (the pilot's samples, the attack's F1). I1: every save of such a buffer is
+# recognised at its pre, and the saving view adopted on the spot; I2: the
+# survivor is adopted at its first event, or the orphan's next poll.
+
+def live(view):
+    """Is `view` open: listed in some window's views, its transient preview
+    included (C-57). Asked by the view's id alone, so a closed view's
+    unreadable buffer and settings are never touched; never is_valid(),
+    which 4213 answers True for a view closed by ctrl+w (R17)."""
+    vid = view.id()
+    for window in sublime.windows():
+        for other in window.views(include_transient=True):
+            if other.id() == vid:
+                return True
+    return False
+
+
+def live_views(key):
+    """Every view open in a window whose buffer is `key` (_buffer_key):
+    found from the windows, so a Viewer whose own view is closed can find
+    its buffer's survivors without asking that view anything."""
+    return [other for window in sublime.windows()
+            for other in window.views(include_transient=True)
+            if _buffer_key(other) == key]
+
+
+def live_keyed(view):
+    """A live view of `view`'s buffer carrying `pdf_pane_path`, or None."""
+    for other in live_views(_buffer_key(view)):
+        if other.settings().get("pdf_pane_path"):
+            return other
+    return None
+
+
+def orphan_of(view):
+    """The Viewer of `view`'s buffer whose own view is not live -- its tab
+    closed without a hook, its marks, path and password held -- or None.
+    It lives until its next poll hands it over (Viewer._hand_on)."""
+    key = _buffer_key(view)
+    for viewer in list(VIEWERS.values()):
+        if viewer._shared_key == key and viewer.view.id() != view.id() \
+                and not live(viewer.view):
+            return viewer
+    return None
+
+
+def ours_by_content(view):
+    """I1's third route, which needs no PdfPane state (a plugin reload empties
+    VIEWERS; a kept tab has no Viewer): the view is read-only (C-58); its
+    buffer holds the page lines -- all whitespace apart from at most one
+    line, the find's host line -- or the PDF's own bytes, a first line
+    beginning %PDF (a re-read nothing took out: F5); and its name is a
+    PDF's (savenet.is_pdf_file: the extension, or a header). Each test only
+    if the one before held: a user's text buffer is not read-only."""
+    if not view.is_read_only():
+        return False
+    first = view.find(r"\S", 0)
+    if first is not None and first.begin() >= 0:
+        second = view.find(r"\S", view.line(first.begin()).end())
+        if second is not None and second.begin() >= 0 \
+                and not _pdf_bytes_in(view):
+            return False
+    return savenet.is_pdf_file(view.file_name())
+
+
+def _pdf_bytes_in(view):
+    """Does the buffer begin as a PDF's bytes do: its first line, past a
+    byte order mark and blanks, beginning %PDF."""
+    head = view.substr(sublime.Region(0, min(view.size(), savenet.PDF_HEAD)))
+    first = head.split("\n", 1)[0].lstrip("\ufeff \t\r\x00")
+    return first.upper().startswith("%PDF")
+
+
+def pdfpane_buffer(view):
+    """I1: is `view`'s buffer PdfPane's, and by which route -- "keyed" (a
+    live keyed view of it: the saving view itself if it is keyed, since a
+    view that gets its own on_pre_save is open), "orphan" (a Viewer of it
+    whose view is not live) or "content" (ours_by_content); None for any
+    other buffer."""
+    if view.settings().get("pdf_pane_path") or live_keyed(view) is not None:
+        return "keyed"
+    if orphan_of(view) is not None:
+        return "orphan"
+    if ours_by_content(view):
+        return "content"
+    return None
+
+
+def adopt(view, orphan=None, attach_now=True):
+    """I2: `view`, of a PdfPane buffer with no live keyed view, takes the
+    document over. Re-tested here, on the UI thread, when it runs: a view
+    keyed already, or a buffer with a live keyed view, is not adopted (F9),
+    so no two views take one orphan's marks. Keyed by hand_over's core
+    (_give_keys) from the orphan Viewer -- its marks, path and password --
+    else from a closed keyed view of the buffer whose settings can still be
+    read (a kept tab, which has no Viewer: F4), else from the PDF at its own
+    name with no marks. Then seen, so judge_restored keeps its list; the
+    orphan closed, which ends its workers; and its own Viewer and its line
+    (finish_hand_over), unless `attach_now` is False: a save's pre adopts
+    and that save's post attaches (C-60). (the password,) if adopted, else
+    None."""
+    if view.settings().get("pdf_pane_path") or live_keyed(view) is not None:
+        return None
+    orphan = orphan or orphan_of(view)
+    if orphan is not None:
+        path, password = orphan.path, orphan.password
+        _give_keys(view, path, orphan.view.settings(), orphan)
+    else:
+        password = None
+        closed = [other for other in buffer_views(view)
+                  if other.id() != view.id()
+                  and other.settings().get("pdf_pane_path")]
+        if closed:
+            path = closed[0].settings().get("pdf_pane_path")
+            _give_keys(view, path, closed[0].settings(), None)
+        else:
+            path = view.file_name()
+            _give_keys(view, path, None, None)
+    seen(view)
+    y_everywhere(view)
+    if orphan is not None:
+        orphan.close()
+    print("PdfPane: %s is open in this tab now -- the tab that showed it "
+          "closed without a word to PdfPane" % os.path.basename(path))
+    if attach_now:
+        finish_hand_over(view, password)
+    return (password,)
 
 
 def shutdown():

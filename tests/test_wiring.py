@@ -1592,7 +1592,7 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
-                        and name in ("prepare_view", "hand_over"):
+                        and name in ("prepare_view", "_give_keys"):
                     continue                # VIEW_SETTINGS and _HANDED, below
                 self.assertIn(name, ("_put_on_tab", "_follow_project", "reader_colours"),
                               "%s sets %s" % (name, ast.unparse(key)))
@@ -2182,14 +2182,25 @@ class TestTheSaveNet(unittest.TestCase):
                          {"PdfPaneListener.on_post_save"})
 
     def test_the_keyed_pre_does_the_work_and_a_later_one_only_protects(self):
-        """C-36 and 14.23.17.3: an unkeyed pre counts and acts on nothing;
-        the work is bound to the keyed view, not to the first entry."""
+        """C-36 and 14.23.17.3, amended by 15g (C-60, F7): the first pre
+        does the work, as the keyed view (_keyed_for) -- a keyed view as
+        itself, an unkeyed one for a live keyed view of its buffer or, with
+        none, as itself adopted; while the work is open an unkeyed pre only
+        counts and a keyed one only protects."""
         code = _code(self.PDFPANE["PdfPaneListener.on_pre_save"])
-        self.assertIn("view.settings().get('pdf_pane_path')", code)
+        self.assertIn("self._keyed_for(view, gap)", code)
         self.assertLess(code.index("if gap.keyed is not None:"),
-                        code.index("gap.keyed = view.id()"))
-        self.assertLess(code.index("gap.keyed = view.id()"),
-                        code.index("self._pre_save(view, gap)"))
+                        code.index("gap.keyed = keyed.id()"))
+        self.assertLess(code.index("gap.keyed = keyed.id()"),
+                        code.index("self._pre_save(keyed, gap)"))
+        keyed_for = _code(self.PDFPANE["PdfPaneListener._keyed_for"])
+        for first, then in (("view.settings().get('pdf_pane_path')",
+                             "if gap.keyed is not None:"),
+                            ("if gap.keyed is not None:",
+                             "V.live_keyed(view)"),
+                            ("V.live_keyed(view)", "V.adopt(view, "
+                             "attach_now=False)")):
+            self.assertLess(keyed_for.index(first), keyed_for.index(then))
         protect = _code(self.PDFPANE["PdfPaneListener._protect"])
         for work in ("_divert", "_refuse", "_save_as_copy", "flush_pending",
                      "retarget"):
@@ -2203,8 +2214,8 @@ class TestTheSaveNet(unittest.TestCase):
         tries = [sub for sub in ast.walk(pre) if isinstance(sub, ast.Try)]
         self.assertEqual(len(tries), 1)
         self.assertEqual(ast.unparse(tries[0].body[0]),
-                         "self._pre_save(view, gap)")
-        self.assertIn("self._fail_closed(view, gap)",
+                         "self._pre_save(keyed, gap)")
+        self.assertIn("self._fail_closed(keyed, gap)",
                       ast.unparse(tries[0].handlers[0]))
         self.assertFalse(tries[0].finalbody)
         closed = _code(self.PDFPANE["PdfPaneListener._fail_closed"])
@@ -2353,7 +2364,8 @@ class TestTheSaveNet(unittest.TestCase):
                                    "PdfPaneListener.on_activated",
                                    "PdfPaneListener.on_clone",
                                    "PdfPaneListener._refuse",
-                                   "PdfPaneListener._fail_closed"})
+                                   "PdfPaneListener._fail_closed",
+                                   "adopt"})
         y = _code(self.VIEWER["y_everywhere"])
         self.assertIn("for other in views", y)
         self.assertIn("other.settings().get('pdf_pane_path')", y)
