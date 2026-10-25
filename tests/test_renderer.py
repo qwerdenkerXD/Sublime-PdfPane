@@ -3789,8 +3789,10 @@ class TestW1(unittest.TestCase):
                 pdf = self.copy()
                 before = self.read(pdf)
                 self.plant(self.mutool, body)
-                with self.assertRaises(RendererError):
+                with self.assertRaises(RendererError) as caught:
                     self.w1.apply_annotations(pdf, additions=[self.note()])
+                self.assertIn("did not save" if case == "no SAVED"
+                              else "was not an append", str(caught.exception))
                 self.assertEqual(self.read(pdf), before)
 
     def test_71_falls_back_in_place(self):
@@ -3894,6 +3896,128 @@ class TestW1(unittest.TestCase):
         done = self.w1.apply_annotations(pdf, additions=[self.note()])
         self.assertEqual(len(done.added), 1)
         self.assertEqual(self.notes(pdf), ["w1"])
+
+    def frame_of(self, pdf):
+        """The script alone on `pdf` (one addition): its frame's rc."""
+        spec = {"remove": [], "edit": [], "add": [{
+            "page": 0, "kind": "Text", "quads": False,
+            "rects": [[100.0, 100.0, 118.0, 118.0]], "colour": [1, 1, 0],
+            "contents": "w1", "author": ""}]}
+        script = renderer._FLUSH_JS.replace(
+            "/*SPEC*/null", "JSON.parse(%s)" % json.dumps(json.dumps(spec)), 1)
+        rc, blob, err = self.w1._run_w1(script, pdf, os.path.getsize(pdf),
+                                        "", None)
+        frame = renderer._w1_frame(blob)
+        return frame[0] if frame else None
+
+    def test_the_script_refuses_on_each_of_its_own_checks(self):
+        """Review round 3, R3-4: the script's own checks, each alone --
+        Windows' checks behind them would hide a missing one. 73 for no
+        SAVED; 71 for tee failing after every byte (its marker), and for a
+        copy one byte long (the count)."""
+        for case, name, body, want in (
+                ("no SAVED", self.mutool,
+                 '"%s" "$@" | grep -v "^SAVED$"' % self.real, 73),
+                ("tee fails after every byte", "tee",
+                 '/usr/bin/tee "$@"; exit 1', 71),
+                ("a byte too many", "cat",
+                 '/bin/cat "$@"; printf X', 71)):
+            with self.subTest(case):
+                pdf = self.copy()
+                self.plant(name, body)
+                self.assertEqual(self.frame_of(pdf), want)
+                os.unlink(os.path.join(self.bin, name))
+
+    def test_a_frame_that_is_not_whole_is_none(self):
+        """W-8: the header, its six fields, and a body of exactly the
+        stated lengths; anything else is no frame."""
+        good = b"PDFPANE-W1 0 3 2 ab 10 1.5\nOUTTL"
+        self.assertEqual(renderer._w1_frame(good)[:3], (0, b"OUT", b"TL"))
+        for blob in (good + b"X", good[:-1], b"PDFPANE-W1 0 3 2 ab 10\nOUTTL",
+                     b"W1 0 3 2 ab 10 1.5\nOUTTL", b"PDFPANE-W1 0 3 2 ab 10 1.5"):
+            self.assertIsNone(renderer._w1_frame(blob), blob)
+
+    def test_each_windows_check_refuses_alone(self):
+        """R3-4: the size the script reports, the handle's identity at the
+        re-check, and the mtime -- each refused alone, nothing written: the
+        script copying another same-size file (its tool path named another)
+        gives the right size but another mtime."""
+        for case in ("another size", "another identity", "another file"):
+            with self.subTest(case):
+                pdf = self.copy()
+                before = self.read(pdf)
+                undo = []
+                if case == "another size":
+                    real = self.w1._run_w1
+
+                    def run(*a, real=real):
+                        rc, blob, err = real(*a)
+                        head, _nl, body = blob.partition(b"\n")
+                        f = head.split(b" ")
+                        f[5] = str(int(f[5]) + 1).encode()
+                        return rc, b" ".join(f) + b"\n" + body, err
+                    self.w1._run_w1 = run
+                    undo.append(lambda: delattr(self.w1, "_run_w1"))
+                elif case == "another identity":
+                    real_fstat = os.fstat
+                    seen = []
+
+                    def fstat(fd):
+                        st = real_fstat(fd)
+                        if self.holds and not self.holds[-1].f.closed \
+                                and fd == self.holds[-1].fileno():
+                            seen.append(fd)
+                            if len(seen) == 2:
+                                return os.stat_result(
+                                    (st.st_mode, st.st_ino + 1) + tuple(st)[2:])
+                        return st
+                    os.fstat = fstat
+                    undo.append(lambda: setattr(os, "fstat", real_fstat))
+                else:
+                    other = os.path.join(self.dir, "another file.pdf")
+                    shutil.copy(pdf, other)
+                    st = os.stat(other)
+                    os.utime(other, ns=(st.st_atime_ns,
+                                        st.st_mtime_ns + 7 * 10 ** 9))
+                    real_path = self.w1.path
+                    self.w1.path = (lambda p, real=real_path:
+                                    real(other) if p == pdf else real(p))
+                    undo.append(lambda: delattr(self.w1, "path"))
+                try:
+                    with self.assertRaises(RendererError):
+                        self.w1.apply_annotations(pdf,
+                                                  additions=[self.note()])
+                finally:
+                    for u in undo:
+                        u()
+                self.assertEqual(self.read(pdf), before)
+
+    def test_the_append_is_fsynced_on_the_handle(self):
+        """R3-4: after the write, os.fsync of the held handle."""
+        pdf = self.copy()
+        real = os.fsync
+
+        def fsync(fd):
+            if self.holds and not self.holds[0].f.closed \
+                    and fd == self.holds[0].fileno():
+                self.holds[0].calls.append(("fsync",))
+            return real(fd)
+        os.fsync = fsync
+        try:
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        finally:
+            os.fsync = real
+        names = [c[0] for c in self.holds[0].calls]
+        self.assertEqual(names[names.index("write"):], ["write", "flush",
+                                                         "fsync"])
+
+    def test_w1_off_keeps_the_in_place_write(self):
+        """R3-4: `w1` False (the print's chain) never takes W1 -- no hold,
+        no script -- even for a file W1 would take."""
+        pdf = self.copy()
+        done = self.w1.apply_annotations(pdf, additions=[self.note()],
+                                         w1=False)
+        self.assertEqual((self.holds, len(done.added)), ([], 1))
 
     def test_the_trigger(self):
         """W-6: wsl mode, a drive-letter path, a tool path under /mnt/x."""
