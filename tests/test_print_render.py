@@ -689,6 +689,23 @@ class TestThePnmsStayOnWslsSide(unittest.TestCase):
         self.assertTrue(printout.clear_scratch(scratch[1], self.name))
         self.assertFalse(os.path.exists(self.tool))
 
+    def test_the_chain_gets_its_own_copy_there(self):
+        """W-7: the print chain's copy of the job's source, made by `cp` on
+        WSL's side through the job's runner; None when it cannot be made."""
+        run = PrintRun(MUPDF, VERIFY)
+        self.addCleanup(run.close)
+        scratch = self.wsl.print_scratch(R.KillableRunner(), self.name)
+        runner = _Recording()
+        chain = self.wsl.print_copy(runner, run.source, scratch)
+        self.assertEqual(chain, self.tool + "/source.pdf")
+        with open(chain, "rb") as a, open(run.source, "rb") as b:
+            self.assertEqual(a.read(), b.read())
+        self.assertIn("cp", runner.argvs[0])
+        os.unlink(chain)
+        self.assertIsNone(self.wsl.print_copy(
+            runner, run.source, (self.tool + "/missing", self.tool, None)))
+        self.assertIsNone(MUPDF.print_copy(runner, run.source, scratch))
+
     def test_with_no_tmp_to_be_had_there_is_none(self):
         os.makedirs(self.tool)              # taken: mkdir fails
         self.assertIsNone(self.wsl.print_scratch(R.KillableRunner(),

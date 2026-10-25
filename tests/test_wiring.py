@@ -2413,7 +2413,8 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertEqual(importing, {("savenet.py", "hold"),
                                      ("savenet.py", "holds"),
                                      ("savenet.py", "release"),
-                                     ("savenet.py", "writes_denied")})
+                                     ("savenet.py", "writes_denied"),
+                                     ("savenet.py", "hold_for_append")})
 
 
 def _sync_refs(node):

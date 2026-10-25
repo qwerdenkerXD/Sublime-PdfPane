@@ -511,6 +511,7 @@ class Job:
         # which orders the finished jobs, and its WSL-side folder.
         self.created = time.time_ns()
         self.scratch = None
+        self.chain = None           # the PDF the chain runs on (W-7)
         self.lock = None            # the job lock, while it runs
 
     # -- the UI side -------------------------------------------------------
@@ -690,11 +691,21 @@ class Job:
             f.write(printout.build(stem, sheets, self.backend.print_ext))
         self._state("running")
         self._open()
+        # The chain -- the marks, the print rules, the drawing -- on WSL's
+        # side when there is a scratch folder (W-7): its own copy, made by
+        # `cp` there through the job's runner, never copied back. Without
+        # one, today's chain on the job folder (declared).
+        self._scratch(chunks, workers, os.path.getsize(source))
+        self.chain = source
+        if self.scratch is not None:
+            self.chain = self._call(self.backend.print_copy, self.runner,
+                                    source, self.scratch) or source
+        self._check()
         if self.marks:
             try:
-                done = self._call(V.write_pending, self.backend, source,
+                done = self._call(V.write_pending, self.backend, self.chain,
                                   self.password, self.marks, self.author,
-                                  self.edit_mode)[3]
+                                  self.edit_mode, self.runner, False)[3]
             except R.PrintCancelled:
                 raise
             except Exception:
@@ -712,11 +723,10 @@ class Job:
                 for line in lines:
                     print(line)
         self._check()
-        if not self._call(self.backend.prepare_print, self.runner, source,
-                          self.password):
+        if not self._call(self.backend.prepare_print, self.runner,
+                          self.chain, self.password):
             raise _Refused(NOT_ALLOWED, NOT_ALLOWED_WORDS)
         self._check()
-        self._scratch(chunks, workers)
         self._chunks(planned, chunks, workers)
         os.unlink(source)
         if not self._claim("done"):
@@ -757,19 +767,20 @@ class Job:
                                 contiguous=self.backend.name == "poppler")
         return planned, chunks, workers
 
-    def _scratch(self, chunks, workers):
+    def _scratch(self, chunks, workers, copy=0):
         """The intermediates' own folder on WSL's side, when there is one
-        (renderer.print_scratch), with room for the PNMs of every chunk
-        that can be in flight at once -- they are deleted chunk by chunk.
-        Recorded in the marker before anything is written there, so a
-        sweep can find it. Without one they go to the job folder."""
+        (renderer.print_scratch), with room for the chain's copy of the
+        document (`copy` bytes, W-7) and the PNMs of every chunk that can be
+        in flight at once -- they are deleted chunk by chunk. Recorded in
+        the marker before anything is written there, so a sweep can find
+        it. Without one they go to the job folder."""
         if self.backend.mode != "wsl" or not chunks:
             return
         scratch = self._call(self.backend.print_scratch, self.runner,
                              os.path.basename(self.folder))
         if scratch is not None:
             need = (min(workers, len(chunks)) * 3
-                    * max(px for _d, _p, px in chunks) + SPARE_BYTES)
+                    * max(px for _d, _p, px in chunks) + copy + SPARE_BYTES)
             if scratch[2] is not None and scratch[2] < need:
                 printout.clear_scratch(scratch[1],
                                        os.path.basename(self.folder))
@@ -891,7 +902,7 @@ class Job:
     def _chunk(self, key, dpi, pages, pixels, box):
         try:
             box["reasons"] = self.backend.print_chunk(
-                self.runner, self._at(printout.SOURCE), self.folder, pages,
+                self.runner, self.chain, self.folder, pages,
                 dpi, self.password, timeout=R.chunk_timeout(pixels), key=key,
                 scratch=self.scratch)
         except BaseException as e:

@@ -1327,6 +1327,9 @@ class WslBackend(FakeBackend):
     def scratch_free(self, runner, scratch, timeout=30):
         return self.free
 
+    def print_copy(self, runner, source, scratch, timeout=120):
+        return None                     # its cp refused: the job folder's
+
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
                     timeout=120, key=0, scratch=None):
         self.seen.append(scratch)
@@ -1413,6 +1416,90 @@ with quiet():
 check("R10 and the next sweep takes both",
       not os.path.exists(backend.scratches[0])
       and not os.path.exists(job.folder))
+
+# W-7 (step 14): through wsl.exe the whole chain runs on the print's own
+# WSL-side copy -- the marks' write, the print rules, the drawing -- made in
+# the scratch folder through the job's runner and never copied back; the
+# marks' write is the job's runner's, without W1's tail rule, so a Cancel
+# kills it. Reverts: the chain on the job folder (the marks written there,
+# over 9p); write_pending through run() (the Cancel waits it out).
+
+
+class ChainBackend(WslBackend):
+    """WslBackend with the chain's calls recorded: what each was handed."""
+
+    def __init__(self, slow=False, **k):
+        WslBackend.__init__(self, **k)
+        self.slow = slow
+        self.chain = []
+
+    def print_copy(self, runner, source, scratch, timeout=120):
+        target = os.path.join(scratch[1], os.path.basename(source))
+        shutil.copyfile(source, target)
+        self.chain.append(("copy", source, target, runner))
+        return target
+
+    def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
+                          password=None, author="", claim=False, runner=None,
+                          w1=True):
+        self.chain.append(("marks", pdf, runner, w1))
+        if self.slow:
+            runner.run(["sleep", "30"], timeout=60)
+        with open(pdf, "ab") as f:
+            f.write(b"% the marks\n")
+        return R.Flushed()
+
+    def prepare_print(self, runner, pdf, password=None, timeout=120):
+        self.chain.append(("prepare", pdf))
+        return True
+
+    def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
+                    timeout=120, key=0, scratch=None):
+        self.chain.append(("draw", pdf))
+        return WslBackend.print_chunk(self, runner, pdf, out_dir, pages, dpi,
+                                      password, timeout, key, scratch)
+
+
+reset()
+backend = ChainBackend(boxes=[R.PageBox(595.276, 841.89)] * 2)
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "", V.HIGHLIGHT_COLOUR))]
+with quiet():
+    html_print(view)
+    job = PR._job
+    wait_job(job, 30)
+copied = [c for c in backend.chain if c[0] == "copy"]
+chain = copied[0][2] if copied else None
+marks = [c for c in backend.chain if c[0] == "marks"]
+check("W-7 the chain's own copy made in the scratch folder by the job's "
+      "runner", copied and os.path.dirname(chain) == backend.scratches[0]
+      and copied[0][3] is job.runner, repr(backend.chain[:1]))
+check("W-7 the marks written into it, by the job's runner, without W1",
+      marks == [("marks", chain, job.runner, False)], repr(marks))
+check("W-7 the print rules and every chunk on it, never the job folder's",
+      [c for c in backend.chain if c[0] in ("prepare", "draw")]
+      and all(c[1] == chain for c in backend.chain
+              if c[0] in ("prepare", "draw")) and job.final == "done",
+      repr(backend.chain))
+
+reset()
+backend = ChainBackend(slow=True, boxes=[R.PageBox(595.276, 841.89)] * 2)
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "", V.HIGHLIGHT_COLOUR))]
+with quiet():
+    html_print(view)
+    job = PR._job
+    wait_for(lambda: any(c[0] == "marks" for c in backend.chain), 10)
+    time.sleep(0.3)
+    began = time.time()
+    job.cancel()
+    wait_job(job, 20)
+    took = time.time() - began
+check("W-7 a Cancel during the marks' write kills it: the job ends at once",
+      job.final == "cancelled" and took < 10, "final=%s took=%.1f s" % (
+          job.final, took))
 
 # WSL's /tmp not to be had, or without room: the PNMs go to the job folder
 # (today's way, slower), said once in the console.

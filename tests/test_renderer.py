@@ -3574,5 +3574,369 @@ print("OK");
                 self.assertEqual(left, want)
 
 
+class _Held:
+    """A stand-in for savenet.hold_for_append off Windows: the file opened
+    r+b, the calls on it recorded, one hold per path at a time (a second
+    W1 run on the file fails as Windows' share mode would), and a planted
+    raise at a named call."""
+
+    HELD = set()
+
+    def __init__(self, path, fail_at=None, partial=False):
+        if path in _Held.HELD:
+            raise PermissionError(13, "sharing violation", path)
+        self.path, self.fail_at, self.partial = path, fail_at, partial
+        self.f = open(path, "r+b", buffering=0)
+        self.calls = []
+        _Held.HELD.add(path)
+
+    def fileno(self):
+        return self.f.fileno()
+
+    def _call(self, name, *args):
+        self.calls.append((name,) + args[:1])
+        if name == self.fail_at:
+            if name == "write" and self.partial:
+                self.f.write(bytes(args[0][:100]))
+            raise OSError(28, "planted (the test): %s" % name)
+        return getattr(self.f, name)(*args)
+
+    def seek(self, *a): return self._call("seek", *a)
+    def write(self, b): return self._call("write", b)
+    def flush(self): return self._call("flush")
+    def truncate(self, n): return self._call("truncate", n)
+
+    def close(self):
+        _Held.HELD.discard(self.path)
+        self.f.close()
+        if self.fail_at == "close":
+            raise OSError(5, "planted (the test): close")
+
+
+@needs_mupdf
+class TestW1(unittest.TestCase):
+    """Step 14, W1 (design 14.23.14.1, A26): a /mnt/<letter> PDF in wsl mode
+    flushed on a WSL-local copy and its tail appended on the held handle.
+    Here a stand-in wsl.exe runs the script natively -- WSL's side is this
+    machine's -- and _Held stands in for Windows' deny-write handle."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="pdfpane-w1-test-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.bin = os.path.join(self.dir, "bin")
+        os.mkdir(self.bin)
+        fake = os.path.join(self.dir, "wsl.exe")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\n[ "$1" = "-e" ] && shift\n'
+                    'PATH="%s:$PATH" exec "$@"\n' % self.bin)
+        os.chmod(fake, 0o755)
+        spec = MUPDF.tools["mutool"]
+        self.mutool = os.path.basename(spec.argv[-1])
+        self.real = shutil.which(spec.argv[-1]) or spec.argv[-1]
+        self.w1 = renderer.MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", [fake, "-e"] + list(spec.argv), "wsl", spec.version)})
+        self.w1.w1_applies = lambda pdf: True
+        self.holds = []
+
+        def hold(path, **kw):
+            held = _Held(path, **self.hold_kw)
+            self.holds.append(held)
+            return held
+        self.hold_kw = {}
+        self.w1.hold_for_append = hold
+        self.addCleanup(_Held.HELD.clear)
+
+    def plant(self, name, body):
+        """A command of WSL's side replaced for this test (PATH first)."""
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+
+    def copy(self, name="outline.pdf"):
+        dst = os.path.join(self.dir, "a case " + os.path.basename(name))
+        shutil.copy(os.path.join(FIXTURES, name), dst)
+        return dst
+
+    @staticmethod
+    def read(pdf):
+        with open(pdf, "rb") as f:
+            return f.read()
+
+    @staticmethod
+    def note(text="w1", y=100.0):
+        return PageAnnotation(0, "Text", [(100.0, y, 118.0, y + 18.0)], text,
+                              (1.0, 1.0, 0.0))
+
+    def notes(self, pdf):
+        return [a.contents for a in MUPDF.annotations(pdf)
+                if a.kind == "Text"]
+
+    def test_an_append(self):
+        pdf = self.copy()
+        before = self.read(pdf)
+        done = self.w1.apply_annotations(pdf, additions=[self.note()])
+        after = self.read(pdf)
+        self.assertEqual((done.added, done.in_place_fallback), ({0: 81},
+                                                                False))
+        self.assertEqual(after[:len(before)], before)
+        self.assertGreater(len(after), len(before))
+        self.assertEqual(self.notes(pdf), ["w1"])
+        self.assertEqual([c[0] for c in self.holds[0].calls],
+                         ["seek", "write", "flush"])
+        self.assertFalse(_Held.HELD)            # released
+
+    def test_a_raise_after_the_write_began_cuts_the_handle_back(self):
+        """The file's sha equal to the one before; the truncate on the
+        held handle, never by path (a foreign writer's bytes past L are
+        not ours to cut)."""
+        pdf = self.copy()
+        before = self.read(pdf)
+        self.hold_kw = {"fail_at": "write", "partial": True}
+        real = os.truncate
+        by_path = []
+        os.truncate = lambda *a: by_path.append(a) or real(*a)
+        try:
+            with self.assertRaises(OSError):
+                self.w1.apply_annotations(pdf, additions=[self.note()])
+        finally:
+            os.truncate = real
+        self.assertEqual(self.read(pdf), before)
+        self.assertIn(("truncate", len(before)), self.holds[0].calls)
+        self.assertEqual(by_path, [])
+
+    def test_the_tail_goes_at_l_on_the_held_handle(self):
+        """A byte another writer got onto the end before the append (the
+        hold's job is to stop it; here it is planted past the hold): the
+        tail goes at L on the handle, over it, and the file reads; at EOF
+        by path it would follow the foreign byte, and the file would not."""
+        pdf = self.copy()
+        before = self.read(pdf)
+        real_fstat = os.fstat
+        calls = []
+
+        def fstat(fd):
+            st = real_fstat(fd)
+            if self.holds and fd == self.holds[0].fileno():
+                calls.append(fd)
+                if len(calls) == 2:         # the check before the append
+                    with open(pdf, "ab") as f:
+                        f.write(b"X")
+            return st
+        os.fstat = fstat
+        try:
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        finally:
+            os.fstat = real_fstat
+        after = self.read(pdf)
+        self.assertEqual(after[:len(before)], before)
+        self.assertNotEqual(after[len(before):len(before) + 1], b"X")
+        self.assertEqual(self.notes(pdf), ["w1"])
+
+    def test_the_identity_is_taken_before_the_copy_in(self):
+        """A same-size rewrite of the file between the hold and the script
+        (planted past the hold): the handle's mtime, taken before, is not
+        the script's -- refused, nothing appended."""
+        pdf = self.copy()
+        real = self.w1._run_w1
+
+        def run(*a, real=real):
+            with open(pdf, "r+b") as f:
+                f.seek(20)
+                byte = f.read(1)
+                f.seek(20)
+                f.write(bytes([byte[0] ^ 1]))
+            st = os.stat(pdf)
+            os.utime(pdf, ns=(st.st_atime_ns, st.st_mtime_ns + 10 ** 9))
+            return real(*a)
+        self.w1._run_w1 = run
+        changed = self.read(pdf)
+        with self.assertRaises(RendererError):
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        self.assertEqual(len(self.read(pdf)), len(changed))
+
+    def test_a_raise_before_the_write_truncates_nothing(self):
+        pdf = self.copy()
+        before = self.read(pdf)
+        self.hold_kw = {"fail_at": "seek"}
+        with self.assertRaises(OSError):
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        self.assertEqual(self.read(pdf), before)
+        self.assertNotIn("truncate", [c[0] for c in self.holds[0].calls])
+
+    def test_a_held_file_refuses_and_runs_nothing(self):
+        """Another writer's handle (or a second W1 run) on the file: the
+        hold cannot be had, the save raises (its refusal finds "held"),
+        and no script ran."""
+        pdf = self.copy()
+        before = self.read(pdf)
+        _Held.HELD.add(pdf)
+        self.plant("sh", "echo ran > %s/ran; exit 1" % self.dir)
+        with self.assertRaises(PermissionError):
+            self.w1.apply_annotations(pdf, additions=[self.note()])
+        self.assertEqual(self.read(pdf), before)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "ran")))
+
+    def test_73_and_74_refuse_with_nothing_written(self):
+        """73: mutool did not save (a save with no SAVED line); 74: a
+        result that is not an append (a byte of the copy's head changed)."""
+        for case, body in (
+                ("no SAVED", '"%s" "$@" | grep -v "^SAVED$"' % self.real),
+                ("not an append", '"%s" "$@"; rc=$?; printf X | dd '
+                 'of="$3" bs=1 seek=10 conv=notrunc status=none; exit $rc'
+                 % self.real)):
+            with self.subTest(case):
+                pdf = self.copy()
+                before = self.read(pdf)
+                self.plant(self.mutool, body)
+                with self.assertRaises(RendererError):
+                    self.w1.apply_annotations(pdf, additions=[self.note()])
+                self.assertEqual(self.read(pdf), before)
+
+    def test_71_falls_back_in_place(self):
+        """A copy-in that fails (a planted cat read error): today's
+        in-place write, flagged for the line."""
+        for case, body in (
+                ("a short copy", 'head -c 1000 -- "$2"; echo "cat: '
+                 'Input/output error" >&2; exit 1'),
+                ("every byte, then a failure", '/bin/cat "$@"; echo "cat: '
+                 'Input/output error" >&2; exit 1')):
+            with self.subTest(case):
+                pdf = self.copy()
+                before = self.read(pdf)
+                self.plant("cat", body)
+                done = self.w1.apply_annotations(pdf,
+                                                 additions=[self.note()])
+                self.assertTrue(done.in_place_fallback)
+                self.assertEqual(self.notes(pdf), ["w1"])
+                self.assertEqual(self.read(pdf)[:len(before)], before)
+
+    def test_a_failed_mktemp_removes_nothing_where_it_ran(self):
+        """TMPDIR unwritable: 71, the in-place write, and the working
+        directory's .out, .bad and -.out all still there."""
+        pdf = self.copy()
+        here = os.path.join(self.dir, "cwd")
+        locked = os.path.join(self.dir, "locked")
+        os.mkdir(here)
+        os.mkdir(locked, 0o555)
+        for name in (".out", ".bad", "-.out"):
+            open(os.path.join(here, name), "w").close()
+        old_cwd, old_tmp = os.getcwd(), os.environ.get("TMPDIR")
+        os.chdir(here)
+        os.environ["TMPDIR"] = locked
+        try:
+            done = self.w1.apply_annotations(pdf, additions=[self.note()])
+        finally:
+            os.chdir(old_cwd)
+            if old_tmp is None:
+                del os.environ["TMPDIR"]
+            else:
+                os.environ["TMPDIR"] = old_tmp
+            os.chmod(locked, 0o755)
+        self.assertTrue(done.in_place_fallback)
+        self.assertEqual(sorted(os.listdir(here)), ["-.out", ".bad", ".out"])
+
+    def test_a_wrong_password_reaches_the_prompt(self):
+        """73's frame carries mutool's BADPASSWORD: WrongPassword, not
+        "other"."""
+        pdf = encrypt(os.path.join(FIXTURES, "outline.pdf"),
+                      "w1-encrypted.pdf", "user", "owner")
+        if pdf is None:
+            self.skipTest("mutool made no encrypted copy")
+        copy = os.path.join(self.dir, "a case locked.pdf")
+        shutil.copy(pdf, copy)
+        with self.assertRaises(renderer.WrongPassword):
+            self.w1.apply_annotations(copy, additions=[self.note()],
+                                      password="not it")
+        done = self.w1.apply_annotations(copy, additions=[self.note()],
+                                         password="user")
+        self.assertEqual(len(done.added), 1)
+
+    def test_a_thousand_marks_through_w1(self):
+        pdf = self.copy()
+        adds = [PageAnnotation(0, "Highlight",
+                               [(10.0 + i % 50, 10.0 + i // 50 * 5,
+                                 20.0 + i % 50, 14.0 + i // 50 * 5)],
+                               "%d \U0001F600" % i, (1.0, 1.0, 0.0))
+                for i in range(1000)]
+        done = self.w1.apply_annotations(pdf, additions=adds)
+        self.assertEqual(len(done.added), 1000)
+        self.assertEqual(len(MUPDF.annotations(pdf)), 1000)
+
+    def test_a_tail_that_does_not_match_its_header_is_refused(self):
+        for case in ("a byte changed", "a byte short"):
+            with self.subTest(case):
+                pdf = self.copy()
+                before = self.read(pdf)
+                real = self.w1._run_w1
+
+                def run(*a, real=real, case=case):
+                    rc, blob, err = real(*a)
+                    if case == "a byte changed":
+                        blob = blob[:-10] + bytes([blob[-10] ^ 1]) + blob[-9:]
+                    else:
+                        blob = blob[:-1]
+                    return rc, blob, err
+                self.w1._run_w1 = run
+                try:
+                    with self.assertRaises(RendererError):
+                        self.w1.apply_annotations(pdf,
+                                                  additions=[self.note()])
+                finally:
+                    del self.w1._run_w1
+                self.assertEqual(self.read(pdf), before)
+
+    def test_nothing_raises_after_the_fsync(self):
+        """A raise in the close after a durable append: the counts come
+        back, and the mark is in the file once."""
+        pdf = self.copy()
+        self.hold_kw = {"fail_at": "close"}
+        done = self.w1.apply_annotations(pdf, additions=[self.note()])
+        self.assertEqual(len(done.added), 1)
+        self.assertEqual(self.notes(pdf), ["w1"])
+
+    def test_the_trigger(self):
+        """W-6: wsl mode, a drive-letter path, a tool path under /mnt/x."""
+        t = renderer.w1_trigger
+        self.assertTrue(t("wsl", "C:\\Users\\x\\thesis.pdf"))
+        self.assertTrue(t("wsl", "\\\\?\\D:\\long\\thesis.pdf"))
+        for mode, path in (
+                ("native", "C:\\Users\\x\\thesis.pdf"),
+                ("wsl", "\\\\wsl.localhost\\Ubuntu\\home\\x\\a.pdf"),
+                ("wsl", "\\\\wsl$\\Ubuntu\\mnt\\c\\a.pdf"),
+                ("wsl", "\\\\server\\share\\a.pdf"),
+                ("wsl", "/home/x/a.pdf"), ("wsl", "")):
+            self.assertFalse(t(mode, path), (mode, path))
+
+    def test_the_fixtures_and_an_encrypted_one_through_w1(self):
+        """The 15 writable fixtures plus aes-128, each flushed through W1 as
+        through today's path: the same marks, and the file an append."""
+        names = list(TestOneRunFlush.WRITABLE)
+        for name in names + ["aes-128"]:
+            with self.subTest(name):
+                if name == "aes-128":
+                    made = encrypt(os.path.join(FIXTURES, "outline.pdf"),
+                                   "w1-aes.pdf", "u", "o")
+                    if made is None:
+                        continue
+                    pdf, password = os.path.join(self.dir, "aes.pdf"), "u"
+                    shutil.copy(made, pdf)
+                else:
+                    pdf, password = self.copy(name), None
+                plain = os.path.join(self.dir, "plain " +
+                                     os.path.basename(pdf))
+                shutil.copy(pdf, plain)
+                before = self.read(pdf)
+                self.w1.apply_annotations(pdf, additions=[self.note()],
+                                          password=password)
+                MUPDF.apply_annotations(plain, additions=[self.note()],
+                                        password=password)
+                self.assertEqual(self.read(pdf)[:len(before)], before)
+                read = lambda p: sorted(
+                    (a.page, a.kind, a.contents) for a in
+                    MUPDF.annotations(p, password=password))
+                self.assertEqual(read(pdf), read(plain))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

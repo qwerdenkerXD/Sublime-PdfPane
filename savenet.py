@@ -30,6 +30,8 @@ this module holds:
     "read-only"), then the permission bit, then an open for update, whose
     Windows error tells another program holding the file (32, 33) from a
     refused access (5).
+  * **hold_for_append** -- W1's deny-write hold, the file object its
+    append is made through (step 14).
   * **writes_denied** -- whether another program's handle on the PDF
     already denies writes, so a refusal can fail at the PDF with no hold of
     PdfPane's (15b).
@@ -182,7 +184,7 @@ def same_bytes(a, b):
 
 
 def identity_answer(a, b, stat=os.stat, windows=os.name == "nt"):
-    """Are the existing files `a` and `b` one file, whatever their spellings
+    r"""Are the existing files `a` and `b` one file, whatever their spellings
     (D-12, design 14.23.17.18 E): "same", "different", or "unknown". On
     Windows the low 32 bits of st_dev (CPython's two encodings of the
     volume serial, F3) and the FULL st_ino (the low 64 would pair ReFS's
@@ -360,8 +362,38 @@ def holds(path, create=None, close=None):
     return False
 
 
+def hold_for_append(path, create=None, wrap=None):
+    """W1's hold (step 14, W-4; design 14.23.14.1 step 1): `path` opened
+    for reading and writing, sharing reading only, as one `r+b` file object
+    the append is made through. While it is open no other writer, Windows
+    or WSL, can open the file for writing -- a second W1 run fails here too
+    -- and readers still can, so WSL's copy-in reads it whole (R30 (a)). A
+    share-mode hold, not an msvcrt byte lock, which another handle could
+    write past. Raises OSError when it cannot be taken (32: another program
+    holds the file for writing, the save's "held"). `create` is
+    _winapi.CreateFile; `wrap` turns its handle into a file object
+    (msvcrt.open_osfhandle and os.fdopen); both injectable, so the rule
+    runs headless."""
+    if create is None:
+        import _winapi
+        create = _winapi.CreateFile
+    if wrap is None:
+        import msvcrt
+
+        def wrap(handle):
+            fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY)
+            return os.fdopen(fd, "r+b", buffering=0)
+    handle = create(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, 0,
+                    OPEN_EXISTING, 0, 0)
+    try:
+        return wrap(handle)
+    except BaseException:
+        release(handle)
+        raise
+
+
 def writes_denied(path, create=None, close=None):
-    """Does a handle another program holds on `path` already deny writes
+    r"""Does a handle another program holds on `path` already deny writes
     to every other opener: an open of it for writing, sharing everything,
     fails with a sharing violation (32). The probe is closed at once; it
     opens an existing file only, and truncates and writes nothing.

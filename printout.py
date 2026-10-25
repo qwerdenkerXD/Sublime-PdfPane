@@ -446,7 +446,8 @@ def unlink_ours(folder, entries, keep=()):
     return not stuck
 
 
-_SCRATCH_ENTRY = re.compile(r"^page-\d{4,}\.pnm$")
+# The page PNMs, and the print chain's own copy of the document (W-7).
+_SCRATCH_ENTRY = re.compile(r"^(page-\d{4,}\.pnm|source\.pdf)$")
 
 
 def clear_scratch(path, job_name):

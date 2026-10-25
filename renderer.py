@@ -29,6 +29,7 @@ backends past 350 ms and every render gains ~200 ms. That, plus the ~130 ms
 
 import atexit
 import base64
+import hashlib
 import json
 import math
 import os
@@ -301,7 +302,8 @@ TINT_PREFIX = "tint-"
 # tempfile's names: a prefix, eight of its characters, a suffix.
 _RANDOM = r"[a-z0-9_]{8}"
 _SCRATCH_NAME = re.compile(r"^%s%s$" % (re.escape(SCRATCH_PREFIX), _RANDOM))
-_SCRIPT_NAME = re.compile(r"^%s%s\.js$" % (re.escape(SCRIPT_PREFIX), _RANDOM))
+_SCRIPT_NAME = re.compile(r"^%s%s\.(js|sh)$" % (re.escape(SCRIPT_PREFIX),
+                                                 _RANDOM))
 _TINT_NAME = re.compile(r"^%s%s$" % (re.escape(TINT_PREFIX), _RANDOM))
 _TINT_PAGE = re.compile(r"^p\d+\.png$")          # _TINT_JS's saveAsPNG
 
@@ -1813,6 +1815,12 @@ class Backend:
         """Free bytes where print_scratch's folder lives, or None."""
         return None
 
+    def print_copy(self, runner, source, scratch, timeout=120):
+        """The print chain's own copy of `source` in print_scratch's
+        folder, made on the tool's side (W-7): its host path, or None, and
+        the chain stays on the job folder. Only MuPDF through wsl.exe."""
+        return None
+
 
 # The prelude every script below is built on. It puts the password at
 # scriptArgs[1] whenever there is a document at all, so a script's own
@@ -2549,6 +2557,103 @@ class Flushed:
         self.added = {}
         self.orphans = []
         self.records = list(records)
+        # W1's copy-in failed (exit 71), and the save was written in place
+        # instead, slowly (W-5): the caller's status line says so once.
+        self.in_place_fallback = False
+
+
+# W1 (step 14; design 14.23.14.1): the 50 MB flush of a /mnt/<letter> PDF
+# in wsl mode, run on a WSL-local copy and appended to the file on the
+# Windows side. The script, as W1-H3 measured it (w1h3/w1.sh), with the
+# spec in the flush script's own source (33623fd) where W1-H3's read it
+# from a file: $1 the flush script, $2 the file's tool path, $3 L (from
+# fstat of the held handle), $4 the password, $5 the mutool command. One
+# frame ends every path: `PDFPANE-W1 <rc> <len out> <len tail> <sha tail>
+# <size> <mtime>`, then mutool's whole output, then the tail only for rc
+# 0. Exits: 71 the copy-in failed (no room, a short copy, a read error),
+# 73 mutool did not save (SAVED is a precondition), 74 not an append.
+W1_COPY_FAILED, W1_NOT_SAVED, W1_NOT_APPENDED = 71, 73, 74
+_W1_SH = r"""js=$1 pdf=$2 L=$3 pw=$4 mutool=$5
+frame() {
+	rc=$1 o=0 t=0
+	th=$(printf '' | sha256sum)
+	if [ -n "$f" ] && [ -e "$f.out" ]; then o=$(stat -c %s -- "$f.out"); fi
+	if [ "$rc" = 0 ]; then
+		t=$((n - L))
+		th=$(tail -c +$((L + 1)) -- "$f" | sha256sum)
+	fi
+	printf 'PDFPANE-W1 %s %s %s %s %s
+' "$rc" "$o" "$t" "${th%% *}" "${st:-- -}"
+	if [ "$o" != 0 ]; then cat -- "$f.out"; fi
+	if [ "$rc" = 0 ]; then tail -c +$((L + 1)) -- "$f"; fi
+	exit "$rc"
+}
+f=
+trap '[ -n "$f" ] && rm -f -- "$f" "$f.bad" "$f.out"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 141' PIPE
+f=$(mktemp "${TMPDIR:-/tmp}/pdfpane-w1.XXXXXX") || frame 71
+st=$(stat -c '%s %.9Y' -- "$pdf")
+h0=$({ cat -- "$pdf" || : > "$f.bad"; } | { tee -- "$f" || : > "$f.bad"; } | sha256sum)
+n=$(stat -c %s -- "$f")
+if [ -e "$f.bad" ] || [ "$n" != "$L" ]; then frame 71; fi
+"$mutool" run "$js" "$f" "$pw" > "$f.out" || frame 73
+grep -qx 'SAVED' -- "$f.out" || frame 73
+n=$(stat -c %s -- "$f")
+[ "$n" -ge "$L" ] || frame 74
+h1=$(head -c "$L" -- "$f" | sha256sum)
+[ "$h1" = "$h0" ] || frame 74
+frame 0
+"""
+_W1_HEAD = b"PDFPANE-W1 "
+
+
+def w1_trigger(mode, pdf):
+    """Does W1 take this file (W-6): wsl mode, a drive-letter Windows path
+    (no UNC: no \\wsl$, no \\wsl.localhost, no share), and a tool path
+    under /mnt/<letter>/, a drvfs mount -- where P13 measured the slowness.
+    A PDF on the distro's own disk is fast in place already; every other
+    file keeps today's in-place write."""
+    if mode != "wsl" or not pdf:
+        return False
+    plain = _strip_long_prefix(pdf)
+    if not _DRIVE_RE.match(plain):
+        return False
+    try:
+        return bool(_MNT_RE.match(win_to_wsl(plain)))
+    except RendererError:
+        return False
+
+
+def _w1_frame(blob):
+    """W1's message: (rc, out bytes, tail bytes, sha, size, mtime_ns), or
+    None when it is not one whole frame -- a signal ended the script, or
+    bytes went missing (W-8). size and mtime_ns are None before the stat
+    (a failed mktemp)."""
+    if not blob.startswith(_W1_HEAD):
+        return None
+    end = blob.find(b"\n")
+    if end < 0:
+        return None
+    fields = blob[len(_W1_HEAD):end].decode("ascii", "replace").split(" ")
+    if len(fields) != 6:
+        return None
+    try:
+        rc, olen, tlen = int(fields[0]), int(fields[1]), int(fields[2])
+        size = None if fields[4] == "-" else int(fields[4])
+        if fields[5] == "-":
+            mtime = None
+        else:
+            sec, _dot, frac = fields[5].partition(".")
+            mtime = int(sec) * 10 ** 9 + int((frac + "0" * 9)[:9])
+    except ValueError:
+        return None
+    body = blob[end + 1:]
+    if len(body) != olen + tlen:
+        return None
+    return rc, body[:olen], body[olen:], fields[3], size, mtime
 
 
 class MuPdfBackend(Backend):
@@ -2925,8 +3030,17 @@ class MuPdfBackend(Backend):
                                   target if target >= 0 else None, uri))
         return links
 
+    # W1's hold (savenet.hold_for_append): injectable, so the rule runs
+    # headless, with a fake share-mode hold.
+    hold_for_append = staticmethod(savenet.hold_for_append)
+
+    def w1_applies(self, pdf):
+        """Does W1 write `pdf` (w1_trigger)?"""
+        return w1_trigger(self.mode, pdf)
+
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
-                          password=None, author="", claim=False):
+                          password=None, author="", claim=False, runner=None,
+                          w1=True):
         """Change the annotations of `pdf`, in place, in ONE mutool run
         with one incremental save (_FLUSH_JS): `removals` (annotation,
         base) pairs, `edits` (annotation, new text, base) triples, then
@@ -2953,6 +3067,12 @@ class MuPdfBackend(Backend):
         does to the provenance: False leaves /T and /M as they were, so a
         reviewer's comment stays theirs after a typo is fixed in it; True
         makes the annotation the editor's.
+
+        `runner` is a print job's KillableRunner, which a Cancel kills
+        (W-7). A file W1 takes (w1_applies) is written on a WSL-local copy
+        and the tail appended here (_apply_w1); its failed copy-in falls
+        back to this in-place write (W-5). `w1` False keeps the in-place
+        write: the print's chain, which never needs the tail rule (W-7).
         """
         spec = {"remove": [], "edit": [], "add": []}
         for annot, base in removals or ():
@@ -2987,9 +3107,22 @@ class MuPdfBackend(Backend):
             lambda m: "\\u%04x" % ord(m.group()),
             json.dumps(spec, ensure_ascii=False))
         literal = "JSON.parse(%s)" % json.dumps(inner, ensure_ascii=False)
-        rc, out, err = self._run_js(
-            _FLUSH_JS.replace("/*SPEC*/null", literal, 1), pdf,
-            password=password)
+        script = _FLUSH_JS.replace("/*SPEC*/null", literal, 1)
+        fallback = False
+        if w1 and self.w1_applies(pdf):
+            done = self._apply_w1(pdf, script, password, runner)
+            if done is not None:
+                return done
+            fallback = True
+        rc, out, err = self._run_js(script, pdf, password=password,
+                                    runner=runner)
+        done = self._flushed(rc, out, err, pdf, password)
+        done.in_place_fallback = fallback
+        return done
+
+    def _flushed(self, rc, out, err, pdf, password):
+        """_FLUSH_JS's output read: a lock raises, no SAVED raises, and the
+        rest is the Flushed it reports."""
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
         lines = _script_lines(out)
@@ -3016,6 +3149,124 @@ class MuPdfBackend(Backend):
             except (IndexError, ValueError):
                 continue
         return done
+
+    def _run_w1(self, script, pdf, length, password, runner):
+        """W1's script, one file in scratch_folder(), run as `wsl.exe -e sh
+        <file> <args>` (i11): through the caller's runner when it gives one,
+        else run_bytes, under the 120 s timeout. (rc, stdout bytes, err)."""
+        made = []
+        try:
+            for text, suffix in ((script, ".js"), (_W1_SH, ".sh")):
+                fd, path = _in_scratch(lambda folder: tempfile.mkstemp(
+                    suffix=suffix, prefix=SCRIPT_PREFIX, dir=folder))
+                made.append(path)
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+            argv = self._wsl_prefix() + [
+                "sh", self.path(made[1]), self.path(made[0]), self.path(pdf),
+                str(length), password or "",
+                self.tools["mutool"].argv[-1]]
+            if runner is not None:
+                return runner.run(argv, timeout=120)
+            return run_bytes(argv, timeout=120)
+        finally:
+            for path in made:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+    def _apply_w1(self, pdf, script, password, runner):
+        """One W1 write (design 14.23.14.1's steps): a Flushed when its tail
+        is appended, None when its copy-in failed (exit 71: the caller
+        falls back to the in-place write), else it raises with nothing
+        written.
+
+        1. The file is held deny-write (savenet.hold_for_append; a failure
+           raises, and the refusal finds the file "held"), and fstat of
+           that handle gives its identity and L, before the copy-in.
+        2. The script copies it inside WSL, runs the flush on the copy and
+           checks the result is an append; its frame carries mutool's
+           whole output on every exit, and the tail only on 0.
+        3. Every check before any byte is written: the frame whole,
+           mutool's output parsed (BADPASSWORD raises WrongPassword, as
+           today), and for 0 the tail's length and sha, the script's size
+           and mtime against the handle's, the handle's identity again.
+        4. seek(L), write, fsync on the held handle; an exception after the
+           write began truncates that handle back to L -- never the path.
+        5. Nothing raises after the fsync: the close is swallowed."""
+        held = self.hold_for_append(pdf)
+        try:
+            st = os.fstat(held.fileno())
+            ident, length = savenet.identity(st), st.st_size
+            rc, blob, err = self._run_w1(script, pdf, length, password,
+                                         runner)
+            frame = _w1_frame(blob or b"")
+            name = os.path.basename(pdf)
+            if frame is None:
+                if timed_out(err):
+                    raise RendererError(_timeout_said(120, ["mutool"]))
+                raise RendererError(
+                    "the save's working copy did not report back whole "
+                    "(rc=%s) %s" % (rc, (err or "").strip()[:200]))
+            code, out, tail, sha, size, mtime = frame
+            if code == W1_COPY_FAILED:
+                if err.strip():
+                    print("PdfPane: WSL's copy of %s failed: %s"
+                          % (name, err.strip()[:400]))
+                return None
+            text = _decode(out)
+            _raise_for_stderr(err, name, password)
+            self._raise_for_lock(text, pdf, password)
+            if code == W1_NOT_SAVED:
+                raise RendererError(
+                    "mutool did not save the annotations on the working "
+                    "copy of %s %s" % (name, (err or text).strip()[:200]))
+            if code == W1_NOT_APPENDED:
+                raise RendererError(
+                    "mutool's save of %s was not an append -- nothing "
+                    "written" % name)
+            if code != 0:
+                raise RendererError("the save's working copy of %s failed "
+                                    "(rc=%s)" % (name, code))
+            if (hashlib.sha256(tail).hexdigest() != sha or size != length
+                    or mtime != st.st_mtime_ns):
+                raise RendererError(
+                    "the tail for %s did not arrive whole, or the file "
+                    "changed under the copy -- nothing written" % name)
+            now = os.fstat(held.fileno())
+            if savenet.identity(now) != ident or now.st_size != length:
+                raise RendererError("%s changed under its hold -- nothing "
+                                    "written" % name)
+            done = self._flushed(0, text, err, pdf, password)
+            began = False
+            try:
+                held.seek(length)
+                began = True
+                view = memoryview(tail)
+                while view:
+                    view = view[held.write(view):]
+                held.flush()
+                os.fsync(held.fileno())
+            except BaseException:
+                if began:
+                    try:
+                        held.truncate(length)
+                        held.flush()
+                        os.fsync(held.fileno())
+                    except Exception as e:
+                        print("PdfPane: could not cut %s back to its %d "
+                              "bytes (%s)" % (name, length, e))
+                raise
+            return done
+        finally:
+            # After a durable append nothing raises: the close and the
+            # release are said, never raised (step 5).
+            try:
+                held.close()
+            except Exception as e:
+                print("PdfPane: could not release %s's hold (%s)"
+                      % (os.path.basename(pdf), e))
 
     @staticmethod
     def _named(annot, base):
@@ -3119,6 +3370,26 @@ class MuPdfBackend(Backend):
                        timeout=timeout)
             return None
         return (tool_path, host, free)
+
+    def print_copy(self, runner, source, scratch, timeout=120):
+        # `cp` inside WSL, through the job's runner (a Cancel kills it):
+        # the chain -- the marks' write, the print rules, the drawing --
+        # then runs on WSL's side at local speed (s2: prepare_print's save
+        # 96.43 s on /mnt/c, 0.28 s WSL-local, at 50 MB). Never copied
+        # back: what the browser loads is the drawing's JPEGs.
+        if scratch is None or self.mode != "wsl":
+            return None
+        tool = scratch[0] + "/" + os.path.basename(source)
+        rc, _out, err = runner.run(self._wsl_prefix() + [
+            "cp", "--", self.path(source), tool], timeout=timeout)
+        if rc != 0:
+            print("PdfPane: could not copy %s to WSL's side for the print "
+                  "(%s) -- printing from the job folder"
+                  % (os.path.basename(source), (err or "").strip()[:200]))
+            return None
+        if sys.platform != "win32":
+            return tool                 # off Windows the tool's /tmp is ours
+        return scratch[1].rstrip("\\/") + "\\" + os.path.basename(source)
 
     def scratch_free(self, runner, scratch, timeout=30):
         if scratch is None:

@@ -1096,7 +1096,8 @@ def reader_state(view):
     return "ready"
 
 
-def write_pending(backend, path, password, marks, author, edit_mode):
+def write_pending(backend, path, password, marks, author, edit_mode,
+                  runner=None, w1=True):
     """Write pending `marks` into the PDF at `path`: ONE mutool run, its
     removals, then its note edits, then its additions, then one
     incremental save (backend.apply_annotations; design 14.23.15.3).
@@ -1116,6 +1117,10 @@ def write_pending(backend, path, password, marks, author, edit_mode):
     identity, (page, number) (M1): one object in two pages' /Annots, edited
     through one page and removed through the other, keeps its edit, since
     the removal takes only that page's entry (M8; review F6 (a)).
+
+    `runner` is a print job's KillableRunner, so a Cancel kills this run
+    too (W-7); None is run()'s. `w1` False is the print's: its chain never
+    takes W1's tail rule.
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
     "claim"). Returns (written, edits, changed, done): what the save
@@ -1157,7 +1162,7 @@ def write_pending(backend, path, password, marks, author, edit_mode):
         edits=[(m.annot, text, base(m)) for m, (_a, text)
                in zip(noted, edits)],
         additions=[m.annot for m in coming], password=password,
-        author=author, claim=claim)
+        author=author, claim=claim, runner=runner, w1=w1)
     done.sent = {"remove": going, "edit": noted, "add": coming}
     done.dropped = dropped
     written = len(done.removed) + len(done.changed) + len(done.added)
@@ -1182,6 +1187,13 @@ def orphan_lines(done):
                         " -- your text: %s" % json.dumps(mark.text or "")
                         if mark.op == "note" else ""))
     return lines
+
+
+# W1's fallback (W-5): its copy-in failed, and the save was written in
+# place instead. Only what is known: the console has cat's and tee's own
+# words.
+W1_IN_PLACE = ("PdfPane: WSL could not make the save's working copy (no room "
+               "on its disk, or a read error) -- saved in place (slow)")
 
 
 # --------------------------------------------------------------- heartbeat
@@ -3947,6 +3959,10 @@ class Viewer:
                 self.backend, target, self.password, marks,
                 (settings().get("annotation_author") or "").strip(),
                 settings().get("annotation_edit", "keep"))
+        if getattr(done, "in_place_fallback", False):
+            # W1's copy-in failed (exit 71), and the save went in place,
+            # slowly (W-5): said once, and only what is known.
+            self._set_sync_status(W1_IN_PLACE)
         # Exactly the marks that were written are booked (14.23.3 (b)): a
         # Save As's are the ones write_copy wrote at its pre; any made since
         # stays pending. And they are booked as the file now says they are,

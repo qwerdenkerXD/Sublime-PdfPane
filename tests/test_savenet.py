@@ -211,6 +211,25 @@ class TestHold(unittest.TestCase):
                                        savenet.OPEN_EXISTING)])
         self.assertEqual(fake.closed, [])
 
+    def test_hold_for_append_writes_and_shares_reading_only(self):
+        """W1's hold (W-4): read and write, sharing reading only, so no
+        other writer opens the file while readers -- WSL's copy-in -- can;
+        its handle wrapped as the file the append goes through."""
+        fake = FakeCreateFile()
+        held = savenet.hold_for_append("c.pdf", create=fake.create,
+                                       wrap=lambda handle: ("file", handle))
+        self.assertEqual(held, ("file", 101))
+        self.assertEqual(fake.calls, [(
+            "c.pdf", savenet.GENERIC_READ | savenet.GENERIC_WRITE,
+            savenet.FILE_SHARE_READ, savenet.OPEN_EXISTING)])
+
+    def test_hold_for_append_raises_when_it_cannot_be_had(self):
+        """Another writer's handle, or a second W1 run: the save's "held"."""
+        fake = FakeCreateFile(hold_error=windows_error(32))
+        with self.assertRaises(OSError):
+            savenet.hold_for_append("c.pdf", create=fake.create,
+                                    wrap=lambda handle: handle)
+
     def test_writes_denied_is_a_write_open_sharing_everything(self):
         """15b, R43 (a): a sharing violation (32) on an open for writing
         that shares everything is another handle denying writes."""
