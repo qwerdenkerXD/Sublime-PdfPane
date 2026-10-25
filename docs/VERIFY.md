@@ -724,6 +724,15 @@ between are your hands.
       `pdf_pane_identity` comes back exactly, and whether attach's caption
       and retarget onto the name a restored dirty tab already has raises a
       box or reads the file again (the review's §5 and F8 1).
+- [ ] [dev rig] **W1 and 15e on the build** (his word, 2026-10-25): R30 (a)–(h)
+      as design §14.23.14.1 lists them -- the hold against WSL's copy-in, the
+      handle's identity against the script's `stat`, the framed tail through
+      `wsl.exe`, W1 timed inside a save at 1, 10, 50 and 200 MB with your eye
+      on a ghost window at 200 MB, a killed `wsl.exe`, a killed plugin host
+      during the append, the print's chain and its Cancel, a Save As -- and
+      row 214's two arms (a Save As onto the `\\wsl.localhost\…\mnt\c`
+      spelling and onto `\\wsl$` for a 9p PDF: the PDF put back, D-12's
+      line). **Looks like:** at 50 MB a save that ends in about a second.
 
 ## 7. Before release (M5), and only then
 

@@ -394,31 +394,49 @@ With `save_on_focus_lost` on, a close there can also bring up a *Save As*
 dialog for each save Sublime had queued; cancel them.
 
 *File ▸ Save As…* writes a copy with your marks to the file you name, and
-the tab moves onto the copy; the original is not touched, with two
-exceptions. A Save As onto the PDF's own name in another letter case
+the tab moves onto the copy; the original is not touched, with one
+exception. A Save As onto the PDF's own name in another letter case
 (*Thesis.pdf* for *thesis.pdf*) in a folder that ignores case is a save of
-the PDF: your marks go into it. And a Save As onto a spelling of the PDF
-that PdfPane cannot recognise as the same file — `\\wsl$` for
-`\\wsl.localhost`, a hard link inside a WSL folder, `C:\` for its
-`\\wsl.localhost\…\mnt\c` spelling — writes the copy over the PDF itself; if
-that copy cannot be written, the PDF is left holding the empty page lines
-Sublime wrote there. Onto an existing file, Sublime may show its *Unable to
-save* box although PdfPane's copy then lands there: the status bar's line is
-the true one. Where Sublime did not leave its own write at that path —
-another program holds the file, the folder refuses it — PdfPane leaves the
-file as it is and says so: *the Save As did not create X -- nothing was
-written there*, or *X holds something other than the tab's pages -- PdfPane
-left it as it is*; your marks stay unsaved. A Save As onto the PDF itself
-under another name — a hard link, a short 8.3 name, a substituted or mapped
-drive, `\\localhost\c$` — is refused: *that is thesis.pdf itself -- use
-ctrl+s to save it, or choose another name*. A tab holding unsaved marks
-whose PDF cannot be opened — caught mid-compile, missing or encrypted after
-a restart — stays open with them and reads as modified: *PdfPane: Reload*
-opens it again, and it reopens by itself when you come back to it once its
-file has changed and is complete. An encrypted one asks for its password in
-that tab. One consequence worth knowing if you run build systems from the
-keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the `.tex`
-beside it.
+the PDF: your marks go into it. A Save As onto a spelling of the PDF that no
+file check can tell from another file — `\\wsl$` for `\\wsl.localhost`, a
+hard link inside a WSL folder, `C:\` for its `\\wsl.localhost\…\mnt\c`
+spelling — is looked at once Sublime has written it: if that write reached
+the PDF, PdfPane puts the PDF back as it was and refuses the Save As with
+*that is thesis.pdf itself -- use ctrl+s to save it, or choose another
+name*. Over 256 MB no copy is kept to put back, and such a Save As writes
+the copy over the PDF itself; if that copy cannot be written, the PDF is
+left holding the empty page lines Sublime wrote there. Onto an existing
+file, Sublime may show its *Unable to save* box although PdfPane's copy then
+lands there: the status bar's line is the true one. Where Sublime did not
+leave its own write at that path — another program holds the file, the
+folder refuses it — PdfPane leaves the file as it is and says so: *the Save
+As did not create X -- nothing was written there*, or *X holds something
+other than the tab's pages -- PdfPane left it as it is*; your marks stay
+unsaved. A Save As onto the PDF itself under another name — a hard link, a
+short 8.3 name, a substituted or mapped drive, `\\localhost\c$` — is
+refused: *that is thesis.pdf itself -- use ctrl+s to save it, or choose
+another name*. A tab holding unsaved marks whose PDF cannot be opened —
+caught mid-compile, missing or encrypted after a restart — stays open with
+them and reads as modified: *PdfPane: Reload* opens it again, and it reopens
+by itself when you come back to it once its file has changed and is
+complete. An encrypted one asks for its password in that tab. One
+consequence worth knowing if you run build systems from the keyboard: with a
+PdfPane tab focused, `${file}` is the PDF, not the `.tex` beside it.
+
+**A large PDF on a drive letter, with MuPDF in WSL**, is saved through a
+working copy on WSL's own disk, where mutool is fast, and only the new marks
+are appended to your PDF: about 1 s at 50 MB where writing it over WSL's
+link to Windows took about 2 minutes. While that runs, PdfPane holds the PDF
+so that nothing else can write it, and checks that what comes back is
+exactly an append before a byte of it is written. If WSL cannot make its
+copy (no room on its disk, or a read error), the save goes the slow way, and
+the status bar says *WSL could not make the save's working copy (no room on
+its disk, or a read error) -- saved in place (slow)*. What stays true of
+every save that appends: a power loss or a crash in the middle of its final
+write can leave a PDF that opens as it was but that PdfPane cannot save
+again until another program re-saves it (`mutool clean` does). Around 200 MB
+a save can hold Sublime for several seconds, and a save that takes more than
+120 s — about 2–4 GB — is refused with nothing written.
 
 ### Printing
 
@@ -519,11 +537,14 @@ What it does not do, and where it can differ:
   PdfPane gave up on) says to print from one, instead of printing its bytes.
 - **A document that does not allow printing and is longer than the range
   threshold** asks for the pages before it says no.
-- **On Windows with MuPDF in WSL**, the large intermediate images stay on
-  WSL's side, in a folder of the print's own under WSL's `/tmp`, and only the
-  finished pages cross to Windows. If WSL's `/tmp` cannot take them, they go
-  to the temp folder as well, which is several times slower, and the console
-  says so. Poppler's pages are the finished images and always cross.
+- **On Windows with MuPDF in WSL**, the whole print runs on WSL's side, in a
+  folder of the print's own under WSL's `/tmp`: its own copy of the document,
+  your unsaved marks written into it, its print rules and the large
+  intermediate images, and only the finished pages cross to Windows (a 50 MB
+  PDF's print rules took 96 s over WSL's link and 0.28 s there). *Cancel
+  printing* stops the marks' write too. If WSL's `/tmp` cannot take it, the
+  print runs in the temp folder, which is several times slower, and the
+  console says so. Poppler's pages are the finished images and always cross.
 
 ## Settings
 

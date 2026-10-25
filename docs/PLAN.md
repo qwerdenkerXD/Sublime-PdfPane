@@ -385,11 +385,12 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-24: the save net v3.14 is built — 1050 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+**2026-10-24: the save net v3.14 is built — 1069 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
-steps 15a–15d; for the rest of the dev rig's acceptance, VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
+steps 15a–15d, and on his word of 2026-10-25 step 15e and step 14, W1; for the rest of the dev rig's acceptance,
+VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
 §14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
-`savenet_probe.py` gained rows 141–213, and every new check fails under its named revert (`build314/reverts.txt`).
+`savenet_probe.py` gained rows 141–214, and every new check fails under its named revert (`build314/reverts.txt`).
 What a save of a PDF tab does now:
 - **A save that cannot write the marks fails at the PDF itself** (IX), as a read-only text file's does: PdfPane holds
   the file against writes (`savenet.hold`, checked by a `DELETE` open, P16) and Sublime's write fails there — U,
@@ -451,6 +452,23 @@ What a save of a PDF tab does now:
   - **15d:** G4 removes the refusal's decoy first (row 169's decoy arms). R26's leftover decoys (3/3) were the
     plant's doing, checked in the model: its one-shot restored `_unlink_decoy` as a plain function, not a
     staticmethod, so the post's own removal raised TypeError; a plant that keeps the staticmethod leaves no decoy.
+- **His word, 2026-10-25** (A40, A26):
+  - **15e:** a Save As onto an existing target whose identity is unknown (`savenet.identity_answer`: a zero
+    `st_dev` or `st_ino`, every 9p file; a failed stat, `C:\` against `\\wsl.localhost\…\mnt\c`; R34) snapshots the
+    PDF within `RESCUE_LIMIT`; at the post, a PDF whose head is no longer `%PDF` gets the snapshot back, and the
+    Save As ends with D-12's line (row 214).
+  - **Step 14, W1:** a drive-letter PDF in wsl mode whose tool path is under `/mnt/<letter>/` is flushed on a
+    WSL-local copy and its tail appended on a deny-write handle (`savenet.hold_for_append`), one tail rule for the
+    flush and the Save As copy: W1-H3's script (traps first, the guarded `mktemp`, `cat | tee | sha256sum` with a
+    marker per member, 71/73/74, `frame <rc>` on every exit with mutool's whole output), every check before a byte
+    is written, `seek(L)`, write, `fsync` on the held handle and `ftruncate(L)` on it only if the write began,
+    nothing raising after the `fsync`; 71 falls back to the in-place write with its line. The spec stays the flush
+    script's own JSON string literal (33623fd), not W1-H3's file. The print's whole chain runs on its own copy in
+    `print_scratch`, made by `cp` inside WSL and never copied back, through the job's runner, so a Cancel kills the
+    marks' write (W-7). **Timed** (`tools/harness/w1_timing.py`, W1's own steps through `wsl.exe` on /mnt/c, one
+    mark, 3 runs, the machine loaded at 18–19 by other work): 1 MB 0.37–0.38 s, 10 MB 0.64–0.78 s, **50 MB
+    1.98–2.08 s**, 200 MB 7.02–7.38 s — W1-H3 LOADED measured 1.94–2.14 s and 6.21–6.69 s (with its 0.06–0.2 s
+    append left out); quiet, W1-H3 measured about 1.1 s at 50 MB with the append, not re-timed here.
 
 **Found on the way, in the code that ships today (master), his to decide** (REPORT's open decisions): a removal
 matched by contents and the first quad deletes a two-line highlight for the one-line one that shares its first line
@@ -491,7 +509,19 @@ ctrl+z cannot take it back (F6 (d), simulated only); an edit and a removal made 
 that is in two pages' /Annots send the removal only (M7), so the object keeps its old text on the other page with
 no line (round 2, N4; such files are rare, o7); a
 serial-keyed note panel across its tab's close still reads "gone", since `booked` is not handed over (K8); a Save
-As target's line keeps its remedy, "save again when it is back", for a target that was never there (F3). W1, the 50 MB flush on a WSL-local copy, is step 14 and waits for his word on D-16.
+As target's line keeps its remedy, "save again when it is back", for a target that was never there (F3). Added by
+15e: a Save As onto a target of unknown identity over `RESCUE_LIMIT` takes no snapshot, so its page lines can still
+reach the PDF through such a spelling, and the copy then repairs it (A15). Added by W1 (design §14.23.14.1's list):
+a power-loss zero fill or a partial tail of 1 KB or more leaves a PDF mutool repairs on read and PdfPane cannot save
+again (not a regression: today's in-place save has the same exposure); a tail cut only in `%%EOF` reads as the new
+revision; a SIGKILL'd script, or a signal inside `mktemp`, leaves its copy (or an empty file) in the distro's `/tmp`,
+cleared at boot on systemd distros only; the VHDX grows by L per save; any failed copy-in takes today's slow in-place
+write; a full host disk while the VHDX grows may remount the distro read-only (untested); **the 120 s timeout is the
+size ceiling, about 2–4 GB**; a print without `print_scratch` keeps today's slow chain; a program holding the PDF
+open for writing makes W1 refuse "held"; native mode on shares is unmeasured; and **W1 runs on the UI thread: about
+1.1 s at 50 MB quiet, about 2 s loaded, and the ghost-window risk from about 200 MB** (7.0–7.4 s loaded, D-16). The
+script's SAVED check is doubled on Windows' side, so the script's own check alone can be removed with every test
+green (its revert passes; both removed, the no-SAVED test fails).
 
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's

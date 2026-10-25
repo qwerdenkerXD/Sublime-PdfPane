@@ -2277,6 +2277,12 @@ class TestTheSaveNet(unittest.TestCase):
         ("pdfpane.py", "PdfPane: could not remove the save's temp file (%s)",
          None),
         ("viewer.py", "PdfPane: %s is being %s -- %s in a moment", None),
+        ("pdfpane.py", "PdfPane: the Save As onto %s reached %s itself -- it "
+         "is back as it was", None),
+        ("viewer.py", "PdfPane: WSL could not make the save's working copy "
+         "(no room on its disk, or a read error) -- saved in place (slow)",
+         "WSL could not make the save's working copy (no room on its disk, "
+         "or a read error) -- saved in place (slow)"),
     )
     README_SAYS = ("has been deleted, save anyway?",
                    "being read back -- mark again in a moment",
