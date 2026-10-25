@@ -352,6 +352,21 @@ class TestSameIdentity(unittest.TestCase):
             return SimpleNamespace(st_dev=dev, st_ino=ino)
         return stat
 
+    def test_the_answer_says_unknown_where_no_stat_can_tell(self):
+        """15e: a zero st_dev or st_ino (every 9p file, R34), or a stat that
+        fails, is "unknown" -- same_identity reads it "different"."""
+        ask = savenet.identity_answer
+        self.assertEqual(ask("a", "b", self.stats(a=(7, 9), b=(7, 9)),
+                             windows=False), "same")
+        self.assertEqual(ask("a", "b", self.stats(a=(7, 9), b=(7, 10)),
+                             windows=False), "different")
+        for table in ({"a": (0, 9), "b": (0, 9)}, {"a": (7, 0), "b": (7, 9)},
+                      {"a": None, "b": (7, 9)}):
+            self.assertEqual(ask("a", "b", self.stats(**table),
+                                 windows=False), "unknown", table)
+            self.assertFalse(savenet.same_identity(
+                "a", "b", self.stats(**table), windows=False))
+
     def ask(self, a, b, windows=True):
         return savenet.same_identity("a", "b", stat=self.stats(a=a, b=b),
                                      windows=windows)

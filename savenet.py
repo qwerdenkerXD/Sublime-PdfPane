@@ -181,24 +181,33 @@ def same_bytes(a, b):
         return False
 
 
-def same_identity(a, b, stat=os.stat, windows=os.name == "nt"):
+def identity_answer(a, b, stat=os.stat, windows=os.name == "nt"):
     """Are the existing files `a` and `b` one file, whatever their spellings
-    (D-12, design 14.23.17.18 E)? On Windows the low 32 bits of st_dev
-    (CPython's two encodings of the volume serial, F3) and the FULL st_ino
-    (the low 64 would pair ReFS's per-directory ids, c4); elsewhere both in
-    full. None of them may be zero, and a stat that fails is no answer:
-    False, "different" -- R34 found st_dev 0 for every 9p file, and a 9p
-    collision is real. `stat` is injectable."""
+    (D-12, design 14.23.17.18 E): "same", "different", or "unknown". On
+    Windows the low 32 bits of st_dev (CPython's two encodings of the
+    volume serial, F3) and the FULL st_ino (the low 64 would pair ReFS's
+    per-directory ids, c4); elsewhere both in full. A zero among them, or a
+    stat that fails, is "unknown": R34 found st_dev 0 for every 9p file, and
+    PermissionError on a \\wsl.localhost\...\mnt\c spelling. `stat` is
+    injectable."""
     try:
         sa, sb = stat(a), stat(b)
     except (OSError, ValueError):
-        return False
+        return "unknown"
     mask = 0xFFFFFFFF if windows else -1
     devs = (sa.st_dev & mask, sb.st_dev & mask)
     inos = (sa.st_ino, sb.st_ino)
     if not all(devs) or not all(inos):
-        return False
-    return devs[0] == devs[1] and inos[0] == inos[1]
+        return "unknown"
+    return "same" if devs[0] == devs[1] and inos[0] == inos[1] \
+        else "different"
+
+
+def same_identity(a, b, stat=os.stat, windows=os.name == "nt"):
+    """D-12's refusal: "same" only. "unknown" reads as "different" -- a 9p
+    collision is real -- and a Save As there takes the snapshot instead
+    (15e, identity_answer)."""
+    return identity_answer(a, b, stat, windows) == "same"
 
 
 def fold_case(text):

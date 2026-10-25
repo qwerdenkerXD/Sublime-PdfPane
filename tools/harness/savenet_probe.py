@@ -69,6 +69,7 @@ import tempfile
 import threading
 import time
 import traceback
+import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
@@ -806,6 +807,34 @@ def _names_in_model(name, pdf, path=os.path, scandir=None,
 
 
 savenet.names_the_pdf = _names_in_model
+
+# Spellings whose identity no stat can tell (15e; R34): NINEP's files read
+# st_dev 0, as every 9p file does; UNSTATTABLE's stat raises
+# PermissionError 13, as a \\wsl.localhost\...\mnt\c spelling does.
+NINEP, UNSTATTABLE = set(), set()
+_identity_answer = savenet.identity_answer
+
+
+def _model_stat(path):
+    if path in UNSTATTABLE:
+        raise PermissionError(13, "Permission denied", path)
+    st = os.stat(path)
+    if path in NINEP or os.path.realpath(path) in NINEP:
+        return types.SimpleNamespace(st_dev=0, st_ino=st.st_ino,
+                                     st_size=st.st_size,
+                                     st_mtime_ns=st.st_mtime_ns)
+    return st
+
+
+def _identity_in_model(a, b, stat=None, windows=os.name == "nt"):
+    # same_identity hands its own default (os.stat) on: the model's stat
+    # stands for the OS's either way; a test's own stat is kept.
+    if stat is None or stat is os.stat:
+        stat = _model_stat
+    return _identity_answer(a, b, stat, windows)
+
+
+savenet.identity_answer = _identity_in_model
 _only_page_lines = savenet.only_page_lines   # a row may wrap it (177, 192)
 
 
@@ -1533,6 +1562,8 @@ def reset():
     V.SAVES.clear()
     del STARTS[:]
     IGNORES_CASE.clear()
+    NINEP.clear()
+    UNSTATTABLE.clear()
     del LISTED[:]
     SHAPE[0] = None
     PARTIAL.clear()
@@ -7988,6 +8019,57 @@ def _():
     check("row 213 (d) a writer sharing reading only, over RESCUE_LIMIT: the "
           "T-child", not went and not tried and read(path) == before,
           "went=%s writes=%d/%d" % (went, landed, tried))
+
+
+@row(214)
+def _():
+    # 15e (A40; his decision 2026-10-25; the design's row 207, renumbered):
+    # a Save As onto an existing target whose identity is unknown. (a) A
+    # C:\ tab onto its \\wsl.localhost\...\mnt\c spelling (the model: the
+    # alias reaches the PDF, its stat raises PermissionError 13): the PDF
+    # snapshotted, Sublime's page lines land on it through the alias, the
+    # post puts it back byte-equal, D-12's line, no copy. (b) \\wsl$ against
+    # \\wsl.localhost for a 9p PDF (both read st_dev 0): the same. (c) A real
+    # different target of unknown identity: the snapshot dropped, the copy
+    # over the target as before, the PDF unchanged. Revert: no snapshot
+    # ((a), (b): the PDF left as page lines, row 33).
+    for case in ("(a) the mnt\\c spelling", "(b) a 9p alias",
+                 "(c) a different 9p file"):
+        reset()
+        path = copy_of("alias %s.pdf" % case[:3], SMALL)
+        before = read(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        place = folder()
+        spelled = os.path.join(place, "thesis.pdf")
+        if case.startswith("(c)"):
+            with open(spelled, "wb") as fh:
+                fh.write(b"his other file\n")
+            NINEP.update((spelled, path))
+        else:
+            os.symlink(path, spelled)
+            if case.startswith("(a)"):
+                UNSTATTABLE.add(spelled)
+            else:
+                NINEP.update((spelled, path))
+        got = []
+        printed = console(lambda: got.append(save_as(view, spelled)))
+        said = got[0]
+        run_for(1500)
+        if case.startswith("(c)"):
+            ok = (read(path) == before and is_pdf_any(spelled)
+                  and annots(spelled) == annots(path) + 1
+                  and not any("itself" in m for m in said))
+        else:
+            ok = (read(path) == before and view.file_name() == path
+                  and unwritten(view) == 1 and "it is back as it was" in printed
+                  and any("that is alias %s.pdf itself -- use ctrl+s to "
+                          "save it, or choose another name" % case[:3] in m
+                          for m in said))
+        check("row 214 %s: a Save As onto a target of unknown identity" % case,
+              ok, "pdf intact=%s name=%s annots %d/%d said=%r" % (
+                  read(path) == before, os.path.basename(view.file_name()),
+                  annots(path), annots(spelled), said[-2:]))
 
 
 @row(203)

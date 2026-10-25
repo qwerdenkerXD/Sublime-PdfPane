@@ -678,6 +678,8 @@ class _Gap:
         self.save_as = None     # (target, ours, the finished copy, existed,
         #                          the buffer's text Sublime is to write)
         self.reason = None      # a refusal's cause, as its line names it
+        self.alias = False      # a Save As onto a target of unknown
+        #                          identity, the PDF snapshotted (15e)
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -1745,6 +1747,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return self._refuse(view, ours, "other", gap, named=target,
                                 own=False)
         gap.kind = "save as"
+        # A target that may be the PDF under a spelling no stat can tell
+        # (15e, A40, his decision 2026-10-25): identity_answer "unknown" --
+        # a zero st_dev or st_ino (every 9p file, R34), or a stat that
+        # fails (C:\ against \\wsl.localhost\...\mnt\c). The PDF's bytes are
+        # kept, within RESCUE_LIMIT, before Sublime's write; the post looks
+        # at the PDF by its own spelling first (_alias_landed).
+        if os.path.lexists(target) \
+                and savenet.identity_answer(target, ours) == "unknown":
+            self._snapshot(view, ours)
+            gap.alias = view.id() in self._rescue
         # LAST, after write_copy: the buffer's text, which is what Sublime
         # is about to write (C1). Page lines by the test above, n - 1
         # newlines since the clear; the post judges the target against it
@@ -2043,6 +2055,48 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # not land): the decoys the pre took away are laid again (C1).
         V.relay_host(keyed)
 
+    def _alias_landed(self, view, gap):
+        """15e: a Save As onto a target of unknown identity, the PDF
+        snapshotted at its pre. At the post, BEFORE the outcome test, the
+        PDF is read by its own spelling: its head no longer %PDF means
+        Sublime's page lines went through the target to it. The snapshot
+        goes back, and the Save As ends refused with D-12's line -- the
+        copy does not go over, since the target is his PDF. Its head still
+        %PDF: the snapshot is dropped and the outcome test runs as before.
+        True if it ended the Save As."""
+        target, ours, made = gap.save_as[0], gap.save_as[1], gap.save_as[2]
+        saved = self._rescue.pop(gap.keyed, None)
+        if saved is None:
+            return False
+        path, blob = saved
+        try:
+            with open(path, "rb") as f:
+                if f.read(5).startswith(b"%PDF"):
+                    return False
+            with open(path, "wb") as f:
+                f.write(blob)
+        except OSError as e:
+            print("PdfPane: %s was overwritten through %s and could not be "
+                  "restored (%s)" % (os.path.basename(path), target, e))
+        else:
+            print("PdfPane: the Save As onto %s reached %s itself -- it is "
+                  "back as it was" % (target, os.path.basename(path)))
+        self._discard_copy(made)
+        try:
+            view.retarget(ours)
+        except Exception:
+            pass
+        message = ("PdfPane: that is %s itself -- use ctrl+s to save it, "
+                   "or choose another name" % os.path.basename(ours))
+        print(message)
+        # Sublime's write completed at the target and called the buffer
+        # saved: the document is read back, and K0 waits for it.
+        V.read_back(view)
+        V.keep_marked_dirty(view)
+        self._repair(view)
+        sublime.status_message(message)
+        return True
+
     @staticmethod
     def _read_cause_again(view, gap):
         """A refusal that found the PDF read-only asks why_unwritable again,
@@ -2087,6 +2141,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # Nothing below applies -- on_pre_save returned before it snapshotted
         # anything, because the document was never the destination.
         if gap.kind == "save as":
+            if gap.alias and self._alias_landed(view, gap):
+                return
             return self._finish_save_as(view, *gap.save_as)
         # A tab that could not even try its marks must not read clean over
         # them: dirty again BEFORE the put-back, whose retarget then meets
