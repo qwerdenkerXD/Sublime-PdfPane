@@ -1081,13 +1081,20 @@ class PdfPaneListener(sublime_plugin.EventListener):
             ours = view.settings().get("pdf_pane_path")
             if ours and self._is_save_as(view, ours):
                 return self._save_as_copy(view, ours)
+            if ours and self._in_flight([view]):
+                # A clone's pre came first and did this save's work for
+                # this tab (_unkeyed): the net does cover it.
+                return
             if ours:
                 # A save is reaching a PdfPane tab that the net does not
                 # recognise as one. Silence here reads as "the net held".
                 print("PdfPane: a save is reaching this tab and the rescue "
                       "net does not cover it -- pdf_pane_path is %r but the "
                       "tab reports %r" % (ours, view.file_name()))
-            return
+                return
+            path = self._unkeyed(view)
+            if path is None:
+                return
         # THE DIVERT FIRST, which is not where it used to be. The flush
         # below changes the PDF on disk, and Sublime WATCHES the file a view
         # is pointed at: doing that while this tab still named the document
@@ -1159,6 +1166,72 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except OSError as e:
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
+
+    def _in_flight(self, views):
+        """Is a save of ours under way for any of these views: diverted, or
+        a Save As waiting for its post?"""
+        return any(other.id() in self._diverted
+                   or other.id() in self._saving_as for other in views)
+
+    def _unkeyed(self, view):
+        """A save of a view that carries no key: is its buffer PdfPane's
+        all the same? The path to protect if so, after the divert; None to
+        let the save go on (save-net design 14.23.17.19 I1).
+
+        A Split View clone of a PdfPane tab carries no pdf_pane_* setting.
+        While its original is open, the original's own pre diverts the
+        buffer's write before the clone's comes (R3). MEASURED on 7356f85
+        (the rig's CLOSE-SELECTED runs, 3/3 on every arm): once the
+        original is closed -- plain ctrl+w, or Close Selected Tabs, which
+        fires no close hook -- a save of the clone (ctrl+s is Sublime's own
+        there, Save All, a focus-lost save) wrote its page lines over the
+        PDF, 138 bytes of newlines. So the buffer is PdfPane's when
+          1. an OPEN view of it is keyed: this pre acts for that view, in
+             whichever order Sublime runs the two;
+          2. a Viewer of it outlives its view: a close with no hook;
+          3. it holds page lines or the PDF's own bytes, read-only, saving
+             to a PDF (V.pages_over_pdf), which needs no state at all.
+        Open means listed in a window's views, never is_valid(), which
+        4213 answers True for a closed view (R17). Then the save is diverted
+        FIRST, before the snapshot: over RESCUE_LIMIT, or with the PDF gone,
+        there is no snapshot, and the divert needs none. The marks of a
+        closed original are not written here -- only the PDF is kept.
+
+        A raise in the recognition diverts a save named after a PDF and
+        lets any other go on: a fault here never breaks a text save."""
+        name = view.file_name()
+        if not name:
+            return None
+        try:
+            if self._in_flight(V.buffer_views(view)):
+                return None             # another view's pre did the work
+            keyed = V.live_keyed(view)
+            ours = keyed is None and (V.orphan_of(view) is not None
+                                      or V.pages_over_pdf(view))
+        except Exception:
+            traceback.print_exc()
+            keyed, ours = None, self._names_a_pdf(name)
+        if keyed is not None:
+            return self.on_pre_save(keyed)
+        if not ours:
+            return None
+        self._divert(view, name)
+        if view.id() in self._diverted:     # else _divert said why not
+            message = ("PdfPane: this tab is a leftover view of %s, not a "
+                       "PdfPane tab -- the save was diverted and %s is "
+                       "unchanged" % ((os.path.basename(name),) * 2))
+            print(message)
+            sublime.status_message(message)
+        return name
+
+    @staticmethod
+    def _names_a_pdf(name):
+        """V.is_pdf_file, for the fault path: False if it raises too."""
+        try:
+            return V.is_pdf_file(name)
+        except Exception:
+            traceback.print_exc()
+            return False
 
     def _is_save_as(self, view, ours):
         """Is this save headed somewhere other than our document?
@@ -1438,9 +1511,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print(message)
             return sublime.status_message(message)
         try:
+            # The header as mutool reads it, anywhere in the first 1024
+            # bytes: a PDF with a byte order mark or junk before "%PDF"
+            # (which mutool opens) was rewritten and called undone.
             with open(path, "rb") as f:
-                head = f.read(5)
-            if head.startswith(b"%PDF"):
+                head = f.read(V.PDF_HEAD)
+            if V.has_pdf_header(head):
                 return                      # the save did not reach the file
             with open(path, "wb") as f:
                 f.write(blob)

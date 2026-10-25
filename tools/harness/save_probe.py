@@ -365,6 +365,348 @@ listener.on_pre_save(nameless)
 check("a tab with no file name reaches no flush -- the old default",
       starved.flushed == 0)
 
+# ----------------------------------------------------------------------
+# 5. a Split View clone its original left behind (design 14.23.17.19 I1)
+# ----------------------------------------------------------------------
+# MEASURED on master 7356f85 (v314rig, CLOSE-SELECTED, 3/3 on every arm):
+# a clone of a PdfPane tab carries no pdf_pane_* setting, and once the
+# original is closed -- plain ctrl+w, or Close Selected Tabs, which fires no
+# close hook at all -- a save of the clone wrote its page lines over the
+# PDF: 138 B of CRLF newlines. Nothing here asks the refusal: the clone's
+# ctrl+s is Sublime's own save, so on_pre_save is all there is.
+#
+# The model: one buffer, its name and text shared by its views, as
+# Sublime's are -- retarget() renames the BUFFER, and naming a file that
+# exists reads it into the buffer, which Sublime does without calling it a
+# reload (measured 2026-08-26). A save runs every open view's pre, writes
+# the text to the buffer's name, then every post. A closed view leaves
+# window.views(); whether buffer().views() and its settings still answer
+# for it is modelled both ways (R17 measured is_valid() True after ctrl+w).
+
+
+class Buffer:
+    _next = [100]
+
+    def __init__(self, name, text):
+        self.name, self.text = name, text
+        self.views = []                 # every view made on it, closed too
+        self.id = Buffer._next[0]
+        Buffer._next[0] += 1
+
+    def save(self, first=None, skip=None):
+        """Sublime's save of this buffer: the pres, the write, the posts.
+        `first` runs its hooks before the other open views'; `skip`'s
+        never come (a hypothetical: every measured save ran them all)."""
+        order = sorted((v for v in self.open_views() if v is not skip),
+                       key=lambda v: v is not first)
+        for view in order:
+            listener.on_pre_save(sublime.fresh(view))
+        with open(self.name, "wb") as handle:
+            handle.write(self.text.replace("\n", "\r\n").encode("utf-8"))
+        for view in order:
+            listener.on_post_save(sublime.fresh(view))
+        sublime.drain()
+
+    def open_views(self):
+        return [v for v in self.views if v.open]
+
+
+class PaneView:
+    _next = [1000]
+
+    def __init__(self, store, read_only=True):
+        self.store = store
+        store.views.append(self)
+        self.open = True
+        self.read_only = read_only
+        self._s = sublime._Settings()
+        self.id_ = PaneView._next[0]
+        PaneView._next[0] += 1
+
+    def clone(self):
+        """Split View: a second view on the buffer, carrying no pdf_pane_*
+        setting (measured: 14.23.17.3) and read-only like its original."""
+        return PaneView(self.store, self.read_only)
+
+    def id(self): return self.id_
+    def buffer_id(self): return self.store.id
+    def buffer(self): return self
+    def views(self):                    # Buffer.views(), closed ones linger
+        return [sublime.fresh(v) for v in self.store.views]
+    def is_valid(self): return True     # R17: True after a close as well
+    def window(self): return WINDOW if self.open else None
+    def file_name(self): return self.store.name
+    def settings(self): return self._s
+    def is_read_only(self): return self.read_only
+    def is_dirty(self): return True
+    def set_status(self, k, v): pass
+    def erase_status(self, k): pass
+    def size(self): return len(self.store.text)
+
+    def substr(self, region):
+        return self.store.text[region.begin():region.end()]
+
+    def find(self, pattern, start, flags=0):
+        import re
+        found = re.compile(pattern).search(self.store.text, start)
+        return sublime.Region(found.start(), found.end()) if found \
+            else sublime.Region(-1, -1)
+
+    def line(self, point):
+        text = self.store.text
+        begin = text.rfind("\n", 0, point) + 1
+        end = text.find("\n", point)
+        return sublime.Region(begin, len(text) if end < 0 else end)
+
+    def retarget(self, name):
+        if not self.open:
+            return                      # a closed view's call acts on nothing
+        self.store.name = name
+        if os.path.isfile(name):
+            with open(name, "rb") as handle:
+                self.store.text = handle.read().decode("latin-1")
+
+
+class PaneWindow:
+    def id(self): return 7
+    def views(self, include_transient=False):
+        return [sublime.fresh(v) for b in BUFFERS for v in b.open_views()]
+    def active_view(self): return None
+
+
+WINDOW = PaneWindow()
+BUFFERS = []
+sublime._windows[:] = [WINDOW]
+V.VIEWERS.clear()                       # section 4's fakes are not Viewers
+
+# Every raise the net prints. A route that raised would still divert a
+# save named .pdf -- the fault path -- and pass every check below without
+# the route working: so the arms are checked to have taken none.
+FAULTS = []
+_print_exc = P.traceback.print_exc
+
+
+def counted_print_exc(*args, **kwargs):
+    FAULTS.append(sys.exc_info()[1])
+    _print_exc(*args, **kwargs)
+
+
+P.traceback.print_exc = counted_print_exc
+
+
+class ClosingViewer:
+    """What on_pre_close and the net ask of a Viewer: nothing pending."""
+
+    def __init__(self, view, path):
+        self.view, self.path, self.pending = view, path, []
+        self._shared_key = ("buffer", view.buffer_id())
+
+    def close(self):
+        V.VIEWERS.pop(self.view.id(), None)
+
+    def ensure_buffer(self):
+        # A Viewer's repair: one line per page again, in the shared buffer.
+        self.view.store.text = PAGES
+
+
+PAGES = "\n" * 69                       # 69 pages, as the rig's c.pdf
+
+
+def a_pdf(name="c.pdf", body=None):
+    path = os.path.join(tmp, name)
+    with open(path, "wb") as handle:
+        handle.write(ORIGINAL if body is None else body)
+    return path
+
+
+def keyed_tab(path, text=PAGES):
+    store = Buffer(path, text)
+    BUFFERS.append(store)
+    tab = PaneView(store)
+    tab.settings().set("pdf_pane", True)
+    tab.settings().set("pdf_pane_path", path)
+    V.VIEWERS[tab.id()] = ClosingViewer(tab, path)
+    return tab, tab.clone()
+
+
+def close(view, hooks=True, forget=False):
+    """ctrl+w (hooks) or Close Selected Tabs (no hook, the Viewer left
+    behind). `forget`: the closed view's settings read empty, as F1 saw
+    them by +215 ms, and buffer().views() no longer lists it."""
+    if hooks:
+        listener.on_pre_close(sublime.fresh(view))
+    view.open = False
+    if forget:
+        view.settings().clear()
+        view.store.views.remove(view)
+
+
+def unchanged(path, body=None):
+    return open(path, "rb").read() == (ORIGINAL if body is None else body)
+
+
+for label, hooks, forget, reload in (
+        ("ctrl+w on the original", True, False, False),
+        ("Close Selected Tabs (no hook, its Viewer left)", False, False,
+         False),
+        ("no hook, the closed view's keys read empty", False, True, False),
+        ("no hook, then a plugin reload empties VIEWERS", False, False,
+         True)):
+    pdf = a_pdf()
+    tab, clone = keyed_tab(pdf)
+    close(tab, hooks, forget)
+    if reload:
+        V.VIEWERS.clear()
+    MESSAGES[:] = []
+    clone.store.save()
+    check("%s: a save of the clone leaves the PDF" % label, unchanged(pdf),
+          "%d bytes" % os.path.getsize(pdf))
+    check("  and the status line says so",
+          any("leftover view of c.pdf" in m for m in MESSAGES),
+          repr(MESSAGES[:1]))
+    check("  and the clone names the PDF again", clone.file_name() == pdf,
+          clone.file_name())
+    # The put-back read the PDF into the buffer (nothing repairs a clone):
+    # the buffer now holds its bytes, and a second save must not write
+    # them back as text either (the attack's F5).
+    clone.store.save()
+    check("  and a second save, over the PDF's bytes read back, too",
+          unchanged(pdf), "%d bytes" % os.path.getsize(pdf))
+    check("  and nothing is left diverted or held",
+          not listener._diverted and not listener._rescue)
+    V.VIEWERS.clear()
+
+# The work does not depend on the hooks' order: with the original still
+# open, the clone's pre coming FIRST (a dragged tab, unmeasured) acts for
+# it, and the original's own pre then finds its save diverted already.
+pdf = a_pdf()
+tab, clone = keyed_tab(pdf)
+MESSAGES[:] = []
+clone.store.save(first=clone)
+check("the clone's pre first, the original open: the PDF is left",
+      unchanged(pdf), "%d bytes" % os.path.getsize(pdf))
+check("  and both name the PDF again, nothing left diverted",
+      tab.file_name() == pdf and not listener._diverted
+      and not listener._rescue)
+tab.store.save(first=tab)
+check("the original's pre first, as measured: the PDF is left",
+      unchanged(pdf))
+tab.store.save(skip=tab)
+check("and if the open original's own pre never came, the clone's acts",
+      unchanged(pdf), "%d bytes" % os.path.getsize(pdf))
+# Its post never comes either, so the divert is the original's until the
+# five-second timer puts the name back, as for any save without a post.
+sublime.drain_delayed()
+check("  and the timer puts the name back", tab.file_name() == pdf
+      and not listener._diverted, tab.file_name())
+V.VIEWERS.clear()
+
+# Two clones left behind: the second view's pre comes while the first has
+# the buffer on the decoy, and must not divert it a second time -- that
+# would put the buffer back on the first decoy, a deleted file, not the PDF.
+pdf = a_pdf()
+tab, clone = keyed_tab(pdf)
+other = clone.clone()
+close(tab, hooks=False)
+clone.store.save()
+check("two clones, no hook: the PDF is left and the buffer names it",
+      unchanged(pdf) and clone.file_name() == pdf, clone.file_name())
+V.VIEWERS.clear()
+
+# A PDF bigger than the snapshot's limit is diverted all the same: the
+# divert needs no snapshot, and over the limit a clone's save is the
+# measured loss at its worst.
+limit = listener.RESCUE_LIMIT
+P.PdfPaneListener.RESCUE_LIMIT = 16
+pdf = a_pdf()
+tab, clone = keyed_tab(pdf)
+close(tab)
+clone.store.save()
+P.PdfPaneListener.RESCUE_LIMIT = limit
+check("over RESCUE_LIMIT, the clone's save still leaves the PDF",
+      unchanged(pdf), "%d bytes" % os.path.getsize(pdf))
+check("  and names it again", clone.file_name() == pdf)
+
+# Recognised by content, with no PdfPane state at all: the name in any
+# case, a header within the first 1024 bytes whatever the name, and a
+# deleted PDF, which a save must not bring back as page lines.
+BOM = b"\xef\xbb\xbf" + ORIGINAL
+for name, body, what in (("C.PDF", None, "a .PDF in capitals"),
+                         ("c.bin", BOM, "no .pdf, a BOM before %PDF"),
+                         ("gone.pdf", None, "a deleted .pdf")):
+    pdf = a_pdf(name, body)
+    tab, clone = keyed_tab(pdf)
+    close(tab)
+    if name == "gone.pdf":
+        os.unlink(pdf)
+    clone.store.save()
+    if name == "gone.pdf":
+        check("%s: no page lines brought back" % what,
+              not os.path.exists(pdf))
+    else:
+        check("%s: the PDF is left" % what, unchanged(pdf, body))
+
+# The controls: what is not PdfPane's saves as it always did.
+def plain(name, text, read_only, body=None):
+    path = a_pdf(name, body) if body is not None else os.path.join(tmp, name)
+    store = Buffer(path, text)
+    BUFFERS.append(store)
+    return PaneView(store, read_only), path
+
+
+view, path = plain("notes.txt", "my text\n", False)
+view.store.save()
+check("an ordinary text save is written",
+      open(path, "rb").read() == b"my text\r\n")
+view, path = plain("raw.pdf", "%PDF-1.4 as text\n", False, ORIGINAL)
+view.store.save()
+check("a PDF opened as text, writable, saves normally",
+      open(path, "rb").read() == b"%PDF-1.4 as text\r\n")
+view, path = plain("blank.txt", "\n\n\n", True)
+view.store.save()
+check("a read-only buffer of blank lines named .txt is written",
+      open(path, "rb").read() == b"\r\n\r\n\r\n")
+
+check("no arm above took the recognition's fault path", not FAULTS,
+      repr(FAULTS[:3]))
+
+# A fault in the recognition refuses a PDF's save and nothing else.
+real = getattr(V, "live_keyed", None)
+
+
+def planted(view):
+    raise RuntimeError("planted")
+
+
+V.live_keyed = planted
+view, path = plain("fault.txt", "text\n", False)
+view.store.save()
+check("a raise in recognition lets a text save go on",
+      open(path, "rb").read() == b"text\r\n")
+pdf = a_pdf("fault.pdf")
+view = PaneView(Buffer(pdf, "anything\n"), False)
+BUFFERS.append(view.store)
+view.store.save()
+check("and refuses a save named after a PDF", unchanged(pdf))
+check("  both by the planted raise",
+      [str(fault) for fault in FAULTS] == ["planted", "planted"],
+      repr(FAULTS))
+V.live_keyed = real
+del FAULTS[:]
+
+# The belt reads the header as mutool does (a6b728d): a BOM-prefixed PDF
+# a diverted save never touched is left alone and not called undone.
+pdf = a_pdf("bom.pdf", BOM)
+tab, clone = keyed_tab(pdf)
+MESSAGES[:] = []
+tab.store.save(first=tab)
+check("a BOM before %PDF: the belt says nothing was undone",
+      unchanged(pdf, BOM) and not any("undone" in m for m in MESSAGES),
+      repr(MESSAGES[-1:]))
+V.VIEWERS.clear()
+P.traceback.print_exc = _print_exc
+check("and no fault after the plant", not FAULTS, repr(FAULTS[:3]))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

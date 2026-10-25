@@ -982,6 +982,111 @@ def for_view(view):
     return VIEWERS.get(view.id()) if view else None
 
 
+# ------------------------------------- a PdfPane buffer its keyed tab left
+# A Split View clone of a PdfPane tab carries no pdf_pane_* setting, so the
+# save net never knew it. MEASURED on 7356f85 (save-net design 14.23.17.19
+# I; the rig's CLOSE-SELECTED runs, 3/3 on every arm): once the original is
+# closed -- plain ctrl+w, or Close Selected Tabs, which fires no close hook
+# at all -- a save of the clone wrote its page lines over the PDF. These
+# answer, at the clone's on_pre_save, whether its buffer is PdfPane's all
+# the same; pdfpane.py's _unkeyed then diverts the save.
+
+# How far into a file its PDF header is looked for: mutool opens a PDF with
+# a byte order mark, blanks, a PJL header or other junk before it (measured
+# for the save net, F2), and 1024 bytes is the PDF specification's own
+# allowance.
+PDF_HEAD = 1024
+
+
+def has_pdf_header(head):
+    """Do these first bytes of a file hold "%PDF", in either case, within
+    PDF_HEAD of them? Sublime's write of the page lines never does."""
+    return b"%pdf" in bytes(head[:PDF_HEAD]).lower()
+
+
+def is_pdf_file(path):
+    """Is `path` a PDF's: named .pdf in any case, or a file holding a PDF
+    header. A missing .pdf is one -- a save must not bring a deleted PDF
+    back as page lines."""
+    if not path:
+        return False
+    if path.casefold().endswith(".pdf"):
+        return True
+    try:
+        with open(path, "rb") as handle:
+            return has_pdf_header(handle.read(PDF_HEAD))
+    except OSError:
+        return False
+
+
+def buffer_views(view):
+    """Every view Sublime lists on `view`'s buffer; a fake with no
+    buffer() is alone on its buffer. Not proof that a view is open: a
+    closed one may still be listed, and answer is_valid() True with its
+    settings readable (R17, 4213) -- open_ids() is."""
+    buffer = getattr(view, "buffer", None)
+    views = buffer().views() if buffer is not None else []
+    return views or [view]
+
+
+def open_ids():
+    """The ids of every view open in a window, a transient preview
+    included: the one test of a view's being open that a close passes."""
+    return {other.id() for window in sublime.windows()
+            for other in window.views(include_transient=True)}
+
+
+def live_keyed(view):
+    """An open view of `view`'s buffer, other than it, that carries
+    pdf_pane_path; else None."""
+    keyed = [other for other in buffer_views(view)
+             if other.id() != view.id()
+             and other.settings().get("pdf_pane_path")]
+    if not keyed:
+        return None
+    live = open_ids()
+    return next((other for other in keyed if other.id() in live), None)
+
+
+def orphan_of(view):
+    """A Viewer of `view`'s buffer whose own view is closed -- a close that
+    fires no hook leaves it until its next poll -- else None."""
+    key = _buffer_key(view)
+    held = [viewer for viewer in list(VIEWERS.values())
+            if viewer._shared_key == key and viewer.view.id() != view.id()]
+    if not held:
+        return None
+    live = open_ids()
+    return next((viewer for viewer in held
+                 if viewer.view.id() not in live), None)
+
+
+def pages_over_pdf(view):
+    """Is `view` PdfPane's buffer by what it holds, which needs no PdfPane
+    state (a plugin reload empties VIEWERS): read-only, as no text a user
+    edits is; one line per page -- whitespace, but for at most the find
+    panel's host line -- or the PDF's own bytes, which a put-back reads
+    into a buffer no Viewer repairs; and saving to a PDF (is_pdf_file).
+    Each test only if the one before held."""
+    if not view.is_read_only():
+        return False
+    first = view.find(r"\S", 0)
+    if first is not None and first.begin() >= 0:
+        second = view.find(r"\S", view.line(first.begin()).end())
+        if second is not None and second.begin() >= 0 \
+                and not _pdf_bytes_in(view):
+            return False
+    return is_pdf_file(view.file_name())
+
+
+def _pdf_bytes_in(view):
+    """Does the buffer begin as a PDF does: its first line, past a byte
+    order mark and blanks, starting %PDF."""
+    head = view.substr(sublime.Region(0, min(view.size(), PDF_HEAD)))
+    first = head.split("\n", 1)[0].lstrip("﻿ \t\r\x00")
+    return first.upper().startswith("%PDF")
+
+
 def reader_state(view):
     """Can this PdfPane tab's document be printed now? From what is held here.
 
@@ -2003,9 +2108,7 @@ class Viewer:
         share it. View.buffer() and Buffer.views() are build 4081, below
         the floor; a probe's fake with no buffer() is alone on its buffer.
         """
-        buffer = getattr(self.view, "buffer", None)
-        views = buffer().views() if buffer is not None else []
-        return views or [self.view]
+        return buffer_views(self.view)
 
     @property
     def host_page(self):
