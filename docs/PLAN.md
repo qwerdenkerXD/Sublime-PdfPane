@@ -194,16 +194,24 @@ means listed in a window's `views(include_transient=True)`, never `is_valid()`, 
 close), a Viewer whose view is closed, or its content (read-only, page lines or the PDF's own bytes, saving to a
 `.pdf` in any case, a missing one included, or a file with `%PDF` in its first 1024 bytes). With an open keyed view
 it acts for that view; otherwise the save is diverted to a decoy BEFORE the snapshot, so a PDF over `RESCUE_LIMIT` or
-one that is gone is diverted too, and the status line says the tab is a leftover view. A raise in the recognition
-diverts a save named after a PDF and lets any other go on. The belt now reads the header as mutool does (a BOM before
-`%PDF` was rewritten and called "undone"). `save_probe.py` section 5 models one buffer under several views; 21 of its
-68 checks fail on `7356f85`, and each part of the fix, reverted alone, fails one of them. **Declared limits:** no
+one that is gone is diverted too, and the status line says the tab is a leftover view. With no room for a decoy (a
+full temp folder) the save is pointed at a file under a folder that cannot exist, under the package's own path, so
+Sublime's write fails ("Unable to save") and nothing reaches the PDF; the name comes back at the post or on the
+five-second timer. A raise in the recognition diverts a save named after a PDF and lets any other go on. The belt
+first compares the file with its snapshot (an untouched PDF with a BOM before `%PDF` was rewritten and called
+"undone"), then master's own five-byte head test: a search for "%pdf" further in, tried in the first round, read page
+lines holding the find panel's host line for a search of `%PDF` as a PDF and left them over it (the review's F1).
+`save_probe.py` section 5 models one buffer under several views; 25 of its 74 checks fail on `7356f85`, and each part
+of the fix, reverted alone, fails one of them (`orphan_of` by a clone whose read-only flag another package cleared).
+**Declared limits:** no
 adoption (I2): the clone is not made a PdfPane tab, and a closed original's unsaved marks are not saved through it,
 only the PDF is kept. A Save As from such a clone is diverted too: nothing is written, and the clone keeps the new
 name. What the clone shows after the put-back reads the PDF into it (no Viewer repairs it; auto-open may replace it,
 §14.23.17.19 C) is unmeasured on master. The keyed tab's own holes in the list below (File ▸ Save over
 `RESCUE_LIMIT`, after a delete, after a rename) are untouched: its body still diverts only after a snapshot, and a
-rename still reads as a Save As. Not run on the rig yet. Evidence: `~/.claude-scratch/pdfpane/master-i1/evidence/`.
+rename still reads as a Save As. A false diversion, contrived: a read-only buffer holding a single non-blank line,
+saved to a name ending `.pdf`, reads as page lines and is not written (it says "leftover view"). Not run on the rig
+yet; the refusal path's "Unable to save" is the save net's rig measurement, not master's. Evidence: `~/.claude-scratch/pdfpane/master-i1/evidence/`.
 
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's
