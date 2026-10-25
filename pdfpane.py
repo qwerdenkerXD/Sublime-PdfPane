@@ -2175,7 +2175,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         path, blob = saved
         try:
             with open(path, "rb") as f:
-                if f.read(5).startswith(b"%PDF"):
+                # A header anywhere in the first 1024 bytes, as mutool reads
+                # one (the attack on 15g, F2): a PDF with a byte order mark
+                # before it is still his PDF.
+                if savenet.has_pdf_header(f.read(savenet.PDF_HEAD)):
                     return False
             with open(path, "wb") as f:
                 f.write(blob)
@@ -2280,8 +2283,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return sublime.status_message(message)
         try:
             with open(path, "rb") as f:
-                head = f.read(5)
-            if head.startswith(b"%PDF"):
+                head = f.read(savenet.PDF_HEAD)
+            if savenet.has_pdf_header(head):
                 return                      # the save did not reach the file
             with open(path, "wb") as f:
                 f.write(blob)

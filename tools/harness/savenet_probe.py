@@ -8152,6 +8152,53 @@ def _():
                   annots(path), annots(spelled), said[-2:]))
 
 
+@row(218)
+def _():
+    # 15g, the attack's side note (F2 there): the belt and 15e's alias
+    # check read a PDF by a header anywhere in its first 1024 bytes, as
+    # mutool does, not by five bytes at its head. Over a PDF with a byte
+    # order mark before its header: (a) a File > Save with nothing to write
+    # leaves the PDF untouched -- no write, no "undone" line; (b) a Save As
+    # onto a different 9p file of unknown identity (row 214 (c)) goes over
+    # it, not refused as "that is X itself". Reverts: the belt's five
+    # bytes; the alias check's five bytes.
+    reset()
+    path = copy_of("bom belt.pdf", SMALL)
+    data = read(path)
+    with open(path, "wb") as fh:
+        fh.write(b"\xef\xbb\xbf" + data)
+    view, viewer = open_tab(path)
+    before, stamp = read(path), os.stat(path).st_mtime_ns
+    printed = console(lambda: (menu_save(view), run_for(2500)))
+    check("row 218 (a) a PDF with a byte order mark, File > Save with nothing "
+          "to write: the PDF untouched, nothing said undone",
+          read(path) == before and os.stat(path).st_mtime_ns == stamp
+          and "was undone" not in printed,
+          "same=%s stamp=%s undone=%s" % (
+              read(path) == before, os.stat(path).st_mtime_ns == stamp,
+              "was undone" in printed))
+    reset()
+    path = copy_of("bom alias.pdf", SMALL)
+    data = read(path)
+    with open(path, "wb") as fh:
+        fh.write(b"\xef\xbb\xbf" + data)
+    before = read(path)
+    view, viewer = open_tab(path)
+    spelled = os.path.join(folder(), "thesis.pdf")
+    with open(spelled, "wb") as fh:
+        fh.write(b"his other file\n")
+    NINEP.update((spelled, path))
+    # No mark: mutool writes none into a repaired file ("Can't do
+    # incremental writes on a repaired file"), so the copy is the PDF's.
+    said = save_as(view, spelled)
+    run_for(1500)
+    check("row 218 (b) a PDF with a byte order mark, Save As onto a different "
+          "file of unknown identity: the copy goes over it, the PDF unchanged",
+          read(path) == before and read(spelled) == before
+          and not any("itself" in m for m in said),
+          "same=%s copy=%s said=%r" % (
+              read(path) == before, read(spelled) == before, said[-2:]))
+
 def close_as_4213(view, order, heir=None, listed=False):
     """A close as 4213 runs it (R17, R17-REAL): on_pre_close; on_close 20 ms
     later; and the closed view still answers is_valid() with its settings

@@ -2206,6 +2206,16 @@ class TestTheSaveNet(unittest.TestCase):
                      "retarget"):
             self.assertNotIn(work, protect)
 
+    def test_a_pdf_is_read_by_its_header_within_1024_bytes(self):
+        """15g (the attack's F2 and its side note): the belt and 15e's alias
+        check ask savenet.has_pdf_header of the first PDF_HEAD bytes; no
+        five-byte head test is left in the save code."""
+        for name in ("PdfPaneListener._finish", "PdfPaneListener._alias_landed"):
+            code = _code(self.PDFPANE[name])
+            self.assertIn("savenet.has_pdf_header(", code, name)
+            self.assertIn("savenet.PDF_HEAD", code, name)
+            self.assertNotIn("read(5)", code, name)
+
     def test_the_orphan_hands_over_before_its_is_valid_test(self):
         """15g, I2 (C-57, C-59; the attack's F1): the orphan's poll asks
         liveness FIRST, by the view's id, before the is_valid() test that
