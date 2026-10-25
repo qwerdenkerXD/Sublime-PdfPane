@@ -1050,6 +1050,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
     # _save_as_copy: the copy is written in on_post_save, not on_pre_save.
     _saving_as = {}
     RESCUE_LIMIT = 256 * 1024 * 1024
+    # Where a save is pointed when no decoy can be made (a full temp
+    # folder): a file under a folder that cannot exist, under the package's
+    # own path -- a zip once installed, a folder unpacked. Sublime's write
+    # there fails ("Unable to save") and creates nothing, as the save net's
+    # rig measured for both (its T-child). Never the document's folder.
+    REFUSAL = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "pdfpane-not-saved", "not-saved")
 
     def _pdf_of(self, view):
         """The PDF this tab shows, from the SETTING rather than the Viewer.
@@ -1194,7 +1201,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Open means listed in a window's views, never is_valid(), which
         4213 answers True for a closed view (R17). Then the save is diverted
         FIRST, before the snapshot: over RESCUE_LIMIT, or with the PDF gone,
-        there is no snapshot, and the divert needs none. The marks of a
+        there is no snapshot, and the divert needs none. With no room for a
+        decoy the save is refused instead (_refuse_write). The marks of a
         closed original are not written here -- only the PDF is kept.
 
         A raise in the recognition diverts a save named after a PDF and
@@ -1216,13 +1224,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if not ours:
             return None
         self._divert(view, name)
-        if view.id() in self._diverted:     # else _divert said why not
+        if view.id() not in self._diverted:     # _divert said why not
+            self._refuse_write(view, name)
+        diverted = self._diverted.get(view.id())
+        if diverted is not None:
             message = ("PdfPane: this tab is a leftover view of %s, not a "
-                       "PdfPane tab -- the save was diverted and %s is "
-                       "unchanged" % ((os.path.basename(name),) * 2))
+                       "PdfPane tab -- the save was %s and %s is unchanged"
+                       % (os.path.basename(name),
+                          "refused" if diverted[1] == self.REFUSAL
+                          else "diverted", os.path.basename(name)))
             print(message)
             sublime.status_message(message)
         return name
+
+    def _refuse_write(self, view, name):
+        """No decoy could be made: point the view at REFUSAL, where
+        Sublime's write fails and nothing reaches the PDF. Recorded as a
+        divert, so the post -- or the timer, if a failed save brings none --
+        puts the name back."""
+        try:
+            view.retarget(self.REFUSAL)
+        except Exception as e:              # an API that grew a guard
+            return print("PdfPane: could not refuse the save (%s)" % e)
+        self._diverted[view.id()] = (name, self.REFUSAL)
+        sublime.set_timeout(lambda: self._undivert(view, quiet=True), 5000)
 
     @staticmethod
     def _names_a_pdf(name):
@@ -1446,8 +1471,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
                   % (os.path.basename(path), e))
         landed = 0
         try:
-            landed = os.path.getsize(temp)
-            os.unlink(temp)
+            if temp != self.REFUSAL:            # nothing is ever there
+                landed = os.path.getsize(temp)
+                os.unlink(temp)
         except OSError:
             pass
         # Putting the name back makes Sublime read the file into the
@@ -1511,12 +1537,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print(message)
             return sublime.status_message(message)
         try:
-            # The header as mutool reads it, anywhere in the first 1024
-            # bytes: a PDF with a byte order mark or junk before "%PDF"
-            # (which mutool opens) was rewritten and called undone.
+            # The snapshot's own bytes first: an untouched PDF with a byte
+            # order mark or junk before "%PDF" (which mutool opens) was
+            # rewritten and called undone. Then the head, as it always was
+            # -- never a search for "%pdf" further in, which the find
+            # panel's host line holds for a search of it.
             with open(path, "rb") as f:
-                head = f.read(V.PDF_HEAD)
-            if V.has_pdf_header(head):
+                contents = f.read(len(blob) + 1)
+            if contents == blob or contents.startswith(b"%PDF"):
                 return                      # the save did not reach the file
             with open(path, "wb") as f:
                 f.write(blob)

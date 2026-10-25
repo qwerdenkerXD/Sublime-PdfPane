@@ -401,11 +401,18 @@ class Buffer:
                        key=lambda v: v is not first)
         for view in order:
             listener.on_pre_save(sublime.fresh(view))
-        with open(self.name, "wb") as handle:
-            handle.write(self.text.replace("\n", "\r\n").encode("utf-8"))
+        try:
+            with open(self.name, "wb") as handle:
+                handle.write(self.text.replace("\n", "\r\n")
+                             .encode("utf-8"))
+        except OSError:
+            # "Unable to save": and no post, the harsher reading of a save
+            # that failed outright (master's _divert has a timer for it).
+            return False
         for view in order:
             listener.on_post_save(sublime.fresh(view))
         sublime.drain()
+        return True
 
     def open_views(self):
         return [v for v in self.views if v.open]
@@ -666,6 +673,70 @@ view, path = plain("blank.txt", "\n\n\n", True)
 view.store.save()
 check("a read-only buffer of blank lines named .txt is written",
       open(path, "rb").read() == b"\r\n\r\n\r\n")
+
+# A Viewer left behind decides alone when the content cannot: another
+# package cleared the clone's read-only flag (orphan_of).
+pdf = a_pdf()
+tab, clone = keyed_tab(pdf)
+close(tab, hooks=False)
+clone.read_only = False
+clone.store.save()
+check("no hook, the clone made writable: the orphan Viewer keeps the PDF",
+      unchanged(pdf), "%d bytes" % os.path.getsize(pdf))
+V.VIEWERS.clear()
+
+# No room for a decoy (a full temp folder), over the limit so no snapshot
+# either (the review's R3): the save is pointed where it cannot land, and
+# the name comes back on the timer, a failed save having no post.
+pdf = a_pdf("noroom.pdf")
+tab, clone = keyed_tab(pdf)
+close(tab)
+real_mkstemp = P.tempfile.mkstemp
+
+
+def no_room(*args, **kwargs):
+    raise OSError(28, "No space left on device")
+
+
+P.tempfile.mkstemp = no_room
+P.PdfPaneListener.RESCUE_LIMIT = 1
+MESSAGES[:] = []
+try:
+    wrote = clone.store.save()
+finally:
+    P.tempfile.mkstemp = real_mkstemp
+    P.PdfPaneListener.RESCUE_LIMIT = limit
+check("no room for a decoy, over the limit: the save fails, the PDF is left",
+      unchanged(pdf) and wrote is False, "%d bytes, wrote %r"
+      % (os.path.getsize(pdf), wrote))
+check("  and the status line says refused",
+      any("save was refused" in m for m in MESSAGES), repr(MESSAGES[:1]))
+refusal = getattr(listener, "REFUSAL", None)
+check("  and nothing is made where it was pointed", refusal is not None
+      and not os.path.exists(os.path.dirname(refusal)), repr(refusal))
+sublime.drain_delayed()
+check("  and the timer puts the name back", clone.file_name() == pdf
+      and not listener._diverted, clone.file_name())
+listener._rescue.clear()
+V.VIEWERS.clear()
+
+# The belt, for a divert that does not take (the case it exists for), over
+# page lines holding the find panel's host line for the query "%PDF"
+# within the first 1024 bytes (the review's R1): it must put the PDF back.
+import PdfPane.decoys as D
+host = " " + D.layout("%PDF").text
+pdf = a_pdf("hostline.pdf")
+tab, clone = keyed_tab(pdf, "\n" + host + PAGES[2:])
+real_divert = listener._divert
+listener._divert = lambda view, path: None
+try:
+    tab.store.save(first=tab)
+finally:
+    listener._divert = real_divert
+check("page lines holding \"%PDF\" over the PDF: the belt puts it back",
+      unchanged(pdf), "%d bytes, head %r"
+      % (os.path.getsize(pdf), open(pdf, "rb").read(24)))
+V.VIEWERS.clear()
 
 check("no arm above took the recognition's fault path", not FAULTS,
       repr(FAULTS[:3]))
