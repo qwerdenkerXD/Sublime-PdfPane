@@ -385,7 +385,7 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-24: the save net v3.14 is built — 1069 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+**2026-10-24: the save net v3.14 is built — 1079 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
 steps 15a–15d, and on his word of 2026-10-25 step 15e and step 14, W1; for the rest of the dev rig's acceptance,
 VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
@@ -457,6 +457,12 @@ What a save of a PDF tab does now:
     `st_dev` or `st_ino`, every 9p file; a failed stat, `C:\` against `\\wsl.localhost\…\mnt\c`; R34) snapshots the
     PDF within `RESCUE_LIMIT`; at the post, a PDF whose head is no longer `%PDF` gets the snapshot back, and the
     Save As ends with D-12's line (row 214).
+  - **The final review's fixes** (`review314/REVIEW-3.md`): 15b names the PDF without a hold only over a snapshot
+    taken right then, else the T-child (R3-1; row 213 (e), (f)); each W1 check pinned alone (R3-4); W1's hardening
+    -- a write that takes nothing raises, a pre-1970 mtime, the cut-back's fsync line, no in-place fallback when the
+    hold would not close, 71's line saying only what is known (R3-5); the print keeps WSL's folder for the pages when
+    only the copy does not fit, and removes a failed copy (R3-6). **Held for his word:** R3-3, the copy-in hash in
+    the frame against the head hashed through the held handle (it would also settle R30 (b)'s mtime premise).
   - **Step 14, W1:** a drive-letter PDF in wsl mode whose tool path is under `/mnt/<letter>/` is flushed on a
     WSL-local copy and its tail appended on a deny-write handle (`savenet.hold_for_append`), one tail rule for the
     flush and the Save As copy: W1-H3's script (traps first, the guarded `mktemp`, `cat | tee | sha256sum` with a
@@ -493,8 +499,9 @@ case-sensitive folder folds the case; a direct dictionary is shown, never change
 and an op that no longer fits, are orphaned with their text in the console; a hidden op keeps the tab dirty until a
 save tries it; another package's `on_pre_save` editing the buffer after PdfPane's; the find panel's decoys gone from
 a save's pre to its end; a G′ record open at a close on an unmeasured route; FAT, exFAT, cloud drives and symlinks
-unmeasured (D-17). Added by 15a: a PDF rewritten again and again (a running `latexmk -pvc`) keeps a read-back's
-hold until it settles; a change within the identity's granularity (FAT's 2 s mtime, the same size) is not seen. Added
+unmeasured (D-17). Added by 15a: a PDF rewritten again and again (a running `latexmk -pvc`), or one whose identity
+changes during every read, keeps a read-back's hold, and its marks refused, for as long as it does (R3-7: declared,
+and the right wait); a change within the identity's granularity (FAT's 2 s mtime, the same size) is not seen. Added
 by 15b (R43 (c), MEASURED 3/3): another program's handle closing in the few milliseconds between the naming and
 Sublime's open lets the write land on the PDF; the snapshot belt restores it, and Sublime's "changed on disk" box
 follows about 2.8 s later. Added by the review's round 1: a Save As started by another plugin's API inside a plain save's gap
@@ -510,7 +517,10 @@ that is in two pages' /Annots send the removal only (M7), so the object keeps it
 no line (round 2, N4; such files are rare, o7); a
 serial-keyed note panel across its tab's close still reads "gone", since `booked` is not handed over (K8); a Save
 As target's line keeps its remedy, "save again when it is back", for a target that was never there (F3). Added by
-15e: a Save As onto a target of unknown identity over `RESCUE_LIMIT` takes no snapshot, so its page lines can still
+15e: if another program (latexmk) is rewriting the PDF in place between a Save As's pre and its post, the PDF's head
+can be momentarily not `%PDF` there, and the snapshot of the PDF as it was is put back over the new output with
+D-12's line -- the S1 belt's own race, now on this path too (review round 3, R3-7); and a Save As onto a target of
+unknown identity over `RESCUE_LIMIT` takes no snapshot, so its page lines can still
 reach the PDF through such a spelling, and the copy then repairs it (A15). Added by W1 (design §14.23.14.1's list):
 a power-loss zero fill or a partial tail of 1 KB or more leaves a PDF mutool repairs on read and PdfPane cannot save
 again (not a regression: today's in-place save has the same exposure); a tail cut only in `%%EOF` reads as the new
