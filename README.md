@@ -354,7 +354,8 @@ your marks and nothing else, and every other save that reaches the tab —
 file while it runs, with the PDF's bytes kept as a second net up to
 256 MB. A PDF renamed under its tab (*File: Rename File*, the side bar's
 *Rename…*) is followed, after a restart too, and closing the original of a
-Split View hands the document and your unsaved marks to the other view. A
+Split View hands the document and your unsaved marks to the other view --
+by any route, *Close Selected Tabs* included, which tells PdfPane nothing. A
 Split View of a PDF tab stays open through every save. If another program
 replaces the PDF while Sublime reads it back after a save, a new mark waits
 (*being read back -- mark again in a moment*) until the file holds still.

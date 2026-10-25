@@ -8154,14 +8154,17 @@ def _():
 
 @row(218)
 def _():
-    # 15g, the attack's side note (F2 there): the belt and 15e's alias
-    # check read a PDF by a header anywhere in its first 1024 bytes, as
-    # mutool does, not by five bytes at its head. Over a PDF with a byte
-    # order mark before its header: (a) a File > Save with nothing to write
-    # leaves the PDF untouched -- no write, no "undone" line; (b) a Save As
-    # onto a different 9p file of unknown identity (row 214 (c)) goes over
-    # it, not refused as "that is X itself". Reverts: the belt's five
-    # bytes; the alias check's five bytes.
+    # 15g, the attack's side note (F2 there), with master's 35e981b rule
+    # taken at the merge: the belt and 15e's alias check take a file equal
+    # to its snapshot, or beginning %PDF, as untouched. Over a PDF with a
+    # byte order mark before its header: (a) a File > Save with nothing to
+    # write leaves the PDF untouched -- no write, no "undone" line; (b) a
+    # Save As onto a different 9p file of unknown identity (row 214 (c))
+    # goes over it, not refused as "that is X itself". (c) Master's review
+    # F1: page lines holding the find's host line for a search of "%PDF",
+    # planted over the PDF after Sublime's write, are put back by the belt.
+    # Reverts: the belt's five bytes; the alias check's five bytes; the
+    # belt by a header search within 1024 bytes ((c)).
     reset()
     path = copy_of("bom belt.pdf", SMALL)
     data = read(path)
@@ -8198,6 +8201,133 @@ def _():
           and not any("itself" in m for m in said),
           "same=%s copy=%s said=%r" % (
               read(path) == before, read(spelled) == before, said[-2:]))
+    reset()
+    path = copy_of("host line belt.pdf", SMALL)
+    view, viewer = open_tab(path)
+    before = read(path)
+    landed = []
+
+    def over_the_pdf(at, path=path):
+        if not landed:
+            landed.append(at)
+            with open(path, "wb") as fh:
+                fh.write(b"\n\n%PDF search hit\n\n")
+    AFTER_WRITE.append(over_the_pdf)
+    printed = console(lambda: (menu_save(view), run_for(2500)))
+    check("row 218 (c) page lines holding a host line for a search of %PDF, "
+          "landed on the PDF: the belt puts the PDF back",
+          landed and read(path) == before and "was undone" in printed,
+          "landed=%r same=%s undone=%s" % (landed, read(path) == before,
+                                            "was undone" in printed))
+
+@row(219)
+def _():
+    # The interim master patch (b372141), merged: save_probe section 5's
+    # arms that rows 216-218 do not already hold, ported to the build's own
+    # model, adoption at an event and the poll planted off so only the
+    # save's pre acts, after a hookless close as measured. (a) Two clones
+    # left behind: the PDF unchanged, the buffer named after it, one view
+    # keyed. (b) A PDF over RESCUE_LIMIT: diverted all the same, no
+    # snapshot needed. (c) No .pdf in its name, a byte order mark before
+    # its header, no orphan: recognised by the header. (d) The clone made
+    # writable by another package, its orphan still there: the orphan
+    # decides. (e) No room for a decoy: refused "noroom", the PDF unchanged,
+    # nothing made at the refusal path (row 33), the name back. (f) The
+    # control: a read-only buffer of blank lines named .txt is written.
+    reset()
+    path, view, viewer, first = survivor("m a two clones.pdf", marks=False)
+    second = clone(first)
+    before = read(path)
+    del LOG[:]
+    with no_event_adoption():
+        ctrl_s(first)
+        settle(first, clean=True)
+    keyed = [v for v in WIN.views_ if v.valid
+             and v.settings().get("pdf_pane_path")]
+    check("row 219 (a) two clones left behind: the PDF unchanged, the buffer "
+          "named after it, one view keyed",
+          read(path) == before and writes_at(path) == (0, 0)
+          and first.file_name() == path and second.file_name() == path
+          and [v.vid for v in keyed] == [first.vid],
+          "same=%s at=%r name=%r keyed=%r" % (
+              read(path) == before, writes_at(path), first.file_name(),
+              [v.vid for v in keyed]))
+    reset()
+    path, view, viewer, heir = survivor("m b over the limit.pdf",
+                                        marks=False)
+    before = read(path)
+    del LOG[:]
+    L.RESCUE_LIMIT = 16
+    try:
+        with no_event_adoption():
+            ctrl_s(heir)
+            settle(heir, clean=True)
+    finally:
+        del L.RESCUE_LIMIT
+    check("row 219 (b) over RESCUE_LIMIT: diverted all the same, the PDF "
+          "unchanged", read(path) == before and decoy_writes()
+          and writes_at(path) == (0, 0) and heir.file_name() == path,
+          "same=%s decoys=%r at=%r" % (read(path) == before, decoy_writes(),
+                                       writes_at(path)))
+    reset()
+    path, view, viewer, heir = survivor("m c header.pdf", marks=False,
+                                        reload=True)
+    named = os.path.join(os.path.dirname(path), "m c header.bin")
+    with open(named, "wb") as fh:
+        fh.write(b"\xef\xbb\xbf" + read(path))
+    heir.buf.name = named               # the buffer named after the .bin
+    before = read(named)
+    del LOG[:]
+    with no_event_adoption():
+        ctrl_s(heir)
+        run_for(4000)
+    check("row 219 (c) no .pdf in its name, a byte order mark before its "
+          "header, no orphan: recognised by the header, the file unchanged",
+          read(named) == before and writes_at(named)[1] == 0
+          and heir.settings().get("pdf_pane_path") == named,
+          "same=%s at=%r key=%r" % (read(named) == before, writes_at(named),
+                                    heir.settings().get("pdf_pane_path")))
+    reset()
+    path, view, viewer, heir = survivor("m d writable.pdf")
+    heir.buf.read_only = False          # another package cleared it
+    before = read(path)
+    with no_event_adoption():
+        ctrl_s(heir)
+        settle(heir)
+    check("row 219 (d) the clone made writable, its orphan there: the orphan "
+          "decides -- adopted, the mark kept, the PDF unchanged",
+          read(path) == before and unwritten(heir) == 1
+          and heir.settings().get("pdf_pane_path") == path,
+          "same=%s unwritten=%d key=%r" % (
+              read(path) == before, unwritten(heir),
+              heir.settings().get("pdf_pane_path")))
+    reset()
+    path, view, viewer, heir = survivor("m e no room.pdf", marks=False)
+    before = read(path)
+    del LOG[:]
+    with no_event_adoption():
+        # The full temp folder fails the adopted Viewer's load at the post
+        # too: the tab is kept, and with no mark its save line goes (K3).
+        said = console(lambda: (no_room(lambda: ctrl_s(heir)),
+                                run_for(2500)))
+    check("row 219 (e) no room for a decoy: refused \"noroom\", the PDF "
+          "unchanged, the name back",
+          read(path) == before and writes_at(path)[1] == 0
+          and heir.file_name() == path
+          and "found no room in the temp folder -- nothing was written"
+          in said,
+          "same=%s at=%r name=%r said=%r" % (
+              read(path) == before, writes_at(path), heir.file_name(),
+              said[-300:]))
+    reset()
+    target = os.path.join(folder(), "m f blank.txt")
+    blank = text_tab(target, "\n\n\n")
+    blank.buf.read_only = True
+    menu_save(blank)
+    check("row 219 (f) the control: a read-only buffer of blank lines named "
+          ".txt is written", read(target) == b"\n\n\n" and not V.SAVES
+          and not blank.settings().get("pdf_pane_path"),
+          "%r" % read(target))
 
 def close_as_4213(view, order, heir=None, listed=False):
     """A close as 4213 runs it (R17, R17-REAL): on_pre_close; on_close 20 ms

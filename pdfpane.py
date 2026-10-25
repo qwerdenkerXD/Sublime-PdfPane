@@ -2175,10 +2175,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
         path, blob = saved
         try:
             with open(path, "rb") as f:
-                # A header anywhere in the first 1024 bytes, as mutool reads
-                # one (the attack on 15g, F2): a PDF with a byte order mark
-                # before it is still his PDF.
-                if savenet.has_pdf_header(f.read(savenet.PDF_HEAD)):
+                # The snapshot's own bytes first, then the head -- the belt's
+                # rule (master's 35e981b): a PDF with a byte order mark or
+                # junk before "%PDF" (the attack on 15g, F2) is his PDF
+                # untouched; never a search for "%pdf" further in, which
+                # the find panel's host line holds for a search of it.
+                contents = f.read(len(blob) + 1)
+                if contents == blob or contents.startswith(b"%PDF"):
                     return False
             with open(path, "wb") as f:
                 f.write(blob)
@@ -2282,9 +2285,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print(message)
             return sublime.status_message(message)
         try:
+            # The snapshot's own bytes first: an untouched PDF with a byte
+            # order mark or junk before "%PDF" (which mutool opens) was
+            # rewritten and called undone. Then the head, as it always was
+            # -- never a search for "%pdf" further in, which the find
+            # panel's host line holds for a search of it.
             with open(path, "rb") as f:
-                head = f.read(savenet.PDF_HEAD)
-            if savenet.has_pdf_header(head):
+                contents = f.read(len(blob) + 1)
+            if contents == blob or contents.startswith(b"%PDF"):
                 return                      # the save did not reach the file
             with open(path, "wb") as f:
                 f.write(blob)

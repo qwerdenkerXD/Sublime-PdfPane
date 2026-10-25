@@ -2231,15 +2231,18 @@ class TestTheSaveNet(unittest.TestCase):
             self.assertLess(apply.index(first), apply.index(then))
         self.assertIn("was not the file's own bytes -- nothing written", apply)
 
-    def test_a_pdf_is_read_by_its_header_within_1024_bytes(self):
-        """15g (the attack's F2 and its side note): the belt and 15e's alias
-        check ask savenet.has_pdf_header of the first PDF_HEAD bytes; no
-        five-byte head test is left in the save code."""
+    def test_the_belt_compares_with_its_snapshot_then_the_head(self):
+        """The belt and 15e's alias check (master's 35e981b, kept at the
+        merge; the attack on 15g's F2): the file equal to its snapshot, or
+        beginning %PDF, is untouched -- a PDF with junk before its header
+        is not rewritten -- and never a search for "%pdf" further in, which
+        the find panel's host line can hold."""
         for name in ("PdfPaneListener._finish", "PdfPaneListener._alias_landed"):
             code = _code(self.PDFPANE[name])
-            self.assertIn("savenet.has_pdf_header(", code, name)
-            self.assertIn("savenet.PDF_HEAD", code, name)
-            self.assertNotIn("read(5)", code, name)
+            self.assertIn("contents = f.read(len(blob) + 1)", code, name)
+            self.assertIn("contents == blob or contents.startswith(b'%PDF')",
+                          code, name)
+            self.assertNotIn("has_pdf_header", code, name)
 
     def test_the_orphan_hands_over_before_its_is_valid_test(self):
         """15g, I2 (C-57, C-59; the attack's F1): the orphan's poll asks

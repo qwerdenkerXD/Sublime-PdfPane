@@ -441,6 +441,20 @@ listener.on_pre_save(nameless)
 check("a tab with no file name reaches no flush -- the old default",
       starved.flushed == 0)
 
+# ----------------------------------------------------------------------
+# 5. a Split View clone its original left behind (design 14.23.17.19 I1)
+# ----------------------------------------------------------------------
+# Master's interim patch (b372141) checked this here, against its own
+# _diverted / _unkeyed path. On the save net's branch the build's 15g
+# replaces that path -- the clone is adopted and its save does the keyed
+# work through the buffer's record (_Gap) -- so every arm of master's
+# section 5 runs in savenet_probe.py instead, against the build's model of
+# a hookless close: rows 216 and 217 (the closes, the reload, the clone's
+# pre first or alone, the content routes, the controls, the fault path),
+# 218 (the belt over a BOM PDF and over page lines holding "%PDF") and 219
+# (two clones, over RESCUE_LIMIT, a header with no .pdf name, the orphan
+# deciding for a writable clone, no room for a decoy, a read-only .txt).
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

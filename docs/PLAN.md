@@ -387,12 +387,46 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-10-25: a Split View clone its tab left behind no longer saves over the PDF — 923 tests, 27 probes**
+(`27d7abd`, an interim patch of the save net's I1 guarantee, design §14.23.17.19 part I). **Measured on master
+`7356f85`** (save-net rig, *CLOSE-SELECTED*, 3 runs per arm): master never keys a clone, and after ANY close of the
+original (plain ctrl+w, or Close Selected Tabs clean or with a mark, *Ja* or *Nein*) a save of the surviving clone
+(ctrl+s, which is Sublime's own there, or Save All) wrote its page lines over the PDF: 138 bytes of CRLF newlines,
+3/3 on every arm. Close Selected Tabs fires no close hook at all, so its closed tab's Viewer outlives it. **The fix:**
+`on_pre_save` of a view with no key asks whether its buffer is PdfPane's all the same: an OPEN keyed view of it (open
+means listed in a window's `views(include_transient=True)`, never `is_valid()`, which 4213 answers True after a
+close), a Viewer whose view is closed, or its content (read-only, page lines or the PDF's own bytes, saving to a
+`.pdf` in any case, a missing one included, or a file with `%PDF` in its first 1024 bytes). With an open keyed view
+it acts for that view; otherwise the save is diverted to a decoy BEFORE the snapshot, so a PDF over `RESCUE_LIMIT` or
+one that is gone is diverted too, and the status line says the tab is a leftover view. With no room for a decoy (a
+full temp folder) the save is pointed at a file under a folder that cannot exist, under the package's own path, so
+Sublime's write fails ("Unable to save") and nothing reaches the PDF; the name comes back at the post, which a refused
+save gets on every measured route (the five-second timer covers one without). Declared: under `save_on_focus_lost`,
+such a refusal followed by a close was measured on the save net's rig to bring "has been deleted, save anyway?" and
+then Save As dialogs; here it also needs a full temp folder, and the alternative is losing the PDF. A raise in the recognition diverts a save named after a PDF and lets any other go on. The belt
+first compares the file with its snapshot (an untouched PDF with a BOM before `%PDF` was rewritten and called
+"undone"), then master's own five-byte head test: a search for "%pdf" further in, tried in the first round, read page
+lines holding the find panel's host line for a search of `%PDF` as a PDF and left them over it (the review's F1).
+`save_probe.py` section 5 models one buffer under several views; 28 of its 79 checks fail on `7356f85`, and each part
+of the fix, reverted alone, fails one of them (`orphan_of` by a clone whose read-only flag another package cleared).
+**Declared limits:** no
+adoption (I2): the clone is not made a PdfPane tab, and a closed original's unsaved marks are not saved through it,
+only the PDF is kept. A Save As from such a clone is diverted too: nothing is written, and the clone keeps the new
+name. What the clone shows after the put-back reads the PDF into it (no Viewer repairs it; auto-open may replace it,
+§14.23.17.19 C) is unmeasured on master. The keyed tab's own holes in the list below (File ▸ Save over
+`RESCUE_LIMIT`, after a delete, after a rename) are untouched: its body still diverts only after a snapshot, and a
+rename still reads as a Save As. A false diversion, contrived: a read-only buffer holding a single non-blank line,
+saved to a name ending `.pdf`, reads as page lines and is not written (it says "leftover view"). Not run on the rig
+yet; the refusal path's "Unable to save" is the save net's rig measurement, not master's. Evidence: `~/.claude-scratch/pdfpane/master-i1/evidence/`.
+
+**Merged into the save net (branch `save-net-314`), whose 15g supersedes this patch:** there the clone is adopted -- keyed, its Viewer attached, a closed original's marks kept -- at its first event, at the orphan's poll or at its save's own pre, and the same three routes recognise the buffer; the belt keeps this patch's rule (the snapshot, then the head), and so does 15e's alias check. The leftover-view line is not said there: the clone is a PdfPane tab by then. `save_probe.py` section 5 modelled this patch's own `_diverted` path; on that branch its arms run in `savenet_probe.py` rows 216–219, and the section is a pointer.
+
 **2026-10-24: the save net v3.14 is built — 1088 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
 steps 15a–15d, 15f and 15g, and on his word of 2026-10-25 step 15e and step 14, W1, with 14b; for the rest of the dev rig's acceptance,
 VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
 §14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
-`savenet_probe.py` gained rows 141–218, and every new check fails under its named revert (`build314/reverts.txt`).
+`savenet_probe.py` gained rows 141–219, and every new check fails under its named revert (`build314/reverts.txt`).
 What a save of a PDF tab does now:
 - **A save that cannot write the marks fails at the PDF itself** (IX), as a read-only text file's does: PdfPane holds
   the file against writes (`savenet.hold`, checked by a `DELETE` open, P16) and Sublime's write fails there — U,
@@ -470,7 +504,8 @@ What a save of a PDF tab does now:
     liveness FIRST, before its `is_valid()` test that closed it with the marks within 0.27 s, and hands itself over
     on the UI thread, finding the survivors by its buffer key (C-59); `on_activated` and the first text command adopt
     too; every adoption re-tests "no live keyed view" when it runs (row 216). The rescue belt and 15e's alias check
-    read a PDF's header within 1024 bytes too (row 218).
+    take master's 35e981b rule at the merge: the file equal to its snapshot, or beginning `%PDF`, is untouched --
+    never a search for `%pdf` further in, which the find panel's host line can hold (row 218).
   - **15d:** G4 removes the refusal's decoy first (row 169's decoy arms). R26's leftover decoys (3/3) were the
     plant's doing, checked in the model: its one-shot restored `_unlink_decoy` as a plain function, not a
     staticmethod, so the post's own removal raised TypeError; a plant that keeps the staticmethod leaves no decoy.
@@ -656,7 +691,8 @@ Rename File* or the side bar's *Rename…*) and then saved with File ▸ Save is
 page lines (138 bytes); the same with a pending mark and ctrl+s, whose message then says the vanished
 file "is unchanged"; File ▸ Save on a PDF above 256 MB (`RESCUE_LIMIT`) destroys it (283 MB → 6
 bytes); File ▸ Save after the PDF was deleted creates a 138-byte junk file; a mark, the original
-closed with *Don't Save*, then its Split View clone closed with *Save*, loses the PDF and the mark.
+closed with *Don't Save*, then its Split View clone closed with *Save*, loses the PDF and the mark
+(since 2026-10-25, above, only the mark: the clone's save is diverted, modelled, not yet on the rig).
 A clone's own save while the original is open is safe (Sublime runs `on_pre_save` for every view of
 the buffer, the original first). Evidence: `~/.claude-scratch/pdfpane/save-net/live-check/`.
 

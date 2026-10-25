@@ -202,7 +202,11 @@ job in flight — that is how the links race above was reproduced.
   disagreed about what a PdfPane tab *is*: the refusal asked for the runtime
   Viewer, a plugin reload empties that dict, and for the seconds after an
   upgrade — exactly when a session is being restored and a Save All is
-  likeliest — a save walked straight past it.
+  likeliest — a save walked straight past it. Its section 5 was master's
+  interim patch for the Split View clone a closed tab leaves (measured
+  2026-10-25: its save wrote the page lines over the PDF); on this branch
+  the build's 15g replaces that path, and its arms run in
+  `savenet_probe.py`, rows 216-219.
 
 - `click_probe.py` — **a press on a page, told where it landed.** Drives
   `pdf_pane_page_click` with synthetic event dicts and follows the whole
@@ -293,7 +297,7 @@ job in flight — that is how the links race above was reproduced.
   runs per size; the folder is made and removed by the script. Not a probe:
   probes.sh does not run it.
 
-- `savenet_probe.py` — **the save net**, rows 1-218 of its design (stage 1,
+- `savenet_probe.py` — **the save net**, rows 1-219 of its design (stage 1,
   the kept tab and v3.14 with its review's rows, docs/PLAN.md), against the real pdfpane.py and
   viewer.py, real mutool writes and copies of verify.pdf in folders whose
   names have spaces. The Sublime around them is built from what the rig
