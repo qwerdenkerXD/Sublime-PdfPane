@@ -211,7 +211,7 @@ class Window:
 
     def id(self): return self._id
     # Fresh handles, as Sublime's are (sublime.Fresh).
-    def views(self): return [sublime.fresh(v) for v in self._views]
+    def views(self, include_transient=False): return [sublime.fresh(v) for v in self._views]
     def active_panel(self): return self.panel
 
     def show_input_panel(self, caption, initial, done, change, cancel):
@@ -308,6 +308,7 @@ class Widget:
     def window(self): return self._window
     def is_valid(self): return True
     def element(self): return "find:input"
+    def is_read_only(self): return False     # an input is written to
     def file_name(self): return None
     def settings(self): return self._s
     def size(self): return len(self.text)
@@ -3655,6 +3656,7 @@ class FakeView:
     def substr(self, region): return self._text[region.a:region.b]
     def sel(self): return self._sel
     def set_read_only(self, ro): pass
+    def is_read_only(self): return False
     def assign_syntax(self, s): pass
     def set_status(self, k, v): self._status[k] = v
     def get_status(self, k): return self._status.get(k, "")
@@ -3678,7 +3680,7 @@ class FakeWindow:
         self.focused = None
         self._settings = sublime._Settings()
     def id(self): return 3
-    def views(self): return [sublime.fresh(v) for v in self._views]
+    def views(self, include_transient=False): return [sublime.fresh(v) for v in self._views]
     def focus_view(self, v): self.focused = v
     def active_panel(self): return self._shown
     def create_output_panel(self, name, unlisted=False):

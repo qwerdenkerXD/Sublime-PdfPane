@@ -75,7 +75,7 @@ class FakeWindow:
         self._id = FakeWindow._next_id
         FakeWindow._next_id += 1
     def id(self): return self._id
-    def views(self): return self._views
+    def views(self, include_transient=False): return self._views
     def focus_view(self, view): self.focused = view
     def active_view(self): return self._views[0] if self._views else None
     def show_input_panel(self, caption, initial, on_done, on_change, on_cancel):

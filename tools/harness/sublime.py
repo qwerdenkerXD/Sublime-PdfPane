@@ -231,6 +231,24 @@ def active_window(): return _windows[0] if _windows else None
 # it was given, and the two-viewers-for-one-document case is only reachable
 # through this call.
 _windows = []
-def windows(): return list(_windows)
+class _Editor:
+    """The one window every view a probe registers with made() is open in:
+    what liveness asks of the editor (viewer.live, 15g: a view is open when
+    some window lists it, and a Viewer whose view no window lists hands
+    itself over). A view answering is_valid() False is not listed."""
+    def id(self): return -1
+    def views(self, include_transient=False):
+        return [fresh(v) for v in _made if v.is_valid()]
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return lambda *a, **k: None
+_made = []
+_EDITOR = _Editor()
+def made(view):
+    """`view` is open in the editor's window (_Editor)."""
+    _made.append(view)
+    return view
+def windows(): return list(_windows) + ([_EDITOR] if _made else [])
 def error_message(msg): _errors.append(msg)
 _errors = []

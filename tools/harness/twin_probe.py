@@ -89,7 +89,7 @@ class FakeWindow:
         sublime._windows.append(self)
 
     def id(self): return self._id
-    def views(self): return list(self._views)
+    def views(self, include_transient=False): return list(self._views)
     def focus_view(self, view): self.focused.append(view.id())
     # The hidden panel prepare_view reads the reader's scheme from. Its
     # style() has no foreground, so no scheme is written here:

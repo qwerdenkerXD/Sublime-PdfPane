@@ -106,7 +106,7 @@ class TextSheet0:
 
 class Buffer:
     def __init__(self): self._views = []
-    def views(self): return list(self._views)
+    def views(self, include_transient=False): return list(self._views)
 
 
 class Window:

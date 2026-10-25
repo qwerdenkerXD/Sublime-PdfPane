@@ -69,6 +69,7 @@ class FakeView(Phantoms):
     extent = None                       # what layout_extent() answers
 
     def __init__(self):
+        sublime.made(self)            # open in a window (15g: liveness)
         Phantoms.__init__(self)
         self._s = sublime._Settings()
         self._st = {}

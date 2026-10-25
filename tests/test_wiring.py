@@ -2206,6 +2206,28 @@ class TestTheSaveNet(unittest.TestCase):
                      "retarget"):
             self.assertNotIn(work, protect)
 
+    def test_the_orphan_hands_over_before_its_is_valid_test(self):
+        """15g, I2 (C-57, C-59; the attack's F1): the orphan's poll asks
+        liveness FIRST, by the view's id, before the is_valid() test that
+        would close it with the marks; its hand-over finds the survivors by
+        the buffer key it keeps, never through its closed view; liveness is
+        window membership, never is_valid(); every adoption re-tests on the
+        UI thread (F9)."""
+        poll = _code(self.VIEWER["Viewer.poll"])
+        self.assertLess(poll.index("if not live(view):"),
+                        poll.index("if not view.is_valid():"))
+        self.assertIn("sublime.set_timeout(self._hand_on, 0)", poll)
+        hand = _code(self.VIEWER["Viewer._hand_on"])
+        self.assertIn("live_views(self._shared_key)", hand)
+        for asked in ("self.view.settings()", "self.view.buffer",
+                      "buffer_views(self.view)"):
+            self.assertNotIn(asked, hand)
+        for name in ("live", "live_views", "live_keyed", "orphan_of"):
+            self.assertNotIn("is_valid", _code(self.VIEWER[name]), name)
+        adopt = _code(self.VIEWER["adopt"])
+        self.assertLess(adopt.index("live_keyed(view) is not None"),
+                        adopt.index("_give_keys("))
+
     def test_the_work_fails_closed(self):
         """G4: every raise in the work reaches _fail_closed, which names
         the PDF only after a checked hold (Y1), releases nothing, and ends

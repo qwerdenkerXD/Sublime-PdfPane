@@ -88,7 +88,7 @@ class FakeWindow:
         self.focused = []
 
     def open_file(self, spec, flags=0, group=-1): self.opened.append(spec)
-    def views(self): return []
+    def views(self, include_transient=False): return []
     def focus_view(self, view): self.focused.append(view)
 
 

@@ -127,7 +127,7 @@ class FakeWindow:
             self.shown.append((args or {}).get("panel"))
 
     def focus_view(self, v): pass
-    def views(self): return []
+    def views(self, include_transient=False): return []
 
 
 def settle(v, rounds=80):

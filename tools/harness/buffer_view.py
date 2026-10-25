@@ -368,6 +368,7 @@ class BufferView(Phantoms):
         return [self] if self.store.per_view else list(self.store._views)
 
     def __init__(self, buffer=None):
+        sublime.made(self)            # open in a window (15g: liveness)
         Phantoms.__init__(self)
         self._id = BufferView._view_ids[0]
         BufferView._view_ids[0] += 1
@@ -451,6 +452,12 @@ class BufferView(Phantoms):
 
     def lines(self):
         return self.text.split("\n")
+
+    def line(self, point):
+        """View.line of a point: its line, the newline excluded."""
+        begin = self.text.rfind("\n", 0, point) + 1
+        end = self.text.find("\n", point)
+        return sublime.Region(begin, len(self.text) if end < 0 else end)
 
     def line_starts(self):
         """What text_point(i, 0) answers for every line, uncounted."""

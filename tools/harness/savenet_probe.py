@@ -8361,6 +8361,130 @@ def dirty_without_marks(view):
     view.buf.modified = True
 
 
+def adopted_ok(heir, path, marks):
+    """The clone adopted: keyed after the PDF, its Viewer loaded, `marks`
+    pending in its list and its mirror. The loop runs first: the orphan's
+    poll is a timer."""
+    run_for(1000)
+    wait_for(lambda: V.for_view(heir) is not None
+             and V.for_view(heir).layout is not None)
+    run_for(500)
+    now = V.for_view(heir)
+    ok = (heir.settings().get("pdf_pane_path") == path
+          and now is not None and now.layout is not None
+          and len(now.pending) == marks
+          and len(heir.settings().get("pdf_pane_pending") or []) == marks)
+    return ok, "key=%r viewer=%s pending=%r list=%r" % (
+        heir.settings().get("pdf_pane_path"), now is not None,
+        len(now.pending) if now is not None else None,
+        len(heir.settings().get("pdf_pane_pending") or []))
+
+
+@row(216)
+def _():
+    # 15g, I2 (A42; design 14.23.17.19 I, the design's row 208, renumbered;
+    # with the attack's F1, F4 and F9): a hookless close (Close Selected
+    # Tabs) of a PdfPane tab with its Split View clone open, the closed view
+    # is_valid() False with empty settings (as measured) or lingering as
+    # R17's (the routes being counted). (a) The clone's on_activated adopts
+    # it: keyed, its Viewer attached, the orphan's mark in its list, the
+    # orphan closed. (b) With no event (the clone in another group, no
+    # on_activated: F1), the orphan's poll adopts it -- its test before the
+    # is_valid() one. (c) Then ctrl+s writes the mark once into the PDF.
+    # (d) Ja (the mark written through the decoy, then the close): adopted
+    # with no mark, clean after its read-back. (e) Both views closed: the
+    # orphan closes itself. (f) The first text command adopts it. (g) F4: a
+    # kept tab (no Viewer) with a mark, its settings still readable at the
+    # clone's on_activated: the mark adopted. (h) F9: two clones, the first
+    # adopted at its on_activated, the orphan's queued hand-over and the
+    # second's command after it: one keyed view, the mark once.
+    # Reverts: no adoption; adoption without the orphan's marks; liveness
+    # by is_valid(); the poll's test after is_valid() (F1); no closed-view
+    # source (F4); adopt without its re-test (F9).
+    for lingering in (False, True):
+        model = "lingering" if lingering else "gone"
+        for arm, event in (("(a) on_activated", "activated"),
+                           ("(b) no event, the orphan's poll", None),
+                           ("(f) the first text command", "command")):
+            reset()
+            path, view, viewer, heir = survivor(
+                "i2 %s %s.pdf" % (arm[1], model), lingering=lingering)
+            marks = annots(path)
+            if event == "activated":
+                hook(heir, "on_activated")
+            elif event == "command":
+                key(heir)
+            at_once = heir.settings().get("pdf_pane_path") == path
+            ok, said = adopted_ok(heir, path, 1)
+            check("row 216 %s, %s: adopted%s -- keyed, its Viewer attached, "
+                  "the orphan's mark in its list, the orphan closed"
+                  % (arm, model, "" if event is None else " at once"),
+                  ok and (event is None or at_once)
+                  and viewer not in V.VIEWERS.values(),
+                  "%s at_once=%s orphan=%s" % (
+                      said, at_once, viewer in V.VIEWERS.values()))
+            ctrl_s(heir)
+            run_for(2500)
+            check("row 216 (c) after %s, %s: ctrl+s writes the mark once into "
+                  "the PDF" % (arm, model),
+                  annots(path) == marks + 1 and is_pdf(path)
+                  and not unwritten(heir) and not heir.is_dirty(),
+                  "%d -> %d pdf=%s unwritten=%d dirty=%s" % (
+                      marks, annots(path), is_pdf(path), unwritten(heir),
+                      heir.is_dirty()))
+    # (d) Ja.
+    reset()
+    path, view, viewer, heir = survivor("i2 d ja.pdf", answer="ja")
+    written = annots(path)
+    run_for(1000)
+    wait_for(lambda: V.for_view(heir) is not None
+             and V.for_view(heir).layout is not None
+             and not heir.is_dirty())
+    run_for(1500)
+    ok, said = adopted_ok(heir, path, 0)
+    check("row 216 (d) Ja: the mark in the PDF, the clone adopted with no "
+          "mark, clean after its read-back",
+          ok and not heir.is_dirty() and is_pdf(path)
+          and V.for_view(heir).buffer_is_ours() and not V.reading_back(heir),
+          "%s annots=%d dirty=%s" % (said, written, heir.is_dirty()))
+    # (e) both closed.
+    reset()
+    path, view, viewer, heir = survivor("i2 e both.pdf")
+    hookless_close(heir)
+    run_for(1500)
+    check("row 216 (e) both views closed without a hook: the orphan closes "
+          "itself", not V.VIEWERS, "viewers=%r" % list(V.VIEWERS))
+    # (g) F4: a kept tab with a mark.
+    reset()
+    path = copy_of("i2 g kept.pdf")
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    mark(viewer)
+    run_for(500)
+    V._kept(view, path, "planted (the probe): its reload failed")
+    kept = V.for_view(view) is None and unwritten(view) == 1
+    hookless_close(view, lingering=True)
+    hook(heir, "on_activated")
+    ok, said = adopted_ok(heir, path, 1)
+    check("row 216 (g) a kept tab with a mark, its settings readable at the "
+          "clone's on_activated: the mark adopted", kept and ok,
+          "kept=%s %s" % (kept, said))
+    # (h) F9: two clones.
+    reset()
+    path, view, viewer, first = survivor("i2 h two.pdf")
+    second = clone(first)
+    viewer.poll()                       # its hand-over queued, not yet run
+    hook(first, "on_activated")
+    key(second)
+    run_for(1500)
+    keyed = [v for v in WIN.views_ if v.valid
+             and v.settings().get("pdf_pane_path")]
+    ok, said = adopted_ok(first, path, 1)
+    check("row 216 (h) two clones, the hand-over queued: one adopted, the "
+          "mark once, the other left a clone",
+          ok and [v.vid for v in keyed] == [first.vid],
+          "%s keyed=%r" % (said, [v.vid for v in keyed]))
+
 @row(217)
 def _():
     # 15g, I1 (A42; design 14.23.17.19 I, the design's row 209, renumbered;
@@ -8376,7 +8500,8 @@ def _():
     # and the next ctrl+s writes the mark once. (a') After the orphan's
     # first tick, which closes it (is_valid() False): the content route
     # diverts, the PDF unchanged (the mark is lost with I1 alone: I2 keeps
-    # it, row 216). (b) No mark: diverted, the PDF unchanged, clean after
+    # it, row 216); modelled by closing the orphan, as I1's own poll does.
+    # (b) No mark: diverted, the PDF unchanged, clean after
     # its read-back. (c) No orphan (a plugin reload): the content route
     # diverts, the PDF unchanged; also (c) over a PDF another program gave
     # a byte order mark, over one with no header at all, with the PDF's own
@@ -8431,7 +8556,10 @@ def _():
         path, view, viewer, heir = survivor("i1 a2 %s.pdf" % route)
         before = read(path)
         with no_event_adoption():
-            run_for(1000)                   # the orphan's first ticks
+            # I1 alone: the orphan's poll closes it at its is_valid() test
+            # within 0.27 s (F1, measured), the mark with it.
+            viewer.close()
+            run_for(1000)
             gone = viewer not in V.VIEWERS.values()
             del LOG[:]
             act(heir)

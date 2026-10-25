@@ -693,6 +693,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # _find_instead returned None on its first line and the trace could
         # not tell "the hook was never called" from "the hook was called
         # with no window".
+        # I2 (15g): a survivor of a tab closed without a hook takes the
+        # document over at its first command, before the command is read:
+        # its ctrl+s, Sublime's own `save` until now, is then PdfPane's.
+        V.adopt_survivor(view)
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_text_command", command_name)
@@ -1017,6 +1021,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # Split View's clone is activated before its on_clone (rigcheck-1017,
         # the native-open rig).
         V.y_everywhere(view)
+        # I2 (15g): a survivor of a tab closed without a hook takes the
+        # document over -- this comes as the close leaves it visible (R46).
+        V.adopt_survivor(view)
         findui.note_active(view)
         findui.recheck_vim(view)
         if findui.stale_mark(view):

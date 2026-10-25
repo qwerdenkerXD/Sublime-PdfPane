@@ -29,6 +29,7 @@ def check(label, ok, detail=""):
 class FakeView:
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
+        sublime.made(self)            # open in a window (15g: liveness)
         self._s = sublime._Settings(); self._st = {}; self.y = 0.0
         # x, and NOT clamped on the way in: measured in a running 4213
         # (../PdfPane-Rig, ANSWERS.md item 11) -- asked for an x nothing

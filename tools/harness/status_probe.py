@@ -55,6 +55,7 @@ class FakeView:
     _next_id = 0
 
     def __init__(self):
+        sublime.made(self)            # open in a window (15g: liveness)
         self._s = CountingSettings()
         self._st = {}
         self.y = 0.0

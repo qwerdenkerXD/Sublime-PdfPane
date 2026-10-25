@@ -1382,6 +1382,7 @@ class Viewer:
         self._annots_gen = 0        # which read of them is the latest
         self._outline_want = False  # and one for the outline
         self._repairing = False     # a buffer repair is queued on the UI thread
+        self._handing = False       # its hand-over is queued (_hand_on)
         self.last_anchor = None     # where the reader was, while the buffer
                                     # still described the pages
         self.last_position = None   # and the viewport it was read from
@@ -1725,6 +1726,29 @@ class Viewer:
         # with them, or apply_phantoms would compare against a list that is
         # no longer up and skip a push it now owes.
         self._pushed = None
+
+    def _hand_on(self):
+        """The orphan's own hand-over (C-59), queued by poll() for the UI
+        thread: its tab closed without a hook, it finds the views of its
+        buffer still open -- from the windows, by the buffer key it keeps,
+        never by asking its closed view -- and the first is adopted with its
+        marks (adopt, which closes this Viewer). With no view of the buffer
+        left open, or one keyed already (a twin with its own Viewer), it
+        closes, as the close's on_pre_close would have. Re-tested here, when
+        it runs (F9): a view open again, or this Viewer closed meanwhile,
+        ends it."""
+        self._handing = False
+        if self._closed or live(self.view):
+            return
+        survivors = live_views(self._shared_key)
+        if survivors and not any(other.settings().get("pdf_pane_path")
+                                 for other in survivors):
+            try:
+                adopt(survivors[0], orphan=self)
+            except Exception:
+                traceback.print_exc()
+        if not self._closed:
+            self.close()
 
     # -- geometry ----------------------------------------------------------
 
@@ -6332,6 +6356,18 @@ class Viewer:
 
     def poll(self):
         view = self.view
+        # FIRST, before the is_valid() test below (15g, I2; the attack's F1):
+        # a tab closed without a hook (Close Selected Tabs) answers
+        # is_valid() False within 100 ms, and that test would close this
+        # Viewer with the marks, path and password only it still holds. A
+        # view not open in any window hands the document to a survivor of
+        # its buffer, on the UI thread (C-59). Its id alone is asked.
+        if self._handing:
+            return
+        if not live(view):
+            self._handing = True
+            sublime.set_timeout(self._hand_on, 0)
+            return
         if not view.is_valid():
             self.close()
             return
@@ -8459,6 +8495,24 @@ def _pdf_bytes_in(view):
     head = view.substr(sublime.Region(0, min(view.size(), savenet.PDF_HEAD)))
     first = head.split("\n", 1)[0].lstrip("\ufeff \t\r\x00")
     return first.upper().startswith("%PDF")
+
+
+def adopt_survivor(view):
+    """I2 at an event of `view` -- its on_activated, its first text command:
+    an unkeyed view of a buffer an orphan Viewer holds, or of page lines
+    over a PDF, with no live keyed view, is adopted (adopt re-tests the
+    last). The cheap tests first, since this runs for every command: a view
+    of an ordinary buffer pays a scan of VIEWERS and is_read_only(). True
+    if adopted; a raise is printed, and the event goes on."""
+    try:
+        if view is None or view.settings().get("pdf_pane_path"):
+            return False
+        if orphan_of(view) is None and not ours_by_content(view):
+            return False
+        return adopt(view) is not None
+    except Exception:
+        traceback.print_exc()
+        return False
 
 
 def pdfpane_buffer(view):

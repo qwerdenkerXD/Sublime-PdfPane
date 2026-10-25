@@ -52,6 +52,7 @@ class FakeView:
 
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self, name=None):
+        sublime.made(self)            # open in a window (15g: liveness)
         self._s = sublime._Settings()
         self._status = {}
         self._name = name
@@ -87,6 +88,7 @@ class FakeView:
     def is_dirty(self): return not self.scratch
     def is_loading(self): return False
     def set_read_only(self, flag): pass
+    def is_read_only(self): return False
 
     # The tab's caption. Recorded rather than ignored: the adopt step calls
     # set_name inside a try/except, so a fake without it swallows the call
@@ -151,7 +153,7 @@ class FakeWindow:
             self.shown.append((args or {}).get("panel"))
 
     def focus_view(self, v): pass
-    def views(self): return []
+    def views(self, include_transient=False): return []
     def status_message(self, m): pass
 
 

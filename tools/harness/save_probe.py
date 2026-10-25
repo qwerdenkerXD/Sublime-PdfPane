@@ -59,6 +59,7 @@ class FakeView:
 
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self, name=None):
+        sublime.made(self)            # open in a window (15g: liveness)
         self._s = sublime._Settings()
         self._name = name
         self.retargeted = name
@@ -91,11 +92,13 @@ class FakeView:
     # records as the buffer Sublime writes (C1, step 8b).
     def size(self): return 0
     def substr(self, region): return ""
+    def find(self, pattern, start, flags=0): return sublime.Region(-1, -1)
+    def line(self, point): return sublime.Region(0, 0)
 
 
 class FakeWindow:
     def id(self): return 1
-    def views(self): return []
+    def views(self, include_transient=False): return []
     def active_view(self): return self.active
 
     active = None

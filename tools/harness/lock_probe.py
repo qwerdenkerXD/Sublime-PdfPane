@@ -95,7 +95,7 @@ class FakeWindow:
         self.opened = []
         self._views = []
     def id(self): return 7
-    def views(self): return list(self._views)
+    def views(self, include_transient=False): return list(self._views)
     def active_view(self): return None
     def focus_view(self, v): pass
     def new_file(self, flags=0):
