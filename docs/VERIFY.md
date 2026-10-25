@@ -740,6 +740,22 @@ between are your hands.
       clone and nothing else. And R45 (your hands, with R28's dragged tab):
       drag a keyed tab that has a clone to another window -- does PdfPane's
       `on_pre_close` fire, and does the tab live on?
+- [ ] [dev rig] **15g** (first R46, then the CLOSE-SELECTED pilot again):
+      R46 -- Close Selected Tabs with Nein and with Ja, Close Tab, Close Tabs
+      to the Right, and ctrl+w as the control, each over a PdfPane tab with a
+      Split View clone: is the closed view gone from every `window.views()`
+      (with `include_transient=True`), what do its `is_valid()`, `window()`
+      and settings answer, does `buffer().views()` still list it, does the
+      clone get `on_activated`, and is it read-only? Then the pilot on the
+      build: Nein -- the clone adopted, its mark back, ctrl+s writes it once;
+      Ja -- adopted, clean; the clone in another group, so no `on_activated`
+      (the attack's F1) -- the orphan's poll adopts it with the mark; with
+      adoption planted off -- the PDF's sha unchanged after ctrl+s, Save All
+      and a focus-lost save; and over a PDF given a byte order mark (F2).
+      And master `7356f85`: a clone, ctrl+w on the original, ctrl+s in the
+      clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
+      pages and its mark through every route, and the PDF's sha moves only
+      at the save that writes the mark.
 
 ## 7. Before release (M5), and only then
 

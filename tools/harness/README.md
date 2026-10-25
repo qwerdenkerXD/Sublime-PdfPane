@@ -293,7 +293,7 @@ job in flight — that is how the links race above was reproduced.
   runs per size; the folder is made and removed by the script. Not a probe:
   probes.sh does not run it.
 
-- `savenet_probe.py` — **the save net**, rows 1-215 of its design (stage 1,
+- `savenet_probe.py` — **the save net**, rows 1-218 of its design (stage 1,
   the kept tab and v3.14 with its review's rows, docs/PLAN.md), against the real pdfpane.py and
   viewer.py, real mutool writes and copies of verify.pdf in folders whose
   names have spaces. The Sublime around them is built from what the rig
@@ -301,8 +301,15 @@ job in flight — that is how the links race above was reproduced.
   window-close, exit and Save All chains, a read-only buffer that refuses
   an edit, an identical replace that is no change, one input panel per
   window. What is not measured is a model option, and its row says so
-  ("UNREAL option", "[model]"). `python3 savenet_probe.py 42 47` runs
-  those rows only.
+  ("UNREAL option", "[model]"). A hookless close (Close Selected Tabs,
+  15g) is `hookless_close`: as measured, the view gone from its window and
+  its buffer, `is_valid()` False and its settings empty; `lingering`, the
+  routes still being counted, guessed as R17's ctrl+w. `python3
+  savenet_probe.py 42 47` runs those rows only.
+
+  Liveness is a window listing the view (15g), so every probe's fake view
+  is open in a window: `sublime.made(view)` puts it in the fake editor's
+  one window, and every fake window's `views()` takes `include_transient`.
 
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a

@@ -387,12 +387,12 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
-**2026-10-24: the save net v3.14 is built — 1080 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
+**2026-10-24: the save net v3.14 is built — 1085 tests, 28 probes** (branch `save-net-314`, a clone of `7356f85`, not
 merged; reviewed FIX FIRST at `b2f2dea`, its rounds 1 and 2 fixed below, and the rig acceptance's findings built as
-steps 15a–15d, and on his word of 2026-10-25 step 15e and step 14, W1; for the rest of the dev rig's acceptance,
+steps 15a–15d, 15f and 15g, and on his word of 2026-10-25 step 15e and step 14, W1; for the rest of the dev rig's acceptance,
 VERIFY §10b). The design is `~/.claude-scratch/pdfpane/save-net/design.md`
 §14.23 through §14.23.17.18, the brief `save-net/build314/BRIEF.md`, the build's record `save-net/build314/REPORT.md`;
-`savenet_probe.py` gained rows 141–215, and every new check fails under its named revert (`build314/reverts.txt`).
+`savenet_probe.py` gained rows 141–218, and every new check fails under its named revert (`build314/reverts.txt`).
 What a save of a PDF tab does now:
 - **A save that cannot write the marks fails at the PDF itself** (IX), as a read-only text file's does: PdfPane holds
   the file against writes (`savenet.hold`, checked by a `DELETE` open, P16) and Sublime's write fails there — U,
@@ -457,6 +457,20 @@ What a save of a PDF tab does now:
     heir's keys and auto-open replaced him (row 215; premise: `on_pre_close` fires only for a close that goes ahead).
     The finish runs for a kept original too (F5), each step guarded (F2), and `on_close` records closed ids so a
     close of both never names a closed clone the heir (F1). Row 17's UNREAL "Cancel after `on_pre_close`" is deleted.
+  - **15g (URGENT, MEASURED data loss on `437ae58`):** Close Selected Tabs closes a PdfPane tab with NO
+    `on_pre_close` and NO `on_close` (the CLOSE-SELECTED pilot, Nein), so no hand-over ran and the Split View clone's
+    ctrl+s wrote 69 B of page lines over the PDF. The closed view answers `is_valid()` False within 100 ms and its
+    settings read empty by +215 ms (the pilot's samples). **I1** (its own commit, so it can ship alone): every pre
+    asks `V.pdfpane_buffer` -- a live keyed view (listed in some `window.views()`, transient included; never
+    `is_valid()`, C-57), an orphan Viewer, or the content (a read-only view, C-58, holding the page lines or the PDF's
+    own bytes, named after a PDF: the `.pdf` extension in any case or a header within 1024 bytes, so a deleted PDF
+    and one with junk before its header count); the first pre does the work as the keyed view, an unkeyed one for a
+    live keyed view (order-independent, the attack's F7) or, with none, adopted on the spot (C-60); a raise there
+    refuses a PDF's save at the T-child and lets any other go on (row 217). **I2:** the orphan's `poll()` asks
+    liveness FIRST, before its `is_valid()` test that closed it with the marks within 0.27 s, and hands itself over
+    on the UI thread, finding the survivors by its buffer key (C-59); `on_activated` and the first text command adopt
+    too; every adoption re-tests "no live keyed view" when it runs (row 216). The rescue belt and 15e's alias check
+    read a PDF's header within 1024 bytes too (row 218).
   - **15d:** G4 removes the refusal's decoy first (row 169's decoy arms). R26's leftover decoys (3/3) were the
     plant's doing, checked in the model: its one-shot restored `_unlink_decoy` as a plain function, not a
     staticmethod, so the post's own removal raised TypeError; a plant that keeps the staticmethod leaves no decoy.
@@ -507,7 +521,22 @@ case-sensitive folder folds the case; a direct dictionary is shown, never change
 and an op that no longer fits, are orphaned with their text in the console; a hidden op keeps the tab dirty until a
 save tries it; another package's `on_pre_save` editing the buffer after PdfPane's; the find panel's decoys gone from
 a save's pre to its end; a G′ record open at a close on an unmeasured route; FAT, exFAT, cloud drives and symlinks
-unmeasured (D-17). Added by 15f: a close that takes both views may start the heir's Viewer that the heir's own
+unmeasured (D-17). Added by 15g: after a plugin reload an orphan's marks are gone with it -- route 3 still guards
+the PDF, and the adopted tab has no marks; with I1 alone (no I2) the orphan's own poll closes it within 0.27 s, so
+the PDF is guarded and the marks are not; a kept tab's marks (no Viewer) survive a hookless close only if its closed
+view's settings can still be read at the survivor's first event (the attack's F4, unmeasured; measured closed views
+read empty by +215 ms); the orphan's reading place (page, zoom, invert) goes when its closed view's settings are
+unreadable, its marks, path and password coming from its Viewer; another package that clears read-only on a PDF tab
+defeats route 3 (F6), C-58's trade -- without the read-only test a writable text buffer of blank lines Saved As over
+a PDF would be diverted, his call; a Save As from a survivor no event has adopted yet tests the target (F8): onto a new
+name it writes the page lines there (the source PDF untouched), onto another existing PDF it is adopted as that PDF and
+Sublime's overwrite confirmation is ignored; a tab whose view no window lists for one tick (a drag between windows,
+unmeasured) is re-tested on the UI thread before it hands over; the poll walks every window's views for every Viewer
+at each tick, on the async thread. The design's declared residue of a dragged tab reordering the pres is closed by
+F7. And the same hole is open WIDER on master `7356f85` (code read; the rig to confirm): it has no hand-over at all,
+so once the original closes by any route, ctrl+w included, a save of its clone writes the page lines over the PDF.
+Found by row 218: mutool writes no mark into a PDF it had to repair ("Can't do incremental writes on a repaired
+file"), so a mark on a PDF with junk before its header is refused as a failed write. Added by 15f: a close that takes both views may start the heir's Viewer that the heir's own
 `on_pre_close` stops moments later (F6, accepted); the close routes not measured -- the tab menu's Close Other Tabs and
 Close Tabs to the Right, Quick Switch, `close_file` or `close_all` from another package -- rely on `on_pre_close`
 firing only for a close that goes ahead (F3); a tab dragged to another window, with a clone (R45, his hands: if a drag
