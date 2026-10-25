@@ -1561,6 +1561,7 @@ def reset():
     V._reading.clear()
     V.SAVES.clear()
     del STARTS[:]
+    V.CLOSED.clear()
     IGNORES_CASE.clear()
     NINEP.clear()
     UNSTATTABLE.clear()
@@ -1981,20 +1982,9 @@ def _():
           "Viewer for a dead view", not dead, repr(dead))
 
 
-@row(17)
-def _():
-    path = copy_of("cancel.pdf")
-    view, viewer = open_tab(path)
-    mark(viewer)
-    heir = clone(view)
-    L.on_pre_close(view)                # UNREAL option: Cancel after it
-    sublime.drain()
-    check("row 17: UNREAL option, Cancel after on_pre_close: the heir's keys "
-          "are erased at the tick",
-          not heir.settings().get("pdf_pane")
-          and not heir.settings().get("pdf_pane_path")
-          and V.for_view(heir) is None,
-          repr(heir.settings().get("pdf_pane_path")))
+# Row 17 (UNREAL option, Cancel after on_pre_close) is deleted with its
+# premise: on_pre_close fires only for a close that goes ahead (15f, design
+# 14.23.17.19 H; RC2, rcp, v39rig, R1, R31 (b)).
 
 
 # ------------------------------------------------- S3: refusing in a close
@@ -3011,7 +3001,7 @@ def _():
               "there; PdfPane: Reload in that tab tries again" in line(u2))
         BACKEND.gate.clear()            # u2 is loading at its refresh
         close(u1, "nein")               # u2 is the heir now
-        sublime.drain()                 # _finish_hand_over and its refresh
+        sublime.drain()                 # finish_hand_over has run, in the close
         loading = V.for_view(u2) is not None and not loaded(u2)
         at_hand_over = line(u2)
         BACKEND.geometry_fails = variant == "fails"
@@ -3024,7 +3014,7 @@ def _():
                   "heir, \"its other tab ... Reload in that tab\" on the "
                   "clone", f2, "%r / %r" % (line(u1), line(u2)))
         check("row 64: %s: the next heir, still loading at the hand-over, "
-              "reads \"this tab\" from _finish_hand_over on" % variant,
+              "reads \"this tab\" from finish_hand_over on" % variant,
               loading and "is not open in this tab" in at_hand_over,
               "loading=%s %r" % (loading, at_hand_over))
         if variant == "fails":
@@ -3398,12 +3388,12 @@ def _():
     run_for(1500)
     mark(V.for_view(view))
     heir = clone(view)
-    L.on_pre_close(view)                # Don't Save: the keys now, the
-    view.valid = False                  # Viewer a tick later
+    L.on_pre_close(view)                # Don't Save: the keys and the
+    view.valid = False                  # Viewer now (15f)
     activate(heir)                      # Sublime focuses the clone
     wait_for(lambda: loaded(heir), 20)
     run_for(500)
-    check("row 80: a heir activated before _finish_hand_over: no prompt, "
+    check("row 80: a heir activated right after the hand-over: no prompt, "
           "it loads with the password, pending 1",
           not PANELS.shown and loaded(heir)
           and len(V.for_view(heir).pending) == 1,
@@ -7627,13 +7617,15 @@ def _():
             # The original closes and hands the keys over; the rename and
             # the restart come before the heir's own Viewer has recorded
             # anything: what it follows by is what hand_over carried.
+            # The heir's own attach held (since 15f it runs inside the
+            # close), so the identity can only be the one hand_over carried.
             heir = clone(view)
-            drain = sublime.drain
-            sublime.drain = lambda *a, **k: None    # the hand-over's tick held
+            finish = V.finish_hand_over
+            V.finish_hand_over = lambda *a, **k: None
             try:
                 close(view, "nein")
             finally:
-                sublime.drain = drain
+                V.finish_hand_over = finish
             assert heir.settings().get("pdf_pane_path") == path \
                 and V.for_view(heir) is None
             view, viewer = heir, None
@@ -8133,6 +8125,132 @@ def _():
               ok, "pdf intact=%s name=%s annots %d/%d said=%r" % (
                   read(path) == before, os.path.basename(view.file_name()),
                   annots(path), annots(spelled), said[-2:]))
+
+
+def close_as_4213(view, order, heir=None, listed=False):
+    """A close as 4213 runs it (R17, R17-REAL): on_pre_close; on_close 20 ms
+    later; and the closed view still answers is_valid() with its settings
+    -- only gone from its window and its buffer's views. `order` "his": its
+    on_close comes before any tick on_pre_close queued (his ctrl+w and the
+    tab's x: the tick 7-17 ms after on_close); "api": a tick queued at +0
+    runs first, on_close at +21 (the API close). `listed`: the closed view stays among
+    its buffer's views as well, the harsher guess (F1: is_valid() is what
+    was measured). Returns what the heir was when on_pre_close returned:
+    (keyed, has a Viewer)."""
+    L.on_pre_close(view)
+    at = (bool(heir and heir.settings().get("pdf_pane_path")),
+          heir is not None and V.for_view(heir) is not None)
+
+    def gone():
+        if view in view.buf.views and not listed:
+            view.buf.views.remove(view)
+        if view in WIN.views_:
+            WIN.views_.remove(view)
+        L.on_close(view)
+    if order == "api":
+        sublime.set_timeout(gone, 21)   # after any tick queued at +0
+    else:
+        gone()                          # before any queued tick runs
+    return at
+
+
+@row(215)
+def _():
+    # 15f (A41; design 14.23.17.19 H, the design's row 206, renumbered):
+    # the original closed 20 ms into its save's read-back, its Split View
+    # clone the heir, in both measured orders -- (a) his close, on_close at
+    # +20 and a tick at +30; (b) the API close, a tick at +0 and on_close at
+    # +21 -- the closed view answering is_valid() throughout. The heir is
+    # keyed and has its Viewer when on_pre_close returns, its read-back ends
+    # in its own write_buffer, no fresh tab opens, and it stays with the
+    # mark in its file. (c) A close that takes both views, the original
+    # first and the clone first: no Viewer left. Reverts: today's tick with
+    # its "original stayed" erase ((a), (b)); a tick deciding "stayed" by no
+    # on_close yet ((b)); the closed-id skip removed ((c), the clone first).
+    for case, order in (("(a) his close", "his"), ("(b) the API close", "api")):
+        reset()
+        path = copy_of("r17 %s.pdf" % order)
+        view, viewer = open_tab(path)
+        heir = clone(view)
+        mark(viewer)
+        before = annots(path)
+        READ_MS[0] = 300
+        at, armed = [], []
+        real_read_back = V.read_back
+
+        def read_back(v, real=real_read_back, view=view, heir=heir,
+                      order=order):
+            ok = real(v)
+            if v.vid == view.vid and not armed:
+                armed.append(1)
+                sublime.set_timeout(
+                    lambda: at.append(close_as_4213(view, order, heir)), 20)
+            return ok
+        V.read_back = read_back
+        try:
+            menu_save(view)
+            run_for(4000)
+            wait_for(lambda: V.for_view(heir) is not None
+                     and V.for_view(heir).layout is not None)
+            run_for(1500)
+        finally:
+            V.read_back = real_read_back
+        keyed = [v for v in WIN.views_ if v.valid
+                 and v.settings().get("pdf_pane_path") == path]
+        now = V.for_view(heir)
+        check("row 215 %s: the heir keyed with its Viewer when on_pre_close "
+              "returns" % case, at == [(True, True)], repr(at))
+        check("row 215 %s: the heir stays, keyed, its Viewer loaded, its "
+              "read-back ended, no fresh tab" % case,
+              [v.vid for v in keyed] == [heir.vid]
+              and now is not None and now.layout is not None
+              and now.buffer_is_ours() and not V.reading_back(heir)
+              and annots(path) == before + 1,
+              "at=%r keyed=%r heir=%d viewer=%s layout=%s ours=%s held=%s "
+              "%d -> %d" % (
+                  at, [v.vid for v in keyed], heir.vid, now is not None,
+                  now is not None and now.layout is not None,
+                  now is not None and now.buffer_is_ours(),
+                  V.reading_back(heir), before, annots(path)))
+    # (d) F2: a raise in the original's find wiring, at its close, does not
+    # skip the heir's attach (nor, in 4213, every package's on_pre_close
+    # after PdfPane's). Revert: the steps unguarded.
+    reset()
+    path = copy_of("r17 raise.pdf")
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    real_forget = P.findui.forget_view
+
+    def forget(v):
+        raise RuntimeError("planted (the probe): forget_view")
+    P.findui.forget_view = forget
+    try:
+        said = console(lambda: close(view, "nein"))
+        wait_for(lambda: V.for_view(heir) is not None
+                 and V.for_view(heir).layout is not None)
+    finally:
+        P.findui.forget_view = real_forget
+    raised = list(RAISED)
+    del RAISED[:]
+    check("row 215 (d) a raise in the find wiring at the close: the heir still "
+          "gets its Viewer, and on_pre_close itself raises nothing",
+          V.for_view(heir) is not None and not raised,
+          "viewer=%s raised=%r" % (V.for_view(heir) is not None, raised))
+    for case in ("the original first", "the clone first"):
+        reset()
+        path = copy_of("r17 both %s.pdf" % case[4:10])
+        view, viewer = open_tab(path)
+        heir = clone(view)
+        first, second = (view, heir) if case == "the original first" \
+            else (heir, view)
+        close_as_4213(first, "his", heir if first is view else None, True)
+        run_for(100)
+        close_as_4213(second, "his", heir if second is view else None, True)
+        run_for(500)
+        check("row 215 (c) a close of both, %s: no Viewer left" % case,
+              V.for_view(view) is None and V.for_view(heir) is None
+              and not V.VIEWERS,
+              "viewers=%r" % list(V.VIEWERS))
 
 
 @row(203)

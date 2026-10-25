@@ -1939,7 +1939,7 @@ class TestTheSaveNet(unittest.TestCase):
                  "PdfPaneListener.on_pre_close",
                  "PdfPaneListener.on_post_text_command",
                  "PdfPaneRefuseSaveCommand.run", "_not_ready")
-    VIEWER_SAVE_CODE = ("follow_rename", "hand_over", "_finish_hand_over",
+    VIEWER_SAVE_CODE = ("follow_rename", "hand_over", "finish_hand_over",
                         "attach", "_kept", "unwritten", "set_save_status",
                         "clear_save_status", "save_reason", "buffer_views",
                         "writes_in_place",
@@ -2400,6 +2400,31 @@ class TestTheSaveNet(unittest.TestCase):
                      "_unlink_decoy", "_discard_copy", "retarget"):
             self.assertNotIn(name, refs)
         self.assertIn("read_back_closed", refs)
+
+    def test_the_hand_over_finishes_inside_on_pre_close(self):
+        """15f (A41): finish_hand_over is called in on_pre_close, guarded,
+        never nested under the Viewer's test (F5); hand_over schedules
+        nothing and skips a closed view (F1), which on_close records."""
+        pre = self.PDFPANE["PdfPaneListener.on_pre_close"]
+        calls = [n for n in ast.walk(pre) if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) == "V.finish_hand_over"]
+        self.assertEqual(len(calls), 1)
+        parents = {child: node for node in ast.walk(pre)
+                   for child in ast.iter_child_nodes(node)}
+        node, chain = calls[0], []
+        while node in parents:
+            node = parents[node]
+            chain.append(node)
+        self.assertTrue(any(isinstance(n, ast.Try) for n in chain))
+        self.assertFalse(any(isinstance(n, ast.If)
+                             and ast.unparse(n.test) == "viewer"
+                             for n in chain))
+        hand = _code(self.VIEWER["hand_over"])
+        self.assertNotIn("set_timeout", hand)
+        self.assertIn("not in CLOSED", hand)
+        self.assertIn("V.CLOSED.add(view.id())",
+                      _code(self.PDFPANE["PdfPaneListener.on_close"]))
+        self.assertNotIn("_finish_hand_over", _read("viewer.py"))
 
     def test_winapi_is_imported_only_inside_the_hold(self):
         """The purity rule's twin: _winapi exists only on Windows, so a

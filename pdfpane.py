@@ -2230,12 +2230,36 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # The buffer's read-back goes only with its last view (C-30).
         V.read_back_closed(view)
         # A Split View clone is left holding the document: it gets the keys
-        # and the marks while the Viewer can still give them.
-        V.hand_over(view)
+        # and the marks while the Viewer can still give them, and its own
+        # Viewer at the end of this hook (15f, design 14.23.17.19 H): this
+        # hook fires only for a close that goes ahead, and nothing later can
+        # tell a closed view from a living one in 4213 (R17). The password
+        # is read before the original's Viewer closes; a kept original with
+        # no Viewer hands over too (F5).
         viewer = V.for_view(view)
+        password = viewer.password if viewer is not None else None
+        heir = V.hand_over(view)
+        # Each step guarded: a raise here would skip the heir's attach, and
+        # every other package's on_pre_close after this one, since 4213's
+        # run_view_callbacks catches nothing (F2).
         if viewer:
-            findui.forget_view(view)
-            viewer.close()
+            for step in (lambda: findui.forget_view(view), viewer.close):
+                try:
+                    step()
+                except Exception:
+                    traceback.print_exc()
+        if heir is not None:
+            try:
+                V.finish_hand_over(heir, password)
+            except Exception:
+                traceback.print_exc()
+
+    def on_close(self, view):
+        # 4213's closed view still answers is_valid(), with its settings:
+        # its id is recorded so that hand_over never names it the heir --
+        # a window close or Close Other Tabs closing the clone before the
+        # original (15f's F1).
+        V.CLOSED.add(view.id())
 
 
 # --------------------------------------------------------- viewer commands

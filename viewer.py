@@ -8160,7 +8160,7 @@ def refresh_save_status(view):
     Every change to what the line says happens on the UI thread, and each
     of those places calls this or writes the line itself: _save_pending,
     the mirror's one writer, which every mark operation goes through;
-    _loaded, _kept and _finish_hand_over, where a Viewer comes or goes. No
+    _loaded, _kept and finish_hand_over, where a Viewer comes or goes. No
     poll writes it (K3), so nothing on another thread can write a count
     the UI thread has just changed."""
     reason, at = save_reason(view)
@@ -8314,18 +8314,23 @@ def hand_over(view):
     closed the original with Don't Save is left holding -- and without the
     keys it is an ordinary file tab over the page lines, whose save writes
     them over the PDF. So the clone gets the keys, the reading place and
-    the marks now, inside on_pre_close, and its Viewer a tick later
-    (_finish_hand_over), once it is known whether the original really went.
-    The heir, or None."""
+    the marks now, inside on_pre_close, and its Viewer at once, in the same
+    on_pre_close (finish_hand_over, 15f): on_pre_close fires only for a
+    close that goes ahead, and 4213's closed view still answers is_valid()
+    afterwards, so no later test could tell (R17). The heir, or None.
+
+    A view already closed in the same act (its on_close seen: CLOSED) is
+    never the heir, though it still answers is_valid() -- a window close
+    or Close Other Tabs closing the clone first (15f's F1)."""
     settings = view.settings()
     path = settings.get("pdf_pane_path")
     if not path:
         return None
     # Only an UNKEYED view: a keyed twin has its own Viewer, its own marks
-    # and its own mirror, and handing it ours would overwrite them -- and
-    # _finish_hand_over's undo would erase its keys.
+    # and its own mirror, and handing it ours would overwrite them.
     heirs = [other for other in buffer_views(view)
              if other.id() != view.id() and other.is_valid()
+             and other.id() not in CLOSED
              and not other.settings().get("pdf_pane_path")]
     if not heirs:
         return None
@@ -8348,26 +8353,25 @@ def hand_over(view):
     else:
         keys.set("pdf_pane_pending",
                  list(settings.get("pdf_pane_pending") or []))
-    password = viewer.password if viewer is not None else None
-    sublime.set_timeout(
-        lambda: _finish_hand_over(view, heir, password), 0)
     return heir
 
 
-def _finish_hand_over(closer, heir, password):
-    """The tick after hand_over: the clone gets its Viewer -- unless it
-    went too (a window close takes both), or the original stayed."""
-    if not heir.is_valid():
-        return
-    if closer.is_valid() and closer.settings().get("pdf_pane"):
-        for key in ("pdf_pane", "pdf_pane_path", "pdf_pane_pending") \
-                + _HANDED:
-            heir.settings().erase(key)
-        return
+def finish_hand_over(heir, password):
+    """The hand-over's end, inside the original's on_pre_close after its
+    Viewer let go (15f; design 14.23.17.19 H): the heir's Viewer, and its
+    line. No tick and no "the original stayed" branch -- on_pre_close fires
+    only for a close that goes ahead. A window close that takes both views
+    attaches the heir, and the heir's own on_pre_close in the same close
+    closes that Viewer again (declared: F6)."""
     attach(heir, password, on_error=_kept)
     # The heir's line was written while it was a clone ("its other tab");
     # it is the tab now (kept-attack-v36 4).
     refresh_save_status(heir)
+
+
+# The ids of views whose on_close has come: 4213 answers is_valid() True for
+# a closed view, with its settings, so this is what tells (15f's F1).
+CLOSED = set()
 
 
 def shutdown():
