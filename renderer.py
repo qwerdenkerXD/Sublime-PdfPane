@@ -3413,6 +3413,9 @@ class MuPdfBackend(Backend):
             print("PdfPane: could not copy %s to WSL's side for the print "
                   "(%s) -- printing from the job folder"
                   % (os.path.basename(source), (err or "").strip()[:200]))
+            # Its partial copy would hold the room the pages need (R3-6).
+            runner.run(self._wsl_prefix() + ["rm", "-f", "--", tool],
+                       timeout=30)
             return None
         if sys.platform != "win32":
             return tool                 # off Windows the tool's /tmp is ours

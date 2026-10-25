@@ -1501,6 +1501,24 @@ check("W-7 a Cancel during the marks' write kills it: the job ends at once",
       job.final == "cancelled" and took < 10, "final=%s took=%.1f s" % (
           job.final, took))
 
+# R3-6 (L1): room in WSL's /tmp for the pages but not for the document's
+# copy as well: the folder is kept for the pages, the copy skipped, and the
+# console says so. Revert: the whole folder dropped (the pages over 9p too).
+spare = PR.SPARE_BYTES
+job.runner = R.KillableRunner()     # the last job's was cancelled
+job.backend = ChainBackend(free=spare + 3 * 1000,
+                           boxes=[R.PageBox(595.276, 841.89)] * 2)
+with quiet() as said:
+    job._scratch([(300.0, [1], 1000)], 1, copy=5000)
+said = said.getvalue()
+check("R3-6 room for the pages, not the copy: the folder kept, the copy "
+      "skipped, said", job.scratch is not None and not job.copy_fits
+      and "room for the print's pages but not for its copy" in said,
+      "scratch=%r fits=%s said=%r" % (job.scratch, job.copy_fits, said))
+if job.scratch is not None:
+    printout.clear_scratch(job.scratch[1], os.path.basename(job.folder))
+    job.scratch = None
+
 # WSL's /tmp not to be had, or without room: the PNMs go to the job folder
 # (today's way, slower), said once in the console.
 for label, kw in (("not to be had", dict(available=False)),

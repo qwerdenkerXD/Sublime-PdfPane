@@ -706,6 +706,24 @@ class TestThePnmsStayOnWslsSide(unittest.TestCase):
             runner, run.source, (self.tool + "/missing", self.tool, None)))
         self.assertIsNone(MUPDF.print_copy(runner, run.source, scratch))
 
+    def test_a_failed_copy_leaves_nothing_there(self):
+        """R3-6 (L2): a cp that fails part way: its partial source.pdf is
+        removed, so it does not hold the room the pages need."""
+        run = PrintRun(MUPDF, VERIFY)
+        self.addCleanup(run.close)
+        scratch = self.wsl.print_scratch(R.KillableRunner(), self.name)
+
+        class Partial(R.KillableRunner):
+            def run(self, argv, timeout=120):
+                if "cp" in argv:
+                    with open(argv[-1], "wb") as f:
+                        f.write(b"%PDF-1.7 partial")
+                    return 1, b"", "cp: error writing: No space left"
+                return R.KillableRunner.run(self, argv, timeout)
+        self.assertIsNone(self.wsl.print_copy(Partial(), run.source,
+                                              scratch))
+        self.assertEqual(os.listdir(self.tool), [])
+
     def test_with_no_tmp_to_be_had_there_is_none(self):
         os.makedirs(self.tool)              # taken: mkdir fails
         self.assertIsNone(self.wsl.print_scratch(R.KillableRunner(),

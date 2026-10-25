@@ -113,6 +113,11 @@ UNEXPECTED = "something went wrong -- see the console"
 _DISK_FULL_ERRNOS = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
 NO_SCRATCH = ("PdfPane: WSL's /tmp could not take the print's intermediate "
               "pages, so they go to %s, which is slower")
+# Room for the pages there, not for the document's copy as well (W-7): the
+# pages stay there, and the chain runs on the job folder's copy.
+NO_COPY_ROOM = ("PdfPane: WSL's /tmp has room for the print's pages but not "
+                "for its copy of %s, so the marks and the print rules run on "
+                "the job folder's copy, which is slower")
 # How long a cancelled job waits for each of its processes to die.
 KILL_WAIT = 5.0
 
@@ -512,6 +517,7 @@ class Job:
         self.created = time.time_ns()
         self.scratch = None
         self.chain = None           # the PDF the chain runs on (W-7)
+        self.copy_fits = False      # WSL's /tmp has room for its copy
         self.lock = None            # the job lock, while it runs
 
     # -- the UI side -------------------------------------------------------
@@ -697,7 +703,7 @@ class Job:
         # one, today's chain on the job folder (declared).
         self._scratch(chunks, workers, os.path.getsize(source))
         self.chain = source
-        if self.scratch is not None:
+        if self.scratch is not None and self.copy_fits:
             self.chain = self._call(self.backend.print_copy, self.runner,
                                     source, self.scratch) or source
         self._check()
@@ -773,18 +779,25 @@ class Job:
         document (`copy` bytes, W-7) and the PNMs of every chunk that can be
         in flight at once -- they are deleted chunk by chunk. Recorded in
         the marker before anything is written there, so a sweep can find
-        it. Without one they go to the job folder."""
+        it. Without one they go to the job folder. With room for the pages
+        and not the copy, the folder is kept for the pages and the copy is
+        skipped (self.copy_fits False; review round 3, R3-6)."""
+        self.copy_fits = False
         if self.backend.mode != "wsl" or not chunks:
             return
         scratch = self._call(self.backend.print_scratch, self.runner,
                              os.path.basename(self.folder))
         if scratch is not None:
             need = (min(workers, len(chunks)) * 3
-                    * max(px for _d, _p, px in chunks) + copy + SPARE_BYTES)
+                    * max(px for _d, _p, px in chunks) + SPARE_BYTES)
             if scratch[2] is not None and scratch[2] < need:
                 printout.clear_scratch(scratch[1],
                                        os.path.basename(self.folder))
                 scratch = None
+            else:
+                self.copy_fits = scratch[2] is None or scratch[2] >= need + copy
+                if not self.copy_fits:
+                    print(NO_COPY_ROOM % self.name)
         if scratch is None:
             if self.backend.name == "mupdf":
                 print(NO_SCRATCH % self.folder)
