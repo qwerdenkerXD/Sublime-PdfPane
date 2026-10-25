@@ -202,7 +202,12 @@ job in flight — that is how the links race above was reproduced.
   disagreed about what a PdfPane tab *is*: the refusal asked for the runtime
   Viewer, a plugin reload empties that dict, and for the seconds after an
   upgrade — exactly when a session is being restored and a Save All is
-  likeliest — a save walked straight past it.
+  likeliest — a save walked straight past it. Its section 5 is the Split
+  View clone a closed tab leaves (measured 2026-10-25: its save wrote the
+  page lines over the PDF): one buffer under several views, a closed view
+  gone from `window.views()` and acting on nothing, a save that runs every
+  open view's pre, the write and the posts. 21 of its checks fail without
+  the fix.
 
 - `click_probe.py` — **a press on a page, told where it landed.** Drives
   `pdf_pane_page_click` with synthetic event dicts and follows the whole

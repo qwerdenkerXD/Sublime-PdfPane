@@ -183,6 +183,28 @@ show.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-10-25: a Split View clone its tab left behind no longer saves over the PDF — 923 tests, 27 probes**
+(`27d7abd`, an interim patch of the save net's I1 guarantee, design §14.23.17.19 part I). **Measured on master
+`7356f85`** (save-net rig, *CLOSE-SELECTED*, 3 runs per arm): master never keys a clone, and after ANY close of the
+original (plain ctrl+w, or Close Selected Tabs clean or with a mark, *Ja* or *Nein*) a save of the surviving clone
+(ctrl+s, which is Sublime's own there, or Save All) wrote its page lines over the PDF: 138 bytes of CRLF newlines,
+3/3 on every arm. Close Selected Tabs fires no close hook at all, so its closed tab's Viewer outlives it. **The fix:**
+`on_pre_save` of a view with no key asks whether its buffer is PdfPane's all the same: an OPEN keyed view of it (open
+means listed in a window's `views(include_transient=True)`, never `is_valid()`, which 4213 answers True after a
+close), a Viewer whose view is closed, or its content (read-only, page lines or the PDF's own bytes, saving to a
+`.pdf` in any case, a missing one included, or a file with `%PDF` in its first 1024 bytes). With an open keyed view
+it acts for that view; otherwise the save is diverted to a decoy BEFORE the snapshot, so a PDF over `RESCUE_LIMIT` or
+one that is gone is diverted too, and the status line says the tab is a leftover view. A raise in the recognition
+diverts a save named after a PDF and lets any other go on. The belt now reads the header as mutool does (a BOM before
+`%PDF` was rewritten and called "undone"). `save_probe.py` section 5 models one buffer under several views; 21 of its
+68 checks fail on `7356f85`, and each part of the fix, reverted alone, fails one of them. **Declared limits:** no
+adoption (I2): the clone is not made a PdfPane tab, and a closed original's unsaved marks are not saved through it,
+only the PDF is kept. A Save As from such a clone is diverted too: nothing is written, and the clone keeps the new
+name. What the clone shows after the put-back reads the PDF into it (no Viewer repairs it; auto-open may replace it,
+§14.23.17.19 C) is unmeasured on master. The keyed tab's own holes in the list below (File ▸ Save over
+`RESCUE_LIMIT`, after a delete, after a rename) are untouched: its body still diverts only after a snapshot, and a
+rename still reads as a Save As. Not run on the rig yet. Evidence: `~/.claude-scratch/pdfpane/master-i1/evidence/`.
+
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's
 /XRefStm into the classic table an incremental save appends (MuPDF bug 707559, fixed upstream in 1.24.0). On a Word-style
@@ -243,7 +265,8 @@ Rename File* or the side bar's *Rename…*) and then saved with File ▸ Save is
 page lines (138 bytes); the same with a pending mark and ctrl+s, whose message then says the vanished
 file "is unchanged"; File ▸ Save on a PDF above 256 MB (`RESCUE_LIMIT`) destroys it (283 MB → 6
 bytes); File ▸ Save after the PDF was deleted creates a 138-byte junk file; a mark, the original
-closed with *Don't Save*, then its Split View clone closed with *Save*, loses the PDF and the mark.
+closed with *Don't Save*, then its Split View clone closed with *Save*, loses the PDF and the mark
+(since 2026-10-25, above, only the mark: the clone's save is diverted, modelled, not yet on the rig).
 A clone's own save while the original is open is safe (Sublime runs `on_pre_save` for every view of
 the buffer, the original first). Evidence: `~/.claude-scratch/pdfpane/save-net/live-check/`.
 

@@ -332,7 +332,10 @@ document in your system viewer, reveal its folder, copy its path. Sublime
 therefore believes the buffer *is* your PDF, and the buffer is one empty
 line per page:
 saving is refused three ways, and the file's bytes are kept across a save so
-they can be put back. One consequence worth knowing if you run build systems
+they can be put back. A Split View clone of a PDF tab is not a PdfPane tab:
+once the tab it was made from is closed, a save in the clone goes to a
+throwaway file and leaves the PDF as it is. Unsaved marks of the closed tab
+are not saved through it. One consequence worth knowing if you run build systems
 from the keyboard: with a PdfPane tab focused, `${file}` is the PDF, not the
 `.tex` beside it.
 
