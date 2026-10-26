@@ -8148,6 +8148,16 @@ DETACHED = "pdf_pane_detached"
 STUCK_CAPTION = " (restart Sublime)"
 
 
+#: The first build whose set_name keeps the view's file_name() (on 4200
+#: it clears it, measured): a caption set on a view whose name must stay
+#: waits for it (X-B4213). boot.py holds the same number, pinned equal.
+NAME_KEEPING_BUILD = 4213
+
+
+def captions_keep_names():
+    return int(sublime.version()) >= NAME_KEEPING_BUILD
+
+
 def process_token():
     """This plugin host's token, made at its first use (never at an
     import: a trial import may be discarded, L-8)."""

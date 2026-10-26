@@ -657,13 +657,6 @@ NOTHING_SELECTED = ("PdfPane: Nothing is selected on the page; right-click "
                     "a word to copy a sentence or paragraph")
 
 
-# The temp files a save makes in the temp folder: a diverted save's decoy,
-# which the tab is named at until the save's post, and a Save As's copy.
-# boot.py tells them by these names, pinned equal (give_back_name).
-DECOY_PREFIX = "pdfpane-save-"
-COPY_PREFIX = "pdfpane-saveas-"
-
-
 class _Gap:
     """G' (v3.14): one buffer's open saves, from the keyed view's
     on_pre_save to the buffer's last on_post_save -- the gap between them,
@@ -1837,7 +1830,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # to: through a symlink, its destination (review F5).
         existed = os.path.exists(target)
         try:
-            handle, made = tempfile.mkstemp(prefix=COPY_PREFIX,
+            handle, made = tempfile.mkstemp(prefix=savenet.COPY_PREFIX,
                                             suffix=".pdf")
             os.close(handle)
         except OSError as e:
@@ -2051,7 +2044,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         the finish removes it whatever happens next. True if diverted.
         """
         try:
-            handle, temp = tempfile.mkstemp(prefix=DECOY_PREFIX,
+            handle, temp = tempfile.mkstemp(prefix=savenet.DECOY_PREFIX,
                                             suffix=".txt")
             os.close(handle)
         except OSError as e:
@@ -2160,16 +2153,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         keyed = self._keyed_view(view, gap)
         self._attach_adopted(keyed, gap)
         try:
-            self._finish(keyed, gap)
+            try:
+                self._finish(keyed, gap)
+            finally:
+                for handle in gap.holds:
+                    savenet.release(handle)
+                gap.holds = []
+                self._unlink_decoy(gap)
+                if gap.save_as is not None:
+                    self._discard_copy(gap.save_as[2])
         finally:
-            for handle in gap.holds:
-                savenet.release(handle)
-            gap.holds = []
-            self._unlink_decoy(gap)
-            if gap.save_as is not None:
-                self._discard_copy(gap.save_as[2])
-            # SUB+ S-1: last, when nothing of the save is held any more; its
-            # own try, so a raise here never keeps a hold.
+            # SUB+ S-1: last, when nothing of the save is held any more, and
+            # whatever raised before it; its own try, so a raise here keeps
+            # no hold.
             try:
                 V.erase_save_mark(keyed)
             except Exception:
@@ -4508,21 +4504,27 @@ def _settings_changed():
     V.restyle_all()
 
 
-def give_back_name(view):
-    """The name a tab is given back after boot.py took it off its PDF
-    (SUB+ D-2'), asked of the live generation before the detach: its own,
-    unless that names no document -- no name, REFUSAL, or a temp file of a
-    save (a decoy, a Save As copy) -- and then its PDF. A PDF renamed and
-    restored without a save keeps the name it has: attach follows it."""
-    name = view.file_name()
-    # A temp file is named as mkstemp made it, in tempfile's folder: the
-    # tab is retargeted to exactly that path.
-    if not name or name == PdfPaneListener.REFUSAL or (
-            os.path.dirname(name) == tempfile.gettempdir()
-            and os.path.basename(name).startswith((DECOY_PREFIX,
-                                                   COPY_PREFIX))):
-        return view.settings().get("pdf_pane_path")
+def give_back_name(name, pdf):
+    """The name a buffer is given back after boot.py took it off its PDF
+    (SUB+ D-2'), asked of the live generation: its own name, unless that
+    names no document -- no name, REFUSAL, or a temp file of a save -- and
+    then its PDF. A PDF renamed and restored without a save keeps the name
+    it has: attach follows it. boot.py holds a copy for a load with no
+    core, pinned equal."""
+    if not name or savenet.names_the_refusal(name) \
+            or savenet.names_a_decoy(name):
+        return pdf
     return name
+
+
+def buffer_facts(views):
+    """M-1, for boot.py's detach: (PdfPane's, a save open) for the buffer
+    these views show -- the save guard's own test at a pre (pdfpane_buffer,
+    its three routes), and this generation's ledger or a dead one's mark
+    (stuck), never the mark alone: a mark the finish failed to erase is no
+    save, and a record whose mark failed to set is one."""
+    ours = any(V.pdfpane_buffer(view) for view in views)
+    return ours, ours and (V.saving(views[0]) or V.stuck(views[0]))
 
 
 def _park_held_elsewhere():
@@ -4539,9 +4541,12 @@ def _park_held_elsewhere():
             if gap is None or gap.kind != "held" or gap.holds:
                 continue
             caption = os.path.basename(gap.pdf or "") + V.STUCK_CAPTION
-            for step in (lambda: view.retarget(PdfPaneListener.REFUSAL),
-                         lambda: view.set_name(caption),
-                         lambda: view.settings().set(V.CAPTION_MARK, True)):
+            # The caption only where set_name keeps the name (X-B4213).
+            steps = [lambda: view.retarget(PdfPaneListener.REFUSAL)]
+            if V.captions_keep_names():
+                steps += [lambda: view.set_name(caption),
+                          lambda: view.settings().set(V.CAPTION_MARK, True)]
+            for step in steps:
                 try:
                     step()
                 except Exception:

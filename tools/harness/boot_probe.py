@@ -64,6 +64,21 @@ ROWS = [
     ("saving-rebuild", "pass"),
     ("x-unload-raises", "pass"),
     ("l4-alone", "pass"),
+    ("x-clone-off", "pass"),
+    ("x-unkeyed-clone-off", "pass"),
+    ("x-twin-off", "pass"),
+    ("x-group-raises", "pass"),
+    ("x-giveback-4200", "pass"),
+    ("x-caption-gate", "pass"),
+    ("x-leaf-names", "pass"),
+    ("x-orphan-off", "pass"),
+    ("x-orphan-giveback", "pass"),
+    ("x-erase-raise", "pass"),
+    ("x-mark-unset", "pass"),
+    ("x-step1-raises", "pass"),
+    ("x-retarget-fails", "pass"),
+    ("x-giveback-unnamed", "pass"),
+    ("x-nameless-caption", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -175,6 +190,7 @@ if ORDER == "33":
 
 STATUS = []
 sublime.status_message = STATUS.append
+sublime.version = lambda: "4213"          # the loader is 4213's
 sublime.error_message = lambda m: STATUS.append("ERROR " + m)
 
 
@@ -241,6 +257,10 @@ class View:
     def style_for_scope(self, s): return {}
     def size(self): return len(self.text)
     def substr(self, r): return ""
+    def find(self, pattern, start):
+        # The page lines are whitespace: no match.
+        return sublime.Region(-1, -1)
+    def line(self, point): return sublime.Region(point, point)
     def sel(self): return self._sel
     def set_read_only(self, ro): self.ro = ro
     def is_read_only(self): return self.ro
@@ -249,7 +269,13 @@ class View:
         # replaced buffer does in the editor.
         if n == "pdf_pane_replace":
             self.y = 0.0
-    def set_name(self, n): self._name = n
+    def set_name(self, n):
+        self._name = n
+        if int(sublime.version()) < 4213:
+            # 4200's set_name clears the buffer's file_name() (measured;
+            # 4213's keeps it).
+            for other in self.buf.views_:
+                other._file = None
     def name(self): return self._name
     def file_name(self): return self._file
     def set_scratch(self, v): self.scratch = v
@@ -928,9 +954,11 @@ elif ROUTE == "detach-raises":
         settings.__dict__.pop("set", None)
         check("%s raises: the next tab is detached all the same" % step,
               detached(TAB2, P2), (TAB2.file_name(), TAB2.name()))
+        # A name that cannot be read is taken as the PDF's (D-1, F-D):
+        # only a retarget that raises leaves the tab named.
         check("%s raises: tab1 off its PDF unless its retarget raised"
-              % step, (TAB1.file_name() is None) == (step not in (
-                  "retarget", "name")), TAB1.file_name())
+              % step, (TAB1.file_name() is None) == (step != "retarget"),
+              TAB1.file_name())
         check("%s raises: the unload still stopped and forgot the "
               "generation" % step, listeners() == [] and core_ids() == {},
               (listeners(), sorted(core_ids())))
@@ -1433,22 +1461,17 @@ elif ROUTE == "x-unload-raises":
     # Each step of the unload on its own (REVIEW-1 F1): the enumeration of
     # the tabs raises once, at the names; the generation is still stopped
     # and forgotten, and the tabs still detached.
+    # (The detach is that enumeration itself since D-1'''; a buffer whose
+    # detach raises is x-group-raises's.)
     old = live()
-    real = boot()._keyed_views
-    calls = [0]
 
-    def once():
-        calls[0] += 1
-        if calls[0] == 1:
-            raise RuntimeError("planted: the tab enumeration raises")
-        return real()
-    boot()._keyed_views = once
+    def raising():
+        raise RuntimeError("planted: the tab enumeration raises")
+    boot()._groups = raising
     off()
     check("the unload still stopped the old generation (no Viewer left)",
           not old.viewer.VIEWERS, len(old.viewer.VIEWERS))
     check("and forgot it", core_ids() == {}, sorted(core_ids())[:3])
-    check("and detached the tabs", detached(TAB1, P1) and detached(TAB2, P2),
-          [(t.file_name(), t.name()) for t in TABS])
     # The vouch itself raising counts as no vouch: a boot.py save with its
     # bytes unchanged then detaches, and the load gives back.
     boot_on = []
@@ -1458,9 +1481,9 @@ elif ROUTE == "x-unload-raises":
         RuntimeError("planted: the vouch raises"))
     real_detach = boot()._detach_all
 
-    def watched(names):
+    def watched():
         boot_on.append(1)
-        return real_detach(names)
+        return real_detach()
     boot()._detach_all = watched
     reload_boot()
     check("a vouch that raises is no vouch: the tabs detached on the way, "
@@ -1512,6 +1535,265 @@ elif ROUTE == "l4-alone":
           "registered nor in boot's dict", "PdfPaneFinduiProbeCommand"
           not in names and "PdfPaneFinduiProbeCommand" not in vars(boot()),
           [n for n in names if "Findui" in n])
+
+
+# ========================== review 1: the detach and the give back per buffer
+
+elif ROUTE in ("x-clone-off", "x-twin-off", "x-unkeyed-clone-off"):
+    # D-1''': v.pdf split. A Split View clone copies the settings (keyed),
+    # a twin is keyed with a Viewer of its own, a restored clone carries no
+    # pdf_pane_path (R28). At an off every view of the buffer gets the off
+    # caption, Plain Text and the mark, with one retarget(""); at the on
+    # every view is given back.
+    if ROUTE == "x-unkeyed-clone-off":
+        clone = View(WIN, None, buf=TAB1.buf)
+        clone._file = TAB1.file_name()
+    else:
+        clone = View(WIN, P1, buf=TAB1.buf)
+    clone.syntax = TAB1.syntax
+    if ROUTE == "x-twin-off":
+        live().viewer.attach(clone)
+        settle(lambda: live().viewer.VIEWERS.get(clone.id()) is not None, 5)
+    before = TAB1.retargets.count("")
+    off()
+    check("off: both views of the buffer detached (the off caption, Plain "
+          "Text, the mark)", detached(TAB1, P1) and detached(clone, P1),
+          [(v.file_name(), v.name(), v.syntax) for v in (TAB1, clone)])
+    check("off: one retarget(\"\") for the buffer",
+          TAB1.retargets.count("") - before == 1,
+          TAB1.retargets.count("") - before)
+    reload_boot()
+    settle(loaded)
+    check("on: both views given back (named, their own caption, the page "
+          "syntax)", given_back(TAB1, P1) and given_back(clone, P1),
+          [(v.file_name(), v.name(), v.syntax) for v in (TAB1, clone)])
+
+elif ROUTE == "x-group-raises":
+    # D-1''': each step of a buffer on each view on its own, and each
+    # buffer on its own: a raise at the first view's caption.
+    clone = View(WIN, None, buf=TAB1.buf)
+    clone._file = TAB1.file_name()
+
+    def planted(n):
+        if n.endswith(OFF):
+            raise RuntimeError("planted: the caption raises")
+        View.set_name(TAB1, n)
+    TAB1.set_name = planted
+    off()
+    del TAB1.set_name
+    check("the second view still Plain Text and marked, its caption set",
+          clone.syntax == PLAIN_TEXT and detached(clone, P1),
+          (clone.name(), clone.syntax))
+    check("the first view still Plain Text and marked", TAB1.syntax ==
+          PLAIN_TEXT and TAB1.settings().get("pdf_pane_detached") == P1)
+    check("the next buffer detached", detached(TAB2, P2))
+
+elif ROUTE == "x-giveback-4200":
+    # D-3'' in name_tab's order: on a build whose set_name clears
+    # file_name() (4200, measured), the caption first, then the retarget.
+    sublime.version = lambda: "4200"
+    clone = View(WIN, None, buf=TAB1.buf)
+    clone._file = TAB1.file_name()
+    off()
+    check("4200, off: detached", detached(TAB1, P1) and detached(clone, P1)
+          and detached(TAB2, P2))
+    reload_boot()
+    named = [(v.file_name(), v.name()) for v in (TAB1, clone, TAB2)]
+    check("4200, on: every view named at its PDF again, its own caption",
+          named == [(P1, ""), (P1, ""), (P2, "")], named)
+    sublime.version = lambda: "4213"
+
+elif ROUTE == "x-caption-gate":
+    # The build gate: below 4213 a caption-only step (S-3's off caption on
+    # a gap buffer) is skipped, so a set_name that clears the name never
+    # renames a buffer whose save is open (X-B4213).
+    sublime.version = lambda: "4200"
+    add_mark(TAB1)
+    state = {}
+
+    def inside():
+        off()
+        state["name"] = TAB1.file_name()
+        state["caption"] = (TAB1.name(),
+                            TAB1.settings().get("pdf_pane_caption"))
+    save(TAB1, inside)
+    sublime.version = lambda: "4213"
+    check("4200, an off inside v.pdf's save: the tab keeps its name (its "
+          "decoy)", state["name"] is not None and os.path.basename(
+              state["name"]).startswith("pdfpane-save-"), state["name"])
+    check("and gets no caption, no caption mark", state["caption"] ==
+          ("", None), state["caption"])
+
+elif ROUTE == "x-leaf-names":
+    # D-2' by leaf, case-folded: a decoy and REFUSAL spelled in another
+    # case, the decoy through another spelling of the temp folder (as an
+    # 8.3 one would be), are recognised: their tabs are given back to the
+    # PDF.
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    other = os.path.join(FILES, "TEMP~1")
+    os.symlink(tempfile.gettempdir(), other)
+    decoy = os.path.join(other, "PdfPane-Save-planted.TXT")
+    with open(decoy, "w") as f:
+        f.write(TAB1.text)
+    refusal = os.path.join(os.path.dirname(os.path.dirname(REFUSAL)),
+                           "PDFPANE-NOT-SAVED", "Not-Saved")
+    TAB1.retarget(decoy)
+    TAB2.retarget(refusal)
+    off()
+    recorded = [t.settings().get("pdf_pane_detached") for t in TABS]
+    check("off: both recorded to be given back to their PDFs",
+          recorded == [P1, P2], recorded)
+    reload_boot()
+    check("on: named at v.pdf and c.pdf",
+          [t.file_name() for t in TABS] == [P1, P2],
+          [t.file_name() for t in TABS])
+
+elif ROUTE in ("x-orphan-off", "x-orphan-giveback"):
+    # M-1: a buffer is PdfPane's as the save guard says at a pre. Close
+    # Selected Tabs closes v.pdf's original with no close hook and leaves
+    # an unkeyed clone named at v.pdf, an orphan Viewer holding the
+    # document (15g); an off before I2 adopts it detaches it.
+    survivor = View(WIN, None, buf=TAB1.buf)
+    survivor._file = TAB1.file_name()
+    survivor.ro = True                  # a PdfPane buffer is read-only
+    TAB1.close()                        # no on_pre_close: hookless
+    before = sha(P1)
+    off()
+    check("off: the survivor detached", detached(survivor, P1),
+          (survivor.file_name(), survivor.name(), survivor.syntax))
+    survivor.dirty = True
+    save_all()
+    check("off: Save All leaves v.pdf as it was", sha(P1) == before, sha(P1))
+    if ROUTE == "x-orphan-giveback":
+        reload_boot()
+        check("on: given back by its mark (named v.pdf, its own caption)",
+              given_back(survivor, P1),
+              (survivor.file_name(), survivor.name(), survivor.syntax))
+        sublime_plugin.on_activated(survivor.id())
+        settle(lambda: survivor.id() in live().viewer.VIEWERS, 10)
+        check("then adopted at its activation (I2): keyed, with a Viewer",
+              survivor.settings().get("pdf_pane_path") == P1
+              and survivor.id() in live().viewer.VIEWERS,
+              survivor.settings().get("pdf_pane_path"))
+
+elif ROUTE == "x-erase-raise":
+    # The mark's erase in an outer finally (M-1): a raise in the post's
+    # cleanup (_unlink_decoy) leaves no mark, and a later off detaches the
+    # tab; the live core reads an open save from its ledger anyway.
+    L = live().pdfpane.PdfPaneListener
+
+    def failing(gap):
+        raise RuntimeError("planted: the unlink raises")
+    L._unlink_decoy = staticmethod(failing)
+    add_mark(TAB1)
+    save(TAB1)
+    del L._unlink_decoy
+    check("after the post: no mark left", mark_of(TAB1) is None,
+          mark_of(TAB1))
+    off()
+    check("then an off: the tab detached", detached(TAB1, P1),
+          (TAB1.file_name(), TAB1.name()))
+    g_check("then, off")
+
+elif ROUTE == "x-mark-unset":
+    # M-1: the mark's set raising at _open; an off inside that save still
+    # sees the save open (the ledger) and leaves the tab named.
+    V = live().viewer
+
+    def failing(view):
+        raise RuntimeError("planted: the mark's set raises")
+    V.mark_save_open = failing
+    add_mark(TAB1)
+    state = {}
+
+    def inside():
+        state["mark"] = mark_of(TAB1)
+        off()
+        state["name"] = TAB1.file_name()
+    save(TAB1, inside)
+    check("no mark was set", state["mark"] is None, state["mark"])
+    check("an off inside the save leaves the tab where the save put it",
+          state["name"] is not None and os.path.basename(
+              state["name"]).startswith("pdfpane-save-"), state["name"])
+
+elif ROUTE == "x-step1-raises":
+    # D-1''' step 1: the give-back name raising falls back to the PDF.
+    def failing(name, pdf):
+        raise RuntimeError("planted: the give-back name raises")
+    live().pdfpane.give_back_name = failing
+    off()
+    check("the buffer detached, to be given back to its PDF",
+          detached(TAB1, P1) and detached(TAB2, P2),
+          [t.settings().get("pdf_pane_detached") for t in TABS])
+
+elif ROUTE == "x-retarget-fails":
+    # D-1''': the name checked after the one retarget(""), retried once
+    # through another view; still named, no off caption, and a line.
+    clone = View(WIN, None, buf=TAB1.buf)
+    clone._file = TAB1.file_name()
+
+    def keeping(view):
+        def retarget(p):
+            if p != "":
+                View.retarget(view, p)
+        return retarget
+    TAB1.retarget = keeping(TAB1)
+    off()
+    check("TAB1's retarget left the name: retried through the clone, "
+          "detached", detached(TAB1, P1) and detached(clone, P1),
+          (TAB1.file_name(), TAB1.name()))
+    del TAB1.retarget
+    reload_boot()
+    settle(loaded)
+    clone.retarget = keeping(clone)
+    TAB1.retarget = keeping(TAB1)
+    printed = []
+    import builtins
+    real_print = builtins.print
+    builtins.print = lambda *a, **k: (printed.append(" ".join(map(str, a))),
+                                      real_print(*a, **k))
+    off()
+    builtins.print = real_print
+    check("both retargets leave the name: no off caption on a tab still "
+          "named v.pdf", TAB1.file_name() == P1
+          and not TAB1.name().endswith(OFF), (TAB1.file_name(), TAB1.name()))
+    check("and a line says so", any("could not take" in p for p in printed))
+
+elif ROUTE == "x-giveback-unnamed":
+    # D-3'': the give back's retarget failing keeps the marks, says so,
+    # and the next load gives the tab back.
+    off()
+    TAB1.retarget = lambda p: None if p else View.retarget(TAB1, p)
+    printed = []
+    import builtins
+    real_print = builtins.print
+    builtins.print = lambda *a, **k: (printed.append(" ".join(map(str, a))),
+                                      real_print(*a, **k))
+    reload_boot()
+    builtins.print = real_print
+    check("the give back's retarget failed: still unnamed, its mark kept",
+          TAB1.file_name() is None
+          and TAB1.settings().get("pdf_pane_detached") == P1,
+          (TAB1.file_name(), TAB1.settings().get("pdf_pane_detached")))
+    check("and a line says so", any("could not give" in p for p in printed))
+    del TAB1.retarget
+    reload_boot()                       # the next load (boot.py saved)
+    check("the next load gives it back", given_back(TAB1, P1),
+          (TAB1.file_name(), TAB1.name(), TAB1.syntax))
+
+elif ROUTE == "x-nameless-caption":
+    # D-1''' step 3: a keyed buffer with no name (nothing a save could
+    # hit) gets the off caption and Plain Text, and no mark.
+    P3 = os.path.join(FILES, "n.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TABN = View(WIN, P3)
+    TABN._file = None
+    off()
+    check("a nameless keyed tab: the off caption, Plain Text, no mark",
+          TABN.name() == "n.pdf" + OFF and TABN.syntax == PLAIN_TEXT
+          and TABN.settings().get("pdf_pane_detached") is None,
+          (TABN.name(), TABN.syntax,
+           TABN.settings().get("pdf_pane_detached")))
 
 gc.collect()
 print("")

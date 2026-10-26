@@ -279,6 +279,30 @@ def fold_case(text):
     return text.casefold().replace("\u0131", "i").replace("\u017f", "s")
 
 
+# The temp files a save makes: a diverted save's decoy, which its tab is
+# named at until the save's post, and a Save As's copy.
+DECOY_PREFIX = "pdfpane-save-"
+COPY_PREFIX = "pdfpane-saveas-"
+
+
+def names_a_decoy(name):
+    """Is `name` a temp file of a save -- a decoy, pdfpane-save-*.txt, or a
+    Save As copy, pdfpane-saveas-*.pdf, which no tab is named at (a belt)?
+    By its leaf, case-folded, never the whole string: the temp folder is
+    spelled long or 8.3, and Windows paths differ in case and separator."""
+    leaf = fold_case(os.path.basename(name))
+    return (leaf.startswith(DECOY_PREFIX) and leaf.endswith(".txt")) or (
+        leaf.startswith(COPY_PREFIX) and leaf.endswith(".pdf"))
+
+
+def names_the_refusal(name):
+    """Is `name` refusal_path's, by its last two components, case-folded?"""
+    folder, leaf = os.path.split(name)
+    return (fold_case(leaf) == fold_case(REFUSAL_LEAF)
+            and fold_case(os.path.basename(folder))
+            == fold_case(REFUSAL_FOLDER))
+
+
 def _components(name, path):
     """`name` (absolute) as [its drive or UNC share, each component]."""
     drive, rest = path.splitdrive(name)

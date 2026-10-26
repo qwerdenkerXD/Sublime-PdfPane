@@ -2071,12 +2071,17 @@ class TestTheSaveNet(unittest.TestCase):
                         code.index("self._finish("))
         tries = [sub for sub in post.body if isinstance(sub, ast.Try)]
         self.assertEqual(len(tries), 1)
-        self.assertIn("self._finish(", ast.unparse(tries[0].body[0]))
+        inner = tries[0].body[0]
+        self.assertIsInstance(inner, ast.Try)
+        self.assertIn("self._finish(", ast.unparse(inner.body[0]))
         self.assertIn("savenet.release(handle)",
-                      "\n".join(ast.unparse(x) for x in tries[0].finalbody))
-        # SUB+ S-1: the open-save mark goes LAST, after every release, in a
-        # try of its own: a raise there keeps no hold.
-        last = tries[0].finalbody[-1]
+                      "\n".join(ast.unparse(x) for x in inner.finalbody))
+        # SUB+ S-1: the open-save mark goes LAST, after every release, the
+        # decoy's unlink and the copy's discard, in an outer finally that no
+        # raise in those skips (M-1), and a try of its own: a raise there
+        # keeps no hold.
+        self.assertEqual(len(tries[0].finalbody), 1)
+        last = tries[0].finalbody[0]
         self.assertIsInstance(last, ast.Try)
         self.assertEqual([ast.unparse(x) for x in last.body],
                          ["V.erase_save_mark(keyed)"])
@@ -3305,14 +3310,12 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
             self.assertEqual(ast.literal_eval(boot[name]),
                              ast.literal_eval(viewer[name]), name)
         savenet = self.constants("savenet.py")
-        self.assertEqual(ast.unparse(boot["REFUSAL"]),
-                         "os.path.join(ROOT, %r, %r)" % (
-                             ast.literal_eval(savenet["REFUSAL_FOLDER"]),
-                             ast.literal_eval(savenet["REFUSAL_LEAF"])))
-        pdfpane = self.constants("pdfpane.py")
-        self.assertEqual(ast.literal_eval(boot["TEMP_PREFIXES"]),
-                         (ast.literal_eval(pdfpane["DECOY_PREFIX"]),
-                          ast.literal_eval(pdfpane["COPY_PREFIX"])))
+        for name in ("PDF_HEAD", "REFUSAL_FOLDER", "REFUSAL_LEAF",
+                     "DECOY_PREFIX", "COPY_PREFIX"):
+            self.assertEqual(ast.literal_eval(boot[name]),
+                             ast.literal_eval(savenet[name]), name)
+        self.assertEqual(ast.literal_eval(boot["NAME_KEEPING_BUILD"]),
+                         ast.literal_eval(viewer["NAME_KEEPING_BUILD"]))
 
     def test_a_mark_is_two_strings_of_this_process_or_none(self):
         """F19 (b): anything else in the setting is no mark, and is erased
@@ -3373,12 +3376,29 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
                         rebuild.index("_rebuild_one(view"))
 
     def test_the_detach_reaches_every_tab_and_leaves_a_marked_one_named(self):
+        """D-1''': every view of every window, by buffer; an open save
+        (M-1) decided before any retarget, which leaves it named."""
         boot = _defs(_tree("boot.py"))
-        self.assertIn("include_transient=True", _code(boot["_keyed_views"]))
-        detach = _code(boot["_detach"])
-        self.assertLess(detach.index("if _marked(view):"),
-                        detach.index("view.retarget('')"))
-        self.assertIn("for step in steps:", detach)
+        self.assertIn("include_transient=True", _code(boot["_groups"]))
+        self.assertIn("view.buffer_id()", _code(boot["_groups"]))
+        detach = _code(boot["_detach_group"])
+        self.assertLess(detach.index("_facts(views)"),
+                        detach.index("if saving:"))
+        self.assertLess(detach.index("if saving:"),
+                        detach.index("through.retarget('')"))
+
+    def test_a_nameless_buffer_gets_the_caption_and_plain_text(self):
+        """D-1''' step 3 (F-G): the branch for no name, which marks and
+        retargets nothing, ends where every buffer ends: the off caption
+        and Plain Text on every view."""
+        node = _defs(_tree("boot.py"))["_detach_group"]
+        tail = [ast.unparse(x) for x in node.body[-2:]]
+        self.assertEqual(tail, [
+            "_each(views, lambda view: view.set_name(caption))",
+            "_each(views, lambda view: view.assign_syntax(PLAIN_TEXT))"])
+        named = [x for x in node.body if isinstance(x, ast.If)
+                 and ast.unparse(x.test) == "name is not None"]
+        self.assertEqual(len(named), 1)
 
     def test_a_15b_record_goes_to_refusal_at_every_unload(self):
         """S-9: first in pdfpane's plugin_unloaded, which every unload runs,
@@ -3451,3 +3471,78 @@ class TestTheSkippedViewsAreAttachedAtThePost(unittest.TestCase):
         first = [s for s in node.body if not (
             isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))][0]
         self.assertEqual(ast.unparse(first), "if sublime.retired:\n    return")
+
+
+def _copy_code(node):
+    """A function's code as its copy must equal it: the docstring gone, and
+    `savenet.x` read as `x` (boot.py holds savenet's names as its own)."""
+    node = ast.parse(ast.unparse(node)).body[0]
+    if node.body and isinstance(node.body[0], ast.Expr) \
+            and isinstance(node.body[0].value, ast.Constant):
+        node.body = node.body[1:]
+
+    class Bare(ast.NodeTransformer):
+        def visit_Attribute(self, sub):
+            if isinstance(sub.value, ast.Name) and sub.value.id == "savenet":
+                return ast.Name(id=sub.attr, ctx=sub.ctx)
+            return self.generic_visit(sub)
+    return ast.dump(Bare().visit(node))
+
+
+class TestBootsCopiesAreTheGuards(unittest.TestCase):
+    """M-1 and D-2' (attack-d1 F-A, F-F): with no core, boot.py answers as
+    the save guard would, by copies of its tests, pinned equal here; and the
+    caption-only steps exist only where set_name keeps the name (F-G)."""
+
+    COPIES = {"fold_case": "savenet.py", "names_a_decoy": "savenet.py",
+              "names_the_refusal": "savenet.py",
+              "has_pdf_header": "savenet.py", "is_pdf_file": "savenet.py",
+              "ours_by_content": "viewer.py", "_pdf_bytes_in": "viewer.py",
+              "give_back_name": "pdfpane.py"}
+
+    def test_the_copies_equal_the_originals(self):
+        boot = _defs(_tree("boot.py"))
+        for name, home in sorted(self.COPIES.items()):
+            self.assertEqual(_copy_code(boot[name]),
+                             _copy_code(_defs(_tree(home))[name]), name)
+
+    def test_the_live_core_is_asked_by_its_ledger(self):
+        """M-1 with a live core: its pdfpane_buffer, and its ledger (or a
+        dead generation's mark), never the mark alone."""
+        facts = _code(_defs(_tree("pdfpane.py"))["buffer_facts"])
+        self.assertIn("V.pdfpane_buffer(view)", facts)
+        self.assertIn("V.saving(views[0]) or V.stuck(views[0])", facts)
+        self.assertNotIn("save_mark", facts)
+        boot = _code(_defs(_tree("boot.py"))["_facts"])
+        self.assertIn("_core.pdfpane.buffer_facts(views)", boot)
+
+    def test_the_caption_mark_only_where_set_name_keeps_the_name(self):
+        for name, gate in (("boot.py", "_captions_keep_names()"),
+                           ("pdfpane.py", "V.captions_keep_names()")):
+            tree = _tree(name)
+            gated = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.If) and ast.unparse(node.test) \
+                        == gate:
+                    gated.update(id(sub) for sub in ast.walk(node))
+            sets = [node for node in ast.walk(tree)
+                    if isinstance(node, ast.Call)
+                    and ast.unparse(node.func).endswith(".set")
+                    and node.args and ast.unparse(node.args[0])
+                    in ("CAPTION_MARK", "V.CAPTION_MARK")]
+            self.assertTrue(sets, name)
+            for node in sets:
+                self.assertIn(id(node), gated, "%s: %s" % (
+                    name, ast.unparse(node)))
+        for name in ("viewer.py", "findui.py", "selfcheck.py",
+                     "printing.py"):
+            self.assertNotIn("CAPTION_MARK, True", _read(name), name)
+
+    def test_the_give_back_names_before_it_retargets(self):
+        """D-3''' in name_tab's order (set_name clears file_name() on 4200),
+        and the marks erased only once the buffer is named again."""
+        code = _code(_defs(_tree("boot.py"))["_give_back_group"])
+        self.assertLess(code.index("view.set_name('')"),
+                        code.index("owner.retarget(name)"))
+        self.assertLess(code.index("owner.file_name() == name"),
+                        code.index("view.settings().erase(DETACHED)"))

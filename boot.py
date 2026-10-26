@@ -32,7 +32,6 @@ when core/ does not.
 import importlib
 import os
 import sys
-import tempfile
 import traceback
 import uuid
 
@@ -58,11 +57,14 @@ PLAIN_TEXT = "Packages/Text/Plain text.tmLanguage"
 #: names, pinned equal.
 SAVE_OPEN = "pdf_pane_save_open"
 PROCESS_TOKEN = "_pdfpane_process"
-#: Where a refused save is pointed (core/savenet.py's refusal_path under
-#: this folder), and the temp files a save makes (core/pdfpane.py): names
-#: no tab is given back to. Pinned equal.
-REFUSAL = os.path.join(ROOT, "pdfpane-not-saved", "not-saved")
-TEMP_PREFIXES = ("pdfpane-save-", "pdfpane-saveas-")
+#: The save net's own constants (core/savenet.py, core/viewer.py), for the
+#: copies of its tests below: pinned equal.
+PDF_HEAD = 1024
+REFUSAL_FOLDER = "pdfpane-not-saved"
+REFUSAL_LEAF = "not-saved"
+DECOY_PREFIX = "pdfpane-save-"
+COPY_PREFIX = "pdfpane-saveas-"
+NAME_KEEPING_BUILD = 4213
 
 # A re-run of this file is over the same module dict. The classes the last
 # run exported must not survive into this run, or a class that is gone from
@@ -155,20 +157,26 @@ _generation = list(_core_modules().values())
 
 
 # ------------------------------------------------------------------ detach
+#
+# The detach and the give back act per BUFFER (D-1''', D-3''): retarget()
+# renames the buffer, every view of it at once, so the name is decided and
+# changed once per buffer, and the caption and the syntax on each view.
+# Whose buffer it is, and whether a save of it is open, is the save guard's
+# own judgement (M-1): the live core's while there is one, else boot's copy
+# of the two tests that need no state (keyed, and ours_by_content).
 
-def _keyed_views():
-    """Every PdfPane tab of every window, transient ones included."""
+def _groups():
+    """{buffer id: its views}, over every window, transient views included,
+    each buffer's views in window order."""
+    groups = {}
     for window in sublime.windows():
         for view in window.views(include_transient=True):
-            if view.settings().get("pdf_pane_path"):
-                yield view
+            groups.setdefault(view.buffer_id(), []).append(view)
+    return groups
 
 
-def _buffer_views(view):
-    """Every view of `view`'s buffer (core/viewer.py's buffer_views)."""
-    buffer = getattr(view, "buffer", None)
-    views = buffer().views() if buffer is not None else []
-    return views or [view]
+def _keyed(views):
+    return [view for view in views if view.settings().get("pdf_pane_path")]
 
 
 def _marked(view):
@@ -191,96 +199,221 @@ def _marked(view):
     return found
 
 
-def _detach(view, name):
-    """Take a PdfPane tab off its PDF, so that no save can write the page
-    lines over the document while no PdfPane listener is registered (rig
-    finding G: Save All while PdfPane is off replaced the PDF with them).
-    `name` is what the give back retargets it to, recorded first, so that
-    a raise later still leaves the tab marked. Each step on its own."""
-    settings = view.settings()
-    path = settings.get("pdf_pane_path")
+def _buffer_views(view):
+    """Every view of `view`'s buffer (core/viewer.py's buffer_views)."""
+    buffer = getattr(view, "buffer", None)
+    views = buffer().views() if buffer is not None else []
+    return views or [view]
+
+
+def _facts(views):
+    """M-1: (PdfPane's, a save open) for the buffer these views show."""
+    if _core is not None:
+        return _core.pdfpane.buffer_facts(views)
+    ours = bool(_keyed(views)) or any(ours_by_content(view)
+                                      for view in views)
+    return ours, ours and _marked(views[0])
+
+
+def _captions_keep_names():
+    """Does set_name keep the view's file_name() on this build? On 4213 it
+    does; on 4200 it clears it (measured). A caption set on a view whose
+    name must stay waits for a build that keeps it (X-B4213)."""
+    return int(sublime.version()) >= NAME_KEEPING_BUILD
+
+
+def _each(views, act):
+    """`act(view)` on every view, each on its own."""
+    for view in views:
+        try:
+            act(view)
+        except Exception:
+            traceback.print_exc()
+
+
+def _detach_group(views):
+    """D-1''', one buffer: take it off its PDF, so that no save can write
+    the page lines over the document while no PdfPane listener is
+    registered (rig finding G: Save All while PdfPane is off replaced the
+    PDF with them). Everything decided once, before any retarget."""
+    try:
+        ours, saving = _facts(views)
+    except Exception:
+        traceback.print_exc()           # the guard's own copy, as with no core
+        ours = bool(_keyed(views)) or any(ours_by_content(view)
+                                          for view in views)
+        saving = ours and _marked(views[0])
+    if not ours:
+        return
+    keyed = _keyed(views)
+    pdf = keyed[0].settings().get("pdf_pane_path") if keyed else None
+    try:
+        name = views[0].file_name()
+    except Exception:
+        traceback.print_exc()
+        name = pdf                      # taken as named: the group goes on
+    pdf = pdf or name
+    try:
+        back = give_back_name(name, pdf) if _core is None \
+            else _core.pdfpane.give_back_name(name, pdf)
+    except Exception:
+        traceback.print_exc()
+        back = pdf                      # the group goes on (F-D)
+    if pdf is None:
+        print("PdfPane: a buffer (%d) of PdfPane's names no PDF; it is "
+              "only shown as off" % views[0].buffer_id())
     # The Save As dialog prefills from the caption: never the PDF's name.
-    caption = os.path.basename(path) + OFF
-    if _marked(view):
-        # A save of its buffer is open (S-3): it keeps its name, wherever
-        # that save put it.
-        steps = (lambda: view.set_name(caption),
-                 lambda: settings.set(CAPTION_MARK, True))
-    elif view.file_name() is None:
-        return                          # nothing a save could hit
-    else:
-        steps = (lambda: settings.set(DETACHED, name or path),
-                 lambda: view.retarget(""),
-                 lambda: view.set_name(caption),
-                 lambda: view.assign_syntax(PLAIN_TEXT))
-    for step in steps:
+    caption = os.path.basename(pdf) + OFF if pdf else OFF.strip()
+    if saving:
+        # A save of the buffer is open (S-3): it keeps its name, wherever
+        # that save put it, under the off caption where a caption keeps it.
+        if _captions_keep_names():
+            _each(views, lambda view: view.set_name(caption))
+            _each(views, lambda view: view.settings().set(CAPTION_MARK,
+                                                          True))
+        return
+    if name is not None:
+        _each(views, lambda view: view.settings().set(DETACHED, back))
+        through = (keyed or views)[0]
         try:
-            step()
+            through.retarget("")
+        except Exception:
+            traceback.print_exc()
+        others = [view for view in views if view is not through]
+        if views[0].file_name() is not None and others:
+            try:
+                others[0].retarget("")
+            except Exception:
+                traceback.print_exc()
+        if views[0].file_name() is not None:
+            print("PdfPane: could not take %s off its PDF -- a save of it "
+                  "while PdfPane is off would write over it" % pdf)
+            _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
+            return
+    _each(views, lambda view: view.set_name(caption))
+    _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
+
+
+def _detach_all():
+    """Every buffer of PdfPane's, each on its own: one that raises does not
+    keep the next one attached."""
+    for views in _groups().values():
+        try:
+            _detach_group(views)
         except Exception:
             traceback.print_exc()
 
 
-def _detach_all(names):
-    """Every tab, each on its own: one that raises does not keep the next
-    one attached."""
-    for view in list(_keyed_views()):
+def _give_back_group(views):
+    """D-3'', one buffer: a buffer the detach took off its PDF (any of its
+    views carries the record; views made while off do not) gets its name
+    back, in name_tab's order -- the caption first, since set_name clears
+    file_name() on 4200 -- then the page syntax, and only once it is named
+    again are the records erased. A stuck buffer is left alone (S-4, S-6).
+    A view left under the off caption gets its PDF's name back unless it is
+    stuck (S-6)."""
+    marked = [view for view in views
+              if view.settings().get(DETACHED) is not None]
+    if marked and not _core.viewer.stuck(views[0]):
+        keyed = _keyed(views)
+        owner = (keyed or marked)[0]
+        name = owner.settings().get(DETACHED)
+        if not isinstance(name, str):
+            name = keyed[0].settings().get("pdf_pane_path") if keyed \
+                else None
+        _each(views, lambda view: view.set_name(""))
         try:
-            _detach(view, names.get(view.id()))
+            owner.retarget(name)
         except Exception:
             traceback.print_exc()
-
-
-def _give_back_name(view):
-    """core/pdfpane.py's give_back_name, for a load with no core to ask:
-    the tab's own name, unless that names no document (no name, REFUSAL, a
-    save's temp file), and then its PDF."""
-    name = view.file_name()
-    if not name or name == REFUSAL or (
-            os.path.dirname(name) == tempfile.gettempdir()
-            and os.path.basename(name).startswith(TEMP_PREFIXES)):
-        return view.settings().get("pdf_pane_path")
-    return name
-
-
-def _give_back_names():
-    """{view id: the name to give back}, asked of the live core while it
-    lives (D-2'), and before anything of it stops; with none, by its rule
-    here."""
-    ask = _core.pdfpane.give_back_name if _core is not None \
-        else _give_back_name
-    names = {}
-    for view in _keyed_views():
-        try:
-            names[view.id()] = ask(view)
-        except Exception:
-            traceback.print_exc()
-            names[view.id()] = view.settings().get("pdf_pane_path")
-    return names
+        if name is not None and owner.file_name() == name:
+            _each(views, lambda view: view.assign_syntax(
+                _core.viewer.page_syntax()))
+            _each(views, lambda view: view.settings().erase(DETACHED))
+        else:
+            print("PdfPane: could not give %s its name back -- the next "
+                  "load tries again" % name)
+    _each(views, _core.viewer.give_back_caption)
 
 
 def _give_back_all():
-    """D-3: every detached tab gets its name back, its caption and its
-    syntax, FIRST in plugin_loaded (the guard is registered already), before
-    anything that can return early -- a missing PDF, no renderer (J-7). A
-    tab left named under the off caption gets its PDF's name, unless it is
-    stuck (S-6)."""
-    for view in list(_keyed_views()):
-        settings = view.settings()
-        mark = settings.get(DETACHED)
-        if mark is None:
-            steps = (lambda: _core.viewer.give_back_caption(view),)
-        else:
-            name = mark if isinstance(mark, str) \
-                else settings.get("pdf_pane_path")
-            steps = (lambda: view.retarget(name),
-                     lambda: view.set_name(""),
-                     lambda: view.assign_syntax(_core.viewer.page_syntax()),
-                     lambda: settings.erase(DETACHED))
-        for step in steps:
-            try:
-                step()
-            except Exception:
-                traceback.print_exc()
+    """D-3'': every buffer, FIRST in plugin_loaded (the guard is registered
+    already), before anything that can return early -- a missing PDF, no
+    renderer (J-7)."""
+    for views in _groups().values():
+        try:
+            _give_back_group(views)
+        except Exception:
+            traceback.print_exc()
+
+
+# The no-core copies of the save net's tests (core/savenet.py,
+# core/viewer.py, core/pdfpane.py), pinned equal by tests/test_wiring.py:
+# boot.py cannot import core/, and they must answer as the guard would.
+
+def fold_case(text):
+    """savenet.fold_case."""
+    return text.casefold().replace("ı", "i").replace("ſ", "s")
+
+
+def names_a_decoy(name):
+    """savenet.names_a_decoy."""
+    leaf = fold_case(os.path.basename(name))
+    return (leaf.startswith(DECOY_PREFIX) and leaf.endswith(".txt")) or (
+        leaf.startswith(COPY_PREFIX) and leaf.endswith(".pdf"))
+
+
+def names_the_refusal(name):
+    """savenet.names_the_refusal."""
+    folder, leaf = os.path.split(name)
+    return (fold_case(leaf) == fold_case(REFUSAL_LEAF)
+            and fold_case(os.path.basename(folder))
+            == fold_case(REFUSAL_FOLDER))
+
+
+def give_back_name(name, pdf):
+    """core/pdfpane.py's give_back_name."""
+    if not name or names_the_refusal(name) or names_a_decoy(name):
+        return pdf
+    return name
+
+
+def has_pdf_header(head):
+    """savenet.has_pdf_header."""
+    return b"%pdf" in bytes(head[:PDF_HEAD]).lower()
+
+
+def is_pdf_file(path):
+    """savenet.is_pdf_file."""
+    if not path:
+        return False
+    if path.casefold().endswith(".pdf"):
+        return True
+    try:
+        with open(path, "rb") as fh:
+            return has_pdf_header(fh.read(PDF_HEAD))
+    except OSError:
+        return False
+
+
+def ours_by_content(view):
+    """core/viewer.py's ours_by_content."""
+    if not view.is_read_only():
+        return False
+    first = view.find(r"\S", 0)
+    if first is not None and first.begin() >= 0:
+        second = view.find(r"\S", view.line(first.begin()).end())
+        if second is not None and second.begin() >= 0 \
+                and not _pdf_bytes_in(view):
+            return False
+    return is_pdf_file(view.file_name())
+
+
+def _pdf_bytes_in(view):
+    """core/viewer.py's _pdf_bytes_in."""
+    head = view.substr(sublime.Region(0, min(view.size(), PDF_HEAD)))
+    first = head.split("\n", 1)[0].lstrip("﻿ \t\r\x00")
+    return first.upper().startswith("%PDF")
 
 
 def _in_reload():
@@ -316,7 +449,7 @@ def plugin_loaded():
     if _core is None:
         print("PdfPane: the code did not import, so every PdfPane tab stays "
               "off its PDF until it does.\n" + _error)
-        _detach_all(_give_back_names())     # restored tabs come back named
+        _detach_all()                       # restored tabs come back named
         sublime.status_message("PdfPane: the code did not import -- see the "
                                "console")
         return
@@ -326,7 +459,7 @@ def plugin_loaded():
             module.plugin_loaded()
     except Exception:
         traceback.print_exc()
-        _detach_all(_give_back_names())
+        _detach_all()
         sublime.status_message("PdfPane: the code did not start -- see the "
                                "console")
 
@@ -347,8 +480,7 @@ def plugin_unloaded():
     # running, or unforgotten, beside the next one. A vouch that raises is
     # no vouch.
     if not _step(_vouched, False):
-        names = _step(_give_back_names, {})
-        _step(lambda: _detach_all(names))
+        _step(_detach_all)
     if _core is not None:
         for module in reversed(_core.HOOKED):
             _step(module.plugin_unloaded)
