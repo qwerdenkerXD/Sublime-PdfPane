@@ -7286,11 +7286,19 @@ def prepare_view(view, path):
         view.sel().add(sublime.Region(0))
     except Exception:
         pass                        # a view is a view, but not always ours
+    # A caption the last unload left (the off caption, S-3): the PDF's name
+    # again, unless the tab is stuck (S-6).
+    give_back_caption(view)
     # Only when the tab names another file. A retarget makes Sublime read the
     # file into the buffer, and a clone handed the document already names
     # it: its buffer holds the marks' modified state, not the PDF's bytes.
+    # Never while a save of the buffer is open, which names the tab where
+    # Sublime's write is to fail or land (a decoy, REFUSAL) until its post
+    # (D-4''); nor on a tab boot.py took off its PDF, whose name boot.py
+    # gives back (D-3).
     name = view.file_name()
-    if not name or savenet.names_the_pdf(name, path) == "not":
+    if (not name or savenet.names_the_pdf(name, path) == "not") \
+            and not saving(view) and not s.get(DETACHED):
         try:
             view.retarget(path)
         except Exception as e:              # an API that grew a guard
@@ -7668,6 +7676,11 @@ def rebuild_views():
             if view.settings().get("pdf_pane_path") and view.is_loading():
                 # Its on_load attaches it (rule 2a, loaded_keyed), after the
                 # judge has read what Sublime restored (M3).
+                continue
+            if view.settings().get("pdf_pane_path") and saving(view):
+                # A save of its buffer is open (a restored tab saved while
+                # the renderer was being found): it stays where the pre put
+                # it until the post (D-4'').
                 continue
             if view.settings().get("pdf_pane_path") and \
                     view.id() not in VIEWERS:
@@ -8104,6 +8117,90 @@ def reading_back(view):
     return saving(view) or read_back_in_flight(view)
 
 
+
+# SUB+ (S-1, S-2): a save open across a reload. A buffer's record of an
+# open save (SAVES) belongs to the generation that made it, and no record
+# crosses to the next one, so a save whose post comes after a reload can
+# never reach a live record. Its views carry a MARK in Sublime's own state,
+# which outlives every generation as pdf_pane_pending does: [process,
+# generation], set when the record is made and erased when it is finished.
+# A mark of this process and another generation is a dead one's: the buffer
+# is STUCK, its save never to be finished. A mark of another process (a
+# restart: a new plugin host) is no mark at all, and so is any value not of
+# the mark's form; both are erased where they are read. boot.py reads the
+# marks too, with no core; the names below are its, pinned equal.
+SAVE_OPEN = "pdf_pane_save_open"
+#: The process token's attribute on Sublime's own sublime_plugin module,
+#: which lives as long as the plugin host does (as _views_seen).
+PROCESS_TOKEN = "_pdfpane_process"
+#: A tab the unload left named where it was, under the off or the stuck
+#: caption (S-3, S-9): the next load or prepare_view gives its caption back.
+CAPTION_MARK = "pdf_pane_caption"
+#: A tab the unload took off its PDF: the name boot.py gives back (D-1').
+DETACHED = "pdf_pane_detached"
+STUCK_CAPTION = " (restart Sublime)"
+
+
+def process_token():
+    """This plugin host's token, made at its first use (never at an
+    import: a trial import may be discarded, L-8)."""
+    return sublime_plugin.__dict__.setdefault(PROCESS_TOKEN,
+                                              uuid.uuid4().hex)
+
+
+def save_mark(view):
+    """The view's open-save mark if it is one of this process, else None.
+    Anything else in the setting is no mark, and goes on the spot."""
+    settings = view.settings()
+    mark = settings.get(SAVE_OPEN)
+    if mark is None:
+        return None
+    if type(mark) is list and len(mark) == 2 \
+            and all(type(part) is str for part in mark) \
+            and mark[0] == process_token():
+        return mark
+    settings.erase(SAVE_OPEN)
+    return None
+
+
+def mark_save_open(view):
+    """S-1: the buffer's record of an open save is made -- every view of
+    it that carries no mark of this process gets this generation's. A view
+    marked by a dead generation keeps that mark: the buffer stays stuck."""
+    mine = [process_token(), sublime.GENERATION]
+    for other in buffer_views(view):
+        if save_mark(other) is None:
+            other.settings().set(SAVE_OPEN, mine)
+
+
+def erase_save_mark(view):
+    """S-1: the record is finished -- its own mark leaves every view of the
+    buffer, and no other."""
+    mine = [process_token(), sublime.GENERATION]
+    for other in buffer_views(view):
+        if save_mark(other) == mine:
+            other.settings().erase(SAVE_OPEN)
+
+
+def stuck(view):
+    """S-2: a view of this buffer carries a mark of this process and of
+    another generation -- a save that began before a reload, whose post can
+    never reach a live record."""
+    return any(mark is not None and mark[1] != sublime.GENERATION
+               for mark in map(save_mark, buffer_views(view)))
+
+
+def give_back_caption(view):
+    """S-6's end: a tab left under the off or the stuck caption shows its
+    PDF's name again -- never while it is stuck."""
+    settings = view.settings()
+    path = settings.get("pdf_pane_path")
+    if not settings.get(CAPTION_MARK) or not path or stuck(view):
+        return
+    view.set_name(os.path.basename(path))
+    settings.erase(CAPTION_MARK)
+
+
 def read_landed(view):
     """Has a read-back's read put its bytes in this buffer: text PdfPane did
     not write, not empty (a PDF never reads as nothing; a buffer not read
@@ -8396,7 +8493,9 @@ def _give_keys(heir, path, settings, viewer):
     keys = heir.settings()
     keys.set("pdf_pane", True)
     keys.set("pdf_pane_path", path)
-    for key in _HANDED:
+    # A save open across a reload marks every view of its buffer (S-1); an
+    # heir made since takes the mark, and the buffer stays stuck.
+    for key in _HANDED + (SAVE_OPEN,):
         value = settings.get(key) if settings is not None else None
         if value is not None:
             keys.set(key, value)

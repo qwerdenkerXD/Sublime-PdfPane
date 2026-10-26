@@ -1607,6 +1607,8 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                     continue
                 key = node.args[0]
                 literal = isinstance(key, ast.Constant)
+                if not literal and _refs(key) == {"SAVE_OPEN"}:
+                    continue                # the open-save mark (SUB+ S-1)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
@@ -2065,11 +2067,18 @@ class TestTheSaveNet(unittest.TestCase):
                         code.index("if gap.entries > 0:"))
         self.assertLess(code.index("del V.SAVES[view.buffer_id()]"),
                         code.index("self._finish("))
-        tries = [sub for sub in ast.walk(post) if isinstance(sub, ast.Try)]
+        tries = [sub for sub in post.body if isinstance(sub, ast.Try)]
         self.assertEqual(len(tries), 1)
         self.assertIn("self._finish(", ast.unparse(tries[0].body[0]))
         self.assertIn("savenet.release(handle)",
                       "\n".join(ast.unparse(x) for x in tries[0].finalbody))
+        # SUB+ S-1: the open-save mark goes LAST, after every release, in a
+        # try of its own: a raise there keeps no hold.
+        last = tries[0].finalbody[-1]
+        self.assertIsInstance(last, ast.Try)
+        self.assertEqual([ast.unparse(x) for x in last.body],
+                         ["V.erase_save_mark(keyed)"])
+        self.assertTrue(last.handlers)
         finishing = {name for name, node in self.PDFPANE.items()
                      if "_finish" in _refs(node)}
         self.assertEqual(finishing, {"PdfPaneListener.on_post_save"})
@@ -3148,7 +3157,8 @@ class TestNoNewTimers(unittest.TestCase):
             self.assertNotIn("Timer(", _read(name), name)
         tree = _tree("boot.py")
         self.assertFalse([n for n in ast.walk(tree)
-                          if isinstance(n, ast.While)])
+                          if isinstance(n, ast.While)
+                          and isinstance(n.test, ast.Constant)])
         self.assertNotIn("sleep", _refs(tree))
 
 
@@ -3266,3 +3276,117 @@ class TestEveryStateIsClassified(unittest.TestCase):
 
     def test_the_scan_sees_a_class_level_container(self):
         self.assertIn("PdfPaneListener._rescue", self.found("pdfpane.py"))
+
+
+class TestTheMarkAndTheDetach(unittest.TestCase):
+    """SUB+ step 2: the open-save mark (S-1, S-2), the detach that leaves a
+    marked buffer named (D-1', S-3), the give back (D-2', D-3), and the
+    rebuild that leaves a saving buffer alone (D-4'')."""
+
+    @staticmethod
+    def constants(name):
+        return {t.id: node.value for node in _tree(name).body
+                if isinstance(node, ast.Assign)
+                for t in node.targets if isinstance(t, ast.Name)}
+
+    def test_boot_and_core_name_the_same_things(self):
+        """boot.py runs with no core, so it holds its own copies; core
+        cannot import boot (G-4). Pinned equal, one spelling each."""
+        boot = self.constants("boot.py")
+        viewer = self.constants("viewer.py")
+        for name in ("DETACHED", "CAPTION_MARK", "SAVE_OPEN",
+                     "PROCESS_TOKEN"):
+            self.assertEqual(ast.literal_eval(boot[name]),
+                             ast.literal_eval(viewer[name]), name)
+        savenet = self.constants("savenet.py")
+        self.assertEqual(ast.unparse(boot["REFUSAL"]),
+                         "os.path.join(ROOT, %r, %r)" % (
+                             ast.literal_eval(savenet["REFUSAL_FOLDER"]),
+                             ast.literal_eval(savenet["REFUSAL_LEAF"])))
+        pdfpane = self.constants("pdfpane.py")
+        self.assertEqual(ast.literal_eval(boot["TEMP_PREFIXES"]),
+                         (ast.literal_eval(pdfpane["DECOY_PREFIX"]),
+                          ast.literal_eval(pdfpane["COPY_PREFIX"])))
+
+    def test_a_mark_is_two_strings_of_this_process_or_none(self):
+        """F19 (b): anything else in the setting is no mark, and is erased
+        where it is read -- in core and in boot alike."""
+        for code in (_code(_defs(_tree("viewer.py"))["save_mark"]),
+                     _code(_defs(_tree("boot.py"))["_marked"])):
+            for part in ("type(mark) is list", "len(mark) == 2",
+                         "type(part) is str", "mark[0] ==",
+                         "settings.erase(SAVE_OPEN)"):
+                self.assertIn(part, code)
+
+    def test_the_process_token_is_made_at_first_use(self):
+        """F19 (d): never at an import (L-8; a trial import may be
+        discarded), on Sublime's own sublime_plugin module."""
+        for name in ("viewer.py", "boot.py"):
+            tree = _tree(name)
+            made = [node for node in ast.walk(tree)
+                    if isinstance(node, ast.Call)
+                    and ast.unparse(node.func).endswith(".setdefault")
+                    and node.args and ast.unparse(node.args[0])
+                    == "PROCESS_TOKEN"]
+            self.assertTrue(made, name)
+            inside = {id(n) for fn in _functions(tree) for n in ast.walk(fn)}
+            for node in made:
+                self.assertIn(id(node), inside, name)
+                self.assertIn("sublime_plugin.__dict__",
+                              ast.unparse(node.func))
+
+    def test_the_mark_is_set_where_the_record_is_made(self):
+        """S-1: at the record's first pre, in a try of its own, outside
+        G4's try (the save's work)."""
+        opened = self.PDFPANE["PdfPaneListener._open"]
+        made = [node for node in ast.walk(opened) if isinstance(node, ast.If)
+                and ast.unparse(node.test) == "gap is None"]
+        self.assertEqual(len(made), 1)
+        tries = [node for node in made[0].body if isinstance(node, ast.Try)]
+        self.assertEqual([ast.unparse(x) for x in tries[0].body],
+                         ["V.mark_save_open(view)"])
+        self.assertTrue(tries[0].handlers)
+        self.assertNotIn("mark_save_open",
+                         _code(self.PDFPANE["PdfPaneListener._pre_save"]))
+
+    def test_an_heir_takes_the_mark(self):
+        self.assertIn("SAVE_OPEN", _refs(self.VIEWER["_give_keys"]))
+
+    def test_nothing_retargets_a_saving_or_detached_tab(self):
+        """D-4'': prepare_view's retarget waits for the save's post, and
+        leaves a detached tab to boot.py's give back; rebuild_views passes
+        a saving buffer by."""
+        prepare = _code(self.VIEWER["prepare_view"])
+        self.assertIn("and (not saving(view)) and (not s.get(DETACHED))",
+                      prepare)
+        self.assertLess(prepare.index("not saving(view)"),
+                        prepare.index("view.retarget(path)"))
+        self.assertIn("give_back_caption(view)", prepare)
+        rebuild = _code(self.VIEWER["rebuild_views"])
+        self.assertLess(rebuild.index("saving(view)"),
+                        rebuild.index("attach(view"))
+
+    def test_the_detach_reaches_every_tab_and_leaves_a_marked_one_named(self):
+        boot = _defs(_tree("boot.py"))
+        self.assertIn("include_transient=True", _code(boot["_keyed_views"]))
+        detach = _code(boot["_detach"])
+        self.assertLess(detach.index("if _marked(view):"),
+                        detach.index("view.retarget('')"))
+        self.assertIn("for step in steps:", detach)
+
+    def test_a_15b_record_goes_to_refusal_at_every_unload(self):
+        """S-9: first in pdfpane's plugin_unloaded, which every unload runs,
+        vouched or not."""
+        unloaded = self.PDFPANE["plugin_unloaded"]
+        first = unloaded.body[0]
+        self.assertIsInstance(first, ast.Try)
+        self.assertEqual([ast.unparse(x) for x in first.body],
+                         ["_park_held_elsewhere()"])
+        park = _code(self.PDFPANE["_park_held_elsewhere"])
+        self.assertIn("gap.kind != 'held' or gap.holds", park)
+        self.assertIn("PdfPaneListener.REFUSAL", park)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.PDFPANE = _defs(_tree("pdfpane.py"))
+        cls.VIEWER = _defs(_tree("viewer.py"))

@@ -54,6 +54,8 @@ class FakeView:
             self._s.set("pdf_pane_path", path)
 
     def id(self): return self._id
+    # Each view its own buffer, as buffer_views has a fake with no buffer().
+    def buffer_id(self): return self._id
     def is_valid(self): return True
     def window(self): return self._w
     # A new tab has no file yet: prepare_view retargets only a tab that

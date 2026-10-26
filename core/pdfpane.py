@@ -657,6 +657,13 @@ NOTHING_SELECTED = ("PdfPane: Nothing is selected on the page; right-click "
                     "a word to copy a sentence or paragraph")
 
 
+# The temp files a save makes in the temp folder: a diverted save's decoy,
+# which the tab is named at until the save's post, and a Save As's copy.
+# boot.py tells them by these names, pinned equal (give_back_name).
+DECOY_PREFIX = "pdfpane-save-"
+COPY_PREFIX = "pdfpane-saveas-"
+
+
 class _Gap:
     """G' (v3.14): one buffer's open saves, from the keyed view's
     on_pre_save to the buffer's last on_post_save -- the gap between them,
@@ -1289,6 +1296,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         gap = V.SAVES.get(view.buffer_id())
         if gap is None:
             gap = V.SAVES[view.buffer_id()] = _Gap()
+            # SUB+ S-1: the buffer's views say a save of it is open, in
+            # Sublime's own state, so that a reload before its post leaves
+            # the buffer alone (boot.py) and the next generation knows it.
+            # Its own try: a raise here neither stops the save's work nor
+            # lets it through.
+            try:
+                V.mark_save_open(view)
+            except Exception:
+                traceback.print_exc()
         gap.entries += 1
         if fault:
             return self._refuse_unrecognised(view, gap)
@@ -1818,7 +1834,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # to: through a symlink, its destination (review F5).
         existed = os.path.exists(target)
         try:
-            handle, made = tempfile.mkstemp(prefix="pdfpane-saveas-",
+            handle, made = tempfile.mkstemp(prefix=COPY_PREFIX,
                                             suffix=".pdf")
             os.close(handle)
         except OSError as e:
@@ -2032,7 +2048,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         the finish removes it whatever happens next. True if diverted.
         """
         try:
-            handle, temp = tempfile.mkstemp(prefix="pdfpane-save-",
+            handle, temp = tempfile.mkstemp(prefix=DECOY_PREFIX,
                                             suffix=".txt")
             os.close(handle)
         except OSError as e:
@@ -2149,6 +2165,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             self._unlink_decoy(gap)
             if gap.save_as is not None:
                 self._discard_copy(gap.save_as[2])
+            # SUB+ S-1: last, when nothing of the save is held any more; its
+            # own try, so a raise here never keeps a hold.
+            try:
+                V.erase_save_mark(keyed)
+            except Exception:
+                traceback.print_exc()
         self._read_cause_again(keyed, gap)
         # X's end when no read-back follows (a refusal, a Save As that did
         # not land): the decoys the pre took away are laid again (C1).
@@ -4450,7 +4472,51 @@ def _settings_changed():
     V.restyle_all()
 
 
+def give_back_name(view):
+    """The name a tab is given back after boot.py took it off its PDF
+    (SUB+ D-2'), asked of the live generation before the detach: its own,
+    unless that names no document -- no name, REFUSAL, or a temp file of a
+    save (a decoy, a Save As copy) -- and then its PDF. A PDF renamed and
+    restored without a save keeps the name it has: attach follows it."""
+    name = view.file_name()
+    # A temp file is named as mkstemp made it, in tempfile's folder: the
+    # tab is retargeted to exactly that path.
+    if not name or name == PdfPaneListener.REFUSAL or (
+            os.path.dirname(name) == tempfile.gettempdir()
+            and os.path.basename(name).startswith((DECOY_PREFIX,
+                                                   COPY_PREFIX))):
+        return view.settings().get("pdf_pane_path")
+    return name
+
+
+def _park_held_elsewhere():
+    """SUB+ S-9, at every unload, while this generation still knows its
+    records: a save named at its PDF with no hold of PdfPane's, because
+    another program's handle denies writes (15b, _denied_elsewhere), goes
+    to REFUSAL. That handle closes by nature, and after it no save while
+    PdfPane is off or has no core could fail there. Its write in flight,
+    if any, was headed for the PDF already. The caption says what to do
+    (S-6). Each step on its own: one view's raise never keeps the next."""
+    for window in sublime.windows():
+        for view in window.views(include_transient=True):
+            gap = V.SAVES.get(view.buffer_id())
+            if gap is None or gap.kind != "held" or gap.holds:
+                continue
+            caption = os.path.basename(gap.pdf or "") + V.STUCK_CAPTION
+            for step in (lambda: view.retarget(PdfPaneListener.REFUSAL),
+                         lambda: view.set_name(caption),
+                         lambda: view.settings().set(V.CAPTION_MARK, True)):
+                try:
+                    step()
+                except Exception:
+                    traceback.print_exc()
+
+
 def plugin_unloaded():
+    try:
+        _park_held_elsewhere()
+    except Exception:
+        traceback.print_exc()
     # Every hold a save still has (IX): a belt, since the buffer's last
     # on_post_save releases each, and no reload comes inside a save (R4).
     for gap in V.SAVES.values():

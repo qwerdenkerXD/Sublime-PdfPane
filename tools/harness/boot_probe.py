@@ -46,6 +46,22 @@ ROWS = [
     ("leak-offon", "pass"),
     ("l8-no-effects", "pass"),
     ("l8-planted", "control"),
+    ("offon", "pass"),
+    ("offon-nodetach", "control"),
+    ("removal", "pass"),
+    ("transient", "pass"),
+    ("detach-raises", "pass"),
+    ("give-back-missing", "pass"),
+    ("detach-names", "pass"),
+    ("entry-save-broken-entry", "pass"),
+    ("entry-save-broken-core", "pass"),
+    ("mark-lifetime", "pass"),
+    ("stuck-15b", "pass"),
+    ("stuck-unvouched", "pass"),
+    ("stuck-nocore", "pass"),
+    ("start-raises", "pass"),
+    ("core-broken-at-start", "pass"),
+    ("saving-rebuild", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -165,13 +181,26 @@ class Sel(list):
     def add(self, r): self.append(r)
 
 
+class Buffer:
+    _next = [1000]
+
+    def __init__(self):
+        Buffer._next[0] += 1
+        self.bid = Buffer._next[0]
+        self.views_ = []
+    def id(self): return self.bid
+    def views(self): return [v for v in self.views_ if v.valid]
+
+
 class View:
     _next = [10]
 
-    def __init__(self, window, path):
+    def __init__(self, window, path, buf=None, transient=False):
         View._next[0] += 1
         self._id = self.view_id = View._next[0]
         self._w = window
+        self.buf = buf if buf is not None else Buffer()
+        self.buf.views_.append(self)
         self._s = sublime._Settings(pdf_pane_path=path) if path \
             else sublime._Settings()
         self._st = {}
@@ -187,10 +216,13 @@ class View:
         self.text = "\n" * 7            # page lines
         self.valid = True
         VIEWS[self._id] = self
+        if window is not None:
+            (window._transient if transient else window._views).append(self)
     def id(self): return self._id
-    def buffer_id(self): return 1000 + self._id
+    def buffer_id(self): return self.buf.bid
+    def buffer(self): return self.buf
     def is_valid(self): return self.valid
-    def is_primary(self): return True
+    def is_primary(self): return self.buf.views_[0] is self
     def window(self): return self._w
     def settings(self): return self._s
     def line_height(self): return 18.0
@@ -223,8 +255,10 @@ class View:
     def is_dirty(self): return self.dirty
     def assign_syntax(self, s): self.syntax = s
     def retarget(self, p):
-        self.retargets.append(p)
-        self._file = p or None
+        # The name is the buffer's: every view of it answers it.
+        for other in self.buf.views_:
+            other.retargets.append(p)
+            other._file = p or None
     def is_loading(self): return False
     def em_width(self): return 7.0
     def visible_region(self): return sublime.Region(0, 0)
@@ -235,8 +269,10 @@ class View:
     def is_auto_complete_visible(self): return False
     def close(self):
         self.valid = False
-        if self in self._w._views:
-            self._w._views.remove(self)
+        if self._w is not None:
+            for where in (self._w._views, self._w._transient):
+                if self in where:
+                    where.remove(self)
         return True
 
 
@@ -244,19 +280,22 @@ class Window:
     window_id = 1
     def __init__(self):
         self._views = []
+        self._transient = []
         sublime._windows.append(self)
     def id(self): return 1
-    def views(self, include_transient=False): return list(self._views)
+    def views(self, include_transient=False):
+        return list(self._views) + (list(self._transient)
+                                    if include_transient else [])
     def active_view(self): return self._views[0] if self._views else None
     def find_output_panel(self, name): return None
     def create_output_panel(self, name, unlisted=False):
-        return View(self, None)
+        return View(None, None)
     def project_data(self): return None
     def settings(self): return sublime._Settings()
     def active_panel(self): return None
     def focus_view(self, v): pass
     def run_command(self, *a): pass
-    def show_input_panel(self, *a): return View(self, None)
+    def show_input_panel(self, *a): return View(None, None)
     def show_quick_panel(self, *a, **k): pass
 
 
@@ -270,7 +309,6 @@ P2 = os.path.join(FILES, "c.pdf")
 shutil.copy(os.path.join(FIX, "inherited-box.pdf"), P1)
 shutil.copy(os.path.join(FIX, "outline.pdf"), P2)
 TAB1, TAB2 = View(WIN, P1), View(WIN, P2)
-WIN._views += [TAB1, TAB2]
 TABS = [TAB1, TAB2]
 sublime.View = lambda vid: VIEWS[vid]
 sublime.Window = lambda wid: WIN
@@ -385,6 +423,139 @@ def sha(path):
                                data[:5])
 
 
+# ---------------------------------------------------- saves, as Sublime runs them
+WRITTEN = []        # (view id, path) of every write the model made
+HELD = {}           # IX's handles of the live generation: handle -> path
+RELEASED = []       # the handles released, in order
+DENIED = set()      # paths another program's handle denies writes to (15b)
+OFF = " (PdfPane is off)"
+PLAIN_TEXT = "Packages/Text/Plain text.tmLanguage"
+
+
+def fake_holds():
+    """IX's holds as savenet takes them on Windows, in the LIVE generation's
+    savenet (a new generation imports its own: install again after a
+    reload)."""
+    net = live().savenet
+
+    def hold(path, create=None):
+        if path in DENIED:
+            return None
+        handle = 9000 + len(HELD) + len(RELEASED)
+        HELD[handle] = path
+        return handle
+
+    def release(handle, close=None):
+        if handle in HELD:
+            RELEASED.append(handle)
+            del HELD[handle]
+    net.hold, net.release = hold, release
+    net.holds = lambda path, *a, **k: path in HELD.values()
+    net.writes_denied = lambda path, *a, **k: path in DENIED
+
+
+def write(view):
+    """Sublime's write of the buffer to its name: none for no name (a Save
+    As dialog), refused where its folder is missing (REFUSAL, RC-B) or the
+    file is held against writes (IX, 15b); else the page lines land."""
+    target = view.file_name()
+    if target is None:
+        print("  save: %d is unnamed -> Save As dialog prefilled %r, nothing "
+              "written" % (view.id(), view.name()))
+        return None
+    if not os.path.isdir(os.path.dirname(target)):
+        print("  save: %d refused (no folder for %s)" % (view.id(), target))
+        return None
+    if target in HELD.values() or target in DENIED:
+        print("  save: %d refused (%s is held against writes)"
+              % (view.id(), os.path.basename(target)))
+        return None
+    with open(target, "w", newline="") as f:
+        f.write(view.text)
+    WRITTEN.append((view.id(), target))
+    print("  save: %d wrote %d chars to %s" % (view.id(), len(view.text),
+                                              target))
+    return target
+
+
+def save(view, inside=None):
+    """Sublime's save of `view`'s buffer: on_pre_save for every view of it,
+    the tick between (rig M2' C), `inside()` -- whatever lands inside the
+    save's gap -- the write to the name the pres left, and on_post_save for
+    every view (R1, R3: pre, pre, post, post). A refused write leaves the
+    buffer dirty, and its posts come all the same (RC-B)."""
+    views = view.buffer().views()
+    for other in views:
+        sublime_plugin.on_pre_save(other.id())
+    sublime.drain()
+    if inside is not None:
+        inside()
+    written = write(view)
+    for other in views:
+        sublime_plugin.on_post_save(other.id())
+    if written is not None:
+        for other in views:
+            other.dirty = False
+    sublime.drain()
+    return written
+
+
+def save_all():
+    """Save All: every dirty buffer of the window, once."""
+    seen = set()
+    for view in WIN.views():
+        if view.is_dirty() and view.buffer_id() not in seen:
+            seen.add(view.buffer_id())
+            save(view)
+
+
+def g_check(tag):
+    """Finding G's route: Save All with the marked tab dirty leaves v.pdf as
+    it was."""
+    before = sha(P1)
+    TAB1.dirty = True
+    save_all()
+    check("%s: Save All leaves v.pdf as it was" % tag, sha(P1) == before,
+          sha(P1))
+
+
+def detached(view, path):
+    """Taken off its PDF by an unload (D-1'): named nowhere, the off
+    caption, Plain Text, the name to give back recorded."""
+    return (view.file_name() is None
+            and view.name() == os.path.basename(path) + OFF
+            and view.syntax == PLAIN_TEXT
+            and view.settings().get("pdf_pane_detached") == path)
+
+
+def given_back(view, path):
+    """D-3: named at its PDF again, its own caption, the page syntax, the
+    mark gone."""
+    return (view.file_name() == path and view.name() == ""
+            and (view.syntax or "").endswith("PdfPane Pages.sublime-syntax")
+            and view.settings().get("pdf_pane_detached") is None)
+
+
+def mark_of(view):
+    return view.settings().get("pdf_pane_save_open")
+
+
+def add_mark(tab):
+    """A pending mark on the tab, as a right-click note makes one."""
+    live().viewer.VIEWERS[tab.id()].note_at(1, 50.0, 50.0, "a note")
+    tab.dirty = True
+
+
+def pdf_head(path):
+    with open(path, "rb") as f:
+        return f.read(5) == b"%PDF-"
+
+
+def annotations(path):
+    with open(path, "rb") as f:
+        return f.read().count(b"/Annot")
+
+
 BROKEN = ("import bisect", "import bisect\nthis is not python")
 INIT_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
               "class PdfPaneListener(sublime_plugin.EventListener):\n\n"
@@ -403,11 +574,14 @@ MIXIN_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
 # -------------------------------------------------------------- the start
 print("order:", "4213 py314 (pop, then hook)" if ORDER == "314"
       else "py33/py38 (hook, then del)")
+if ROUTE == "core-broken-at-start":
+    plant("core/layout.py", *BROKEN)            # before the first load
 sublime_plugin.reload_plugin(PKG + ".boot")      # the one top-level .py
 sublime_plugin.on_api_ready()
-check("start: both tabs get a Viewer", settle(loaded))
-check("start: one guard listener, from core",
-      listeners() == [PKG + ".core.pdfpane"], listeners())
+if ROUTE != "core-broken-at-start":
+    check("start: both tabs get a Viewer", settle(loaded))
+    check("start: one guard listener, from core",
+          listeners() == [PKG + ".core.pdfpane"], listeners())
 GEN0 = core_ids()
 OLD_CORE = live()
 
@@ -652,6 +826,433 @@ elif ROUTE in ("l8-no-effects", "l8-planted"):
           and any("did not import" in m for m in STATUS), STATUS[-1:])
     check("it left no effect behind (threads, atexit, settings callbacks, "
           "timers, listeners, commands)", before == after, (before, after))
+
+# =============================================== step 2: the mark and the detach
+
+elif ROUTE in ("offon", "offon-nodetach"):
+    if ROUTE == "offon-nodetach":            # the control: no detach (RR1)
+        boot()._detach_all = lambda names: None
+    # S-2: a mark of another process (a session's, restored) and a value
+    # not of the mark's form are no marks: their tabs are detached like any.
+    P3 = os.path.join(FILES, "m.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TAB3 = View(WIN, P3)
+    TAB2.settings().set("pdf_pane_save_open", ["another process", "its gen"])
+    TAB3.settings().set("pdf_pane_save_open", "not a mark")
+    off()
+    check("off: a tab with another process's mark, and one with no mark's "
+          "form, detached like any; both values gone",
+          detached(TAB2, P2) and detached(TAB3, P3)
+          and mark_of(TAB2) is None and mark_of(TAB3) is None,
+          [(t.file_name(), mark_of(t)) for t in (TAB2, TAB3)])
+    check("off: no PdfPane listener", listeners() == [], listeners())
+    check("off: no core module left in sys.modules", core_ids() == {},
+          sorted(core_ids()))
+    check("off: every tab detached (named nowhere, the off caption, Plain "
+          "Text, the name recorded)", detached(TAB1, P1)
+          and detached(TAB2, P2),
+          [(t.file_name(), t.name(), t.syntax) for t in TABS])
+    g_check("off")
+    reload_boot()
+    check("on: tab1 still open", TAB1.valid and TAB1 in WIN.views())
+    check("on: every tab given back (its name, caption and syntax)",
+          given_back(TAB1, P1) and given_back(TAB2, P2),
+          [(t.file_name(), t.name(), t.syntax) for t in TABS])
+    check("on: a fresh generation, rebuilt", new_generation()
+          and settle(loaded))
+    g_check("on")
+
+elif ROUTE == "removal":
+    off()
+    shutil.rmtree(TREE)
+    check("removed: every tab detached", detached(TAB1, P1)
+          and detached(TAB2, P2))
+    g_check("removed")
+
+elif ROUTE == "transient":
+    # A transient preview (a single click in the side bar) is a view of the
+    # window only with include_transient (D-1').
+    P3 = os.path.join(FILES, "t.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    peek = View(WIN, P3, transient=True)
+    before = sha(P3)
+    off()
+    check("off: the transient tab is detached too", detached(peek, P3),
+          (peek.file_name(), peek.name()))
+    peek.dirty = True
+    save(peek)
+    check("and its save writes nothing", sha(P3) == before, sha(P3))
+    reload_boot()
+    check("on: given back", given_back(peek, P3))
+
+elif ROUTE == "detach-raises":
+    # D-1': every step of the detach on its own, and every view: a raise
+    # in one never keeps a later tab attached, and the unload still stops
+    # and forgets the generation.
+    real = {name: getattr(View, name) for name in
+            ("retarget", "set_name", "assign_syntax", "file_name")}
+    for step in ("record", "retarget", "caption", "syntax", "name"):
+        settings = TAB1.settings()
+        real_set = settings.set
+
+        def planted(*a, **k):
+            raise RuntimeError("planted: the %s step raises" % step)
+        if step == "record":
+            settings.set = lambda key, value: planted() \
+                if key == "pdf_pane_detached" else real_set(key, value)
+        elif step == "retarget":
+            TAB1.retarget = lambda p: planted() if p == "" \
+                else real["retarget"](TAB1, p)
+        elif step == "caption":
+            TAB1.set_name = lambda n: planted() if n.endswith(OFF) \
+                else real["set_name"](TAB1, n)
+        elif step == "syntax":
+            TAB1.assign_syntax = lambda x: planted() if x == PLAIN_TEXT \
+                else real["assign_syntax"](TAB1, x)
+        else:
+            TAB1.file_name = planted
+        off()
+        for name in real:
+            TAB1.__dict__.pop(name, None)
+        settings.__dict__.pop("set", None)
+        check("%s raises: the next tab is detached all the same" % step,
+              detached(TAB2, P2), (TAB2.file_name(), TAB2.name()))
+        check("%s raises: tab1 off its PDF unless its retarget raised"
+              % step, (TAB1.file_name() is None) == (step not in (
+                  "retarget", "name")), TAB1.file_name())
+        check("%s raises: the unload still stopped and forgot the "
+              "generation" % step, listeners() == [] and core_ids() == {},
+              (listeners(), sorted(core_ids())))
+        reload_boot()
+        settle(loaded)
+
+elif ROUTE == "give-back-missing":
+    # J-7: a tab detached while off whose PDF is gone at the enable is given
+    # back all the same: the rebuild returns early for it.
+    off()
+    os.rename(P1, P1 + ".away")
+    reload_boot()
+    check("given back although its PDF is missing (named, caption, mark "
+          "gone)", given_back(TAB1, P1),
+          (TAB1.file_name(), TAB1.name(),
+           TAB1.settings().get("pdf_pane_detached")))
+    settle(lambda: "not there" in TAB1.get_status("pdfpane_err"), 3)
+    check("and the rebuild said why it has no pages",
+          "not there right now" in TAB1.get_status("pdfpane_err"),
+          TAB1.get_status("pdfpane_err"))
+    os.rename(P1 + ".away", P1)
+
+elif ROUTE == "detach-names":
+    # D-2': the name given back is the tab's own, unless that names no
+    # document -- a decoy of a save long over, REFUSAL -- and then its
+    # PDF; a PDF renamed and restored without a save keeps its new name.
+    decoy = os.path.join(tempfile.gettempdir(), "pdfpane-save-planted.txt")
+    with open(decoy, "w") as f:
+        f.write(TAB1.text)
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    TAB1.retarget(decoy)
+    TAB2.retarget(REFUSAL)
+    OLD3, NEW3 = (os.path.join(FILES, n) for n in ("old.pdf", "new.pdf"))
+    shutil.copy(os.path.join(FIX, "outline.pdf"), NEW3)
+    TAB3 = View(WIN, OLD3)
+    TAB3.retarget(NEW3)
+    off()
+    recorded = [t.settings().get("pdf_pane_detached")
+                for t in (TAB1, TAB2, TAB3)]
+    check("off: the names recorded are the PDFs, and the renamed one's own",
+          recorded == [P1, P2, NEW3], recorded)
+    reload_boot()
+    named = [t.file_name() for t in (TAB1, TAB2, TAB3)]
+    check("on: given back to v.pdf and c.pdf, never the decoy or REFUSAL, "
+          "and new.pdf to new.pdf", named == [P1, P2, NEW3], named)
+
+elif ROUTE == "entry-save-broken-entry":
+    plant("boot.py", "import importlib",
+          "import importlib\nthis is not python")
+    reload_boot()                       # the old boot's unload, then a raise
+    check("boot.py broken: every tab detached (by the old boot's unload)",
+          detached(TAB1, P1) and detached(TAB2, P2),
+          [(t.file_name(), t.name()) for t in TABS])
+    check("boot.py broken: no PdfPane listener", listeners() == [],
+          listeners())
+    g_check("boot.py broken")
+    plant("boot.py", "import importlib\nthis is not python",
+          "import importlib")
+    reload_boot()
+    check("fixed: given back and rebuilt", given_back(TAB1, P1)
+          and given_back(TAB2, P2) and settle(loaded))
+    g_check("fixed")
+
+elif ROUTE == "entry-save-broken-core":
+    vouched = []
+    real_vouched = boot()._vouched
+    boot()._vouched = lambda: vouched.append(real_vouched()) or vouched[-1]
+    plant("core/layout.py", *BROKEN)
+    reload_boot()                       # boot.py saved, its bytes unchanged
+    check("boot.py's bytes unchanged: the unload was vouched (no detach)",
+          vouched == [True], vouched)
+    check("core broken: every tab detached at the load", detached(TAB1, P1)
+          and detached(TAB2, P2), [(t.file_name(), t.name()) for t in TABS])
+    check("core broken: no PdfPane listener", listeners() == [], listeners())
+    g_check("core broken")
+    plant("core/layout.py", BROKEN[1], BROKEN[0])
+    reload_boot()
+    check("fixed: given back and rebuilt", given_back(TAB1, P1)
+          and given_back(TAB2, P2) and settle(loaded))
+
+elif ROUTE == "mark-lifetime":
+    # S-1: the open-save mark is set on every view of the buffer at its
+    # record's first pre and erased at its last post, after the holds'
+    # release, each in its own try.
+    fake_holds()
+    V = live().viewer
+
+    def marks():
+        return [mark_of(v) for v in TAB1.buffer().views()]
+
+    def held_save():
+        """A refusal IX holds at the PDF (a read-only PDF on Windows: the
+        flush fails, every view writes in place)."""
+        for v in TAB1.buffer().views():
+            v.settings().set("atomic_save", False)
+
+        def failing(*a, **k):
+            raise OSError("planted: the PDF is read-only")
+        V.VIEWERS[TAB1.id()].flush_pending = failing
+        live().savenet.why_unwritable = lambda *a, **k: "read-only"
+
+    def plain_again():
+        V.VIEWERS[TAB1.id()].__dict__.pop("flush_pending", None)
+        V.VIEWERS[TAB1.id()].__dict__.pop("buffer_is_ours", None)
+        for v in TAB1.buffer().views():
+            v.settings().erase("atomic_save")
+
+    def raising(what):
+        def planted(view):
+            raise RuntimeError("planted: the %s raises" % what)
+        return planted
+
+    real_set, real_erase = V.mark_save_open, V.erase_save_mark
+    # The Save As last: the tab then shows the copy (the save net adopts it).
+    for arm in ("ordinary", "twin", "refused", "raise in the set",
+                "raise in the erase", "save as"):
+        settle(loaded, 10)
+        seen, held, clone = [], [], None
+        before, marks_before = sha(P1), annotations(P1)
+        if arm == "twin":
+            clone = View(WIN, None, buf=TAB1.buf)
+            clone._file = TAB1.file_name()
+        add_mark(TAB1)
+        if arm in ("refused", "raise in the set", "raise in the erase"):
+            held_save()
+        if arm == "save as":
+            target = os.path.join(FILES, "copy.pdf")
+            TAB1.retarget(target)        # Sublime renames before the pre
+            # The fake view keeps no text the Viewer could read its page
+            # lines back from; a Save As is refused unless they are.
+            V.VIEWERS[TAB1.id()].buffer_is_ours = lambda: True
+        if arm == "raise in the set":
+            V.mark_save_open = raising("set")
+        if arm == "raise in the erase":
+            V.erase_save_mark = raising("erase")
+        save(TAB1, inside=lambda: (seen.append(marks()),
+                                   held.append(dict(HELD))))
+        say("  %s: marks inside / after, holds inside / left" % arm,
+            (seen, marks(), held, dict(HELD)))
+        mine = [sublime_plugin.__dict__.get("_pdfpane_process"),
+                live().host.GENERATION]
+        if arm == "raise in the set":
+            V.mark_save_open = real_set
+            check("%s: no mark, and the save refused all the same "
+                  "(v.pdf unchanged)" % arm,
+                  seen == [[None]] and sha(P1) == before, sha(P1))
+            check("%s: and its hold released" % arm,
+                  bool(held[0]) and not HELD, (held, HELD))
+        elif arm == "raise in the erase":
+            V.erase_save_mark = real_erase
+            check("%s: the hold released all the same" % arm,
+                  bool(held[0]) and not HELD, (held, HELD))
+            check("%s: and the save ended (named at its PDF)" % arm,
+                  TAB1.file_name() == P1 and sha(P1) == before)
+            for v in TAB1.buffer().views():
+                v.settings().erase("pdf_pane_save_open")
+        else:
+            check("%s: the mark on every view of the buffer inside the save"
+                  % arm, bool(seen) and all(m == mine for m in seen[0])
+                  and len(seen[0]) == (2 if arm == "twin" else 1), seen)
+            check("%s: and gone at its last post" % arm,
+                  marks() == [None] * len(marks()), marks())
+        if arm in ("ordinary", "twin"):
+            check("%s: the mark written into v.pdf, the tab named at it"
+                  % arm, annotations(P1) > marks_before
+                  and TAB1.file_name() == P1, (annotations(P1), sha(P1)))
+        if arm == "refused":
+            check("%s: held at the PDF, released at the post; v.pdf "
+                  "unchanged" % arm, bool(held[0]) and not HELD
+                  and sha(P1) == before, (held, HELD, sha(P1)))
+        if arm == "save as":
+            check("%s: the copy at the target, a PDF the tab now shows" % arm,
+                  pdf_head(target) and TAB1.file_name() == target,
+                  (TAB1.file_name(), sha(target)))
+        plain_again()
+        if clone is not None:
+            clone.close()
+        TAB1.dirty = False
+
+elif ROUTE == "stuck-15b":
+    # S-9: a save named at its PDF with no hold of PdfPane's (another
+    # program's handle denies writes, 15b) goes to REFUSAL at the unload --
+    # a vouched reload's and an off's -- under the stuck caption. Its write
+    # in flight fails there; once the other program closes, a save while
+    # PdfPane is off writes nothing at the PDF.
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+
+    def fifteen_b(tab, pdf):
+        fake_holds()
+        DENIED.add(pdf)
+        V = live().viewer
+        V.VIEWERS[tab.id()].note_at(1, 50.0, 50.0, "a note")
+        tab.dirty = True
+        tab.settings().set("atomic_save", False)
+
+        def failing(*a, **k):
+            raise OSError("planted: another program holds it")
+        V.VIEWERS[tab.id()].flush_pending = failing
+        live().savenet.why_unwritable = lambda *a, **k: "held"
+
+    def parked(tab, pdf):
+        return (tab.file_name() == REFUSAL
+                and tab.name() == os.path.basename(pdf) + " (restart Sublime)"
+                and tab.settings().get("pdf_pane_caption") is True)
+    # R-boot: Sublime's reload lands inside c.pdf's save, before the write.
+    fifteen_b(TAB2, P2)
+    before2 = sha(P2)
+    state = []
+    save(TAB2, inside=lambda: (sublime_plugin.reload_plugin(PKG + ".boot"),
+                               state.append(parked(TAB2, P2))))
+    check("a vouched reload inside a 15b save: the tab at REFUSAL, the "
+          "stuck caption", state == [True], (TAB2.file_name(), TAB2.name()))
+    check("and its write failed there: c.pdf unchanged", sha(P2) == before2)
+    DENIED.discard(P2)
+    settle(loaded)
+    # R-off: an off inside v.pdf's save.
+    fifteen_b(TAB1, P1)
+    before1 = sha(P1)
+    state = []
+    save(TAB1, inside=lambda: (off(), state.append(parked(TAB1, P1))))
+    check("an off inside a 15b save: the tab at REFUSAL, the stuck caption",
+          state == [True], (TAB1.file_name(), TAB1.name()))
+    DENIED.discard(P1)                   # the other program closes
+    TAB1.dirty = True
+    save_all()
+    check("then, PdfPane off and the PDF writable: a save writes nothing at "
+          "v.pdf", sha(P1) == before1, sha(P1))
+
+elif ROUTE == "stuck-unvouched":
+    # S-3: an off inside v.pdf's save (diverted: named at its decoy) leaves
+    # that tab named where the save put it, under the off caption only;
+    # every other tab is detached.
+    add_mark(TAB1)
+    state = {}
+
+    def inside():
+        off()
+        state["name"] = TAB1.file_name()
+        state["caption"] = (TAB1.name(), TAB1.settings().get(
+            "pdf_pane_caption"), TAB1.settings().get("pdf_pane_detached"))
+        state["other"] = detached(TAB2, P2)
+    save(TAB1, inside)
+    check("off inside v.pdf's save: the tab keeps the name the save gave it",
+          state["name"] not in (None, P1)
+          and os.path.basename(state["name"]).startswith("pdfpane-save-"),
+          state["name"])
+    check("and only the off caption and its mark",
+          state["caption"] == ("v.pdf" + OFF, True, None), state["caption"])
+    check("every other tab detached", state["other"])
+
+elif ROUTE == "stuck-nocore":
+    # L-7''' (1): boot.py saved in the Save All before v.pdf, its bytes
+    # unchanged (a vouched unload), core broken: the load with no core
+    # detaches every tab but the one whose save is open.
+    add_mark(TAB1)
+    plant("core/layout.py", *BROKEN)
+    state = {}
+
+    def inside():
+        sublime_plugin.reload_plugin(PKG + ".boot")
+        state["core"] = live()
+        state["name"] = TAB1.file_name()
+        state["caption"] = (TAB1.name(), TAB1.settings().get(
+            "pdf_pane_caption"), TAB1.settings().get("pdf_pane_detached"))
+        state["other"] = detached(TAB2, P2)
+    save(TAB1, inside)
+    check("core broken inside v.pdf's save: no core", state["core"] is None)
+    check("the no-core detach left v.pdf's tab named (its decoy)",
+          state["name"] not in (None, P1)
+          and os.path.basename(state["name"]).startswith("pdfpane-save-"),
+          state["name"])
+    check("under the off caption only", state["caption"] == (
+        "v.pdf" + OFF, True, None), state["caption"])
+    check("and every other tab detached", state["other"])
+
+elif ROUTE == "start-raises":
+    START_PLANT = ("    V.judge_all()\n",
+                   "    V.judge_all()\n"
+                   "    raise RuntimeError('planted: the start raises')\n")
+    plant("core/pdfpane.py", *START_PLANT)
+    edit_boot("an edit")
+    reload_boot()
+    check("the start raised: every tab detached", detached(TAB1, P1)
+          and detached(TAB2, P2), [(t.file_name(), t.name()) for t in TABS])
+    check("and it says so", any("did not start" in m for m in STATUS),
+          STATUS[-1:])
+    g_check("the start raised")
+    plant("core/pdfpane.py", *START_PLANT[::-1])
+    edit_boot("fixed")
+    reload_boot()
+    check("fixed: given back and rebuilt", given_back(TAB1, P1)
+          and given_back(TAB2, P2) and settle(loaded))
+
+elif ROUTE == "core-broken-at-start":
+    check("core broken at a start: no core", live() is None)
+    check("every tab detached at the load", detached(TAB1, P1)
+          and detached(TAB2, P2), [(t.file_name(), t.name()) for t in TABS])
+    g_check("core broken at a start")
+    plant("core/layout.py", BROKEN[1], BROKEN[0])
+    edit_boot("fixed")
+    reload_boot()
+    check("fixed: given back and rebuilt", given_back(TAB1, P1)
+          and given_back(TAB2, P2) and settle(loaded))
+
+elif ROUTE == "saving-rebuild":
+    # D-4'' within one generation: a keyed tab with no Viewer (restored,
+    # its renderer not found yet) whose save is open when the renderer
+    # arrives (with_backend's callback, rebuild_views) is neither
+    # retargeted nor attached inside the save's gap.
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    P3 = os.path.join(FILES, "r.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    add_mark(TAB1)
+    items = live().viewer.VIEWERS[TAB1.id()].pending_items()
+    TAB3 = View(WIN, P3)
+    TAB3.settings().set("pdf_pane_pending", items)
+    TAB3.dirty = True
+    before = sha(P3)
+    state = {}
+
+    def inside():
+        state["refused at"] = TAB3.file_name()
+        live().viewer.rebuild_views()
+        sublime.drain()
+        state["after the rebuild"] = TAB3.file_name()
+        state["attached"] = TAB3.id() in live().viewer.VIEWERS
+    save(TAB3, inside)
+    check("the save of the tab with no Viewer is refused at REFUSAL",
+          state["refused at"] == REFUSAL, state)
+    check("the rebuild inside its gap neither retargets it nor attaches it",
+          state["after the rebuild"] == REFUSAL and not state["attached"],
+          state)
+    check("r.pdf unchanged", sha(P3) == before, sha(P3))
 
 gc.collect()
 print("")
