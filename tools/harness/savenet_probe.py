@@ -75,13 +75,11 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.core.viewer as V
-import PdfPane.core.pdfpane as P
-import PdfPane.core.renderer as R
-try:
-    from PdfPane.core import savenet
-except ImportError:                     # the base, before stage 1
-    savenet = None
+import reloads
+# boot.py's first load, through the harness's model of Sublime's loader
+# (SUB+): the rows run on boot's generation of core/, and a route to another
+# one rebinds these names, with every patch below (reloads.install).
+V, P, R, savenet = reloads.start()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, "PdfPane"))
@@ -161,8 +159,6 @@ class Gated:
 
 REAL = R.detect_backend("mupdf")
 BACKEND = Gated(REAL)
-V._backend = BACKEND
-V.sync_scheme = lambda view: None       # the colour scheme: not the save net
 
 
 # ---------------------------------------------------------------- the model
@@ -345,6 +341,7 @@ class View:
             # of the name -- here the path with its links resolved, as an
             # 8.3 TEMP expanded or a junctioned package would be.
             name = os.path.realpath(name)
+        name = name or None     # retarget(""): no name (4213, measured)
         same = self.buf.name == name
         self.buf.name = name
         if same:
@@ -622,17 +619,7 @@ PANELS = Panels()
 RESOLVED = [False]          # row 83's option: retarget resolves the name
 REFUSED_EDITS = []          # pdf_pane_replace on a read-only buffer (row 71)
 STARTS = []                 # every Viewer.start, by view id
-_real_start = V.Viewer.start
-
-
-def _counting_start(self, *args, **kwargs):
-    STARTS.append(self.view.id())
-    return _real_start(self, *args, **kwargs)
-
-
-V.Viewer.start = _counting_start
-
-L = P.PdfPaneListener()
+L = None                    # the listener instance: reloads.install's
 WIN = Win()
 HOOKS = ["per-view"]        # or "once": the UNREAL once-per-buffer option
 LOG = []                    # ("pre", name) ("write", target, ok) ("post", name)
@@ -760,7 +747,6 @@ def why_unwritable(path, access=os.access, opener=_model_open):
     return _why_unwritable(path, access, opener)
 
 
-savenet.why_unwritable = why_unwritable
 
 # IX's hold through the fake, while the model is Windows (WINDOWS[0]);
 # off it, savenet's own answer: no hold anywhere but Windows (D-9).
@@ -794,11 +780,6 @@ def _writes_denied_in_model(path, create=None, close=None):
                           close or WINAPI.CloseHandle)
 
 
-savenet.hold = _hold_in_model
-savenet.holds = _holds_in_model
-savenet.release = _release_in_model
-savenet.writes_denied = _writes_denied_in_model
-V.on_windows = lambda: WINDOWS[0]       # Y's platform gate (check-2 F14)
 FOREIGN = set()             # handles another program holds (a row's)
 
 # The own-name rule's folders (names_the_pdf, 14.23.17.18 D; row 174), on
@@ -832,7 +813,6 @@ def _names_in_model(name, pdf, path=os.path, scandir=None,
                           scandir=scandir or _model_scandir, lexists=lexists)
 
 
-savenet.names_the_pdf = _names_in_model
 
 # Spellings whose identity no stat can tell (15e; R34): NINEP's files read
 # st_dev 0, as every 9p file does; UNSTATTABLE's stat raises
@@ -860,7 +840,10 @@ def _identity_in_model(a, b, stat=None, windows=os.name == "nt"):
     return _identity_answer(a, b, stat, windows)
 
 
-savenet.identity_answer = _identity_in_model
+# Every patch above on boot's generation (V._backend, sync_scheme off, the
+# counted Viewer.start, why_unwritable, IX's hold through the fake, Y's
+# platform gate, the own-name rule's folders, the identity's stat), and L.
+reloads.install(globals())
 _only_page_lines = savenet.only_page_lines   # a row may wrap it (177, 192)
 
 
@@ -1657,13 +1640,32 @@ def control():
 
 
 ROWS = {}
+#: (route, unload order) runs of a row that models a plugin reload: a row
+#: that runs each takes them as arguments. Each run of such a row is its
+#: own run: reset() before it, and the sentinel after it.
+ORDERS = [("vouched", "314"), ("vouched", "33")]
+BOTH = ORDERS + [("off/on", "314"), ("off/on", "33")]
 
 
-def row(number):
+def row(number, runs=None):
     def register(fn):
-        ROWS[number] = fn
+        ROWS[number] = (fn, runs)
         return fn
     return register
+
+
+def reloaded(number, route, order):
+    """A plugin reload by a real route (tools/harness/reloads.py: boot.py
+    through the model of Sublime's loader), in an unload order: the probe's
+    patches on the new generation, its deferred work run, and a check that
+    the rest of the row runs on it."""
+    old = id(V)
+    reloads.ROUTES[route](order)
+    sublime.drain()
+    check("row %s: the rest on the new generation (%s, the %s order)"
+          % (number, route, order),
+          V is sys.modules["PdfPane.core.viewer"] and id(V) != old
+          and savenet.hold is _hold_in_model)
 
 
 # ------------------------------------------------------------- S2: rename
@@ -2713,13 +2715,12 @@ def _():
           "%s %r" % (result, line(view)))
 
 
-@row(46)
-def _():
+@row(46, BOTH)
+def _(route, order):
     path, heir, _ = kept_heir("kept through a reload.pdf")
-    V._tried.clear()                    # a plugin reload forgets it
     BACKEND.geometry_fails = True
     before = STARTS.count(heir.id())
-    rebuilt()
+    reloaded(46, route, order)
     tried_once_more(heir, before)
     BACKEND.geometry_fails = False
     check("row 46: a kept heir through a failing rebuild_views: it stays, "
@@ -2889,8 +2890,8 @@ def _():
           had and not line(view), "had=%s %r" % (had, line(view)))
 
 
-@row(53)
-def _():
+@row(53, BOTH)
+def _(route, order):
     path = copy_of("restarted.pdf")
     view = restored(path, 1)
     # A restart: the session kept the view settings, not the status (RC-K3).
@@ -2908,9 +2909,7 @@ def _():
     read_only(path)
     close(view, "ja")
     shown = line(view)
-    V.shutdown()                        # plugin_unloaded: no Viewer is left
-    V._tried.clear()
-    rebuilt()
+    reloaded(53, route, order)
     stays = bool(shown) and line(view) == shown \
         and V.save_reason(view)[0] == "read-only"
     wait_for(lambda: loaded(view))
@@ -2994,14 +2993,13 @@ def _():
     sublime.drain()
 
 
-@row(60)
-def _():
+@row(60, BOTH)
+def _(route, order):
     path, heir, _ = kept_heir("reload clean.pdf")
     heir.buf.modified = False           # clean, over its mark
     away = path + " away"
     os.rename(path, away)               # attach returns before any load
-    V._tried.clear()                    # a plugin reload
-    rebuilt()
+    reloaded(60, route, order)
     dirty = heir.is_dirty()
     os.rename(away, path)
     check("row 60: [model] K0 in rebuild_views: a clean marked kept tab, a "
@@ -3148,8 +3146,8 @@ def refused_then_kept(name, cause):
     return result, loaded_line, heir
 
 
-@row(68)
-def _():
+@row(68, BOTH)
+def _(route, order):
     steps = {"read-only": ("clear that, then save again",
                            "clear that, then PdfPane: Reload and save again"),
              "held": ("close it there, then save again",
@@ -3181,10 +3179,8 @@ def _():
     read_only(path)
     close(view, "ja")
     before = line(view)
-    V.shutdown()                        # a plugin reload: the line is shown
-    V._tried.clear()
     BACKEND.geometry_fails = True
-    rebuilt()
+    reloaded(68, route, order)
     tried_once_more(view, STARTS.count(view.id()) - 1)
     BACKEND.geometry_fails = False
     check("row 68: minor 5 by a plugin reload whose load fails: _kept "
@@ -3196,17 +3192,16 @@ def _():
     writable(path)
 
 
-@row(69)
-def _():
+@row(69, ORDERS)
+def _(route, order):
     path, heir, _ = kept_heir("no marks kept.pdf", marks=0)
     BACKEND.geometry_fails = True
     before = STARTS.count(heir.id())
     reload_tab(heir)
     tried_once_more(heir, before)
     kept = is_kept(heir)
-    V._tried.clear()
     before = STARTS.count(heir.id())
-    rebuilt()
+    reloaded(69, route, order)
     tried_once_more(heir, before)
     BACKEND.geometry_fails = False
     check("row 69: S8 (C11), a kept heir with no mark: a failed Reload keeps "
@@ -3716,8 +3711,8 @@ def _():
         reset()
 
 
-@row(123)
-def _():
+@row(123, ORDERS)
+def _(route, order):
     # T18, T20: v3.10's first load over an older PdfPane's live tab, clean
     # over its list (8c97e84's B17): its buffer is PdfPane's text, so it is
     # never judged. Revert: the content sign off (both dropped); as
@@ -3729,16 +3724,14 @@ def _():
         if shape == "the find decoy":
             view.buf.text = " %PDF-1.7 search" + view.buf.text
         view.buf.modified = False
-        V.shutdown()                    # the module reloaded
-        new_host()                      # ... and its set is new
-        rebuilt()
+        restart()                       # a first load, its set new
         check("row 123: an unseen live tab holding %s, clean over a list: "
               "kept" % shape, mirror(view) == 1, "mirror=%d" % mirror(view))
         reset()
 
 
-@row(124)
-def _():
+@row(124, ORDERS)
+def _(route, order):
     # T19 / A6: a reload judges nothing a host has seen, even a tab whose
     # buffer Sublime re-read clean (Revert). The tab is seen because
     # prepare_view said so. Revert: the seen set per module (R4), or
@@ -3748,8 +3741,7 @@ def _():
     mark(viewer)
     view.buf.text = read(path).decode("latin-1")
     view.buf.modified = False
-    V.shutdown()                        # a plugin reload, the same host
-    rebuilt()
+    reloaded(124, route, order)         # a plugin reload, the same host
     check("row 124: a reload over a seen tab holding the file's bytes, "
           "clean: kept", mirror(view) == 1, "mirror=%d" % mirror(view))
 
@@ -4149,8 +4141,8 @@ def landed_on(path, before):
     return wrote_over(path) or read(path) != before
 
 
-@row(148)
-def _():
+@row(148, ORDERS)
+def _(route, order):
     # The hold released on every exit (A12c): (a) the save's own
     # on_post_save; (b) plugin_unloaded, the belt (C-32), for a save whose
     # post never came (UNREAL: withheld); (c) a save inside the gap of
@@ -4179,7 +4171,7 @@ def _():
     finally:
         BACKEND.write_fails = None
     held = ours()
-    P.plugin_unloaded()
+    reloaded(148, route, order)
     check("row 148: (b) UNREAL option, the post withheld: plugin_unloaded "
           "releases the hold", held and not ours(),
           "before=%s after=%s" % (held, ours()))
@@ -6631,34 +6623,28 @@ def _():
               len(direct), offered, did, ops(viewer)))
 
 
-@row(187)
-def _():
+@row(187, ORDERS)
+def _(route, order):
     # M1: a pending addition A keeps its serial across a plugin reload
     # (rebuild_views) and a hot-exit restore (the mirror); a new mark B gets
     # another, and B's note does not change A. Revert: a counter from 1
     # per plugin host.
     reset()
-    V.shutdown()            # A is the first mark of a plugin host (F4)
-    V._tried.clear()
+    reloaded(187, route, order)   # A: the first mark of a generation (F4)
     path = copy_of("serial.pdf", SMALL)
     view, viewer = open_tab(path)
     viewer.note_at(0, 300.0, 400.0, "A")
     serial = viewer.pending[0].annot.serial
-    V.shutdown()
-    V._tried.clear()
-    rebuilt()
+    reloaded(187, route, order)
     wait_for(lambda: loaded(view))
     viewer = V.for_view(view)
     after_reload = [m.annot.serial for m in viewer.pending]
     items = view.settings().get("pdf_pane_pending")
     WIN.views_.remove(view)             # the session ends with the tab
     view.valid = False
-    new_host()
     restored_view = sublime_restored(path, marks=0, dirty=True)
     restored_view.settings().set("pdf_pane_pending", items)
-    V.shutdown()
-    V._tried.clear()
-    rebuilt()
+    restart()
     wait_for(lambda: loaded(restored_view))
     viewer = V.for_view(restored_view)
     after_restore = [m.annot.serial for m in viewer.pending]
@@ -6704,8 +6690,8 @@ def _():
           "first=%r second=%r redo=%r" % (first[-120:], second[-120:], redo))
 
 
-@row(190)
-def _():
+@row(190, ORDERS)
+def _(route, order):
     # M11: an old-format mirror (HEAD's items: no obj, no serial, no base)
     # with an addition, an edit and a removal, loaded after a plugin
     # reload: the addition pending with a uuid; the edit and the removal
@@ -6729,9 +6715,8 @@ def _():
             "rects": [list(r) for r in rec.rects],
             "contents": "in the file", "colour": [1.0, 1.0, 0.0]}]
     view.settings().set("pdf_pane_pending", old)
-    V.shutdown()
-    V._tried.clear()
-    said = console(lambda: (rebuilt(), wait_for(lambda: loaded(view))))
+    said = console(lambda: (reloaded(190, route, order),
+                            wait_for(lambda: loaded(view))))
     viewer = V.for_view(view)
     annots_ready(viewer)
     kept = [(m.op, m.annot.contents, bool(m.annot.serial))
@@ -7620,13 +7605,11 @@ def _():
 
 def restart():
     """A hot-exit restart: the plugin host's Viewers gone, the tabs and
-    their settings kept as the session has them, then plugin_loaded's
-    rebuild."""
-    V.shutdown()
-    V._tried.clear()
-    new_host()
-    V.y_sweep()
-    rebuilt()
+    their settings kept as the session has them, then a new host's first
+    load of boot.py, its plugin_loaded's rebuild included
+    (reloads.restart)."""
+    reloads.restart()
+    sublime.drain()
 
 
 @row(202)
@@ -7772,8 +7755,8 @@ def _():
           "ctrl+s writes its mark", ok, repr(said)[-200:])
 
 
-@row(210)
-def _():
+@row(210, ORDERS)
+def _(route, order):
     # Review F8 7: a mirror item with no rectangles (damaged, or edited by
     # hand) beside a good one, loaded after a plugin reload. ctrl+s writes
     # the good one and leaves the damaged one out, with a console line;
@@ -7791,9 +7774,7 @@ def _():
               "rects": [], "contents": "", "colour": [1.0, 1.0, 0.0],
               "serial": "damaged"}]
     view.settings().set("pdf_pane_pending", items)
-    V.shutdown()
-    V._tried.clear()
-    rebuilt()
+    reloaded(210, route, order)
     wait_for(lambda: loaded(view))
     viewer = V.for_view(view)
     annots_ready(viewer)
@@ -9620,13 +9601,17 @@ for number in sorted(ROWS):
     reset()
     check("row %d: the control tab saves intact and writes its mark"
           % number, control())
-    reset()
-    try:
-        ROWS[number]()
-    except Exception as e:
-        traceback.print_exc()
-        check("row %d ran to its end" % number, False, repr(e))
-    sentinel(number)
+    fn, runs = ROWS[number]
+    for run in runs or [()]:
+        reset()
+        try:
+            fn(*run)
+        except Exception as e:
+            traceback.print_exc()
+            check("row %d ran to its end%s" % (number, " (%s, %s)" % run
+                                               if run else ""), False,
+                  repr(e))
+        sentinel(number)
 if not only_model and (not wanted or "once" in sys.argv[1:]):
     once_only()
 if not wanted or "model" in sys.argv[1:]:
