@@ -1479,7 +1479,7 @@ def unpin(view):
 
 def signal_message(message):
     return message == ("PdfPane: Sublime's find panel behaved in a way build "
-                       "4200 on Linux was not measured for; this tab uses "
+                       "4213 on Linux was not measured for; this tab uses "
                        "PdfPane's find prompt")
 
 
