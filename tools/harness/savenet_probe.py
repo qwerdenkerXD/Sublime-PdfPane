@@ -1,9 +1,9 @@
 """The save net, stage 1: rows 1-37 of its design (docs/PLAN.md, "The save
 net, stage 1"), rows 39-41 of its review's fixes (F1, F3, F4), and rows
 42-84 of the kept tab (design v3.7.1; 44, 56, 57 and 77 are in print_probe,
-test_wiring, test_savenet and loader_probe), against the real pdfpane.py
-and viewer.py, real mutool writes, and copies of verify.pdf in folders
-whose names have spaces.
+test_wiring, test_savenet and boot_probe's start row), against the real
+pdfpane.py and viewer.py, real mutool writes, and copies of verify.pdf in
+folders whose names have spaces.
 
 The Sublime around them is a model built from what was measured on 4213
 (design §3), and only that:
@@ -2503,7 +2503,8 @@ def _():
 # attach it: a heir whose load failed (T6 mid-compile, E1), a restored tab
 # whose PDF is missing (E2) or whose load fails (E3), a project's tab (E5).
 # Rows 44 (print_probe), 56 (test_wiring), 57 (test_savenet) and 77
-# (loader_probe) are elsewhere; 51, 58, 61-63 and 82 were dropped (v3.7.1).
+# (boot_probe's start row, through Sublime's real loader) are elsewhere;
+# 51, 58, 61-63 and 82 were dropped (v3.7.1).
 
 ITEM = {"op": "add", "text": None, "page": 0, "kind": "Highlight",
         "rects": [[72.0, 72.0, 200.0, 90.0]], "contents": "",
