@@ -283,9 +283,12 @@ def _detach_group(views):
                   "while PdfPane is off would write over it" % pdf)
             _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
             return
-    else:
+    elif not any(view.settings().get(DETACHED) for view in views):
         # Nothing a save could hit, so no record; the caption's mark, so
-        # that the next load gives the caption back (S-6's end).
+        # that the next load gives the caption back (S-6's end). A buffer
+        # an earlier unload detached has its record, whose give back is
+        # the caption's too: the mark would put the PDF's name on the tab
+        # even where that give back fails.
         _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
     _each(views, lambda view: view.set_name(caption))
     _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))

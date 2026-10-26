@@ -82,6 +82,7 @@ ROWS = [
     ("y-nameless-on", "pass"),
     ("y-others-untouched", "pass"),
     ("y-clone-made-off", "pass"),
+    ("y-redetach-giveback-fails", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -1878,6 +1879,39 @@ elif ROUTE == "y-clone-made-off":
     check("on: the clone named at v.pdf, on the page syntax",
           clone.file_name() == P1 and (clone.syntax or "").endswith(
               "PdfPane Pages.sublime-syntax"), (clone.syntax,))
+
+
+elif ROUTE == "y-redetach-giveback-fails":
+    # A tab detached twice -- a start that raised, then the next unload --
+    # whose give back then fails: never the PDF's name as the caption of a
+    # tab named nowhere (a Save As would be prefilled with it). Its first
+    # detach's record is the caption's too: no caption mark is added.
+    START_PLANT = ("    V.judge_all()\n",
+                   "    V.judge_all()\n"
+                   "    raise RuntimeError('planted: the start raises')\n")
+    plant("core/pdfpane.py", *START_PLANT)
+    edit_boot("an edit")
+    reload_boot()                           # detached, and again at the raise
+    plant("core/pdfpane.py", *START_PLANT[::-1])
+    edit_boot("fixed")
+    real_retarget = TAB1.retarget
+
+    def refusing(path):
+        if path:
+            raise RuntimeError("planted: the give back's retarget fails")
+        real_retarget(path)
+    TAB1.retarget = refusing
+    reload_boot()                           # detached a third time; give back
+    settle(loaded, 5)
+    say("  v.pdf's tab", (TAB1.file_name(), TAB1.name()))
+    check("the give back failed: v.pdf's tab is named nowhere",
+          TAB1.file_name() is None)
+    check("and its caption is not the PDF's name", TAB1.name() != "v.pdf",
+          TAB1.name())
+    check("no caption mark on it", TAB1.settings().get("pdf_pane_caption")
+          is None)
+    check("c.pdf given back", given_back(TAB2, P2),
+          (TAB2.file_name(), TAB2.name()))
 
 gc.collect()
 print("")
