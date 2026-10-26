@@ -798,10 +798,11 @@ elif ROUTE == "leak-offon":
                     r, dict) else getattr(r, "__qualname__", ""))[:150])
 
 elif ROUTE in ("l8-no-effects", "l8-planted"):
-    # L-8: an import of core/ that goes no further (a broken sibling, at
-    # boot's top level: no core) leaves no effect behind -- no thread, no
-    # atexit, no settings callback, no timer, no listener. Measured from an
-    # off, where no generation is live.
+    # L-8: an import of core/ that fails (at boot's top level: no core)
+    # leaves no effect behind -- no thread, no atexit, no settings callback,
+    # no timer, no listener. Measured from an off, where no generation is
+    # live. The import fails at its very end, after every module's top
+    # level has run (REVIEW-1 F5), so an effect anywhere in core/ is seen.
     import atexit
     counts = {"on_change": 0}
     real_add = sublime._Settings.add_on_change
@@ -815,8 +816,9 @@ elif ROUTE in ("l8-no-effects", "l8-planted"):
               "import bisect\nimport sublime as _s\n"
               "_s.load_settings('Preferences.sublime-settings')"
               ".add_on_change('x', lambda: 0)\n")
-    plant("core/viewport.py", "\nSET_MS = 0\n",
-          "\nSET_MS = 0\nthis is not python\n")
+    with open(os.path.join(TREE, "core", "__init__.py"), "a") as f:
+        f.write("\nraise ImportError('planted: the import fails at its "
+                "end')\n")
     off()
     settle(lambda: False, 1)
 
