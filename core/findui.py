@@ -57,6 +57,21 @@ def close_for(window):
             bar.release()
 
 
+def carry_fallback():
+    """The fallback state, for a vouched reload (a fallback lasts until the
+    tab is reopened, not until PdfPane's code is): plain data."""
+    return {"fallback": dict(_FALLBACK), "evidence": dict(_EVIDENCE),
+            "told": sorted(_TOLD)}
+
+
+def take_fallback(carry):
+    if not carry:
+        return
+    _FALLBACK.update(carry.get("fallback", {}))
+    _EVIDENCE.update(carry.get("evidence", {}))
+    _TOLD.update(carry.get("told", ()))
+
+
 def release_all():
     """Every prompt lets go of its window's input view, each on its own:
     at the stop of this generation, whose prompts' own Escape and Enter do
@@ -2168,7 +2183,9 @@ class Prompt:
         self.target_id = view.id()
         self.open_panel = True
         if text is None:
-            text = viewer.search.query if viewer.search else ""
+            # The search there is, or the one a reload carried (C-7).
+            text = viewer.search.query if viewer.search \
+                else viewer.last_query or ""
         self.release()                  # the mark, off whatever held it
         self.widget = sublime.show_input_panel(
             self.window, self.caption(), text, self.done, self.typed, self.cancelled)
@@ -2182,6 +2199,14 @@ class Prompt:
         did before B'. It walks the search there is -- the one Sublime's
         panel started, before a signal sent the tab here, included -- and
         opens the prompt when there is none."""
+        if viewer.search is None and viewer.last_query:
+            # The search a reload carried (C-7), started again from the page
+            # he is on: no hit was shown since, and nothing scrolls before
+            # this press.
+            message = viewer.start_search(viewer.last_query,
+                                          viewer.last_flags)
+            if message:
+                sublime.status_message(message)
         if viewer.search is None:
             open_find(view, viewer)
             return

@@ -64,6 +64,10 @@ PDF_HEAD = 1024
 #: core/host.py GENERATION (round-2 F7). A load that finds it again, or a
 #: retired host, imported none of core/ fresh.
 DEAD = "_pdfpane_dead_generation"
+#: Where the hand-over waits between an unload and the next load (C-4): on
+#: the package object, which survives a re-run of this file, an off/on and
+#: an upgrade, not a restart.
+HANDOFF = "_pdfpane_handoff"
 REFUSAL_FOLDER = "pdfpane-not-saved"
 REFUSAL_LEAF = "not-saved"
 DECOY_PREFIX = "pdfpane-save-"
@@ -481,10 +485,14 @@ def plugin_loaded():
         sublime.status_message("PdfPane: the code did not import -- see the "
                                "console")
         return
+    handoff = _step(_take_handoff)
     _step(_give_back_all)
     try:
         for module in _core.HOOKED:
-            module.plugin_loaded()
+            if module is _core.pdfpane:
+                module.plugin_loaded(handoff)
+            else:
+                module.plugin_loaded()
     except Exception:
         traceback.print_exc()
         # A start that raised is stopped (round-2 F4): its listeners stay
@@ -494,6 +502,38 @@ def plugin_loaded():
         _detach_all()
         sublime.status_message("PdfPane: the code did not start -- see the "
                                "console")
+
+
+def _take_handoff():
+    """The hand-over waiting on the package object, taken (C-4), if its
+    form is this generation's (C-8); else dropped with one line: the
+    password is asked and the undo is lost, as at a restart."""
+    package = _package()
+    handoff = package.__dict__.pop(HANDOFF, None) if package else None
+    if handoff is not None and handoff.get("format") \
+            != _core.viewer.HANDOFF_FORMAT:
+        print("PdfPane: the reload's hand-over is from another version -- "
+              "it was dropped")
+        return None
+    return handoff
+
+
+def _hand_over(vouched):
+    """This generation's carry, onto the package object (C-4) -- never over
+    a hand-over still waiting there, which the last load did not take (L-10:
+    it is the reader's state, and an empty one from a generation that never
+    ran must not replace it). Not vouched: no password is held while PdfPane
+    is off, a waiting hand-over's included (his S-7 answer)."""
+    package = _package()
+    if package is None:
+        return
+    waiting = package.__dict__.get(HANDOFF)
+    if waiting is None:
+        if _core is not None:
+            setattr(package, HANDOFF, _core.pdfpane.carry_out(vouched))
+    elif not vouched:
+        for carry in (waiting.get("views") or {}).values():
+            carry.pop("password", None)
 
 
 def _step(work, fallback=None):
@@ -511,7 +551,9 @@ def plugin_unloaded():
     # Each step on its own: a raise in one must not leave the generation
     # running, or unforgotten, beside the next one. A vouch that raises is
     # no vouch.
-    if not _step(_vouched, False):
+    vouched = _step(_vouched, False)
+    _step(lambda: _hand_over(vouched))
+    if not vouched:
         _step(_detach_all)
     if _core is not None:
         for module in reversed(_core.HOOKED):

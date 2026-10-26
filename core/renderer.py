@@ -3960,6 +3960,24 @@ def _add_optional(backend, names, overrides):
             backend.tools[name] = spec
 
 
+def backend_to_plain(backend):
+    """A discovered Backend as plain data, for the next generation of this
+    module (SUB+ C-3'): its kind and its tools."""
+    kind = "poppler" if isinstance(backend, PopplerBackend) else "mupdf"
+    return {"kind": kind,
+            "tools": {name: [list(t.argv), t.mode, t.version]
+                      for name, t in backend.tools.items()}}
+
+
+def backend_from_plain(plain):
+    """The Backend backend_to_plain describes, of this module's classes.
+    No discovery and no usable() run: it was found usable."""
+    cls = {"mupdf": MuPdfBackend, "poppler": PopplerBackend}[plain["kind"]]
+    tools = {name: ToolSpec(name, list(argv), mode, version)
+             for name, (argv, mode, version) in plain["tools"].items()}
+    return cls(tools)
+
+
 def detect_backend(preference="auto", overrides=None):
     """Return a ready Backend, or raise RendererError with install advice.
 

@@ -2580,6 +2580,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # original (15f's F1).
         V.CLOSED.add(view.id())
         _opening().discard(view.id())   # a binary tab closed: its open ends
+        V.drop_carry(view)              # a carry never taken (C-10)
 
 
 # --------------------------------------------------------- viewer commands
@@ -4607,12 +4608,47 @@ def too_old():
         return False
 
 
-def plugin_loaded():
+def carry_out(vouched=False):
+    """boot.py's hand-over, taken at the unload before anything stops: plain
+    data only, each part on its own (SUB+ C-1 to C-15, as rerun/subplus.md
+    17.2 sorts them). Every unload: each tab's carry and CLOSED. Only a
+    vouched one -- the same code loads again in this same call: the
+    kept-tab state, the find fallback, the read-backs in flight, and the
+    renderer found, which the next generation keeps only if renderer.py is
+    unchanged. No save in flight crosses (18): its tabs are left by
+    _leave_open_saves."""
+    out = {"format": V.HANDOFF_FORMAT}
+    parts = [("views", lambda: V.carry_out(vouched)),
+             ("closed", V.carry_closed)]
+    if vouched:
+        parts += [("kept", V.carry_kept), ("fallback", findui.carry_fallback),
+                  ("reading", V.carry_reading), ("backend", V.carry_backend)]
+    for name, read in parts:
+        try:
+            out[name] = V._require_plain(read(), name)
+        except Exception as e:
+            print("PdfPane: the reload could not carry %s (%s)" % (name, e))
+    return out
+
+
+def plugin_loaded(handoff=None):
+    """The generation's start. `handoff`: what boot.py took from the one
+    before it (carry_out), or None -- a start, or a hand-over of another
+    form. Taken first, part by part, before anything is rebuilt."""
     if too_old():
         print("PdfPane needs Sublime Text %d or newer; this is %s. Nothing "
               "in the package will do anything on this build."
               % (MIN_BUILD, sublime.version()))
         return
+    handoff = handoff or {}
+    for name, take in (("views", V.carry_in), ("kept", V.take_kept),
+                       ("fallback", findui.take_fallback),
+                       ("reading", V.take_reading), ("closed", V.take_closed),
+                       ("backend", V.take_backend)):
+        try:
+            take(handoff.get(name))
+        except Exception:
+            traceback.print_exc()
 
     # Only if there is something to rebuild. Discovery is several
     # subprocesses -- up to four wsl.exe spawns on Windows, each able to cold

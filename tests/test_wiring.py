@@ -2647,7 +2647,11 @@ class TestTheKeptTab(unittest.TestCase):
             seen, queue = {start}, list(_sync_refs(self.VIEWER[start]))
             while queue:
                 name = queue.pop()
-                if name in seen or name not in defs:
+                # Viewer.start is never called on the poll's thread: the
+                # name reaches it only as a local (_page_lines' `start`) and
+                # as Thread.start, and its carried build (SUB+ C-5') is the
+                # UI thread's.
+                if name in seen or name not in defs or name == "start":
                     continue
                 seen.add(name)
                 for node in defs[name]:
@@ -2678,7 +2682,8 @@ class TestTheKeptTab(unittest.TestCase):
         self.assertEqual(self.callers("keep_dirty"), {
             "PdfPaneListener._finish", "loaded_keyed", "_kept",
             "_rebuild_one", "read_back_done",     # v3.13: the read's end
-            "PdfPaneListener._stuck_post"})       # SUB+: K0 at a stuck post
+            "PdfPaneListener._stuck_post",        # SUB+: K0 at a stuck post
+            "rebuild_views"})                     # and on a tab C-9 skips
         self.assertEqual(self.callers("loaded_keyed"),
                          {"PdfPaneListener.on_load"})
         post = _code(self.PDFPANE["PdfPaneListener._finish"])
@@ -3283,9 +3288,14 @@ class TestAStuckTab(unittest.TestCase):
         password's answer), adopt, adopt_survivor, retry_wanted and
         prepare_view."""
         for name in ("attach", "adopt", "retry_wanted", "prepare_view"):
-            head = ast.unparse(_statements(self.VIEWER[name])[0])
-            self.assertTrue(head.startswith("if stuck(view):\n    return"),
-                            (name, head))
+            head = _statements(self.VIEWER[name])[0]
+            self.assertTrue(isinstance(head, ast.If)
+                            and ast.unparse(head.test) == "stuck(view)"
+                            and isinstance(head.body[-1], ast.Return),
+                            (name, ast.unparse(head)))
+        # attach drops a stuck tab's carry (S-4: "its carry is dropped").
+        self.assertIn("_carried.pop(view.id(), None)", ast.unparse(
+            _statements(self.VIEWER["attach"])[0]))
         first = _statements(self.VIEWER["adopt_survivor"])[0]
         self.assertIsInstance(first, ast.Try)
         self.assertEqual(ast.unparse(first.body[0]),
@@ -3330,6 +3340,127 @@ class TestAStuckTab(unittest.TestCase):
             "    _core.viewer.say_stuck(views[0])\n    return"), give[:120])
         self.assertIn("say_stuck(view)", _code(self.VIEWER["rebuild_views"]))
 
+
+def _module_assign(module, name):
+    """The value node assigned to `name` at `module`'s top level."""
+    for node in _tree(module).body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == name
+                for t in node.targets):
+            return node.value
+    raise KeyError(name)
+
+
+class TestTheHandOff(unittest.TestCase):
+    """SUB+ C-8 and C-13: the hand-over's shape is pinned against
+    HANDOFF_FORMAT, so a change of it without a bump fails here; the marks
+    cross in the mirror's one plain form; and the rules the carry rows
+    test, at their sites."""
+
+    VIEWER = _defs(_tree("viewer.py"))
+    PDFPANE = _defs(_tree("pdfpane.py"))
+    BOOT = _defs(_tree("boot.py"))
+    #: The shape of each HANDOFF_FORMAT. Bump the number, and add its shape
+    #: here, with any change of the carry's fields or of a mark's.
+    SHAPES = {1: {
+        "parts": ["views", "closed", "kept", "fallback", "reading",
+                  "backend"],
+        "tab": ["path", "undone", "made", "unfit", "boxes", "stamp",
+                "password_needed", "renderer", "query", "flags"],
+        "vouched": ["password"],
+        "mark": ["page", "kind", "rects", "contents", "colour", "author",
+                 "when", "obj", "record", "serial", "op", "text", "base",
+                 "stale"]}}
+
+    def fields(self, name):
+        return [ast.literal_eval(entry.elts[0])
+                for entry in _module_assign("viewer.py", name).elts]
+
+    def test_the_shape_is_its_number(self):
+        number = ast.literal_eval(_module_assign("viewer.py",
+                                                 "HANDOFF_FORMAT"))
+        parts = [ast.literal_eval(node.elts[0])
+                 for node in ast.walk(self.PDFPANE["carry_out"])
+                 if isinstance(node, ast.Tuple) and node.elts
+                 and isinstance(node.elts[0], ast.Constant)
+                 and isinstance(node.elts[0].value, str)]
+        returned = _statements(self.VIEWER["annot_to_item"])[-1].value
+        updated = [k.arg for node in ast.walk(self.VIEWER["mark_to_item"])
+                   if isinstance(node, ast.Call)
+                   and ast.unparse(node.func) == "item.update"
+                   for k in node.keywords]
+        self.assertEqual({
+            "parts": parts, "tab": self.fields("_CARRY"),
+            "vouched": self.fields("_CARRY_VOUCHED"),
+            "mark": [ast.literal_eval(k) for k in returned.keys] + updated},
+            self.SHAPES[number])
+
+    def test_the_mirror_and_the_carry_share_one_mark_form(self):
+        """C-13 (DRY): pending_items and _load_pending, and the carry's
+        undone and made."""
+        self.assertIn("mark_to_item(m)",
+                      _code(self.VIEWER["Viewer.pending_items"]))
+        self.assertIn("mark_from_item(item)",
+                      _code(self.VIEWER["Viewer._load_pending"]))
+        carry = ast.unparse(_module_assign("viewer.py", "_CARRY"))
+        self.assertIn("mark_to_item(m)", carry)
+        self.assertIn("annot_to_item(a)", carry)
+        take = _code(self.VIEWER["Viewer.take_carry"])
+        self.assertIn("mark_from_item(i)", take)
+        self.assertIn("annot_from_item(i)", take)
+
+    def test_the_password_only_across_a_vouched_reload(self):
+        """His S-7 answer: never held while PdfPane is off -- not in this
+        carry, nor in one still waiting."""
+        out = _code(self.VIEWER["carry_out"])
+        self.assertIn("_CARRY + (_CARRY_VOUCHED if vouched else ())", out)
+        self.assertIn("carry.pop('password', None)", out)
+        hand = _code(self.BOOT["_hand_over"])
+        self.assertIn("carry.pop('password', None)", hand)
+        start = _code(self.VIEWER["Viewer._start_carried"])
+        self.assertIn("carried.get('password_needed') and self.password "
+                      "is None", start)
+
+    def test_a_waiting_hand_over_is_never_replaced(self):
+        """L-10, and L-6: the second unload of a dict whose re-run raised
+        has no core to hand over."""
+        hand = _code(self.BOOT["_hand_over"])
+        self.assertIn("waiting = package.__dict__.get(HANDOFF)", hand)
+        self.assertIn("if waiting is None:", hand)
+        unloaded = _code(self.BOOT["plugin_unloaded"])
+        self.assertLess(unloaded.index("_hand_over(vouched)"),
+                        unloaded.index("_detach_all"))
+        self.assertIn("_core = None", unloaded)
+
+    def test_the_maker_takes_its_carry(self):
+        """C-9', C-10: attach takes the view's carry, the same document's
+        only, and builds from it; rebuild_views retries no kept tab a
+        vouched reload carried (C-9); a closed view's carry goes."""
+        attach = _code(self.VIEWER["attach"])
+        for part in ("carry = _carried.pop(view.id(), None)",
+                     "if carry is not None and carry.get('path') != path:",
+                     "viewer.take_carry(carry)", "carried=carry"):
+            self.assertIn(part, attach)
+        rebuild = _code(self.VIEWER["rebuild_views"])
+        self.assertIn("if view.id() in _tried_before and view.id() not in "
+                      "_carried:\n            keep_dirty(view)", rebuild)
+        self.assertIn("_tried_before.update(carry.get('tried', ()))",
+                      _code(self.VIEWER["take_kept"]))
+        self.assertIn("V.drop_carry(view)",
+                      _code(self.PDFPANE["PdfPaneListener.on_close"]))
+
+    def test_the_carried_build_reads_nothing_and_marks_a_change(self):
+        """C-5': the carried boxes, and the change mark when the file or
+        renderer.py differs, or no stamp came."""
+        start = _code(self.VIEWER["Viewer._start_carried"])
+        self.assertNotIn("geometry", start)
+        for part in ("stamp is None", "stamp != file_state(self.path)",
+                     "RENDERER_STAMP is None",
+                     "carried.get('renderer') != RENDERER_STAMP",
+                     "self.mtime = 0.0"):
+            self.assertIn(part, start)
+        take = _code(self.VIEWER["take_backend"])
+        self.assertIn("carry.get('renderer') != RENDERER_STAMP", take)
 
 class TestTheCarryIsPlainByExactType(unittest.TestCase):
     """C-11': pdftext.Flags is a namedtuple, a tuple of a generation's own
@@ -3409,10 +3540,10 @@ STATE = {
                "_CATEGORY_WITNESS": "constant"},
     "findui": {"Prompt.NAMES": "constant", "Prompt.SETTINGS": "constant",
                "TRACE": "restart", "_ACTIVE": "restart", "_BARS": "restart",
-               "_EVIDENCE": "restart", "_FALLBACK": "restart",
+               "_EVIDENCE": "carried", "_FALLBACK": "carried",
                "_FOCUS": "restart", "_STEP": "constant", "_TABS": "restart",
                "_TOGGLE_COMMANDS": "constant", "_TOGGLE_IGNORED": "constant",
-               "_TOLD": "restart", "_WIDGETS": "restart",
+               "_TOLD": "carried", "_WIDGETS": "restart",
                "_WINDOWS": "restart", "_vim": "restart"},
     "pdfpane": {"PdfPaneListener._rescue": "restart",
                 "PdfPaneMenuFindCommand.DO": "constant",
@@ -3436,17 +3567,17 @@ STATE = {
     "selfcheck": {"PdfPaneProbeMinimapCommand.SETS": "constant",
                   "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
                   "_keep": "restart"},
-    "viewer": {"CLOSED": "restart", "DARK_PAPER_BANDS": "constant",
+    "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
                "PROBE_COLOURS": "constant", "SAVES": "restart",
                "VIEWERS": "restart", "VIEW_SETTINGS": "constant",
                "_PANELS": "restart", "_SHARED": "restart",
-               "_backend": "restart", "_backend_error": "restart",
-               "_discovery_key": "restart", "_discovery_started": "restart",
-               "_discovery_waiters": "restart", "_failed_at": "restart",
-               "_hidden_panels": "restart", "_locked": "restart",
+               "_backend": "carried", "_backend_error": "restart",
+               "_discovery_key": "carried", "_discovery_started": "carried",
+               "_discovery_waiters": "restart", "_failed_at": "carried",
+               "_hidden_panels": "restart", "_locked": "carried",
                "_places": "restart", "_places_dirty": "restart",
-               "_reading": "restart", "_scheme_candidate": "restart",
+               "_reading": "carried", "_scheme_candidate": "restart",
                "_scheme_checked": "restart", "_scheme_fired": "restart",
                "_scheme_foreign": "restart", "_scheme_gen": "restart",
                "_scheme_given_up": "restart", "_scheme_listed": "restart",
@@ -3455,7 +3586,8 @@ STATE = {
                "_scheme_waiting": "restart", "_scheme_woken": "restart",
                "_scheme_worn": "restart", "_synctex_distro": "restart",
                "_synctex_probed": "restart", "_synctex_spec": "restart",
-               "_ticking": "restart", "_tried": "restart"},
+               "_ticking": "restart", "_tried": "carried",
+               "_carried": "restart", "_tried_before": "restart"},
 }
 
 

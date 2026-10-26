@@ -238,6 +238,49 @@ class PendingMark:
     def __repr__(self):
         return "PendingMark(%s, %r)" % (self.op, self.annot)
 
+def annot_to_item(annot):
+    """A mark's one plain form (SUB+ C-13), the mirror's and the reload's:
+    its page, kind, rects, contents and colour, its identity in the file
+    (obj), the record it was read as and a pending one's serial (M1, M3),
+    and who made it and when, for a written record."""
+    return {"page": annot.page, "kind": annot.kind,
+            "rects": [list(r) for r in annot.rects],
+            "contents": annot.contents,
+            "colour": list(annot.colour) if annot.colour else None,
+            "author": annot.author, "when": annot.when, "obj": annot.obj,
+            "record": list(annot.record) if annot.record else None,
+            "serial": annot.serial}
+
+
+def annot_from_item(item):
+    """annot_to_item's mark again, of this generation's classes."""
+    return R.PageAnnotation(
+        int(item["page"]), item["kind"],
+        [tuple(float(v) for v in r) for r in item["rects"]],
+        item.get("contents", ""),
+        tuple(item["colour"]) if item.get("colour") else None,
+        item.get("author", ""), item.get("when", ""),
+        obj=int(item.get("obj") or 0),
+        record=tuple(item["record"]) if item.get("record") else None,
+        serial=item.get("serial"))
+
+
+def mark_to_item(mark):
+    """A PendingMark's plain form: its mark's, and the op, its text, its
+    base and whether it is stale (attack carry F7: a stale op stays
+    refused). An older mirror has no `stale`: read with .get."""
+    item = annot_to_item(mark.annot)
+    item.update(op=mark.op, text=mark.text, base=mark.base, stale=mark.stale)
+    return item
+
+
+def mark_from_item(item):
+    mark = PendingMark(item.get("op", "add"), annot_from_item(item),
+                       item.get("text"), item.get("base"))
+    mark.stale = bool(item.get("stale"))
+    return mark
+
+
 # While a click is armed, the targets are shown. "Click a line" is not a
 # usable instruction if the lines are invisible -- and a reader who clicks
 # and gets nothing cannot tell an inert page from a missed line. Light
@@ -1467,6 +1510,14 @@ class Viewer:
         # the last read of the file did not fit: stale, refused on use (M3).
         self.booked = {}
         self.unfit = set()
+        # The search a reload carried (C-7): the prompt prefills it, and a
+        # find-next with no search starts it again, from the page he is on.
+        self.last_query = None
+        self.last_flags = None
+        # The file as its geometry was last read, (mtime_ns, size): what a
+        # reload carries with the boxes (C-5'). It moves only at a geometry
+        # read, taken before it, and at PdfPane's own annotation write.
+        self.geometry_stamp = None
 
         # -- SyncTeX ---------------------------------------------------------
         # Unmerged text boxes, page -> array('f') of flat quads in rendered
@@ -1509,7 +1560,7 @@ class Viewer:
 
     # -- loading -----------------------------------------------------------
 
-    def start(self, on_ready=None, on_error=None):
+    def start(self, on_ready=None, on_error=None, carried=None):
         """Read page geometry off the UI thread, then lay the document out.
 
         geometry() is one subprocess, but it is 20 ms on a local file and
@@ -1521,6 +1572,8 @@ class Viewer:
         """
         if sublime.retired:
             return made_late(self.path)
+        if self._start_carried(carried, on_ready, on_error):
+            return
         self.stat()
         self.view.set_status(
             "pdfpane", "PdfPane: loading %s..." % os.path.basename(self.path))
@@ -1528,6 +1581,7 @@ class Viewer:
 
         def work():
             boxes, warning, error, locked = None, "", None, False
+            stamp = file_state(self.path)       # before the read (C-5')
             try:
                 boxes = self.backend.geometry(self.path,
                                               password=self.password)
@@ -1544,11 +1598,44 @@ class Viewer:
                 error = str(e)
             sublime.set_timeout(
                 lambda: self._loaded(gen, boxes, warning, error, locked,
-                                     on_ready, on_error), 0)
+                                     on_ready, on_error, stamp), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error):
+    def _start_carried(self, carried, on_ready, on_error):
+        """C-5', the carried build: a reload's boxes for this tab lay it out
+        at once, and no file is read -- a PDF a build is writing is never
+        read half-written (midwrite: a geometry read then closed tabs), and
+        the first frame is the old one's. If the file is not the one they
+        were read from, or renderer.py is not the one that read them, or no
+        stamp came with them, the change mark is set exactly as for a
+        changed file: poll's reload, which waits for a complete file and
+        never closes a tab, reads the geometry and the annotations again.
+        True if it built."""
+        try:
+            boxes = [R.PageBox(*box)
+                     for box in (carried or {}).get("boxes") or ()]
+        except (TypeError, ValueError) as e:
+            print("PdfPane: the reload's pages of %s were dropped (%s)"
+                  % (os.path.basename(self.path), e))
+            boxes = None
+        if not boxes:
+            return False
+        if carried.get("password_needed") and self.password is None:
+            # Its password did not come (an off/on: never held while
+            # PdfPane is off): the file is read, and asks for it (S-7).
+            return False
+        stamp = carried.get("stamp")
+        self._loaded(self.generation, boxes, "", None, False, on_ready,
+                     on_error, stamp)
+        if stamp is None or stamp != file_state(self.path) \
+                or RENDERER_STAMP is None \
+                or carried.get("renderer") != RENDERER_STAMP:
+            self.mtime = 0.0
+        return True
+
+    def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error,
+                stamp=None):
         if gen != self.generation or not self.view.is_valid():
             return
         self.locked = locked
@@ -1564,6 +1651,7 @@ class Viewer:
             print("PdfPane: %s" % warning)
         self.announce_backend()
         self.layout = Layout(boxes)
+        self.geometry_stamp = stamp
         # Clamped like set_zoom does: a corrupted or hand-edited session value
         # of 0 would collapse target_width() to its 120 px floor with no way
         # back except the fit command.
@@ -1576,7 +1664,9 @@ class Viewer:
         self.write_buffer()
         self.apply_phantoms()
         # Where this document was last left. Restored before the first paint
-        # so the reader never sees page 1 flash past.
+        # so the reader never sees page 1 flash past. A reload's own place
+        # first (C-6), on the view: the exact point, not the page's top.
+        placed = self._place_left()
         remembered = self.view.settings().get("pdf_pane_page")
         try:
             remembered = int(remembered)
@@ -1585,7 +1675,7 @@ class Viewer:
             # restored, and that is exactly when the cross-session store is
             # the only thing that knows where this document was left.
             remembered = remembered_page(self.path)
-        if 1 < remembered <= self.n_pages():
+        if not placed and 1 < remembered <= self.n_pages():
             x = self.view.viewport_position()[0]
             self.view.set_viewport_position(
                 (x, self.layout.page_top(remembered - 1)), False)
@@ -4123,7 +4213,9 @@ class Viewer:
             # the mtime before returning or poll() sees a changed file and
             # reloads the whole document against our own write -- and the
             # identity with it, or a rename after this save is not followed.
+            # Its geometry is the same: the stamp follows (C-5').
             self.stat()
+            self.geometry_stamp = file_state(self.path)
             # The raster is now stale: mutool draws annotations INTO the
             # page image, so the page has to be rendered again to show what
             # was just written. Dropping the raster is what asks for that.
@@ -4264,21 +4356,12 @@ class Viewer:
         refresh_save_status(self.view)
 
     def pending_items(self):
-        """The pending marks as the mirror holds them: plain values."""
-        return [
-            {"op": m.op, "text": m.text, "page": m.annot.page,
-             "kind": m.annot.kind,
-             "rects": [list(r) for r in m.annot.rects],
-             "contents": m.annot.contents,
-             "colour": list(m.annot.colour) if m.annot.colour else None,
-             # A saved mark's identity, the record it was read as and the
-             # op's base (M1, M3, M5): what the flush names it by. A
-             # pending addition's serial (M1).
-             "obj": m.annot.obj,
-             "record": list(m.annot.record) if m.annot.record else None,
-             "base": m.base,
-             "serial": m.annot.serial}
-            for m in self.pending]
+        """The pending marks as the mirror holds them: plain values, in the
+        one form a reload carries them in too (mark_to_item, C-13). A saved
+        mark's identity, the record it was read as and the op's base (M1,
+        M3, M5) are what the flush names it by; a pending addition's serial
+        (M1)."""
+        return [mark_to_item(m) for m in self.pending]
 
     def _load_pending(self):
         """Take them back after a reload, and restore the modified state
@@ -4291,18 +4374,7 @@ class Viewer:
         old = 0
         for item in raw:
             try:
-                mark = PendingMark(item.get("op", "add"),
-                    R.PageAnnotation(
-                        int(item["page"]), item["kind"],
-                        [tuple(float(v) for v in r) for r in item["rects"]],
-                        item.get("contents", ""),
-                        tuple(item["colour"]) if item.get("colour")
-                        else None,
-                        obj=int(item.get("obj") or 0),
-                        record=tuple(item["record"]) if item.get("record")
-                        else None,
-                        serial=item.get("serial")),
-                    item.get("text"), item.get("base"))
+                mark = mark_from_item(item)
             except (KeyError, TypeError, ValueError) as e:
                 debug("dropping an unreadable pending annotation: %s" % e)
                 continue
@@ -6161,6 +6233,7 @@ class Viewer:
 
         def work():
             boxes, warning, error = None, "", None
+            stamp = file_state(self.path)       # before the read (C-5')
             try:
                 boxes = self.backend.geometry(self.path,
                                               password=self.password)
@@ -6172,11 +6245,52 @@ class Viewer:
             except Exception as e:
                 error = str(e)
             sublime.set_timeout(
-                lambda: self._reloaded(gen, chrome, boxes, warning, error), 0)
+                lambda: self._reloaded(gen, chrome, boxes, warning, error,
+                                       stamp), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _reloaded(self, gen, chrome, boxes, warning, error):
+    def _place_left(self):
+        """C-6: the place the generation before this one left on the view
+        (carry_out's pdf_pane_anchor), taken and applied. True if one
+        was."""
+        settings = self.view.settings()
+        left = settings.get("pdf_pane_anchor")
+        if not left:
+            return False
+        settings.erase("pdf_pane_anchor")
+        try:
+            self.anchor = (int(left[0]), float(left[1]))
+            self.h_anchor = left[2] if len(left) > 2 else None
+        except (TypeError, ValueError, IndexError):
+            return False
+        self.restore_anchor()
+        return True
+
+    def take_carry(self, carry):
+        """What the generation before this one held for this tab, taken by
+        its next Viewer (C-9', C-13, C-7): its undo and redo, the stale set,
+        its search. Each field on its own: one that cannot be read is
+        dropped with a line, and the others are taken."""
+        for field, take in (
+                ("undone", lambda items: [mark_from_item(i) for i in items]),
+                ("made", lambda items: [annot_from_item(i) for i in items]),
+                ("unfit", lambda items: {tuple(i) for i in items}),
+                ("query", lambda query: query),
+                ("flags", lambda flags: pdftext.Flags(*flags)
+                 if flags else None)):
+            if field not in carry:
+                continue
+            try:
+                value = take(carry[field])
+            except Exception as e:
+                print("PdfPane: the reload's %s of %s was dropped (%s)"
+                      % (field, os.path.basename(self.path), e))
+                continue
+            setattr(self, {"query": "last_query",
+                           "flags": "last_flags"}.get(field, field), value)
+
+    def _reloaded(self, gen, chrome, boxes, warning, error, stamp=None):
         if gen != self.doc_gen or not self.view.is_valid():
             # Belt to the braces: poll() claimed the mtime before scheduling
             # this, so without giving it back a dropped answer is permanent.
@@ -6202,6 +6316,7 @@ class Viewer:
         # Keep the calibrated chrome: it is a property of the editor's
         # rendering, not of the document, and re-measuring it costs a frame.
         self.layout = Layout(boxes, chrome=chrome)
+        self.geometry_stamp = stamp
         if self.search is not None:
             # A session built against the old document walks pages that no
             # longer exist, or never reaches the ones that appeared: after a
@@ -7715,6 +7830,13 @@ def rebuild_views():
     A save line whose status is not shown is the last session's (statuses
     do not survive a restart, RC-K3): its reason goes. A shown one is this
     process's, and stays (C13 = B).
+
+    After a reload (SUB+): a tab whose save began under the generation
+    before is stuck, says so, and gets no Viewer (S-6, S-4, at attach); a
+    tab that generation kept -- tried, and carried with no Viewer, its file
+    missing or locked -- is not retried across a vouched reload (C-9), its
+    K0 kept; every other tab is attached, and its Viewer takes what the
+    reload carried for it (attach, C-9').
     """
     for window in sublime.windows():
         for view in window.views():
@@ -7732,6 +7854,16 @@ def rebuild_views():
                 # it until the post (D-4''), whose last one attaches it, as
                 # recorded here (D-4''').
                 SAVES[view.buffer_id()].skipped.append(view.id())
+                continue
+            if view.id() in _tried_before and view.id() not in _carried:
+                # A tab kept before a vouched reload (C-9): its file was not
+                # there, or it is locked. Not retried, not asked again; his
+                # activation or PdfPane: Reload does that (Q-ACT). Its K0
+                # still holds. The test reads the attempts the reload
+                # carried, not this generation's own: a tab tried meanwhile
+                # ("no renderer yet" before discovery answered) is the one
+                # this rebuild is for.
+                keep_dirty(view)
                 continue
             _rebuild_one(view)
 
@@ -7831,9 +7963,19 @@ def attach(view, password=None, unlockable=True, on_error=None):
     _open_failed for rebuild_views and a project's tab, which closes a tab
     only when it holds no mark and is not locked; _kept for a heir, a
     Reload and the password's answer, which never closes it.
+
+    SUB+: a stuck tab is left alone, and its carry dropped (S-4); a stopped
+    generation makes nothing (G-1''). The carry the generation before this
+    one handed over for this view, for the same document only, is taken by
+    its Viewer (C-9', C-10): its undo, its search, its password across a
+    vouched reload, and its boxes, which lay it out with no file read
+    (C-5').
     """
     if stuck(view):
-        return None                     # S-4: a stuck tab is left alone
+        # S-4: a stuck tab is left alone, and its carry goes (its marks are
+        # in its mirror).
+        _carried.pop(view.id(), None)
+        return None
     if sublime.retired:
         return made_late(view.settings().get("pdf_pane_path"))
     path = view.settings().get("pdf_pane_path")
@@ -7864,11 +8006,20 @@ def attach(view, password=None, unlockable=True, on_error=None):
         view.set_status("pdfpane_err", message)
         return None
     prepare_view(view, path)
+    # What the generation before this one held for this tab (C-9'), only
+    # for the same document (C-10).
+    carry = _carried.pop(view.id(), None)
+    if carry is not None and carry.get("path") != path:
+        carry = None
+    if password is None and carry is not None:
+        password = carry.get("password")
     viewer = Viewer(view, path, _backend, password=password)
+    if carry is not None:
+        viewer.take_carry(carry)
     VIEWERS[view.id()] = viewer
     on_error = on_error or _open_failed
     viewer.start(on_error=lambda message, v=view, p=path:
-                 on_error(v, p, message, unlockable))
+                 on_error(v, p, message, unlockable), carried=carry)
     return viewer
 
 
@@ -8849,3 +9000,178 @@ def _require_plain(value, where):
             _require_plain(item, where)
         return value
     raise TypeError("PdfPane: %s carries a %s" % (where, kind.__name__))
+
+
+#: The hand-over's form (C-8): its key set, a tab's carry's and a mark's
+#: plain fields are pinned against this number (tests/test_wiring.py), so a
+#: change of shape without a bump fails there. A load that finds another
+#: number drops the hand-over with one line (boot.py): the password is asked
+#: and the undo is lost, as at a restart.
+HANDOFF_FORMAT = 1
+#: renderer.py as this generation imported it, (mtime_ns, size): what read
+#: the boxes a reload carries, and what discovered its backend (C-5', C-3').
+RENDERER_STAMP = file_state(R.__file__)
+
+#: What the generation before this one held, per view id (carry_in): taken
+#: by whichever maker builds that view's Viewer, for the same document only
+#: (attach; C-9', C-10), and dropped at the view's close (drop_carry).
+_carried = {}
+
+#: Per field, what reads it off a Viewer as plain data: each tab's carry
+#: (C-1, C-5', C-7, C-13). One field that cannot be read is left out with a
+#: line, and the others still cross (M2': one raise lost all of them).
+_CARRY = (
+    ("path", lambda v: v.path),
+    ("undone", lambda v: [mark_to_item(m) for m in v.undone]),
+    ("made", lambda v: [annot_to_item(a) for a in v.made]),
+    ("unfit", lambda v: [list(i) for i in v.unfit if i is not None]),
+    ("boxes", lambda v: [list(b.as_tuple()) for b in v.layout.boxes]
+     if v.layout is not None else None),
+    ("stamp", lambda v: v.geometry_stamp),
+    ("password_needed", lambda v: v.password is not None),
+    ("renderer", lambda v: RENDERER_STAMP),
+    ("query", lambda v: v.search.query if v.search is not None
+     else v.last_query),
+    ("flags", lambda v: list(v.search.flags) if v.search is not None
+     else list(v.last_flags) if v.last_flags else None),
+)
+#: Carried only across a vouched reload, never held while PdfPane is off
+#: (his S-7 answer, 2026-10-18).
+_CARRY_VOUCHED = (
+    ("password", lambda v: v.password),
+)
+
+
+def carry_out(vouched=False):
+    """Every tab's carry, per view id: plain data only, field by field. The
+    place goes on the view itself (pdf_pane_anchor), where the next
+    Viewer's _loaded takes it (C-6). The password only when `vouched`. What
+    this generation was handed and never used -- its maker never ran: no
+    renderer yet, a missing file, a start that raised -- goes on to the
+    next one unchanged, but for its password when not vouched."""
+    out = {}
+    for view_id, carry in _carried.items():
+        carry = dict(carry)
+        if not vouched:
+            carry.pop("password", None)
+        out[view_id] = carry
+    for view_id, viewer in list(VIEWERS.items()):
+        carry = out[view_id] = {}
+        for field, read in _CARRY + (_CARRY_VOUCHED if vouched else ()):
+            try:
+                carry[field] = _require_plain(read(viewer), field)
+            except Exception as e:
+                print("PdfPane: the reload could not carry %s of %s (%s)"
+                      % (field, viewer.path, e))
+        try:
+            if viewer.layout is not None and viewer.view.is_valid():
+                page, fraction = viewer.layout.anchor_from(
+                    viewer.reader_position()[1])
+                viewer.view.settings().set("pdf_pane_anchor", _require_plain(
+                    [page, fraction, viewer._h_anchor_from()], "the place"))
+        except Exception as e:
+            print("PdfPane: the reload could not keep the place of %s (%s)"
+                  % (viewer.path, e))
+    return out
+
+
+def carry_in(views):
+    """carry_out's tabs, for this generation's makers."""
+    _carried.clear()
+    _carried.update(views or {})
+
+
+def drop_carry(view):
+    """A view closed: its carry, if it was never taken, goes (C-10)."""
+    _carried.pop(view.id(), None)
+
+
+def _open_view_ids():
+    return {view.id() for window in sublime.windows()
+            for view in window.views(include_transient=True)}
+
+
+def carry_kept():
+    """C-2': the kept-tab state, for the views still open: _tried and
+    _locked as sorted lists, _failed_at as a dict (sets are not plain)."""
+    open_now = _open_view_ids()
+    return {"tried": sorted(_tried & open_now),
+            "locked": sorted(_locked & open_now),
+            "failed_at": {view_id: list(state) if state is not None
+                          else None for view_id, state in _failed_at.items()
+                          if view_id in open_now}}
+
+
+#: The views the generation before this one had tried, as a vouched reload
+#: carried them (C-9): those of them with no carry -- kept tabs -- are not
+#: retried by rebuild_views.
+_tried_before = set()
+
+
+def take_kept(carry):
+    if not carry:
+        return
+    _tried_before.update(carry.get("tried", ()))
+    _tried.update(carry.get("tried", ()))
+    _locked.update(carry.get("locked", ()))
+    _failed_at.update({view_id: tuple(state) if state is not None else None
+                       for view_id, state in carry.get("failed_at", {})
+                       .items()})
+
+
+def carry_reading():
+    """C-14: the read-backs in flight, buffer id -> the identity of the
+    file each began on. Only across a vouched reload: no retarget happens
+    then, so the read still lands and the next Viewer's write_buffer ends
+    it; after a detach, a record nothing ends would hold the marks."""
+    return {buffer_id: list(ident) if ident is not None else None
+            for buffer_id, ident in _reading.items()}
+
+
+def take_reading(carry):
+    _reading.update({buffer_id: tuple(ident) if ident is not None else None
+                     for buffer_id, ident in (carry or {}).items()})
+
+
+def carry_closed():
+    """C-15: the views whose on_close came, across every unload: a close
+    that a reload lands inside must never name a closed view the heir."""
+    return sorted(CLOSED)
+
+
+def take_closed(carry):
+    CLOSED.update(carry or ())
+
+
+def carry_backend():
+    """C-3': the renderer discovery found, for a vouched reload; the next
+    generation keeps it only if its renderer.py is the one that found it
+    (take_backend)."""
+    if _backend is None or _discovery_key is None:
+        return None
+    preference, overrides = _discovery_key
+    return {"backend": R.backend_to_plain(_backend),
+            "key": [preference, [list(pair) for pair in overrides]],
+            "renderer": RENDERER_STAMP}
+
+
+def take_backend(carry):
+    """Publish a carried backend as discovery would, made of this
+    generation's renderer classes; no discovery, no usable() (it was found
+    usable). Not when renderer.py changed since: then discovery runs."""
+    global _discovery_started, _discovery_key
+    if not carry or RENDERER_STAMP is None \
+            or carry.get("renderer") != RENDERER_STAMP:
+        return
+    try:
+        found = R.backend_from_plain(carry["backend"])
+        preference, overrides = carry["key"]
+        key = (preference, tuple(tuple(pair) for pair in overrides))
+    except Exception as e:
+        print("PdfPane: the reload's renderer was dropped (%s)" % e)
+        return
+    with _discovery_lock:
+        _discovery_started = True
+        _discovery_key = key
+    _discovered(found, None)
+

@@ -2727,6 +2727,16 @@ def _(route, order):
     BACKEND.geometry_fails = True
     before = STARTS.count(heir.id())
     reloaded(46, route, order)
+    if route == "vouched":
+        # A vouched reload carries _tried: the kept tab is not retried
+        # (SUB+ C-9).
+        sublime.drain()
+        BACKEND.geometry_fails = False
+        check("row 46: a kept heir through a vouched reload: not retried "
+              "(C-9), still keyed, with its mirror",
+              STARTS.count(heir.id()) == before and is_kept(heir)
+              and mirror(heir) == 1, "valid=%s" % heir.valid)
+        return
     tried_once_more(heir, before)
     BACKEND.geometry_fails = False
     check("row 46: a kept heir through a failing rebuild_views: it stays, "
@@ -3187,9 +3197,15 @@ def _(route, order):
     before = line(view)
     BACKEND.geometry_fails = True
     reloaded(68, route, order)
+    # A plugin reload reads no file now: the tab's boxes cross (SUB+ C-5'),
+    # so it keeps a Viewer and its line keeps the remedy for one.
+    carried = loaded(view) and line(view) == before
+    check("row 68: a plugin reload builds from the carry: the Viewer and "
+          "its line kept", carried, "%r -> %r" % (before, line(view)))
+    restart()                           # no carry: its load fails
     tried_once_more(view, STARTS.count(view.id()) - 1)
     BACKEND.geometry_fails = False
-    check("row 68: minor 5 by a plugin reload whose load fails: _kept "
+    check("row 68: minor 5 by a restart whose load fails: _kept "
           "rewrites the remedy for no Viewer",
           before.endswith("; clear that, then save again") and is_kept(view)
           and line(view).endswith(
@@ -3198,7 +3214,7 @@ def _(route, order):
     writable(path)
 
 
-@row(69, ORDERS)
+@row(69, BOTH)
 def _(route, order):
     path, heir, _ = kept_heir("no marks kept.pdf", marks=0)
     BACKEND.geometry_fails = True
@@ -3208,6 +3224,15 @@ def _(route, order):
     kept = is_kept(heir)
     before = STARTS.count(heir.id())
     reloaded(69, route, order)
+    if route == "vouched":
+        # Not retried (SUB+ C-9): it stays kept.
+        sublime.drain()
+        BACKEND.geometry_fails = False
+        check("row 69: a kept heir with no mark: a failed Reload keeps it, "
+              "and a vouched reload does not retry it (C-9)",
+              kept and is_kept(heir) and STARTS.count(heir.id()) == before,
+              "kept=%s valid=%s" % (kept, heir.valid))
+        return
     tried_once_more(heir, before)
     BACKEND.geometry_fails = False
     check("row 69: S8 (C11), a kept heir with no mark: a failed Reload keeps "

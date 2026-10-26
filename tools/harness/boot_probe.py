@@ -107,6 +107,25 @@ ROWS = [
     ("stuck-k0", "pass"),
     ("stuck-restart", "pass"),
     ("stuck-nocore-start", "pass"),
+    ("entry-save", "pass"),
+    ("offon-carried", "pass"),
+    ("password-never-off", "pass"),
+    ("made-saved", "pass"),
+    ("kept-not-retried", "pass"),
+    ("13b", "pass"),
+    ("search-carried", "pass"),
+    ("flags-plain", "pass"),
+    ("marks-identity", "pass"),
+    ("reading-vouched", "pass"),
+    ("reading-offon", "pass"),
+    ("closed-carried", "pass"),
+    ("renderer-changed", "pass"),
+    ("midwrite", "pass"),
+    ("stale-geom", "pass"),
+    ("dirty-through", "pass"),
+    ("fallback-carried", "pass"),
+    ("backend-carried", "pass"),
+    ("start-raises-carried", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -770,6 +789,54 @@ def is_stuck(tab, pdf):
             and "when PdfPane reloaded" in tab.get_status("pdfpane_err"))
 
 
+MIRROR_ITEM = {"op": "add", "text": None, "page": 0, "kind": "Highlight",
+               "rects": [[72.0, 72.0, 200.0, 90.0]], "contents": "",
+               "colour": [1.0, 0.9, 0.0], "serial": "a-pending-mark"}
+
+
+def opened(path, password=None):
+    """A PdfPane tab of `path`, attached and laid out in the live
+    generation (with `password` for an encrypted one)."""
+    tab = View(WIN, path)
+    live().viewer.attach(tab, password=password)
+    settle(lambda: loaded_tab(tab), 10)
+    return tab
+
+
+def undo_state(tab):
+    """(the undone marks' serials, the saved marks' numbers, pending) of
+    the live Viewer of `tab`."""
+    viewer = live().viewer.VIEWERS[tab.id()]
+    return ([m.annot.serial for m in viewer.undone],
+            [a.obj for a in viewer.made], len(viewer.pending))
+
+
+def with_undo(tab):
+    """`tab` with a saved mark (made), a pending one and an undone one."""
+    add_mark(tab)
+    save(tab, clean_at_post=True)
+    viewer = live().viewer.VIEWERS[tab.id()]
+    viewer.note_at(1, 80.0, 80.0, "to be undone")
+    viewer.undo_mark()
+    add_mark(tab)
+    return undo_state(tab)
+
+
+def holds_its_text(tab):
+    """`tab`'s fake buffer holds what PdfPane writes into it, as Sublime's
+    does (this model's buffer otherwise always holds the same page lines),
+    so a Viewer can tell its own page lines -- and poll goes past its
+    repair to the file's change. Written once now."""
+    tab.run_command = lambda n, a=None: setattr(tab, "text", a["text"]) \
+        if n == "pdf_pane_replace" else None
+    live().viewer.VIEWERS[tab.id()].write_buffer()
+
+
+def handoff():
+    """The hand-over waiting on the package object, or None."""
+    return sys.modules[PKG].__dict__.get("_pdfpane_handoff")
+
+
 BROKEN = ("import bisect", "import bisect\nthis is not python")
 INIT_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
               "class PdfPaneListener(sublime_plugin.EventListener):\n\n"
@@ -791,6 +858,34 @@ print("order:", "4213 py314 (pop, then hook)" if ORDER == "314"
 if ROUTE in ("core-broken-at-start", "y-nocore-foreign",
              "stuck-nocore-start"):
     plant("core/layout.py", *BROKEN)            # before the first load
+if ROUTE == "stuck-restart":
+    # Restored from the last session (a hot-exit restart: a new plugin
+    # host), each with the last process's mark and the stuck caption: at a
+    # decoy (clean), at REFUSAL (dirty, a mark in its mirror), and at its
+    # PDF (dirty), that one split.
+    RESTART_DECOY = os.path.join(tempfile.gettempdir(),
+                                 "pdfpane-save-planted.txt")
+    with open(RESTART_DECOY, "w") as f:
+        f.write("\n" * 7)
+    RESTART_REFUSAL = os.path.join(TREE, "pdfpane-not-saved", "not-saved")
+    P3 = os.path.join(FILES, "r.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TAB3 = View(WIN, P3)
+    RESTART_CLONE = View(WIN, None, buf=TAB3.buf)
+    for tab, at in ((TAB1, RESTART_DECOY), (TAB2, RESTART_REFUSAL),
+                    (TAB3, P3)):
+        tab.retarget(at)
+        pdf = tab.settings().get("pdf_pane_path")
+        tab.set_name(os.path.basename(pdf) + " (restart Sublime)")
+        tab.settings().set("pdf_pane_caption", True)
+        for v in tab.buffer().views():
+            v.settings().set("pdf_pane_save_open",
+                             ["the last process", "its generation", at])
+    TAB2.settings().set("pdf_pane_pending", [{
+        "op": "add", "text": None, "page": 0, "kind": "Highlight",
+        "rects": [[72.0, 72.0, 200.0, 90.0]], "contents": "",
+        "colour": [1.0, 0.9, 0.0], "serial": "a-restored-mark"}])
+    TAB2.dirty = TAB3.dirty = True
 if ROUTE == "stuck-nocore-start":
     # restored held at its PDF, the last process's three-item mark on it
     TAB1.settings().set("pdf_pane_save_open",
@@ -867,6 +962,9 @@ elif ROUTE in ("upgrade", "upgrade-nopurge"):
             sys.modules.pop(name, None)
         core = importlib.import_module(CORE)""",
               """        core = importlib.import_module(CORE)""")
+    undone = live().viewer.VIEWERS[TAB2.id()]
+    undone.note_at(1, 60.0, 60.0, "to be undone")
+    undone.undo_mark()
     off()                                    # Package Control disables
     # the new version: a changed module, a new module, a module gone
     plant("core/viewer.py", "_package = sys.modules[__package__]",
@@ -887,6 +985,8 @@ elif ROUTE in ("upgrade", "upgrade-nopurge"):
     check("upgraded: one guard listener, the new class",
           live() is not None and listeners() == [PKG + ".core.pdfpane"]
           and sys.modules.get(PKG + ".core.pdfpane") is live().pdfpane)
+    check("upgraded: the undo crossed", live() is not None and len(
+        getattr(live().viewer.VIEWERS.get(TAB2.id()), "undone", ())) == 1)
 
 elif ROUTE == "j1":
     # J-1: a late call of the old generation's _prompt_password (a queued
@@ -1201,6 +1301,9 @@ elif ROUTE == "detach-names":
           "and new.pdf to new.pdf", named == [P1, P2, NEW3], named)
 
 elif ROUTE == "entry-save-broken-entry":
+    undone = live().viewer.VIEWERS[TAB2.id()]
+    undone.note_at(1, 60.0, 60.0, "to be undone")
+    undone.undo_mark()
     plant("boot.py", "import importlib",
           "import importlib\nthis is not python")
     reload_boot()                       # the old boot's unload, then a raise
@@ -1212,9 +1315,12 @@ elif ROUTE == "entry-save-broken-entry":
     g_check("boot.py broken")
     plant("boot.py", "import importlib\nthis is not python",
           "import importlib")
-    reload_boot()
+    reload_boot()                       # the same old dict's second unload
     check("fixed: given back and rebuilt", given_back(TAB1, P1)
           and given_back(TAB2, P2) and settle(loaded))
+    undone = getattr(live().viewer.VIEWERS.get(TAB2.id()), "undone", None)
+    check("L-6: the second unload handed nothing over the waiting hand-over: "
+          "the undo crossed", undone is not None and len(undone) == 1, undone)
     g_check("fixed")
 
 elif ROUTE == "entry-save-broken-core":
@@ -2736,7 +2842,7 @@ elif ROUTE == "stuck-a2":
     for v in TAB2.buffer().views():
         v.settings().erase("pdf_pane_save_open")
     TAB2.retarget(P2)
-    live().viewer.rebuild_views()
+    live().viewer.attach(TAB2)
     settle(lambda: loaded_tab(TAB2))
     V.VIEWERS[TAB2.id()].note_at(1, 50.0, 50.0, "a note")
     TAB2.dirty = True
@@ -2836,39 +2942,11 @@ elif ROUTE == "stuck-k0":
 
 elif ROUTE == "stuck-restart":
     # A restart is a new plugin host: every mark is another process's, so
-    # no tab is stuck. Tabs left at a decoy (clean), at REFUSAL (dirty, a
-    # mark) and at their PDF (dirty, split): each rebuilt, retargeted to its
-    # PDF, its caption given back, its mark back. The same-process arm: a
-    # mark of THIS process and a dead generation stays stuck (assertion 4).
-    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
-    decoy = os.path.join(tempfile.gettempdir(), "pdfpane-save-planted.txt")
-    with open(decoy, "w") as f:
-        f.write("\n" * 7)
-    P3 = os.path.join(FILES, "r.pdf")
-    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
-    TAB3 = View(WIN, P3)
-    live().viewer.rebuild_views()
-    settle(lambda: loaded_tab(TAB3))
-    add_mark(TAB2)
-    clone = View(WIN, None, buf=TAB3.buf)
-    clone._file = TAB3.file_name()
-    plant_stuck(TAB1, decoy, decoy)
-    plant_stuck(TAB2, REFUSAL, REFUSAL)
-    plant_stuck(TAB3, P3, P3)
-    for tab in (TAB1, TAB2, TAB3):
-        tab.set_name(os.path.basename(tab.settings().get("pdf_pane_path"))
-                     + " (restart Sublime)")
-        tab.settings().set("pdf_pane_caption", True)
-    TAB1.dirty, TAB2.dirty, TAB3.dirty = False, True, True
-    # Same process: stuck through a reload.
-    reload_boot()
-    settle(lambda: loaded_tab(TAB3) or True, 3)
-    check("same process: still stuck after a reload", all(
-        is_stuck(t, t.settings().get("pdf_pane_path"))
-        for t in (TAB1, TAB2, TAB3)), [t.name() for t in (TAB1, TAB2, TAB3)])
-    # A new plugin host: a new process token.
-    sublime_plugin.__dict__.pop("_pdfpane_process", None)
-    reload_boot()
+    # no tab is stuck (S-2, S-7). The tabs planted before the first load
+    # are each rebuilt, retargeted to their PDF (F-15), their caption given
+    # back (S-6), the mark in the mirror back. Then the same-process arm
+    # (assertion 4): a mark of THIS process and a dead generation stays
+    # stuck through a reload.
     settle(lambda: all(loaded_tab(t) for t in (TAB1, TAB2, TAB3)))
     for tab in (TAB1, TAB2, TAB3):
         pdf = tab.settings().get("pdf_pane_path")
@@ -2881,7 +2959,12 @@ elif ROUTE == "stuck-restart":
           len(live().viewer.VIEWERS[TAB2.id()].pending) == 1,
           live().viewer.VIEWERS[TAB2.id()].pending)
     check("the split view of r.pdf has no mark either",
-          mark_of(clone) is None, mark_of(clone))
+          mark_of(RESTART_CLONE) is None, mark_of(RESTART_CLONE))
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    plant_stuck(TAB1, REFUSAL, REFUSAL)
+    reload_boot()
+    check("same process: still stuck after a reload",
+          is_stuck(TAB1, P1), (TAB1.name(), TAB1.get_status("pdfpane_err")))
 
 elif ROUTE == "stuck-nocore-start":
     # A held stuck tab, an exit, and a start with core broken (planted
@@ -2892,6 +2975,412 @@ elif ROUTE == "stuck-nocore-start":
           detached(TAB1, P1), (TAB1.file_name(), TAB1.name()))
     check("and its mark is gone", mark_of(TAB1) is None, mark_of(TAB1))
     g_check("no core, the last process's held tab")
+
+
+# ============================================== step 3: the per-tab carry
+
+elif ROUTE == "entry-save":
+    # Sublime's reload of boot.py with its bytes unchanged (R-boot, vouched):
+    # every tab's state crosses -- undo, redo and saved marks, its pending
+    # one, its place, e.pdf's password with no prompt, the renderer found
+    # (no discovery) -- and nothing is read: the layout is there at once.
+    TABE = opened(encrypted("e.pdf"), PASSWORD)
+    before = with_undo(TAB1)
+    TAB1.y = 3000.0
+    y = TAB1.y
+    reload_boot()
+    V1 = live().viewer
+    check("the renderer was carried: no discovery", V1._backend is not None
+          and V1._discovery_started)
+    check("the layouts are there at once: nothing read", loaded_tab(TAB1)
+          and loaded_tab(TABE))
+    check("its undo, saved marks and pending mark crossed",
+          undo_state(TAB1) == before, (undo_state(TAB1), before))
+    check("its place within a pixel", abs(TAB1.y - y) <= 1.0, (TAB1.y, y))
+    check("e.pdf's password crossed: no prompt", WIN.panel is None
+          and V1.VIEWERS[TABE.id()].password == PASSWORD,
+          WIN.panel and WIN.panel["caption"])
+    check("v.pdf's tab still dirty", TAB1.is_dirty())
+
+elif ROUTE == "offon-carried":
+    # An off/on (R-off): the undo and the place cross; the password does
+    # not -- never held while PdfPane is off -- so e.pdf asks again, and
+    # the renderer is found again.
+    TABE = opened(encrypted("e.pdf"), PASSWORD)
+    before = with_undo(TAB1)
+    TAB1.y = 3000.0
+    y = TAB1.y
+    off()
+    check("while off, no password is held",
+          handoff() is not None and all(
+              "password" not in carry
+              for carry in handoff()["views"].values()), handoff())
+    reload_boot()
+    check("the renderer is found again", live().viewer._backend is None)
+    settle(lambda: loaded_tab(TAB1))
+    check("its undo, saved marks and pending mark crossed",
+          undo_state(TAB1) == before, (undo_state(TAB1), before))
+    check("its place within a pixel", abs(TAB1.y - y) <= 1.0, (TAB1.y, y))
+    check("e.pdf asks for its password again", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10), WIN.panel and WIN.panel["caption"])
+
+elif ROUTE == "password-never-off":
+    # A hand-over left waiting by a vouched reload whose load had no core
+    # keeps the password; the off that follows strips it from that waiting
+    # hand-over too (his S-7: never held while PdfPane is off).
+    TABE = opened(encrypted("e.pdf"), PASSWORD)
+    plant("core/layout.py", *BROKEN)
+    reload_boot()                           # vouched, and no core
+    check("no core: the hand-over waits, the password in it", live() is None
+          and handoff() is not None and handoff()["views"][TABE.id()].get(
+              "password") == PASSWORD)
+    off()
+    check("the off strips it from the waiting hand-over",
+          "password" not in handoff()["views"][TABE.id()],
+          handoff()["views"][TABE.id()].keys())
+    plant("core/layout.py", BROKEN[1], BROKEN[0])
+    reload_boot()
+    check("on: e.pdf asks for its password", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10), WIN.panel and WIN.panel["caption"])
+
+elif ROUTE == "made-saved":
+    # One field that cannot be carried is left out with its line; the
+    # others still cross (M2' C: one raise lost the password, the undo and
+    # the place). Here e.pdf's saved marks hold something that is not one.
+    TABE = opened(encrypted("e.pdf"), PASSWORD)
+    before = with_undo(TAB1)
+    live().viewer.VIEWERS[TABE.id()].made = [object()]
+    said = console(reload_boot)
+    check("its line names the field and the file",
+          "could not carry made of" in said and "e.pdf" in said)
+    check("e.pdf's password crossed all the same: no prompt",
+          WIN.panel is None
+          and live().viewer.VIEWERS[TABE.id()].password == PASSWORD)
+    check("v.pdf's saved mark crossed, by its number",
+          undo_state(TAB1) == before, (undo_state(TAB1), before))
+
+elif ROUTE == "kept-not-retried":
+    # A kept tab whose PDF is not there, and a kept locked one (a mark in
+    # its mirror, so Cancel keeps it): a vouched reload retries neither,
+    # asks nothing, and says no "not there right now" again (C-9).
+    TABG = View(WIN, os.path.join(FILES, "gone.pdf"))
+    E = encrypted("e.pdf")
+    TABE = View(WIN, E)
+    TABE.settings().set("pdf_pane_pending", [dict(MIRROR_ITEM)])
+    TABE.dirty = True
+    said = console(lambda: (live().viewer.rebuild_views(), settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10)))
+    check("kept: gone.pdf not there right now", "not there right now" in said)
+    WIN.escape()                            # kept, for its mark
+    check("e.pdf kept after Cancel", TABE.valid)
+    said = console(lambda: (reload_boot(), settle(loaded)))
+    check("after a vouched reload: gone.pdf not retried",
+          "not there right now" not in said)
+    check("and e.pdf not asked again", WIN.panel is None
+          and "password to e.pdf" not in said,
+          WIN.panel and WIN.panel["caption"])
+
+elif ROUTE == "13b":
+    # HANDOFF_FORMAT bumped in the new code (via R-boot): the hand-over is
+    # from another version, dropped with its line -- the undo is empty, the
+    # password asked, as at a restart.
+    TABE = opened(encrypted("e.pdf"), PASSWORD)
+    with_undo(TAB1)
+    plant("core/viewer.py", "HANDOFF_FORMAT = 1\n", "HANDOFF_FORMAT = 2\n")
+    said = console(lambda: (reload_boot(), settle(loaded)))
+    check("the line: from another version", "from another version" in said)
+    check("the undo is empty", not live().viewer.VIEWERS[TAB1.id()].undone)
+    check("e.pdf asks for its password", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10), WIN.panel and WIN.panel["caption"])
+
+elif ROUTE == "search-carried":
+    # An active search crosses a vouched reload as its query and flags
+    # (C-7): nothing scrolls, no hit is shown again; the prompt prefills
+    # them; and a find-next starts the search again from the page he is
+    # on.
+    V0 = live().viewer
+    flags = live().pdftext.Flags(case=True)
+    viewer = V0.VIEWERS[TAB2.id()]
+    viewer.start_search("the", flags)
+    TAB2.y = 2000.0
+    y = TAB2.y
+    reload_boot()
+    settle(lambda: loaded_tab(TAB2))
+    new = live().viewer.VIEWERS[TAB2.id()]
+    check("its query and flags crossed, as the new code's Flags",
+          new.last_query == "the" and tuple(new.last_flags) == tuple(flags)
+          and type(new.last_flags) is live().pdftext.Flags,
+          (new.last_query, new.last_flags))
+    check("nothing scrolled, no hit shown", abs(TAB2.y - y) <= 1.0
+          and new.search is None and not new.text_rects, (TAB2.y, y))
+    bar = live().findui.bar_for(WIN, create=True)
+    bar.open(TAB2, new)
+    check("the prompt prefills it", WIN.panel is not None
+          and WIN.panel["text"] == "the", WIN.panel and WIN.panel["text"])
+    WIN.escape()
+    bar.walk(TAB2, new)
+    check("find-next starts it again from the page he is on",
+          new.search is not None and new.search.query == "the"
+          and new.search.start_page == new.current_page(),
+          new.search and (new.search.start_page, new.current_page()))
+
+elif ROUTE == "flags-plain":
+    # C-11': pdftext.Flags is a namedtuple -- a tuple of a generation's own
+    # class -- and is not plain; the flags cross as a list and come back
+    # as the new generation's class.
+    V0 = live().viewer
+    try:
+        V0._require_plain(live().pdftext.PLAIN, "flags")
+        refused = False
+    except TypeError:
+        refused = True
+    check("_require_plain refuses pdftext.PLAIN", refused)
+    old_flags = live().pdftext.Flags
+    V0.VIEWERS[TAB2.id()].start_search("the", old_flags(regex=False,
+                                                        case=True))
+    reload_boot()
+    settle(lambda: loaded_tab(TAB2))
+    new = live().viewer.VIEWERS[TAB2.id()].last_flags
+    check("the carried flags are the new generation's Flags",
+          type(new) is live().pdftext.Flags and type(new) is not old_flags
+          and tuple(new) == (False, True, False), (type(new), new))
+
+elif ROUTE == "marks-identity":
+    # The marks' one plain form (C-13) across a vouched reload: a saved
+    # mark undone (its removal queued), a pending addition undone, a stale
+    # undone op; then ctrl+y and a save: one mark per redo, no duplicate;
+    # the saved mark's removal removes its object; the stale op still
+    # refused.
+    def marks_in(path):
+        """The marks in the file, as the renderer reads them."""
+        return sorted((a.kind, a.contents) for page in
+                      live().viewer._backend.annotations(path).values()
+                      for a in page) if isinstance(
+            live().viewer._backend.annotations(path), dict) else sorted(
+            (a.kind, a.contents) for a in
+            live().viewer._backend.annotations(path))
+    add_mark(TAB1)
+    save(TAB1, clean_at_post=True)
+    marks_before = marks_in(P1)
+    viewer = live().viewer.VIEWERS[TAB1.id()]
+    viewer.undo_mark()                      # the saved one: its removal
+    viewer.note_at(1, 80.0, 80.0, "a pending addition")
+    viewer.undo_mark()                      # undone: the addition
+    # A stale undone op: an addition on a page this document has not (it
+    # does not fit, M3), below the addition, so the addition is redone
+    # first.
+    R0 = live().viewer.R
+    stale = live().viewer.PendingMark("add", R0.PageAnnotation(
+        98, "Text", [(10.0, 10.0, 20.0, 20.0)], "a stale one",
+        serial="a-stale-addition"))
+    stale.stale = True
+    viewer.undone.insert(0, stale)
+    serials = [m.annot.serial for m in viewer.undone]
+    removal = [(m.op, m.annot.obj) for m in viewer.pending]
+    reload_boot()                           # asked before any read lands
+    new = live().viewer.VIEWERS[TAB1.id()]
+    check("the undone ops crossed, by their serials, the stale one stale",
+          [m.annot.serial for m in new.undone] == serials
+          and new.undone[0].stale and not new.undone[-1].stale,
+          [(m.annot.serial, m.stale) for m in new.undone])
+    check("the saved mark's removal crossed, by its number",
+          [(m.op, m.annot.obj) for m in new.pending] == removal,
+          [(m.op, m.annot.obj) for m in new.pending])
+    redone = new.redo_mark()
+    check("ctrl+y puts the addition back, once", redone is not None
+          and redone is not live().viewer.STALE
+          and [m.annot.serial for m in new.pending].count(
+              redone.annot.serial) == 1, redone)
+    check("ctrl+y on the stale op is refused",
+          new.redo_mark() is live().viewer.STALE)
+    settle(lambda: loaded_tab(TAB1))
+    TAB1.dirty = True
+    save(TAB1, clean_at_post=True)
+    after = marks_in(P1)
+    check("the save: the addition written once, the saved mark removed",
+          after.count(("Text", "a pending addition")) == 1
+          and len(after) == len(marks_before), (marks_before, after))
+
+elif ROUTE == "reading-vouched":
+    # C-14: a read-back in flight crosses a vouched reload: the new Viewer's
+    # first write (the carried build's, at once) finds its page lines still
+    # there -- the read has not landed -- so it is still in flight, and a
+    # mark asked for now waits ("being read back"); after an off/on it is
+    # dropped (reading-offon). This fake buffer holds what is written into
+    # it, as Sublime's does, so the page lines are told from the read.
+    holds_its_text(TAB1)
+    live().viewer._reading[TAB1.buffer_id()] = (1, 2, 3, 4)
+    reload_boot()
+    check("vouched: the read-back is still in flight",
+          live().viewer._reading.get(TAB1.buffer_id()) == (1, 2, 3, 4))
+    del STATUS[:]
+    live().viewer.VIEWERS[TAB1.id()].note_at(1, 50.0, 50.0, "now")
+    check("so its marks wait", live().viewer.reading_back(TAB1))
+
+elif ROUTE == "reading-offon":
+    V0 = live().viewer
+    V0._reading[TAB1.buffer_id()] = (1, 2, 3, 4)
+    off()
+    reload_boot()
+    check("off/on: no read-back held for good",
+          TAB1.buffer_id() not in live().viewer._reading)
+
+elif ROUTE == "closed-carried":
+    # C-15: a reload between a clone's on_close and the original's
+    # on_pre_close (a window closing): CLOSED crosses, so the closed clone
+    # is never named the heir.
+    clone = View(WIN, None, buf=TAB1.buf)
+    clone._file = TAB1.file_name()
+    sublime_plugin.on_close(clone.id())     # 4213: still is_valid()
+    off()
+    reload_boot()
+    settle(loaded)
+    check("CLOSED crossed the off/on", clone.id() in live().viewer.CLOSED)
+    sublime_plugin.on_pre_close(TAB1.id())
+    TAB1.close()
+    sublime_plugin.on_close(TAB1.id())
+    sublime.drain()
+    check("the closed clone was not named the heir",
+          not clone.settings().get("pdf_pane_path"),
+          clone.settings().get("pdf_pane_path"))
+
+elif ROUTE == "renderer-changed":
+    # C-5': renderer.py changed (a comment) before a vouched reload: the
+    # carried boxes draw the first frame, and the change mark is set, so
+    # poll reads the geometry again; the renderer is found again. An off/on
+    # with renderer.py unchanged sets no mark.
+    plant("core/renderer.py", "import atexit\n", "import atexit  # edited\n")
+    reload_boot()
+    check("renderer.py changed: the renderer is found again",
+          live().viewer._backend is None)
+    settle(lambda: loaded_tab(TAB1))
+    check("and the carried boxes are read again (the change mark)",
+          live().viewer.VIEWERS[TAB1.id()].mtime == 0.0)
+    off()
+    reload_boot()
+    settle(lambda: loaded_tab(TAB1))
+    check("an off/on, renderer.py unchanged: no change mark",
+          live().viewer.VIEWERS[TAB1.id()].mtime != 0.0)
+
+elif ROUTE == "midwrite":
+    # A vouched reload while a build is writing v.pdf (half of it there):
+    # the carried build reads nothing, so the tab keeps its pages and is
+    # never closed; once the file is complete, poll reads it again.
+    holds_its_text(TAB1)
+    full = open(P1, "rb").read()
+    with open(P1, "wb") as f:
+        f.write(full[:len(full) // 2])
+    reload_boot()
+    check("mid-write: the tab kept, laid out, nothing read", TAB1.valid
+          and loaded_tab(TAB1)
+          and live().viewer.VIEWERS[TAB1.id()].mtime == 0.0)
+    with open(P1, "wb") as f:
+        f.write(full)                       # the build ends
+    viewer = live().viewer.VIEWERS[TAB1.id()]
+    pages = viewer.n_pages()
+    reloads = []
+    real_reload = viewer.reload
+    viewer.reload = lambda: (reloads.append(1), real_reload())
+    for _ in range(40):
+        sublime.drain_delayed(20)
+        sublime.drain()
+        time.sleep(0.05)
+    say("  poll's reloads, mtime", (len(reloads), viewer.mtime,
+                                   live().viewer._ticking))
+    check("complete: read again, still open", TAB1.valid and loaded_tab(TAB1)
+          and live().viewer.VIEWERS[TAB1.id()].mtime != 0.0
+          and live().viewer.VIEWERS[TAB1.id()].n_pages() == pages)
+
+elif ROUTE == "stale-geom":
+    # The carry's stamp is the geometry read's, never the claimed mtime: a
+    # PDF rewritten with another page count, its change claimed (poll's
+    # stat) but not read yet, then a vouched reload: poll reads it again,
+    # and the tab shows the new page count.
+    holds_its_text(TAB1)
+    viewer = live().viewer.VIEWERS[TAB1.id()]
+    old_pages = viewer.n_pages()
+    shutil.copy(os.path.join(FIX, "photograph.pdf"), P1)
+    later = os.stat(P1).st_mtime_ns + 3 * 10 ** 9
+    os.utime(P1, ns=(later, later))
+    viewer.stat()                           # the claim, before the read
+    reload_boot()
+    for _ in range(40):
+        sublime.drain_delayed(20)
+        sublime.drain()
+        time.sleep(0.05)
+    new_pages = live().viewer.VIEWERS[TAB1.id()].n_pages()
+    check("the new page count, read again", new_pages != old_pages,
+          (old_pages, new_pages))
+
+elif ROUTE == "dirty-through":
+    # A marked tab stays dirty through a vouched reload, at every step:
+    # never scratch while its marks are unwritten (the dot never reads
+    # clean, RS-dot).
+    add_mark(TAB1)
+    scratch = []
+    real_scratch = TAB1.set_scratch
+    TAB1.set_scratch = lambda v: (scratch.append(v), real_scratch(v))
+    reload_boot()
+    settle(lambda: loaded_tab(TAB1))
+    check("never made scratch", True not in scratch, scratch)
+    check("still dirty, its mark pending", TAB1.is_dirty()
+          and len(live().viewer.VIEWERS[TAB1.id()].pending) == 1)
+
+elif ROUTE == "fallback-carried":
+    # The find fallback lasts until the tab is reopened, not until the code
+    # is: it crosses a vouched reload (C-2'), and an off/on starts it anew.
+    live().findui._FALLBACK[TAB1.id()] = "a signal"
+    reload_boot()
+    check("vouched: the fallback crossed",
+          live().findui._FALLBACK.get(TAB1.id()) == "a signal")
+    off()
+    reload_boot()
+    check("off/on: it starts anew", TAB1.id() not in live().findui._FALLBACK)
+
+elif ROUTE == "backend-carried":
+    # C-3': the renderer found crosses a vouched reload (no discovery); an
+    # off/on finds it again.
+    reload_boot()
+    check("vouched: the renderer crossed", live().viewer._backend is not None)
+    off()
+    reload_boot()
+    check("off/on: found again", live().viewer._backend is None)
+
+elif ROUTE == "start-raises-carried":
+    # A start that raises (after taking the hand-over): the next good load
+    # still gets the tabs' carry -- a generation hands on what it was handed
+    # and never used.
+    before = with_undo(TAB2)
+    START_PLANT = ("    V.judge_all()\n",
+                   "    V.judge_all()\n"
+                   "    raise RuntimeError('planted: the start raises')\n")
+    plant("core/pdfpane.py", *START_PLANT)
+    edit_boot("an edit")
+    reload_boot()
+    plant("core/pdfpane.py", *START_PLANT[::-1])
+    edit_boot("fixed")
+    reload_boot()
+    settle(loaded)
+    check("the undo crossed the failed start", undo_state(TAB2) == before,
+          (undo_state(TAB2), before))
+
+if ROUTE.startswith("stuck-"):
+    # B30, after every stuck-* row: every stuck tab's name is safe with no
+    # guard -- a decoy, REFUSAL, or its PDF under a hold kept until exit.
+    # PdfPane off, every tab dirty, Save All: neither PDF changes.
+    after = {path: sha(path) for path in (P1, P2)}
+    if live() is not None:
+        off()
+    for tab in WIN.views():
+        tab.dirty = True
+    save_all()
+    check("B30: with no guard, a Save All after the row writes nothing at "
+          "either PDF", all(sha(path) == was for path, was in after.items()),
+          [(os.path.basename(p), sha(p)) for p in after])
 
 gc.collect()
 print("")
