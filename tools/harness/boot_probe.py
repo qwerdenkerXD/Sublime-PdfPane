@@ -2362,6 +2362,23 @@ elif ROUTE == "note-retired":
           (STATUS, WIN.panel))
     check("and no note was made", not TAB1.settings().get(
         "pdf_pane_pending"), TAB1.settings().get("pdf_pane_pending"))
+    # A refused commit reopens the panel with what he typed (his 2026-10-24
+    # decision), text that is nowhere else; then a reload, and Escape: that
+    # text goes to the console (the baseline is the note's saved text, here
+    # a new note's nothing, never the panel's initial text).
+    note_panel(TAB1, "reopened words")
+    live().viewer._reading[TAB1.buffer_id()] = (1, 2, 3, 4)  # held: refused
+    WIN.enter()
+    sublime.drain()
+    check("the commit refused, the panel reopened with his text",
+          WIN.panel is not None and WIN.panel["text"] == "reopened words",
+          WIN.panel and WIN.panel["text"])
+    live().viewer._reading.pop(TAB1.buffer_id(), None)
+    reload_boot()
+    settle(loaded)
+    said = console(WIN.escape)
+    check("Escape after the reload: the reopened text in the console, once",
+          said.count('"reopened words"') == 1, said)
 
 elif ROUTE == "host-typed-after":
     # A note panel open across an off: what he types after the unload is
@@ -2407,10 +2424,28 @@ elif ROUTE == "host-late-open":
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
         10), WIN.panel and WIN.panel["caption"])
     WIN.escape()
-    said = console(lambda: (reload_boot(), settle(loaded)))
+    # Up to 5 s for a prompt: a re-ask would come from its probe's thread.
+    said = console(lambda: (reload_boot(), settle(loaded), settle(
+        lambda: WIN.panel is not None, 5)))
     check("after a reload, the cancelled e.pdf is not asked again",
           WIN.panel is None and "password to e.pdf" not in said,
           WIN.panel and WIN.panel["caption"])
+    # (3) An auto-open that fails says why, and that is an end (call 6, as
+    # corrected): the next load does not begin it again.
+    raw_x, PX = raw_pdf("broken.pdf")
+    with open(PX, "w") as f:
+        f.write("this is not a PDF\n")
+    said = console(lambda: (sublime_plugin.on_load_async(raw_x.id()), settle(
+        lambda: raw_x.id() not in sublime_plugin.__dict__.get(
+            "_pdfpane_opening", ()), 10)))
+    check("a failed auto-open says why, and ends",
+          "could not open" in said and "broken.pdf" in said
+          and raw_x.id() not in sublime_plugin.__dict__.get(
+              "_pdfpane_opening", ()), said[-300:])
+    said = console(lambda: (reload_boot(), settle(loaded), settle(
+        lambda: False, 5)))             # 5 s for a second attempt to say so
+    check("it is not begun again at the next load", "broken.pdf" not in said,
+          said[-300:])
 
 elif ROUTE == "host-failed-start":
     # y_sweep raises at a start (R-boot'): that generation is stopped (its

@@ -7693,6 +7693,7 @@ def _open_pdf(window, path, transient, on_ready, password=None):
 
     if _backend is None:
         if _backend_error is not None:
+            opening_failed(path)
             report_no_backend()
             return
         with_backend(lambda: _open_pdf(window, path, transient, on_ready,
@@ -7700,6 +7701,7 @@ def _open_pdf(window, path, transient, on_ready, password=None):
         return
 
     if not os.path.isfile(path):
+        opening_failed(path)
         sublime.status_message("PdfPane: no such file: %s" % path)
         return
 
@@ -7788,11 +7790,41 @@ def loaded_keyed(view):
                      if view.is_valid() else None)
 
 
+#: The attribute of Sublime's sublime_plugin module that holds the views
+#: whose auto-open has begun and not ended (round-2 F2 (a')): Sublime's own
+#: state, so a generation that stops before an end leaves it for the next
+#: one, whose load begins it again (pdfpane.reopen_dropped). Made at first
+#: use, never at an import (L-8); a new process starts with none.
+OPENING = "_pdfpane_opening"
+
+
+def opening():
+    return sublime_plugin.__dict__.setdefault(OPENING, set())
+
+
+def opening_failed(path):
+    """An open of `path` reported why it failed: that is an end of every
+    auto-open of it, as "no renderer" is. It is never begun again at a
+    later load -- master never retries an auto-open; his activation, or
+    opening the file again, does."""
+    if not path:
+        return
+    for view_id in list(opening()):
+        try:
+            name = sublime.View(view_id).file_name()
+        except Exception:
+            name = None
+        # The save net's one rule for "names this PDF" (find_view's too).
+        if name and savenet.names_the_pdf(name, path) != "not":
+            opening().discard(view_id)
+
+
 def _open_failed(view, path, message, unlockable=True):
     """Closes the tab whose document would not open -- one this module
     created a moment ago, or a restored tab -- unless it holds a mark
     (K2) or its document is locked: then it is kept, and a locked one is
     asked for its password in place (S3 = B), the same tab opening."""
+    opening_failed(path)                # reported: an auto-open's end
     held = VIEWERS.get(view.id())
     asks = (unlockable and held is not None and held.locked
             and _prompt_password() is not None)

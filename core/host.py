@@ -91,13 +91,16 @@ def _answered(*_args):
 
 
 def show_input_panel(window, caption, initial_text, on_done, on_change,
-                     on_cancel, keep_text=False):
+                     on_cancel, keep_text=False, baseline=""):
     """window.show_input_panel, its three callbacks wrapped: an answer
     after the stop says K-8, an Escape nothing. With `keep_text` (a note),
     the text typed is recorded as it changes whatever the generation's
     state (what was typed after the stop is his too; only on_change's own
     action is gated), and an Enter or an Escape after the stop -- a new
-    generation's prompt replacing the panel is one -- prints it."""
+    generation's prompt replacing the panel is one -- prints it unless it
+    is `baseline`, the text already safe: the note's saved contents, or ""
+    for a new note. Never the panel's initial text: a panel reopened after
+    a refused commit starts with what he typed, which is nowhere else."""
     if not keep_text:
         return window.show_input_panel(
             caption, initial_text, _live(on_done, _answered),
@@ -111,7 +114,7 @@ def show_input_panel(window, caption, initial_text, on_done, on_change,
             changed(text)
 
     def kept(text):
-        if text == initial_text:
+        if text == baseline:
             return False                # nothing of his would be lost
         say_late("your text: %s" % json.dumps(text), LATE_NOTE)
         return True

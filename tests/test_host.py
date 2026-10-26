@@ -213,13 +213,32 @@ class TestWhatALateCallSays(unittest.TestCase):
         host, fake = _load()
         window = _Window()
         host.show_input_panel(window, "Note:", "old", lambda t: None, None,
-                              None, keep_text=True)
+                              None, keep_text=True, baseline="old")
         _caption, _initial, done, _change, cancel = window.calls[0][1]
         host.retired = True
         cancel()
         self.assertEqual(fake.said, [])
         done("old")
         self.assertEqual(fake.said, [host.LATE])
+
+    def test_a_reopened_panel_prints_what_it_was_reopened_with(self):
+        """A refused commit reopens the panel with his typed text as its
+        initial text, which is nowhere else: an Escape after the stop
+        prints it, the baseline being the note's saved text."""
+        import contextlib
+        import io
+        host, fake = _load()
+        window = _Window()
+        host.show_input_panel(window, "Note:", "his typed words",
+                              lambda t: None, None, None, keep_text=True,
+                              baseline="")
+        cancel = window.calls[0][1][4]
+        host.retired = True
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cancel()
+        self.assertIn('"his typed words"', out.getvalue())
+        self.assertEqual(fake.said, [host.LATE_NOTE])
 
     def test_a_password_panel_never_prints_what_was_typed(self):
         import contextlib

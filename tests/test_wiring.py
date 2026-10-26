@@ -3225,19 +3225,30 @@ class TestTheRetiredGeneration(unittest.TestCase):
                         k.arg == "keep_text" for k in node.keywords):
                     keeping.append(module)
         self.assertEqual(keeping, ["pdfpane.py"])
-        self.assertIn("keep_text=True", _code(
-            self.PDFPANE["PdfPaneNoteHereCommand.run"]))
+        run = _code(self.PDFPANE["PdfPaneNoteHereCommand.run"])
+        self.assertIn("keep_text=True", run)
+        # Its baseline is the note's saved text, never the panel's initial
+        # text, which after a refused commit is what he typed (call 7).
+        self.assertIn("baseline=panel.contents or ''", run)
+        self.assertIn("if text == baseline:", _code(
+            _defs(_tree("host.py"))["show_input_panel"]))
 
     def test_the_dropped_opens_are_begun_again_at_the_load(self):
         """F2 (a'): the auto-opens a stopped generation began and never
         ended, kept on Sublime's own module, made at first use (L-8)."""
         self.assertIn("reopen_dropped()", _code(self.PDFPANE["plugin_loaded"]))
         self.assertIn("sublime_plugin.__dict__.setdefault(OPENING, set())",
-                      _code(self.PDFPANE["_opening"]))
+                      _code(self.VIEWER["opening"]))
+        # Every reported failure is an end too (call 6, corrected).
+        for site in ("_open_failed", "_open_pdf"):
+            self.assertIn("opening_failed(path)", _code(self.VIEWER[site]),
+                          site)
+        self.assertIn("V.opening_failed(path)",
+                      _code(self.PDFPANE["_ask_password"]))
         self.assertIn("auto_open(view)",
                       _code(self.PDFPANE["PdfPaneListener.on_load_async"]))
         for end in ("_close_binary", "PdfPaneListener.on_close"):
-            self.assertIn("_opening().discard(view.id())",
+            self.assertIn("V.opening().discard(view.id())",
                           _code(self.PDFPANE[end]), end)
 
     def test_a_failed_start_is_stopped_and_a_dead_host_is_no_core(self):

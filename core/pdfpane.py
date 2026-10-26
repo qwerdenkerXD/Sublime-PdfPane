@@ -199,6 +199,7 @@ def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
     if window is None:                          # nothing to ask in
         message = ("PdfPane: %s needs a password and there is no window to "
                    "ask in" % name)
+        V.opening_failed(path)          # a failure it reported: an end
         print(message)
         return sublime.status_message(message)
     print("PdfPane: asking for the password to %s" % name)
@@ -222,23 +223,12 @@ def stays_closed(path):
 
 # ---------------------------------------------------------------- auto-open
 
-#: The attribute of Sublime's sublime_plugin module that holds the views
-#: whose auto-open has begun and not ended (round-2 F2 (a')): Sublime's own
-#: state, so a generation that stops before the open is made leaves it for
-#: the next one, whose load opens it (`reopen_dropped`). Made at first use,
-#: never at an import (L-8); a new process starts with none.
-OPENING = "_pdfpane_opening"
-
-
-def _opening():
-    return sublime_plugin.__dict__.setdefault(OPENING, set())
-
-
 def auto_open(view):
     """on_load_async: a .pdf opened as a binary tab becomes a PdfPane
-    tab, the binary one closing once that lays out. In _opening() from its
+    tab, the binary one closing once that lays out. In V.opening() from its
     start to each of its ends: the tab made (on_ready), the binary tab
-    closed, Cancel at its password prompt, no renderer."""
+    closed, Cancel at its password prompt, no renderer, and any failure it
+    reported (V.opening_failed)."""
     if too_old():
         return
     name = view.file_name() or ""
@@ -257,7 +247,7 @@ def auto_open(view):
     if not V.settings().get("auto_open_pdfs", True):
         return
     window = view.window() or sublime.active_window()
-    _opening().add(view.id())
+    V.opening().add(view.id())
 
     def go():
         # Order is the whole point. The prototype closed the tab and then
@@ -265,13 +255,13 @@ def auto_open(view):
         # the tab and got a modal on every PDF they opened. Here the binary
         # tab survives unless a PdfPane tab actually laid out.
         if V.backend() is None:
-            _opening().discard(view.id())
+            V.opening().discard(view.id())
             V.report_no_backend()
             offer_disable_auto_open(window)
             return
 
         def cancelled():
-            _opening().discard(view.id())
+            V.opening().discard(view.id())
             stays_closed(name)
         open_at(window, name, on_ready=lambda: _close_binary(view),
                 on_cancel=cancelled)
@@ -280,7 +270,7 @@ def auto_open(view):
 
 
 def _close_binary(view):
-    _opening().discard(view.id())
+    V.opening().discard(view.id())
     if view.is_valid() and not view.is_dirty():
         view.close()
 
@@ -290,8 +280,8 @@ def reopen_dropped():
     ended is begun again here, by on_load_async's own test (round-2 F2
     (a')). Only those: a restored binary tab, or one whose prompt he
     cancelled, is not in the set."""
-    for view_id in sorted(_opening()):
-        _opening().discard(view_id)
+    for view_id in sorted(V.opening()):
+        V.opening().discard(view_id)
         try:
             view = sublime.View(view_id)
             if view.is_valid():
@@ -2579,7 +2569,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # a window close or Close Other Tabs closing the clone before the
         # original (15f's F1).
         V.CLOSED.add(view.id())
-        _opening().discard(view.id())   # a binary tab closed: its open ends
+        V.opening().discard(view.id())   # a binary tab closed: its open ends
         V.drop_carry(view)              # a carry never taken (C-10)
 
 
@@ -3950,9 +3940,12 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
 
         def ask(window, initial):
             # keep_text: should PdfPane reload while it is open, what he
-            # typed goes to the console, not nowhere (G-3'').
-            widget = sublime.show_input_panel(window, caption, initial, done,
-                                              None, None, keep_text=True)
+            # typed goes to the console, not nowhere (G-3''), unless it is
+            # the note's saved text (its record's, at the open; nothing for
+            # a new note).
+            widget = sublime.show_input_panel(
+                window, caption, initial, done, None, None, keep_text=True,
+                baseline=panel.contents or "")
             # Sublime hands back an input panel with its initial text
             # SELECTED. For the find query that is right, and findui.py
             # relies on it: the next thing typed replaces the query, which
