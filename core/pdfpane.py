@@ -2196,8 +2196,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if gap.kind == "stuck":
             return
         adopted = gap.adopted[0] if gap.adopted is not None else None
-        open_now = {view.id(): view for window in sublime.windows()
-                    for view in window.views(include_transient=True)}
+        try:
+            open_now = {view.id(): view for window in sublime.windows()
+                        for view in window.views(include_transient=True)}
+        except Exception:
+            traceback.print_exc()
+            return
         for view_id in gap.skipped:
             view = open_now.get(view_id)
             if view is None or view_id == adopted \

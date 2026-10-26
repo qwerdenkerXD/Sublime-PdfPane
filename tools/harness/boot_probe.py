@@ -78,6 +78,10 @@ ROWS = [
     ("x-giveback-unnamed", "pass"),
     ("x-nameless-caption", "pass"),
     ("x-facts-raise", "pass"),
+    ("y-nocore-foreign", "pass"),
+    ("y-nameless-on", "pass"),
+    ("y-others-untouched", "pass"),
+    ("y-clone-made-off", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -602,11 +606,15 @@ MIXIN_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
 # -------------------------------------------------------------- the start
 print("order:", "4213 py314 (pop, then hook)" if ORDER == "314"
       else "py33/py38 (hook, then del)")
-if ROUTE == "core-broken-at-start":
+if ROUTE in ("core-broken-at-start", "y-nocore-foreign"):
     plant("core/layout.py", *BROKEN)            # before the first load
+if ROUTE == "y-nocore-foreign":
+    # restored from the last session, its process's mark on it
+    TAB1.settings().set("pdf_pane_save_open",
+                        ["a restored session's process", "its generation"])
 sublime_plugin.reload_plugin(PKG + ".boot")      # the one top-level .py
 sublime_plugin.on_api_ready()
-if ROUTE != "core-broken-at-start":
+if ROUTE not in ("core-broken-at-start", "y-nocore-foreign"):
     check("start: both tabs get a Viewer", settle(loaded))
     check("start: one guard listener, from core",
           listeners() == [PKG + ".core.pdfpane"], listeners())
@@ -952,6 +960,10 @@ elif ROUTE == "detach-raises":
         check("%s raises: tab1 off its PDF unless its retarget raised"
               % step, (TAB1.file_name() is None) == (step != "retarget"),
               TAB1.file_name())
+        if step == "name":
+            check("name raises: tab1 still gets the off caption and Plain "
+                  "Text", TAB1.name() == "v.pdf" + OFF
+                  and TAB1.syntax == PLAIN_TEXT, (TAB1.name(), TAB1.syntax))
         check("%s raises: the unload still stopped and forgot the "
               "generation" % step, listeners() == [] and core_ids() == {},
               (listeners(), sorted(core_ids())))
@@ -1585,6 +1597,21 @@ elif ROUTE == "x-group-raises":
     check("the first view still Plain Text and marked", TAB1.syntax ==
           PLAIN_TEXT and TAB1.settings().get("pdf_pane_detached") == P1)
     check("the next buffer detached", detached(TAB2, P2))
+    reload_boot()
+    settle(loaded)
+    # A raise that escapes the first buffer's detach altogether (review 2
+    # R2-3): the next buffer is still detached.
+    real_keyed, calls = boot()._keyed, []
+
+    def keyed_once(views):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("planted: the first buffer's detach raises")
+        return real_keyed(views)
+    boot()._keyed = keyed_once
+    off()
+    check("a raise escaping the first buffer: the next buffer detached",
+          detached(TAB2, P2), (TAB2.file_name(), TAB2.name()))
 
 elif ROUTE == "x-leaf-names":
     # D-2' by leaf, case-folded: a decoy and REFUSAL spelled in another
@@ -1776,6 +1803,81 @@ elif ROUTE == "x-facts-raise":
           [(t.file_name(), t.name()) for t in TABS])
     check("the content-recognised buffer detached", detached(content, P3),
           (content.file_name(), content.name(), content.syntax))
+
+
+# ======================================================= review 2 (round 2)
+
+elif ROUTE == "y-nocore-foreign":
+    # A start with core broken; v.pdf restored carrying a mark of ANOTHER
+    # process (the last session's): no mark (S-2), so it is detached.
+    check("no core", live() is None)
+    check("the tab with another process's mark detached", detached(TAB1, P1),
+          (TAB1.file_name(), TAB1.name()))
+    g_check("no core, foreign mark")
+
+elif ROUTE == "y-nameless-on":
+    # A nameless keyed tab at an off/on: the off caption goes at the on.
+    P3 = os.path.join(FILES, "n.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TABN = View(WIN, P3)
+    TABN._file = None
+    off()
+    say("  off", (TABN.name(), TABN.syntax))
+    reload_boot()
+    settle(loaded)
+    settle(lambda: TABN.id() in live().viewer.VIEWERS, 5)
+    say("  on", (TABN.file_name(), TABN.name(), TABN.syntax,
+                 TABN.id() in live().viewer.VIEWERS))
+    check("on: the nameless tab no longer says PdfPane is off",
+          not TABN.name().endswith(OFF), TABN.name())
+
+elif ROUTE == "y-others-untouched":
+    # Views that are not PdfPane's are never touched by an off/on.
+    txt = os.path.join(FILES, "notes.txt")
+    with open(txt, "w") as f:
+        f.write("hello\n")
+    plain = View(WIN, None)
+    plain._file = txt
+    plain.set_name("")
+    plain.syntax = "Packages/Python/Python.sublime-syntax"
+    ro = View(WIN, None)
+    ro._file = os.path.join(FILES, "other.pdf")   # a read-only view of a .pdf
+    ro.ro = True
+    ro.text = "line one\nline two\n"
+    ro.syntax = "Packages/Text/Plain text.tmLanguage"
+    real_find = View.find
+
+    def find(self, pattern, start):
+        if self is ro:
+            i = self.text.find("l", start) if start < len(self.text) else -1
+            return sublime.Region(i, i + 1) if i >= 0 else None
+        return real_find(self, pattern, start)
+    View.find = find
+    View.line = lambda self, p: sublime.Region(p, self.text.find("\n", p)
+                                               if self is ro else p)
+    before = [(v.file_name(), v.name(), v.syntax) for v in (plain, ro)]
+    off()
+    mid = [(v.file_name(), v.name(), v.syntax) for v in (plain, ro)]
+    reload_boot()
+    settle(loaded)
+    after = [(v.file_name(), v.name(), v.syntax) for v in (plain, ro)]
+    check("off: other views untouched", mid == before, mid)
+    check("on: other views untouched", after == before, after)
+
+elif ROUTE == "y-clone-made-off":
+    # A clone made while PdfPane is off (no record on it): given back with
+    # the buffer.
+    off()
+    clone = View(WIN, None, buf=TAB1.buf)
+    clone._file = TAB1.file_name()
+    clone.syntax = PLAIN_TEXT
+    clone.set_name("")
+    reload_boot()
+    settle(loaded)
+    say("  on: clone", (clone.file_name(), clone.name(), clone.syntax))
+    check("on: the clone named at v.pdf, on the page syntax",
+          clone.file_name() == P1 and (clone.syntax or "").endswith(
+              "PdfPane Pages.sublime-syntax"), (clone.syntax,))
 
 gc.collect()
 print("")

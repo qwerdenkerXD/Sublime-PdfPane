@@ -3317,13 +3317,31 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
 
     def test_a_mark_is_two_strings_of_this_process_or_none(self):
         """F19 (b): anything else in the setting is no mark, and is erased
-        where it is read -- in core and in boot alike."""
-        for code in (_code(_defs(_tree("viewer.py"))["save_mark"]),
-                     _code(_defs(_tree("boot.py"))["_marked"])):
-            for part in ("type(mark) is list", "len(mark) == 2",
-                         "type(part) is str", "mark[0] ==",
-                         "settings.erase(SAVE_OPEN)"):
-                self.assertIn(part, code)
+        where it is read -- in core and in boot alike. The test is one `and`
+        of exactly these four, the process the last (review 2 R2-1: a
+        `... or True` once passed a substring pin)."""
+        for name, fn, token in (("viewer.py", "save_mark", "process_token()"),
+                                ("boot.py", "_marked", "token")):
+            node = _defs(_tree(name))[fn]
+            tests = [sub.test for sub in ast.walk(node)
+                     if isinstance(sub, ast.If)
+                     and "type(mark) is list" in ast.unparse(sub.test)]
+            self.assertEqual(len(tests), 1, name)
+            self.assertIsInstance(tests[0], ast.BoolOp, name)
+            self.assertIsInstance(tests[0].op, ast.And, name)
+            self.assertEqual([ast.unparse(v) for v in tests[0].values], [
+                "type(mark) is list", "len(mark) == 2",
+                "all((type(part) is str for part in mark))",
+                "mark[0] == %s" % token], name)
+            self.assertIn("settings.erase(SAVE_OPEN)", _code(node), name)
+
+    def test_the_post_finds_its_views_inside_a_try(self):
+        """Review 2 R2-4: _attach_skipped's enumeration of the open views
+        raising ends that step only, never the post after it."""
+        node = _defs(_tree("pdfpane.py"))["PdfPaneListener._attach_skipped"]
+        tries = [sub for sub in node.body if isinstance(sub, ast.Try)]
+        self.assertTrue(any("open_now = " in ast.unparse(t.body[0])
+                            for t in tries))
 
     def test_the_process_token_is_made_at_first_use(self):
         """F19 (d): never at an import (L-8; a trial import may be

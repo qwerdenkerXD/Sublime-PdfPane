@@ -273,18 +273,32 @@ def _detach_group(views):
         except Exception:
             traceback.print_exc()
         others = [view for view in views if view is not through]
-        if views[0].file_name() is not None and others:
+        if _named(views[0]) and others:
             try:
                 others[0].retarget("")
             except Exception:
                 traceback.print_exc()
-        if views[0].file_name() is not None:
+        if _named(views[0]):
             print("PdfPane: could not take %s off its PDF -- a save of it "
                   "while PdfPane is off would write over it" % pdf)
             _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
             return
+    else:
+        # Nothing a save could hit, so no record; the caption's mark, so
+        # that the next load gives the caption back (S-6's end).
+        _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
     _each(views, lambda view: view.set_name(caption))
     _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
+
+
+def _named(view):
+    """Is the buffer still named? A name that cannot be read is taken as
+    gone: the detach goes on to its caption and Plain Text."""
+    try:
+        return view.file_name() is not None
+    except Exception:
+        traceback.print_exc()
+        return False
 
 
 def _detach_all():
