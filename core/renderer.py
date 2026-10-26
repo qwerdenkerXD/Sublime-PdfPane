@@ -389,6 +389,23 @@ def _drop_scratch(folder, held):
         _sweep_one(folder)
 
 
+def release_scratch():
+    """SUB+ G-5, at the stop of this generation: what the exit's cleanup
+    does, now. This generation makes no folder after it (its late workers
+    end in _scratch_held, as at an exit), its lock goes, and its folder with
+    it unless something there is still in use (Windows) -- the next
+    generation's first use sweeps that one, now that no lock holds it. The
+    exit's own cleanup is done, so it goes too. A print job in flight was
+    cancelled by printing's plugin_unloaded before this."""
+    global _exiting
+    atexit.unregister(_drop_scratch)
+    with _scratch_guard:
+        _exiting = True
+        mine = _scratch
+    if mine is not None:
+        _drop_scratch(*mine)
+
+
 def sweep_scratch(tmp):
     """Remove every scratch folder in `tmp` whose owner is gone -- one no
     process holds the lock of. Lists `tmp` once, without recursion; never

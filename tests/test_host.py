@@ -34,7 +34,8 @@ def _load():
     fake.later = []
     fake.set_timeout = lambda fn, delay=0: fake.later.append(fn)
     fake.set_timeout_async = lambda fn, delay=0: fake.later.append(fn)
-    fake.status_message = lambda message: None
+    fake.said = []
+    fake.status_message = fake.said.append
     fake.Region = object
     saved = sys.modules.get("sublime")
     sys.modules["sublime"] = fake
@@ -143,6 +144,96 @@ class TestARetiredGenerationRunsNothing(unittest.TestCase):
                               on_highlight=lambda i: ran.append(i))
         window.calls[1][2]["on_highlight"](0)
         self.assertEqual(ran, [0, ("preview", 1)])
+
+
+
+class TestWhatALateCallSays(unittest.TestCase):
+    """C-2's K-8 line, at a user action only (round-2 F2 (b)), and a note
+    panel's text kept (G-3'', round-2 F3)."""
+
+    def test_a_timer_is_silent_unless_it_carries_a_users_action(self):
+        host, fake = _load()
+        host.set_timeout(lambda: None)
+        host.set_timeout(lambda: None, late_line=True)
+        asked = []
+        host.set_timeout_async(lambda: None,
+                               late_line=lambda: asked.append(1) or False)
+        host.retired = True
+        fake.later[0]()
+        self.assertEqual(fake.said, [])
+        fake.later[1]()
+        self.assertEqual(fake.said, [host.LATE])
+        fake.later[2]()
+        self.assertEqual((fake.said, asked), ([host.LATE], [1]))
+
+    def test_a_panels_answer_says_it_and_its_escape_does_not(self):
+        host, fake = _load()
+        window = _Window()
+        host.show_input_panel(window, "Page:", "", lambda t: None, None,
+                              lambda: None)
+        _caption, _initial, done, _change, cancel = window.calls[0][1]
+        host.retired = True
+        cancel()
+        self.assertEqual(fake.said, [])
+        done("5")
+        self.assertEqual(fake.said, [host.LATE])
+
+    def test_a_quick_panels_choice_says_it_and_nothing_else_does(self):
+        host, fake = _load()
+        window = _Window()
+        host.show_quick_panel(window, ["a"], lambda i: None, 0, 0,
+                              lambda i: None)
+        _items, select, _flags, _start, highlight = window.calls[0][1]
+        host.retired = True
+        highlight(0), select(-1)
+        self.assertEqual(fake.said, [])
+        select(0)
+        self.assertEqual(fake.said, [host.LATE])
+
+    def test_a_note_panel_prints_what_was_typed_even_after_the_stop(self):
+        import contextlib
+        import io
+        host, fake = _load()
+        window = _Window()
+        host.show_input_panel(window, "Note:", "old", lambda t: None, None,
+                              None, keep_text=True)
+        _caption, _initial, done, change, cancel = window.calls[0][1]
+        change("old and")
+        host.retired = True
+        change("old and AFTER")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cancel()                    # Escape, or a new prompt replacing it
+            done("old and AFTER again")
+        self.assertIn('"old and AFTER"', out.getvalue())
+        self.assertIn('"old and AFTER again"', out.getvalue())
+        self.assertEqual(fake.said, [host.LATE_NOTE, host.LATE_NOTE])
+
+    def test_a_note_panel_with_nothing_typed_loses_nothing(self):
+        host, fake = _load()
+        window = _Window()
+        host.show_input_panel(window, "Note:", "old", lambda t: None, None,
+                              None, keep_text=True)
+        _caption, _initial, done, _change, cancel = window.calls[0][1]
+        host.retired = True
+        cancel()
+        self.assertEqual(fake.said, [])
+        done("old")
+        self.assertEqual(fake.said, [host.LATE])
+
+    def test_a_password_panel_never_prints_what_was_typed(self):
+        import contextlib
+        import io
+        host, _fake = _load()
+        window = _Window()
+        host.show_input_panel(window, "Password:", "", lambda t: None, None,
+                              None)
+        done = window.calls[0][1][2]
+        host.retired = True
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            done("secret")
+        self.assertNotIn("secret", out.getvalue())
 
 
 if __name__ == "__main__":

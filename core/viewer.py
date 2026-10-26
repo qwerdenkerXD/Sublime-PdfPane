@@ -973,7 +973,8 @@ def _discover():
         error = str(e)
     except Exception as e:                  # a broken PATH, a dead wsl.exe
         error = "%s: %s" % (type(e).__name__, e)
-    sublime.set_timeout(lambda: _discovered(found, error), 0)
+    sublime.set_timeout(lambda: _discovered(found, error), 0,
+                        late_line=_a_command_waits)
 
 
 def debug(message):
@@ -1015,26 +1016,34 @@ def _discovered(found, error):
         _backend, _backend_error = found, error
         waiters = list(_discovery_waiters)
         del _discovery_waiters[:]
-    for callback in waiters:
+    for callback, _late_line in waiters:
         try:
             callback()
         except Exception as e:
             print("PdfPane: deferred command failed:", e)
 
 
-def with_backend(callback):
+def _a_command_waits():
+    """Does a command's callback wait for discovery's answer?"""
+    with _discovery_lock:
+        return any(late_line for _callback, late_line in _discovery_waiters)
+
+
+def with_backend(callback, late_line=False):
     """Run `callback()` on the UI thread once discovery has an answer.
 
     Commands use this instead of touching detect_backend themselves, so a
     command invoked in the first second after startup waits rather than
     freezing the UI or reporting a renderer that is merely not found *yet*.
+    A command's own callback passes `late_line`: if this generation stops
+    before it runs, that says so (round-2 F2 (b)).
     """
     with _discovery_lock:
         answered = _backend is not None or _backend_error is not None
         if not answered:
-            _discovery_waiters.append(callback)
+            _discovery_waiters.append((callback, late_line))
     if answered:
-        sublime.set_timeout(callback, 0)
+        sublime.set_timeout(callback, 0, late_line=late_line)
         return
     sublime.status_message("PdfPane: looking for a PDF renderer...")
     discover_backend()
@@ -1510,6 +1519,8 @@ class Viewer:
         The file's identity is taken first, so a tab renamed while it is
         still loading can be followed (follow_rename).
         """
+        if sublime.retired:
+            return made_late(self.path)
         self.stat()
         self.view.set_status(
             "pdfpane", "PdfPane: loading %s..." % os.path.basename(self.path))
@@ -1687,7 +1698,29 @@ class Viewer:
         return _PANELS.setdefault(self._shared_key, {})
 
     def close(self):
+        # The delivery gates first (round-2 F5'): every queued delivery
+        # asks _closed or a generation, so none pushes onto a closed
+        # Viewer once these are set.
         VIEWERS.pop(self.view.id(), None)
+        self._closed = True
+        self.generation += 1
+        self.doc_gen += 1
+        # Then what Sublime itself calls back into, each on its own, so no
+        # raise below can leave it up: the phantoms (their on_navigate) and
+        # the tab's settings callback, the scheme record and, once its
+        # window has no PDF tab, the window's reading (box 25).
+        try:
+            self.ps.update([])
+        except Exception:
+            pass                    # the view is already gone; nothing to clear
+        # The phantoms are gone, so the record of what was pushed must go
+        # with them, or apply_phantoms would compare against a list that is
+        # no longer up and skip a push it now owes.
+        self._pushed = None
+        try:
+            _unwatch_tab(self.view)
+        except Exception:
+            traceback.print_exc()
         if not any(other.id() != self.view.id() and other.is_valid()
                    for other in buffer_views(self.view)):
             _PANELS.pop(self._shared_key, None)
@@ -1699,10 +1732,7 @@ class Viewer:
         if not any(other._shared_key == self._shared_key
                    for other in list(VIEWERS.values())):
             _SHARED.pop(self._shared_key, None)
-        self._closed = True
         save_places()
-        self.generation += 1
-        self.doc_gen += 1
         # Two sequential blocks, never nested. The text delivery runs on the
         # UI thread and goes text_cond -> self.cond (it repaints, which
         # evicts); nesting the other way round here would be the other half
@@ -1714,18 +1744,6 @@ class Viewer:
         with self.text_cond:
             self._text_stopped = True
             self.text_cond.notify_all()
-        try:
-            self.ps.update([])
-        except Exception:
-            pass                    # the view is already gone; nothing to clear
-        # After the workers are told to stop: the scheme record, the tab's
-        # settings callback and, once its window has no PDF tab, the
-        # window's reading (box 25).
-        _unwatch_tab(self.view)
-        # The phantoms are gone, so the record of what was pushed must go
-        # with them, or apply_phantoms would compare against a list that is
-        # no longer up and skip a push it now owes.
-        self._pushed = None
 
     def _hand_on(self):
         """The orphan's own hand-over (C-59), queued by poll() for the UI
@@ -1892,6 +1910,8 @@ class Viewer:
         buffer_is_ours() compares the size this writes, exactly, plus the
         host line's space and suffix while set_suffix() has laid one.
         """
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return
         n = self.n_pages()
         # A read-back's bytes, about to be written over: its read is done
         # (v3.13; read_landed). Asked first, while the host line is still
@@ -2030,6 +2050,8 @@ class Viewer:
         Must run on the UI thread: it writes to the view. poll() only ever
         schedules it.
         """
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return False
         self._repairing = False
         if self.buffer_is_ours():
             return False
@@ -2072,6 +2094,8 @@ class Viewer:
     def _follow_rewrite(self):
         """Push the phantoms again after a clone rewrote the buffer, and
         put the reader back. UI thread only."""
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return
         if not self.layout or not self.view.is_valid():
             return
         self._pushed = None
@@ -2107,6 +2131,8 @@ class Viewer:
         it ran -- would leave the tab sitting on page 1. Which it did, after
         the first save that repaired itself.
         """
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return
         if not self.layout or not self.view.is_valid():
             return
         if self.anchor is None:
@@ -2635,6 +2661,8 @@ class Viewer:
                                   self.view.viewport_extent()[0])
 
     def apply_phantoms(self):
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return
         view = self.view
         # The pad is a property of the layout and the window, not of a page,
         # but html() is memoised per page -- so computing it per page let one
@@ -4225,6 +4253,8 @@ class Viewer:
         undone, redone or discarded, and an empty mirror -- a flush that
         succeeded, a discard, an undo of the last one -- takes it away.
         """
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return
         if not self.view.is_valid():
             return
         items = self.pending_items()
@@ -4912,7 +4942,9 @@ class Viewer:
                 callback()
             elif on_stale is not None:
                 on_stale()
-        sublime.set_timeout(guarded, 0)
+        # The answer to something he pressed: it says so if it comes after
+        # this generation stopped (round-2 F2 (b)).
+        sublime.set_timeout(guarded, 0, late_line=True)
 
     # Reported once per tab per reason. A command the user pressed that
     # cannot work deserves more than a status line -- the whole of the first
@@ -5918,6 +5950,8 @@ class Viewer:
         return (x + vw / 2.0 - self._pad) / float(self.width)
 
     def restore_anchor(self):
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return
         if not self.layout:
             return
         here = self.reader_position()
@@ -6107,6 +6141,8 @@ class Viewer:
         anchor is taken before anything else and the buffer is only rewritten
         when the page count actually changed.
         """
+        if self._closed:                # a closed Viewer writes nothing (C4)
+            return
         if not self.layout:
             return
         self.anchor = self.layout.anchor_from(self.reader_position()[1])
@@ -7509,6 +7545,8 @@ def _prompt_password():
 
 
 def _open_pdf(window, path, transient, on_ready, password=None):
+    if sublime.retired:
+        return made_late(path)
     path = os.path.abspath(path)
     existing = find_view(window, path)
     # Through the window that owns the view, which is not always this one.
@@ -7783,6 +7821,8 @@ def attach(view, password=None, unlockable=True, on_error=None):
     only when it holds no mark and is not locked; _kept for a heir, a
     Reload and the password's answer, which never closes it.
     """
+    if sublime.retired:
+        return made_late(view.settings().get("pdf_pane_path"))
     path = view.settings().get("pdf_pane_path")
     if not path or view.id() in VIEWERS:
         return None
@@ -8657,6 +8697,8 @@ def adopt(view, orphan=None, attach_now=True):
     (finish_hand_over), unless `attach_now` is False: a save's pre adopts
     and that save's post attaches (C-60). (the password,) if adopted, else
     None."""
+    if sublime.retired:
+        return made_late(view.file_name())
     if view.settings().get("pdf_pane_path") or live_keyed(view) is not None:
         return None
     orphan = orphan or orphan_of(view)
@@ -8685,9 +8727,28 @@ def adopt(view, orphan=None, attach_now=True):
     return (password,)
 
 
+def made_late(path):
+    """G-1'': a maker of a stopped generation makes nothing, and says so
+    -- the belt under host.py, which stops its callbacks: only a direct call
+    still gets this far. None, as a maker that made nothing."""
+    sublime.say_late(os.path.basename(path or "") or None)
+    return None
+
+
 def shutdown():
-    """Clear every phantom and stop every worker. Called at plugin_unloaded,
-    which is also what runs immediately before an upgrade replaces us."""
+    """Stop this generation: clear every phantom and stop every worker.
+    Called at plugin_unloaded, which is also what runs immediately before an
+    upgrade replaces us, and at a start that raised (round-2 F4).
+
+    First the find prompts let go of the window's input view: their own
+    Escape never runs once this generation is retired, and a mark left on
+    that one view would eat the next panel's Enter (round-2 F1). Then the
+    generation is retired (host.retired, G-1''): from here no timer, worker
+    delivery or panel answer of it runs its code."""
+    findui = getattr(_package, "findui", None)
+    if findui is not None:
+        findui.release_all()
+    sublime.retired = True
     for viewer in list(VIEWERS.values()):
         try:
             viewer.close()

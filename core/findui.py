@@ -57,6 +57,17 @@ def close_for(window):
             bar.release()
 
 
+def release_all():
+    """Every prompt lets go of its window's input view, each on its own:
+    at the stop of this generation, whose prompts' own Escape and Enter do
+    nothing from then on (viewer.shutdown, round-2 F1)."""
+    for wid in list(_BARS):
+        try:
+            _BARS.pop(wid).release()
+        except Exception:
+            traceback.print_exc()
+
+
 def forget_view(view):
     """A PdfPane tab is going away; take its prompt and its decoys with it,
     and its fallback: a fallback lasts until the tab is reopened (step 6)."""

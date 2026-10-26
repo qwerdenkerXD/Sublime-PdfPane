@@ -83,6 +83,20 @@ ROWS = [
     ("y-others-untouched", "pass"),
     ("y-clone-made-off", "pass"),
     ("y-redetach-giveback-fails", "pass"),
+    ("retired-cancel", "pass"),
+    ("retired-timer", "pass"),
+    ("host-find-mark", "pass"),
+    ("host-late-line", "pass"),
+    ("late-callback", "pass"),
+    ("note-retired", "pass"),
+    ("host-typed-after", "pass"),
+    ("host-late-open", "pass"),
+    ("host-failed-start", "pass"),
+    ("host-token-fresh", "pass"),
+    ("scratch-three", "pass"),
+    ("leak-reload", "pass"),
+    ("c4-closed-writes", "pass"),
+    ("c4-close-raises", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -308,6 +322,12 @@ class Window:
         self._views = []
         self._transient = []
         sublime._windows.append(self)
+        # Sublime's ONE input-panel view per window, handed to every
+        # show_input_panel, and the panel up in it now: a new panel
+        # replaces it, and Sublime calls the old one's on_cancel at once
+        # (measured: rigcheck-1017; memory, "one input-panel view").
+        self.input_view = View(None, None)
+        self.panel = None
     def id(self): return 1
     def views(self, include_transient=False):
         return list(self._views) + (list(self._transient)
@@ -321,7 +341,40 @@ class Window:
     def active_panel(self): return None
     def focus_view(self, v): pass
     def run_command(self, *a): pass
-    def show_input_panel(self, *a): return View(None, None)
+    def show_input_panel(self, caption, initial, on_done, on_change,
+                         on_cancel):
+        old, self.panel = self.panel, None
+        if old is not None and old["cancel"] is not None:
+            old["cancel"]()
+        self.panel = {"caption": caption, "text": initial, "done": on_done,
+                      "change": on_change, "cancel": on_cancel}
+        return self.input_view
+    def type(self, text):
+        """He types into the panel up: its text is now `text`."""
+        self.panel["text"] = text
+        if self.panel["change"] is not None:
+            self.panel["change"](text)
+    def enter(self, text=None):
+        """Enter in the panel up; False when the press was eaten. While the
+        input view wears the find prompt's mark, the prompt's key binding
+        takes Enter (its context), and with no live prompt owning the
+        widget PdfPaneFindStepCommand only erases the mark: the press is
+        gone (round-2 F1, the 2026-08-26 bug)."""
+        if text is not None:
+            self.type(text)
+        if self.input_view.settings().get("pdf_pane_find_prompt"):
+            self.input_view.settings().pop("pdf_pane_find_prompt", None)
+            return False
+        panel, self.panel = self.panel, None
+        if panel["done"] is not None:
+            panel["done"](panel["text"])
+        return True
+    def escape(self):
+        panel, self.panel = self.panel, None
+        if panel is not None and panel["cancel"] is not None:
+            panel["cancel"]()
+    def new_file(self, flags=0, syntax=""):
+        return View(self, None)
     def show_quick_panel(self, *a, **k): pass
 
 
@@ -589,6 +642,53 @@ def annotations(path):
         return f.read().count(b"/Annot")
 
 
+PASSWORD = "pw"
+
+
+def encrypted(name):
+    """outline.pdf with a user password, made by the real mutool."""
+    path = os.path.join(FILES, name)
+    done = subprocess.run(["mutool", "clean", "-E", "aes-128", "-U", PASSWORD,
+                           os.path.join(FIX, "outline.pdf"), path],
+                          capture_output=True)
+    if done.returncode != 0 or not os.path.isfile(path):
+        raise RuntimeError(done.stderr)
+    return path
+
+
+def console(work):
+    """What `work()` prints, printed here too."""
+    import contextlib
+    import io
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        work()
+    sys.stdout.write(out.getvalue())
+    return out.getvalue()
+
+
+def raw_pdf(name, source="outline.pdf"):
+    """A .pdf Sublime opened as a binary tab: named, not PdfPane's."""
+    path = os.path.join(FILES, name)
+    shutil.copy(os.path.join(FIX, source), path)
+    view = View(WIN, None)
+    view._file = path
+    return view, path
+
+
+def note_panel(tab, text):
+    """The note panel opened on `tab` (PdfPaneNoteHereCommand, its target
+    page 1), and `text` typed into it."""
+    core = live()
+    command = core.pdfpane.PdfPaneNoteHereCommand(tab)
+    viewer = core.viewer.VIEWERS[tab.id()]
+    command._target = lambda event: (viewer, None, 1, 50.0, 50.0)
+    command.run(None, {"x": 0, "y": 0})
+    if WIN.panel is None or not WIN.panel["caption"].startswith("Note"):
+        raise RuntimeError("no note panel: %r" % (WIN.panel,))
+    WIN.type(text)
+
+
 BROKEN = ("import bisect", "import bisect\nthis is not python")
 INIT_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
               "class PdfPaneListener(sublime_plugin.EventListener):\n\n"
@@ -689,15 +789,17 @@ elif ROUTE in ("upgrade", "upgrade-nopurge"):
     plant("core/__init__.py", "from . import selfcheck",
           "from . import selfcheck\nfrom . import newmod")
     reload_boot()                            # ... and enables
+    # (The control, with no purge, imports nothing fresh: its stale
+    # host.py makes it a core that did not import, F7.)
     check("upgraded: the new code runs",
-          getattr(live().viewer, "UPGRADED", None) == 2
+          getattr(getattr(live(), "viewer", None), "UPGRADED", None) == 2
           and getattr(getattr(live(), "newmod", None), "NEW", False))
     check("upgraded: rebuilt", settle(loaded))
     check("upgraded: no module of the old version in sys.modules",
           not (set(core_ids().values()) & set(GEN0.values())))
     check("upgraded: one guard listener, the new class",
-          listeners() == [PKG + ".core.pdfpane"]
-          and sys.modules[PKG + ".core.pdfpane"] is live().pdfpane)
+          live() is not None and listeners() == [PKG + ".core.pdfpane"]
+          and sys.modules.get(PKG + ".core.pdfpane") is live().pdfpane)
 
 elif ROUTE == "j1":
     # J-1: a late call of the old generation's _prompt_password (a queued
@@ -1912,6 +2014,361 @@ elif ROUTE == "y-redetach-giveback-fails":
           is None)
     check("c.pdf given back", given_back(TAB2, P2),
           (TAB2.file_name(), TAB2.name()))
+# ============================================= step 3: the retired generation
+
+elif ROUTE == "retired-cancel":
+    # A locked e.pdf's prompt up; an off/on, whose new prompt replaces it.
+    # Sublime calls the old prompt's on_cancel then, and it belongs to a
+    # stopped generation: it does nothing (G-7). Else kept_cancelled closes
+    # e.pdf, a clean tab with no marks (PM-2's mechanics).
+    E = encrypted("e.pdf")
+    TABE = View(WIN, E)
+    live().viewer.rebuild_views()
+    check("e.pdf locked: its prompt is up", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10), WIN.panel and WIN.panel["caption"])
+    old_panel = WIN.panel
+    off()
+    reload_boot()
+    settle(loaded)
+    check("on: a new prompt for e.pdf replaced the old one", settle(
+        lambda: WIN.panel is not None and WIN.panel is not old_panel
+        and "e.pdf" in WIN.panel["caption"], 10),
+        WIN.panel and WIN.panel["caption"])
+    check("the old prompt's Cancel closed nothing: e.pdf is open",
+          TABE.valid)
+    WIN.enter(PASSWORD)
+    check("the new prompt's answer opens e.pdf in the new generation",
+          settle(lambda: getattr(live().viewer.VIEWERS.get(TABE.id()),
+                                 "layout", None) is not None, 10))
+
+elif ROUTE == "retired-timer":
+    # A scheme settle armed (a Preferences change), then a reload (R-boot):
+    # the stopped generation's _settle never runs (G-7); else it restyles.
+    V0 = live().viewer
+    fired = []
+    V0.restyle_all = lambda *a, **k: fired.append(1)
+    stamp = V0._scheme_fired
+    V0.preferences_changed()
+    reload_boot()
+    settle(loaded)
+    sublime.drain_delayed(200)
+    sublime.drain()
+    check("the stopped generation's settle never ran",
+          fired == [] and V0._scheme_fired == stamp,
+          (fired, stamp, V0._scheme_fired))
+
+elif ROUTE == "host-find-mark":
+    # The fallback find prompt up, in the window's one input view; a reload
+    # (R-boot): shutdown() takes the prompt's mark off that view (round-2
+    # F1). Escape -- the old prompt's, inert -- then Go to Line: its Enter
+    # reaches it.
+    live().findui.bar_for(WIN, create=True).open(
+        TAB1, live().viewer.VIEWERS[TAB1.id()], "x")
+    check("the prompt's mark is on the input view",
+          WIN.input_view.settings().get("pdf_pane_find_prompt") is True)
+    reload_boot()
+    settle(loaded)
+    check("after the reload the input view wears no prompt mark",
+          WIN.input_view.settings().get("pdf_pane_find_prompt") is None)
+    WIN.escape()
+    went = []
+    WIN.show_input_panel("Line:", "", went.append, None, None)
+    check("Go to Line's Enter reaches it", WIN.enter("5") and went == ["5"],
+          went)
+
+elif ROUTE == "host-late-line":
+    # Go to page asked before a reload and answered after it: the K-8 line,
+    # once (his action did nothing). The stopped generation's own timers --
+    # a settle armed, its ticks -- say nothing (round-2 F2 (b)).
+    LATE = live().host.LATE
+    live().pdfpane.PdfPaneGotoPageCommand(TAB1).run(None)
+    check("Go to page is up", WIN.panel is not None
+          and WIN.panel["caption"].startswith("Go to page"),
+          WIN.panel and WIN.panel["caption"])
+    live().viewer.preferences_changed()     # a timer no action waits for
+    reload_boot()
+    settle(loaded)
+    del STATUS[:]
+    sublime.drain_delayed(200)
+    sublime.drain()
+    check("the stopped generation's timers say nothing", LATE not in STATUS,
+          STATUS)
+    WIN.enter("2")
+    check("Go to page's answer says the K-8 line, once",
+          STATUS.count(LATE) == 1, STATUS)
+
+elif ROUTE == "late-callback":
+    # Late calls of the stopped generation's makers, after a reload: a
+    # queued open (its timer) makes nothing, silently; a direct call makes
+    # nothing and says the K-8 line (G-1'', the belt under host.py).
+    OLD = live()
+    LATE = OLD.host.LATE
+    TABS3, P3 = raw_pdf("s.pdf")
+    TABS3.settings().set("pdf_pane_path", P3)     # keyed, no Viewer
+    reload_boot()
+    settle(loaded)
+    made = []
+    real_new = Window.new_file
+    Window.new_file = lambda self, flags=0, syntax="": (
+        made.append(1), real_new(self))[1]
+    del STATUS[:]
+    OLD.viewer.open_pdf(WIN, P3)
+    sublime.drain()
+    sublime.drain()
+    check("a queued open of the stopped generation makes nothing, silently",
+          not made and LATE not in STATUS, (made, STATUS))
+    OLD.viewer.VIEWERS.pop(TABS3.id(), None)
+    OLD.viewer._open_pdf(WIN, P3, False, None)
+    OLD.viewer.attach(TABS3)
+    Window.new_file = real_new
+    check("its makers called directly make nothing",
+          not made and not OLD.viewer.VIEWERS, (made, OLD.viewer.VIEWERS))
+    check("and say the K-8 line, each", STATUS.count(LATE) == 2, STATUS)
+
+elif ROUTE == "note-retired":
+    # A note panel answered after a reload, and another cancelled after a
+    # second one: his text goes to the console with the note line, once
+    # each; no panel opens again (G-3'').
+    note_panel(TAB1, "first words")
+    reload_boot()
+    settle(loaded)
+    del STATUS[:]
+    said = console(lambda: WIN.enter())
+    check("Enter after the reload: his text in the console, once",
+          said.count('"first words"') == 1, said)
+    check("with the note line, and no panel opened again",
+          STATUS.count(live().host.LATE_NOTE) == 1 and WIN.panel is None,
+          (STATUS, WIN.panel))
+    note_panel(TAB1, "second words")
+    reload_boot()
+    settle(loaded)
+    del STATUS[:]
+    said = console(WIN.escape)
+    check("Escape after the reload: his text in the console, once",
+          said.count('"second words"') == 1, said)
+    check("with the note line, and no panel opened again",
+          STATUS.count(live().host.LATE_NOTE) == 1 and WIN.panel is None,
+          (STATUS, WIN.panel))
+    check("and no note was made", not TAB1.settings().get(
+        "pdf_pane_pending"), TAB1.settings().get("pdf_pane_pending"))
+
+elif ROUTE == "host-typed-after":
+    # A note panel open across an off: what he types after the unload is
+    # his too, and the panel that replaces it after the on prints it
+    # (round-2 F3).
+    note_panel(TAB1, "BEFORE")
+    off()
+    WIN.type("BEFORE AFTER")                # typed while PdfPane is off
+    reload_boot()
+    settle(loaded)
+    said = console(lambda: WIN.show_input_panel("Line:", "", None, None,
+                                                None))
+    check("the replaced note panel printed what was typed after the unload",
+          '"BEFORE AFTER"' in said, said)
+
+elif ROUTE == "host-late-open":
+    # (1) A .pdf opened while discovery runs, when a reload stops that
+    # generation: its auto-open waited for discovery, and the new
+    # generation's load opens it (round-2 F2 (a')). (2) One whose password
+    # prompt he cancelled before a reload is not asked again.
+    V0 = live().viewer
+    raw, P3 = raw_pdf("late.pdf")
+    with V0._discovery_lock:
+        V0._backend = V0._backend_error = None
+    sublime_plugin.on_load_async(raw.id())
+    sublime.drain()
+    check("the auto-open waits for discovery",
+          raw.valid and len(V0._discovery_waiters) == 1,
+          V0._discovery_waiters)
+    reload_boot()
+    check("the new generation opens it, and the binary tab goes", settle(
+        lambda: any(v.path == P3 and v.layout is not None
+                    for v in live().viewer.VIEWERS.values())
+        and not raw.valid, 20), raw.valid)
+    check("no open is left owed",
+          not sublime_plugin.__dict__.get("_pdfpane_opening"),
+          sublime_plugin.__dict__.get("_pdfpane_opening"))
+    raw_e, E = raw_pdf("e.pdf")
+    os.unlink(E)
+    encrypted("e.pdf")
+    sublime_plugin.on_load_async(raw_e.id())
+    check("e.pdf's prompt is up", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10), WIN.panel and WIN.panel["caption"])
+    WIN.escape()
+    said = console(lambda: (reload_boot(), settle(loaded)))
+    check("after a reload, the cancelled e.pdf is not asked again",
+          WIN.panel is None and "password to e.pdf" not in said,
+          WIN.panel and WIN.panel["caption"])
+
+elif ROUTE == "host-failed-start":
+    # y_sweep raises at a start (R-boot'): that generation is stopped (its
+    # host retired), so no timer of it runs, and a .pdf opened then stays a
+    # binary tab (its auto-open waits on one of its timers). Its save hooks
+    # are listener methods and still guard (round-2 F4).
+    plant("core/pdfpane.py", "    V.y_sweep()\n",
+          "    V.y_sweep()\n    raise RuntimeError('planted: y_sweep raises')\n")
+    edit_boot("an edit")
+    reload_boot()
+    core = live()
+    check("the start raised: its generation is retired",
+          core is not None and core.host.retired,
+          core and core.host.retired)
+    fired = []
+    core.viewer.restyle_all = lambda *a, **k: fired.append(1)
+    core.viewer.preferences_changed()
+    raw, P3 = raw_pdf("y.pdf")
+    sublime_plugin.on_load_async(raw.id())
+    for _ in range(20):
+        sublime.drain()
+        sublime.drain_delayed(20)
+        time.sleep(0.05)
+    check("a timer of that generation does nothing", fired == [], fired)
+    check("a .pdf opened then stays a binary tab",
+          raw.valid and not core.viewer.VIEWERS, list(core.viewer.VIEWERS))
+    TAB1.retarget(P1)                       # named at its PDF again
+    TAB1.dirty = True
+    before = sha(P1)
+    save(TAB1)
+    check("its save hooks still guard: v.pdf unchanged", sha(P1) == before,
+          sha(P1))
+
+elif ROUTE == "host-token-fresh":
+    # A forget that leaves core/host.py in sys.modules (planted: boot's
+    # list of core's modules skips it): the next load would import core/
+    # over the stopped generation's host, its GENERATION and its retired
+    # flag. That load is a core that did not import (round-2 F7).
+    plant("boot.py", 'if name == CORE or name.startswith(CORE + ".")}',
+          'if (name == CORE or name.startswith(CORE + "."))\n'
+          '            and name != CORE + ".host"}')
+    reload_boot()                           # R-boot': the planted boot loads
+    check("the planted boot.py starts a core", settle(loaded))
+    host = live().host
+    reload_boot()                           # its forget leaves host behind
+    check("the stopped generation's host.py is still in sys.modules",
+          sys.modules.get(PKG + ".core.host") is host)
+    check("the load refused it: no core", live() is None)
+    check("for that reason", "is a stopped generation's" in boot()._error,
+          boot()._error.strip().splitlines()[-1:])
+    check("every tab detached", detached(TAB1, P1) and detached(TAB2, P2),
+          [(t.file_name(), t.name()) for t in TABS])
+    check("and it says so", any("did not import" in m for m in STATUS),
+          STATUS[-1:])
+
+elif ROUTE == "scratch-three":
+    # Three reloads (R-boot x3), each generation using its scratch folder:
+    # one live folder at the end; each stopped generation's lock closed and
+    # its folder gone (G-5).
+    def folders():
+        return sorted(n for n in os.listdir(tempfile.gettempdir())
+                      if n.startswith("pdfpane-mutool-"))
+    live().renderer.scratch_folder()
+    locks = []
+    for _ in range(3):
+        locks.append(live().renderer._scratch[1])
+        reload_boot()
+        settle(loaded)
+        live().renderer.scratch_folder()
+    check("three reloads leave one live scratch folder",
+          len(folders()) == 1, folders())
+    check("each stopped generation's lock is closed",
+          all(lock.closed for lock in locks), [l.closed for l in locks])
+
+elif ROUTE == "leak-reload":
+    # Sublime's reload of boot.py (R-boot): the stopped generation is
+    # collected, its exit's cleanup included (G-5: atexit held the
+    # renderer's).
+    import weakref
+    OLD_CORE.renderer.scratch_folder()      # its exit's cleanup registered
+    # The modules, and a function of each: a function holds its module's
+    # dict, which outlives the module object (atexit holding one keeps
+    # the dict, not the module).
+    refs = [(what, weakref.ref(thing)) for what, thing in (
+        ("viewer module", OLD_CORE.viewer),
+        ("pdfpane module", OLD_CORE.pdfpane),
+        ("renderer module", OLD_CORE.renderer),
+        ("host module", OLD_CORE.pdfpane.sublime),
+        ("viewer.shutdown", OLD_CORE.viewer.shutdown),
+        ("pdfpane.plugin_loaded", OLD_CORE.pdfpane.plugin_loaded),
+        ("renderer._drop_scratch", OLD_CORE.renderer._drop_scratch),
+        ("host.set_timeout", OLD_CORE.pdfpane.sublime.set_timeout))]
+    del OLD_CORE
+    reload_boot()
+    settle(loaded)
+    time.sleep(0.5)
+    for _ in range(3):
+        sublime.drain()
+        sublime.drain_delayed(50)
+        gc.collect()
+    for name, ref in refs:
+        check("the old generation's %s is collected" % name,
+              ref() is None)
+        if ref() is not None:
+            for r in gc.get_referrers(ref()):
+                if type(r).__name__ != "frame":
+                    print("  <-", type(r).__name__, (list(r)[:6] if
+                          isinstance(r, dict) else getattr(
+                              r, "__qualname__", ""))[:150])
+
+elif ROUTE == "c4-closed-writes":
+    # C4 (G-2): a closed Viewer writes nothing -- not the buffer, the
+    # phantoms, the mirror or the viewport -- whoever calls it late.
+    viewer = live().viewer.VIEWERS[TAB1.id()]
+    viewer.close()
+    wrote = []
+    TAB1.run_command = lambda n, a=None: wrote.append(("command", n))
+    TAB1.set_viewport_position = lambda p, a=True: wrote.append("viewport")
+    real_set = TAB1.settings().set
+    TAB1.settings().set = lambda k, v: (wrote.append(("setting", k)),
+                                        real_set(k, v))
+    viewer.ps.update = lambda phantoms: wrote.append("phantoms")
+    viewer.anchor = (0, 0.5)
+    viewer.buffer_is_ours = lambda: False   # as if Sublime replaced it
+    # A worker started for it: reload's geometry subprocess.
+    V0 = live().viewer
+    real_threading = V0.threading
+    V0.threading = types.SimpleNamespace(
+        Thread=lambda **k: types.SimpleNamespace(
+            start=lambda: wrote.append("a worker")))
+    try:
+        for name in ("apply_phantoms", "_save_pending", "reload",
+                     "write_buffer", "ensure_buffer", "rebuild_buffer",
+                     "restore_anchor", "_follow_rewrite"):
+            try:
+                getattr(viewer, name)()
+            except Exception as e:
+                wrote.append((name, "raised", repr(e)[:60]))
+    finally:
+        V0.threading = real_threading
+    check("a closed Viewer writes nothing, and starts nothing", wrote == [],
+          wrote)
+
+
+elif ROUTE == "c4-close-raises":
+    # F5': close() sets its delivery gates first, then takes down what
+    # Sublime calls back into -- the phantoms, the tab's settings callback
+    # -- each on its own; a raise in what follows (save_places here) leaves
+    # neither up.
+    V0 = live().viewer
+    viewer = V0.VIEWERS[TAB1.id()]
+    erased, unwatched = [], []
+    viewer.ps.update = lambda phantoms: erased.append(list(phantoms))
+    real_unwatch = V0._unwatch_tab
+    V0._unwatch_tab = lambda view: (unwatched.append(view.id()),
+                                    real_unwatch(view))
+    def failing():
+        raise RuntimeError("planted: save_places raises")
+    V0.save_places = failing
+    try:
+        viewer.close()
+    except RuntimeError as e:
+        say("  close raised (shutdown prints it)", e)
+    check("the Viewer is closed for every delivery",
+          viewer._closed and TAB1.id() not in V0.VIEWERS)
+    check("its phantoms were taken down", erased == [[]], erased)
+    check("and the tab's settings callback", unwatched == [TAB1.id()],
+          unwatched)
 
 gc.collect()
 print("")

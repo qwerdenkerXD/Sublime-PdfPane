@@ -2588,8 +2588,8 @@ class TestTheKeptTab(unittest.TestCase):
 
     # The closes that act on a view PdfPane never keyed, and why.
     UNKEYED_CLOSERS = {
-        "PdfPaneListener._close_binary":
-            "the binary tab Sublime opened for the .pdf: on_load_async "
+        "_close_binary":
+            "the binary tab Sublime opened for the .pdf: auto_open "
             "declines a keyed one, and PdfPane's own tab is a new_file",
         "_Check.finish": "the self-check's measuring view, a scratch "
                          "new_file never keyed",
@@ -2700,6 +2700,10 @@ class TestTheKeptTab(unittest.TestCase):
     def test_tried_is_filled_at_attachs_entry_and_in_open_pdf(self):
         """E-2: every attempt counts, an early return's included."""
         body = self.VIEWER["attach"].body[1:]           # past the docstring
+        # and past the makers' heads (G-1'', S-4: TestTheRetiredGeneration)
+        while ast.unparse(body[0]).startswith(("if sublime.retired:",
+                                               "if stuck(view):")):
+            body = body[1:]
         self.assertEqual(ast.unparse(body[0]),
                          "path = view.settings().get('pdf_pane_path')")
         self.assertTrue(isinstance(body[1], ast.If)
@@ -3101,11 +3105,166 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
         public = sorted(n.name for n in tree.body
                         if isinstance(n, ast.FunctionDef)
                         and not n.name.startswith("_"))
-        self.assertEqual(public, ["set_timeout", "set_timeout_async",
-                                  "show_input_panel", "show_quick_panel"])
+        # The four wrappers, and say_late: the K-8 line, no name of
+        # sublime's (its makers' belt says it too, G-1'').
+        self.assertEqual(public, ["say_late", "set_timeout",
+                                  "set_timeout_async", "show_input_panel",
+                                  "show_quick_panel"])
         getter = _defs(tree)["__getattr__"]
         self.assertIn("getattr(_sublime, name)", _code(getter))
 
+
+def _statements(node):
+    """A def's statements past its docstring."""
+    body = node.body
+    if body and isinstance(body[0], ast.Expr) \
+            and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        body = body[1:]
+    return body
+
+
+class TestTheRetiredGeneration(unittest.TestCase):
+    """SUB+ step 3: a stopped generation does nothing (G-1'', G-2, G-3'',
+    G-5, and the round-2 host fixes F1-F7, rerun/subplus.md 18.3)."""
+
+    VIEWER = _defs(_tree("viewer.py"))
+    PDFPANE = _defs(_tree("pdfpane.py"))
+    BOOT = _defs(_tree("boot.py"))
+
+    def test_shutdown_lets_the_prompts_go_then_retires_then_closes(self):
+        """F1: the prompts' marks off the window's one input view before
+        their own Escape goes inert; G-1'': retired before the Viewers
+        close."""
+        code = _code(self.VIEWER["shutdown"])
+        self.assertLess(code.index("findui.release_all()"),
+                        code.index("sublime.retired = True"))
+        self.assertLess(code.index("sublime.retired = True"),
+                        code.index("viewer.close()"))
+        release = _code(_defs(_tree("findui.py"))["release_all"])
+        self.assertIn("try:", release)
+
+    def test_the_makers_make_nothing_once_retired(self):
+        """G-1'': the belt under host.py, for a direct call."""
+        for name in ("attach", "adopt", "_open_pdf", "Viewer.start"):
+            heads = [ast.unparse(n) for n in
+                     _statements(self.VIEWER[name])[:2]]
+            self.assertTrue(any(head.startswith(
+                "if sublime.retired:\n    return made_late(")
+                for head in heads), (name, heads))
+
+    def test_a_closed_viewer_writes_nothing(self):
+        """G-2 (C4): a _closed return heads every method that writes."""
+        for name in ("apply_phantoms", "_save_pending", "reload",
+                     "write_buffer", "ensure_buffer", "rebuild_buffer",
+                     "restore_anchor", "_follow_rewrite"):
+            head = ast.unparse(_statements(self.VIEWER["Viewer." + name])[0])
+            self.assertTrue(head in ("if self._closed:\n    return",
+                                     "if self._closed:\n    return False"),
+                            (name, head))
+
+    def test_close_sets_its_gates_first(self):
+        """F5': the delivery gates, then what Sublime calls back into (the
+        phantoms, the settings callback), each in its own try, then the
+        rest."""
+        body = [ast.unparse(n) for n in
+                _statements(self.VIEWER["Viewer.close"])]
+        self.assertEqual(body[:4], ["VIEWERS.pop(self.view.id(), None)",
+                                    "self._closed = True",
+                                    "self.generation += 1",
+                                    "self.doc_gen += 1"])
+        tries = [i for i, n in enumerate(_statements(
+            self.VIEWER["Viewer.close"])) if isinstance(n, ast.Try)]
+        erase = [i for i in tries if "self.ps.update([])" in body[i]]
+        unwatch = [i for i in tries if "_unwatch_tab(self.view)" in body[i]]
+        later = min(i for i, line in enumerate(body)
+                    if "save_places()" in line or "self.cond" in line)
+        self.assertTrue(erase and unwatch and max(erase + unwatch) < later,
+                        (erase, unwatch, later))
+
+    def test_the_late_line_is_said_only_for_a_users_action(self):
+        """F2 (b): the K-8 line at _post's deliveries and at a command's
+        wait for discovery; no other timer passes late_line."""
+        self.assertIn("late_line=True", _code(self.VIEWER["Viewer._post"]))
+        self.assertIn("late_line=late_line",
+                      _code(self.VIEWER["with_backend"]))
+        self.assertIn("late_line=_a_command_waits",
+                      _code(self.VIEWER["_discover"]))
+        self.assertIn("V.with_backend(self._go, late_line=True)",
+                      _read("selfcheck.py"))
+        passing = []
+        for module in _package_modules():
+            for node in ast.walk(_tree(module)):
+                if isinstance(node, ast.Call) and any(
+                        k.arg == "late_line" for k in node.keywords):
+                    passing.append((module, ast.unparse(node.func)))
+        self.assertEqual(sorted(passing), [
+            ("selfcheck.py", "V.with_backend"),
+            ("viewer.py", "sublime.set_timeout"),
+            ("viewer.py", "sublime.set_timeout"),
+            ("viewer.py", "sublime.set_timeout")])
+
+    def test_only_the_note_panel_keeps_its_text(self):
+        """G-3'': the note panel's text is printed after the stop; a
+        password panel never prints what was typed."""
+        keeping = []
+        for module in _package_modules():
+            for node in ast.walk(_tree(module)):
+                if isinstance(node, ast.Call) and ast.unparse(
+                        node.func) == "sublime.show_input_panel" and any(
+                        k.arg == "keep_text" for k in node.keywords):
+                    keeping.append(module)
+        self.assertEqual(keeping, ["pdfpane.py"])
+        self.assertIn("keep_text=True", _code(
+            self.PDFPANE["PdfPaneNoteHereCommand.run"]))
+
+    def test_the_dropped_opens_are_begun_again_at_the_load(self):
+        """F2 (a'): the auto-opens a stopped generation began and never
+        ended, kept on Sublime's own module, made at first use (L-8)."""
+        self.assertIn("reopen_dropped()", _code(self.PDFPANE["plugin_loaded"]))
+        self.assertIn("sublime_plugin.__dict__.setdefault(OPENING, set())",
+                      _code(self.PDFPANE["_opening"]))
+        self.assertIn("auto_open(view)",
+                      _code(self.PDFPANE["PdfPaneListener.on_load_async"]))
+        for end in ("_close_binary", "PdfPaneListener.on_close"):
+            self.assertIn("_opening().discard(view.id())",
+                          _code(self.PDFPANE[end]), end)
+
+    def test_a_failed_start_is_stopped_and_a_dead_host_is_no_core(self):
+        """F4: a start that raises is shut down; F7: a load over the
+        stopped generation's host.py is a core that did not import; G-5:
+        the scratch folder released at the stop, after HOOKED's."""
+        loaded = _code(self.BOOT["plugin_loaded"])
+        self.assertLess(loaded.index("_step(_core.viewer.shutdown)"),
+                        loaded.rindex("_detach_all()"))
+        imported = _code(self.BOOT["_import_core"])
+        self.assertIn("if host.retired or host.GENERATION == getattr("
+                      "_package(), DEAD, None):", imported)
+        unloaded = _code(self.BOOT["plugin_unloaded"])
+        self.assertLess(unloaded.index("module.plugin_unloaded"),
+                        unloaded.index("release_scratch"))
+        self.assertLess(unloaded.index("release_scratch"),
+                        unloaded.index("DEAD"))
+        self.assertLess(unloaded.index("DEAD"), unloaded.index("_core = None"))
+        release = _code(_defs(_tree("renderer.py"))["release_scratch"])
+        for part in ("atexit.unregister(_drop_scratch)", "_exiting = True",
+                     "_drop_scratch(*mine)"):
+            self.assertIn(part, release)
+
+    def test_w1s_hold_is_local_to_its_append(self):
+        """G-5': nothing outside _apply_w1 keeps W1's held handle."""
+        found = []
+        for module in _package_modules():
+            for node in ast.walk(_tree(module)):
+                if isinstance(node, ast.Call) and ast.unparse(
+                        node.func).endswith("hold_for_append"):
+                    found.append(module)
+        self.assertEqual(found, ["renderer.py"])
+        apply = _defs(_tree("renderer.py"))["MuPdfBackend._apply_w1"]
+        assigns = [n for n in ast.walk(apply) if isinstance(n, ast.Assign)
+                   and "hold_for_append" in ast.unparse(n.value)]
+        self.assertEqual([ast.unparse(t) for n in assigns for t in n.targets],
+                         ["held"])
 
 class TestTheCarryIsPlainByExactType(unittest.TestCase):
     """C-11': pdftext.Flags is a namedtuple, a tuple of a generation's own

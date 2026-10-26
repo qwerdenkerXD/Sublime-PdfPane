@@ -9,12 +9,19 @@ callable returns at once once `retired` is set, so no timer, no worker's
 delivery and no panel answer of a stopped generation runs its code (boot.py
 imports a new generation before the old one's last callbacks come).
 
+What a late call SAYS is the call's own (C-2's K-8 line, LATE): a panel's
+answer says it, and a timer only when it carries a user action's result
+(`late_line`); the tick, the settle and a flash's clear stay silent. A note
+panel (`keep_text`) prints what was typed instead, so his text is never lost
+silently (G-3'').
+
 Everything else is `sublime` itself, looked up at each access (__getattr__),
 never bound here: a probe that patches sublime.status_message after the
 import, or a host that swaps a function, reaches the code through this module
 too.
 """
 import functools
+import json
 import uuid
 
 import sublime as _sublime
@@ -23,18 +30,30 @@ import sublime as _sublime
 #: setting) names it, so a later generation can tell its own from a dead
 #: one's; a fresh import is a fresh token.
 GENERATION = uuid.uuid4().hex
-#: Set when this generation stops, never cleared: its late callbacks do
-#: nothing from then on.
+#: Set when this generation stops (viewer.shutdown), never cleared: its late
+#: callbacks do nothing from then on.
 retired = False
+#: What a user action that reached a stopped generation says (C-2, K-8).
+LATE = "PdfPane was reloaded meanwhile -- nothing changed; try again"
+#: And a note panel's Enter or Escape there: the text goes to the console.
+LATE_NOTE = ("PdfPane was reloaded meanwhile -- your note text is in the "
+             "console; add it again")
 
 
 def __getattr__(name):
     return getattr(_sublime, name)
 
 
-def _live(callback):
-    """`callback`, run only while this generation is not retired. It keeps
-    the callback's name, so whatever reads a queued callback reads it."""
+def say_late(detail=None, line=LATE):
+    """The K-8 line, on the status bar and, with `detail`, in the console."""
+    print(line if detail is None else "%s -- %s" % (line, detail))
+    _sublime.status_message(line)
+
+
+def _live(callback, late=None):
+    """`callback`, run only while this generation is not retired; after,
+    `late(*args)` in its place, if there is one. It keeps the callback's
+    name, so whatever reads a queued callback reads it."""
     if not callable(callback):
         return callback
 
@@ -42,41 +61,79 @@ def _live(callback):
     def run(*args):
         if not retired:
             return callback(*args)
+        if late is not None:
+            late(*args)
     return run
 
 
-def set_timeout(callback, delay=0):
-    _sublime.set_timeout(_live(callback), delay)
+def _late_line(late_line):
+    """`late` for a timer: K-8 when `late_line` is True, or a function that
+    answers True when the late call comes (whether a command waits)."""
+    if not late_line:
+        return None
+
+    def late(*_args):
+        if late_line is True or late_line():
+            say_late()
+    return late
 
 
-def set_timeout_async(callback, delay=0):
-    _sublime.set_timeout_async(_live(callback), delay)
+def set_timeout(callback, delay=0, late_line=False):
+    _sublime.set_timeout(_live(callback, _late_line(late_line)), delay)
+
+
+def set_timeout_async(callback, delay=0, late_line=False):
+    _sublime.set_timeout_async(_live(callback, _late_line(late_line)), delay)
+
+
+def _answered(*_args):
+    say_late()
 
 
 def show_input_panel(window, caption, initial_text, on_done, on_change,
                      on_cancel, keep_text=False):
-    """window.show_input_panel, its three callbacks wrapped. With
-    `keep_text`, the text typed is recorded as it changes whatever the
-    generation's state (what was typed after the stop is his too); only
-    on_change's own action is gated."""
+    """window.show_input_panel, its three callbacks wrapped: an answer
+    after the stop says K-8, an Escape nothing. With `keep_text` (a note),
+    the text typed is recorded as it changes whatever the generation's
+    state (what was typed after the stop is his too; only on_change's own
+    action is gated), and an Enter or an Escape after the stop -- a new
+    generation's prompt replacing the panel is one -- prints it."""
+    if not keep_text:
+        return window.show_input_panel(
+            caption, initial_text, _live(on_done, _answered),
+            _live(on_change), _live(on_cancel))
     typed = [initial_text]
-    if keep_text:
-        changed = _live(on_change)
+    changed = _live(on_change)
 
-        def on_change(text):
-            typed[0] = text
-            if changed is not None:
-                changed(text)
-    else:
-        on_change = _live(on_change)
-    return window.show_input_panel(caption, initial_text, _live(on_done),
-                                   on_change, _live(on_cancel))
+    def record(text):
+        typed[0] = text
+        if changed is not None:
+            changed(text)
+
+    def kept(text):
+        if text == initial_text:
+            return False                # nothing of his would be lost
+        say_late("your text: %s" % json.dumps(text), LATE_NOTE)
+        return True
+
+    return window.show_input_panel(
+        caption, initial_text,
+        _live(on_done, lambda text: kept(text) or say_late()), record,
+        _live(on_cancel or (lambda: None), lambda: kept(typed[0])))
+
+
+def _picked(index=-1, *_args):
+    if index >= 0:
+        say_late()
 
 
 def show_quick_panel(window, items, *args, **kwargs):
     """window.show_quick_panel, with the arguments it was given and every
-    callable among them wrapped: on_select, and on_highlight, which runs
-    the code too (a preview moves the page)."""
-    return window.show_quick_panel(
-        items, *[_live(a) for a in args],
-        **{k: _live(a) for k, a in kwargs.items()})
+    callable among them wrapped: on_select, whose choice after the stop
+    says K-8, and on_highlight, which runs the code too (a preview moves
+    the page) and stays silent."""
+    args = [_live(a, _picked if at == 0 else None)
+            for at, a in enumerate(args)]
+    kwargs = {k: _live(a, _picked if k == "on_select" else None)
+              for k, a in kwargs.items()}
+    return window.show_quick_panel(items, *args, **kwargs)

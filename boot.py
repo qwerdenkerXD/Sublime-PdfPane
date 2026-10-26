@@ -60,6 +60,10 @@ PROCESS_TOKEN = "_pdfpane_process"
 #: The save net's own constants (core/savenet.py, core/viewer.py), for the
 #: copies of its tests below: pinned equal.
 PDF_HEAD = 1024
+#: The package object's record of the last generation stopped: its
+#: core/host.py GENERATION (round-2 F7). A load that finds it again, or a
+#: retired host, imported none of core/ fresh.
+DEAD = "_pdfpane_dead_generation"
 REFUSAL_FOLDER = "pdfpane-not-saved"
 REFUSAL_LEAF = "not-saved"
 DECOY_PREFIX = "pdfpane-save-"
@@ -128,6 +132,12 @@ def _check_like_loader(plugins):
             break
 
 
+def _host_of(core):
+    """The core/host.py a generation runs on: the one its pdfpane imported
+    (`core.host` is there only when host.py itself was imported fresh)."""
+    return core.pdfpane.sublime
+
+
 def _import_core():
     """(core, plugins, None), or (None, {}, traceback) with nothing left.
 
@@ -139,6 +149,11 @@ def _import_core():
         core = importlib.import_module(CORE)
         plugins = core.plugins()
         _check_like_loader(plugins)
+        host = _host_of(core)
+        if host.retired or host.GENERATION == getattr(_package(), DEAD,
+                                                      None):
+            raise ImportError("PdfPane: core/host.py is a stopped "
+                              "generation's -- it was not imported fresh")
         return core, plugins, None
     except Exception:
         error = traceback.format_exc()
@@ -469,6 +484,10 @@ def plugin_loaded():
             module.plugin_loaded()
     except Exception:
         traceback.print_exc()
+        # A start that raised is stopped (round-2 F4): its listeners stay
+        # registered until the next unload, and their save hooks still
+        # guard, but no timer or panel of it runs, and nothing new opens.
+        _step(_core.viewer.shutdown)
         _detach_all()
         sublime.status_message("PdfPane: the code did not start -- see the "
                                "console")
@@ -494,6 +513,8 @@ def plugin_unloaded():
     if _core is not None:
         for module in reversed(_core.HOOKED):
             _step(module.plugin_unloaded)
+        _step(_core.renderer.release_scratch)       # G-5
+        _step(lambda: setattr(_package(), DEAD, _host_of(_core).GENERATION))
     # Stopped: a second unload of this dict (a re-run of this file that
     # raised leaves the old one in place for Sublime's next save) must not
     # stop it again.

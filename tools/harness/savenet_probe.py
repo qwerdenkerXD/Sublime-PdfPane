@@ -1528,6 +1528,12 @@ def _is_case_change(old, new):
 
 
 def reset():
+    # A row that left the live generation stopped would run the next rows
+    # on a generation whose every timer does nothing (SUB+ G-7): raised by
+    # hand, never an assert.
+    if V.sublime.retired:
+        raise RuntimeError("reset: the live generation is retired -- a row "
+                           "stopped it without a reload after")
     for viewer in list(V.VIEWERS.values()):
         try:
             viewer.close()

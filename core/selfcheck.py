@@ -990,7 +990,7 @@ class _Check:
     def start(self):
         # Backend discovery is several subprocesses; wait for the cached
         # result rather than starting a second one on the UI thread.
-        V.with_backend(self._go)
+        V.with_backend(self._go, late_line=True)
 
     def _go(self):
         _Steps([("environment", self.step_env),

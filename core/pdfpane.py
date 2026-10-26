@@ -211,8 +211,93 @@ def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
         lambda text: _check_password(window, path, back, text, proceed,
                                      on_cancel),
         None,
-        on_cancel or (lambda: sublime.status_message(
-            "PdfPane: %s stays closed -- it needs a password" % name)))
+        on_cancel or (lambda: stays_closed(path)))
+
+
+def stays_closed(path):
+    """What Cancel at a password prompt says by default."""
+    sublime.status_message("PdfPane: %s stays closed -- it needs a password"
+                           % os.path.basename(path))
+
+
+# ---------------------------------------------------------------- auto-open
+
+#: The attribute of Sublime's sublime_plugin module that holds the views
+#: whose auto-open has begun and not ended (round-2 F2 (a')): Sublime's own
+#: state, so a generation that stops before the open is made leaves it for
+#: the next one, whose load opens it (`reopen_dropped`). Made at first use,
+#: never at an import (L-8); a new process starts with none.
+OPENING = "_pdfpane_opening"
+
+
+def _opening():
+    return sublime_plugin.__dict__.setdefault(OPENING, set())
+
+
+def auto_open(view):
+    """on_load_async: a .pdf opened as a binary tab becomes a PdfPane
+    tab, the binary one closing once that lays out. In _opening() from its
+    start to each of its ends: the tab made (on_ready), the binary tab
+    closed, Cancel at its password prompt, no renderer."""
+    if too_old():
+        return
+    name = view.file_name() or ""
+    if not name.lower().endswith(".pdf"):
+        return
+    if view.settings().get("pdf_pane"):
+        return
+    # A view of a PdfPane buffer is never a binary PDF to open: a Split
+    # View clone carries no pdf_pane_* setting (14.23.17.3), and its first
+    # read -- a save's read-back -- fires on_load like a fresh .pdf's, so it
+    # was closed for the original tab (15c, A38, C-54; the same code on
+    # master). The test y_everywhere uses.
+    if any(other.settings().get("pdf_pane_path")
+           for other in V.buffer_views(view)):
+        return
+    if not V.settings().get("auto_open_pdfs", True):
+        return
+    window = view.window() or sublime.active_window()
+    _opening().add(view.id())
+
+    def go():
+        # Order is the whole point. The prototype closed the tab and then
+        # discovered it had no renderer, so a Windows user without WSL lost
+        # the tab and got a modal on every PDF they opened. Here the binary
+        # tab survives unless a PdfPane tab actually laid out.
+        if V.backend() is None:
+            _opening().discard(view.id())
+            V.report_no_backend()
+            offer_disable_auto_open(window)
+            return
+
+        def cancelled():
+            _opening().discard(view.id())
+            stays_closed(name)
+        open_at(window, name, on_ready=lambda: _close_binary(view),
+                on_cancel=cancelled)
+
+    V.with_backend(go)
+
+
+def _close_binary(view):
+    _opening().discard(view.id())
+    if view.is_valid() and not view.is_dirty():
+        view.close()
+
+
+def reopen_dropped():
+    """At the load: each auto-open a stopped generation began and never
+    ended is begun again here, by on_load_async's own test (round-2 F2
+    (a')). Only those: a restored binary tab, or one whose prompt he
+    cancelled, is not in the set."""
+    for view_id in sorted(_opening()):
+        _opening().discard(view_id)
+        try:
+            view = sublime.View(view_id)
+            if view.is_valid():
+                auto_open(view)
+        except Exception:
+            traceback.print_exc()
 
 
 def turn_to(window, path, page):
@@ -237,12 +322,13 @@ def turn_to(window, path, page):
     viewer.goto(number)
 
 
-def open_at(window, path, page=None, on_ready=None):
+def open_at(window, path, page=None, on_ready=None, on_cancel=None):
     """The one route into a tab: unlock, open, then turn to `page`.
 
     `page` is 1-based and works whether the tab is already open or not --
     V.open_pdf calls on_ready either way -- and the jump goes on the back
-    stack, so alt+left returns to where the reader was.
+    stack, so alt+left returns to where the reader was. `on_cancel` is
+    unlock's.
     """
 
     def ready():
@@ -253,7 +339,7 @@ def open_at(window, path, page=None, on_ready=None):
 
     unlock(window, path,
            lambda password: V.open_pdf(window, path, on_ready=ready,
-                                       password=password))
+                                       password=password), on_cancel)
 
 
 def prompt_password(window, path, view, on_error=None, on_cancel=None):
@@ -1117,42 +1203,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.loaded_keyed(view)
 
     def on_load_async(self, view):
-        if too_old():
-            return
-        name = view.file_name() or ""
-        if not name.lower().endswith(".pdf"):
-            return
-        if view.settings().get("pdf_pane"):
-            return
-        # A view of a PdfPane buffer is never a binary PDF to open: a Split
-        # View clone carries no pdf_pane_* setting (14.23.17.3), and its
-        # first read -- a save's read-back -- fires on_load like a fresh
-        # .pdf's, so it was closed for the original tab (15c, A38, C-54;
-        # the same code on master). The test y_everywhere uses.
-        if any(other.settings().get("pdf_pane_path")
-               for other in V.buffer_views(view)):
-            return
-        if not V.settings().get("auto_open_pdfs", True):
-            return
-        window = view.window() or sublime.active_window()
-
-        def go():
-            # Order is the whole point. The prototype closed the tab and then
-            # discovered it had no renderer, so a Windows user without WSL
-            # lost the tab and got a modal on every PDF they opened. Here the
-            # binary tab survives unless a PdfPane tab actually laid out.
-            if V.backend() is None:
-                V.report_no_backend()
-                offer_disable_auto_open(window)
-                return
-            open_at(window, name,
-                    on_ready=lambda: self._close_binary(view))
-
-        V.with_backend(go)
-
-    def _close_binary(self, view):
-        if view.is_valid() and not view.is_dirty():
-            view.close()
+        auto_open(view)
 
     # A window's PDF tabs follow its project (box 25): V.SCHEME_ROUTES names
     # these three, and each hands one pass to the UI thread, where the
@@ -2435,6 +2486,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # a window close or Close Other Tabs closing the clone before the
         # original (15f's F1).
         V.CLOSED.add(view.id())
+        _opening().discard(view.id())   # a binary tab closed: its open ends
 
 
 # --------------------------------------------------------- viewer commands
@@ -3803,8 +3855,10 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 % ("cleared" if not text else "written"))
 
         def ask(window, initial):
+            # keep_text: should PdfPane reload while it is open, what he
+            # typed goes to the console, not nowhere (G-3'').
             widget = sublime.show_input_panel(window, caption, initial, done,
-                                              None, None)
+                                              None, None, keep_text=True)
             # Sublime hands back an input panel with its initial text
             # SELECTED. For the find query that is right, and findui.py
             # relies on it: the next thing typed replaces the query, which
@@ -4477,6 +4531,7 @@ def plugin_loaded():
     V.judge_all()
     # Y on every view of every keyed buffer, before anything can save one.
     V.y_sweep()
+    reopen_dropped()
     if any(view.settings().get("pdf_pane_path")
            for window in sublime.windows() for view in window.views()):
         V.with_backend(V.rebuild_views)
