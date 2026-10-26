@@ -62,6 +62,7 @@ ROWS = [
     ("start-raises", "pass"),
     ("core-broken-at-start", "pass"),
     ("saving-rebuild", "pass"),
+    ("x-unload-raises", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -1421,6 +1422,64 @@ elif ROUTE == "saving-rebuild":
     attached = TABB.id() in V.VIEWERS
     live().host.retired = False
     check("(g) with host.retired, nothing attached at the post", not attached)
+
+
+# ===================================================== review 1: F1 and after
+
+elif ROUTE == "x-unload-raises":
+    # Each step of the unload on its own (REVIEW-1 F1): the enumeration of
+    # the tabs raises once, at the names; the generation is still stopped
+    # and forgotten, and the tabs still detached.
+    old = live()
+    real = boot()._keyed_views
+    calls = [0]
+
+    def once():
+        calls[0] += 1
+        if calls[0] == 1:
+            raise RuntimeError("planted: the tab enumeration raises")
+        return real()
+    boot()._keyed_views = once
+    off()
+    check("the unload still stopped the old generation (no Viewer left)",
+          not old.viewer.VIEWERS, len(old.viewer.VIEWERS))
+    check("and forgot it", core_ids() == {}, sorted(core_ids())[:3])
+    check("and detached the tabs", detached(TAB1, P1) and detached(TAB2, P2),
+          [(t.file_name(), t.name()) for t in TABS])
+    # The vouch itself raising counts as no vouch: a boot.py save with its
+    # bytes unchanged then detaches, and the load gives back.
+    boot_on = []
+    reload_boot()
+    settle(loaded)
+    boot()._vouched = lambda: (_ for _ in ()).throw(
+        RuntimeError("planted: the vouch raises"))
+    real_detach = boot()._detach_all
+
+    def watched(names):
+        boot_on.append(1)
+        return real_detach(names)
+    boot()._detach_all = watched
+    reload_boot()
+    check("a vouch that raises is no vouch: the tabs detached on the way, "
+          "given back after", boot_on and given_back(TAB1, P1)
+          and given_back(TAB2, P2), (boot_on, TAB1.file_name(), TAB1.name()))
+    # The give back raising leaves the load going on.
+    off()
+    boot_now = []
+    real_take = sublime_plugin.load_module
+
+    def planting(m):
+        if m.__name__ == PKG + ".boot":
+            boot_now.append(m)
+            m._give_back_all = lambda: (_ for _ in ()).throw(
+                RuntimeError("planted: the give back raises"))
+        return real_take(m)
+    sublime_plugin.load_module = planting
+    reload_boot()
+    sublime_plugin.load_module = real_take
+    check("a give back that raises: the generation starts all the same "
+          "(its tabs rebuilt)", bool(boot_now) and settle(loaded, 10),
+          [t.id() in live().viewer.VIEWERS for t in TABS])
 
 gc.collect()
 print("")

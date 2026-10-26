@@ -320,7 +320,7 @@ def plugin_loaded():
         sublime.status_message("PdfPane: the code did not import -- see the "
                                "console")
         return
-    _give_back_all()
+    _step(_give_back_all)
     try:
         for module in _core.HOOKED:
             module.plugin_loaded()
@@ -331,21 +331,32 @@ def plugin_loaded():
                                "console")
 
 
+def _step(work, fallback=None):
+    """One step of a hook, on its own: a raise is printed and gives
+    `fallback`, and the hook goes on to its next step."""
+    try:
+        return work()
+    except Exception:
+        traceback.print_exc()
+        return fallback
+
+
 def plugin_unloaded():
     global _core
-    if not _vouched():
-        _detach_all(_give_back_names())
+    # Each step on its own: a raise in one must not leave the generation
+    # running, or unforgotten, beside the next one. A vouch that raises is
+    # no vouch.
+    if not _step(_vouched, False):
+        names = _step(_give_back_names, {})
+        _step(lambda: _detach_all(names))
     if _core is not None:
         for module in reversed(_core.HOOKED):
-            try:
-                module.plugin_unloaded()
-            except Exception:
-                traceback.print_exc()
+            _step(module.plugin_unloaded)
     # Stopped: a second unload of this dict (a re-run of this file that
     # raised leaves the old one in place for Sublime's next save) must not
     # stop it again.
     _core = None
-    _forget_generation(_package())
+    _step(lambda: _forget_generation(_package()))
 
 
 def _forget_generation(package):
