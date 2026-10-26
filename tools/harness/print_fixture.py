@@ -65,11 +65,11 @@ default_module.HtmlPrintCommand = DefaultHtmlPrint
 sys.modules["Default.html_print"] = default_module
 sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint]
 
-import PdfPane.printing as PR
-import PdfPane.viewer as V
-import PdfPane.renderer as R
-import PdfPane.findui as findui
-import PdfPane.printout as printout
+import PdfPane.core.printing as PR
+import PdfPane.core.viewer as V
+import PdfPane.core.renderer as R
+import PdfPane.core.findui as findui
+import PdfPane.core.printout as printout
 
 # Registered as Sublime registers a module's commands, after Default's.
 sublime_plugin.text_command_classes.append(PR.HtmlPrintCommand)

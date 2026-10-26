@@ -35,9 +35,9 @@ import time
 import traceback
 import webbrowser
 
-import sublime
 import sublime_plugin
 
+from . import host as sublime
 from . import findui
 from . import printout
 from . import renderer as R
@@ -464,8 +464,8 @@ def ask_pages(subject, window, invoking, viewer, initial="all"):
             log_traceback("starting a print")
             _tell(window, COULD_NOT_START % e)
 
-    window.show_input_panel(RANGE_CAPTION % (count, mb), initial, done,
-                            None, None)
+    sublime.show_input_panel(window, RANGE_CAPTION % (count, mb), initial,
+                             done, None, None)
 
 
 # ------------------------------------------------------------------ job

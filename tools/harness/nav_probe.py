@@ -13,9 +13,9 @@ sublime -- and both are state machines, which is what this harness is for.
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
-from PdfPane.renderer import detect_backend
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import detect_backend
 
 FIX = os.path.join(os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests", "fixtures")
@@ -105,7 +105,7 @@ check("nothing to go forward to after a new jump",
 # the furthest x is `layout - viewport + SIDE_SLACK`, and **Sublime does
 # not clamp x itself**, so a viewer that forgets to would scroll the page
 # out of the window with no key that brings it back.
-from PdfPane.viewer import SIDE_SLACK
+from PdfPane.core.viewer import SIDE_SLACK
 
 view.x = 0.0
 view.width = 2000.0                     # zoomed in: a page wider than the
@@ -156,7 +156,7 @@ view.x = 0.0
 # keymaps bind left and right to. The fraction is of the viewport's WIDTH
 # here and of its HEIGHT otherwise, and the two extents differ in this fake
 # (900 x 800) precisely so that a command taking the wrong one is visible.
-import PdfPane.pdfpane as P
+import PdfPane.core.pdfpane as P
 V.VIEWERS[view.id()] = v
 view.width = 2000.0
 view.x = 0.0
@@ -361,7 +361,7 @@ check("and the reader is where they were, not on page one",
 # cannot do it; the menu shows them only when there is somewhere to go,
 # because nobody searches a menu and an entry that cannot act is noise over
 # the page.
-import PdfPane.pdfpane as P
+import PdfPane.core.pdfpane as P
 V.VIEWERS[view.id()] = v
 nav = P.PdfPaneGoBackCommand(view)
 v.back = []

@@ -481,7 +481,8 @@ def writes_denied(path, create=None, close=None):
 
 def refusal_path(package_dir):
     """Where a refused save is pointed: a file under a folder that is not
-    there. `package_dir` is the folder (or the zip) holding pdfpane.py."""
+    there. `package_dir` is the package root, the folder (or the zip) that
+    holds boot.py and core/."""
     return os.path.join(package_dir, REFUSAL_FOLDER, REFUSAL_LEAF)
 
 

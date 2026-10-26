@@ -482,7 +482,7 @@ class BufferView(Phantoms):
         self._count("run_command")
         if name in self.dropped:
             return
-        from PdfPane import pdfpane
+        from PdfPane.core import pdfpane
         command = getattr(pdfpane, "".join(
             word.title() for word in name.split("_")) + "Command")
         command(self).run(None, **(args or {}))

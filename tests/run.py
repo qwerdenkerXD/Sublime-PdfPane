@@ -29,15 +29,19 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
+# The modules live in core/ (boot.py is the package's only top-level .py), and
+# the pure ones are imported bare from there.
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "core"))
 sys.path.insert(0, HERE)
 
 # The two modules that must stay importable outside the plugin host. A
 # `import sublime` in either one turns the whole suite into an ImportError
 # traceback, which is a much worse message than the one below.
-PURE_MODULES = ["renderer.py", "layout.py", "pdftext.py", "overlay.py",
-                "synctex.py", "decoys.py", "scheme.py", "viewport.py",
-                "printout.py", "savenet.py"]
+PURE_MODULES = ["core/renderer.py", "core/layout.py", "core/pdftext.py",
+                "core/overlay.py", "core/synctex.py", "core/decoys.py",
+                "core/scheme.py", "core/viewport.py", "core/printout.py",
+                "core/savenet.py"]
 
 RULE = "=" * 72
 
@@ -47,10 +51,12 @@ RULE = "=" * 72
 # is not a failing test, it is a dead thread in someone's editor with a
 # traceback in a console they are not looking at. test_wiring.py holds this
 # list to every module there is.
-ALL_MODULES = ["decoys.py", "findui.py", "layout.py", "overlay.py",
-               "pdfpane.py", "pdftext.py", "printing.py", "printout.py",
-               "renderer.py", "savenet.py", "scheme.py", "selfcheck.py",
-               "synctex.py", "viewer.py", "viewport.py"]
+ALL_MODULES = ["boot.py", "core/__init__.py", "core/decoys.py",
+               "core/findui.py", "core/host.py", "core/layout.py",
+               "core/overlay.py", "core/pdfpane.py", "core/pdftext.py",
+               "core/printing.py", "core/printout.py", "core/renderer.py",
+               "core/savenet.py", "core/scheme.py", "core/selfcheck.py",
+               "core/synctex.py", "core/viewer.py", "core/viewport.py"]
 
 
 def lint():

@@ -31,9 +31,9 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.pdfpane as P
-from PdfPane import savenet
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core import savenet
 
 REPO = os.path.realpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "PdfPane"))

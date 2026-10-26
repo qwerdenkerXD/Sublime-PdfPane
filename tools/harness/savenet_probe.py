@@ -75,11 +75,11 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.pdfpane as P
-import PdfPane.renderer as R
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+import PdfPane.core.renderer as R
 try:
-    from PdfPane import savenet
+    from PdfPane.core import savenet
 except ImportError:                     # the base, before stage 1
     savenet = None
 
@@ -87,8 +87,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, "PdfPane"))
 FIXTURE = os.path.join(REPO, "tests", "fixtures", "verify.pdf")
 SMALL = os.path.join(REPO, "tests", "fixtures", "outline.pdf")
-REFUSAL_FOLDER = os.path.join(os.path.dirname(os.path.abspath(P.__file__)),
-                              "pdfpane-not-saved")
+# Read from the product, never recomputed: a path worked out here would go on
+# naming the folder the product used to refuse at after it moves.
+REFUSAL_FOLDER = os.path.dirname(P.PdfPaneListener.REFUSAL)
 
 ROOT = tempfile.mkdtemp(prefix="savenet probe ")
 TEMP = os.path.join(ROOT, "the temp folder")
@@ -1404,10 +1405,12 @@ def open_tab(path, loaded=True, win=None):
     win = win or WIN
     V._open_pdf(win, path, False, None)
     view = win.find_open_file(path)
-    assert view is not None, "no tab opened for %s" % path
+    if view is None:
+        raise RuntimeError("no tab opened for %s" % path)
     viewer = V.for_view(view)
     if loaded:
-        assert wait_for(lambda: viewer.layout is not None), "load: " + path
+        if not wait_for(lambda: viewer.layout is not None):
+            raise RuntimeError("load: " + path)
         run_for(1500)                   # the open's re-read, and the repair
     return view, viewer
 
@@ -2390,7 +2393,8 @@ def twin(view):
     other.settings().set("pdf_pane", True)
     other.settings().set("pdf_pane_path", view.settings().get("pdf_pane_path"))
     viewer = V.attach(other)
-    assert viewer is not None and wait_for(lambda: viewer.layout is not None)
+    if viewer is None or not wait_for(lambda: viewer.layout is not None):
+        raise RuntimeError("no Viewer, or it never laid out")
     return other, viewer
 
 
@@ -2539,7 +2543,8 @@ def kept_heir(name, marks=1, more_clones=0):
     close(view, "nein")
     wait_for(lambda: not heir.valid or err(heir))
     BACKEND.geometry_fails = False
-    assert is_kept(heir), "no kept heir for %s" % name
+    if not is_kept(heir):
+        raise RuntimeError("no kept heir for %s" % name)
     return path, heir, others
 
 
@@ -2605,7 +2610,8 @@ def encrypted(name, linearized=False):
     done = subprocess.run(["mutool", "clean"] + (["-l"] if linearized else [])
                           + ["-E", "aes-128", "-U", PASSWORD, FIXTURE, path],
                           capture_output=True)
-    assert done.returncode == 0 and os.path.isfile(path), done.stderr
+    if done.returncode != 0 or not os.path.isfile(path):
+        raise RuntimeError(done.stderr)
     return path
 
 
@@ -5504,9 +5510,10 @@ def page_lines_of(viewer):
 def lay_host(view, viewer, query):
     """The find panel's decoys for `query`, laid as findui lays them, on
     page 3: the host line Sublime would write if no save cleared it."""
-    import PdfPane.decoys as D
+    import PdfPane.core.decoys as D
     region = viewer.set_suffix(3, D.layout(query).text)
-    assert region is not None and viewer.owns_suffix
+    if region is None or not viewer.owns_suffix:
+        raise RuntimeError("no suffix region of the Viewer's own")
     return region
 
 
@@ -6059,7 +6066,7 @@ class Watcher:
         self.lay()
 
     def lay(self):
-        import PdfPane.findui as F
+        import PdfPane.core.findui as F
         F._ensure_suffix(WIN, self.view, self.viewer, self.query)
         self.viewer.suffix_watcher = self    # _tab hands it findui's own
 
@@ -6077,7 +6084,7 @@ def _():
     # Hexadecimal-loaded tab with a host that is not hex, no box (R37).
     # Reverts: the clear on Save As only (the plain save's decoy carries
     # the host; the hex box); no relay; laying allowed in the gap.
-    import PdfPane.findui as F
+    import PdfPane.core.findui as F
     for kind in ("a plain save", "a refusal", "a Save As",
                  "a plain save, the panel closed", "a plain save, a hex tab"):
         reset()
@@ -6261,8 +6268,8 @@ def read_again(viewer, path):
 
 
 def annots_ready(viewer):
-    assert wait_for(lambda: viewer.annots_state == "ready"), \
-        viewer.annots_state
+    if not wait_for(lambda: viewer.annots_state == "ready"):
+        raise RuntimeError(viewer.annots_state)
 
 
 def saved_notes(path, texts, page=0, author="", colour=(1.0, 1.0, 0.0)):
@@ -6275,8 +6282,9 @@ def saved_notes(path, texts, page=0, author="", colour=(1.0, 1.0, 0.0)):
 def record_of(viewer, contents, page=0):
     found = [a for a in viewer.annots_by_page.get(page, ())
              if a.contents == contents]
-    assert len(found) == 1, (contents, [a.contents for a in
-                                        viewer.annots_by_page.get(page, ())])
+    if len(found) != 1:
+        raise RuntimeError((contents, [a.contents for a in
+                                       viewer.annots_by_page.get(page, ())]))
     return found[0]
 
 
@@ -6314,7 +6322,8 @@ def move_into(path, a, b, page=0):
     """Object `a`'s number names object `b`'s record from now on."""
     rc, out, err = REAL._run_js(MOVE_INTO % {"a": a, "b": b, "page": page},
                                 path)
-    assert "MOVED" in out, (rc, out, err)
+    if "MOVED" not in out:
+        raise RuntimeError((rc, out, err))
     stamp = os.path.getmtime(path)
     return stamp
 
@@ -6381,7 +6390,8 @@ print("BUILT");
 
 def build(path, what):
     rc, out, err = REAL._run_js(BUILD, path, [what])
-    assert "BUILT" in out, (rc, out, err)
+    if "BUILT" not in out:
+        raise RuntimeError((rc, out, err))
 
 
 def console(fn):
@@ -6841,7 +6851,8 @@ def _():
     REAL.annotations = slow
     try:
         view, viewer = open_tab(path)
-        assert wait_for(lambda: asked)
+        if not wait_for(lambda: asked):
+            raise RuntimeError("never asked")
         mark(viewer)
         ctrl_s(view)
         run_for(1500)
@@ -7037,7 +7048,8 @@ def _():
     obj = [a for a in REAL.annotations(path)
            if a.contents == "on two pages"][0].obj
     rc, out, err = REAL._run_js(DUPLICATE % {"to": 1, "obj": obj}, path)
-    assert "DUPLICATED" in out, (out, err)
+    if "DUPLICATED" not in out:
+        raise RuntimeError((out, err))
     view, viewer = open_tab(path)
     annots_ready(viewer)
     one, two = record_of(viewer, "on two pages"), record_of(
@@ -7108,8 +7120,8 @@ def _():
 
 def saved_note(viewer):
     """verify.pdf's "A short note." (page 15), as the Viewer read it."""
-    assert wait_for(lambda: viewer.annots_state == "ready"), \
-        viewer.annots_state
+    if not wait_for(lambda: viewer.annots_state == "ready"):
+        raise RuntimeError(viewer.annots_state)
     return [a for a in viewer.annots_by_page.get(15) or ()
             if a.kind == "Text" and a.contents == "A short note."][0]
 
@@ -7651,8 +7663,9 @@ def _():
                 close(view, "nein")
             finally:
                 V.finish_hand_over = finish
-            assert heir.settings().get("pdf_pane_path") == path \
-                and V.for_view(heir) is None
+            if heir.settings().get("pdf_pane_path") != path \
+                    or V.for_view(heir) is not None:
+                raise RuntimeError("the heir is not a kept tab of %s" % path)
             view, viewer = heir, None
         WIN.active = view
         palette_rename(WIN, new_name)
@@ -8274,7 +8287,7 @@ def _():
           and not any("itself" in m for m in said),
           "rewrote=%r newer_left=%s said=%r" % (
               done, read(path) == newer, said[-2:]))
-    from PdfPane import decoys as D
+    from PdfPane.core import decoys as D
     reset()
     path, view, viewer, heir = survivor("r921 host.pdf", marks=False)
     before = read(path)
@@ -9031,7 +9044,8 @@ def _():
         kinds = [a for a in viewer.annots_by_page[0]
                  if a.kind == ("Highlight" if highlights else "Text")]
         if real:
-            assert moved, "the renumbering moved no mark"
+            if not moved:
+                raise RuntimeError("the renumbering moved no mark")
             his = [a for a in kinds if a.obj == moved[0]][0]
             open_note(view, viewer, his)
             swap()
@@ -9244,7 +9258,8 @@ def _():
     obj = [a for a in REAL.annotations(path)
            if a.contents == "on two pages"][0].obj
     rc, out, err = REAL._run_js(DUPLICATE % {"to": 1, "obj": obj}, path)
-    assert "DUPLICATED" in out, (out, err)
+    if "DUPLICATED" not in out:
+        raise RuntimeError((out, err))
     view, viewer = open_tab(path)
     annots_ready(viewer)
     one = record_of(viewer, "on two pages")

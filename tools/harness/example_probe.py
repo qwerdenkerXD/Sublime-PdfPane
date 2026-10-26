@@ -15,8 +15,8 @@ starting point for your own.
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
 
 N_PAGES = 20
 JOBS = []

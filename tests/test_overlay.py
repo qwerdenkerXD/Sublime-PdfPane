@@ -20,7 +20,7 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 
 import overlay
 from overlay import (BODY_OPEN, band_row, centre_pad, clamp_bands, page_body,

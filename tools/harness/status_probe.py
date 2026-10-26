@@ -25,8 +25,8 @@ import sublime
 # sublime.status_message on the same surface, which is the point: the two
 # doors a message can go through become comparable (buffer_view.StatusBar).
 from buffer_view import BAR
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
 
 FAIL = []
 COUNT = {"status": 0, "setting": 0}
@@ -530,7 +530,8 @@ check("the two that ARE booleans are booleans",
 # "disabled" does suppress. Only the third leaves the bar alone.
 import ast as _ast
 _src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         "PdfPane", "viewer.py"), encoding="utf-8").read()
+                         "PdfPane", "core", "viewer.py"),
+            encoding="utf-8").read()
 _prep = [n for n in _ast.walk(_ast.parse(_src))
          if isinstance(n, _ast.FunctionDef) and n.name == "prepare_view"]
 _clears = [n for n in _ast.walk(_prep[0])
@@ -643,6 +644,18 @@ check("and the reader still has it after Sublime describes the selection",
       BAR.reads(echo, lig.view) and BAR.keyed(lig.view).get("pdfpane_sync")
       == echo,
       "showing=%r keyed=%r" % (BAR.showing, BAR.keyed(lig.view)))
+
+# core/ reaches Sublime through core/host.py, which binds late (SUB+ G-7):
+# status_message patched on the stub AFTER the product was imported is the
+# one the product calls. Bound at host's import, the product would keep the
+# stub's own, and every "no line" check in the harness would pass blind.
+said, real = [], sublime.status_message
+sublime.status_message = said.append
+V.report_no_backend()
+sublime.status_message = real
+check("a status line patched after the import is the one said",
+      said == ["PdfPane: no PDF renderer found -- see the console (ctrl+`)"],
+      said)
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

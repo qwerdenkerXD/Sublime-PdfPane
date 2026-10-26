@@ -33,7 +33,8 @@ import unittest
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+CORE = os.path.join(os.path.dirname(HERE), "core")
+sys.path.insert(0, CORE)
 
 from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       MuPdfBackend, PageBox, PasswordRequired, PopplerBackend,
@@ -279,7 +280,7 @@ class TestModuleIsPure(unittest.TestCase):
         return names
 
     def test_no_sublime_import(self):
-        root = os.path.dirname(HERE)
+        root = CORE
         for name in ("renderer.py", "layout.py"):
             for mod in self.imports_of(os.path.join(root, name)):
                 self.assertFalse(
@@ -1813,7 +1814,7 @@ class TestNothingOutlivesTheProcess(unittest.TestCase):
     def child(self, body):
         """Start `body` in a child whose temp folder is self.tmp, in a
         session of its own so that kill() takes its mutool too."""
-        code = _CHILD % {"root": os.path.dirname(HERE), "body": body}
+        code = _CHILD % {"root": CORE, "body": body}
         p = subprocess.Popen([sys.executable, "-c", code],
                              env=dict(os.environ, TMPDIR=self.tmp),
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1966,7 +1967,7 @@ print(waited, len(made), os.listdir(os.environ["TMPDIR"]), flush=True)
         subprocess.run([sys.executable, "-c",               # another one
                         "import sys; sys.path.insert(0, %r); import renderer;"
                         "renderer.sweep_scratch(%r)"
-                        % (os.path.dirname(HERE), self.tmp)], check=True)
+                        % (CORE, self.tmp)], check=True)
         self.assertTrue(os.path.exists(script))
         held.close()
         renderer.sweep_scratch(self.tmp)
@@ -2554,7 +2555,7 @@ class ReloadedClassIdentity(unittest.TestCase):
         """
         import importlib.util
         name = "renderer_reload_probe"
-        path = os.path.join(os.path.dirname(HERE), "renderer.py")
+        path = os.path.join(CORE, "renderer.py")
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module

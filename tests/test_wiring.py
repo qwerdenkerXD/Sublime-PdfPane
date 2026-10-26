@@ -20,6 +20,21 @@ import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORE = os.path.join(ROOT, "core")
+
+
+def src(name):
+    """A package file by name: a module is in core/, except boot.py, the
+    package's one top-level module; everything else (the resources) and a
+    path with its folder are under the package root."""
+    if name.endswith(".py") and name != "boot.py" and "/" not in name:
+        return os.path.join(CORE, name)
+    return os.path.join(ROOT, name)
+
+
+def rel(name):
+    """`name` as tests/run.py lists it: its path from the package root."""
+    return os.path.relpath(src(name), ROOT).replace(os.sep, "/")
 
 # Where a command name can be written. Example.sublime-keymap is all comments
 # by design, so it contributes nothing and is included anyway: the day
@@ -90,7 +105,7 @@ def command_name(class_name):
 def defined_commands():
     names = set()
     for module in MODULES:
-        with open(os.path.join(ROOT, module), "r", encoding="utf-8") as f:
+        with open(src(module), "r", encoding="utf-8") as f:
             tree = ast.parse(f.read(), module)
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef) and node.name.endswith("Command"):
@@ -103,7 +118,7 @@ class TestWiring(unittest.TestCase):
     def test_every_referenced_command_exists(self):
         defined = defined_commands()
         for name in WIRING:
-            path = os.path.join(ROOT, name)
+            path = src(name)
             with open(path, "r", encoding="utf-8") as f:
                 data = json.loads(strip_comments(f.read()))
             for command in sorted(commands_in(data, set())):
@@ -121,11 +136,10 @@ class TestWiring(unittest.TestCase):
         says so nowhere -- and pdf_pane_splice, which every find keystroke
         will run, is named by no wiring file, only by viewer.py."""
         defined = defined_commands()
-        modules = sorted(name for name in os.listdir(ROOT)
-                         if name.endswith(".py"))
+        modules = _package_modules()
         run = []
         for module in modules:
-            with open(os.path.join(ROOT, module), encoding="utf-8") as fh:
+            with open(src(module), encoding="utf-8") as fh:
                 tree = ast.parse(fh.read(), module)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) \
@@ -159,7 +173,7 @@ OS_KEYMAPS = ("Default (Linux).sublime-keymap",
 
 
 def keymap(name):
-    with open(os.path.join(ROOT, name), "r", encoding="utf-8") as f:
+    with open(src(name), "r", encoding="utf-8") as f:
         return json.loads(strip_comments(f.read()))
 
 
@@ -194,7 +208,7 @@ class TestEscapeClearsTheSearch(unittest.TestCase):
         The general form of the loss above: on_query_context went on
         answering `pdfpane_searching` for a binding that no longer existed.
         """
-        source = open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8").read()
+        source = open(src("pdfpane.py"), encoding="utf-8").read()
         tree = ast.parse(source)
         answered = set()
         for node in ast.walk(tree):
@@ -286,7 +300,7 @@ class TestNoKeyInAPdfTabMovesACaret(unittest.TestCase):
     def test_the_scroll_command_takes_across(self):
         """The keymaps pass it; Sublime hands a binding's args straight to
         run(), so a parameter missing here is a TypeError on every press."""
-        source = open(os.path.join(ROOT, "pdfpane.py"),
+        source = open(src("pdfpane.py"),
                       encoding="utf-8").read()
         for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.ClassDef) \
@@ -311,7 +325,7 @@ class TestF3WalksInAPdfTab(unittest.TestCase):
     """
 
     def command_methods(self):
-        source = open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8").read()
+        source = open(src("pdfpane.py"), encoding="utf-8").read()
         for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.ClassDef) \
                     and node.name == "PdfPaneFindNextCommand":
@@ -390,7 +404,7 @@ class TestMenuCaptions(unittest.TestCase):
     def entries(self):
         found = []
         for name in self.MENUS:
-            with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
+            with open(src(name), encoding="utf-8") as fh:
                 raw = re.sub(r"^\s*//.*$", "", fh.read(), flags=re.M)
             found.extend(self._flatten(json.loads(raw)))
         return found
@@ -415,7 +429,7 @@ class TestMenuCaptions(unittest.TestCase):
         unit that was renamed is a menu item that does nothing. Both were
         one hand-edit away when sentence and paragraph were added.
         """
-        source = open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8").read()
+        source = open(src("pdfpane.py"), encoding="utf-8").read()
         block = re.search(r"UNITS = \((.*?)\)", source, re.S).group(1)
         units = set(re.findall(r'"([a-z]+)"', block))
         wired = set()
@@ -449,7 +463,7 @@ class TestMenuCaptions(unittest.TestCase):
         """Read with ast, like the rest of this file: the package cannot be
         imported here, and a command with no caption and no description()
         would show as an empty line in the menu."""
-        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+        with open(src("pdfpane.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "pdfpane.py")
         described = set()
         for node in ast.walk(tree):
@@ -491,7 +505,7 @@ class TestNoteBreaks(unittest.TestCase):
     """
 
     def note_command(self):
-        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+        with open(src("pdfpane.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "pdfpane.py")
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef) \
@@ -506,7 +520,8 @@ class TestNoteBreaks(unittest.TestCase):
         self.assertNotIn('" ".join(existing.split())', source)
         self.assertIn("ask(window, existing)", source,
                       "the note goes into the prompt as it is")
-        self.assertIn("show_input_panel(caption, initial", source)
+        self.assertIn("sublime.show_input_panel(window, caption, initial",
+                      source)
 
     def test_and_every_caption_says_how_to_type_one(self):
         """EVERY one. The prompt has two captions -- a new note and a note
@@ -527,7 +542,7 @@ class TestNoteBreaks(unittest.TestCase):
         """It worked, and it was a notation invented for a widget that did
         not need one. Left in beside the real answer it would be two ways
         to do the same thing, one of them wrong."""
-        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+        with open(src("pdfpane.py"), encoding="utf-8") as fh:
             source = fh.read()
         self.assertNotIn("_escape_breaks", source)
         self.assertNotIn("_unescape_breaks", source)
@@ -587,7 +602,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
         for name in ("pdfpane.py", "viewer.py", "findui.py", "selfcheck.py",
                      "renderer.py", "pdftext.py", "layout.py", "overlay.py",
                      "synctex.py", "decoys.py"):
-            path = os.path.join(ROOT, name)
+            path = src(name)
             with open(path, encoding="utf-8") as handle:
                 tree = ast.parse(handle.read())
             imported = self._imported_names(tree)
@@ -624,11 +639,11 @@ class TestPageSyntax(unittest.TestCase):
     SYNTAX = "PdfPane Pages.sublime-syntax"
 
     def syntax_text(self):
-        with open(os.path.join(ROOT, self.SYNTAX), encoding="utf-8") as fh:
+        with open(src(self.SYNTAX), encoding="utf-8") as fh:
             return fh.read()
 
     def test_the_syntax_file_ships(self):
-        self.assertTrue(os.path.exists(os.path.join(ROOT, self.SYNTAX)),
+        self.assertTrue(os.path.exists(src(self.SYNTAX)),
                         "%s is what a PdfPane tab wears" % self.SYNTAX)
 
     def test_it_is_hidden(self):
@@ -671,7 +686,7 @@ class TestPageSyntax(unittest.TestCase):
         clone with any other folder name would silently get a syntax that
         does not exist -- Sublime does not report an assign_syntax to
         nowhere."""
-        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+        with open(src("viewer.py"), encoding="utf-8") as fh:
             source = fh.read()
         self.assertIn("find_resources", source)
         self.assertIn("view.assign_syntax(page_syntax())", source)
@@ -699,7 +714,7 @@ class TestPageSyntax(unittest.TestCase):
     def test_and_falls_back_to_plain_text(self):
         """A half-installed package should look like it did before this
         existed, not raise on every tab."""
-        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+        with open(src("viewer.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "viewer.py")
         body = ""
         for node in ast.walk(tree):
@@ -718,7 +733,7 @@ class TestGeneratedSchemeFiles(unittest.TestCase):
     session's tabs point at them (step 6). scheme_probe.py runs the code."""
 
     def functions(self):
-        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+        with open(src("viewer.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "viewer.py")
         return {node.name: node for node in ast.walk(tree)
                 if isinstance(node, ast.FunctionDef)}
@@ -743,10 +758,10 @@ class TestGeneratedSchemeFiles(unittest.TestCase):
         note; for every other function whose name or body (docstring aside)
         uses the scheme code's names; and for every module function those
         call, however it is named."""
-        with open(os.path.join(ROOT, "scheme.py"), encoding="utf-8") as fh:
+        with open(src("scheme.py"), encoding="utf-8") as fh:
             code = {"scheme.py": ast.parse(fh.read(), "scheme.py")}
         functions = self.functions()
-        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+        with open(src("viewer.py"), encoding="utf-8") as fh:
             lines = fh.read().splitlines()
         banner = [i for i, line in enumerate(lines, 1)
                   if line.startswith("# ---") and "colour scheme" in line]
@@ -802,7 +817,7 @@ class TestGeneratedSchemeFiles(unittest.TestCase):
         """on_activated_async runs off the UI thread, and the scheme code
         talks to Sublime and keeps module state with no lock: it hands
         restyle() over with set_timeout and never calls it itself."""
-        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+        with open(src("pdfpane.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "pdfpane.py")
         hook = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
                 and n.name == "on_activated_async"]
@@ -816,7 +831,7 @@ class TestGeneratedSchemeFiles(unittest.TestCase):
         self.assertNotIn("viewer.ensure_buffer()", body)
         self.assertLess(body.index("viewer.ensure_buffer, 0"),
                         body.index("viewer.restyle, 0"))
-        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+        with open(src("viewer.py"), encoding="utf-8") as fh:
             self.assertNotIn("_scheme_lock", fh.read())
 
 
@@ -828,7 +843,7 @@ class TestExtractSpellsOutLigatures(unittest.TestCase):
     sublime, so this reads its source rather than running it."""
 
     def test_the_extracted_body_goes_through_for_export(self):
-        with open(os.path.join(ROOT, "pdfpane.py"), encoding="utf-8") as fh:
+        with open(src("pdfpane.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "pdfpane.py")
         body = ""
         for node in ast.walk(tree):
@@ -841,7 +856,7 @@ class TestExtractSpellsOutLigatures(unittest.TestCase):
     def test_the_clipboard_goes_through_it_too(self):
         """viewer._copy_done is the other exit, and the only one whose text
         a reader pastes. It imports sublime as well."""
-        with open(os.path.join(ROOT, "viewer.py"), encoding="utf-8") as fh:
+        with open(src("viewer.py"), encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), "viewer.py")
         body = ""
         for node in ast.walk(tree):
@@ -853,7 +868,9 @@ class TestExtractSpellsOutLigatures(unittest.TestCase):
 
 
 def _package_modules():
-    return sorted(name for name in os.listdir(ROOT) if name.endswith(".py"))
+    """Every module there is, by file name: boot.py and core/'s."""
+    return sorted(["boot.py"] + [name for name in os.listdir(CORE)
+                                 if name.endswith(".py")])
 
 
 class TestOneEntryPointForFind(unittest.TestCase):
@@ -870,7 +887,7 @@ class TestOneEntryPointForFind(unittest.TestCase):
     SEARCH = ("start_search", "step_search", "count_all")
 
     def tree(self, module):
-        with open(os.path.join(ROOT, module), encoding="utf-8") as f:
+        with open(src(module), encoding="utf-8") as f:
             return ast.parse(f.read(), module)
 
     def callers(self, module):
@@ -927,7 +944,8 @@ class TestLintCoversEveryModule(unittest.TestCase):
 
     def test_every_module_of_the_package_is_linted(self):
         import run
-        self.assertEqual(sorted(run.ALL_MODULES), _package_modules())
+        self.assertEqual(sorted(run.ALL_MODULES),
+                         sorted(rel(name) for name in _package_modules()))
 
 
 class TestNoFindUiSetting(unittest.TestCase):
@@ -935,14 +953,14 @@ class TestNoFindUiSetting(unittest.TestCase):
     2026-09-12): `find_ui` is gone, and nothing may read it."""
 
     def test_the_settings_file_has_none(self):
-        with open(os.path.join(ROOT, "PdfPane.sublime-settings"),
+        with open(src("PdfPane.sublime-settings"),
                   encoding="utf-8") as f:
             settings = json.loads(strip_comments(f.read()))
         self.assertNotIn("find_ui", settings)
 
     def test_and_no_module_names_it(self):
         for module in _package_modules():
-            with open(os.path.join(ROOT, module), encoding="utf-8") as f:
+            with open(src(module), encoding="utf-8") as f:
                 tree = ast.parse(f.read(), module)
             for node in ast.walk(tree):
                 self.assertFalse(
@@ -984,7 +1002,7 @@ class TestTryTheNativeFindPanelAgain(unittest.TestCase):
     """The palette entry that undoes a fallback to the prompt (step 6)."""
 
     def test_the_palette_offers_it(self):
-        with open(os.path.join(ROOT, "Default.sublime-commands"),
+        with open(src("Default.sublime-commands"),
                   encoding="utf-8") as f:
             entries = json.loads(strip_comments(f.read()))
         found = [e for e in entries
@@ -1013,7 +1031,7 @@ class TestFindAllUnderSearchesFromTheFirstPage(unittest.TestCase):
 
 
 def _read(name):
-    with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+    with open(src(name), encoding="utf-8") as f:
         return f.read()
 
 
@@ -1858,9 +1876,8 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
 
     def test_printout_is_pure(self):
         import run
-        self.assertIn("printout.py", run.PURE_MODULES)
-        self.assertEqual(run.sublime_imports(os.path.join(ROOT,
-                                                          "printout.py")), [])
+        self.assertIn("core/printout.py", run.PURE_MODULES)
+        self.assertEqual(run.sublime_imports(src("printout.py")), [])
 
     def test_the_cancel_menu_item_shows_only_during_a_job(self):
         menu = json.loads(strip_comments(_read("Main.sublime-menu")))
@@ -2212,9 +2229,7 @@ class TestTheSaveNet(unittest.TestCase):
         handle -- never by path -- after the size, mtime and identity gate,
         and a mismatch refuses with its line."""
         defs = _defs(_tree("renderer.py"))
-        source = open(os.path.join(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__))), "renderer.py"),
-            encoding="utf-8").read()
+        source = open(src("renderer.py"), encoding="utf-8").read()
         self.assertIn('"${hh:--}"', source)
         self.assertIn('h0=$({ cat -- "$pdf"', source)
         sha = _code(defs["_held_head_sha"])
@@ -2835,3 +2850,419 @@ class TestTheKeptTab(unittest.TestCase):
             self.assertNotIn("unlockable",
                              [a.arg for a in table[name].args.args], name)
 
+
+
+# --------------------------------------------------------------------- SUB+
+# boot.py and core/: one entry module, generations swapped whole
+# (docs/PLAN.md; the design is SUB+, rerun/subplus.md section 18).
+
+def _core_files():
+    return sorted(name for name in os.listdir(CORE) if name.endswith(".py"))
+
+
+def _functions(tree):
+    return [n for n in ast.walk(tree)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+class TestOneEntryModule(unittest.TestCase):
+    """boot.py is the package's only plugin module: Sublime's loader imports
+    and re-runs only top-level .py files, and never a file in core/ (rig
+    M1, 2026-10-18). core/__init__ imports every core module, so the
+    classes boot.py exports are all of them."""
+
+    def test_boot_is_the_only_top_level_module(self):
+        self.assertEqual(sorted(n for n in os.listdir(ROOT)
+                                if n.endswith(".py")), ["boot.py"])
+
+    def imports(self, name):
+        out = set()
+        for node in ast.walk(_tree(name)):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                if node.module:
+                    out.add(node.module.split(".")[0] + ".py")
+                else:
+                    out.update(a.name + ".py" for a in node.names)
+        return out
+
+    def test_every_core_module_is_imported(self):
+        """plugins() scans the modules a generation imported, so a module
+        nothing imports would hold commands that are never registered
+        (attack scope S-3)."""
+        seen, todo = set(), ["__init__.py"]
+        while todo:
+            name = todo.pop()
+            if name in seen or not os.path.exists(src(name)):
+                continue
+            seen.add(name)
+            todo.extend(self.imports(name))
+        self.assertEqual(sorted(set(_core_files()) - seen), [])
+        self.assertIn("host.py", seen)
+
+    def test_no_core_listener_needs_the_loaders_on_init(self):
+        """load_module synthesizes on_init / on_new_buffer only for listeners
+        whose module is the one loaded (plugin_module_for_obj): boot, never
+        core. A listener in core/ that wanted them would never get them."""
+        for name in _core_files():
+            for node in _functions(_tree(name)):
+                self.assertNotIn(node.name, ("on_init", "on_new_buffer",
+                                             "on_new_buffer_async"),
+                                 "%s defines %s" % (name, node.name))
+
+
+class TestGenerationsStayApart(unittest.TestCase):
+    """No core code may find a sibling through sys.modules: not by a lookup
+    at call time, and not by a call-time relative import, which resolves
+    its package there (judge J-1, J-8). A generation is imported and
+    retired whole; a later one, or none, may stand in sys.modules."""
+
+    #: The call-time sys.modules reads allowed: another package's module,
+    #: and plugins(), which boot.py calls only while one generation is
+    #: there.
+    ALLOWED = {("printing.py", "Default.html_print"),
+               ("__init__.py", "sys.modules.items()")}
+
+    def test_no_call_time_relative_import(self):
+        for name in _core_files():
+            for fn in _functions(_tree(name)):
+                for node in ast.walk(fn):
+                    self.assertFalse(
+                        isinstance(node, ast.ImportFrom) and node.level,
+                        "%s: %s imports at call time (line %d)"
+                        % (name, fn.name, getattr(node, "lineno", 0)))
+
+    def test_no_call_time_sys_modules_lookup(self):
+        for name in _core_files():
+            lines = _read(name).splitlines()
+            for fn in _functions(_tree(name)):
+                for node in ast.walk(fn):
+                    if not (isinstance(node, ast.Attribute)
+                            and node.attr == "modules"
+                            and isinstance(node.value, ast.Name)
+                            and node.value.id == "sys"):
+                        continue
+                    line = lines[node.lineno - 1]
+                    self.assertTrue(
+                        any(f == name and key in line
+                            for (f, key) in self.ALLOWED),
+                        "%s: %s reads sys.modules (line %d)"
+                        % (name, fn.name, node.lineno))
+
+    def test_the_password_prompt_is_this_generations_own(self):
+        """viewer reaches pdfpane's prompt_password through its own package
+        object (judge J-1), never through sys.modules."""
+        body = _code(_defs(_tree("viewer.py"))["_prompt_password"])
+        self.assertIn("_package", body)
+        self.assertNotIn("sys.modules", body)
+        self.assertIn("_package = sys.modules[__package__]",
+                      _read("viewer.py"))
+
+    def test_no_python_side_reload(self):
+        """reload_plugin from Python leaves Sublime's commands stale (rig
+        M2): nothing in the package calls it."""
+        for name in ["boot.py"] + _core_files():
+            code = "\n".join(line for line in _read(name).splitlines()
+                             if not line.lstrip().startswith("#"))
+            self.assertNotIn("reload_plugin(", code, name)
+
+    def test_no_reload_command(self):
+        """His decision 2026-10-18: no user-facing reload of the code.
+        boot.py defines no command, and no command anywhere reloads code
+        (PdfPane: Reload re-reads a PDF)."""
+        boot = [n for n in ast.walk(_tree("boot.py"))
+                if isinstance(n, ast.ClassDef)]
+        self.assertFalse([n.name for n in boot
+                          if n.name.endswith("Command")])
+        for name in ["boot.py"] + _core_files():
+            for node in ast.walk(_tree(name)):
+                if isinstance(node, ast.ClassDef):
+                    self.assertNotIn("reload_code", command_name(node.name),
+                                     "%s: %s" % (name, node.name))
+
+
+class TestGatesRaiseByHand(unittest.TestCase):
+    """The plugin host runs a rig `py` step with asserts disabled (rig M2'
+    pilot, 2026-10-18): a gate written as `assert` never fails there. Every
+    probe gate raises by hand."""
+
+    def test_no_assert_in_the_harness(self):
+        folder = os.path.join(ROOT, "tools", "harness")
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".py"):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), name)
+            found = [n.lineno for n in ast.walk(tree)
+                     if isinstance(n, ast.Assert)]
+            self.assertEqual(found, [], "%s asserts at %s" % (name, found))
+
+
+class TestTheRefusalIsAtThePackageRoot(unittest.TestCase):
+    """D-6': one REFUSAL, under the package root -- the shapes RC-B
+    measured (a zip, a folder two levels short) are the root's, and
+    core/pdfpane.py is one folder below it."""
+
+    def test_one_definition_two_folders_up(self):
+        found = []
+        for name in _core_files():
+            for node in ast.walk(_tree(name)):
+                if isinstance(node, ast.Assign) and any(
+                        isinstance(t, ast.Name) and t.id == "REFUSAL"
+                        for t in node.targets):
+                    found.append((name, ast.unparse(node.value)))
+        self.assertEqual(found, [("pdfpane.py", "savenet.refusal_path("
+                                  "os.path.dirname(os.path.dirname("
+                                  "os.path.abspath(__file__))))")])
+
+
+class TestHostIsTheOnlySublime(unittest.TestCase):
+    """G-7: core/host.py is how core/ reaches Sublime, so that a stopped
+    generation's late callbacks can be made inert in one place."""
+
+    FIVE = ("findui.py", "pdfpane.py", "printing.py", "selfcheck.py",
+            "viewer.py")
+
+    def test_only_host_imports_sublime_in_core(self):
+        import run
+        for name in _core_files():
+            if name != "host.py":
+                self.assertEqual(run.sublime_imports(src(name)), [], name)
+        self.assertNotEqual(run.sublime_imports(src("boot.py")), [],
+                            "boot.py runs with no core: it imports sublime")
+
+    def test_the_five_import_it_as_sublime(self):
+        for name in _core_files():
+            bound = [a.asname for node in _tree(name).body
+                     if isinstance(node, ast.ImportFrom) and node.level == 1
+                     and node.module is None
+                     for a in node.names if a.name == "host"]
+            self.assertEqual(bound, ["sublime"] if name in self.FIVE else [],
+                             name)
+
+    def test_no_panel_is_opened_past_it(self):
+        for name in _core_files():
+            if name == "host.py":
+                continue
+            code = "\n".join(line for line in _read(name).splitlines()
+                             if not line.lstrip().startswith("#"))
+            for method in ("show_input_panel", "show_quick_panel"):
+                for match in re.finditer(r"([\w.()]*)\." + method + r"\(",
+                                         code):
+                    self.assertEqual(match.group(1), "sublime",
+                                     "%s: %s" % (name, match.group(0)))
+
+    def test_the_pure_modules_import_nothing_of_it(self):
+        """The purity check reads ImportFrom.module, which is None for
+        `from . import host`: so the names are read here too."""
+        import run
+        for path in run.PURE_MODULES:
+            tree = _tree(os.path.basename(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    self.assertNotEqual(node.module, "host", path)
+                    self.assertNotIn("host", [a.name for a in node.names],
+                                     path)
+
+    def test_it_binds_late(self):
+        """Nothing of sublime is bound in host's own dict but its four
+        wrappers: every other name is read from the module at access
+        (__getattr__), so a probe's patch of sublime.status_message after
+        the import reaches the code (rerun/subplus.md 18.12 F3)."""
+        tree = _tree("host.py")
+        for node in tree.body:
+            self.assertFalse(isinstance(node, ast.ImportFrom)
+                             and node.module == "sublime", ast.dump(node))
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "sublime":
+                        self.assertEqual(alias.asname, "_sublime")
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                self.assertNotIn("_sublime", _refs(node), ast.unparse(node))
+        public = sorted(n.name for n in tree.body
+                        if isinstance(n, ast.FunctionDef)
+                        and not n.name.startswith("_"))
+        self.assertEqual(public, ["set_timeout", "set_timeout_async",
+                                  "show_input_panel", "show_quick_panel"])
+        getter = _defs(tree)["__getattr__"]
+        self.assertIn("getattr(_sublime, name)", _code(getter))
+
+
+class TestTheCarryIsPlainByExactType(unittest.TestCase):
+    """C-11': pdftext.Flags is a namedtuple, a tuple of a generation's own
+    class, which an isinstance test lets through."""
+
+    def test_require_plain_tests_types_exactly(self):
+        node = _defs(_tree("viewer.py"))["_require_plain"]
+        self.assertNotIn("isinstance", _refs(node))
+        self.assertIn("type(value)", _code(node))
+
+
+class TestNoNewTimers(unittest.TestCase):
+    """His rule: no timers. The delayed set_timeout sites of 38ce9b6 (by file
+    and delay) stand; SUB+ adds none, boot.py has none, and nothing starts
+    a threading.Timer or polls."""
+
+    #: 38ce9b6's, counted 2026-10-26 (host.py's wrappers pass a delay on).
+    SITES = {("findui.py", "TYPE_MS"): 2, ("pdfpane.py", "50"): 1,
+             ("printing.py", "1000"): 1, ("selfcheck.py", "16"): 2,
+             ("selfcheck.py", "300"): 1, ("selfcheck.py", "400"): 1,
+             ("selfcheck.py", "SETTLE_MS"): 8, ("viewer.py", "50"): 1,
+             ("viewer.py", "60"): 2, ("viewer.py", "FIND_STATUS_MS"): 1,
+             ("viewer.py", "FLASH_MS"): 1,
+             ("viewer.py", "SCHEME_LISTING_MS"): 2,
+             ("viewer.py", "SCHEME_SETTLE_MS"): 2,
+             ("viewer.py", "SYNC_STATUS_MS"): 1,
+             ("viewer.py", "max(20, _int_setting('poll_ms', 120))"): 1}
+
+    def delayed(self, name):
+        found = {}
+        for node in ast.walk(_tree(name)):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            called = func.attr if isinstance(func, ast.Attribute) \
+                else getattr(func, "id", "")
+            if called not in ("set_timeout", "set_timeout_async"):
+                continue
+            delay = node.args[1] if len(node.args) > 1 else next(
+                (k.value for k in node.keywords if k.arg == "delay"), None)
+            if delay is None or (isinstance(delay, ast.Constant)
+                                 and delay.value == 0):
+                continue
+            key = (name, ast.unparse(delay))
+            found[key] = found.get(key, 0) + 1
+        return found
+
+    def test_no_delayed_set_timeout_beyond_the_baseline(self):
+        found = {}
+        for name in _core_files():
+            if name != "host.py":
+                found.update(self.delayed(name))
+        self.assertEqual(found, self.SITES)
+        self.assertEqual(self.delayed("host.py"),
+                         {("host.py", "delay"): 2})
+        self.assertEqual(self.delayed("boot.py"), {})
+
+    def test_no_timer_thread_and_no_poll_in_boot(self):
+        for name in ["boot.py"] + _core_files():
+            self.assertNotIn("Timer(", _read(name), name)
+        tree = _tree("boot.py")
+        self.assertFalse([n for n in ast.walk(tree)
+                          if isinstance(n, ast.While)])
+        self.assertNotIn("sleep", _refs(tree))
+
+
+#: Every piece of module-level state in core/, every name rebound through
+#: `global`, and every class-level container of a core class, with what a
+#: reload does with it (SUB+ C-5, attack scope S-3(c), X-16): "restart"
+#: starts as it does after a restart (the restart path handles it);
+#: "constant" is never changed after import; "carried" rides boot.py's
+#: hand-over to the next generation. A new one fails here until it is
+#: classified.
+STATE = {
+    "decoys": {"KEY_VERBS": "constant", "_REGEX_META": "constant",
+               "_CATEGORY_WITNESS": "constant"},
+    "findui": {"Prompt.NAMES": "constant", "Prompt.SETTINGS": "constant",
+               "TRACE": "restart", "_ACTIVE": "restart", "_BARS": "restart",
+               "_EVIDENCE": "restart", "_FALLBACK": "restart",
+               "_FOCUS": "restart", "_STEP": "constant", "_TABS": "restart",
+               "_TOGGLE_COMMANDS": "constant", "_TOGGLE_IGNORED": "constant",
+               "_TOLD": "restart", "_WIDGETS": "restart",
+               "_WINDOWS": "restart", "_vim": "restart"},
+    "pdfpane": {"PdfPaneListener._rescue": "restart",
+                "PdfPaneMenuFindCommand.DO": "constant",
+                "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
+                "_MENU_TARGET": "restart", "_offered_disable": "restart"},
+    "pdftext": {"TYPOGRAPHIC_LIGATURES": "constant",
+                "_AMBIGUOUS_IN_OT1": "constant", "_COMBINING": "constant",
+                "_DOTLESS": "constant", "_LIGATURES": "constant",
+                "_SIMPLE": "constant"},
+    "printing": {"READER_STATE": "constant", "_instance": "restart",
+                 "_job": "restart", "_running_folder": "restart"},
+    "printout": {"BYTES_PER_PIXEL": "constant"},
+    "renderer": {"PopplerBackend._DRAW_FLAGS": "constant",
+                 "_CANDIDATE_DIRS": "constant", "_INSTALL_HELP": "constant",
+                 "_MUPDF_TOOLS": "constant",
+                 "_POPPLER_PRINT_TOOLS": "constant",
+                 "_POPPLER_TOOLS": "constant",
+                 "_VERSION_PATTERNS": "constant", "_exiting": "restart",
+                 "_scratch": "restart"},
+    "savenet": {"FOUND": "constant", "REMEDIES": "constant"},
+    "selfcheck": {"PdfPaneProbeMinimapCommand.SETS": "constant",
+                  "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
+                  "_keep": "restart"},
+    "viewer": {"CLOSED": "restart", "DARK_PAPER_BANDS": "constant",
+               "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
+               "PROBE_COLOURS": "constant", "SAVES": "restart",
+               "VIEWERS": "restart", "VIEW_SETTINGS": "constant",
+               "_PANELS": "restart", "_SHARED": "restart",
+               "_backend": "restart", "_backend_error": "restart",
+               "_discovery_key": "restart", "_discovery_started": "restart",
+               "_discovery_waiters": "restart", "_failed_at": "restart",
+               "_hidden_panels": "restart", "_locked": "restart",
+               "_places": "restart", "_places_dirty": "restart",
+               "_reading": "restart", "_scheme_candidate": "restart",
+               "_scheme_checked": "restart", "_scheme_fired": "restart",
+               "_scheme_foreign": "restart", "_scheme_gen": "restart",
+               "_scheme_given_up": "restart", "_scheme_listed": "restart",
+               "_scheme_read_lately": "restart", "_scheme_said": "restart",
+               "_scheme_setting": "restart", "_scheme_settled": "restart",
+               "_scheme_waiting": "restart", "_scheme_woken": "restart",
+               "_scheme_worn": "restart", "_synctex_distro": "restart",
+               "_synctex_probed": "restart", "_synctex_spec": "restart",
+               "_ticking": "restart", "_tried": "restart"},
+}
+
+
+class TestEveryStateIsClassified(unittest.TestCase):
+
+    MUTABLE_CALLS = ("dict", "list", "set", "defaultdict", "OrderedDict",
+                     "deque", "Counter")
+
+    def found(self, name):
+        tree = _tree(name)
+        names = set()
+
+        def visit(body, cls=None):
+            for node in body:
+                if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    value = node.value
+                    mutable = isinstance(value, (
+                        ast.Dict, ast.List, ast.Set, ast.DictComp,
+                        ast.ListComp, ast.SetComp)) or (
+                        isinstance(value, ast.Call) and getattr(
+                            value.func, "id", getattr(value.func, "attr", ""))
+                        in self.MUTABLE_CALLS)
+                    targets = (node.targets if isinstance(node, ast.Assign)
+                               else [node.target])
+                    for target in targets:
+                        if mutable and isinstance(target, ast.Name):
+                            names.add((cls + "." if cls else "") + target.id)
+                elif isinstance(node, (ast.If, ast.Try, ast.With)):
+                    visit(node.body, cls)
+                    for handler in getattr(node, "handlers", []):
+                        visit(handler.body, cls)
+                    visit(getattr(node, "orelse", []), cls)
+                    visit(getattr(node, "finalbody", []), cls)
+                elif isinstance(node, ast.ClassDef):
+                    visit(node.body, node.name)
+        visit(tree.body)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Global):
+                names.update(node.names)
+        return names
+
+    def test_every_module_state_is_classified(self):
+        for name in _core_files():
+            have = self.found(name)
+            listed = set(STATE.get(name[:-3], {}))
+            self.assertEqual(sorted(have - listed), [],
+                             "%s: state that no row of STATE classifies"
+                             % name)
+            self.assertEqual(sorted(listed - have), [],
+                             "%s: STATE rows for state that is gone" % name)
+        kinds = {kind for rows in STATE.values() for kind in rows.values()}
+        self.assertLessEqual(kinds, {"restart", "constant", "carried"})
+
+    def test_the_scan_sees_a_class_level_container(self):
+        self.assertIn("PdfPaneListener._rescue", self.found("pdfpane.py"))

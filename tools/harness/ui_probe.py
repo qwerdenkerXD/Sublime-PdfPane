@@ -17,10 +17,10 @@ that the code has to keep matching:
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.pdfpane as P
-from PdfPane.layout import Layout
-from PdfPane.renderer import PageBox, PasswordRequired
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import PageBox, PasswordRequired
 
 FIX = os.path.join(os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests", "fixtures")

@@ -26,9 +26,9 @@ shape that would do it -- this fails and names the page.
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
-from PdfPane.renderer import detect_backend
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import detect_backend
 
 FIX = os.path.join(os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests", "fixtures")
@@ -78,7 +78,7 @@ def html_of_cached():
 # A link on page 2, because a link is the ONLY thing a page draws now --
 # without one there is no html to watch change, and the probe would pass
 # for a document with nothing in it.
-from PdfPane.renderer import PageLink
+from PdfPane.core.renderer import PageLink
 v.links_by_page[1] = [PageLink(1, (70.0, 90.0, 300.0, 104.0), 2, None)]
 v._html.clear()
 

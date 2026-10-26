@@ -30,11 +30,12 @@ import tempfile
 import time
 import zlib
 
-import sublime
 import sublime_plugin
 
+from . import host as sublime
 from . import findui
 from . import overlay
+from . import printing
 from . import viewer as V
 from .renderer import encode_png, png_size, solid_png
 
@@ -332,7 +333,6 @@ def print_lines(back=None):
     html_print loads after PdfPane's takes Print from every tab until
     PdfPane reloads (README, R2), and this is where that shows.
     """
-    from . import printing
     lines = []
     if back is not None:
         cairo = back.tools.get("pdftocairo")
@@ -765,8 +765,8 @@ class PdfPaneProbePanelGrowthCommand(sublime_plugin.WindowCommand):
             print("PdfPane self-check: panel growth -- %-22s %r%s"
                   % (label, extent, grew))
 
-        widget = self.window.show_input_panel(
-            "Probe -- press shift+enter twice, then enter:", "",
+        widget = sublime.show_input_panel(
+            self.window, "Probe -- press shift+enter twice, then enter:", "",
             lambda text: report("on done"),
             lambda text: report("after a keystroke"), None)
         held.append(widget)
@@ -1033,7 +1033,8 @@ class _Check:
           % (self.base_w, base_h))
         # Zipped or unpacked decides whether there is a file on disk to point
         # a file:// URL at, which is half of section 2.
-        r("package           %s" % os.path.dirname(__file__))
+        # The package root, which holds boot.py and core/ (this folder).
+        r("package           %s" % os.path.dirname(os.path.dirname(__file__)))
 
         back = V.backend()
         if back is not None:
@@ -2669,8 +2670,8 @@ class _Check:
         # The input widget, measured and put away again rather than shown:
         # it takes the keyboard, and the report is what has the focus now.
         try:
-            widget = window.show_input_panel("PdfPane probe:", "", None,
-                                             None, None)
+            widget = sublime.show_input_panel(window, "PdfPane probe:",
+                                              "", None, None, None)
             measure(widget, "input widget")
         finally:
             window.run_command("hide_panel")

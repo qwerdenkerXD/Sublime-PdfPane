@@ -17,9 +17,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
-from PdfPane.renderer import detect_backend
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import detect_backend
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(os.path.realpath(os.path.join(HERE, "PdfPane")),
@@ -164,7 +164,7 @@ check("and neither does one with no raster", not anchors_of(2),
 # every anchor carries the same href, the press arrives with coordinates,
 # and _link_at decides -- and it survives only for the TOOLTIP, which
 # belongs to an element rather than to a point.
-from PdfPane.renderer import PageLink
+from PdfPane.core.renderer import PageLink
 
 span = tuple(v.line_boxes[1][8:12])
 v.links_by_page[1] = [PageLink(1, span, 2, None)]
@@ -311,7 +311,7 @@ check("and says why", "-synctex=1" in (v2.view._status.get("pdfpane_sync")
 # session, with the traceback going to a console nobody was watching. This
 # forces it.
 
-from PdfPane.renderer import ToolSpec
+from PdfPane.core.renderer import ToolSpec
 
 real_find_tool = V.find_tool
 V.find_tool = lambda name, override=None, probe_login_shell=True: ToolSpec(

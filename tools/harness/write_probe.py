@@ -29,10 +29,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.pdfpane as P
-from PdfPane.layout import Layout
-from PdfPane.renderer import PageAnnotation, RendererError, detect_backend
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import PageAnnotation, RendererError, detect_backend
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(os.path.realpath(os.path.join(HERE, "PdfPane")),
@@ -189,7 +189,7 @@ v.cache[0] = v.placeholder
 # ----------------------------------------------------------------------
 # 1. the gesture: a word, not a line
 # ----------------------------------------------------------------------
-import PdfPane.pdftext as pdftext
+import PdfPane.core.pdftext as pdftext
 page1 = pdftext.parse_xml(backend.stext(pdf, [1], "xml"))[0]
 line = page1.lines[0]
 scale = v.layout.page_size(0)[0] / v.layout.boxes[0].w_pt
@@ -918,7 +918,7 @@ check("and is the document again once the save is done",
 # annotation it holds stay as they were. Otherwise the next ctrl+s matches
 # a note on text that is no longer in the file, and the edit is dropped.
 import types
-import PdfPane.printing as PR
+import PdfPane.core.printing as PR
 
 pt_tmp = tempfile.mkdtemp()
 pt_pdf = os.path.join(pt_tmp, "print then save.pdf")

@@ -1,9 +1,10 @@
 # Driving the viewer without Sublime
 
-`viewer.py` and `pdfpane.py` import `sublime`, so the headless suite in
-`tests/` deliberately never touches them — `tests/run.py` asserts that
-`sublime` is *not* in `sys.modules`, which is what keeps `renderer.py`,
-`layout.py`, `pdftext.py` and `overlay.py` honest.
+`core/viewer.py` and `core/pdfpane.py` import `sublime` (through
+`core/host.py`), so the headless suite in `tests/` deliberately never touches
+them — `tests/run.py` asserts that `sublime` is *not* in `sys.modules`, which
+is what keeps `renderer.py`, `layout.py`, `pdftext.py` and `overlay.py`
+honest.
 
 That leaves the scheduler, the search state machine's interaction with the
 viewer, the html memo and the threading unexercised. Two real bugs shipped
@@ -44,8 +45,8 @@ A probe looks like this:
 
 ```python
 import sublime
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
 
 v = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
 v.layout = Layout([Box() for _ in range(20)], chrome=24.0)
@@ -177,7 +178,10 @@ job in flight — that is how the links race above was reproduced.
   PhantomSet is timed as the fake's and taken off every timing, so the
   numbers stay the viewer's own.
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
-  settings writes say anything new. 240 polls, 12.
+  settings writes say anything new. 240 polls, 12. And that a
+  `sublime.status_message` patched after the product's import is the one it
+  calls: `core/host.py` binds late (SUB+ G-7), so every probe's patch of the
+  stub reaches the code.
 - `hits_probe.py` — what a highlight band costs in phantom html at real
   densities (where `MAX_HIT_BANDS` comes from), and what one unreadable page
   costs the seven batched with it.
@@ -280,17 +284,19 @@ job in flight — that is how the links race above was reproduced.
   slides.pdf on a tab opened with its password: the export dropped the
   password until 2026-10-19 and failed on every encrypted document.
 
-- `loader_probe.py` — **what survives Sublime's plugin loader.** Every
-  top-level module through 4213's `reload_plugin` (a module already
-  imported is re-executed in place) in the order the console shows, then
-  viewer.py alone, pdfpane.py alone, the package again, disabled and
-  enabled (the package object kept, so the commands keep the pre-disable
-  viewer), and the reverse order: after each, a locked document's
-  `_open_failed`, in the viewer the commands use (`pdfpane.V`), keeps the
-  tab and asks for the password in place, through pdfpane's
-  `prompt_password` found at the call and given THAT tab (the save net's
-  K2). A value pdfpane.py assigned into viewer at its import was erased by
-  viewer's own turn at every start (rig F-HOOK).
+- `boot_probe.py` — **boot.py and core/ under Sublime 4213's real plugin
+  loader** (SUB+). The loader is Sublime's code and never in this repo: the
+  probe reads it from `PDFPANE_SUBLIME_PLUGIN` (the dev rig's 4213 copy of
+  `Lib/python314/sublime_plugin.py`) and, without it, prints "SKIPPED (no
+  PDFPANE_SUBLIME_PLUGIN)" and exits 0 -- which is how probes.sh runs it,
+  so its rows count only in a run with the variable set. With it, every row
+  runs on both unload orders (py314 pops the module first, py33 runs the
+  hook first), each in a fresh folder over a copy of the tree, or
+  `boot_probe.py ORDER ROW` runs one. A control row must fail as designed.
+  Its `start` row holds what `loader_probe.py` checked before core/ existed
+  (the save net's row 77): after the real loader, a locked document's
+  `_open_failed` keeps the tab and asks for its password in place, through
+  pdfpane's `prompt_password` found at the call and given THAT tab (K2).
 
 - `w1_timing.py` — W1's own steps timed (step 14): `python3 w1_timing.py
   <repo> <exact new folder> [MB ...]`, through `wsl.exe`, one mark, three

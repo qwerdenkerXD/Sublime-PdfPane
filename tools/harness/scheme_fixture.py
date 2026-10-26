@@ -44,10 +44,10 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.pdfpane as P
-from PdfPane import scheme
-from PdfPane.layout import Layout
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core import scheme
+from PdfPane.core.layout import Layout
 
 FAIL = []
 

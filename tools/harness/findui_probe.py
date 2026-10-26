@@ -46,13 +46,13 @@ import sublime
 import buffer_view
 from buffer_view import (STAND_IN, BufferView, RealPhantom, RealPhantomSet,
                          later)
-import PdfPane.viewer as V
-import PdfPane.findui as F
-import PdfPane.pdfpane as P
-import PdfPane.decoys as D
-import PdfPane.pdftext as T
-from PdfPane.layout import Layout
-from PdfPane.renderer import detect_backend
+import PdfPane.core.viewer as V
+import PdfPane.core.findui as F
+import PdfPane.core.pdfpane as P
+import PdfPane.core.decoys as D
+import PdfPane.core.pdftext as T
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import detect_backend
 
 sublime.Phantom = RealPhantom
 REPO = os.path.realpath(os.path.join(
@@ -2405,7 +2405,7 @@ F._vim = None
 
 # The self-check names the find UI in use, and why (step 7): what a report
 # from macOS or Linux, where the panel is unmeasured, most needs to say.
-import PdfPane.selfcheck as SC
+import PdfPane.core.selfcheck as SC
 s = Scene().walking()
 with contextlib.redirect_stdout(io.StringIO()):
     F.fall_back(s.view, "the evidence of a test")

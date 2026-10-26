@@ -88,7 +88,8 @@ try:
             began = time.monotonic()
             done = w1.apply_annotations(pdf, additions=[mark])
             times.append(time.monotonic() - began)
-            assert len(done.added) == 1 and not done.in_place_fallback
+            if len(done.added) != 1 or done.in_place_fallback:
+                raise RuntimeError("W1 did not append the one mark")
         print("%4d MB  %s s  (load %.1f)" % (mb, "  ".join(
             "%.2f" % t for t in times), os.getloadavg()[0]))
 finally:

@@ -39,7 +39,7 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 sys.path.insert(0, HERE)
 
 from test_renderer import (INHERITED, OUTLINE, ROTATED, SLIDES, PAGE_COUNTS,

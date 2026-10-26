@@ -32,9 +32,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
-from PdfPane.renderer import detect_backend
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import detect_backend
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(os.path.realpath(os.path.join(HERE, "PdfPane")),
@@ -154,7 +154,7 @@ shutil.copy(os.path.join(FIX, "inherited-box.pdf"), pdf)
 # A Highlight over three consecutive lines of page 1, so the multi-rect
 # case is real: one quad per line, which is what a reader dragging over a
 # paragraph in another editor produces.
-import PdfPane.pdftext as pdftext
+import PdfPane.core.pdftext as pdftext
 page1 = pdftext.parse_xml(backend.stext(pdf, [1], "xml"))[0]
 rows = [line.box for line in page1.lines[:3]]
 script = os.path.join(tmp, "w.js")
@@ -348,7 +348,7 @@ check("and nothing in it is selected -- it is a reading surface",
 # link, I get the link's tooltip and context. On click I follow the link."*
 # Both halves were ordering and both were ours: the press by the order the
 # lookups run in click(), the tooltip by the rank the band is emitted at.
-from PdfPane.renderer import PageLink
+from PdfPane.core.renderer import PageLink
 
 over = marked[0].rects[1]
 v.links_by_page = {0: [PageLink(0, (over[0] - 2.0, over[1] - 2.0,
@@ -388,7 +388,7 @@ v._html.clear()
 # reads nothing from the document. Driven through the command, because
 # what is being checked is the GATE as much as the copy -- an entry must
 # not be offered where it would refuse.
-import PdfPane.pdfpane as P
+import PdfPane.core.pdfpane as P
 
 # A command finds its Viewer through V.for_view, which reads V.VIEWERS --
 # and a Viewer built directly, as this probe does, never registers itself.
@@ -534,7 +534,7 @@ shutil.rmtree(tmp, ignore_errors=True)
 # tooltip showed one river of words -- and every edit and removal of such a
 # note silently matched nothing, the text compared not being the text in
 # the file.
-from PdfPane.renderer import PageAnnotation
+from PdfPane.core.renderer import PageAnnotation
 tmp2 = tempfile.mkdtemp()
 broken = os.path.join(tmp2, "breaks.pdf")
 shutil.copy(os.path.join(FIX, "inherited-box.pdf"), broken)

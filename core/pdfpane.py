@@ -14,14 +14,15 @@ import tempfile
 import threading
 import traceback
 
-import sublime
 import sublime_plugin
 
+from . import host as sublime
 from . import viewer as V
 from . import findui
 from . import renderer as R
 from . import pdftext
 from . import savenet
+from . import selfcheck
 
 # The build floor. minihtml's inline-block and text-align need 4085, the
 # measured facts are ST4-only, and Package Control will happily load this into
@@ -66,7 +67,7 @@ def offer_disable_auto_open(window):
         if index == 1:
             disable_auto_open()
 
-    window.show_quick_panel(items, chosen)
+    sublime.show_quick_panel(window, items, chosen)
 
 
 # How much of a file's tail is searched for /Encrypt. The key sits in the
@@ -202,8 +203,8 @@ def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
     # mask: the password is on screen as it is typed. There is no masked
     # input in the API to use instead, so the README says so rather than
     # pretending otherwise.
-    window.show_input_panel(
-        "%sPassword for %s:" % ("Wrong password. " if again else "", name), "",
+    sublime.show_input_panel(
+        window, "%sPassword for %s:" % ("Wrong password. " if again else "", name), "",
         lambda text: _check_password(window, path, back, text, proceed,
                                      on_cancel),
         None,
@@ -469,8 +470,8 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
             open_at(self.window, current, page)
             return
         start = os.path.dirname(current) if current else ""
-        self.window.show_input_panel(
-            "PDF path:", start + os.sep if start else "",
+        sublime.show_input_panel(
+            self.window, "PDF path:", start + os.sep if start else "",
             lambda p: open_at(self.window, os.path.expanduser(
                 os.path.expandvars(p.strip().strip('"'))), page),
             None, None)
@@ -1212,8 +1213,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
     # Where a refused save is pointed when the PDF cannot be held (the
     # T-child): under the package's own path, a zip once installed and a
     # folder two levels short unpacked. Both refuse the write and create
-    # nothing (measured, RC-B). Never the document's folder.
-    REFUSAL = savenet.refusal_path(os.path.dirname(os.path.abspath(__file__)))
+    # nothing (measured, RC-B). Never the document's folder. The package's
+    # root, not core/ where this file lives (SUB+ D-6'): the shapes RC-B
+    # measured are the root's.
+    REFUSAL = savenet.refusal_path(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     def _pdf_of(self, view):
         """The PDF this tab shows, from the SETTING rather than the Viewer.
 
@@ -2349,9 +2353,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         viewer = V.for_view(view)
         password = viewer.password if viewer is not None else None
         heir = V.hand_over(view)
-        # Each step guarded: a raise here would skip the heir's attach, and
-        # every other package's on_pre_close after this one, since 4213's
-        # run_view_callbacks catches nothing (F2).
+        # Each step guarded: a raise here would skip the heir's attach. (4213's
+        # sublime_plugin traps a listener's raise, prints it and runs the next
+        # listener -- measured -- but the rest of this hook is lost.)
         if viewer:
             for step in (lambda: findui.forget_view(view), viewer.close):
                 try:
@@ -2527,8 +2531,8 @@ class PdfPaneGotoPageCommand(PdfPaneBase):
         if page is not None:
             viewer.goto(int(page))
             return
-        self.view.window().show_input_panel(
-            "Go to page (1-%d):" % viewer.n_pages(),
+        sublime.show_input_panel(
+            self.view.window(), "Go to page (1-%d):" % viewer.n_pages(),
             str(viewer.current_page() + 1),
             lambda text: self._go(viewer, text), None, None)
 
@@ -3738,8 +3742,8 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 % ("cleared" if not text else "written"))
 
         def ask(window, initial):
-            widget = window.show_input_panel(caption, initial, done, None,
-                                             None)
+            widget = sublime.show_input_panel(window, caption, initial, done,
+                                              None, None)
             # Sublime hands back an input panel with its initial text
             # SELECTED. For the find query that is right, and findui.py
             # relies on it: the next thing typed replaces the query, which
@@ -4234,7 +4238,7 @@ class PdfPaneOutlineCommand(PdfPaneBase):
                 viewer.goto(entries[index][2], remember=False,
                             keep_place=False)
 
-        window.show_quick_panel(items, chosen, 0, start, previewed)
+        sublime.show_quick_panel(window, items, chosen, 0, start, previewed)
 
 
 def _outline_item(depth, title, page):
@@ -4339,8 +4343,8 @@ class PdfPaneExportPngCommand(PdfPaneBase):
             self._export(viewer, page, path)
             return
         stem = os.path.splitext(viewer.path)[0]
-        self.view.window().show_input_panel(
-            "Export page %d to:" % page, "%s-p%d.png" % (stem, page),
+        sublime.show_input_panel(
+            self.view.window(), "Export page %d to:" % page, "%s-p%d.png" % (stem, page),
             lambda p: self._export(viewer, page, p.strip().strip('"')),
             None, None)
 
@@ -4372,9 +4376,9 @@ class PdfPaneExportPngCommand(PdfPaneBase):
 
 
 # The self-check lives in selfcheck.py, which defines pdf_pane_selfcheck.
-# Sublime registers commands by class name across every module in the package,
-# so a second PdfPaneSelfcheckCommand here would shadow one of the two
-# arbitrarily depending on module load order.
+# Commands are registered by class name across every module of core/ (boot.py
+# exports them all), so a second PdfPaneSelfcheckCommand here would be two
+# classes of one name: core/__init__.plugins() refuses that as an ImportError.
 
 
 # ----------------------------------------------------------------- lifecycle
@@ -4458,7 +4462,6 @@ def plugin_unloaded():
     V.shutdown()
     # The self-check's own probe phantoms, which outlive the report tab.
     try:
-        from . import selfcheck
         selfcheck.forget_phantoms()
     except Exception as e:                      # pragma: no cover
         print("PdfPane: could not clear the self-check phantoms:", e)

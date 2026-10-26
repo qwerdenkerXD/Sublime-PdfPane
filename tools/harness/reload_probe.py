@@ -26,8 +26,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 from buffer_view import BufferView, RealPhantom
-import PdfPane.viewer as V
-from PdfPane.renderer import detect_backend
+import PdfPane.core.viewer as V
+from PdfPane.core.renderer import detect_backend
 
 sublime.Phantom = RealPhantom
 FIX = os.path.join(os.path.realpath(os.path.join(

@@ -40,8 +40,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-from PdfPane.layout import Layout
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
 from buffer_view import API, Phantoms, RealPhantom, RealPhantomSet
 
 FAIL = []

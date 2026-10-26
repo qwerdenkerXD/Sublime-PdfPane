@@ -32,10 +32,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.pdfpane as P
-from PdfPane.layout import Layout
-from PdfPane.renderer import PageLink, detect_backend
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import PageLink, detect_backend
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(os.path.realpath(os.path.join(HERE, "PdfPane")),
@@ -239,7 +239,7 @@ check("and opens the source it came from",
       str(view.window_.opened[:1]))
 
 # The gap between two spans: dead to a drawn target, live to a point.
-import PdfPane.pdftext as pdftext
+import PdfPane.core.pdftext as pdftext
 rows = sorted({(boxes[k * 4 + 1], boxes[k * 4 + 3])
                for k in range(len(boxes) // 4)})
 gap = None

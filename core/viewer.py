@@ -49,9 +49,9 @@ import time
 import traceback
 import uuid
 
-import sublime
 import sublime_plugin
 
+from . import host as sublime
 from . import overlay
 from . import pdftext
 from .layout import Layout
@@ -7472,6 +7472,10 @@ def open_pdf(window, path, transient=False, on_ready=None, password=None):
         lambda: _open_pdf(window, path, transient, on_ready, password), 0)
 
 
+#: This generation's own package object (PdfPane.core), captured at import.
+_package = sys.modules[__package__]
+
+
 def _prompt_password():
     """pdfpane.py's prompt_password(window, path, view), which asks for
     the password of the document a kept tab shows and opens THAT tab with
@@ -7481,15 +7485,19 @@ def _prompt_password():
     -- pdfpane imports viewer -- and a locked document reaches its failure
     here, not there. Until 2026-10-17 pdfpane.py assigned it into this
     module at its import instead, and Sublime's loader then re-ran this
-    module's top level: it imports every file of the package in
-    alphabetical order, and a module already imported -- this one, by
-    findui and pdfpane -- is re-executed in place (reload_plugin ->
-    importlib.reload), so `prompt_password = None` ran again after the
-    assignment and the prompt below never asked after a start (rig
-    F-HOOK, 4213; tools/harness/loader_probe.py).
+    module's top level when every module was top level, so the prompt
+    below never asked after a start (rig F-HOOK, 4213). Nothing in core/ is
+    re-run in place now (boot.py imports the generation whole), and
+    tools/harness/boot_probe.py's `start` row asks through the real loader.
+
+    Through this generation's own package object, never through
+    sys.modules, nor a call-time `from . import`, which resolves the package
+    there: a staged generation may stand in sys.modules, or none while
+    PdfPane is off (judge J-1), and a late call of a stopped generation
+    must not reach the next one's pdfpane.
     """
-    pdfpane = sys.modules.get(__name__.rpartition(".")[0] + ".pdfpane")
-    return getattr(pdfpane, "prompt_password", None)
+    return getattr(getattr(_package, "pdfpane", None), "prompt_password",
+                   None)
 
 
 def _open_pdf(window, path, transient, on_ready, password=None):
@@ -8581,3 +8589,29 @@ def shutdown():
             print("PdfPane: shutdown:", e)
     VIEWERS.clear()
     save_places()
+
+
+# ------------------------------------------------------ the reload's hand-over
+
+#: The carry's plain types (SUB+ C-11'): nothing of a generation's own
+#: classes may cross into the next one, which has its own. By EXACT type: a
+#: subclass of one of these -- pdftext.Flags is a namedtuple, a tuple of this
+#: generation's class -- is not plain (an isinstance test lets it through).
+_PLAIN = (type(None), bool, int, float, str, bytes)
+
+
+def _require_plain(value, where):
+    """`value`, if it is plain data all the way down; else TypeError."""
+    kind = type(value)
+    if kind in _PLAIN:
+        return value
+    if kind in (list, tuple):
+        for item in value:
+            _require_plain(item, where)
+        return value
+    if kind is dict:
+        for key, item in value.items():
+            _require_plain(key, where)
+            _require_plain(item, where)
+        return value
+    raise TypeError("PdfPane: %s carries a %s" % (where, kind.__name__))

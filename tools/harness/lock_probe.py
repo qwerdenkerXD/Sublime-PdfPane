@@ -13,9 +13,9 @@ one probe the prompt itself makes.
 import os, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.pdfpane as P
-from PdfPane.renderer import detect_backend, PasswordRequired
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core.renderer import detect_backend, PasswordRequired
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
 SRC = os.path.join(REPO, "tests", "fixtures", "slides.pdf")
@@ -157,8 +157,8 @@ if win.asked:
 # this. tests/test_renderer.py reproduces the mechanism; this reproduces
 # the symptom.
 import importlib
-import PdfPane.renderer
-importlib.reload(PdfPane.renderer)
+import PdfPane.core.renderer
+importlib.reload(PdfPane.core.renderer)
 
 del win.asked[:]
 del opened[:]

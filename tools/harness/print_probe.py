@@ -253,7 +253,7 @@ check("T13 and with no Default at all: the plain message, no exception",
       repr(raised))
 sys.modules["Default.html_print"] = default_module
 
-import PdfPane.selfcheck as SC
+import PdfPane.core.selfcheck as SC
 
 
 def winner_line():
@@ -266,7 +266,7 @@ before = winner_line()
 sublime_plugin.text_command_classes.append(Later)
 after = winner_line()
 check("T13 the self-check names the winner: PdfPane's",
-      "PdfPane.printing" in before, before)
+      "PdfPane.core.printing" in before, before)
 check("T13 and after a later html_print, that one",
       "Later.package" in after, after)
 check("T13 the self-check says PdfPane's html_print is defined",

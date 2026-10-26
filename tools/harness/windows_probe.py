@@ -27,9 +27,9 @@ import unittest.mock as mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-import PdfPane.viewer as V
-import PdfPane.synctex as synctex
-from PdfPane.renderer import ToolSpec
+import PdfPane.core.viewer as V
+import PdfPane.core.synctex as synctex
+from PdfPane.core.renderer import ToolSpec
 
 TEX = r"C:\Users\Franz-Eric Sill\Documents\Git Repos\project\misc\guide.tex"
 PDF = r"C:\Users\Franz-Eric Sill\Documents\Git Repos\project\misc\guide.pdf"

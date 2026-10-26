@@ -25,7 +25,7 @@ import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "core"))
 
 import decoys
 from decoys import (CURRENT, HOST_SPACE, NEXT, NOWHERE, PREV, SENTINEL,
@@ -295,7 +295,8 @@ class TestWitness(unittest.TestCase):
         `sre_parse` on a new Python; the import tries `re._parser` first."""
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         proc = subprocess.run([sys.executable, "-W", "error", "-c", "import decoys"],
-                              cwd=ROOT, env=env, capture_output=True, text=True,
+                              cwd=os.path.join(ROOT, "core"), env=env,
+                              capture_output=True, text=True,
                               timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 

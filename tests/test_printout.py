@@ -18,7 +18,8 @@ import warnings
 import pathlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+CORE = os.path.join(os.path.dirname(HERE), "core")
+sys.path.insert(0, CORE)
 
 import printout as P
 
@@ -218,7 +219,7 @@ class TestPageUrl(unittest.TestCase):
                 "file://server/share/Temp/print.html")
 
     def test_printing_hands_the_browser_exactly_that(self):
-        with open(os.path.join(os.path.dirname(HERE), "printing.py"),
+        with open(os.path.join(CORE, "printing.py"),
                   encoding="utf-8") as f:
             source = f.read()
         self.assertEqual(source.count(".as_uri()"), 1)

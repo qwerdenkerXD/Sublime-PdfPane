@@ -26,8 +26,7 @@ right.
 
 import traceback
 
-import sublime
-
+from . import host as sublime
 from . import decoys
 from . import pdftext
 from . import viewer as V
@@ -2160,8 +2159,8 @@ class Prompt:
         if text is None:
             text = viewer.search.query if viewer.search else ""
         self.release()                  # the mark, off whatever held it
-        self.widget = self.window.show_input_panel(
-            self.caption(), text, self.done, self.typed, self.cancelled)
+        self.widget = sublime.show_input_panel(
+            self.window, self.caption(), text, self.done, self.typed, self.cancelled)
         if self.widget is not None:
             settings = self.widget.settings()
             for key, value in self.SETTINGS.items():
