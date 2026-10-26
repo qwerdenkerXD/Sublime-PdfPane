@@ -3332,8 +3332,15 @@ class TestAStuckTab(unittest.TestCase):
         self.assertIn("savenet.holds(name)", resting)
         self.assertNotIn("own_name", resting)
         post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
-        self.assertLess(post.index("if gap.kind == 'stuck':"),
+        # D-4''' rule 5 by structure: the stuck post returns before
+        # the adoption and the skipped views' attach (review F3).
+        self.assertLess(post.index("if gap.kind == 'stuck':\n    return "
+                                   "self._put_back_stuck(view)"),
                         post.index("self._attach_adopted"))
+        self.assertLess(post.index("return self._put_back_stuck(view)"),
+                        post.index("self._attach_skipped(gap)"))
+        self.assertNotIn("gap.kind == 'stuck'",
+                         _code(self.PDFPANE["PdfPaneListener._attach_skipped"]))
 
     def test_the_key_says_s6s_line_on_a_stuck_tab(self):
         """ctrl+s on a stuck tab starts no save (BX-6, S-6)."""
@@ -3807,7 +3814,8 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         resting = [ast.unparse(n) for n in
                    _statements(self.PDFPANE["_resting_name"])]
         self.assertEqual(resting, [
-            "if gap.kind == 'held' and gap.holds:\n    return view.file_name()",
+            "if gap.kind == 'held' and gap.holds:\n    return view.file_name() or "
+            "PdfPaneListener.REFUSAL",
             "if gap.kind == 'diverted' and gap.decoy:\n    return gap.decoy",
             "return PdfPaneListener.REFUSAL"])
         self.assertIn("for other in buffer_views(view):",

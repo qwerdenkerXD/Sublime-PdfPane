@@ -2323,11 +2323,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         _attach_adopted's. A completed save's clean views are read back at
         once, now that a Viewer tracks the read (as _undivert does for a tab
         that had one at the finish). Nothing for a stopped generation, whose
-        save hooks outlive a failed start, and nothing for a stuck tab's
-        record."""
+        save hooks outlive a failed start. A stuck tab's record never gets
+        here: its post returns at _put_back_stuck first (pinned)."""
         if sublime.retired:
-            return
-        if gap.kind == "stuck":
             return
         adopted = gap.adopted[0] if gap.adopted is not None else None
         try:
@@ -4718,7 +4716,9 @@ def _resting_name(view, gap):
     anything else -- a refusal at the T-child, 15b, a Save As in flight, a
     stuck save -- REFUSAL."""
     if gap.kind == "held" and gap.holds:
-        return view.file_name()
+        # Its name exactly -- or REFUSAL if it has none: a three-item mark
+        # with no name would be read as no mark (review F4).
+        return view.file_name() or PdfPaneListener.REFUSAL
     if gap.kind == "diverted" and gap.decoy:
         return gap.decoy
     return PdfPaneListener.REFUSAL

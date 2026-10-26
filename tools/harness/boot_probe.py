@@ -126,6 +126,8 @@ ROWS = [
     ("fallback-carried", "pass"),
     ("backend-carried", "pass"),
     ("start-raises-carried", "pass"),
+    ("saving-rebuild-stuck-clone", "pass"),
+    ("stuck-held-nameless", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -564,11 +566,14 @@ def fake_holds():
     net.writes_denied = lambda path, *a, **k: path in DENIED
 
 
-def write(view):
+def write(view, target=False):
     """Sublime's write of the buffer to its name: none for no name (a Save
     As dialog), refused where its folder is missing (REFUSAL, RC-B) or the
-    file is held against writes (IX, 15b); else the page lines land."""
-    target = view.file_name()
+    file is held against writes (IX, 15b); else the page lines land.
+    `target`: the name the pres left (save()), which a retarget after them
+    does not move (BX-8)."""
+    if target is False:
+        target = view.file_name()
     if target is None:
         print("  save: %d is unnamed -> Save As dialog prefilled %r, nothing "
               "written" % (view.id(), view.name()))
@@ -610,9 +615,12 @@ def save(view, inside=None, clean_at_post=False):
     for other in views:
         sublime_plugin.on_pre_save(other.id())
     sublime.drain()
+    # The destination is fixed at the pre (BX-8): a retarget after it does
+    # not move the write.
+    target = view.file_name()
     if inside is not None:
         inside()
-    written = write(view)
+    written = write(view, target)
     if written is not None and clean_at_post:
         for other in views:
             other.dirty = False
@@ -3402,6 +3410,59 @@ elif ROUTE == "start-raises-carried":
     settle(loaded)
     check("the undo crossed the failed start", undo_state(TAB2) == before,
           (undo_state(TAB2), before))
+
+
+# ============================================== step 3's review: F3, F4
+
+elif ROUTE == "saving-rebuild-stuck-clone":
+    # Assertion (2)'s stuck-clone arm (review F3, the reviewer's row): a
+    # stuck buffer split -- a keyed clone with no Viewer -- its stuck save
+    # open, rebuild_views running inside it (the clone recorded as skipped
+    # for saving), then the post: nothing of the buffer is attached.
+    clone = View(WIN, P1, buf=TAB1.buf)
+    settle(lambda: loaded_tab(TAB1))
+    add_mark(TAB1)
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    plant_stuck(TAB1, REFUSAL, REFUSAL)
+    live().viewer.VIEWERS.pop(clone.id(), None)
+    TAB1.dirty = True
+    state = {}
+
+    def inside():
+        live().viewer.rebuild_views()
+        gap = live().viewer.SAVES.get(TAB1.buffer_id())
+        state["kind"] = gap and gap.kind
+        state["skipped"] = list(gap.skipped) if gap else None
+    TAB1.retarget(P1 + ".target")       # an API save: REFUSAL is RC-S's
+    save(TAB1, inside)
+    sublime.drain()
+    check("the stuck record recorded the clone as skipped",
+          state["kind"] == "stuck" and clone.id() in (state["skipped"] or ()),
+          state)
+    check("after the stuck post, no Viewer on either view",
+          TAB1.id() not in live().viewer.VIEWERS
+          and clone.id() not in live().viewer.VIEWERS,
+          list(live().viewer.VIEWERS))
+
+elif ROUTE == "stuck-held-nameless":
+    # Review F4: a held save whose tab has no name at the reload (the name
+    # gone mid-save): its resting name is REFUSAL, never None, so the mark
+    # is still a mark and the tab still stuck.
+    fake_holds()
+    add_mark(TAB1)
+    held_on(TAB1)
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+
+    def inside():
+        TAB1._file = None                   # the name gone inside the save
+        sublime_plugin.reload_plugin(PKG + ".boot")
+    save(TAB1, inside)
+    settle(lambda: loaded_tab(TAB2))
+    sublime.drain()
+    check("its mark rests at REFUSAL", mark_of(TAB1) is not None
+          and mark_of(TAB1)[2:] == [REFUSAL], mark_of(TAB1))
+    check("and the tab is stuck", is_stuck(TAB1, P1),
+          (TAB1.name(), mark_of(TAB1)))
 
 if ROUTE.startswith("stuck-"):
     # B30, after every stuck-* row: every stuck tab's name is safe with no
