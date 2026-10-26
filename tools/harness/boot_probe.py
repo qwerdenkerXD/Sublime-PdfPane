@@ -128,6 +128,8 @@ ROWS = [
     ("start-raises-carried", "pass"),
     ("saving-rebuild-stuck-clone", "pass"),
     ("stuck-held-nameless", "pass"),
+    ("rv-kept-carried", "pass"),
+    ("rv-stuck-twice", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -518,7 +520,15 @@ def reload_boot():
     except Exception as e:
         say("  reload_plugin raised (Sublime prints it)",
             "%s: %s" % (type(e).__name__, e))
+    keep_fake_holds()
     sublime.drain()
+
+
+def keep_fake_holds():
+    """The OS answers holds() alike in every generation: once a row has
+    faked the handles, a new generation's savenet gets the same fake."""
+    if FAKE_HOLDS[0] and live() is not None:
+        fake_holds()
 
 
 def off():
@@ -543,10 +553,14 @@ OFF = " (PdfPane is off)"
 PLAIN_TEXT = "Packages/Text/Plain text.tmLanguage"
 
 
+FAKE_HOLDS = [False]
+
+
 def fake_holds():
     """IX's holds as savenet takes them on Windows, in the LIVE generation's
     savenet (a new generation imports its own: install again after a
     reload)."""
+    FAKE_HOLDS[0] = True
     net = live().savenet
 
     def hold(path, create=None):
@@ -2316,6 +2330,48 @@ elif ROUTE == "host-late-line":
     check("Go to page's answer says the K-8 line, once",
           STATUS.count(LATE) == 1, STATUS)
 
+    # Review F6: his own actions' work, done on its thread, its delivery
+    # waiting in the UI queue when a reload comes. (A worker still running
+    # then ends at its stopped generation's scratch folder, G-5: it never
+    # delivers.) Each worker is held back here, run, and then the reload.
+    def held_workers(core):
+        works = []
+        core.pdfpane.threading = types.SimpleNamespace(
+            Thread=lambda target, daemon=True: types.SimpleNamespace(
+                start=lambda: works.append(target)))
+        return works
+
+    def late(work):
+        del STATUS[:]
+        work()                  # done; its delivery waits in the UI queue
+        reload_boot()           # and the reload comes before it runs
+        settle(loaded)
+    E = encrypted("e.pdf")
+    OLD = live()
+    works, opened = held_workers(OLD), []
+    OLD.pdfpane.unlock(WIN, E, lambda pw: opened.append(pw))
+    sublime.drain()                          # with_backend's answer
+    late(works[0])
+    check("unlock's probe answer after a reload: K-8, nothing opened",
+          STATUS.count(LATE) == 1 and not opened and WIN.panel is None,
+          (STATUS, opened))
+    OLD = live()
+    works = held_workers(OLD)
+    OLD.pdfpane.PdfPaneExtractTextCommand(TAB2).run(None)
+    tabs = len(WIN.views())
+    late(works[0])
+    check("Copy as text's result after a reload: K-8, no tab made",
+          STATUS.count(LATE) == 1 and len(WIN.views()) == tabs, STATUS)
+    OLD = live()
+    works = held_workers(OLD)
+    png = os.path.join(FILES, "page.png")
+    OLD.pdfpane.PdfPaneExportPngCommand(TAB2)._export(
+        OLD.viewer.VIEWERS[TAB2.id()], 1, png)
+    late(works[0])
+    check("an export after a reload: its own line (written), not K-8",
+          "PdfPane: wrote %s" % png in STATUS and LATE not in STATUS
+          and os.path.exists(png), STATUS)
+
 elif ROUTE == "late-callback":
     # Late calls of the stopped generation's makers, after a reload: a
     # queued open (its timer) makes nothing, silently; a direct call makes
@@ -2679,6 +2735,7 @@ elif ROUTE == "stuck-held":
     def inside():
         state["held"] = dict(HELD)
         sublime_plugin.reload_plugin(PKG + ".boot")
+        keep_fake_holds()
         state["after"] = dict(HELD)
     save(TAB1, inside)
     settle(lambda: loaded_tab(TAB2))
@@ -2812,6 +2869,13 @@ elif ROUTE == "stuck-save":
     check("no page lines anywhere but the decoy and notes.txt", all(
         path in (decoy, notes.file_name()) for _vid, path in WRITTEN),
         WRITTEN)
+    # Review F2 (b): a post whose record died with its generation (a reload
+    # inside the tab's own refused save) puts it back at its resting name.
+    plant_stuck(TAB2, REFUSAL, decoy)
+    sublime_plugin.on_post_save(TAB2.id())
+    sublime.drain()
+    check("a post with no record: back at its resting name (the decoy)",
+          TAB2.file_name() == decoy, TAB2.file_name())
     # The belt: a held tab whose hold is gone rests at REFUSAL.
     del HELD[8001]
     TAB1.dirty = True
@@ -3075,9 +3139,10 @@ elif ROUTE == "password-never-off":
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     plant("core/layout.py", *BROKEN)
     reload_boot()                           # vouched, and no core
-    check("no core: the hand-over waits, the password in it", live() is None
-          and handoff() is not None and handoff()["views"][TABE.id()].get(
-              "password") == PASSWORD)
+    check("no core: the hand-over waits, and holds no password (F9: to him "
+          "PdfPane is off)", live() is None and handoff() is not None
+          and "password" not in handoff()["views"][TABE.id()],
+          handoff() and handoff()["views"][TABE.id()].keys())
     off()
     check("the off strips it from the waiting hand-over",
           "password" not in handoff()["views"][TABE.id()],
@@ -3087,6 +3152,19 @@ elif ROUTE == "password-never-off":
     check("on: e.pdf asks for its password", settle(
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
         10), WIN.panel and WIN.panel["caption"])
+    WIN.enter(PASSWORD)
+    settle(lambda: loaded_tab(TABE), 10)
+    # A failed start after a vouched reload (F9): its tabs shown as off, so
+    # the carry it took holds no password either.
+    START_PLANT = ("    V.judge_all()\n",
+                   "    V.judge_all()\n"
+                   "    raise RuntimeError('planted: the start raises')\n")
+    plant("core/pdfpane.py", *START_PLANT)
+    reload_boot()                           # vouched, and the start raises
+    check("a failed start: its carry holds no password",
+          live() is not None and TABE.id() in live().viewer._carried
+          and "password" not in live().viewer._carried[TABE.id()],
+          live() and live().viewer._carried.get(TABE.id(), {}).keys())
 
 elif ROUTE == "made-saved":
     # One field that cannot be carried is left out with its line; the
@@ -3463,6 +3541,49 @@ elif ROUTE == "stuck-held-nameless":
           and mark_of(TAB1)[2:] == [REFUSAL], mark_of(TAB1))
     check("and the tab is stuck", is_stuck(TAB1, P1),
           (TAB1.name(), mark_of(TAB1)))
+
+
+elif ROUTE == "rv-kept-carried":
+    # Review F1 (the reviewer's row): a tab whose Viewer crossed one vouched
+    # reload as a carry, its PDF gone meanwhile: the first rebuild keeps it
+    # ("not there right now"), its carry untaken. A second vouched reload
+    # does not retry it: it is a kept tab, whatever its carry (C-9).
+    settle(lambda: loaded_tab(TAB1))
+    os.rename(P1, P1 + ".away")
+    said1 = console(lambda: (reload_boot(), settle(lambda: False, 3)))
+    check("first vouched reload: v.pdf not there right now",
+          "not there right now" in said1)
+    check("its carry was never taken", TAB1.id() in live().viewer._carried)
+    said2 = console(lambda: (reload_boot(), settle(lambda: False, 3)))
+    check("second vouched reload: v.pdf not retried, no line again",
+          "not there right now" not in said2, said2[-300:])
+    os.rename(P1 + ".away", P1)
+
+elif ROUTE == "rv-stuck-twice":
+    # Review F2 (the reviewer's row): a held stuck tab, its stuck save's pre
+    # in generation B, and a vouched reload inside THAT save: the mark stays
+    # the earlier generation's, resting at v.pdf, and the post with no
+    # record puts the tab back there; C's own refused save rests it there.
+    fake_holds()
+    add_mark(TAB1)
+    held_on(TAB1)
+    save(TAB1, inside=lambda: (sublime_plugin.reload_plugin(PKG + ".boot"),
+                               fake_holds()))
+    settle(lambda: loaded_tab(TAB2))
+    sublime.drain()
+    check("stuck at v.pdf", TAB1.file_name() == P1 and is_stuck(TAB1, P1),
+          (TAB1.file_name(), mark_of(TAB1)))
+    TAB1.dirty = True
+    save(TAB1, inside=lambda: (sublime_plugin.reload_plugin(PKG + ".boot"),
+                               fake_holds()))
+    sublime.drain()
+    check("the reload inside its own refused save: the mark still rests at "
+          "v.pdf, and its post put it back there", mark_of(TAB1)[2:] == [P1]
+          and TAB1.file_name() == P1, (TAB1.file_name(), mark_of(TAB1)))
+    TAB1.dirty = True
+    save(TAB1)
+    check("C's own refused save rests it at v.pdf (A''''s held price)",
+          TAB1.file_name() == P1 and is_stuck(TAB1, P1), TAB1.file_name())
 
 if ROUTE.startswith("stuck-"):
     # B30, after every stuck-* row: every stuck tab's name is safe with no

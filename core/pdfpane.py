@@ -184,11 +184,12 @@ def _check_password(window, path, back, password, proceed, on_cancel=None):
         # `again` is what tells the reader their password was refused rather
         # than that the document simply wants one: the first probe carries no
         # password, so only a later one can be wrong.
+        # His typed password's answer: K-8 if it comes too late (F6).
         sublime.set_timeout(
             lambda: _ask_password(window, path, back, proceed,
                                   again=password is not None,
                                   on_cancel=on_cancel)
-            if wrong else proceed(password), 0)
+            if wrong else proceed(password), 0, late_line=True)
 
     threading.Thread(target=work, daemon=True).start()
 
@@ -1370,12 +1371,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         for the tab is still stuck. Then K0. An old post that ends the
         record early is safe: Sublime's write in flight still fails at
         REFUSAL (BX-8)."""
-        name = self._resting(view)
-        try:
-            if view.file_name() != name:
-                view.retarget(name)
-        except Exception:
-            traceback.print_exc()
         self._stuck_post(view)
         try:
             V.say_stuck(view)
@@ -1395,15 +1390,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
             traceback.print_exc()
         return self.REFUSAL
 
-    @staticmethod
-    def _stuck_post(view):
-        """K0 at a post of a stuck buffer (attack rest F3 (b)): its write has
-        landed or failed, and a clean tab of it with unwritten marks must
-        read dirty, so a close asks."""
+    def _stuck_post(self, view):
+        """A post of a stuck buffer: its stuck record's last, or one whose
+        record died with its generation (a reload inside the stuck tab's own
+        refused save, review F2 (b)). That save's write has ended (R1), at
+        REFUSAL where its pre put it (BX-8). So the tab goes back at its
+        resting name (_resting: the mark's, holds() re-asked as a belt), by
+        a plain retarget, unless it is named there already; then K0 (attack
+        rest F3 (b)): a clean tab with unwritten marks reads dirty, so a
+        close asks."""
         try:
-            if V.stuck(view):
-                for other in V.buffer_views(view):
-                    V.keep_dirty(other)
+            if not V.stuck(view):
+                return
+        except Exception:
+            traceback.print_exc()
+            return
+        try:
+            name = self._resting(view)
+            if view.file_name() != name:
+                view.retarget(name)
+        except Exception:
+            traceback.print_exc()
+        try:
+            for other in V.buffer_views(view):
+                V.keep_dirty(other)
         except Exception:
             traceback.print_exc()
 
@@ -2277,8 +2287,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         again (_read_cause_again)."""
         gap = V.SAVES.get(view.buffer_id())
         if gap is None:
-            # A save of a stuck buffer that began under a generation that is
-            # gone ends here, with no record (S-4): K0 only.
+            # A save of a stuck buffer whose record died with its generation
+            # ends here: the put-back that record's post would have made,
+            # then K0.
             self._stuck_post(view)
             return
         gap.entries -= 1
@@ -4499,7 +4510,9 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
             # letters -- see pdftext.for_export.
             body = pdftext.for_export("\n".join(
                 "=== page %d ===\n%s" % (n, text.get(n, "")) for n in pages))
-            sublime.set_timeout(lambda: self._show(window, viewer, body), 0)
+            # His command's result: no tab made after a reload, so K-8 (F6).
+            sublime.set_timeout(lambda: self._show(window, viewer, body), 0,
+                                late_line=True)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -4570,7 +4583,10 @@ class PdfPaneExportPngCommand(PdfPaneBase):
                 message = "PdfPane: wrote %s" % path
             except Exception as e:
                 message = "PdfPane: export failed: %s" % e
-            sublime.set_timeout(lambda: sublime.status_message(message), 0)
+            # The PNG is written (or not) already: a late delivery says what
+            # happened, its own message, not K-8's "nothing changed" (F6).
+            sublime.set_timeout(lambda: sublime.status_message(message), 0,
+                                late_line=message)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -4743,7 +4759,10 @@ def _leave_open_saves():
     for window in sublime.windows():
         for view in window.views(include_transient=True):
             gap = V.SAVES.get(view.buffer_id())
-            if gap is None:
+            # A stuck record writes no mark (S-5): its buffer's is the
+            # earlier generation's, with its resting name, and stays so --
+            # stuck under the next generation too (review F2 (a)).
+            if gap is None or gap.kind == "stuck":
                 continue
             steps = [lambda: V.rest_mark(view, _resting_name(view, gap))]
             if gap.kind == "held" and not gap.holds:

@@ -68,12 +68,16 @@ def _live(callback, late=None):
 
 def _late_line(late_line):
     """`late` for a timer: K-8 when `late_line` is True, or a function that
-    answers True when the late call comes (whether a command waits)."""
+    answers True when the late call comes (whether a command waits); a str
+    is the delivery's own message, said instead, for an effect already made
+    (an export written: K-8's "nothing changed" would be false)."""
     if not late_line:
         return None
 
     def late(*_args):
-        if late_line is True or late_line():
+        if isinstance(late_line, str):
+            say_late(line=late_line)
+        elif late_line is True or late_line():
             say_late()
     return late
 

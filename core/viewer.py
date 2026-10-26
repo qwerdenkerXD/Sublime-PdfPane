@@ -7887,14 +7887,16 @@ def rebuild_views():
                 # recorded here (D-4''').
                 SAVES[view.buffer_id()].skipped.append(view.id())
                 continue
-            if view.id() in _tried_before and view.id() not in _carried:
+            if view.id() in _tried_before and view.id() not in _viewed_before:
                 # A tab kept before a vouched reload (C-9): its file was not
                 # there, or it is locked. Not retried, not asked again; his
                 # activation or PdfPane: Reload does that (Q-ACT). Its K0
                 # still holds. The test reads the attempts the reload
                 # carried, not this generation's own: a tab tried meanwhile
                 # ("no renderer yet" before discovery answered) is the one
-                # this rebuild is for.
+                # this rebuild is for. A view that had a Viewer in the
+                # generation before is no kept tab, whatever its carry
+                # (review F1).
                 keep_dirty(view)
                 continue
             _rebuild_one(view)
@@ -9113,6 +9115,13 @@ def carry_in(views):
     _carried.update(views or {})
 
 
+def drop_passwords():
+    """L-7''' (3), review F9: a start that failed shows its tabs as off,
+    so the carry it was handed holds no password any more."""
+    for carry in _carried.values():
+        carry.pop("password", None)
+
+
 def drop_carry(view):
     """A view closed: its carry, if it was never taken, goes (C-10)."""
     _carried.pop(view.id(), None)
@@ -9128,22 +9137,25 @@ def carry_kept():
     _locked as sorted lists, _failed_at as a dict (sets are not plain)."""
     open_now = _open_view_ids()
     return {"tried": sorted(_tried & open_now),
+            "viewed": sorted(set(VIEWERS) & open_now),
             "locked": sorted(_locked & open_now),
             "failed_at": {view_id: list(state) if state is not None
                           else None for view_id, state in _failed_at.items()
                           if view_id in open_now}}
 
 
-#: The views the generation before this one had tried, as a vouched reload
-#: carried them (C-9): those of them with no carry -- kept tabs -- are not
-#: retried by rebuild_views.
+#: The views the generation before this one had tried, and those that had a
+#: Viewer there, as a vouched reload carried them (C-9): a view tried and
+#: never viewed is a kept tab, and rebuild_views does not retry it.
 _tried_before = set()
+_viewed_before = set()
 
 
 def take_kept(carry):
     if not carry:
         return
     _tried_before.update(carry.get("tried", ()))
+    _viewed_before.update(carry.get("viewed", ()))
     _tried.update(carry.get("tried", ()))
     _locked.update(carry.get("locked", ()))
     _failed_at.update({view_id: tuple(state) if state is not None else None

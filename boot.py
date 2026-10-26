@@ -479,6 +479,9 @@ def _vouched():
 
 def plugin_loaded():
     if _core is None:
+        # To him PdfPane is off: no password is held in the hand-over still
+        # waiting (L-7''' (1), review F9; his S-7 answer).
+        _step(lambda: _strip_passwords(_package().__dict__.get(HANDOFF)))
         print("PdfPane: the code did not import, so every PdfPane tab stays "
               "off its PDF until it does.\n" + _error)
         _detach_all()                       # restored tabs come back named
@@ -499,6 +502,7 @@ def plugin_loaded():
         # registered until the next unload, and their save hooks still
         # guard, but no timer or panel of it runs, and nothing new opens.
         _step(_core.viewer.shutdown)
+        _step(_core.viewer.drop_passwords)      # F9: shown as off
         _detach_all()
         sublime.status_message("PdfPane: the code did not start -- see the "
                                "console")
@@ -532,8 +536,14 @@ def _hand_over(vouched):
         if _core is not None:
             setattr(package, HANDOFF, _core.pdfpane.carry_out(vouched))
     elif not vouched:
-        for carry in (waiting.get("views") or {}).values():
-            carry.pop("password", None)
+        _strip_passwords(waiting)
+
+
+def _strip_passwords(handoff):
+    """Every tab's password out of a hand-over (his S-7 answer: never held
+    while PdfPane is off)."""
+    for carry in ((handoff or {}).get("views") or {}).values():
+        carry.pop("password", None)
 
 
 def _step(work, fallback=None):

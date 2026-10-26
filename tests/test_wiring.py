@@ -3209,6 +3209,9 @@ class TestTheRetiredGeneration(unittest.TestCase):
                         k.arg == "late_line" for k in node.keywords):
                     passing.append((module, ast.unparse(node.func)))
         self.assertEqual(sorted(passing), [
+            ("pdfpane.py", "sublime.set_timeout"),   # unlock's answer (F6)
+            ("pdfpane.py", "sublime.set_timeout"),   # Copy as text's _show
+            ("pdfpane.py", "sublime.set_timeout"),   # export: its own line
             ("selfcheck.py", "V.with_backend"),
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),
@@ -3324,9 +3327,16 @@ class TestAStuckTab(unittest.TestCase):
     def test_the_put_back_is_the_marks_name_with_holds_as_a_belt(self):
         """S-5 (A'''): a plain retarget to the mark's resting name,
         never name_tab; holds() asked of exactly that string."""
-        back = _code(self.PDFPANE["PdfPaneListener._put_back_stuck"])
+        back = _code(self.PDFPANE["PdfPaneListener._stuck_post"])
         self.assertIn("view.retarget(name)", back)
+        self.assertIn("if view.file_name() != name:", back)
         self.assertNotIn("name_tab", back)
+        self.assertIn("self._stuck_post(view)",
+                      _code(self.PDFPANE["PdfPaneListener._put_back_stuck"]))
+        # Review F2 (a): the unload leaves a stuck record's mark as it is.
+        self.assertIn("if gap is None or gap.kind == 'stuck':\n"
+                      "            continue",
+                      _code(self.PDFPANE["_leave_open_saves"]))
         resting = _code(self.PDFPANE["PdfPaneListener._resting"])
         self.assertIn("name = V.resting_name(view)", resting)
         self.assertIn("savenet.holds(name)", resting)
@@ -3434,7 +3444,14 @@ class TestTheHandOff(unittest.TestCase):
         self.assertIn("_CARRY + (_CARRY_VOUCHED if vouched else ())", out)
         self.assertIn("carry.pop('password', None)", out)
         hand = _code(self.BOOT["_hand_over"])
-        self.assertIn("carry.pop('password', None)", hand)
+        self.assertIn("elif not vouched:\n    _strip_passwords(waiting)", hand)
+        self.assertIn("carry.pop('password', None)",
+                      _code(self.BOOT["_strip_passwords"]))
+        # Review F9: and at a load with no core, and at a failed start.
+        loaded = _code(self.BOOT["plugin_loaded"])
+        self.assertIn("_strip_passwords(_package().__dict__.get(HANDOFF))",
+                      loaded)
+        self.assertIn("_step(_core.viewer.drop_passwords)", loaded)
         start = _code(self.VIEWER["Viewer._start_carried"])
         self.assertIn("carried.get('password_needed') and self.password "
                       "is None", start)
@@ -3460,10 +3477,16 @@ class TestTheHandOff(unittest.TestCase):
                      "viewer.take_carry(carry)", "carried=carry"):
             self.assertIn(part, attach)
         rebuild = _code(self.VIEWER["rebuild_views"])
+        # Review F1: a kept tab is one the generation before tried and had
+        # no Viewer for -- never read from whether its carry is waiting.
         self.assertIn("if view.id() in _tried_before and view.id() not in "
-                      "_carried:\n            keep_dirty(view)", rebuild)
-        self.assertIn("_tried_before.update(carry.get('tried', ()))",
-                      _code(self.VIEWER["take_kept"]))
+                      "_viewed_before:\n            keep_dirty(view)", rebuild)
+        self.assertNotIn("not in _carried", rebuild)
+        take = _code(self.VIEWER["take_kept"])
+        self.assertIn("_tried_before.update(carry.get('tried', ()))", take)
+        self.assertIn("_viewed_before.update(carry.get('viewed', ()))", take)
+        self.assertIn("'viewed': sorted(set(VIEWERS) & open_now)",
+                      _code(self.VIEWER["carry_kept"]))
         self.assertIn("V.drop_carry(view)",
                       _code(self.PDFPANE["PdfPaneListener.on_close"]))
 
@@ -3605,7 +3628,8 @@ STATE = {
                "_scheme_worn": "restart", "_synctex_distro": "restart",
                "_synctex_probed": "restart", "_synctex_spec": "restart",
                "_ticking": "restart", "_tried": "carried",
-               "_carried": "restart", "_tried_before": "restart"},
+               "_carried": "restart", "_tried_before": "restart",
+               "_viewed_before": "restart"},
 }
 
 
