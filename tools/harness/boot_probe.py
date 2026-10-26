@@ -63,6 +63,7 @@ ROWS = [
     ("core-broken-at-start", "pass"),
     ("saving-rebuild", "pass"),
     ("x-unload-raises", "pass"),
+    ("l4-alone", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -1482,6 +1483,35 @@ elif ROUTE == "x-unload-raises":
     check("a give back that raises: the generation starts all the same "
           "(its tabs rebuilt)", bool(boot_now) and settle(loaded, 10),
           [t.id() in live().viewer.VIEWERS for t in TABS])
+
+
+elif ROUTE == "l4-alone":
+    # L-4 alone (REVIEW-1 F4): the unload's forget also pops the names boot
+    # exported, so a class gone from core/ shows L-4 only where the unload
+    # never reaches the forget. Here it raises; the re-run of boot.py still
+    # drops the names its last run exported.
+    PROBE_CLASS = ("import traceback\n",
+                   "import traceback\n\nimport sublime_plugin\n\n\n"
+                   "class PdfPaneFinduiProbeCommand(sublime_plugin."
+                   "TextCommand):\n    def run(self, edit):\n        pass\n")
+    plant("core/findui.py", *PROBE_CLASS)
+    edit_boot("an edit")
+    reload_boot()
+    check("a command defined in findui.py is registered",
+          "PdfPaneFinduiProbeCommand" in [c.__name__ for c in
+                                          command_classes()])
+    plant("core/findui.py", *PROBE_CLASS[::-1])
+    edit_boot("the class removed")
+
+    def no_forget(package):
+        raise RuntimeError("planted: the forget raises")
+    boot()._forget_generation = no_forget
+    reload_boot()
+    names = [c.__name__ for c in command_classes()]
+    check("the forget never ran, and the removed class is neither "
+          "registered nor in boot's dict", "PdfPaneFinduiProbeCommand"
+          not in names and "PdfPaneFinduiProbeCommand" not in vars(boot()),
+          [n for n in names if "Findui" in n])
 
 gc.collect()
 print("")
