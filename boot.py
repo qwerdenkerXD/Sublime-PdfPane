@@ -252,8 +252,10 @@ def _detach_group(views):
         traceback.print_exc()
         back = pdf                      # the group goes on (F-D)
     if pdf is None:
-        print("PdfPane: a buffer (%d) of PdfPane's names no PDF; it is "
-              "only shown as off" % views[0].buffer_id())
+        window = views[0].window()
+        print("PdfPane: a tab of PdfPane's (view %d, window %s) names no PDF; "
+              "it is only shown as off" % (views[0].id(),
+                                           window.id() if window else None))
     # The Save As dialog prefills from the caption: never the PDF's name.
     caption = os.path.basename(pdf) + OFF if pdf else OFF.strip()
     if saving:

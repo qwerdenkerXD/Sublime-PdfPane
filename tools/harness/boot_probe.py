@@ -77,6 +77,7 @@ ROWS = [
     ("x-retarget-fails", "pass"),
     ("x-giveback-unnamed", "pass"),
     ("x-nameless-caption", "pass"),
+    ("x-facts-raise", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -1453,8 +1454,9 @@ elif ROUTE == "x-unload-raises":
     # Each step of the unload on its own (REVIEW-1 F1): the enumeration of
     # the tabs raises once, at the names; the generation is still stopped
     # and forgotten, and the tabs still detached.
-    # (The detach is that enumeration itself since D-1'''; a buffer whose
-    # detach raises is x-group-raises's.)
+    # The detach's enumeration itself raising, outside every buffer's own
+    # try: HOOKED is still stopped and the generation forgotten, so no two
+    # generations meet one tab.
     old = live()
 
     def raising():
@@ -1469,6 +1471,10 @@ elif ROUTE == "x-unload-raises":
     boot_on = []
     reload_boot()
     settle(loaded)
+    check("then on: one generation on the tabs (one guard, the new Viewers)",
+          listeners() == [PKG + ".core.pdfpane"] and all(
+              live().viewer.VIEWERS.get(t.id()) is not None for t in TABS)
+          and not old.viewer.VIEWERS, listeners())
     boot()._vouched = lambda: (_ for _ in ()).throw(
         RuntimeError("planted: the vouch raises"))
     real_detach = boot()._detach_all
@@ -1750,6 +1756,26 @@ elif ROUTE == "x-nameless-caption":
           and TABN.settings().get("pdf_pane_detached") is None,
           (TABN.name(), TABN.syntax,
            TABN.settings().get("pdf_pane_detached")))
+
+
+elif ROUTE == "x-facts-raise":
+    # M-1's fallback: the live core's buffer_facts raising falls back to
+    # boot's own copy of the guard's tests, so a keyed buffer and one the
+    # guard recognises by its content are detached all the same.
+    P3 = os.path.join(FILES, "k.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    content = View(WIN, None)
+    content._file = P3
+    content.ro = True                    # read-only page lines named a PDF
+
+    def failing(views):
+        raise RuntimeError("planted: buffer_facts raises")
+    live().pdfpane.buffer_facts = failing
+    off()
+    check("the keyed buffer detached", detached(TAB1, P1) and detached(TAB2, P2),
+          [(t.file_name(), t.name()) for t in TABS])
+    check("the content-recognised buffer detached", detached(content, P3),
+          (content.file_name(), content.name(), content.syntax))
 
 gc.collect()
 print("")
