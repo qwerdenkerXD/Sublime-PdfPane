@@ -259,7 +259,7 @@ class View:
         for other in self.buf.views_:
             other.retargets.append(p)
             other._file = p or None
-    def is_loading(self): return False
+    def is_loading(self): return getattr(self, "loading", False)
     def em_width(self): return 7.0
     def visible_region(self): return sublime.Region(0, 0)
     def folded_regions(self): return []
@@ -478,12 +478,16 @@ def write(view):
     return target
 
 
-def save(view, inside=None):
+def save(view, inside=None, clean_at_post=False):
     """Sublime's save of `view`'s buffer: on_pre_save for every view of it,
     the tick between (rig M2' C), `inside()` -- whatever lands inside the
     save's gap -- the write to the name the pres left, and on_post_save for
     every view (R1, R3: pre, pre, post, post). A refused write leaves the
-    buffer dirty, and its posts come all the same (RC-B)."""
+    buffer dirty, and its posts come all the same (RC-B). `clean_at_post`:
+    a completed write leaves the buffer clean before its posts, as Sublime
+    does (the default keeps it dirty there: this model's Sublime never
+    lands a read-back's read, so a clean post would start one nothing
+    ends)."""
     views = view.buffer().views()
     for other in views:
         sublime_plugin.on_pre_save(other.id())
@@ -491,6 +495,9 @@ def save(view, inside=None):
     if inside is not None:
         inside()
     written = write(view)
+    if written is not None and clean_at_post:
+        for other in views:
+            other.dirty = False
     for other in views:
         sublime_plugin.on_post_save(other.id())
     if written is not None:
@@ -1225,34 +1232,195 @@ elif ROUTE == "core-broken-at-start":
           and given_back(TAB2, P2) and settle(loaded))
 
 elif ROUTE == "saving-rebuild":
-    # D-4'' within one generation: a keyed tab with no Viewer (restored,
-    # its renderer not found yet) whose save is open when the renderer
-    # arrives (with_backend's callback, rebuild_views) is neither
-    # retargeted nor attached inside the save's gap.
+    # D-4'' and D-4''' within one generation: a keyed tab with no Viewer
+    # (restored, its renderer not found yet) whose save is open when the
+    # renderer arrives (with_backend's callback, rebuild_views) is neither
+    # retargeted nor attached inside the save's gap; rebuild_views records
+    # it on the save's record, and the record's last post, after the finish,
+    # attaches exactly those (D-4''').
+    V = live().viewer
     REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
-    P3 = os.path.join(FILES, "r.pdf")
-    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
     add_mark(TAB1)
-    items = live().viewer.VIEWERS[TAB1.id()].pending_items()
-    TAB3 = View(WIN, P3)
-    TAB3.settings().set("pdf_pane_pending", items)
-    TAB3.dirty = True
+    ITEMS = V.VIEWERS[TAB1.id()].pending_items()
+
+    def restored(name, marks=True, dirty=True):
+        """A restored keyed tab with no Viewer, at files/<name>."""
+        path = os.path.join(FILES, name)
+        shutil.copy(os.path.join(FIX, "outline.pdf"), path)
+        tab = View(WIN, path)
+        if marks:
+            tab.settings().set("pdf_pane_pending", list(ITEMS))
+        tab.dirty = dirty
+        return tab, path
+
+    def recorded(tab):
+        gap = V.SAVES.get(tab.buffer_id())
+        return list(gap.skipped) if gap is not None else None
+
+    def laid_out(tab):
+        viewer = V.VIEWERS.get(tab.id())
+        return viewer is not None and viewer.layout is not None
+
+    # (a) refused (a T-child: marks, no Viewer): skipped, recorded, then
+    # attached after the post, with pages.
+    TAB3, P3 = restored("a.pdf")
     before = sha(P3)
     state = {}
 
-    def inside():
+    def inside_a():
         state["refused at"] = TAB3.file_name()
-        live().viewer.rebuild_views()
+        V.rebuild_views()
         sublime.drain()
         state["after the rebuild"] = TAB3.file_name()
-        state["attached"] = TAB3.id() in live().viewer.VIEWERS
-    save(TAB3, inside)
-    check("the save of the tab with no Viewer is refused at REFUSAL",
-          state["refused at"] == REFUSAL, state)
-    check("the rebuild inside its gap neither retargets it nor attaches it",
-          state["after the rebuild"] == REFUSAL and not state["attached"],
+        state["attached"] = TAB3.id() in V.VIEWERS
+        state["recorded"] = recorded(TAB3)
+    save(TAB3, inside_a)
+    check("(a) the save of the tab with no Viewer is refused at REFUSAL",
+          state["refused at"] == REFUSAL, state["refused at"])
+    check("(a) the rebuild inside its gap neither retargets it nor "
+          "attaches it, and records it", state["after the rebuild"] == REFUSAL
+          and not state["attached"] and state["recorded"] == [TAB3.id()],
           state)
-    check("r.pdf unchanged", sha(P3) == before, sha(P3))
+    check("(a) after the post: attached, named at its PDF, with pages",
+          settle(lambda: laid_out(TAB3), 10) and TAB3.file_name() == P3,
+          (TAB3.file_name(), TAB3.id() in V.VIEWERS))
+    check("(a) a.pdf unchanged", sha(P3) == before, sha(P3))
+
+    # (a) diverted (a completed save, no marks): attached after the post,
+    # and its clean tab read back; the read, when it lands, ends it.
+    TAB4, P4 = restored("b.pdf", marks=False)
+    save(TAB4, lambda: (V.rebuild_views(), sublime.drain()),
+         clean_at_post=True)
+    reading = TAB4.buffer_id() in V._reading
+    check("(a) diverted: attached after the post, and its read-back issued",
+          TAB4.id() in V.VIEWERS and reading,
+          (TAB4.id() in V.VIEWERS, reading))
+    settle(lambda: laid_out(TAB4), 10)
+    sublime_plugin.on_revert(TAB4.id())          # Sublime's read lands
+    sublime.drain()
+    check("(a) diverted: with pages, its read-back ended",
+          laid_out(TAB4) and TAB4.buffer_id() not in V._reading,
+          (laid_out(TAB4), TAB4.buffer_id() in V._reading))
+
+    # (b) a view still loading at the rebuild is not recorded; its on_load
+    # judges it (M3): restored clean with a list, the list is stale.
+    TAB5, P5 = restored("c5.pdf", dirty=False)
+    TAB5.loading = True
+    state = {}
+
+    def inside_b():
+        V.rebuild_views()
+        sublime.drain()
+        state["recorded"] = recorded(TAB5)
+    save(TAB5, inside_b)
+    sublime.drain()
+    check("(b) a loading view is not recorded, and not attached at the post",
+          state["recorded"] == [] and TAB5.id() not in V.VIEWERS, state)
+    TAB5.loading = False
+    sublime_plugin.on_load(TAB5.id())
+    sublime.drain()
+    check("(b) its on_load judges it: the stale list dropped (M3)",
+          TAB5.settings().get("pdf_pane_pending") is None,
+          TAB5.settings().get("pdf_pane_pending"))
+
+    # (c) after a discovery error, the skipped tab gets what its siblings
+    # get: "no renderer yet", and a try counted.
+    backend = V._backend
+    V._backend, V._backend_error = None, "planted: no renderer found"
+    TAB6, P6 = restored("c6.pdf")
+    SIB, PS = restored("c7.pdf", marks=False, dirty=False)
+    save(TAB6, lambda: (V.rebuild_views(), sublime.drain()))
+    said = TAB6.get_status("pdfpane_err")
+    check("(c) the skipped tab gets its siblings' 'no renderer yet' and a "
+          "try", "no renderer yet" in said and TAB6.id() in V._tried
+          and "no renderer yet" in SIB.get_status("pdfpane_err"),
+          (said, TAB6.id() in V._tried))
+    V._backend, V._backend_error = backend, None
+
+    # (d) a view in _tried, skipped, is attached at the post (at step 3 a
+    # carried view is in _tried: C-2', C-9; planted here).
+    TAB8, P8 = restored("d.pdf")
+    V._tried.add(TAB8.id())
+    save(TAB8, lambda: (V.rebuild_views(), sublime.drain()))
+    check("(d) a skipped view already in _tried is attached at the post",
+          settle(lambda: laid_out(TAB8), 10), TAB8.id() in V.VIEWERS)
+
+    # (e) the belt puts the PDF back at the finish: the attach comes after
+    # it, so the Viewer never starts over the file the save left.
+    TAB9, P9 = restored("e.pdf")
+    before = sha(P9)
+    heads = []
+    real_start = V.Viewer.start
+
+    def start(viewer, *a, **k):
+        if viewer.view is TAB9:
+            with open(P9, "rb") as f:
+                heads.append(f.read(5))
+        return real_start(viewer, *a, **k)
+    V.Viewer.start = start
+
+    def inside_e():
+        V.rebuild_views()
+        sublime.drain()
+        with open(P9, "w") as f:                 # a write that reached it
+            f.write(TAB9.text)
+    save(TAB9, inside_e)
+    V.Viewer.start = real_start
+    check("(e) the belt put e.pdf back at the finish", sha(P9) == before,
+          sha(P9))
+    check("(e) the Viewer started only over the PDF put back",
+          heads == [b"%PDF-"], heads)
+    check("(e) and the tab is open, with pages",
+          TAB9.valid and settle(lambda: laid_out(TAB9), 10),
+          (TAB9.valid, TAB9.id() in V.VIEWERS))
+
+    # (f) an adopted view (C-60: a clone left by a tab closed without a
+    # hook) skipped as well is attached once, by _attach_adopted -- also
+    # when that attach builds no Viewer (no renderer at the post), so
+    # nothing but its id tells the post's step to leave it alone.
+    TABA = View(WIN, os.path.join(FILES, "f.pdf"))
+    shutil.copy(os.path.join(FIX, "outline.pdf"), TABA.file_name())
+    V.attach(TABA)
+    settle(lambda: laid_out(TABA), 10)
+    clone = View(WIN, None, buf=TABA.buf)
+    clone._file = TABA.file_name()
+    TABA.valid = False                           # closed without a hook
+    WIN._views.remove(TABA)
+    clone.dirty = True
+    calls = []
+    real_attach = V.attach
+
+    def counting(view, *a, **k):
+        if view is clone:
+            calls.append(1)
+        return real_attach(view, *a, **k)
+    V.attach = counting
+    state = {}
+
+    def inside_f():
+        V.rebuild_views()
+        sublime.drain()
+        state["recorded"] = recorded(clone)
+        V._backend = None                        # no renderer at the post
+    save(clone, inside_f)
+    V._backend = backend
+    V.attach = real_attach
+    say("  (f) recorded / attach calls", (state.get("recorded"), len(calls)))
+    check("(f) the adopted clone, recorded too, is attached once, by "
+          "_attach_adopted", state.get("recorded") == [clone.id()]
+          and len(calls) == 1, (state, len(calls)))
+
+    # (g) a stopped generation attaches nothing at its posts.
+    TABB, PB = restored("g.pdf")
+
+    def inside_g():
+        V.rebuild_views()
+        sublime.drain()
+        live().host.retired = True
+    save(TABB, inside_g)
+    attached = TABB.id() in V.VIEWERS
+    live().host.retired = False
+    check("(g) with host.retired, nothing attached at the post", not attached)
 
 gc.collect()
 print("")

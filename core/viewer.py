@@ -7680,14 +7680,21 @@ def rebuild_views():
             if view.settings().get("pdf_pane_path") and saving(view):
                 # A save of its buffer is open (a restored tab saved while
                 # the renderer was being found): it stays where the pre put
-                # it until the post (D-4'').
+                # it until the post (D-4''), whose last one attaches it, as
+                # recorded here (D-4''').
+                SAVES[view.buffer_id()].skipped.append(view.id())
                 continue
-            if view.settings().get("pdf_pane_path") and \
-                    view.id() not in VIEWERS:
-                if not view.get_status(SAVE_STATUS):
-                    clear_save_status(view)
-                keep_dirty(view)
-            attach(view, on_error=_open_failed)
+            _rebuild_one(view)
+
+
+def _rebuild_one(view):
+    """rebuild_views' work for one view, and the post's for a view it
+    passed by while its buffer was saving (D-4''')."""
+    if view.settings().get("pdf_pane_path") and view.id() not in VIEWERS:
+        if not view.get_status(SAVE_STATUS):
+            clear_save_status(view)
+        keep_dirty(view)
+    attach(view, on_error=_open_failed)
 
 
 KEPT_TEXT = "\n"

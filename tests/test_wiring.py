@@ -1382,8 +1382,10 @@ class TestSchemeRoutes(unittest.TestCase):
             elif wake == "plugin_loaded":
                 self.assertIn("rebuild_views", _refs(pdfpane["plugin_loaded"]))
                 # Through attach, rebuild_views' loop body since the save
-                # net (a closing original's clone is attached the same way).
-                self.assertIn("attach", _refs(viewer["rebuild_views"]))
+                # net (a closing original's clone is attached the same way),
+                # factored out as _rebuild_one (D-4''').
+                self.assertIn("_rebuild_one", _refs(viewer["rebuild_views"]))
+                self.assertIn("attach", _refs(viewer["_rebuild_one"]))
                 self.assertIn("prepare_view", _refs(viewer["attach"]))
             elif wake == "_tab_scheme_changed":
                 body = _code(viewer["_watch_tab"])
@@ -2647,8 +2649,11 @@ class TestTheKeptTab(unittest.TestCase):
         self.assertNotIn("Viewer._refresh_save_status", self.VIEWER)
 
     def test_rebuild_views_forgets_an_old_line_keeps_dirty_then_attaches(self):
-        """K3d (C13 = B), K0, then the attach -- in that order."""
-        code = _code(self.VIEWER["rebuild_views"])
+        """K3d (C13 = B), K0, then the attach -- in that order: the body
+        rebuild_views runs for each view, _rebuild_one (D-4''')."""
+        self.assertIn("_rebuild_one(view)",
+                      _code(self.VIEWER["rebuild_views"]))
+        code = _code(self.VIEWER["_rebuild_one"])
         for needle in ("get_status(SAVE_STATUS)", "clear_save_status(",
                        "keep_dirty(", "attach("):
             self.assertIn(needle, code)
@@ -2658,11 +2663,12 @@ class TestTheKeptTab(unittest.TestCase):
 
     def test_k0_is_called_where_an_event_fires_on_a_kept_tab(self):
         """C17: on_post_save and a synchronous on_load reach K0, and
-        _kept and rebuild_views call it; nothing else does -- no
-        on_reload, on_revert or on_modified (none fires on a kept tab)."""
+        _kept and rebuild_views call it (its body, _rebuild_one, D-4''');
+        nothing else does -- no on_reload, on_revert or on_modified (none
+        fires on a kept tab)."""
         self.assertEqual(self.callers("keep_dirty"), {
             "PdfPaneListener._finish", "loaded_keyed", "_kept",
-            "rebuild_views", "read_back_done"})   # v3.13: the read's end
+            "_rebuild_one", "read_back_done"})    # v3.13: the read's end
         self.assertEqual(self.callers("loaded_keyed"),
                          {"PdfPaneListener.on_load"})
         post = _code(self.PDFPANE["PdfPaneListener._finish"])
@@ -3364,7 +3370,7 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         self.assertIn("give_back_caption(view)", prepare)
         rebuild = _code(self.VIEWER["rebuild_views"])
         self.assertLess(rebuild.index("saving(view)"),
-                        rebuild.index("attach(view"))
+                        rebuild.index("_rebuild_one(view"))
 
     def test_the_detach_reaches_every_tab_and_leaves_a_marked_one_named(self):
         boot = _defs(_tree("boot.py"))
@@ -3390,3 +3396,58 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
     def setUpClass(cls):
         cls.PDFPANE = _defs(_tree("pdfpane.py"))
         cls.VIEWER = _defs(_tree("viewer.py"))
+
+
+class TestTheSkippedViewsAreAttachedAtThePost(unittest.TestCase):
+    """D-4''': rebuild_views records the views it passes by while their
+    buffer saves; the record's last post attaches exactly those, after the
+    finish, and never for a stopped generation."""
+
+    def test_only_the_saving_branch_records(self):
+        writes = []
+        for name in _core_files():
+            for fn in _functions(_tree(name)):
+                for node in ast.walk(fn):
+                    if isinstance(node, ast.Call) and ast.unparse(
+                            node.func).endswith(".skipped.append"):
+                        writes.append((name, fn.name))
+                    if isinstance(node, ast.Assign) and any(
+                            ast.unparse(t).endswith(".skipped")
+                            for t in node.targets):
+                        writes.append((name, fn.name, ast.unparse(node)))
+        self.assertEqual(sorted(writes), [
+            ("pdfpane.py", "__init__", "self.skipped = []"),
+            ("viewer.py", "rebuild_views")])
+        rebuild = _defs(_tree("viewer.py"))["rebuild_views"]
+        branch = [node for node in ast.walk(rebuild)
+                  if isinstance(node, ast.If)
+                  and "saving(view)" in ast.unparse(node.test)]
+        self.assertEqual(len(branch), 1)
+        self.assertIn(".skipped.append(view.id())",
+                      ast.unparse(branch[0].body[0]))
+        loading = [node for node in ast.walk(rebuild)
+                   if isinstance(node, ast.If)
+                   and "is_loading()" in ast.unparse(node.test)]
+        self.assertNotIn("skipped", ast.unparse(loading[0]))
+
+    def test_the_post_attaches_after_the_finally(self):
+        pdfpane = _defs(_tree("pdfpane.py"))
+        post = pdfpane["PdfPaneListener.on_post_save"]
+        lines = [ast.unparse(s) for s in post.body]
+        finally_at = [i for i, s in enumerate(post.body)
+                      if isinstance(s, ast.Try) and s.finalbody]
+        self.assertEqual(len(finally_at), 1)
+        attach_at = lines.index("self._attach_skipped(gap)")
+        self.assertEqual(attach_at, finally_at[0] + 1)
+        callers = {name for name, node in pdfpane.items()
+                   if "_attach_skipped" in _refs(node)}
+        self.assertEqual(callers, {"PdfPaneListener.on_post_save"})
+        body = _code(pdfpane["PdfPaneListener._attach_skipped"])
+        self.assertIn("V._rebuild_one(view)", body)
+        self.assertIn("view_id == adopted", body)
+
+    def test_its_first_statement_is_the_retired_test(self):
+        node = _defs(_tree("pdfpane.py"))["PdfPaneListener._attach_skipped"]
+        first = [s for s in node.body if not (
+            isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))][0]
+        self.assertEqual(ast.unparse(first), "if sublime.retired:\n    return")

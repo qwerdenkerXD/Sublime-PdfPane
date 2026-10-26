@@ -690,6 +690,9 @@ class _Gap:
         #                          identity, the PDF snapshotted (15e)
         self.adopted = None     # (view id, password) of a view the pre
         #                          adopted (C-60), attached at the post
+        self.skipped = []       # ids of keyed views rebuild_views passed
+        #                          by while this was open, attached at the
+        #                          last post (D-4''')
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -2171,10 +2174,43 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 V.erase_save_mark(keyed)
             except Exception:
                 traceback.print_exc()
+        self._attach_skipped(gap)
         self._read_cause_again(keyed, gap)
         # X's end when no read-back follows (a refusal, a Save As that did
         # not land): the decoys the pre took away are laid again (C1).
         V.relay_host(keyed)
+
+    @staticmethod
+    def _attach_skipped(gap):
+        """D-4''': the views rebuild_views passed by while this save was
+        open get their Viewers now, after the finish -- the name put back,
+        the belt run, the holds released -- as rebuild_views would have
+        given them (_rebuild_one). Only the views it recorded, and of those
+        only one still open, keyed and without a Viewer; the adopted one is
+        _attach_adopted's. A completed save's clean views are read back at
+        once, now that a Viewer tracks the read (as _undivert does for a tab
+        that had one at the finish). Nothing for a stopped generation, whose
+        save hooks outlive a failed start, and nothing for a stuck tab's
+        record."""
+        if sublime.retired:
+            return
+        if gap.kind == "stuck":
+            return
+        adopted = gap.adopted[0] if gap.adopted is not None else None
+        open_now = {view.id(): view for window in sublime.windows()
+                    for view in window.views(include_transient=True)}
+        for view_id in gap.skipped:
+            view = open_now.get(view_id)
+            if view is None or view_id == adopted \
+                    or not view.settings().get("pdf_pane_path") \
+                    or V.for_view(view) is not None:
+                continue
+            try:
+                V._rebuild_one(view)
+                if gap.kind == "diverted" and not view.is_dirty():
+                    V.read_back(view)
+            except Exception:
+                traceback.print_exc()
 
     @staticmethod
     def _attach_adopted(view, gap):
