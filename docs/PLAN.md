@@ -106,6 +106,59 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Re-run survival (SUB+): one entry module, generations swapped whole  *(steps 1–3 built 2026-10-26, branch `subplus`; step 4, the automatic reload, not yet)*
+
+The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab carry and the host module, §18 as
+§18.11 and §18.12 amend it); the build brief is `rerun/build-subplus/BRIEF.md`. What the package is now:
+
+- **One plugin module.** `boot.py` is the only top-level `.py`; everything else is `core/`, which Sublime's loader
+  never imports or re-runs. boot.py imports `core/` whole, as one GENERATION, and stops and forgets it whole: its
+  modules leave `sys.modules` by identity, and a load that would run on the stopped one's `core/host.py` is a
+  core that did not import.
+- **A stopped generation does nothing.** `core/host.py` is the only `sublime` the core sees: its four entry points
+  (the two timers, the two panels) wrap every callback, and once `shutdown()` sets `host.retired` none of them runs
+  its code. A panel's late answer says *PdfPane was reloaded meanwhile -- nothing changed; try again*; a note
+  panel's prints what was typed, typed after the stop too; a timer says it only where a user's action waits on it.
+  The find prompt lets go of the window's one input view first. A start that raises is stopped the same way.
+- **Off means detached.** Every unload that is not Sublime's own reload of an unchanged boot.py takes each PdfPane
+  buffer off its PDF, captioned *<pdf> (PdfPane is off)* in Plain Text, so a Save All while no guard is registered
+  cannot write page lines over a PDF (rig finding G); the next load gives each its name back, before anything can
+  return early. A buffer with a save open keeps its name, under the off caption only.
+- **No save in flight crosses a reload** (his decision, §18). A save's views carry a mark in Sublime's own state,
+  `[process, generation]`, from its first pre to its last post; at an unload the dying generation adds the RESTING
+  NAME from its own ledger (A‴, his decision): a held save's exact name, a diverted save's decoy, else REFUSAL. A
+  buffer marked by a dead generation of this process is STUCK: no Viewer, nothing retargeted, its saves refused at
+  REFUSAL and put back at that resting name, caption *<pdf> (restart Sublime)* and a line saying what to do. A
+  restart is a new process, so every mark is no mark then. The unload never closes a hold (C-32's belt is gone): a
+  held stuck PDF stays held until Sublime exits.
+- **The carry.** With no save open, each tab's state crosses as plain data, field by field, on the package object:
+  path, undo and redo and the saved marks in the mirror's one form (obj, record, serial, base, stale), the stale
+  set, the boxes with the stamp of the read that made them and renderer.py's stamp, the search's query and flags,
+  the place (on the view). The carried build reads no file; a changed file or renderer.py sets the change mark,
+  and poll reads it again. The password, the kept-tab state, the find fallback, the read-backs in flight and the
+  renderer found cross only Sublime's reload of an unchanged boot.py (vouched), never an off/on or an upgrade;
+  `CLOSED` crosses every unload. `HANDOFF_FORMAT` pins the shape; another number is dropped with a line.
+
+**How it is tested.** `tools/harness/boot_probe.py` runs boot.py and core/ under Sublime 4213's real loader
+(`PDFPANE_SUBLIME_PLUGIN`; without it the probe skips), every row on both unload orders, each with the revert that
+turns it red (`rerun/build-subplus/reverts.txt`). `tools/harness/reloads.py` gives savenet_probe the same routes
+through a model of the loader.
+
+**Residues, declared** (the brief's table, unchanged): X-A, X-B, X-C, X-G, X-I, X-J, X-K′, X-L, X-M, X-O, X-P, X-Q,
+X-R′, X-U, X-V′, X-X, and the stuck tab's: **X-Y** (a save open at a reload leaves its tab stuck until a restart,
+its decoy or Save As copy in TEMP, its undo lost), **X-Y2′** (a stuck tab's ctrl+s starts nothing; its other saves
+are refused, U only for a held one, which stays at its PDF; a stuck T-child or 15b tab rests at REFUSAL, where
+File ▸ Save and Save All open Sublime's Save As dialog and a build skips it; a WSL program's write over a held
+stuck PDF lands, with Sublime's "changed on disk" box), **X-Y3** (hot_exit off, Don't Save at Exit loses a stuck
+tab's marks), **X-Z** (a held stuck PDF stays held until exit), **X-T′** (a Save As whose gap meets a reload),
+**X-PW** (two locked tabs at an off/on show one prompt until the password queue lands), **X-PI** (a password prompt
+open at a vouched reload goes inert), **X-AA** (15b's write landing after the writer closes, a reload before its
+post).
+
+**Rig gates before landing:** RX-2 (the three-item mark and the put-back, on a real reload inside a held and a
+diverted save), RG-3 (whether a dirty tab's give back raises a "changed on disk" box), and the rest of the brief's
+gates table.
+
 ## Print: the pages, the way Sublime prints  *(built 2026-10-15)*
 
 **His decision (binding):** print *"the way Sublime does, just with the pages instead of

@@ -440,6 +440,19 @@ program re-saves it (`mutool clean` does). Around 200 MB a save can hold
 Sublime for several seconds, and a save that takes more than 120 s — about
 2–4 GB — is refused with nothing written.
 
+### When PdfPane is off, upgraded or reloaded
+
+While PdfPane is turned off — disabled, being upgraded, or stopped by an error in its own code — every PdfPane tab
+is taken off its PDF and shows *thesis.pdf (PdfPane is off)* in plain text: a Save All then has nothing it could
+write over your document. When PdfPane is back, each tab gets its name and its pages back. An upgrade, or turning
+PdfPane off and on, keeps each tab's place and its undo; an encrypted PDF asks for its password again, because
+PdfPane never holds a password while it is off.
+
+A tab whose save was still running at that moment shows *thesis.pdf (restart Sublime)*: that save can never
+finish, so the tab gets no pages and refuses its saves until Sublime restarts. Its line says what to do: with
+marks not yet written, restart Sublime (with hot exit on, they come back); with none, close the tab and open the
+PDF again.
+
 ### Printing
 
 *File ▸ Print…* — or *File: Print* in the palette, or *PdfPane: Print* — in

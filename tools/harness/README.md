@@ -297,6 +297,19 @@ job in flight — that is how the links race above was reproduced.
   (the save net's row 77): after the real loader, a locked document's
   `_open_failed` keeps the tab and asks for its password in place, through
   pdfpane's `prompt_password` found at the call and given THAT tab (K2).
+  Its model of Sublime, as measured: a window has one input-panel view and
+  one panel up in it, a new panel cancelling the old one (rigcheck-1017); a
+  buffer named under a folder that is not there is not saved at all -- the
+  Save As dialog, no hook (RC-S); a buffer always holds page lines, except
+  where a row says `holds_its_text`, which keeps what PdfPane writes so
+  that a Viewer can tell its own page lines (the read-back and poll rows).
+
+- `reloads.py` -- the reload's routes for savenet_probe, through the
+  harness `sublime_plugin`'s model of 4213's loader (`reload_plugin`,
+  `unload_plugin`, `load_plugin`): `vouched()` (boot.py reloaded with its
+  bytes unchanged), `off_on()`, `restart()` (a new plugin host), each in
+  either unload order, and `install(ns)`, which puts the probe's patches on
+  every new generation before its `plugin_loaded`.
 
 - `w1_timing.py` — W1's own steps timed (step 14): `python3 w1_timing.py
   <repo> <exact new folder> [MB ...]`, through `wsl.exe`, one mark, three
