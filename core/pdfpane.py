@@ -438,6 +438,10 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
 
     def run(self, edit, **kwargs):
         view = self.view
+        # A stuck tab (S-4, S-6): no Viewer, and its save is refused by
+        # every route; the key starts none and says what to do instead.
+        if V.stuck(view):
+            return sublime.status_message(V.say_stuck(view))
         # A rename under the tab first, so what is judged below is the file
         # as it is called now: judged at the old name, a renamed document
         # read as "read-only" and the save it would have taken never ran.
@@ -1315,7 +1319,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         protects (_protect): a twin's, or a save inside the gap; an unkeyed
         one then only counts. The work itself (_pre_save) fails closed: a
         raise anywhere in it ends in a refusal, never a completed save (G4,
-        _fail_closed)."""
+        _fail_closed).
+
+        A stuck buffer's save is asked about FIRST, before _open, and takes
+        another road (S-5, _stuck_save)."""
+        if self._stuck_save(view):
+            return
         gap = self._open(view)
         keyed = None if gap is None else self._keyed_for(view, gap)
         if keyed is None:
@@ -1328,6 +1337,85 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             traceback.print_exc()
             self._fail_closed(keyed, gap)
+
+    def _stuck_save(self, view):
+        """S-5 (A'''): a save of a stuck buffer -- one whose save began under
+        a generation that is gone (V.stuck). Refused at REFUSAL, where
+        Sublime's write fails and creates nothing (RC-B); its record, of kind
+        "stuck", writes NO mark, so the dead generation's stays and the
+        buffer is stuck at every later save; and its last post puts back the
+        resting name that mark holds (_put_back_stuck). True if it took the
+        save. A raise in the test leaves the save to _open, which refuses a
+        PDF's on a fault of its own."""
+        try:
+            if not V.stuck(view):
+                return False
+        except Exception:
+            traceback.print_exc()
+            return False
+        gap = V.SAVES.get(view.buffer_id())
+        if gap is None:
+            gap = V.SAVES[view.buffer_id()] = _Gap()
+            gap.kind, gap.keyed = "stuck", view.id()
+            try:
+                view.retarget(self.REFUSAL)
+            except Exception:
+                traceback.print_exc()
+        elif gap.kind != "stuck":
+            return False
+        gap.entries += 1
+        try:
+            V.say_stuck(view)
+        except Exception:
+            traceback.print_exc()
+        return True
+
+    def _put_back_stuck(self, view):
+        """S-5 (A'''), a stuck save's last post: the tab back at its resting
+        name -- the one its dead generation's ledger gave (V.resting_name),
+        never where this save put it, nor a name read from the world now. A
+        held PDF only while a hold still holds it: holds() asked of exactly
+        the recorded string, a belt that can only refuse more. A plain
+        retarget, never name_tab: the mark, the caption and the line stay,
+        for the tab is still stuck. Then K0. An old post that ends the
+        record early is safe: Sublime's write in flight still fails at
+        REFUSAL (BX-8)."""
+        name = self._resting(view)
+        try:
+            if view.file_name() != name:
+                view.retarget(name)
+        except Exception:
+            traceback.print_exc()
+        self._stuck_post(view)
+        try:
+            V.say_stuck(view)
+        except Exception:
+            traceback.print_exc()
+
+    def _resting(self, view):
+        """Where a stuck tab rests: its mark's resting name, if REFUSAL or a
+        decoy; a held PDF's name only while holds() says so; else REFUSAL."""
+        name = V.resting_name(view)
+        try:
+            if name is None or savenet.names_the_refusal(name):
+                return self.REFUSAL
+            if savenet.names_a_decoy(name) or savenet.holds(name):
+                return name
+        except Exception:
+            traceback.print_exc()
+        return self.REFUSAL
+
+    @staticmethod
+    def _stuck_post(view):
+        """K0 at a post of a stuck buffer (attack rest F3 (b)): its write has
+        landed or failed, and a clean tab of it with unwritten marks must
+        read dirty, so a close asks."""
+        try:
+            if V.stuck(view):
+                for other in V.buffer_views(view):
+                    V.keep_dirty(other)
+        except Exception:
+            traceback.print_exc()
 
     def _open(self, view):
         """Count this pre into its buffer's record of open saves, making it
@@ -2199,11 +2287,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         again (_read_cause_again)."""
         gap = V.SAVES.get(view.buffer_id())
         if gap is None:
+            # A save of a stuck buffer that began under a generation that is
+            # gone ends here, with no record (S-4): K0 only.
+            self._stuck_post(view)
             return
         gap.entries -= 1
         if gap.entries > 0:
             return
         del V.SAVES[view.buffer_id()]
+        if gap.kind == "stuck":
+            return self._put_back_stuck(view)
         keyed = self._keyed_view(view, gap)
         self._attach_adopted(keyed, gap)
         try:
@@ -4589,23 +4682,47 @@ def buffer_facts(views):
     return ours, ours and (V.saving(views[0]) or V.stuck(views[0]))
 
 
-def _park_held_elsewhere():
-    """SUB+ S-9, at every unload, while this generation still knows its
-    records: a save named at its PDF with no hold of PdfPane's, because
-    another program's handle denies writes (15b, _denied_elsewhere), goes
-    to REFUSAL. That handle closes by nature, and after it no save while
-    PdfPane is off or has no core could fail there. Its write in flight,
-    if any, was headed for the PDF already. The caption says what to do
-    (S-6). Each step on its own: one view's raise never keeps the next."""
+def _resting_name(view, gap):
+    """A''': where an open save's tab is to rest once this generation is
+    gone, from its own ledger: a held save under PdfPane's own hold, the
+    name Sublime gave it (file_name(), exactly); a diverted one, its decoy;
+    anything else -- a refusal at the T-child, 15b, a Save As in flight, a
+    stuck save -- REFUSAL."""
+    if gap.kind == "held" and gap.holds:
+        return view.file_name()
+    if gap.kind == "diverted" and gap.decoy:
+        return gap.decoy
+    return PdfPaneListener.REFUSAL
+
+
+def _leave_open_saves():
+    """At every unload, while this generation still knows its records,
+    each open save's buffer is left so that no later generation need read
+    anything from the world to know it (S-9, A'''):
+      - every view of it gets this generation's mark with the save's
+        resting name (_resting_name): a stuck tab's refused saves put it
+        back there (S-5);
+      - a save named at its PDF with no hold of PdfPane's, because another
+        program's handle denies writes (15b, _denied_elsewhere), goes to
+        REFUSAL. That handle closes by nature, and after it no save while
+        PdfPane is off or has no core could fail there. Its write in
+        flight, if any, was headed for the PDF already. The caption says
+        what to do (S-6).
+    The resting name is written first and from the ledger, so a retarget
+    that raises leaves it as it is. Each step on its own: one view's raise
+    never keeps the next."""
     for window in sublime.windows():
         for view in window.views(include_transient=True):
             gap = V.SAVES.get(view.buffer_id())
-            if gap is None or gap.kind != "held" or gap.holds:
+            if gap is None:
                 continue
-            caption = os.path.basename(gap.pdf or "") + V.STUCK_CAPTION
-            for step in (lambda: view.retarget(PdfPaneListener.REFUSAL),
-                         lambda: view.set_name(caption),
-                         lambda: view.settings().set(V.CAPTION_MARK, True)):
+            steps = [lambda: V.rest_mark(view, _resting_name(view, gap))]
+            if gap.kind == "held" and not gap.holds:
+                caption = os.path.basename(gap.pdf or "") + V.STUCK_CAPTION
+                steps += [lambda: view.retarget(PdfPaneListener.REFUSAL),
+                          lambda: view.set_name(caption),
+                          lambda: view.settings().set(V.CAPTION_MARK, True)]
+            for step in steps:
                 try:
                     step()
                 except Exception:
@@ -4614,15 +4731,14 @@ def _park_held_elsewhere():
 
 def plugin_unloaded():
     try:
-        _park_held_elsewhere()
+        _leave_open_saves()
     except Exception:
         traceback.print_exc()
-    # Every hold a save still has (IX): a belt, since the buffer's last
-    # on_post_save releases each, and no reload comes inside a save (R4).
-    for gap in V.SAVES.values():
-        for handle in gap.holds:
-            savenet.release(handle)
-        gap.holds = []
+    # No hold is released here (S-3, K-2): an unload can come inside a
+    # save's gap (RS-gap), and a hold released then could come before
+    # Sublime's write. A save still open keeps its holds -- plain ints of
+    # this generation's record, which nothing closes -- until the process
+    # exits.
     V.settings().clear_on_change("pdfpane")
     sublime.load_settings(PREFERENCES).clear_on_change("pdfpane")
     V.shutdown()

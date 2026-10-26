@@ -97,6 +97,16 @@ ROWS = [
     ("leak-reload", "pass"),
     ("c4-closed-writes", "pass"),
     ("c4-close-raises", "pass"),
+    ("stuck-diverted", "pass"),
+    ("stuck-held", "pass"),
+    ("x-stuck-then-off", "pass"),
+    ("stuck-save", "pass"),
+    ("stuck-a2", "pass"),
+    ("stuck-clone", "pass"),
+    ("stuck-handover", "pass"),
+    ("stuck-k0", "pass"),
+    ("stuck-restart", "pass"),
+    ("stuck-nocore-start", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -507,6 +517,7 @@ WRITTEN = []        # (view id, path) of every write the model made
 HELD = {}           # IX's handles of the live generation: handle -> path
 RELEASED = []       # the handles released, in order
 DENIED = set()      # paths another program's handle denies writes to (15b)
+READERS = set()     # paths a reader holds open denying deletes, not writes
 OFF = " (PdfPane is off)"
 PLAIN_TEXT = "Packages/Text/Plain text.tmLanguage"
 
@@ -529,7 +540,8 @@ def fake_holds():
             RELEASED.append(handle)
             del HELD[handle]
     net.hold, net.release = hold, release
-    net.holds = lambda path, *a, **k: path in HELD.values()
+    net.holds = lambda path, *a, **k: (path in HELD.values()
+                                       or path in READERS)
     net.writes_denied = lambda path, *a, **k: path in DENIED
 
 
@@ -567,6 +579,14 @@ def save(view, inside=None, clean_at_post=False):
     does (the default keeps it dirty there: this model's Sublime never
     lands a read-back's read, so a clean post would start one nothing
     ends)."""
+    name = view.file_name()
+    if name is not None and not os.path.isdir(os.path.dirname(name)):
+        # RC-S (rcs 6/6; BX-3 on a PdfPane tab): Sublime saves no buffer
+        # named under a folder that is not there -- its Save As dialog,
+        # prefilled from the caption, and no hook at all.
+        print("  save: %d is named under a missing folder -> Save As dialog "
+              "prefilled %r, no hook" % (view.id(), view.name()))
+        return None
     views = view.buffer().views()
     for other in views:
         sublime_plugin.on_pre_save(other.id())
@@ -689,6 +709,67 @@ def note_panel(tab, text):
     WIN.type(text)
 
 
+def held_on(tab):
+    """`tab`'s next save is refused under IX's hold (a read-only PDF on
+    Windows: the flush fails, every view writes in place), in the live
+    generation."""
+    core = live()
+    for v in tab.buffer().views():
+        v.settings().set("atomic_save", False)
+
+    def failing(*a, **k):
+        raise OSError("planted: the PDF is read-only")
+    core.viewer.VIEWERS[tab.id()].flush_pending = failing
+    core.savenet.why_unwritable = lambda *a, **k: "read-only"
+
+
+def plant_stuck(tab, at, resting):
+    """A stuck tab as a dead generation of this process leaves it (S-3,
+    A'''): no Viewer, named at `at`, and on every view of its buffer the
+    mark [this process, a dead generation, `resting`] -- two items for
+    `resting` None. Its marks stay in its mirror."""
+    core = live()
+    viewer = core.viewer.VIEWERS.pop(tab.id(), None)
+    if viewer is not None:
+        viewer.close()
+    mark = [core.viewer.process_token(), "a dead generation"] + (
+        [resting] if resting is not None else [])
+    for v in tab.buffer().views():
+        v.settings().set("pdf_pane_save_open", list(mark))
+    if tab.file_name() != at:
+        tab.retarget(at)
+
+
+def count_stuck_saves():
+    """The ids of the views whose save S-5's branch took, from now on."""
+    listener = live().pdfpane.PdfPaneListener
+    real, taken = listener._stuck_save, []
+
+    def counting(self, view):
+        took = real(self, view)
+        if took:
+            taken.append(view.id())
+        return took
+    listener._stuck_save = counting
+    return taken
+
+
+def loaded_tab(tab):
+    """Has `tab` a laid-out Viewer of the live generation?"""
+    core = live()
+    viewer = core.viewer.VIEWERS.get(tab.id()) if core is not None else None
+    return viewer is not None and viewer.layout is not None
+
+
+def is_stuck(tab, pdf):
+    """S-4 and S-6: no Viewer, the stuck caption with its mark, a line."""
+    core = live()
+    return (tab.id() not in core.viewer.VIEWERS
+            and tab.name() == os.path.basename(pdf) + " (restart Sublime)"
+            and tab.settings().get("pdf_pane_caption") is True
+            and "when PdfPane reloaded" in tab.get_status("pdfpane_err"))
+
+
 BROKEN = ("import bisect", "import bisect\nthis is not python")
 INIT_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
               "class PdfPaneListener(sublime_plugin.EventListener):\n\n"
@@ -707,15 +788,21 @@ MIXIN_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
 # -------------------------------------------------------------- the start
 print("order:", "4213 py314 (pop, then hook)" if ORDER == "314"
       else "py33/py38 (hook, then del)")
-if ROUTE in ("core-broken-at-start", "y-nocore-foreign"):
+if ROUTE in ("core-broken-at-start", "y-nocore-foreign",
+             "stuck-nocore-start"):
     plant("core/layout.py", *BROKEN)            # before the first load
+if ROUTE == "stuck-nocore-start":
+    # restored held at its PDF, the last process's three-item mark on it
+    TAB1.settings().set("pdf_pane_save_open",
+                        ["the last process", "its generation", P1])
 if ROUTE == "y-nocore-foreign":
     # restored from the last session, its process's mark on it
     TAB1.settings().set("pdf_pane_save_open",
                         ["a restored session's process", "its generation"])
 sublime_plugin.reload_plugin(PKG + ".boot")      # the one top-level .py
 sublime_plugin.on_api_ready()
-if ROUTE not in ("core-broken-at-start", "y-nocore-foreign"):
+if ROUTE not in ("core-broken-at-start", "y-nocore-foreign",
+                 "stuck-nocore-start"):
     check("start: both tabs get a Viewer", settle(loaded))
     check("start: one guard listener, from core",
           listeners() == [PKG + ".core.pdfpane"], listeners())
@@ -1280,8 +1367,13 @@ elif ROUTE == "stuck-15b":
     check("a vouched reload inside a 15b save: the tab at REFUSAL, the "
           "stuck caption", state == [True], (TAB2.file_name(), TAB2.name()))
     check("and its write failed there: c.pdf unchanged", sha(P2) == before2)
-    DENIED.discard(P2)
-    settle(loaded)
+    DENIED.discard(P2)                   # the other program closes
+    settle(lambda: loaded_tab(TAB1))
+    TAB2.dirty = True
+    save(TAB2)
+    check("then, a live generation: a save of it writes nothing at c.pdf",
+          sha(P2) == before2 and TAB2.file_name() == REFUSAL,
+          (sha(P2), TAB2.file_name()))
     # R-off: an off inside v.pdf's save.
     fifteen_b(TAB1, P1)
     before1 = sha(P1)
@@ -1316,6 +1408,11 @@ elif ROUTE == "stuck-unvouched":
     check("and only the off caption and its mark",
           state["caption"] == ("v.pdf" + OFF, True, None), state["caption"])
     check("every other tab detached", state["other"])
+    reload_boot()
+    settle(lambda: loaded_tab(TAB2))
+    check("at the on: stuck at its decoy, its line, the stuck caption",
+          is_stuck(TAB1, P1) and TAB1.file_name() == state["name"],
+          (TAB1.file_name(), TAB1.name()))
 
 elif ROUTE == "stuck-nocore":
     # L-7''' (1): boot.py saved in the Save All before v.pdf, its bytes
@@ -1341,6 +1438,13 @@ elif ROUTE == "stuck-nocore":
     check("under the off caption only", state["caption"] == (
         "v.pdf" + OFF, True, None), state["caption"])
     check("and every other tab detached", state["other"])
+    plant("core/layout.py", BROKEN[1], BROKEN[0])
+    edit_boot("fixed")
+    reload_boot()
+    settle(lambda: loaded_tab(TAB2))
+    check("at the next good load: stuck at its decoy, its line, the stuck "
+          "caption", is_stuck(TAB1, P1) and TAB1.file_name() == state["name"],
+          (TAB1.file_name(), TAB1.name()))
 
 elif ROUTE == "start-raises":
     START_PLANT = ("    V.judge_all()\n",
@@ -2369,6 +2473,425 @@ elif ROUTE == "c4-close-raises":
     check("its phantoms were taken down", erased == [[]], erased)
     check("and the tab's settings callback", unwatched == [TAB1.id()],
           unwatched)
+
+
+# ======================================== step 3: a save open across a reload
+
+elif ROUTE == "stuck-diverted":
+    # RS-gap's writable shape: a vouched reload (boot.py saved earlier in
+    # the same Save All) inside v.pdf's diverted save. The pre's flush wrote
+    # the mark into v.pdf, Sublime's page lines land in the decoy, and the
+    # tab is left there, stuck: no Viewer, never retargeted by the new
+    # generation (S-4), S-6's "close this tab" line and caption. Its post,
+    # which reaches the new generation, finds no record.
+    add_mark(TAB1)
+    marks_before = annotations(P1)
+    state = {}
+
+    def inside():
+        sublime_plugin.reload_plugin(PKG + ".boot")
+        state["retargets"] = len(TAB1.retargets)
+    save(TAB1, inside)
+    settle(lambda: loaded_tab(TAB2))
+    sublime.drain()
+    name = TAB1.file_name()
+    say("  v.pdf's tab", (name, TAB1.name(), mark_of(TAB1)))
+    check("the pre wrote the mark into v.pdf", pdf_head(P1)
+          and annotations(P1) > marks_before, annotations(P1))
+    check("the tab rests at its decoy", name is not None and os.path.basename(
+        name).startswith("pdfpane-save-"), name)
+    check("Sublime's page lines went to the decoy, not v.pdf",
+          (TAB1.id(), name) in WRITTEN and (TAB1.id(), P1) not in WRITTEN,
+          WRITTEN)
+    check("stuck: no Viewer, the stuck caption, its line", is_stuck(TAB1, P1),
+          (TAB1.name(), TAB1.get_status("pdfpane_err")))
+    check("the line says to close it: its marks are written",
+          "close this tab and open the PDF again"
+          in TAB1.get_status("pdfpane_err"))
+    check("never retargeted by the new generation",
+          len(TAB1.retargets) == state["retargets"],
+          TAB1.retargets[state["retargets"]:])
+    check("its mark: a dead generation's, resting at the decoy",
+          mark_of(TAB1)[1] != live().host.GENERATION
+          and mark_of(TAB1)[2:] == [name], mark_of(TAB1))
+
+elif ROUTE == "stuck-held":
+    # A read-only marked v.pdf: IX refuses it under PdfPane's own hold,
+    # named at the PDF, and the reload (R-boot) comes inside. No unload
+    # closes a hold (S-3: C-32's belt is gone); it stays open until the
+    # process exits. v.pdf unchanged; the tab stuck at v.pdf, its line the
+    # "restart" one (a mark unwritten).
+    fake_holds()
+    add_mark(TAB1)
+    held_on(TAB1)
+    before = sha(P1)
+    state = {}
+
+    def inside():
+        state["held"] = dict(HELD)
+        sublime_plugin.reload_plugin(PKG + ".boot")
+        state["after"] = dict(HELD)
+    save(TAB1, inside)
+    settle(lambda: loaded_tab(TAB2))
+    sublime.drain()
+    say("  holds inside / after the unload / now", (state["held"],
+                                                   state["after"], HELD))
+    check("IX held v.pdf inside the save", list(state["held"].values())
+          == [P1], state["held"])
+    check("the unload closed no hold", state["after"] == state["held"]
+          and not RELEASED, (state["after"], RELEASED))
+    check("nor the post: it stays held until the process exits",
+          HELD == state["held"], HELD)
+    check("v.pdf unchanged", sha(P1) == before, sha(P1))
+    check("the tab stuck at v.pdf", TAB1.file_name() == P1
+          and is_stuck(TAB1, P1), (TAB1.file_name(), TAB1.name()))
+    check("its line: restart to save the mark",
+          "restart Sublime to save its 1 mark(s)"
+          in TAB1.get_status("pdfpane_err"), TAB1.get_status("pdfpane_err"))
+    check("its mark rests at the name Sublime gave it, exactly",
+          mark_of(TAB1)[2:] == [TAB1.file_name()], mark_of(TAB1))
+
+elif ROUTE == "x-stuck-then-off":
+    # REVIEW-1 F7: a vouched reload inside v.pdf's diverted save, then an
+    # off, then Save All: the stuck tab was never attached or retargeted,
+    # so it is still at its decoy and v.pdf is as it was (at step 2 alone,
+    # 7 bytes over it).
+    add_mark(TAB1)
+    save(TAB1, inside=lambda: sublime_plugin.reload_plugin(PKG + ".boot"))
+    settle(lambda: loaded_tab(TAB2))
+    before = sha(P1)
+    off()
+    say("  off: name, caption", (TAB1.file_name(), TAB1.name()))
+    TAB1.dirty = True
+    save_all()
+    check("off after a stuck save: Save All leaves v.pdf as it was",
+          sha(P1) == before, sha(P1))
+    check("the stuck tab is still at its decoy", os.path.basename(
+        TAB1.file_name() or "").startswith("pdfpane-save-"),
+        TAB1.file_name())
+
+elif ROUTE == "stuck-save":
+    # S-5 (A'''), every route, each twice, on a held, a decoy, a T-child
+    # and a 15b tab (planted as their dead generation leaves them). The
+    # ctrl+s key starts no save and says S-6's line; File > Save, Save All
+    # and an API Save As (onto another name, and onto v.pdf) reach S-5's
+    # branch where Sublime saves at all -- a tab at REFUSAL gets RC-S's
+    # dialog instead, no hook -- and each refused save rests the tab back at
+    # its resting name, never at a target; nothing is created, v.pdf is
+    # unchanged, and the foreign mark is still there after the second.
+    fake_holds()
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    decoy = os.path.join(tempfile.gettempdir(), "pdfpane-save-planted.txt")
+    with open(decoy, "w") as f:
+        f.write("\n" * 7)
+    P3 = os.path.join(FILES, "t-child.pdf")
+    P4 = os.path.join(FILES, "fifteen-b.pdf")
+    for path in (P3, P4):
+        shutil.copy(os.path.join(FIX, "outline.pdf"), path)
+    TAB3, TAB4 = View(WIN, P3), View(WIN, P4)
+    live().viewer.rebuild_views()
+    settle(lambda: all(loaded_tab(t) for t in (TAB1, TAB2, TAB3, TAB4)))
+    for tab in (TAB1, TAB3, TAB4):
+        add_mark(tab)                   # unwritten: the mirror holds it
+    HELD[8001] = P1                     # the dead generation's hold
+    kinds = [("held", TAB1, P1, P1), ("decoy", TAB2, decoy, decoy),
+             ("T-child", TAB3, REFUSAL, REFUSAL),
+             ("15b", TAB4, REFUSAL, REFUSAL)]
+    for kind, tab, at, resting in kinds:
+        plant_stuck(tab, at, resting)
+    TAB2.dirty = False                  # its marks were written by the pre
+    taken = count_stuck_saves()
+    notes = View(WIN, None)
+    notes._file = os.path.join(FILES, "notes.txt")
+    before = sha(P1)
+    target = os.path.join(FILES, "t.pdf")
+
+    def foreign(tab):
+        mark = mark_of(tab)
+        return mark is not None and mark[1] == "a dead generation"
+    for kind, tab, at, resting in kinds:
+        pdf = tab.settings().get("pdf_pane_path")
+        for time_ in ("first", "second"):
+            # (1) the key
+            del taken[:]
+            del STATUS[:]
+            live().pdfpane.PdfPaneRefuseSaveCommand(tab).run(None)
+            check("%s, ctrl+s (%s): no save, S-6's line" % (kind, time_),
+                  not taken and STATUS and "when PdfPane reloaded"
+                  in STATUS[-1] and tab.file_name() == at,
+                  (taken, STATUS[-1:]))
+            # (2) File > Save
+            del taken[:]
+            tab.dirty = tab is not TAB2
+            save(tab)
+            check("%s, File > Save (%s): %s; rests at %s" % (
+                kind, time_, "RC-S's dialog" if at == REFUSAL else
+                "S-5 refused it", os.path.basename(resting)),
+                taken == ([] if at == REFUSAL else [tab.id()])
+                and tab.file_name() == resting, (taken, tab.file_name()))
+            # (3) Save All, the other file dirty
+            del taken[:]
+            notes.dirty = True
+            tab.dirty = tab is not TAB2
+            save_all()
+            check("%s, Save All (%s): the other file saved, this one not "
+                  "written; rests at %s" % (kind, time_,
+                                            os.path.basename(resting)),
+                  (notes.id(), notes.file_name()) in WRITTEN
+                  and (tab.id(), pdf) not in WRITTEN
+                  and tab.file_name() == resting, (taken, tab.file_name()))
+            # (4) an API Save As, onto another name and onto v.pdf
+            for onto in (target, pdf):
+                del taken[:]
+                tab.retarget(onto)      # Sublime renames before the pre
+                tab.dirty = True
+                save(tab)
+                check("%s, Save As onto %s (%s): S-5 refused it; rests at "
+                      "%s, never at the target" % (
+                          kind, os.path.basename(onto), time_,
+                          os.path.basename(resting)),
+                      taken == [tab.id()] and tab.file_name() == resting
+                      and (onto == resting or tab.file_name() != onto),
+                      (taken, tab.file_name()))
+            check("%s (%s): still stuck, the foreign mark there" % (
+                kind, time_), foreign(tab) and tab.id() not in
+                live().viewer.VIEWERS, mark_of(tab))
+    check("nothing created: no t.pdf, no REFUSAL folder",
+          not os.path.exists(target) and not os.path.isdir(
+              os.path.dirname(REFUSAL)))
+    check("v.pdf unchanged", sha(P1) == before, sha(P1))
+    check("no page lines anywhere but the decoy and notes.txt", all(
+        path in (decoy, notes.file_name()) for _vid, path in WRITTEN),
+        WRITTEN)
+    # The belt: a held tab whose hold is gone rests at REFUSAL.
+    del HELD[8001]
+    TAB1.dirty = True
+    save(TAB1)
+    check("held, its hold gone: the put-back's holds() refuses v.pdf; at "
+          "REFUSAL", TAB1.file_name() == REFUSAL, TAB1.file_name())
+
+elif ROUTE == "stuck-a2":
+    # The A'' attack's findings, each an arm (attack-a2.md, F1-F5).
+    fake_holds()
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    decoy = os.path.join(tempfile.gettempdir(), "pdfpane-save-planted.txt")
+    with open(decoy, "w") as f:
+        f.write("\n" * 7)
+    # (1) F1: a Save As onto v.pdf from a stuck decoy tab, while a reader
+    # that denies deletes (holds() True) has v.pdf open: back at its decoy,
+    # never at v.pdf -- the resting name is the ledger's, not the first
+    # stuck answer's. Then the reader closes, an off, and Save All: v.pdf
+    # unchanged.
+    plant_stuck(TAB1, decoy, decoy)
+    READERS.add(P1)
+    before = sha(P1)
+    TAB1.retarget(P1)
+    TAB1.dirty = True
+    save(TAB1)
+    check("(1) F1: a Save As onto v.pdf, a reader holding it: back at the "
+          "decoy", TAB1.file_name() == decoy, TAB1.file_name())
+    READERS.discard(P1)
+    off()
+    TAB1.dirty = True
+    save_all()
+    check("(1) F1: then an off and Save All: v.pdf unchanged",
+          sha(P1) == before, sha(P1))
+    reload_boot()
+    settle(lambda: loaded_tab(TAB2))
+    fake_holds()
+    # (3) F2: a mark of two items rests at REFUSAL.
+    TAB2.dirty = True
+    plant_stuck(TAB2, decoy, None)
+    save(TAB2)
+    check("(3) F2: a two-item mark rests at REFUSAL",
+          TAB2.file_name() == REFUSAL, TAB2.file_name())
+    # (4) F4: the recorded string is file_name() exactly, and holds() asks
+    # that string: a held tab whose name Sublime spells otherwise than
+    # pdf_pane_path rests at that spelling, held.
+    spelled = os.path.join(FILES, ".", "v.pdf")
+    HELD[8002] = spelled
+    plant_stuck(TAB1, spelled, spelled)
+    TAB1.dirty = True
+    save(TAB1)
+    check("(4) F4: back at Sublime's own spelling, which holds() was asked",
+          TAB1.file_name() == spelled, TAB1.file_name())
+    del HELD[8002]
+    # (5) F5: the old save's post arriving after the stuck pre ends the
+    # stuck record early: its put-back runs while the stuck write is in
+    # flight. Nothing reaches v.pdf, and the tab is still stuck.
+    plant_stuck(TAB1, decoy, decoy)
+    TAB1.dirty = True
+    before = sha(P1)
+    save(TAB1, inside=lambda: sublime_plugin.on_post_save(TAB1.id()))
+    check("(5) F5: an old post inside the stuck save: v.pdf unchanged, the "
+          "tab at its decoy", sha(P1) == before and TAB1.file_name()
+          == decoy, (sha(P1), TAB1.file_name()))
+    check("(5) F5: and still stuck", mark_of(TAB1) is not None
+          and mark_of(TAB1)[1] == "a dead generation", mark_of(TAB1))
+    # (2) F1: S-9's retarget planted to raise, on a 15b save open at the
+    # reload: the tab stays at c.pdf, but the mark's resting name is
+    # REFUSAL, so its next save rests there, never at c.pdf.
+    DENIED.add(P2)
+    V = live().viewer
+    for v in TAB2.buffer().views():
+        v.settings().erase("pdf_pane_save_open")
+    TAB2.retarget(P2)
+    live().viewer.rebuild_views()
+    settle(lambda: loaded_tab(TAB2))
+    V.VIEWERS[TAB2.id()].note_at(1, 50.0, 50.0, "a note")
+    TAB2.dirty = True
+    TAB2.settings().set("atomic_save", False)
+
+    def failing(*a, **k):
+        raise OSError("planted: another program holds it")
+    V.VIEWERS[TAB2.id()].flush_pending = failing
+    live().savenet.why_unwritable = lambda *a, **k: "held"
+    real_retarget = TAB2.retarget
+
+    def refusing(path):
+        if path == REFUSAL:
+            raise RuntimeError("planted: S-9's retarget raises")
+        real_retarget(path)
+    state = {}
+
+    def inside():
+        TAB2.retarget = refusing
+        sublime_plugin.reload_plugin(PKG + ".boot")
+        TAB2.retarget = real_retarget
+        state["at"], state["mark"] = TAB2.file_name(), mark_of(TAB2)
+    save(TAB2, inside)
+    DENIED.discard(P2)                  # the other program closes
+    sublime.drain()
+    check("(2) F1: S-9's retarget raised: the tab still at c.pdf",
+          state["at"] == P2, state["at"])
+    check("(2) F1: and its mark rests at REFUSAL all the same",
+          state["mark"][2:] == [REFUSAL], state["mark"])
+    before2 = sha(P2)
+    TAB2.dirty = True
+    save(TAB2)
+    check("(2) F1: its next save rests at REFUSAL, c.pdf unchanged",
+          TAB2.file_name() == REFUSAL and sha(P2) == before2,
+          (TAB2.file_name(), sha(P2)))
+
+elif ROUTE == "stuck-clone":
+    # v.pdf split -- a keyed twin, with a Viewer of its own -- and the
+    # reload inside its diverted save: the mark is on every view of the
+    # buffer, so both are stuck, and the twin still is once the original
+    # has closed with no hook and the next load rebuilds it (S-1, S-4).
+    clone = View(WIN, P1, buf=TAB1.buf)
+    live().viewer.rebuild_views()
+    settle(lambda: loaded_tab(clone))
+    add_mark(TAB1)
+    save(TAB1, inside=lambda: sublime_plugin.reload_plugin(PKG + ".boot"))
+    settle(lambda: loaded_tab(TAB2))
+    sublime.drain()
+    check("both views carry the dead generation's mark",
+          mark_of(TAB1) is not None and mark_of(clone) == mark_of(TAB1),
+          (mark_of(TAB1), mark_of(clone)))
+    check("both stuck", is_stuck(TAB1, P1) and is_stuck(clone, P1),
+          (TAB1.name(), clone.name()))
+    TAB1.close()                        # with no hook
+    reload_boot()
+    settle(lambda: loaded_tab(TAB2))
+    sublime.drain()
+    check("the original gone, the twin is still stuck at the next load",
+          is_stuck(clone, P1), (clone.name(), clone.id() in
+                                live().viewer.VIEWERS))
+
+elif ROUTE == "stuck-handover":
+    # The stuck original closed (its hooks run): its clone is the heir, and
+    # carries the mark (_give_keys), so it is stuck too, with its line.
+    clone = View(WIN, None, buf=TAB1.buf)
+    clone._file = TAB1.file_name()
+    add_mark(TAB1)
+    save(TAB1, inside=lambda: sublime_plugin.reload_plugin(PKG + ".boot"))
+    settle(lambda: loaded_tab(TAB2))
+    clone.settings().erase("pdf_pane_save_open")     # the original's only
+    sublime_plugin.on_pre_close(TAB1.id())
+    TAB1.close()
+    sublime_plugin.on_close(TAB1.id())
+    sublime.drain()
+    say("  heir", (clone.settings().get("pdf_pane_path"), mark_of(clone),
+                   clone.name()))
+    check("the heir is keyed", clone.settings().get("pdf_pane_path") == P1)
+    check("and carries the dead generation's mark", mark_of(clone) is not None
+          and mark_of(clone)[1] != live().host.GENERATION, mark_of(clone))
+    check("so it is stuck, with its line", is_stuck(clone, P1),
+          (clone.name(), clone.get_status("pdfpane_err")))
+
+elif ROUTE == "stuck-k0":
+    # K0 at a stuck post (attack rest F3 (b)): a stuck Save As tab, clean
+    # with a mark in its mirror; the old save's post reaches the new
+    # generation, and the tab then reads dirty, so a close asks.
+    add_mark(TAB1)
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    plant_stuck(TAB1, REFUSAL, REFUSAL)
+    TAB1.dirty = False
+    TAB1.run_command = lambda n, a=None: (
+        setattr(TAB1, "dirty", True) if n == "pdf_pane_replace" else None)
+    sublime_plugin.on_post_save(TAB1.id())        # the old save's post
+    sublime.drain()
+    check("the stuck tab with an unwritten mark reads dirty",
+          TAB1.is_dirty())
+
+elif ROUTE == "stuck-restart":
+    # A restart is a new plugin host: every mark is another process's, so
+    # no tab is stuck. Tabs left at a decoy (clean), at REFUSAL (dirty, a
+    # mark) and at their PDF (dirty, split): each rebuilt, retargeted to its
+    # PDF, its caption given back, its mark back. The same-process arm: a
+    # mark of THIS process and a dead generation stays stuck (assertion 4).
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    decoy = os.path.join(tempfile.gettempdir(), "pdfpane-save-planted.txt")
+    with open(decoy, "w") as f:
+        f.write("\n" * 7)
+    P3 = os.path.join(FILES, "r.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TAB3 = View(WIN, P3)
+    live().viewer.rebuild_views()
+    settle(lambda: loaded_tab(TAB3))
+    add_mark(TAB2)
+    clone = View(WIN, None, buf=TAB3.buf)
+    clone._file = TAB3.file_name()
+    plant_stuck(TAB1, decoy, decoy)
+    plant_stuck(TAB2, REFUSAL, REFUSAL)
+    plant_stuck(TAB3, P3, P3)
+    for tab in (TAB1, TAB2, TAB3):
+        tab.set_name(os.path.basename(tab.settings().get("pdf_pane_path"))
+                     + " (restart Sublime)")
+        tab.settings().set("pdf_pane_caption", True)
+    TAB1.dirty, TAB2.dirty, TAB3.dirty = False, True, True
+    # Same process: stuck through a reload.
+    reload_boot()
+    settle(lambda: loaded_tab(TAB3) or True, 3)
+    check("same process: still stuck after a reload", all(
+        is_stuck(t, t.settings().get("pdf_pane_path"))
+        for t in (TAB1, TAB2, TAB3)), [t.name() for t in (TAB1, TAB2, TAB3)])
+    # A new plugin host: a new process token.
+    sublime_plugin.__dict__.pop("_pdfpane_process", None)
+    reload_boot()
+    settle(lambda: all(loaded_tab(t) for t in (TAB1, TAB2, TAB3)))
+    for tab in (TAB1, TAB2, TAB3):
+        pdf = tab.settings().get("pdf_pane_path")
+        check("a restart: %s rebuilt, named at its PDF, its caption back, "
+              "no mark" % os.path.basename(pdf), loaded_tab(tab)
+              and tab.file_name() == pdf and not tab.name().endswith(
+                  "(restart Sublime)") and mark_of(tab) is None,
+              (tab.file_name(), tab.name(), mark_of(tab)))
+    check("its mark back: REFUSAL's tab holds its unwritten mark",
+          len(live().viewer.VIEWERS[TAB2.id()].pending) == 1,
+          live().viewer.VIEWERS[TAB2.id()].pending)
+    check("the split view of r.pdf has no mark either",
+          mark_of(clone) is None, mark_of(clone))
+
+elif ROUTE == "stuck-nocore-start":
+    # A held stuck tab, an exit, and a start with core broken (planted
+    # before the first load): its mark is the last process's, so it is no
+    # mark, and the no-core load detaches the tab like any other (S-2).
+    check("no core", live() is None)
+    check("the held tab of the last process is detached",
+          detached(TAB1, P1), (TAB1.file_name(), TAB1.name()))
+    check("and its mark is gone", mark_of(TAB1) is None, mark_of(TAB1))
+    g_check("no core, the last process's held tab")
 
 gc.collect()
 print("")

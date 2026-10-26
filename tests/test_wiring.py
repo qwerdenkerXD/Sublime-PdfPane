@@ -1609,8 +1609,9 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                     continue
                 key = node.args[0]
                 literal = isinstance(key, ast.Constant)
-                if not literal and _refs(key) == {"SAVE_OPEN"}:
-                    continue                # the open-save mark (SUB+ S-1)
+                if not literal and _refs(key) in ({"SAVE_OPEN"},
+                                                  {"CAPTION_MARK"}):
+                    continue                # SUB+'s marks (S-1, S-6)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
@@ -2020,18 +2021,19 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertEqual(save_as.count("self._refuse("),
                          save_as.count("own=False"))
 
-    def test_a_hold_is_released_by_its_save_and_by_plugin_unloaded(self):
-        """The buffer's last on_post_save and the unload belt (C-32); _refuse,
+    def test_a_hold_is_released_by_its_save_and_never_by_an_unload(self):
+        """The buffer's last on_post_save, never an unload (SUB+ S-3); _refuse,
         _protect and _denied_elsewhere (15b) only a hold whose check failed,
         before the PDF is named; nothing else, on_pre_close included
         (14.23.17.11)."""
         releasing = {name for name, node in self.PDFPANE.items()
                      if "release" in _refs(node)}
+        # Not plugin_unloaded (S-3, K-2: C-32's belt is gone): an unload
+        # can come inside a save's gap, and closes no hold.
         self.assertEqual(releasing, {"PdfPaneListener._refuse",
                                      "PdfPaneListener._protect",
                                      "PdfPaneListener._denied_elsewhere",
-                                     "PdfPaneListener.on_post_save",
-                                     "plugin_unloaded"})
+                                     "PdfPaneListener.on_post_save"})
         denied = _code(self.PDFPANE["PdfPaneListener._denied_elsewhere"])
         self.assertLess(denied.index("savenet.release(handle)"),
                         denied.index("return False", denied.index(
@@ -2092,7 +2094,9 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertEqual({name for name, node in self.PDFPANE.items()
                           if "gap.entries" in _code(node)},
                          {"PdfPaneListener._open",
-                          "PdfPaneListener.on_post_save"})
+                          "PdfPaneListener.on_post_save",
+                          # a stuck buffer's own record (SUB+ S-5)
+                          "PdfPaneListener._stuck_save"})
 
     def test_the_lookups_compare_identities(self):
         """M10 (step 12b): no lookup of the mark lists compares objects by
@@ -2673,7 +2677,8 @@ class TestTheKeptTab(unittest.TestCase):
         fires on a kept tab)."""
         self.assertEqual(self.callers("keep_dirty"), {
             "PdfPaneListener._finish", "loaded_keyed", "_kept",
-            "_rebuild_one", "read_back_done"})    # v3.13: the read's end
+            "_rebuild_one", "read_back_done",     # v3.13: the read's end
+            "PdfPaneListener._stuck_post"})       # SUB+: K0 at a stuck post
         self.assertEqual(self.callers("loaded_keyed"),
                          {"PdfPaneListener.on_load"})
         post = _code(self.PDFPANE["PdfPaneListener._finish"])
@@ -3266,6 +3271,66 @@ class TestTheRetiredGeneration(unittest.TestCase):
         self.assertEqual([ast.unparse(t) for n in assigns for t in n.targets],
                          ["held"])
 
+class TestAStuckTab(unittest.TestCase):
+    """SUB+ S-4 to S-6 under A''' (rerun/subplus.md 18.2, 18.12)."""
+
+    VIEWER = _defs(_tree("viewer.py"))
+    PDFPANE = _defs(_tree("pdfpane.py"))
+
+    def test_each_maker_asks_stuck_first(self):
+        """S-4, pinned at the heads (18.12 F10): attach (and so
+        rebuild_views, reopen, loaded_keyed, finish_hand_over and the
+        password's answer), adopt, adopt_survivor, retry_wanted and
+        prepare_view."""
+        for name in ("attach", "adopt", "retry_wanted", "prepare_view"):
+            head = ast.unparse(_statements(self.VIEWER[name])[0])
+            self.assertTrue(head.startswith("if stuck(view):\n    return"),
+                            (name, head))
+        first = _statements(self.VIEWER["adopt_survivor"])[0]
+        self.assertIsInstance(first, ast.Try)
+        self.assertEqual(ast.unparse(first.body[0]),
+                         "if view is None or stuck(view):\n    return False")
+
+    def test_a_stuck_save_is_asked_about_before_open(self):
+        """S-5: the stuck test first, so its record writes no mark."""
+        body = _statements(self.PDFPANE["PdfPaneListener.on_pre_save"])
+        self.assertEqual(ast.unparse(body[0]),
+                         "if self._stuck_save(view):\n    return")
+        stuck = _code(self.PDFPANE["PdfPaneListener._stuck_save"])
+        self.assertNotIn("mark_save_open", stuck)
+        self.assertIn("view.retarget(self.REFUSAL)", stuck)
+
+    def test_the_put_back_is_the_marks_name_with_holds_as_a_belt(self):
+        """S-5 (A'''): a plain retarget to the mark's resting name,
+        never name_tab; holds() asked of exactly that string."""
+        back = _code(self.PDFPANE["PdfPaneListener._put_back_stuck"])
+        self.assertIn("view.retarget(name)", back)
+        self.assertNotIn("name_tab", back)
+        resting = _code(self.PDFPANE["PdfPaneListener._resting"])
+        self.assertIn("name = V.resting_name(view)", resting)
+        self.assertIn("savenet.holds(name)", resting)
+        self.assertNotIn("own_name", resting)
+        post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
+        self.assertLess(post.index("if gap.kind == 'stuck':"),
+                        post.index("self._attach_adopted"))
+
+    def test_the_key_says_s6s_line_on_a_stuck_tab(self):
+        """ctrl+s on a stuck tab starts no save (BX-6, S-6)."""
+        body = _statements(self.PDFPANE["PdfPaneRefuseSaveCommand.run"])
+        self.assertEqual(ast.unparse(body[1]),
+                         "if V.stuck(view):\n"
+                         "    return sublime.status_message(V.say_stuck(view))")
+
+    def test_the_load_says_it_and_boots_give_back_leaves_it(self):
+        """S-6 at the first meeting (F24): boot's give back, and
+        rebuild_views' loop."""
+        give = _code(_defs(_tree("boot.py"))["_give_back_group"])
+        self.assertTrue(give.startswith(
+            "if _core.viewer.stuck(views[0]):\n"
+            "    _core.viewer.say_stuck(views[0])\n    return"), give[:120])
+        self.assertIn("say_stuck(view)", _code(self.VIEWER["rebuild_views"]))
+
+
 class TestTheCarryIsPlainByExactType(unittest.TestCase):
     """C-11': pdftext.Flags is a namedtuple, a tuple of a generation's own
     class, which an isinstance test lets through."""
@@ -3474,11 +3539,12 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
             self.assertEqual(ast.literal_eval(boot[name]),
                              ast.literal_eval(savenet[name]), name)
 
-    def test_a_mark_is_two_strings_of_this_process_or_none(self):
-        """F19 (b): anything else in the setting is no mark, and is erased
-        where it is read -- in core and in boot alike. The test is one `and`
-        of exactly these four, the process the last (review 2 R2-1: a
-        `... or True` once passed a substring pin)."""
+    def test_a_mark_is_two_or_three_strings_of_this_process_or_none(self):
+        """F19 (b), as A''' amends it: [process, generation] or [process,
+        generation, resting name]; anything else in the setting is no mark,
+        and is erased where it is read -- in core and in boot alike. The
+        test is one `and` of exactly these four, the process the last
+        (review 2 R2-1: a `... or True` once passed a substring pin)."""
         for name, fn, token in (("viewer.py", "save_mark", "process_token()"),
                                 ("boot.py", "_marked", "token")):
             node = _defs(_tree(name))[fn]
@@ -3489,7 +3555,7 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
             self.assertIsInstance(tests[0], ast.BoolOp, name)
             self.assertIsInstance(tests[0].op, ast.And, name)
             self.assertEqual([ast.unparse(v) for v in tests[0].values], [
-                "type(mark) is list", "len(mark) == 2",
+                "type(mark) is list", "len(mark) in (2, 3)",
                 "all((type(part) is str for part in mark))",
                 "mark[0] == %s" % token], name)
             self.assertIn("settings.erase(SAVE_OPEN)", _code(node), name)
@@ -3582,10 +3648,27 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         first = unloaded.body[0]
         self.assertIsInstance(first, ast.Try)
         self.assertEqual([ast.unparse(x) for x in first.body],
-                         ["_park_held_elsewhere()"])
-        park = _code(self.PDFPANE["_park_held_elsewhere"])
-        self.assertIn("gap.kind != 'held' or gap.holds", park)
+                         ["_leave_open_saves()"])
+        park = _code(self.PDFPANE["_leave_open_saves"])
+        self.assertIn("gap.kind == 'held' and (not gap.holds)", park)
         self.assertIn("PdfPaneListener.REFUSAL", park)
+
+    def test_the_resting_name_is_the_ledgers_and_written_first(self):
+        """A''': at every unload, the resting name from this generation's
+        own record, on every view, before 15b's retarget (so a raise there
+        leaves it); file_name() exactly for a held save, the decoy for a
+        diverted one, REFUSAL for anything else."""
+        park = _code(self.PDFPANE["_leave_open_saves"])
+        self.assertLess(park.index("V.rest_mark(view, _resting_name(view, gap))"),
+                        park.index("view.retarget(PdfPaneListener.REFUSAL)"))
+        resting = [ast.unparse(n) for n in
+                   _statements(self.PDFPANE["_resting_name"])]
+        self.assertEqual(resting, [
+            "if gap.kind == 'held' and gap.holds:\n    return view.file_name()",
+            "if gap.kind == 'diverted' and gap.decoy:\n    return gap.decoy",
+            "return PdfPaneListener.REFUSAL"])
+        self.assertIn("for other in buffer_views(view):",
+                      _code(self.VIEWER["rest_mark"]))
 
     @classmethod
     def setUpClass(cls):

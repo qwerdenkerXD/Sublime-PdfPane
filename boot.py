@@ -204,7 +204,7 @@ def _marked(view):
         mark = settings.get(SAVE_OPEN)
         if mark is None:
             continue
-        if type(mark) is list and len(mark) == 2 \
+        if type(mark) is list and len(mark) in (2, 3) \
                 and all(type(part) is str for part in mark) \
                 and mark[0] == token:
             found = True
@@ -334,12 +334,15 @@ def _give_back_group(views):
     views carries the record; views made while off do not) gets its name
     back, in name_tab's order -- the caption first, then the name -- then
     the page syntax, and only once it is named again are the records
-    erased. A stuck buffer is left alone (S-4, S-6).
-    A view left under the off caption gets its PDF's name back unless it is
-    stuck (S-6)."""
+    erased. A view left under the off caption gets its PDF's name back.
+    A stuck buffer is left alone (S-4), and this, its first meeting with the
+    new generation, gives it the stuck caption and line (S-6, F24)."""
+    if _core.viewer.stuck(views[0]):
+        _core.viewer.say_stuck(views[0])
+        return
     marked = [view for view in views
               if view.settings().get(DETACHED) is not None]
-    if marked and not _core.viewer.stuck(views[0]):
+    if marked:
         keyed = _keyed(views)
         owner = (keyed or marked)[0]
         name = owner.settings().get(DETACHED)

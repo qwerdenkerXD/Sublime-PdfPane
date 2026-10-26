@@ -4149,13 +4149,15 @@ def landed_on(path, before):
 
 @row(148, ORDERS)
 def _(route, order):
-    # The hold released on every exit (A12c): (a) the save's own
-    # on_post_save; (b) plugin_unloaded, the belt (C-32), for a save whose
-    # post never came (UNREAL: withheld); (c) a save inside the gap of
-    # another -- the outer post coming first -- only at the buffer's LAST
-    # post, so the inner write still meets the hold. Revert: no release in
-    # plugin_unloaded; the release at the first post (Z3: the inner write
-    # lands on the PDF).
+    # The hold released on every exit of a save (A12c), and by no unload:
+    # (a) the save's own on_post_save; (b) a reload while the post is
+    # withheld (UNREAL: withheld) releases nothing -- C-32's belt is gone,
+    # since an unload can come inside a save's gap (SUB+ S-3, K-2); the
+    # hold stays open until the process exits; (c) a save inside the gap
+    # of another -- the outer post coming first -- only at the buffer's
+    # LAST post, so the inner write still meets the hold. Revert: the belt
+    # kept (b); the release at the first post (Z3: the inner write lands
+    # on the PDF).
     path = copy_of("released at the post.pdf")
     view, viewer = open_tab(path)
     mark(viewer)
@@ -4178,8 +4180,8 @@ def _(route, order):
         BACKEND.write_fails = None
     held = ours()
     reloaded(148, route, order)
-    check("row 148: (b) UNREAL option, the post withheld: plugin_unloaded "
-          "releases the hold", held and not ours(),
+    check("row 148: (b) UNREAL option, the post withheld: after "
+          "plugin_unloaded the hold is still open", held and ours() == held,
           "before=%s after=%s" % (held, ours()))
     V.SAVES.clear()
     reset()

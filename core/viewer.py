@@ -7277,7 +7277,11 @@ def prepare_view(view, path):
     listener-level save refusal. So the shipped default quietly meant that
     annotations could be made and never written, and ctrl+s over a pending
     mark opened a Save As dialog.
+
+    Never a stuck tab (S-4): it gets no Viewer and no retarget.
     """
+    if stuck(view):
+        return
     seen(view)
     s = view.settings()
     s.set("pdf_pane", True)
@@ -7625,7 +7629,10 @@ def retry_wanted(view):
     """Q-ACT's test, safe off the UI thread: a kept tab (keyed, no Viewer,
     in _tried), not locked, whose file has changed since the last failure
     and is complete by the poll's own rule. No timer (D5): it is asked only
-    when he activates the tab, the moment Sublime checks a tab's file."""
+    when he activates the tab, the moment Sublime checks a tab's file. Never
+    for a stuck tab (S-4)."""
+    if stuck(view):
+        return False
     if not view.is_valid() or for_view(view) is not None:
         return False
     path = view.settings().get("pdf_pane_path")
@@ -7711,6 +7718,10 @@ def rebuild_views():
     """
     for window in sublime.windows():
         for view in window.views():
+            if view.settings().get("pdf_pane_path") and stuck(view):
+                # A save of it began under a generation that is gone: it
+                # says so (S-6), and attach, below, leaves it alone (S-4).
+                say_stuck(view)
             if view.settings().get("pdf_pane_path") and view.is_loading():
                 # Its on_load attaches it (rule 2a, loaded_keyed), after the
                 # judge has read what Sublime restored (M3).
@@ -7821,6 +7832,8 @@ def attach(view, password=None, unlockable=True, on_error=None):
     only when it holds no mark and is not locked; _kept for a heir, a
     Reload and the password's answer, which never closes it.
     """
+    if stuck(view):
+        return None                     # S-4: a stuck tab is left alone
     if sublime.retired:
         return made_late(view.settings().get("pdf_pane_path"))
     path = view.settings().get("pdf_pane_path")
@@ -8171,11 +8184,14 @@ def reading_back(view):
 # never reach a live record. Its views carry a MARK in Sublime's own state,
 # which outlives every generation as pdf_pane_pending does: [process,
 # generation], set when the record is made and erased when it is finished.
-# A mark of this process and another generation is a dead one's: the buffer
-# is STUCK, its save never to be finished. A mark of another process (a
-# restart: a new plugin host) is no mark at all, and so is any value not of
-# the mark's form; both are erased where they are read. boot.py reads the
-# marks too, with no core; the names below are its, pinned equal.
+# At an unload the dying generation adds the RESTING NAME, from its own
+# ledger, to the mark of every save still open (A''': _leave_open_saves):
+# [process, generation, name]. A mark of this process and another
+# generation is a dead one's: the buffer is STUCK, its save never to be
+# finished, and its own saves are refused (S-5). A mark of another process
+# (a restart: a new plugin host) is no mark at all, and so is any value not
+# of the mark's form; both are erased where they are read. boot.py reads
+# the marks too, with no core; the names below are its, pinned equal.
 SAVE_OPEN = "pdf_pane_save_open"
 #: The process token's attribute on Sublime's own sublime_plugin module,
 #: which lives as long as the plugin host does (as _views_seen).
@@ -8196,13 +8212,14 @@ def process_token():
 
 
 def save_mark(view):
-    """The view's open-save mark if it is one of this process, else None.
-    Anything else in the setting is no mark, and goes on the spot."""
+    """The view's open-save mark if it is one of this process, else None:
+    two or three str. Anything else in the setting is no mark, and goes on
+    the spot."""
     settings = view.settings()
     mark = settings.get(SAVE_OPEN)
     if mark is None:
         return None
-    if type(mark) is list and len(mark) == 2 \
+    if type(mark) is list and len(mark) in (2, 3) \
             and all(type(part) is str for part in mark) \
             and mark[0] == process_token():
         return mark
@@ -8225,7 +8242,8 @@ def erase_save_mark(view):
     buffer, and no other."""
     mine = [process_token(), sublime.GENERATION]
     for other in buffer_views(view):
-        if save_mark(other) == mine:
+        mark = save_mark(other)
+        if mark is not None and mark[:2] == mine:
             other.settings().erase(SAVE_OPEN)
 
 
@@ -8235,6 +8253,51 @@ def stuck(view):
     never reach a live record."""
     return any(mark is not None and mark[1] != sublime.GENERATION
                for mark in map(save_mark, buffer_views(view)))
+
+
+def rest_mark(view, name):
+    """A''': this dying generation's mark, with the resting name its own
+    ledger gives the save, on every view of the buffer."""
+    mark = [process_token(), sublime.GENERATION, name]
+    for other in buffer_views(view):
+        other.settings().set(SAVE_OPEN, mark)
+
+
+def resting_name(view):
+    """S-5 (A'''): where a stuck tab rests between its refused saves -- the
+    name its dead generation wrote into the mark at its unload, exactly as
+    written; None for a mark of two items (that write raised, or never ran),
+    which rests at REFUSAL."""
+    for other in buffer_views(view):
+        mark = save_mark(other)
+        if mark is not None and mark[1] != sublime.GENERATION \
+                and len(mark) == 3:
+            return mark[2]
+    return None
+
+
+def say_stuck(view):
+    """S-6: a stuck tab says what to do, by its unwritten marks, and its
+    caption, `<pdf> (restart Sublime)` with the caption mark, is never a
+    name a Save As it opens could be prefilled with. On every view of the
+    buffer, each step on its own. The line, also returned."""
+    keyed = next((other for other in buffer_views(view)
+                  if other.settings().get("pdf_pane_path")), view)
+    name = os.path.basename(keyed.settings().get("pdf_pane_path") or "")
+    marks = unwritten(keyed)
+    line = "PdfPane: %s was being saved when PdfPane reloaded -- %s" % (
+        name, "restart Sublime to save its %d mark(s); with hot exit on, "
+        "they come back after the restart" % marks if marks
+        else "close this tab and open the PDF again")
+    for other in buffer_views(view):
+        for step in (lambda: other.set_name(name + STUCK_CAPTION),
+                     lambda: other.settings().set(CAPTION_MARK, True),
+                     lambda: other.set_status("pdfpane_err", line)):
+            try:
+                step()
+            except Exception:
+                traceback.print_exc()
+    return line
 
 
 def give_back_caption(view):
@@ -8659,7 +8722,9 @@ def adopt_survivor(view):
     of an ordinary buffer pays a scan of VIEWERS and is_read_only(). True
     if adopted; a raise is printed, and the event goes on."""
     try:
-        if view is None or view.settings().get("pdf_pane_path"):
+        if view is None or stuck(view):
+            return False                # S-4: a stuck tab is left alone
+        if view.settings().get("pdf_pane_path"):
             return False
         if orphan_of(view) is None and not ours_by_content(view):
             return False
@@ -8697,6 +8762,8 @@ def adopt(view, orphan=None, attach_now=True):
     (finish_hand_over), unless `attach_now` is False: a save's pre adopts
     and that save's post attaches (C-60). (the password,) if adopted, else
     None."""
+    if stuck(view):
+        return None                     # S-4: a stuck tab is left alone
     if sublime.retired:
         return made_late(view.file_name())
     if view.settings().get("pdf_pane_path") or live_keyed(view) is not None:
