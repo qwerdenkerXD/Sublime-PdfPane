@@ -24,11 +24,14 @@ from . import pdftext
 from . import savenet
 from . import selfcheck
 
-# The build floor. minihtml's inline-block and text-align need 4085, the
-# measured facts are ST4-only, and Package Control will happily load this into
-# ST3's 3.3 host -- where subprocess.run does not exist -- if the channel
-# entry is ever published without its sublime_text key.
-MIN_BUILD = 4107
+# The build floor: 4213, where set_name keeps a view's file_name() (measured
+# 2026-10-16; on 4200 it clears it, measured 2026-08-29). The reload's
+# captions (boot.py's off caption on a tab whose save is open, the stuck
+# caption) are set on views whose name must stay. Package Control will
+# happily load this into ST3's 3.3 host -- where subprocess.run does not
+# exist -- if the channel entry is ever published without its sublime_text
+# key.
+MIN_BUILD = 4213
 
 # Offering to turn auto-open off is help the first time and nagging the
 # second, so it happens once per session.
@@ -4541,12 +4544,9 @@ def _park_held_elsewhere():
             if gap is None or gap.kind != "held" or gap.holds:
                 continue
             caption = os.path.basename(gap.pdf or "") + V.STUCK_CAPTION
-            # The caption only where set_name keeps the name (X-B4213).
-            steps = [lambda: view.retarget(PdfPaneListener.REFUSAL)]
-            if V.captions_keep_names():
-                steps += [lambda: view.set_name(caption),
-                          lambda: view.settings().set(V.CAPTION_MARK, True)]
-            for step in steps:
+            for step in (lambda: view.retarget(PdfPaneListener.REFUSAL),
+                         lambda: view.set_name(caption),
+                         lambda: view.settings().set(V.CAPTION_MARK, True)):
                 try:
                     step()
                 except Exception:

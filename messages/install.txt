@@ -58,7 +58,7 @@ non-standard prefix may need to be named explicitly.
 Notes
 -----
 
-Requires Sublime Text 4107 or newer. Searching with Sublime's own find
+Requires Sublime Text 4213 or newer. Searching with Sublime's own find
 panel needs build 4149; an older build gets PdfPane's one-line find prompt
 instead, and so does every PDF tab while Vintage or NeoVintageous is
 enabled, since their n, N and / search the buffer themselves.

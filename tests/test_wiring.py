@@ -3314,8 +3314,6 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
                      "DECOY_PREFIX", "COPY_PREFIX"):
             self.assertEqual(ast.literal_eval(boot[name]),
                              ast.literal_eval(savenet[name]), name)
-        self.assertEqual(ast.literal_eval(boot["NAME_KEEPING_BUILD"]),
-                         ast.literal_eval(viewer["NAME_KEEPING_BUILD"]))
 
     def test_a_mark_is_two_strings_of_this_process_or_none(self):
         """F19 (b): anything else in the setting is no mark, and is erased
@@ -3491,8 +3489,7 @@ def _copy_code(node):
 
 class TestBootsCopiesAreTheGuards(unittest.TestCase):
     """M-1 and D-2' (attack-d1 F-A, F-F): with no core, boot.py answers as
-    the save guard would, by copies of its tests, pinned equal here; and the
-    caption-only steps exist only where set_name keeps the name (F-G)."""
+    the save guard would, by copies of its tests, pinned equal here."""
 
     COPIES = {"fold_case": "savenet.py", "names_a_decoy": "savenet.py",
               "names_the_refusal": "savenet.py",
@@ -3516,31 +3513,9 @@ class TestBootsCopiesAreTheGuards(unittest.TestCase):
         boot = _code(_defs(_tree("boot.py"))["_facts"])
         self.assertIn("_core.pdfpane.buffer_facts(views)", boot)
 
-    def test_the_caption_mark_only_where_set_name_keeps_the_name(self):
-        for name, gate in (("boot.py", "_captions_keep_names()"),
-                           ("pdfpane.py", "V.captions_keep_names()")):
-            tree = _tree(name)
-            gated = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.If) and ast.unparse(node.test) \
-                        == gate:
-                    gated.update(id(sub) for sub in ast.walk(node))
-            sets = [node for node in ast.walk(tree)
-                    if isinstance(node, ast.Call)
-                    and ast.unparse(node.func).endswith(".set")
-                    and node.args and ast.unparse(node.args[0])
-                    in ("CAPTION_MARK", "V.CAPTION_MARK")]
-            self.assertTrue(sets, name)
-            for node in sets:
-                self.assertIn(id(node), gated, "%s: %s" % (
-                    name, ast.unparse(node)))
-        for name in ("viewer.py", "findui.py", "selfcheck.py",
-                     "printing.py"):
-            self.assertNotIn("CAPTION_MARK, True", _read(name), name)
-
     def test_the_give_back_names_before_it_retargets(self):
-        """D-3''' in name_tab's order (set_name clears file_name() on 4200),
-        and the marks erased only once the buffer is named again."""
+        """D-3''' in name_tab's order (the caption, then the name), and the
+        marks erased only once the buffer is named again."""
         code = _code(_defs(_tree("boot.py"))["_give_back_group"])
         self.assertLess(code.index("view.set_name('')"),
                         code.index("owner.retarget(name)"))

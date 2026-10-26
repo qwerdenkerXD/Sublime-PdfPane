@@ -64,7 +64,6 @@ REFUSAL_FOLDER = "pdfpane-not-saved"
 REFUSAL_LEAF = "not-saved"
 DECOY_PREFIX = "pdfpane-save-"
 COPY_PREFIX = "pdfpane-saveas-"
-NAME_KEEPING_BUILD = 4213
 
 # A re-run of this file is over the same module dict. The classes the last
 # run exported must not survive into this run, or a class that is gone from
@@ -215,13 +214,6 @@ def _facts(views):
     return ours, ours and _marked(views[0])
 
 
-def _captions_keep_names():
-    """Does set_name keep the view's file_name() on this build? On 4213 it
-    does; on 4200 it clears it (measured). A caption set on a view whose
-    name must stay waits for a build that keeps it (X-B4213)."""
-    return int(sublime.version()) >= NAME_KEEPING_BUILD
-
-
 def _each(views, act):
     """`act(view)` on every view, each on its own."""
     for view in views:
@@ -266,11 +258,10 @@ def _detach_group(views):
     caption = os.path.basename(pdf) + OFF if pdf else OFF.strip()
     if saving:
         # A save of the buffer is open (S-3): it keeps its name, wherever
-        # that save put it, under the off caption where a caption keeps it.
-        if _captions_keep_names():
-            _each(views, lambda view: view.set_name(caption))
-            _each(views, lambda view: view.settings().set(CAPTION_MARK,
-                                                          True))
+        # that save put it, under the off caption only (set_name keeps the
+        # name: the floor is 4213).
+        _each(views, lambda view: view.set_name(caption))
+        _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
         return
     if name is not None:
         _each(views, lambda view: view.settings().set(DETACHED, back))
@@ -307,9 +298,9 @@ def _detach_all():
 def _give_back_group(views):
     """D-3'', one buffer: a buffer the detach took off its PDF (any of its
     views carries the record; views made while off do not) gets its name
-    back, in name_tab's order -- the caption first, since set_name clears
-    file_name() on 4200 -- then the page syntax, and only once it is named
-    again are the records erased. A stuck buffer is left alone (S-4, S-6).
+    back, in name_tab's order -- the caption first, then the name -- then
+    the page syntax, and only once it is named again are the records
+    erased. A stuck buffer is left alone (S-4, S-6).
     A view left under the off caption gets its PDF's name back unless it is
     stuck (S-6)."""
     marked = [view for view in views

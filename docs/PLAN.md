@@ -5132,8 +5132,10 @@ code that resulted.
   ST3-era), so the namespace was open. `pdfly` is an active PDF CLI and was
   ruled out. Criteria: contains "pdf" for quick-panel matching, reads as
   *reader* not *converter*, no collision.
-- **Build floor `>=4107`** (first stable ST4). M3 needs 4085 for
-  `inline-block`/`text-align`, and every measured fact covers ST4 only.
+- **Build floor `>=4213`** (raised from 4107, his decision 2026-10-26): the
+  reload's captions need `set_name` to keep `file_name()`, which 4213 does
+  and 4200 does not (measured). M3 needs 4085 for `inline-block`/
+  `text-align`, and every measured fact covers ST4 only.
 - **Entry points.** Sublime ships `*.pdf` in its default
   `binary_file_patterns`, so Goto Anything cannot reach a PDF at all. Side
   bar, File menu and tab context are the only ways in.
@@ -5304,7 +5306,7 @@ impression than shipping once.
   behaviours the design rests on is measured on Windows/4200 only.**
 - **Release entry**: fork `sublimehq/package_control_channel`, insert
   alphabetically, `{"name": "PdfPane", "labels": ["pdf", "viewer", "latex"],
-  "releases": [{"sublime_text": ">=4107", "tags": true}]}`. A missing
+  "releases": [{"sublime_text": ">=4213", "tags": true}]}`. A missing
   `sublime_text` key defaults to `*`, which would load the package into ST3's
   3.3 host where `subprocess.run` does not exist. The `plugin_loaded()`
   version guard is already in place as belt and braces.

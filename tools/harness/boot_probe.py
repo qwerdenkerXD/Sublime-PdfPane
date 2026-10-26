@@ -68,8 +68,6 @@ ROWS = [
     ("x-unkeyed-clone-off", "pass"),
     ("x-twin-off", "pass"),
     ("x-group-raises", "pass"),
-    ("x-giveback-4200", "pass"),
-    ("x-caption-gate", "pass"),
     ("x-leaf-names", "pass"),
     ("x-orphan-off", "pass"),
     ("x-orphan-giveback", "pass"),
@@ -269,13 +267,7 @@ class View:
         # replaced buffer does in the editor.
         if n == "pdf_pane_replace":
             self.y = 0.0
-    def set_name(self, n):
-        self._name = n
-        if int(sublime.version()) < 4213:
-            # 4200's set_name clears the buffer's file_name() (measured;
-            # 4213's keeps it).
-            for other in self.buf.views_:
-                other._file = None
+    def set_name(self, n): self._name = n
     def name(self): return self._name
     def file_name(self): return self._file
     def set_scratch(self, v): self.scratch = v
@@ -1587,42 +1579,6 @@ elif ROUTE == "x-group-raises":
     check("the first view still Plain Text and marked", TAB1.syntax ==
           PLAIN_TEXT and TAB1.settings().get("pdf_pane_detached") == P1)
     check("the next buffer detached", detached(TAB2, P2))
-
-elif ROUTE == "x-giveback-4200":
-    # D-3'' in name_tab's order: on a build whose set_name clears
-    # file_name() (4200, measured), the caption first, then the retarget.
-    sublime.version = lambda: "4200"
-    clone = View(WIN, None, buf=TAB1.buf)
-    clone._file = TAB1.file_name()
-    off()
-    check("4200, off: detached", detached(TAB1, P1) and detached(clone, P1)
-          and detached(TAB2, P2))
-    reload_boot()
-    named = [(v.file_name(), v.name()) for v in (TAB1, clone, TAB2)]
-    check("4200, on: every view named at its PDF again, its own caption",
-          named == [(P1, ""), (P1, ""), (P2, "")], named)
-    sublime.version = lambda: "4213"
-
-elif ROUTE == "x-caption-gate":
-    # The build gate: below 4213 a caption-only step (S-3's off caption on
-    # a gap buffer) is skipped, so a set_name that clears the name never
-    # renames a buffer whose save is open (X-B4213).
-    sublime.version = lambda: "4200"
-    add_mark(TAB1)
-    state = {}
-
-    def inside():
-        off()
-        state["name"] = TAB1.file_name()
-        state["caption"] = (TAB1.name(),
-                            TAB1.settings().get("pdf_pane_caption"))
-    save(TAB1, inside)
-    sublime.version = lambda: "4213"
-    check("4200, an off inside v.pdf's save: the tab keeps its name (its "
-          "decoy)", state["name"] is not None and os.path.basename(
-              state["name"]).startswith("pdfpane-save-"), state["name"])
-    check("and gets no caption, no caption mark", state["caption"] ==
-          ("", None), state["caption"])
 
 elif ROUTE == "x-leaf-names":
     # D-2' by leaf, case-folded: a decoy and REFUSAL spelled in another

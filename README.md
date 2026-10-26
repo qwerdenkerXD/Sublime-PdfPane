@@ -101,7 +101,7 @@ position.
 
 ## Requirements
 
-Sublime Text **4107 or newer**, and one PDF renderer on your machine. PdfPane
+Sublime Text **4213 or newer**, and one PDF renderer on your machine. PdfPane
 bundles no binaries.
 
 MuPDF is the fast path — roughly 40 ms per batched page against Poppler's
