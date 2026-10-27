@@ -241,8 +241,12 @@ def runner(args):
         if not expected:
             wrong.append((order, row))
             if len(plan) > 1:
+                # Every failed check, wherever it is, then the tail: a flaky
+                # row's first failure is often far above its last 25 lines.
+                lines = out.splitlines()
+                failed = [line for line in lines[:-25] if "  FAIL" in line]
                 print("\n".join("    " + line
-                                for line in out.splitlines()[-25:]))
+                                for line in failed + lines[-25:]))
     print("boot_probe: %d of %d as designed" % (len(plan) - len(wrong),
                                                 len(plan)))
     return 1 if wrong else 0
