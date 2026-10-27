@@ -8522,14 +8522,29 @@ def say_stuck(view, rest=True):
     return line
 
 
+def caption(view, text, keep_name=True):
+    """The caption sweep: a caption on a view that has, or must keep, a
+    name. On 4213 a set_name that changes the caption can clear
+    file_name() (SG R-12), so with `keep_name` a name the caption cleared
+    is put back by one retarget to the name it had -- from no name back to
+    the same path, which reads nothing and raises no box (RS3, RG-3).
+    keep_name=False where the tab is meant nameless or no retarget is
+    allowed (K-2): a plain set_name."""
+    name = view.file_name()
+    view.set_name(text)
+    if keep_name and name is not None and view.file_name() != name:
+        view.retarget(name)
+
+
 def give_back_caption(view):
     """S-6's end: a tab left under the off or the stuck caption shows its
-    PDF's name again -- never while it is stuck."""
+    PDF's name again -- never while it is stuck. Through caption(): its
+    callers (D-3''s give back, prepare_view) may meet a named view."""
     settings = view.settings()
     path = settings.get("pdf_pane_path")
     if not settings.get(CAPTION_MARK) or not path or stuck(view):
         return
-    view.set_name(os.path.basename(path))
+    caption(view, os.path.basename(path))
     settings.erase(CAPTION_MARK)
 
 
@@ -8727,8 +8742,10 @@ def own_name(view, name, path):
 
 def name_tab(view, path):
     """Name the tab after `path`: its caption, then its file. A rename the
-    tab followed left the old caption on it, and set_name clears
-    file_name() on 4200 (not on 4213), so the retarget comes after it.
+    tab followed left the old caption on it, and a set_name that changes
+    the caption can clear file_name() -- on 4200, and on 4213 too (SG
+    R-12, from a callback on a dirty tab) -- so the retarget comes after
+    it.
     The save's put-back and attach's follow of a rename both end here, so
     the tab never names a file that is not there."""
     name = os.path.basename(path)

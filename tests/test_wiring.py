@@ -3906,6 +3906,28 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         park = _code(self.PDFPANE["_leave_open_saves"])
         self.assertIn("gap.kind == 'held' and (not gap.holds)", park)
         self.assertIn("PdfPaneListener.REFUSAL", park)
+        # The caption sweep: S-9's caption (keep_name=False) before its
+        # retarget to REFUSAL.
+        self.assertLess(park.index("V.caption(view, caption, keep_name=False)"),
+                        park.index("view.retarget(PdfPaneListener.REFUSAL)"))
+
+    def test_the_caption_sweep(self):
+        """caption(): set_name, then with keep_name one retarget back to the
+        name it had; give_back_caption goes through it (D-3''s trailing
+        call too); prepare_view gives the caption back before its retarget
+        test, which reads the name after it."""
+        viewer = _defs(_tree("viewer.py"))
+        cap = [ast.unparse(n) for n in _statements(viewer["caption"])]
+        self.assertEqual(cap, [
+            "name = view.file_name()", "view.set_name(text)",
+            "if keep_name and name is not None and (view.file_name() != name):"
+            "\n    view.retarget(name)"])
+        self.assertIn("caption(view, os.path.basename(path))",
+                      _code(viewer["give_back_caption"]))
+        self.assertNotIn("set_name", _code(viewer["give_back_caption"]))
+        prepare = _code(viewer["prepare_view"])
+        self.assertLess(prepare.index("give_back_caption(view)"),
+                        prepare.index("name = view.file_name()"))
 
     def test_the_resting_name_is_the_ledgers_and_written_first(self):
         """A''': at every unload, the resting name from this generation's

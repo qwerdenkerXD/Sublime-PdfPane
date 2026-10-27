@@ -4760,10 +4760,13 @@ def _leave_open_saves():
                 continue
             steps = [lambda: V.rest_mark(view, _resting_name(view, gap))]
             if gap.kind == "held" and not gap.holds:
+                # The caption first, then S-9's retarget (the one K-2
+                # allows), so the tab ends at REFUSAL even where the
+                # caption cleared its name (the caption sweep, SG R-12).
                 caption = os.path.basename(gap.pdf or "") + V.STUCK_CAPTION
-                steps += [lambda: view.retarget(PdfPaneListener.REFUSAL),
-                          lambda: view.set_name(caption),
-                          lambda: view.settings().set(V.CAPTION_MARK, True)]
+                steps += [lambda: V.caption(view, caption, keep_name=False),
+                          lambda: view.settings().set(V.CAPTION_MARK, True),
+                          lambda: view.retarget(PdfPaneListener.REFUSAL)]
             for step in steps:
                 try:
                     step()

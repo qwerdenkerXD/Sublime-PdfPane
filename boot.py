@@ -380,6 +380,8 @@ def _detach_group(views):
         # PdfPane is off. The caption may clear the name (SG R-12: on 4213
         # a changed caption cleared file_name()), which is safe: a nameless
         # tab is nothing a save could hit.
+        # A plain set_name: viewer.caption's keep_name=False (K-2), which
+        # boot.py has to say itself, for it runs with no core too.
         _each(views, lambda view: view.set_name(caption))
         _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
         _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))

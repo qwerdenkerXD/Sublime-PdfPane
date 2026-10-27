@@ -132,8 +132,10 @@ The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab
   buffer marked by a dead generation of this process is STUCK: no Viewer, never retargeted but to its resting name,
   its saves refused at REFUSAL and put back at that resting name, caption *<pdf> (restart Sublime)* and a line saying
   what to do. The caption comes first, then one retarget to the resting name if the caption cleared it (S-6′); a
-  stuck save's pre likewise sets the caption before its retarget to REFUSAL. A restart is a new process, so every
-  mark is no mark then. The unload never closes a hold (C-32's belt is gone): a
+  stuck save's pre, and S-9's 15b park at the unload, likewise set the caption before their retarget to REFUSAL.
+  Every other caption on a view that has, or must keep, a name goes through `viewer.caption()`, which puts back a
+  name the caption cleared (the caption sweep), except where the tab is meant nameless or K-2 allows no retarget.
+  A restart is a new process, so every mark is no mark then. The unload never closes a hold (C-32's belt is gone): a
   held stuck PDF stays held until Sublime exits.
 - **The carry.** With no save open, each tab's state crosses as plain data, field by field, on the package object:
   path, undo and redo and the saved marks in the mirror's one form (obj, record, serial, base, stale), the stale
