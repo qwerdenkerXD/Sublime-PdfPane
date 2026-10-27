@@ -7663,6 +7663,15 @@ def _prompt_password():
                    None)
 
 
+def _refusal():
+    """pdfpane.py's REFUSAL, its one definition (D-6'), through this
+    generation's own package object as _prompt_password is; None while
+    pdfpane.py is not loaded."""
+    listener = getattr(getattr(_package, "pdfpane", None), "PdfPaneListener",
+                       None)
+    return getattr(listener, "REFUSAL", None)
+
+
 def _open_pdf(window, path, transient, on_ready, password=None):
     if sublime.retired:
         return made_late(path)
@@ -8461,11 +8470,32 @@ def resting_name(view):
     return None
 
 
-def say_stuck(view):
+def resting_place(view):
+    """Where a stuck tab rests: its mark's resting name, if REFUSAL or a
+    decoy; a held PDF's name only while holds() says so; else REFUSAL."""
+    refusal = _refusal()
+    name = resting_name(view)
+    try:
+        if name is None or savenet.names_the_refusal(name):
+            return refusal
+        if savenet.names_a_decoy(name) or savenet.holds(name):
+            return name
+    except Exception:
+        traceback.print_exc()
+    return refusal
+
+
+def say_stuck(view, rest=True):
     """S-6: a stuck tab says what to do, by its unwritten marks, and its
     caption, `<pdf> (restart Sublime)` with the caption mark, is never a
     name a Save As it opens could be prefilled with. On every view of the
-    buffer, each step on its own. The line, also returned."""
+    buffer, each step on its own. The line, also returned.
+
+    S-6', in name_tab's order: the caption first, then, if `rest` and the
+    buffer is no longer named at its resting place (a changed caption can
+    clear the name: SG R-12), one retarget there -- so a stuck tab rests at
+    its resting name after S-6 whatever set_name did. S-5's pre passes
+    rest=False: it retargets to REFUSAL itself, after the caption."""
     keyed = next((other for other in buffer_views(view)
                   if other.settings().get("pdf_pane_path")), view)
     name = os.path.basename(keyed.settings().get("pdf_pane_path") or "")
@@ -8482,6 +8512,13 @@ def say_stuck(view):
                 step()
             except Exception:
                 traceback.print_exc()
+    if rest:
+        try:
+            place = resting_place(view)
+            if place is not None and view.file_name() != place:
+                view.retarget(place)
+        except Exception:
+            traceback.print_exc()
     return line
 
 

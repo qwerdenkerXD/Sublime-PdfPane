@@ -24,10 +24,13 @@ from . import pdftext
 from . import savenet
 from . import selfcheck
 
-# The build floor: 4213, where set_name keeps a view's file_name() (measured
-# 2026-10-16; on 4200 it clears it, measured 2026-08-29). The reload's
-# captions (boot.py's off caption on a tab whose save is open, the stuck
-# caption) are set on views whose name must stay. Package Control will
+# The build floor: 4213, his decision. It was raised because set_name kept a
+# view's file_name() there (save-net/unnamed, 2026-10-16; on 4200 it clears
+# it, 2026-08-29), but SG R-12 (2026-10-27) saw 4213 clear it too, from a
+# callback on a dirty tab, and no rule depends on it any more: S-3' accepts
+# a nameless off tab, and S-6' retargets a stuck tab back to its resting
+# name after its caption. Whether to keep 4213 is his to say again (RN-1
+# measures the cause). Package Control will
 # happily load this into ST3's 3.3 host -- where subprocess.run does not
 # exist -- if the channel entry is ever published without its sublime_text
 # key.
@@ -1348,15 +1351,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if gap is None:
             gap = V.SAVES[view.buffer_id()] = _Gap()
             gap.kind, gap.keyed = "stuck", view.id()
-            try:
-                view.retarget(self.REFUSAL)
-            except Exception:
-                traceback.print_exc()
         elif gap.kind != "stuck":
             return False
         gap.entries += 1
+        # name_tab's order: the caption first, then the retarget, so the
+        # destination at the pre's end is REFUSAL (RC-B), never a name the
+        # caption just cleared (SG R-12).
         try:
-            V.say_stuck(view)
+            V.say_stuck(view, rest=False)
+        except Exception:
+            traceback.print_exc()
+        try:
+            if view.file_name() != self.REFUSAL:
+                view.retarget(self.REFUSAL)
         except Exception:
             traceback.print_exc()
         return True
@@ -1377,28 +1384,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             traceback.print_exc()
 
-    def _resting(self, view):
-        """Where a stuck tab rests: its mark's resting name, if REFUSAL or a
-        decoy; a held PDF's name only while holds() says so; else REFUSAL."""
-        name = V.resting_name(view)
-        try:
-            if name is None or savenet.names_the_refusal(name):
-                return self.REFUSAL
-            if savenet.names_a_decoy(name) or savenet.holds(name):
-                return name
-        except Exception:
-            traceback.print_exc()
-        return self.REFUSAL
-
     def _stuck_post(self, view):
         """A post of a stuck buffer: its stuck record's last, or one whose
         record died with its generation (a reload inside the stuck tab's own
         refused save, review F2 (b)). That save's write has ended (R1), at
         REFUSAL where its pre put it (BX-8). So the tab goes back at its
-        resting name (_resting: the mark's, holds() re-asked as a belt), by
-        a plain retarget, unless it is named there already; then K0 (attack
-        rest F3 (b)): a clean tab with unwritten marks reads dirty, so a
-        close asks."""
+        resting name (V.resting_place: the mark's, holds() re-asked as a
+        belt), by a plain retarget, unless it is named there already; then
+        K0 (attack rest F3 (b)): a clean tab with unwritten marks reads
+        dirty, so a close asks."""
         try:
             if not V.stuck(view):
                 return
@@ -1406,7 +1400,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             traceback.print_exc()
             return
         try:
-            name = self._resting(view)
+            name = V.resting_place(view)
             if view.file_name() != name:
                 view.retarget(name)
         except Exception:

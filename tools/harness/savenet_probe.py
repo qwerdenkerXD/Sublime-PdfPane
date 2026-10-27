@@ -26,7 +26,9 @@ The Sublime around them is a model built from what was measured on 4213
     on_text_command; File > Save and every save PdfPane runs itself reach
     no command hook; the tab's x closes with no command hook at all;
   * a retarget makes Sublime read the file into a buffer that is not dirty,
-    about a second later; 4213's set_name keeps the file name;
+    about a second later; 4213's set_name kept the file name on a
+    key-bound detach (save-net/unnamed), but cleared it from a callback on
+    a dirty tab (SG R-12; the cause is RN-1's);
   * diag312 (design v3.13, rules 1 and 2): on a read-only buffer only the
     buffer's first read raises on_load, and a later Revert or re-read lands
     the bytes silently; a Revert issued inside a TextCommand reads nothing,

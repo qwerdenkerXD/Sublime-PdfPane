@@ -123,13 +123,17 @@ The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab
 - **Off means detached.** Every unload that is not Sublime's own reload of an unchanged boot.py takes each PdfPane
   buffer off its PDF, captioned *<pdf> (PdfPane is off)* in Plain Text, so a Save All while no guard is registered
   cannot write page lines over a PDF (rig finding G); the next load gives each its name back, before anything can
-  return early. A buffer with a save open keeps its name, under the off caption only.
+  return early. A buffer with a save open, or stuck, is not retargeted (its write's destination was fixed at its pre,
+  BX-8): it gets the off caption and Plain Text (S-3′). On 4213 that caption may clear its name (SG R-12), which is
+  safe: a nameless tab is nothing a save could hit.
 - **No save in flight crosses a reload** (his decision, §18). A save's views carry a mark in Sublime's own state,
   `[process, generation]`, from its first pre to its last post; at an unload the dying generation adds the RESTING
   NAME from its own ledger (A‴, his decision): a held save's exact name, a diverted save's decoy, else REFUSAL. A
-  buffer marked by a dead generation of this process is STUCK: no Viewer, nothing retargeted, its saves refused at
-  REFUSAL and put back at that resting name, caption *<pdf> (restart Sublime)* and a line saying what to do. A
-  restart is a new process, so every mark is no mark then. The unload never closes a hold (C-32's belt is gone): a
+  buffer marked by a dead generation of this process is STUCK: no Viewer, never retargeted but to its resting name,
+  its saves refused at REFUSAL and put back at that resting name, caption *<pdf> (restart Sublime)* and a line saying
+  what to do. The caption comes first, then one retarget to the resting name if the caption cleared it (S-6′); a
+  stuck save's pre likewise sets the caption before its retarget to REFUSAL. A restart is a new process, so every
+  mark is no mark then. The unload never closes a hold (C-32's belt is gone): a
   held stuck PDF stays held until Sublime exits.
 - **The carry.** With no save open, each tab's state crosses as plain data, field by field, on the package object:
   path, undo and redo and the saved marks in the mirror's one form (obj, record, serial, base, stale), the stale

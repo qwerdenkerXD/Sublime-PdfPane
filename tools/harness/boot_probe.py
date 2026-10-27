@@ -166,6 +166,11 @@ ROWS = [
     ("rv-tick-after-off", "pass"),
     # B40's control: a valid PDF written over v.pdf outside his save (G2).
     ("rv-b40-valid-write", "control"),
+    ("x-stuck-off-syntax", "pass"),
+    ("x-stuck-off-syntax@clears", "pass"),
+    ("x-stuck-caption-name", "pass"),
+    ("x-stuck-caption-name@clears", "pass"),
+    ("stuck-save@clears", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -301,6 +306,14 @@ class Buffer:
     def views(self): return [v for v in self.views_ if v.valid]
 
 
+#: The model's set_name (sitting 1, item 3): it keeps file_name()
+#: (save-net/unnamed's reading of 4213), or, for "<row>@clears" and under
+#: BOOT_PROBE_SET_NAME=clears, a changed caption clears the buffer's name
+#: (SG R-12: on 4213 a dirty tab's set_name from a callback cleared it).
+SET_NAME_CLEARS = VIA == "clears" or os.environ.get(
+    "BOOT_PROBE_SET_NAME") == "clears"
+
+
 class View:
     _next = [10]
 
@@ -360,7 +373,11 @@ class View:
         # replaced buffer does in the editor.
         if n == "pdf_pane_replace":
             self.y = 0.0
-    def set_name(self, n): self._name = n
+    def set_name(self, n):
+        if SET_NAME_CLEARS and n != self._name:
+            for other in self.buf.views_:
+                other._file = None
+        self._name = n
     def name(self): return self._name
     def file_name(self): return self._file
     def set_scratch(self, v): self.scratch = v
@@ -681,7 +698,13 @@ def save(view, inside=None, clean_at_post=False, drain_after=True):
     lands a read-back's read, so a clean post would start one nothing
     ends)."""
     name = view.file_name()
-    if name is not None and not os.path.isdir(os.path.dirname(name)):
+    if name is None:
+        # A buffer with no name: Sublime's Save As dialog, prefilled from the
+        # caption, before any hook (the spec's "Save As dialog" price).
+        print("  save: %d has no name -> Save As dialog prefilled %r, no hook"
+              % (view.id(), view.name()))
+        return None
+    if not os.path.isdir(os.path.dirname(name)):
         # RC-S (rcs 6/6; BX-3 on a PdfPane tab): Sublime saves no buffer
         # named under a folder that is not there -- its Save As dialog,
         # prefilled from the caption, and no hook at all.
@@ -3001,6 +3024,18 @@ elif ROUTE == "stuck-save":
     for kind, tab, at, resting in kinds:
         pdf = tab.settings().get("pdf_pane_path")
         for time_ in ("first", "second"):
+            if time_ == "first" and at != REFUSAL:
+                # (0) sitting 1, item 4: a File > Save whose pre sets the
+                # tab's first stuck caption ends that pre at REFUSAL (the
+                # caption first, then the retarget), in both modes.
+                tab.dirty = tab is not TAB2
+                at_pre_end = []
+                save(tab, lambda: at_pre_end.append(tab.file_name()))
+                check("%s, the first caption at S-5's pre: the pre ends at "
+                      "REFUSAL, then rests at %s" % (
+                          kind, os.path.basename(resting)),
+                      at_pre_end == [REFUSAL] and tab.file_name() == resting,
+                      (at_pre_end, tab.file_name()))
             # (1) the key
             del taken[:]
             del STATUS[:]
@@ -4170,6 +4205,79 @@ elif ROUTE == "rv-b40-valid-write":
     before = sha(P1)
     shutil.copy(os.path.join(FIX, "outline.pdf"), P1)
     say("  v.pdf before / after", (before, sha(P1)))
+
+elif ROUTE == "x-stuck-off-syntax":
+    # Sitting 1, item 1 (S-3'): at an off, a stuck tab and a tab whose save
+    # is open get the off caption and Plain Text -- no syntax box asks for
+    # the page syntax while PdfPane is off -- and no retarget; in the
+    # clearing mode they go nameless, which is safe: Save All writes
+    # nothing over either PDF.
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    plant_stuck(TAB2, REFUSAL, None)
+    add_mark(TAB1)
+    state = {}
+
+    def inside():
+        moves = {tab.id(): len(tab.retargets) for tab in TABS}
+        off()
+        state["tabs"] = [(tab.name(), tab.syntax, tab.settings().get(
+            "pdf_pane_caption"), tab.file_name(),
+            len(tab.retargets) - moves[tab.id()]) for tab in TABS]
+    save(TAB1, inside)
+    for tab, pdf, (name, syntax, mark, file_name, moved) in zip(
+            TABS, (P1, P2), state["tabs"]):
+        label = "gap" if tab is TAB1 else "stuck"
+        check("%s tab at the off: the off caption and its mark, Plain Text, "
+              "no retarget" % label, name == os.path.basename(pdf) + OFF
+              and mark is True and syntax == PLAIN_TEXT and moved == 0,
+              (name, syntax, mark, moved))
+        if SET_NAME_CLEARS:
+            check("%s tab: the caption cleared its name" % label,
+                  file_name is None, file_name)
+    check("no syntax box: no tab of PdfPane's on another syntax while off",
+          all(tab.syntax == PLAIN_TEXT for tab in TABS),
+          [tab.syntax for tab in TABS])
+    before = {path: sha(path) for path in (P1, P2)}
+    for tab in TABS:
+        tab.dirty = True
+    save_all()
+    check("Save All while off writes nothing over either PDF", all(
+        sha(path) == was for path, was in before.items()),
+        [sha(path) for path in before])
+
+elif ROUTE == "x-stuck-caption-name":
+    # Sitting 1, item 3 (S-6'): at a load, a stuck tab gets its stuck
+    # caption first, then one retarget to its resting place if the caption
+    # cleared the name -- held, decoy and REFUSAL alike, in both modes; its
+    # first File > Save then reaches S-5 (no Save As dialog).
+    fake_holds()
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    decoy = os.path.join(tempfile.gettempdir(), "pdfpane-save-planted.txt")
+    with open(decoy, "w") as f:
+        f.write("\n" * 7)
+    P3 = os.path.join(FILES, "r.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TAB3 = View(WIN, P3)
+    HELD[8001] = P1                     # the dead generation's hold
+    kinds = [("held", TAB1, P1), ("decoy", TAB2, decoy),
+             ("REFUSAL", TAB3, REFUSAL)]
+    for kind, tab, at in kinds:
+        plant_stuck(tab, at, at)
+    reload_boot()
+    settle(lambda: all(is_stuck(tab, tab.settings().get("pdf_pane_path"))
+                       for _kind, tab, _at in kinds), 10)
+    for kind, tab, at in kinds:
+        check("%s: stuck at the load, named at its resting place" % kind,
+              is_stuck(tab, tab.settings().get("pdf_pane_path"))
+              and tab.file_name() == at, (tab.name(), tab.file_name()))
+    taken = count_stuck_saves()
+    for kind, tab, at in kinds[:2]:
+        del taken[:]
+        tab.dirty = True
+        save(tab)
+        check("%s: the first File > Save reaches S-5 and rests at %s" % (
+            kind, os.path.basename(at)), taken == [tab.id()]
+            and tab.file_name() == at, (taken, tab.file_name()))
 
 elif ROUTE == "b40-planted":
     # The control of B40's after-every-row check: a tab left at the real

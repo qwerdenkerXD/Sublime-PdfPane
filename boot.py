@@ -374,11 +374,15 @@ def _detach_group(views):
     # The Save As dialog prefills from the caption: never the PDF's name.
     caption = os.path.basename(pdf) + OFF if pdf else OFF.strip()
     if saving:
-        # A save of the buffer is open (S-3): it keeps its name, wherever
-        # that save put it, under the off caption only (set_name keeps the
-        # name: the floor is 4213).
+        # A save of the buffer is open, or it is stuck (S-3'): no retarget,
+        # for its write's destination was fixed at its pre (BX-8); the off
+        # caption and Plain Text, so no box asks for the page syntax while
+        # PdfPane is off. The caption may clear the name (SG R-12: on 4213
+        # a changed caption cleared file_name()), which is safe: a nameless
+        # tab is nothing a save could hit.
         _each(views, lambda view: view.set_name(caption))
         _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
+        _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
         return
     if name is not None:
         _each(views, lambda view: view.settings().set(DETACHED, back))

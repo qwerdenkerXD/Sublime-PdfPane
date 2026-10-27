@@ -3322,7 +3322,23 @@ class TestAStuckTab(unittest.TestCase):
                          "if self._stuck_save(view):\n    return")
         stuck = _code(self.PDFPANE["PdfPaneListener._stuck_save"])
         self.assertNotIn("mark_save_open", stuck)
-        self.assertIn("view.retarget(self.REFUSAL)", stuck)
+        # Sitting 1, item 4: the caption first, then the retarget, so the
+        # pre ends at REFUSAL whatever the caption did to the name.
+        self.assertLess(stuck.index("V.say_stuck(view, rest=False)"),
+                        stuck.index("view.retarget(self.REFUSAL)"))
+
+    def test_the_stuck_caption_then_its_resting_place(self):
+        """S-6' (sitting 1, item 3): say_stuck sets every caption first,
+        then one retarget to the resting place if the name is not there."""
+        say = _code(self.VIEWER["say_stuck"])
+        self.assertLess(say.index("other.set_name(name + STUCK_CAPTION)"),
+                        say.index("view.retarget(place)"))
+        self.assertIn("place = resting_place(view)", say)
+        self.assertIn("if place is not None and view.file_name() != place:",
+                      say)
+        self.assertIn("listener = getattr(getattr(_package, 'pdfpane', None),"
+                      " 'PdfPaneListener', None)",
+                      _code(self.VIEWER["_refusal"]))
 
     def test_the_put_back_is_the_marks_name_with_holds_as_a_belt(self):
         """S-5 (A'''): a plain retarget to the mark's resting name,
@@ -3337,8 +3353,9 @@ class TestAStuckTab(unittest.TestCase):
         self.assertIn("if gap is None or gap.kind == 'stuck':\n"
                       "            continue",
                       _code(self.PDFPANE["_leave_open_saves"]))
-        resting = _code(self.PDFPANE["PdfPaneListener._resting"])
-        self.assertIn("name = V.resting_name(view)", resting)
+        self.assertIn("name = V.resting_place(view)", back)
+        resting = _code(self.VIEWER["resting_place"])
+        self.assertIn("name = resting_name(view)", resting)
         self.assertIn("savenet.holds(name)", resting)
         self.assertNotIn("own_name", resting)
         post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
