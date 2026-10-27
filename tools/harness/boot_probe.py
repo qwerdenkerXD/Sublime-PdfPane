@@ -748,6 +748,18 @@ def pdf_head(path):
         return f.read(5) == b"%PDF-"
 
 
+NOT_A_PDF = {}      # path -> the bytes a row planted there on purpose (B40)
+
+
+def plant_not_a_pdf(path, text):
+    """A .pdf a row makes broken on purpose: B40 then asks that it keeps
+    exactly these bytes, instead of a %PDF head."""
+    with open(path, "w") as f:
+        f.write(text)
+    with open(path, "rb") as f:
+        NOT_A_PDF[path] = f.read()
+
+
 def annotations(path):
     with open(path, "rb") as f:
         return f.read().count(b"/Annot")
@@ -2633,8 +2645,7 @@ elif ROUTE == "host-late-open":
     # (3) An auto-open that fails says why, and that is an end (call 6, as
     # corrected): the next load does not begin it again.
     raw_x, PX = raw_pdf("broken.pdf")
-    with open(PX, "w") as f:
-        f.write("this is not a PDF\n")
+    plant_not_a_pdf(PX, "this is not a PDF\n")
     said = console(lambda: (sublime_plugin.on_load_async(raw_x.id()), settle(
         lambda: raw_x.id() not in sublime_plugin.__dict__.get(
             "_pdfpane_opening", ()), 10)))
@@ -4104,7 +4115,8 @@ elif ROUTE == "b40-planted":
     plant_at = View(WIN, P1)
     plant_at.retarget(live().pdfpane.PdfPaneListener.REFUSAL)
 
-# B40, after every row: no PdfPane data in either PDF (its head is %PDF);
+# B40, after every row: no PdfPane data in any PDF the row made under
+# FILES (each head is %PDF), not only P1 and P2;
 # no buffer left at a decoy or at REFUSAL but a stuck tab's; no hold of
 # PdfPane's open but at a stuck tab's name. REFUSAL is the product's own,
 # read once at the start, never recomputed.
@@ -4129,22 +4141,38 @@ open_holds = [p for p in HELD.values()
               if not any(_stuck_here(v) and p in (
                   v.file_name(), v.settings().get("pdf_pane_path"))
                   for v in WIN.views(include_transient=True))]
-check("B40: no PdfPane data in either PDF, nothing parked, no hold open",
-      all(pdf_head(p) for p in (P1, P2)) and not left and not open_holds,
-      (left, open_holds))
+def row_pdfs():
+    """Every PDF the row made under FILES, not only P1 and P2."""
+    return sorted(os.path.join(folder, leaf)
+                  for folder, _dirs, leaves in os.walk(FILES)
+                  for leaf in leaves if leaf.lower().endswith(".pdf"))
+
+
+pdfs = row_pdfs()
+def _as_planted(path):
+    if path not in NOT_A_PDF:
+        return pdf_head(path)
+    with open(path, "rb") as f:
+        return f.read() == NOT_A_PDF[path]
+
+
+not_pdf = [p for p in pdfs if not _as_planted(p)]
+check("B40: no PdfPane data in any PDF, nothing parked, no hold open",
+      P1 in pdfs and P2 in pdfs and not not_pdf and not left
+      and not open_holds, (not_pdf, left, open_holds))
 
 if ROUTE.startswith("stuck-"):
     # B30, after every stuck-* row: every stuck tab's name is safe with no
     # guard -- a decoy, REFUSAL, or its PDF under a hold kept until exit.
-    # PdfPane off, every tab dirty, Save All: neither PDF changes.
-    after = {path: sha(path) for path in (P1, P2)}
+    # PdfPane off, every tab dirty, Save All: no PDF of the row changes.
+    after = {path: sha(path) for path in row_pdfs()}
     if live() is not None:
         off()
     for tab in WIN.views():
         tab.dirty = True
     save_all()
     check("B30: with no guard, a Save All after the row writes nothing at "
-          "either PDF", all(sha(path) == was for path, was in after.items()),
+          "any PDF", all(sha(path) == was for path, was in after.items()),
           [(os.path.basename(p), sha(p)) for p in after])
 
 
