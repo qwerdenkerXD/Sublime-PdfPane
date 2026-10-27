@@ -130,6 +130,38 @@ ROWS = [
     ("stuck-held-nameless", "pass"),
     ("rv-kept-carried", "pass"),
     ("rv-stuck-twice", "pass"),
+    ("core-save", "pass"),
+    ("core-save-noanchor", "control"),
+    ("core-save-broken", "pass"),
+    ("core-save-broken-saveall", "pass"),
+    ("watcher-off", "pass"),
+    ("two-saves", "pass"),
+    ("two-saves-gap", "pass"),
+    ("boot-dirty", "pass"),
+    ("trial-before-dirty", "pass"),
+    ("touch-fails", "pass"),
+    ("boot-edited", "pass"),
+    ("staged-stale", "pass"),
+    ("stale-stage-broken", "pass"),
+    ("saving-leak", "pass"),
+    ("py-outside-core", "pass"),
+    ("init-raises", "pass"),
+    ("mixin-raises-core", "pass"),
+    ("command-anywhere-core", "pass"),
+    ("l8-no-effects-core", "pass"),
+    ("l8-planted-core", "control"),
+    ("b40-planted", "control"),
+    ("reading-vouched@core", "pass"),
+    ("retired-timer@core", "pass"),
+    ("note-retired@core", "pass"),
+    ("kept-not-retried@core", "pass"),
+    ("renderer-changed@core", "pass"),
+    ("flags-plain@core", "pass"),
+    ("marks-identity@core", "pass"),
+    ("stuck-diverted@core", "pass"),
+    ("stuck-held@core", "pass"),
+    ("host-find-mark@core", "pass"),
+    ("dirty-through@core", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -220,6 +252,10 @@ import types                                     # noqa: E402
 
 sys.path.insert(0, HERE)
 ORDER, ROUTE = sys.argv[2], sys.argv[3]
+#: "<row>@core": the row's vouched reload through a save under core/ (R-core:
+#: the trial, the stage, the touch, the watcher), not Sublime's reload of an
+#: unchanged boot.py (R-boot).
+ROUTE, _, VIA = ROUTE.partition("@")
 TREE = os.path.join(HERE, PKG)
 
 import sublime                                   # noqa: E402  the harness fake
@@ -592,6 +628,15 @@ def write(view, target=False):
         print("  save: %d is unnamed -> Save As dialog prefilled %r, nothing "
               "written" % (view.id(), view.name()))
         return None
+    if getattr(view, "source", False):
+        # A source file (core/*.py, notes.txt): its own bytes, here what the
+        # row appended, reach the disk inside its save, after the tick that
+        # runs between its pre and post (M2' C).
+        with open(target, "a") as f:
+            f.write(view.append_on_save or "")
+        view.append_on_save = None
+        WRITTEN.append((view.id(), target))
+        return target
     if not os.path.isdir(os.path.dirname(target)):
         print("  save: %d refused (no folder for %s)" % (view.id(), target))
         return None
@@ -607,7 +652,7 @@ def write(view, target=False):
     return target
 
 
-def save(view, inside=None, clean_at_post=False):
+def save(view, inside=None, clean_at_post=False, drain_after=True):
     """Sublime's save of `view`'s buffer: on_pre_save for every view of it,
     the tick between (rig M2' C), `inside()` -- whatever lands inside the
     save's gap -- the write to the name the pres left, and on_post_save for
@@ -643,17 +688,22 @@ def save(view, inside=None, clean_at_post=False):
     if written is not None:
         for other in views:
             other.dirty = False
-    sublime.drain()
+    if drain_after:
+        sublime.drain()
     return written
 
 
-def save_all():
-    """Save All: every dirty buffer of the window, once."""
+def save_all(views=None, between_buffers=True):
+    """Save All: every dirty buffer of the window (or of `views`), once.
+    `between_buffers` False is the order rig M2' C measured: a tick queued
+    in one buffer's on_post_save runs inside the NEXT buffer's save, never
+    between them; True also runs one between them (unmeasured)."""
     seen = set()
-    for view in WIN.views():
+    for view in (WIN.views() if views is None else views):
         if view.is_dirty() and view.buffer_id() not in seen:
             seen.add(view.buffer_id())
-            save(view)
+            save(view, drain_after=between_buffers)
+    sublime.drain()
 
 
 def g_check(tag):
@@ -748,6 +798,86 @@ def note_panel(tab, text):
     if WIN.panel is None or not WIN.panel["caption"].startswith("Note"):
         raise RuntimeError("no note panel: %r" % (WIN.panel,))
     WIN.type(text)
+
+
+WATCH = {"mtime": None, "on": True}
+
+
+def watch():
+    """Sublime's watcher (rig M1; M2' B: an mtime-only change too): boot.py's
+    time moved -> Sublime's own reload of it. True if it reloaded."""
+    now = os.stat(os.path.join(TREE, "boot.py")).st_mtime_ns
+    seen, WATCH["mtime"] = WATCH["mtime"], now
+    if seen is not None and now != seen and WATCH["on"]:
+        reload_boot()
+        return True
+    return False
+
+
+CORE_VIEWS = {}
+
+
+def source_view(path):
+    """A tab of a source file, open in the window (once per path)."""
+    view = CORE_VIEWS.get(path)
+    if view is None:
+        view = CORE_VIEWS[path] = View(WIN, None)
+        view._file = path
+        view.source = True
+        view.append_on_save = None
+    return view
+
+
+def core_save(name, watch_after=True, text=None):
+    """R-core: Sublime's save of core/<name> in its tab -- on_pre_save and
+    on_post_save through the loader, the UI ticks between -- then the
+    watcher. True if Sublime's reload followed. `text` is appended to the
+    file inside the save."""
+    watch()
+    view = source_view(os.path.join(TREE, "core", name))
+    view.append_on_save = text
+    save(view)
+    reloaded = watch() if watch_after else False
+    sublime.drain()
+    return reloaded
+
+
+def vouched_reload(name="layout.py"):
+    """The row's vouched reload: R-boot, or for "<row>@core" a save of
+    core/<name> (R-core)."""
+    if VIA == "core":
+        if not core_save(name):
+            check("R-core: the save of core/%s reloaded" % name, False)
+    else:
+        reload_boot()
+
+
+def staged():
+    return sys.modules[PKG].__dict__.get("_pdfpane_staged")
+
+
+def loads():
+    return sys.modules[PKG].__dict__.get("_pdfpane_loads", 0)
+
+
+def before_reload_inside():
+    """R-core's stuck shape: a core save stages and touches (its own save
+    counted, and over) before the PDF tab's save begins; the watcher's
+    reload then lands inside it (reload_inside). R-boot needs nothing."""
+    if VIA == "core":
+        core_save("layout.py", watch_after=False)
+
+
+def reload_inside():
+    """A vouched reload landing inside a save's gap: Sublime's reload of an
+    unchanged boot.py, saved earlier in the Save All (R-boot), or the
+    watcher's reload after a core save's touch (R-core)."""
+    if VIA == "core":
+        if not watch():
+            check("R-core: the watcher's reload landed inside", False)
+    else:
+        sublime_plugin.reload_plugin(PKG + ".boot")
+    keep_fake_holds()
 
 
 def held_on(tab):
@@ -925,6 +1055,8 @@ if ROUTE not in ("core-broken-at-start", "y-nocore-foreign",
           listeners() == [PKG + ".core.pdfpane"], listeners())
 GEN0 = core_ids()
 OLD_CORE = live()
+REFUSAL_AT_START = (OLD_CORE.pdfpane.PdfPaneListener.REFUSAL
+                    if OLD_CORE is not None else None)
 
 
 def new_generation():
@@ -937,10 +1069,11 @@ if ROUTE == "start":
     registered = set(command_classes()) | {
         type(el) for lst in sublime_plugin.all_callbacks.values()
         for el in lst if type(el).__module__.startswith(PKG + ".")}
-    check("start: what is registered is exactly what plugins() lists",
-          registered == set(live().plugins().values()),
-          sorted(c.__name__ for c in registered
-                 ^ set(live().plugins().values())))
+    # plugins() lists core's; boot.py adds its own save counter (T-2').
+    expected = set(live().plugins().values()) | {boot().PdfPaneCodeSaved}
+    check("start: what is registered is exactly what plugins() lists, and "
+          "boot's save counter", registered == expected,
+          sorted(c.__name__ for c in registered ^ expected))
     named = [command_name(c) for c in command_classes()]
     check("start: no command reloads the code",
           named and not [n for n in named if "reload_code" in n],
@@ -980,10 +1113,12 @@ if ROUTE == "start":
 elif ROUTE in ("upgrade", "upgrade-nopurge"):
     if ROUTE == "upgrade-nopurge":           # the control: no purge at all
         boot()._forget_generation = lambda package: None
-        plant("boot.py", """        for name in _core_modules():
-            sys.modules.pop(name, None)
-        core = importlib.import_module(CORE)""",
-              """        core = importlib.import_module(CORE)""")
+        plant("boot.py", """            for name in _core_modules():
+                sys.modules.pop(name, None)
+            try:
+                core = importlib.import_module(CORE)""",
+              """            try:
+                core = importlib.import_module(CORE)""")
     undone = live().viewer.VIEWERS[TAB2.id()]
     undone.note_at(1, 60.0, 60.0, "to be undone")
     undone.undo_mark()
@@ -1166,7 +1301,8 @@ elif ROUTE in ("l8-no-effects", "l8-planted"):
         return (threading.active_count(), atexit._ncallbacks(),
                 counts["on_change"], len(sublime._pending),
                 len(sublime._delayed),
-                sum(len(v) for v in sublime_plugin.all_callbacks.values()),
+                sum(1 for v in sublime_plugin.all_callbacks.values() for el in v
+                    if type(el).__module__ != PKG + ".boot"),  # boot's counter is boot's
                 len(command_classes()))
     before = effects()
     del STATUS[:]
@@ -2282,7 +2418,7 @@ elif ROUTE == "retired-timer":
     V0.restyle_all = lambda *a, **k: fired.append(1)
     stamp = V0._scheme_fired
     V0.preferences_changed()
-    reload_boot()
+    vouched_reload()
     settle(loaded)
     sublime.drain_delayed(200)
     sublime.drain()
@@ -2299,7 +2435,7 @@ elif ROUTE == "host-find-mark":
         TAB1, live().viewer.VIEWERS[TAB1.id()], "x")
     check("the prompt's mark is on the input view",
           WIN.input_view.settings().get("pdf_pane_find_prompt") is True)
-    reload_boot()
+    vouched_reload()
     settle(loaded)
     check("after the reload the input view wears no prompt mark",
           WIN.input_view.settings().get("pdf_pane_find_prompt") is None)
@@ -2405,7 +2541,7 @@ elif ROUTE == "note-retired":
     # second one: his text goes to the console with the note line, once
     # each; no panel opens again (G-3'').
     note_panel(TAB1, "first words")
-    reload_boot()
+    vouched_reload()
     settle(loaded)
     del STATUS[:]
     said = console(lambda: WIN.enter())
@@ -2415,7 +2551,7 @@ elif ROUTE == "note-retired":
           STATUS.count(live().host.LATE_NOTE) == 1 and WIN.panel is None,
           (STATUS, WIN.panel))
     note_panel(TAB1, "second words")
-    reload_boot()
+    vouched_reload()
     settle(loaded)
     del STATUS[:]
     said = console(WIN.escape)
@@ -2438,7 +2574,7 @@ elif ROUTE == "note-retired":
           WIN.panel is not None and WIN.panel["text"] == "reopened words",
           WIN.panel and WIN.panel["text"])
     live().viewer._reading.pop(TAB1.buffer_id(), None)
-    reload_boot()
+    vouched_reload()
     settle(loaded)
     said = console(WIN.escape)
     check("Escape after the reload: the reopened text in the console, once",
@@ -2694,8 +2830,9 @@ elif ROUTE == "stuck-diverted":
     state = {}
 
     def inside():
-        sublime_plugin.reload_plugin(PKG + ".boot")
+        reload_inside()
         state["retargets"] = len(TAB1.retargets)
+    before_reload_inside()
     save(TAB1, inside)
     settle(lambda: loaded_tab(TAB2))
     sublime.drain()
@@ -2734,9 +2871,9 @@ elif ROUTE == "stuck-held":
 
     def inside():
         state["held"] = dict(HELD)
-        sublime_plugin.reload_plugin(PKG + ".boot")
-        keep_fake_holds()
+        reload_inside()
         state["after"] = dict(HELD)
+    before_reload_inside()
     save(TAB1, inside)
     settle(lambda: loaded_tab(TAB2))
     sublime.drain()
@@ -3197,7 +3334,7 @@ elif ROUTE == "kept-not-retried":
     check("kept: gone.pdf not there right now", "not there right now" in said)
     WIN.escape()                            # kept, for its mark
     check("e.pdf kept after Cancel", TABE.valid)
-    said = console(lambda: (reload_boot(), settle(loaded)))
+    said = console(lambda: (vouched_reload(), settle(loaded)))
     check("after a vouched reload: gone.pdf not retried",
           "not there right now" not in said)
     check("and e.pdf not asked again", WIN.panel is None
@@ -3263,7 +3400,7 @@ elif ROUTE == "flags-plain":
     old_flags = live().pdftext.Flags
     V0.VIEWERS[TAB2.id()].start_search("the", old_flags(regex=False,
                                                         case=True))
-    reload_boot()
+    vouched_reload()
     settle(lambda: loaded_tab(TAB2))
     new = live().viewer.VIEWERS[TAB2.id()].last_flags
     check("the carried flags are the new generation's Flags",
@@ -3302,7 +3439,7 @@ elif ROUTE == "marks-identity":
     viewer.undone.insert(0, stale)
     serials = [m.annot.serial for m in viewer.undone]
     removal = [(m.op, m.annot.obj) for m in viewer.pending]
-    reload_boot()                           # asked before any read lands
+    vouched_reload()                        # asked before any read lands
     new = live().viewer.VIEWERS[TAB1.id()]
     check("the undone ops crossed, by their serials, the stale one stale",
           [m.annot.serial for m in new.undone] == serials
@@ -3335,7 +3472,7 @@ elif ROUTE == "reading-vouched":
     # it, as Sublime's does, so the page lines are told from the read.
     holds_its_text(TAB1)
     live().viewer._reading[TAB1.buffer_id()] = (1, 2, 3, 4)
-    reload_boot()
+    vouched_reload()
     check("vouched: the read-back is still in flight",
           live().viewer._reading.get(TAB1.buffer_id()) == (1, 2, 3, 4))
     del STATUS[:]
@@ -3375,7 +3512,7 @@ elif ROUTE == "renderer-changed":
     # poll reads the geometry again; the renderer is found again. An off/on
     # with renderer.py unchanged sets no mark.
     plant("core/renderer.py", "import atexit\n", "import atexit  # edited\n")
-    reload_boot()
+    vouched_reload("renderer.py")
     check("renderer.py changed: the renderer is found again",
           live().viewer._backend is None)
     settle(lambda: loaded_tab(TAB1))
@@ -3445,7 +3582,7 @@ elif ROUTE == "dirty-through":
     scratch = []
     real_scratch = TAB1.set_scratch
     TAB1.set_scratch = lambda v: (scratch.append(v), real_scratch(v))
-    reload_boot()
+    vouched_reload()
     settle(lambda: loaded_tab(TAB1))
     check("never made scratch", True not in scratch, scratch)
     check("still dirty, its mark pending", TAB1.is_dirty()
@@ -3584,6 +3721,417 @@ elif ROUTE == "rv-stuck-twice":
     save(TAB1)
     check("C's own refused save rests it at v.pdf (A''''s held price)",
           TAB1.file_name() == P1 and is_stuck(TAB1, P1), TAB1.file_name())
+elif ROUTE in ("core-save", "core-save-noanchor"):
+    # T-1 to T-7: a save of core/layout.py reloads: the trial import, the
+    # stage, the touch (boot.py's time moved, its bytes not), Sublime's own
+    # reload, which uses the stage. No tab detached; every tab's state
+    # carried, the place applied (B22); one guard, of the new class, and
+    # boot's counter (B39); the old generation stopped; the two lines.
+    if ROUTE == "core-save-noanchor":       # the control: the place not kept
+        real_carry = live().pdfpane.carry_out
+
+        def carry_without_place(*a, **k):
+            out = real_carry(*a, **k)
+            for t in TABS:
+                t.settings().erase("pdf_pane_anchor")
+            return out
+        live().pdfpane.carry_out = carry_without_place
+    TABE = opened(encrypted("e.pdf"), PASSWORD)
+    before = with_undo(TAB1)
+    TAB1.y = 3000.0
+    boot_path = os.path.join(TREE, "boot.py")
+    bytes0, mtime0 = open(boot_path, "rb").read(), os.stat(boot_path).st_mtime_ns
+    stages, real_trial = [], boot()._trial_import
+
+    def spy_trial():
+        error = real_trial()
+        stages.append(staged())
+        return error
+    boot()._trial_import = spy_trial
+    old = live()
+    old_viewers = list(old.viewer.VIEWERS.values())
+    marks0 = [len(t.retargets) for t in TABS + [TABE]]
+    del STATUS[:]
+    reloaded = core_save("layout.py")
+    check("boot.py's time moved, its bytes not, and Sublime's reload followed",
+          reloaded and os.stat(boot_path).st_mtime_ns != mtime0
+          and open(boot_path, "rb").read() == bytes0)
+    check("the reload used the staged generation: no second import",
+          len(stages) == 1 and stages[0] is not None
+          and live() is stages[0]["modules"][PKG + ".core"])
+    check("no tab was taken off its PDF", all(
+        "" not in t.retargets[n:] for t, n in zip(TABS + [TABE], marks0)))
+    check("laid out at once, nothing read", loaded_tab(TAB1)
+          and loaded_tab(TABE))
+    check("its undo, saved marks and pending mark crossed",
+          undo_state(TAB1) == before, (undo_state(TAB1), before))
+    check("its place within a pixel", abs(TAB1.y - 3000.0) <= 1.0, TAB1.y)
+    check("e.pdf's password crossed: no prompt", WIN.panel is None
+          and live().viewer.VIEWERS[TABE.id()].password == PASSWORD)
+    check("one guard, the new class's, and boot's counter once",
+          listeners() == [PKG + ".core.pdfpane"]
+          and sys.modules[PKG + ".core.pdfpane"] is live().pdfpane
+          and [type(el).__name__ for el in sublime_plugin.all_callbacks[
+              "on_pre_save"] if type(el).__module__ == PKG + ".boot"]
+          == ["PdfPaneCodeSaved"])
+    check("the old generation stopped: its Viewers closed, retired",
+          all(v._closed for v in old_viewers) and old.pdfpane.sublime.retired)
+    check("the two lines, and only those",
+          "PdfPane: loading the new code..." in STATUS
+          and "PdfPane: the new code runs" in STATUS
+          and not [m for m in STATUS if "restart" in m or "did not" in m],
+          STATUS)
+    marks_before = annotations(P1)
+    TAB1.dirty = True
+    save_all()
+    check("then Save All writes the pending mark through the new guard",
+          pdf_head(P1) and annotations(P1) > marks_before, sha(P1))
+
+elif ROUTE in ("core-save-broken", "core-save-broken-saveall"):
+    # T-3 (c), T-4: a save of a broken core file changes nothing -- the same
+    # generation, Viewers and listener; boot.py untouched; a line -- and,
+    # fixed, the next save reloads, carried. -saveall: a Save All after the
+    # broken save writes the mark.
+    add_mark(TAB1)
+    boot_path = os.path.join(TREE, "boot.py")
+    bytes0, mtime0 = open(boot_path, "rb").read(), os.stat(boot_path).st_mtime_ns
+    ids0, viewers0 = core_ids(), dict(live().viewer.VIEWERS)
+    plant("core/layout.py", *BROKEN)
+    del STATUS[:]
+    reloaded = core_save("layout.py")
+    check("broken: no reload, the same generation", not reloaded
+          and core_ids() == ids0)
+    check("the same Viewers, open", all(
+        live().viewer.VIEWERS.get(k) is v and not v._closed
+        for k, v in viewers0.items()))
+    check("the guard still registered", listeners() == [PKG + ".core.pdfpane"])
+    check("the line says so", any("did not load" in m for m in STATUS),
+          STATUS[-1:])
+    check("boot.py's bytes and time untouched",
+          open(boot_path, "rb").read() == bytes0
+          and os.stat(boot_path).st_mtime_ns == mtime0)
+    if ROUTE == "core-save-broken-saveall":
+        marks_before = annotations(P1)
+        save_all()
+        check("then Save All writes the mark", pdf_head(P1)
+              and annotations(P1) > marks_before, sha(P1))
+    else:
+        plant("core/layout.py", BROKEN[1], BROKEN[0])
+        undone = len(live().viewer.VIEWERS[TAB1.id()].pending)
+        check("fixed: the next save reloads", core_save("layout.py")
+              and core_ids() != ids0)
+        check("carried", settle(loaded) and len(
+            live().viewer.VIEWERS[TAB1.id()].pending) == undone)
+
+elif ROUTE == "watcher-off":
+    # The touch not followed by a reload (a watcher that missed it): the
+    # live generation runs on with the stage beside it; "loading the new
+    # code..." is said and nothing answers it; the next save claims nothing
+    # (T-3', no false "restart" line); a disable then leaves no core module
+    # and detaches.
+    WATCH["on"] = False
+    viewers0 = dict(live().viewer.VIEWERS)
+    del STATUS[:]
+    core_save("layout.py", text="\n# saved once\n")
+    check("no reload: the same Viewers, one guard", all(
+        live().viewer.VIEWERS[k] is v for k, v in viewers0.items())
+        and listeners() == [PKG + ".core.pdfpane"])
+    check("a staged generation waits beside it", staged() is not None)
+    check("'loading the new code...' said, nothing answered it",
+          "PdfPane: loading the new code..." in STATUS
+          and "PdfPane: the new code runs" not in STATUS, STATUS)
+    g_check("the touch missed, Save All")
+    del STATUS[:]
+    core_save("layout.py")
+    check("the next save (no change) claims nothing", not [
+        m for m in STATUS if "restart" in m or "did not" in m], STATUS)
+    WATCH["on"] = True
+    off()
+    check("a disable leaves no core module", core_ids() == {},
+          sorted(core_ids()))
+    check("and detaches", detached(TAB1, P1) and detached(TAB2, P2))
+
+elif ROUTE in ("two-saves", "two-saves-gap"):
+    # T-2': two core files in one Save All, in the measured order (M2' C: a
+    # tick queued in one buffer's post runs inside the next buffer's save):
+    # ONE trial and one reload, over both files. -gap: a tick between the
+    # buffers too (unmeasured): at most one trial per save, one reload.
+    trials, real_trial = [], boot()._trial_import
+    boot()._trial_import = lambda: (trials.append(1), real_trial())[1]
+    views = []
+    for name in ("layout.py", "viewport.py"):
+        view = source_view(os.path.join(TREE, "core", name))
+        view.append_on_save = "\n# saved in the Save All\n"
+        view.dirty = True
+        views.append(view)
+    watch()
+    loads0 = loads()
+    del STATUS[:]
+    save_all(views, between_buffers=(ROUTE == "two-saves-gap"))
+    reloaded = watch()
+    sublime.drain()
+    check("one reload", reloaded and loads() == loads0 + 1, loads() - loads0)
+    if ROUTE == "two-saves":
+        check("one trial import, over both files", len(trials) == 1,
+              len(trials))
+    else:
+        check("at most one trial per save", len(trials) <= 2, len(trials))
+    check("the new code runs, and says so; no false line",
+          "PdfPane: the new code runs" in STATUS and not [
+              m for m in STATUS if "restart" in m or "did not" in m], STATUS)
+    check("both edits are in the live generation", all(
+        "# saved in the Save All" in open(m.__file__).read()
+        for m in (live().layout, live().viewport)))
+
+elif ROUTE in ("boot-dirty", "trial-before-dirty"):
+    # T-3 (b): boot.py open with unsaved changes -- no touch, no reload, a
+    # line; its own save reloads everything. trial-before-dirty (T-3''): a
+    # broken core then is said as broken, not as boot.py's edit.
+    bview = source_view(os.path.join(TREE, "boot.py"))
+    bview.dirty = True
+    boot_path = os.path.join(TREE, "boot.py")
+    mtime0, old = os.stat(boot_path).st_mtime_ns, live()
+    if ROUTE == "trial-before-dirty":
+        plant("core/layout.py", *BROKEN)
+    del STATUS[:]
+    core_save("layout.py", text="\n# saved\n")
+    check("boot.py not touched, nothing reloaded",
+          os.stat(boot_path).st_mtime_ns == mtime0 and live() is old)
+    if ROUTE == "boot-dirty":
+        check("the line: boot.py has unsaved changes", any(
+            "unsaved changes" in m for m in STATUS), STATUS[-1:])
+    else:
+        check("the line: the new code did not load", any(
+            "did not load" in m for m in STATUS)
+            and not any("unsaved changes" in m for m in STATUS), STATUS)
+    bview.dirty = False
+
+elif ROUTE == "touch-fails":
+    # T-6: the touch refused: the live generation runs on, and says so.
+    real_utime = os.utime
+
+    def refused(*a, **k):
+        raise PermissionError(13, "Permission denied")
+    os.utime = refused
+    viewers0 = dict(live().viewer.VIEWERS)
+    del STATUS[:]
+    core_save("layout.py", text="\n# saved\n")
+    os.utime = real_utime
+    check("refused: the live generation runs on", all(
+        live().viewer.VIEWERS[k] is v for k, v in viewers0.items()))
+    check("the line says restart", any(
+        "could not touch boot.py" in m and "restart Sublime" in m
+        for m in STATUS), STATUS[-1:])
+    g_check("touch refused, Save All")
+    # A filesystem that takes the call and keeps the old time: the read-back
+    # says so (T-6), never a silent "loading the new code...".
+    os.utime = lambda *a, **k: None
+    del STATUS[:]
+    core_save("layout.py", text="\n# saved again\n")
+    os.utime = real_utime
+    check("the time kept: the read-back says so", any(
+        "its time did not change" in m for m in STATUS)
+        and "PdfPane: loading the new code..." not in STATUS, STATUS)
+
+elif ROUTE == "boot-edited":
+    # Sublime's reload of a boot.py whose BYTES changed (R-boot', his own
+    # edit): not vouched -- the tabs detached on the way and given back,
+    # the undo and place carried, the password asked again.
+    TABE = opened(encrypted("e.pdf"), PASSWORD)
+    before = with_undo(TAB1)
+    TAB1.y = 3000.0
+    n0 = len(TAB1.retargets)
+    edit_boot("his edit")
+    reload_boot()
+    check("detached on the way", "" in TAB1.retargets[n0:], TAB1.retargets)
+    settle(lambda: loaded_tab(TAB1))
+    check("given back, carried", given_back(TAB1, P1)
+          and undo_state(TAB1) == before and abs(TAB1.y - 3000.0) <= 1.0,
+          (TAB1.file_name(), undo_state(TAB1), TAB1.y))
+    check("the password asked again", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10))
+
+elif ROUTE == "staged-stale":
+    # T-7: a stage whose files changed since its trial (the touch missed,
+    # then a core file changed) is not used: the reload imports fresh.
+    WATCH["on"] = False
+    core_save("layout.py", text="\n# saved\n")
+    stage_core = staged()["modules"][PKG + ".core"]
+    plant("core/viewer.py", "HANDOFF_FORMAT = 1\n",
+          "HANDOFF_FORMAT = 1\nLATER = 1\n")
+    WATCH["on"] = True
+    reload_boot()
+    check("a stale stage is not used: imported fresh, the later file seen",
+          live() is not stage_core
+          and getattr(live().viewer, "LATER", None) == 1)
+
+elif ROUTE == "stale-stage-broken":
+    # T-7': a good save staged and touched; before Sublime's reload a
+    # second, broken save -- "the running code stays". Then the first
+    # touch's reload: the fresh import fails, so the stage runs (the tested
+    # code), and no tab is detached.
+    WATCH["on"] = False
+    core_save("viewport.py", text="\n# saved\n")
+    check("a good save staged a generation", staged() is not None)
+    plant("core/layout.py", *BROKEN)
+    del STATUS[:]
+    core_save("layout.py")
+    check("the broken save: the running code stays", any(
+        "did not load" in m for m in STATUS), STATUS[-1:])
+    n0 = [len(t.retargets) for t in TABS]
+    WATCH["on"] = True
+    said = console(reload_boot)
+    check("the reload runs the stage: a generation, no tab detached",
+          live() is not None and all("" not in t.retargets[n:]
+                                     for t, n in zip(TABS, n0)),
+          [t.retargets for t in TABS])
+    check("and says so", "running that save's code" in said)
+    g_check("stale stage, broken fresh import")
+
+elif ROUTE == "saving-leak":
+    # T-2'': boot.py saved broken while another view's save is in flight
+    # (its pre counted; its post comes while no PdfPaneCodeSaved is
+    # registered); then fixed: the count did not leak, so a core save
+    # reloads.
+    other = source_view(os.path.join(FILES, "notes.txt"))
+    sublime_plugin.on_pre_save(other.id())
+    plant("boot.py", "import importlib", "import importlib\nthis is not python")
+    reload_boot()
+    sublime_plugin.on_post_save(other.id())
+    sublime.drain()
+    plant("boot.py", "import importlib\nthis is not python", "import importlib")
+    reload_boot()
+    settle(loaded)
+    say("  boot's saves in flight after the fix", sorted(boot()._saving))
+    loads0 = loads()
+    check("a core save after the fix reloads",
+          core_save("layout.py", text="\n# saved\n")
+          and loads() == loads0 + 1, loads() - loads0)
+
+elif ROUTE == "py-outside-core":
+    # T-1: only a .py under core/'s real path reloads; a .py elsewhere in
+    # the package, or anywhere, does nothing.
+    trials, real_trial = [], boot()._trial_import
+    boot()._trial_import = lambda: (trials.append(1), real_trial())[1]
+    loads0 = loads()
+    for path in (os.path.join(TREE, "tools", "harness", "sublime.py"),
+                 os.path.join(FILES, "script.py")):
+        if not os.path.exists(path):
+            open(path, "w").close()
+        view = source_view(path)
+        view.append_on_save = "\n"
+        save(view)
+        watch()
+    check("no trial, no reload", not trials and loads() == loads0,
+          (trials, loads() - loads0))
+
+elif ROUTE in ("init-raises", "mixin-raises-core"):
+    # L-9 via R-core: a class the loader would refuse (a raising
+    # EventListener.__init__; a callback inherited from a private base) is
+    # refused by the trial: no stage, the running code stays, nothing
+    # detached; fixed, one class per command name and one guard.
+    plant("core/pdfpane.py",
+          *(INIT_PLANT if ROUTE == "init-raises" else MIXIN_PLANT))
+    ids0 = core_ids()
+    n0 = [len(t.retargets) for t in TABS]
+    del STATUS[:]
+    core_save("pdfpane.py")
+    check("the trial refused it: no stage, the line", staged() is None
+          and any("did not load" in m for m in STATUS), STATUS[-1:])
+    check("the running generation stays, nothing detached",
+          core_ids() == ids0 and all(
+              "" not in t.retargets[n:] for t, n in zip(TABS, n0)))
+    plant("core/pdfpane.py",
+          *(INIT_PLANT if ROUTE == "init-raises" else MIXIN_PLANT)[::-1])
+    check("fixed: the next save reloads", core_save("pdfpane.py"))
+    settle(loaded)
+    names = [c.__name__ for lst in sublime_plugin.all_command_classes
+             for c in lst]
+    check("one class per command name, one guard",
+          len(names) == len(set(names))
+          and listeners() == [PKG + ".core.pdfpane"],
+          sorted({n for n in names if names.count(n) > 1}))
+
+elif ROUTE == "command-anywhere-core":
+    # A command class in a core module outside pdfpane/printing/selfcheck
+    # is registered after a core save's reload (plugins() scans them all).
+    plant("core/findui.py", "import traceback\n",
+          "import traceback\nimport sublime_plugin\n\n\n"
+          "class PdfPaneFinduiProbeCommand(sublime_plugin.TextCommand):\n"
+          "    def run(self, edit):\n        pass\n")
+    check("the save of findui.py reloads", core_save("findui.py"))
+    names = [c.__name__ for lst in sublime_plugin.all_command_classes
+             for c in lst]
+    check("its command is registered", "PdfPaneFinduiProbeCommand" in names)
+
+elif ROUTE in ("l8-no-effects-core", "l8-planted-core"):
+    # L-8 via R-core: a trial import that fails and is discarded leaves no
+    # effect behind -- threads, atexit, settings callbacks, timers,
+    # listeners. The control plants an effect at a module's top.
+    import atexit
+    counts = {"on_change": 0}
+    sublime._Settings.add_on_change = lambda self, *a: counts.__setitem__(
+        "on_change", counts["on_change"] + 1)
+    if ROUTE == "l8-planted-core":
+        plant("core/layout.py", "import bisect\n",
+              "import bisect\nimport sublime as _s\n"
+              "_s.load_settings('Preferences.sublime-settings')"
+              ".add_on_change('x', lambda: 0)\n")
+    # The trial fails at the import's very end, after every module's top
+    # level has run (REVIEW-1 F5), so an effect anywhere in core/ is seen.
+    with open(os.path.join(TREE, "core", "__init__.py"), "a") as f:
+        f.write("\nraise ImportError('planted: the import fails at its "
+                "end')\n")
+
+    def effects():
+        return (threading.active_count(), atexit._ncallbacks(),
+                counts["on_change"], len(sublime._pending),
+                len(sublime._delayed),
+                sum(len(v) for v in sublime_plugin.all_callbacks.values()))
+    before = effects()
+    del STATUS[:]
+    core_save("layout.py")
+    after = effects()
+    check("the trial failed and was discarded", any(
+        "did not load" in m for m in STATUS), STATUS[-1:])
+    check("no effect of its import is left", before == after,
+          (before, after))
+
+elif ROUTE == "b40-planted":
+    # The control of B40's after-every-row check: a tab left at the real
+    # REFUSAL, not stuck -- the check must fire.
+    plant_at = View(WIN, P1)
+    plant_at.retarget(live().pdfpane.PdfPaneListener.REFUSAL)
+
+# B40, after every row: no PdfPane data in either PDF (its head is %PDF);
+# no buffer left at a decoy or at REFUSAL but a stuck tab's; no hold of
+# PdfPane's open but at a stuck tab's name. REFUSAL is the product's own,
+# read once at the start, never recomputed.
+def _stuck_here(view):
+    mark = view.settings().get("pdf_pane_save_open")
+    core = live()
+    return type(mark) is list and len(mark) >= 2 and (
+        core is None or mark[1] != core.pdfpane.sublime.GENERATION)
+
+
+def _parked(name):
+    leaf = os.path.basename(name or "")
+    return bool(name) and (name == REFUSAL_AT_START or (
+        leaf.startswith("pdfpane-save-") and leaf.endswith(".txt")))
+
+
+left = [v.file_name() for v in WIN.views(include_transient=True)
+        if _parked(v.file_name()) and not _stuck_here(v)]
+# A stuck tab's PDF stays held until the process exits (S-3), wherever the
+# tab rests: its hold is the exempt one.
+open_holds = [p for p in HELD.values()
+              if not any(_stuck_here(v) and p in (
+                  v.file_name(), v.settings().get("pdf_pane_path"))
+                  for v in WIN.views(include_transient=True))]
+check("B40: no PdfPane data in either PDF, nothing parked, no hold open",
+      all(pdf_head(p) for p in (P1, P2)) and not left and not open_holds,
+      (left, open_holds))
 
 if ROUTE.startswith("stuck-"):
     # B30, after every stuck-* row: every stuck tab's name is safe with no
@@ -3598,6 +4146,9 @@ if ROUTE.startswith("stuck-"):
     check("B30: with no guard, a Save All after the row writes nothing at "
           "either PDF", all(sha(path) == was for path, was in after.items()),
           [(os.path.basename(p), sha(p)) for p in after])
+
+
+# ======================================== step 4: the automatic reload (R-core)
 
 gc.collect()
 print("")

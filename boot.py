@@ -18,6 +18,16 @@ core/ as one GENERATION:
                       generation; with no core, or a start that raises,
                       detach every tab.
 
+A save of a .py under core/ reloads by itself (folder installs only, T-1 to
+T-10): once no save is in flight, the next UI tick imports the new
+generation BESIDE the live one. If that fails, nothing changes and a status
+line says why. If it succeeds, the generation is staged, this file's
+modification time is moved (os.utime: its bytes never change), and
+Sublime's own reload of it follows and uses the stage. Only Sublime's own
+reload refreshes the command instances its C++ side holds:
+sublime_plugin.reload_plugin called from Python leaves the palette, the
+menus and the keys on the stopped generation (rig M2, 2026-10-18).
+
 A DETACHED tab is named nowhere, captioned "<pdf> (PdfPane is off)", in Plain
 Text: while no PdfPane listener is registered nothing guards a save, and a
 tab named at its PDF would have its page lines written over the document
@@ -32,6 +42,7 @@ when core/ does not.
 import importlib
 import os
 import sys
+import time
 import traceback
 import uuid
 
@@ -42,9 +53,10 @@ PACKAGE = __package__
 CORE = PACKAGE + ".core"
 BOOT_FILE = os.path.abspath(__file__)
 ROOT = os.path.dirname(BOOT_FILE)
-#: Only a folder install has a boot.py whose bytes can be read again.
-FOLDER_INSTALL = os.path.isfile(BOOT_FILE) and os.path.isdir(
-    os.path.join(ROOT, "core"))
+CORE_DIR = os.path.join(ROOT, "core")
+#: Only a folder install has a boot.py whose bytes can be read again, and a
+#: file under core/ to save; a .sublime-package has neither.
+FOLDER_INSTALL = os.path.isfile(BOOT_FILE) and os.path.isdir(CORE_DIR)
 #: A detached tab's mark (a str: the name to give back) and caption, and the
 #: caption mark of a tab left named (S-3). core/viewer.py holds the same
 #: names, pinned equal by tests/test_wiring.py.
@@ -68,6 +80,16 @@ DEAD = "_pdfpane_dead_generation"
 #: the package object, which survives a re-run of this file, an off/on and
 #: an upgrade, not a restart.
 HANDOFF = "_pdfpane_handoff"
+#: On the package object too: a trial import's generation, staged for the
+#: reload its touch asks for (T-4, T-7); the load count when this file was
+#: last touched, and how many times plugin_loaded has run (T-3).
+STAGED = "_pdfpane_staged"
+TOUCHED = "_pdfpane_touched"
+LOADS = "_pdfpane_loads"
+#: The least a touch moves the time by (T-6): a filesystem with 2 s
+#: resolution (FAT) would otherwise round a touch inside the same 2 s to no
+#: change.
+TOUCH_STEP_NS = 2 * 10 ** 9
 REFUSAL_FOLDER = "pdfpane-not-saved"
 REFUSAL_LEAF = "not-saved"
 DECOY_PREFIX = "pdfpane-save-"
@@ -92,6 +114,17 @@ def _read_self():
 #: What this run was loaded from: the same bytes on disk at an unload mean
 #: the same code runs again (see _vouched).
 _SOURCE = _read_self() if FOLDER_INSTALL else None
+#: The saves in flight (T-2'): view ids with an on_pre_save and no
+#: on_post_save yet; and whether a save under core/ has asked for a reload
+#: that has not run. Kept across a re-run of this file (the same dict) ONLY
+#: after a vouched unload that is the first since a load (T-2''): there a
+#: save can be in flight across the re-run (rig M2'); after any other
+#: unload a counted save whose on_post_save never reached this dict would
+#: stall every core save for good (attack S-7).
+_keep = globals().pop("_keep_saving", False)
+_saving = globals().get("_saving", set()) if _keep else set()
+_wanted = globals().get("_wanted", False) if _keep else False
+_queued = False
 
 
 def _package():
@@ -102,6 +135,35 @@ def _core_modules():
     """{name: module} of every core module in sys.modules."""
     return {name: module for name, module in list(sys.modules.items())
             if name == CORE or name.startswith(CORE + ".")}
+
+
+def _core_files():
+    """What an import of core/ reads: (path, mtime_ns, size) of each .py,
+    its path relative to core/."""
+    found = []
+    for root, dirs, files in os.walk(CORE_DIR):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for name in files:
+            if name.endswith(".py"):
+                st = os.stat(os.path.join(root, name))
+                found.append((os.path.relpath(os.path.join(root, name),
+                                              CORE_DIR),
+                              st.st_mtime_ns, st.st_size))
+    return sorted(found)
+
+
+def _stage_is_current(package):
+    """Is there a staged generation of exactly what core/ holds now, its
+    modules still the ones in sys.modules?"""
+    staged = package.__dict__.get(STAGED) if package is not None else None
+    if staged is None or not FOLDER_INSTALL:
+        return False
+    try:
+        same = staged["files"] == _core_files()
+    except OSError:
+        return False
+    return same and all(sys.modules.get(name) is module
+                        for name, module in staged["modules"].items())
 
 
 def _check_like_loader(plugins):
@@ -136,6 +198,13 @@ def _check_like_loader(plugins):
             break
 
 
+def _same_files(staged):
+    try:
+        return staged["files"] == _core_files()
+    except OSError:
+        return False
+
+
 def _host_of(core):
     """The core/host.py a generation runs on: the one its pdfpane imported
     (`core.host` is there only when host.py itself was imported fresh)."""
@@ -145,12 +214,39 @@ def _host_of(core):
 def _import_core():
     """(core, plugins, None), or (None, {}, traceback) with nothing left.
 
-    Runs only where no generation is live (at a start, after an unload), so
-    any core module in sys.modules is left over and goes first."""
+    Runs only where no generation is live (at a start, after an unload).
+    The generation a trial import staged is used if core/ is still exactly
+    what it read and its modules are still in sys.modules (T-7): the code
+    that was tested, imported once. Otherwise every core module there is
+    left over and goes, and core/ is imported fresh; and if that fails while
+    a stage exists, the stage runs -- tested code, whole as of its files --
+    rather than detach after "the running code stays" was said (T-7'). The
+    stage's record is taken either way."""
+    package = _package()
+    staged = package.__dict__.pop(STAGED, None) if package else None
+    stage = dict(staged["modules"]) if staged else {}
+    current = staged is not None and FOLDER_INSTALL and _same_files(
+        staged) and all(sys.modules.get(name) is module
+                        for name, module in stage.items())
     try:
-        for name in _core_modules():
-            sys.modules.pop(name, None)
-        core = importlib.import_module(CORE)
+        if current:
+            core = stage[CORE]
+        else:
+            for name in _core_modules():
+                sys.modules.pop(name, None)
+            try:
+                core = importlib.import_module(CORE)
+            except Exception:
+                if not stage:
+                    raise
+                print("PdfPane: the files changed after the last good save "
+                      "and do not import; running that save's code.\n"
+                      + traceback.format_exc())
+                for name in _core_modules():
+                    sys.modules.pop(name, None)
+                sys.modules.update(stage)
+                core = stage[CORE]
+                setattr(package, "core", core)
         plugins = core.plugins()
         _check_like_loader(plugins)
         host = _host_of(core)
@@ -478,6 +574,14 @@ def _vouched():
 # ------------------------------------------------------------------ hooks
 
 def plugin_loaded():
+    globals()["_unloaded_since_load"] = False
+    package = _package()
+    answered = False
+    if package is not None:
+        loads = getattr(package, LOADS, 0)
+        # The load a touch asked for: the one after the count it recorded.
+        answered = package.__dict__.pop(TOUCHED, None) == loads
+        setattr(package, LOADS, loads + 1)
     if _core is None:
         # To him PdfPane is off: no password is held in the hand-over still
         # waiting (L-7''' (1), review F9; his S-7 answer).
@@ -496,6 +600,8 @@ def plugin_loaded():
                 module.plugin_loaded(handoff)
             else:
                 module.plugin_loaded()
+        if answered:
+            sublime.status_message("PdfPane: the new code runs")
     except Exception:
         traceback.print_exc()
         # A start that raised is stopped (round-2 F4): its listeners stay
@@ -562,6 +668,13 @@ def plugin_unloaded():
     # running, or unforgotten, beside the next one. A vouch that raises is
     # no vouch.
     vouched = _step(_vouched, False)
+    # T-2'': the saves in flight cross the re-run only after a vouched
+    # reload that is the first unload since a load; a second unload without
+    # a load means no PdfPaneCodeSaved was registered meanwhile, and an
+    # on_post_save may have gone uncounted (attack S-7).
+    globals()["_keep_saving"] = vouched and not globals().get(
+        "_unloaded_since_load", False)
+    globals()["_unloaded_since_load"] = True
     _step(lambda: _hand_over(vouched))
     if not vouched:
         _step(_detach_all)
@@ -575,6 +688,8 @@ def plugin_unloaded():
     # stop it again.
     _core = None
     _step(lambda: _forget_generation(_package()))
+    if not vouched:
+        _step(lambda: _forget_staged(_package()))       # T-9
 
 
 def _forget_generation(package):
@@ -594,3 +709,177 @@ def _forget_generation(package):
     # holding one of its functions holds the dict).
     del _generation[:]
     _plugins.clear()
+
+
+def _forget_staged(package):
+    """T-9: an unload that is not the touch's reload (a disable, a removal,
+    an edit of this file) leaves no staged generation behind: while PdfPane
+    is off, no core module stays in sys.modules."""
+    staged = package.__dict__.pop(STAGED, None) if package else None
+    if staged is None:
+        return
+    for name, module in staged["modules"].items():
+        if sys.modules.get(name) is module:
+            sys.modules.pop(name, None)
+    if package.__dict__.get("core") is staged["modules"].get(CORE):
+        del package.core
+
+
+# ------------------------------------------------------ the automatic reload
+
+def _is_core_source(path):
+    """T-1: a .py whose real path is under core/'s, in a folder install."""
+    if not FOLDER_INSTALL or not path or not path.endswith(".py"):
+        return False
+    real = os.path.normcase(os.path.realpath(path))
+    root = os.path.normcase(os.path.realpath(CORE_DIR))
+    return real.startswith(root + os.sep)
+
+
+def _boot_is_dirty():
+    """Is this file open with unsaved changes? Moving its time then would
+    meet his edit with Sublime's "changed on disk" question; his own save
+    of it reloads everything anyway (T-3 (b))."""
+    mine = os.path.normcase(os.path.realpath(BOOT_FILE))
+    for window in sublime.windows():
+        for view in window.views():
+            name = view.file_name()
+            if name and view.is_dirty() and \
+                    os.path.normcase(os.path.realpath(name)) == mine:
+                return True
+    return False
+
+
+class PdfPaneCodeSaved(sublime_plugin.EventListener):
+    """A save of a .py under core/ reloads PdfPane: the developer's only
+    reload short of a restart (there is no command, by his decision).
+
+    THE ORDER, measured on 4213 (rig M2', 2026-10-18): Save All's
+    on_post_window_command returns BEFORE any save; then each buffer's
+    on_pre_save and on_post_save come as separate UI events, and a
+    set_timeout(..., 0) queued in one buffer's on_post_save runs between
+    the NEXT buffer's on_pre_save and on_post_save. So no tick is "after
+    the Save All", and no event says a Save All has ended. What is
+    knowable is whether a save is in flight: the reload is asked for only
+    when none is (T-2'), and is idempotent when it runs again (T-3'). It
+    counts saves and guards none."""
+
+    def on_pre_save(self, view):
+        _saving.add(view.id())
+
+    def on_post_save(self, view):
+        global _wanted
+        _saving.discard(view.id())
+        if _is_core_source(view.file_name()):
+            _wanted = True
+        if _wanted and not _saving:
+            _queue_tick()
+
+    def on_close(self, view):
+        # A view that goes with its save unfinished must not hold the
+        # reload back for good (not observed: every pre has its post).
+        _saving.discard(view.id())
+        if _wanted and not _saving:
+            _queue_tick()
+
+
+def _queue_tick():
+    """T-2: the next UI tick, the one deferral -- not a timer: it waits for
+    no duration. It leaves the save's own callback loop, which Sublime's
+    reload would edit."""
+    global _queued
+    if not _queued:
+        _queued = True
+        sublime.set_timeout(_tick, 0)
+
+
+def _tick():
+    global _queued, _wanted
+    _queued = False
+    if _saving or not _wanted:
+        # A save began in between (the next buffer of a Save All): its own
+        # on_post_save asks again when it ends.
+        return
+    _wanted = False
+    _reload()
+
+
+def _say(message, detail=""):
+    print(message + ("\n" + detail if detail else ""))
+    sublime.status_message(message)
+
+
+def _reload():
+    """T-3: the trial import first (T-3'': a broken core is said as such
+    even while this file is dirty); then no touch while this file has
+    unsaved changes; then the touch. Idempotent (T-3'): a stage of exactly
+    what core/ holds now means its touch is on its way."""
+    package = _package()
+    if package is None or _stage_is_current(package):
+        return
+    error = _trial_import()
+    if error is not None:
+        _say("PdfPane: the new code did not load -- the running code stays "
+             "(see the console)", error)
+        return
+    if _boot_is_dirty():
+        _say("PdfPane: boot.py has unsaved changes -- save it to run the new "
+             "code")
+        return
+    try:
+        _touch_self()
+    except OSError as e:
+        _say("PdfPane: could not touch boot.py (%s) -- restart Sublime to "
+             "run the new code" % e)
+        return
+    package.__dict__[TOUCHED] = getattr(package, LOADS, 0)
+    # Said now and answered by the load ("the new code runs"); a watcher
+    # that misses the touch leaves this line unanswered, and nothing claims
+    # more than that (no wait, no judgement at a later event).
+    sublime.status_message("PdfPane: loading the new code...")
+
+
+def _trial_import():
+    """T-4: import a new generation beside the live one, check its classes
+    as the loader will (L-9), and stage it for the reload that follows.
+    None when it imported, else the traceback, with sys.modules, the
+    package's core and any earlier stage as they were. The live generation
+    keeps running meanwhile: none of its code finds a sibling through
+    sys.modules (pinned), so the stage is unreachable from it (T-5)."""
+    package = _package()
+    old = _core_modules()
+    old_attr = package.__dict__.get("core")
+    old_staged = package.__dict__.get(STAGED)
+    for name in old:
+        sys.modules.pop(name)
+    try:
+        files = _core_files()               # before the import reads them
+        _check_like_loader(importlib.import_module(CORE).plugins())
+    except Exception:
+        error = traceback.format_exc()
+        for name in _core_modules():
+            sys.modules.pop(name)
+        sys.modules.update(old)
+        if old_attr is None:
+            package.__dict__.pop("core", None)
+        else:
+            package.core = old_attr
+        if old_staged is not None:
+            package.__dict__[STAGED] = old_staged
+        return error
+    package.__dict__[STAGED] = {"modules": _core_modules(), "files": files}
+    return None
+
+
+def _touch_self():
+    """T-6: move this file's modification time forward, never its bytes, so
+    that Sublime's watcher reloads it (rig M1: a change on disk reloads a
+    top-level plugin in about 0.11 s; M2' B: an mtime-only change too).
+    Raises OSError when it cannot, or when the filesystem kept the old
+    time."""
+    before = os.stat(BOOT_FILE).st_mtime_ns
+    when = max(time.time_ns(), before + TOUCH_STEP_NS)
+    os.utime(BOOT_FILE, ns=(os.stat(BOOT_FILE).st_atime_ns, when))
+    if os.stat(BOOT_FILE).st_mtime_ns == before:
+        raise OSError("its time did not change")
+

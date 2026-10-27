@@ -3503,6 +3503,60 @@ class TestTheHandOff(unittest.TestCase):
         take = _code(self.VIEWER["take_backend"])
         self.assertIn("carry.get('renderer') != RENDERER_STAMP", take)
 
+class TestTheAutomaticReload(unittest.TestCase):
+    """SUB+ step 4, T-1 to T-10 (rerun/subplus.md 14, 15.2, 16.1): a save
+    under core/ ends in Sublime's own reload of boot.py."""
+
+    BOOT = _defs(_tree("boot.py"))
+
+    def test_only_a_py_under_cores_real_path_in_a_folder_install(self):
+        """T-1."""
+        code = _code(self.BOOT["_is_core_source"])
+        for part in ("FOLDER_INSTALL", "path.endswith('.py')",
+                     "os.path.realpath(path)", "os.path.realpath(CORE_DIR)",
+                     "os.path.normcase", "real.startswith(root + os.sep)"):
+            self.assertIn(part, code)
+
+    def test_one_tick_only_when_no_save_is_in_flight(self):
+        """T-2, T-2': one deferral, asked for by the post that leaves no
+        save in flight, and the tick asks again."""
+        self.assertIn("sublime.set_timeout(_tick, 0)",
+                      _code(self.BOOT["_queue_tick"]))
+        for hook in ("PdfPaneCodeSaved.on_post_save",
+                     "PdfPaneCodeSaved.on_close"):
+            self.assertIn("if _wanted and (not _saving):\n    _queue_tick()",
+                          _code(self.BOOT[hook]), hook)
+        self.assertIn("if _saving or not _wanted:", _code(self.BOOT["_tick"]))
+
+    def test_the_trial_then_the_dirty_test_then_the_touch(self):
+        """T-3', T-3'': idempotent first; a broken core is said as broken
+        even while boot.py is dirty; no touch while it is."""
+        code = _code(self.BOOT["_reload"])
+        order = [code.index(part) for part in (
+            "_stage_is_current(package)", "_trial_import()",
+            "_boot_is_dirty()", "_touch_self()")]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_touch_moves_the_time_and_never_the_bytes(self):
+        """T-6: os.utime, at least 2 s on, read back."""
+        code = _code(self.BOOT["_touch_self"])
+        self.assertIn("os.utime(BOOT_FILE, ns=", code)
+        self.assertIn("before + TOUCH_STEP_NS", code)
+        self.assertIn("raise OSError('its time did not change')", code)
+        self.assertNotIn("open(", code)
+
+    def test_the_stage_is_forgotten_by_an_unload_not_vouched(self):
+        """T-9; T-2'': the saves in flight cross only the first vouched
+        unload since a load; T-7': a stage runs when the fresh import
+        fails."""
+        unloaded = _code(self.BOOT["plugin_unloaded"])
+        self.assertIn("if not vouched:\n    _step(lambda: _forget_staged("
+                      "_package()))", unloaded)
+        self.assertIn("globals()['_keep_saving'] = vouched and (not globals()"
+                      ".get('_unloaded_since_load', False))", unloaded)
+        self.assertIn("sys.modules.update(stage)",
+                      _code(self.BOOT["_import_core"]))
+
 class TestTheCarryIsPlainByExactType(unittest.TestCase):
     """C-11': pdftext.Flags is a namedtuple, a tuple of a generation's own
     class, which an isinstance test lets through."""
