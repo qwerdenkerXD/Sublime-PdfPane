@@ -3528,6 +3528,15 @@ class TestTheAutomaticReload(unittest.TestCase):
                           _code(self.BOOT[hook]), hook)
         self.assertIn("if _saving or not _wanted:", _code(self.BOOT["_tick"]))
 
+    def test_a_tick_on_a_dict_unloaded_since_its_load_does_nothing(self):
+        """Review G1: a tick queued before an off runs on the dead dict; it
+        returns before the reload, so nothing is trial-imported, staged or
+        touched while PdfPane is off (T-9)."""
+        code = _code(self.BOOT["_tick"])
+        self.assertLess(code.index("if globals().get('_unloaded_since_load', "
+                                   "False):\n    return"),
+                        code.index("_reload()"))
+
     def test_the_trial_then_the_dirty_test_then_the_touch(self):
         """T-3', T-3'': idempotent first; a broken core is said as broken
         even while boot.py is dirty; no touch while it is."""

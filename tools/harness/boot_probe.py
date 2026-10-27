@@ -162,6 +162,10 @@ ROWS = [
     ("stuck-held@core", "pass"),
     ("host-find-mark@core", "pass"),
     ("dirty-through@core", "pass"),
+    ("stuck-save@core", "pass"),
+    ("rv-tick-after-off", "pass"),
+    # B40's control: a valid PDF written over v.pdf outside his save (G2).
+    ("rv-b40-valid-write", "control"),
 ]
 ORDERS = ("314", "33")
 
@@ -579,6 +583,20 @@ def sha(path):
                                data[:5])
 
 
+#: B40 (G2): each PDF's bytes as the row may leave them -- taken here, at the
+#: row's start, and moved only by save() of that PDF's own tab.
+EXPECTED = {P1: sha(P1), P2: sha(P2)}
+
+
+def another_program_writes(path, source):
+    """Another program (latexmk) writes the PDF: the row's own act, so its
+    bytes are the ones B40 expects there from now on. Every other write of
+    P1 or P2 outside his save is B40's to see."""
+    shutil.copy(source, path)
+    if path in EXPECTED:
+        EXPECTED[path] = sha(path)
+
+
 # ---------------------------------------------------- saves, as Sublime runs them
 WRITTEN = []        # (view id, path) of every write the model made
 HELD = {}           # IX's handles of the live generation: handle -> path
@@ -671,6 +689,7 @@ def save(view, inside=None, clean_at_post=False, drain_after=True):
               "prefilled %r, no hook" % (view.id(), view.name()))
         return None
     views = view.buffer().views()
+    own = {view.file_name(), view.settings().get("pdf_pane_path")}
     for other in views:
         sublime_plugin.on_pre_save(other.id())
     sublime.drain()
@@ -680,6 +699,11 @@ def save(view, inside=None, clean_at_post=False, drain_after=True):
     if inside is not None:
         inside()
     written = write(view, target)
+    # B40: his save of a PDF's own tab is the one thing that may change that
+    # PDF -- unless the buffer's own text landed in it.
+    for pdf in EXPECTED:
+        if pdf in own and written != pdf and os.path.exists(pdf):
+            EXPECTED[pdf] = sha(pdf)
     if written is not None and clean_at_post:
         for other in views:
             other.dirty = False
@@ -2953,6 +2977,17 @@ elif ROUTE == "stuck-save":
              ("15b", TAB4, REFUSAL, REFUSAL)]
     for kind, tab, at, resting in kinds:
         plant_stuck(tab, at, resting)
+    if VIA == "core":
+        # R-core (B26/B27 arm 4): the arms run in a generation that came in
+        # through a core save's stage; the dead generation's tabs stay
+        # stuck across that vouched reload.
+        vouched_reload()
+        check("R-core: every planted tab still stuck across the reload, at "
+              "its name, no Viewer", all(
+                  tab.id() not in live().viewer.VIEWERS
+                  and mark_of(tab) is not None and tab.file_name() == at
+                  for _kind, tab, at, _resting in kinds),
+              [(t.file_name(), mark_of(t)) for _k, t, _a, _r in kinds])
     TAB2.dirty = False                  # its marks were written by the pre
     taken = count_stuck_saves()
     notes = View(WIN, None)
@@ -3014,9 +3049,11 @@ elif ROUTE == "stuck-save":
           not os.path.exists(target) and not os.path.isdir(
               os.path.dirname(REFUSAL)))
     check("v.pdf unchanged", sha(P1) == before, sha(P1))
+    # A source view's write (R-core's save of core/layout.py) is its own
+    # bytes, no page lines.
     check("no page lines anywhere but the decoy and notes.txt", all(
-        path in (decoy, notes.file_name()) for _vid, path in WRITTEN),
-        WRITTEN)
+        path in (decoy, notes.file_name()) for vid, path in WRITTEN
+        if not getattr(VIEWS.get(vid), "source", False)), WRITTEN)
     # Review F2 (b): a post whose record died with its generation (a reload
     # inside the tab's own refused save) puts it back at its resting name.
     plant_stuck(TAB2, REFUSAL, decoy)
@@ -3572,7 +3609,7 @@ elif ROUTE == "stale-geom":
     holds_its_text(TAB1)
     viewer = live().viewer.VIEWERS[TAB1.id()]
     old_pages = viewer.n_pages()
-    shutil.copy(os.path.join(FIX, "photograph.pdf"), P1)
+    another_program_writes(P1, os.path.join(FIX, "photograph.pdf"))
     later = os.stat(P1).st_mtime_ns + 3 * 10 ** 9
     os.utime(P1, ns=(later, later))
     viewer.stat()                           # the claim, before the read
@@ -4109,6 +4146,31 @@ elif ROUTE in ("l8-no-effects-core", "l8-planted-core"):
     check("no effect of its import is left", before == after,
           (before, after))
 
+elif ROUTE == "rv-tick-after-off":
+    # REVIEWER: a core save's tick still queued when PdfPane is turned off
+    # (the off lands between the save's post and the next UI tick): T-9 says
+    # no core module stays in sys.modules while PdfPane is off.
+    watch()
+    view = source_view(os.path.join(TREE, "core", "layout.py"))
+    view.append_on_save = "\n# saved, then off at once\n"
+    save(view, drain_after=False)
+    off()                               # its drain runs the queued tick
+    sublime.drain()
+    say("  after the off: core modules, staged", (sorted(core_ids()),
+                                                  staged() is not None))
+    check("rv: off: no core module in sys.modules (T-9)", core_ids() == {},
+          sorted(core_ids()))
+    check("rv: off: no stage left", staged() is None)
+    check("rv: off: boot.py not touched into a reload", not watch())
+
+elif ROUTE == "rv-b40-valid-write":
+    # REVIEWER: a write of a valid PDF over v.pdf outside any save of his
+    # (here another document's bytes): "nothing written to the PDF outside
+    # his save" is broken; does B40's after-row check see it?
+    before = sha(P1)
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P1)
+    say("  v.pdf before / after", (before, sha(P1)))
+
 elif ROUTE == "b40-planted":
     # The control of B40's after-every-row check: a tab left at the real
     # REFUSAL, not stuck -- the check must fire.
@@ -4157,9 +4219,13 @@ def _as_planted(path):
 
 
 not_pdf = [p for p in pdfs if not _as_planted(p)]
+# G2: P1 and P2 hold exactly the bytes they had at the row's start, or at
+# his last save of their own tab (save() moves EXPECTED, nothing else).
+moved = [p for p, want in EXPECTED.items()
+         if not os.path.exists(p) or sha(p) != want]
 check("B40: no PdfPane data in any PDF, nothing parked, no hold open",
-      P1 in pdfs and P2 in pdfs and not not_pdf and not left
-      and not open_holds, (not_pdf, left, open_holds))
+      P1 in pdfs and P2 in pdfs and not not_pdf and not moved and not left
+      and not open_holds, (not_pdf, moved, left, open_holds))
 
 if ROUTE.startswith("stuck-"):
     # B30, after every stuck-* row: every stuck tab's name is safe with no

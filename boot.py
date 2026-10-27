@@ -796,6 +796,11 @@ def _queue_tick():
 def _tick():
     global _queued, _wanted
     _queued = False
+    if globals().get("_unloaded_since_load", False):
+        # A tick queued before an off runs on this dead dict: it must not
+        # trial-import, stage or touch while PdfPane is off (T-9). A vouched
+        # reload re-runs this dict and its plugin_loaded clears the flag.
+        return
     if _saving or not _wanted:
         # A save began in between (the next buffer of a Save All): its own
         # on_post_save asks again when it ends.
