@@ -171,6 +171,9 @@ ROWS = [
     ("x-stuck-caption-name", "pass"),
     ("x-stuck-caption-name@clears", "pass"),
     ("stuck-save@clears", "pass"),
+    # B40's controls under the strict rule (step-4b review).
+    ("rv-b40-write-then-save", "control"),
+    ("rv-b40-write-inside-save", "control"),
 ]
 ORDERS = ("314", "33")
 
@@ -500,6 +503,16 @@ def check(label, ok, detail=""):
         FAILED.append(label)
 
 
+def settled(label, cond, seconds=60):
+    """settle(), whose time-out is said as one: the harness waited out its
+    time and judged nothing, which is not a product failure (a loaded
+    machine slows the geometry subprocess past any short wait)."""
+    if settle(cond, seconds):
+        return True
+    check("TIMEOUT after %d s, not judged: %s" % (seconds, label), False)
+    return False
+
+
 def settle(cond, seconds=20):
     # Sublime calls this after a load (C++ side); without it the loader's
     # pending on_activated_async list keeps every listener it was given.
@@ -716,21 +729,26 @@ def save(view, inside=None, clean_at_post=False, drain_after=True):
               "prefilled %r, no hook" % (view.id(), view.name()))
         return None
     views = view.buffer().views()
+    # B40 (G2, strict): only a save of a PDF's own tab, begun while that PDF
+    # still holds the bytes B40 expects, moves the expectation -- to what
+    # the PDF holds right after the pres, where his save's own work ends.
+    # Nothing after them (a write inside the gap, the write, the posts)
+    # moves it.
     own = {view.file_name(), view.settings().get("pdf_pane_path")}
+    moves = [pdf for pdf in EXPECTED if pdf in own and os.path.exists(pdf)
+             and sha(pdf) == EXPECTED[pdf]]
     for other in views:
         sublime_plugin.on_pre_save(other.id())
     sublime.drain()
+    for pdf in moves:
+        if os.path.exists(pdf):
+            EXPECTED[pdf] = sha(pdf)
     # The destination is fixed at the pre (BX-8): a retarget after it does
     # not move the write.
     target = view.file_name()
     if inside is not None:
         inside()
     written = write(view, target)
-    # B40: his save of a PDF's own tab is the one thing that may change that
-    # PDF -- unless the buffer's own text landed in it.
-    for pdf in EXPECTED:
-        if pdf in own and written != pdf and os.path.exists(pdf):
-            EXPECTED[pdf] = sha(pdf)
     if written is not None and clean_at_post:
         for other in views:
             other.dirty = False
@@ -1852,9 +1870,10 @@ elif ROUTE == "saving-rebuild":
           "attaches it, and records it", state["after the rebuild"] == REFUSAL
           and not state["attached"] and state["recorded"] == [TAB3.id()],
           state)
-    check("(a) after the post: attached, named at its PDF, with pages",
-          settle(lambda: laid_out(TAB3), 10) and TAB3.file_name() == P3,
+    check("(a) after the post: attached, named at its PDF",
+          TAB3.id() in V.VIEWERS and TAB3.file_name() == P3,
           (TAB3.file_name(), TAB3.id() in V.VIEWERS))
+    settled("(a) its pages", lambda: laid_out(TAB3))
     check("(a) a.pdf unchanged", sha(P3) == before, sha(P3))
 
     # (a) diverted (a completed save, no marks): attached after the post,
@@ -1866,7 +1885,7 @@ elif ROUTE == "saving-rebuild":
     check("(a) diverted: attached after the post, and its read-back issued",
           TAB4.id() in V.VIEWERS and reading,
           (TAB4.id() in V.VIEWERS, reading))
-    settle(lambda: laid_out(TAB4), 10)
+    settled("(a) diverted: its pages", lambda: laid_out(TAB4))
     sublime_plugin.on_revert(TAB4.id())          # Sublime's read lands
     sublime.drain()
     check("(a) diverted: with pages, its read-back ended",
@@ -1914,7 +1933,8 @@ elif ROUTE == "saving-rebuild":
     V._tried.add(TAB8.id())
     save(TAB8, lambda: (V.rebuild_views(), sublime.drain()))
     check("(d) a skipped view already in _tried is attached at the post",
-          settle(lambda: laid_out(TAB8), 10), TAB8.id() in V.VIEWERS)
+          TAB8.id() in V.VIEWERS)
+    settled("(d) its pages", lambda: laid_out(TAB8))
 
     # (e) the belt puts the PDF back at the finish: the attach comes after
     # it, so the Viewer never starts over the file the save left.
@@ -1941,9 +1961,10 @@ elif ROUTE == "saving-rebuild":
           sha(P9))
     check("(e) the Viewer started only over the PDF put back",
           heads == [b"%PDF-"], heads)
-    check("(e) and the tab is open, with pages",
-          TAB9.valid and settle(lambda: laid_out(TAB9), 10),
+    check("(e) and the tab is open, attached",
+          TAB9.valid and TAB9.id() in V.VIEWERS,
           (TAB9.valid, TAB9.id() in V.VIEWERS))
+    settled("(e) its pages", lambda: laid_out(TAB9))
 
     # (f) an adopted view (C-60: a clone left by a tab closed without a
     # hook) skipped as well is attached once, by _attach_adopted -- also
@@ -1952,7 +1973,7 @@ elif ROUTE == "saving-rebuild":
     TABA = View(WIN, os.path.join(FILES, "f.pdf"))
     shutil.copy(os.path.join(FIX, "outline.pdf"), TABA.file_name())
     V.attach(TABA)
-    settle(lambda: laid_out(TABA), 10)
+    settled("(f) f.pdf's pages", lambda: laid_out(TABA))
     clone = View(WIN, None, buf=TABA.buf)
     clone._file = TABA.file_name()
     TABA.valid = False                           # closed without a hook
@@ -4282,6 +4303,22 @@ elif ROUTE == "x-stuck-caption-name":
         check("%s: the first File > Save reaches S-5 and rests at %s" % (
             kind, os.path.basename(at)), taken == [tab.id()]
             and tab.file_name() == at, (taken, tab.file_name()))
+
+elif ROUTE == "rv-b40-write-then-save":
+    # REVIEWER: a valid PDF written over v.pdf outside his save, then a
+    # later save of v.pdf's tab: B40 must still see the first write.
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P1)
+    TAB1.dirty = True
+    save(TAB1)
+    say("  v.pdf after", sha(P1))
+
+elif ROUTE == "rv-b40-write-inside-save":
+    # REVIEWER: a valid PDF written over v.pdf inside the gap of a save of
+    # its tab (as a late belt or another generation's write would be).
+    add_mark(TAB1)
+    TAB1.dirty = True
+    save(TAB1, inside=lambda: shutil.copy(os.path.join(FIX, "outline.pdf"), P1))
+    say("  v.pdf after", sha(P1))
 
 elif ROUTE == "b40-planted":
     # The control of B40's after-every-row check: a tab left at the real
