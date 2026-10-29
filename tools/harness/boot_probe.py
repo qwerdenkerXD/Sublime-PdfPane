@@ -144,6 +144,12 @@ ROWS = [
     # B40's controls under the strict rule (step-4b review).
     ("rv-b40-write-then-save", "control"),
     ("rv-b40-write-inside-save", "control"),
+    ("x-refused-no-c", "pass"),
+    ("x-refused-no-c@clears", "pass"),
+    ("x-nametab-no-c", "pass"),
+    ("x-nametab-no-c@clears", "pass"),
+    ("x-k-cap", "pass"),
+    ("x-k-cap@clears", "pass"),
     # The caption sweep: each row in both modes (the model's set_name keeps
     # the name, or clears it on a changed caption).
     ("stuck-15b@clears", "pass"),
@@ -289,6 +295,22 @@ class Sel(list):
     def add(self, r): self.append(r)
 
 
+#: K2/K3, Sublime's recorded file state (box-diag): each buffer records the
+#: path it was last read from or written to. A dirty retarget onto an
+#: existing file other than that one leaves a C pending (Sublime asks ~2 s
+#: later); a completed write, a read, a clean retarget or a move to a
+#: missing path ends it. Judged at the row's end; a recorded path that does
+#: not exist (a restored tab at REFUSAL) is K3's UNMEASURED case, said apart
+#: and not judged.
+#: Every set_name: (view id, its file_name() at the call, the caption, the
+#: save hook it ran in -- "pre", "post" or None --, the function that called
+#: it, and whether the view was stuck or had a save open then).
+SET_NAMES = []
+#: The save hook running now (K2: only a name-clearing set_name inside the
+#: pres loses the recorded state; K-CAP's exception lives in the posts).
+HOOK = [None]
+
+
 class Buffer:
     _next = [1000]
 
@@ -296,6 +318,9 @@ class Buffer:
         Buffer._next[0] += 1
         self.bid = Buffer._next[0]
         self.views_ = []
+        self.recorded = None            # the path Sublime's state is of
+        self.written_clean = False      # a completed write, its posts running
+        self.pending_c = None           # (view id, recorded, target)
     def id(self): return self.bid
     def views(self): return [v for v in self.views_ if v.valid]
 
@@ -315,7 +340,10 @@ class View:
         View._next[0] += 1
         self._id = self.view_id = View._next[0]
         self._w = window
-        self.buf = buf if buf is not None else Buffer()
+        if buf is None:
+            buf = Buffer()
+            buf.recorded = path or None     # the birth read
+        self.buf = buf
         self.buf.views_.append(self)
         self._s = sublime._Settings(pdf_pane_path=path) if path \
             else sublime._Settings()
@@ -367,8 +395,20 @@ class View:
         # replaced buffer does in the editor.
         if n == "pdf_pane_replace":
             self.y = 0.0
+        if n == "revert":                   # a read of the file: its state
+            self.buf.recorded, self.buf.pending_c = self._file, None
     def set_name(self, n):
+        core = live()
+        try:
+            stuck = bool(core and core.viewer.stuck(self))
+            saving = bool(core and core.viewer.saving(self))
+        except Exception:
+            stuck = saving = None
+        SET_NAMES.append((self._id, self._file, n, HOOK[0],
+                          sys._getframe(1).f_code.co_name, stuck, saving))
         if SET_NAME_CLEARS and n != self._name:
+            if self._file is not None and HOOK[0] == "pre":
+                self.buf.recorded = None    # K2: lost inside on_pre_save
             for other in self.buf.views_:
                 other._file = None
         self._name = n
@@ -379,10 +419,24 @@ class View:
     def is_dirty(self): return self.dirty
     def assign_syntax(self, s): self.syntax = s
     def retarget(self, p):
-        # The name is the buffer's: every view of it answers it.
+        # The name is the buffer's: every view of it answers it. K3: a dirty
+        # buffer retargeted onto an existing file other than the one its
+        # state is of raises C; a clean one is read silently (bd-c). A
+        # missing path (REFUSAL) or retarget("") keeps the state (RS3, BX-1).
+        target = p or None
+        self.buf.pending_c = None
+        if target is not None and os.path.exists(target):
+            dirty = any(v.dirty for v in self.buf.views_) \
+                and not self.buf.written_clean
+            recorded = self.buf.recorded
+            if dirty and recorded != target:
+                self.buf.pending_c = (self._id, recorded, target)
+            if not dirty:
+                self.buf.recorded = target
         for other in self.buf.views_:
             other.retargets.append(p)
-            other._file = p or None
+            other._file = target
+            other._name = ""                # K8: the tab shows the leaf
     def is_loading(self): return getattr(self, "loading", False)
     def em_width(self): return 7.0
     def visible_region(self): return sublime.Region(0, 0)
@@ -676,6 +730,8 @@ def write(view, target=False):
         return None
     with open(target, "w", newline="") as f:
         f.write(view.text)
+    view.buf.recorded, view.buf.written_clean = target, True
+    view.buf.pending_c = None
     WRITTEN.append((view.id(), target))
     print("  save: %d wrote %d chars to %s" % (view.id(), len(view.text),
                                               target))
@@ -715,8 +771,12 @@ def save(view, inside=None, clean_at_post=False):
     own = {view.file_name(), view.settings().get("pdf_pane_path")}
     moves = [pdf for pdf in EXPECTED if pdf in own and os.path.exists(pdf)
              and sha(pdf) == EXPECTED[pdf]]
-    for other in views:
-        sublime_plugin.on_pre_save(other.id())
+    HOOK[0] = "pre"
+    try:
+        for other in views:
+            sublime_plugin.on_pre_save(other.id())
+    finally:
+        HOOK[0] = None
     sublime.drain()
     for pdf in moves:
         if os.path.exists(pdf):
@@ -730,11 +790,16 @@ def save(view, inside=None, clean_at_post=False):
     if written is not None and clean_at_post:
         for other in views:
             other.dirty = False
-    for other in views:
-        sublime_plugin.on_post_save(other.id())
+    HOOK[0] = "post"
+    try:
+        for other in views:
+            sublime_plugin.on_post_save(other.id())
+    finally:
+        HOOK[0] = None
     if written is not None:
         for other in views:
             other.dirty = False
+    view.buf.written_clean = False
     sublime.drain()
     return written
 
@@ -765,6 +830,17 @@ def detached(view, path):
             and view.name() == os.path.basename(path) + OFF
             and view.syntax == PLAIN_TEXT
             and view.settings().get("pdf_pane_detached") == path)
+
+
+def captions_on_named(view, since=0):
+    """K-CAP's log: the captions set on `view` while it had a file name."""
+    return [(name, text) for vid, name, text, *_rest in SET_NAMES[since:]
+            if vid == view.id() and name is not None]
+
+
+def displayed_caption(view):
+    """What the tab shows (K8, BX): its name, or its file's leaf."""
+    return view.name() or os.path.basename(view.file_name() or "")
 
 
 def given_back(view, path):
@@ -924,12 +1000,22 @@ def loaded_tab(tab):
 
 
 def is_stuck(tab, pdf):
-    """S-4 and S-6: no Viewer, the stuck caption with its mark, a line."""
+    """S-4 and S-6 under K-CAP: no Viewer, a dead generation's mark, S-6's
+    line, at its resting name (REFUSAL for a two-item mark), and no caption
+    of PdfPane's (nor its mark)."""
     core = live()
+    mark = mark_of(tab)
+    if type(mark) is not list or len(mark) < 2:
+        return False
+    resting = mark[2] if len(mark) == 3 else \
+        core.pdfpane.PdfPaneListener.REFUSAL
     return (tab.id() not in core.viewer.VIEWERS
-            and tab.name() == os.path.basename(pdf) + " (restart Sublime)"
-            and tab.settings().get("pdf_pane_caption") is True
-            and "when PdfPane reloaded" in tab.get_status("pdfpane_err"))
+            and mark[1] != core.pdfpane.sublime.GENERATION
+            and "when PdfPane reloaded" in tab.get_status("pdfpane_err")
+            and tab.file_name() == resting
+            and tab.settings().get("pdf_pane_path") == pdf
+            and not tab.settings().get("pdf_pane_caption")
+            and not tab.name().endswith("(restart Sublime)"))
 
 
 MIRROR_ITEM = {"op": "add", "text": None, "page": 0, "kind": "Highlight",
@@ -1003,7 +1089,7 @@ if ROUTE in ("core-broken-at-start", "y-nocore-foreign",
     plant("core/layout.py", *BROKEN)            # before the first load
 if ROUTE == "stuck-restart":
     # Restored from the last session (a hot-exit restart: a new plugin
-    # host), each with the last process's mark and the stuck caption: at a
+    # host), each with the last process's mark (no caption, K-CAP): at a
     # decoy (clean), at REFUSAL (dirty, a mark in its mirror), and at its
     # PDF (dirty), that one split.
     RESTART_DECOY = os.path.join(tempfile.gettempdir(),
@@ -1018,9 +1104,6 @@ if ROUTE == "stuck-restart":
     for tab, at in ((TAB1, RESTART_DECOY), (TAB2, RESTART_REFUSAL),
                     (TAB3, P3)):
         tab.retarget(at)
-        pdf = tab.settings().get("pdf_pane_path")
-        tab.set_name(os.path.basename(pdf) + " (restart Sublime)")
-        tab.settings().set("pdf_pane_caption", True)
         for v in tab.buffer().views():
             v.settings().set("pdf_pane_save_open",
                              ["the last process", "its generation", at])
@@ -1432,8 +1515,9 @@ elif ROUTE == "detach-raises":
               % step, (TAB1.file_name() is None) == (step != "retarget"),
               TAB1.file_name())
         if step == "name":
-            check("name raises: tab1 still gets the off caption and Plain "
-                  "Text", TAB1.name() == "v.pdf" + OFF
+            # K8: a name that cannot be read counts as named, so no caption.
+            check("name raises: tab1 still gets Plain Text, and no caption",
+                  TAB1.name() != "v.pdf" + OFF
                   and TAB1.syntax == PLAIN_TEXT, (TAB1.name(), TAB1.syntax))
         check("%s raises: the unload still stopped and forgot the "
               "generation" % step, listeners() == [] and core_ids() == {},
@@ -1623,7 +1707,7 @@ elif ROUTE == "mark-lifetime":
 elif ROUTE == "stuck-15b":
     # S-9: a save named at its PDF with no hold of PdfPane's (another
     # program's handle denies writes, 15b) goes to REFUSAL at the unload --
-    # a vouched reload's and an off's -- under the stuck caption. Its write
+    # a vouched reload's and an off's -- with no caption (K-CAP). Its write
     # in flight fails there; once the other program closes, a save while
     # PdfPane is off writes nothing at the PDF.
     REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
@@ -1641,20 +1725,23 @@ elif ROUTE == "stuck-15b":
         V.VIEWERS[tab.id()].flush_pending = failing
         live().savenet.why_unwritable = lambda *a, **k: "held"
 
-    def parked(tab, pdf):
+    def parked(tab, pdf, since):
+        # K-CAP: at REFUSAL, and no caption set on the named tab since the
+        # unload began (the log, for a retarget makes name() read "").
         return (tab.file_name() == REFUSAL
-                and tab.name() == os.path.basename(pdf) + " (restart Sublime)"
-                and tab.settings().get("pdf_pane_caption") is True)
+                and not captions_on_named(tab, since)
+                and not tab.settings().get("pdf_pane_caption"))
     # R-boot: Sublime's reload lands inside c.pdf's save, before the write.
     fifteen_b(TAB2, P2)
     before2 = sha(P2)
     state = []
     moved = {}
+    since = len(SET_NAMES)
     save(TAB2, inside=lambda: (moved.update(retargets_across(
         [TAB2], lambda: sublime_plugin.reload_plugin(PKG + ".boot"))),
-        state.append(parked(TAB2, P2))))
-    check("a vouched reload inside a 15b save: the tab at REFUSAL, the "
-          "stuck caption", state == [True], (TAB2.file_name(), TAB2.name()))
+        state.append(parked(TAB2, P2, since))))
+    check("a vouched reload inside a 15b save: the tab at REFUSAL, no caption",
+          state == [True], (TAB2.file_name(), TAB2.name()))
     check("and exactly one retarget, S-9's, to REFUSAL",
           moved[TAB2.id()] == [REFUSAL], moved[TAB2.id()])
     check("and its write failed there: c.pdf unchanged", sha(P2) == before2)
@@ -1670,9 +1757,10 @@ elif ROUTE == "stuck-15b":
     before1 = sha(P1)
     state = []
     moved = {}
+    since = len(SET_NAMES)
     save(TAB1, inside=lambda: (moved.update(retargets_across([TAB1], off)),
-                               state.append(parked(TAB1, P1))))
-    check("an off inside a 15b save: the tab at REFUSAL, the stuck caption",
+                               state.append(parked(TAB1, P1, since))))
+    check("an off inside a 15b save: the tab at REFUSAL, no caption",
           state == [True], (TAB1.file_name(), TAB1.name()))
     check("and exactly one retarget, S-9's, to REFUSAL",
           moved[TAB1.id()] == [REFUSAL], moved[TAB1.id()])
@@ -1701,8 +1789,9 @@ elif ROUTE == "stuck-unvouched":
           state["moved"] == [], state["moved"])
     check("and it is named at the decoy the save gave it, or nameless",
           decoy_or_none(state["name"]), state["name"])
-    check("and only the off caption and its mark",
-          state["caption"] == ("v.pdf" + OFF, True, None), state["caption"])
+    check("and no caption, no caption mark, no record (K-CAP)",
+          state["caption"][0] != "v.pdf" + OFF
+          and state["caption"][1:] == (None, None), state["caption"])
     check("every other tab detached", state["other"])
     before = sha(P1)
     TAB1.dirty = True
@@ -1711,8 +1800,8 @@ elif ROUTE == "stuck-unvouched":
           sha(P1))
     reload_boot()
     settle(lambda: loaded_tab(TAB2))
-    check("at the on: stuck, its line, the stuck caption, at its resting "
-          "name (the decoy)", is_stuck(TAB1, P1) and state["resting"]
+    check("at the on: stuck, its line, no caption, at its resting name (the "
+          "decoy)", is_stuck(TAB1, P1) and state["resting"]
           and decoy_or_none(state["resting"][0]) and TAB1.file_name()
           == state["resting"][0], (TAB1.file_name(), TAB1.name()))
 
@@ -1739,15 +1828,16 @@ elif ROUTE == "stuck-nocore":
           state["moved"] == [], state["moved"])
     check("and it is named at its decoy, or nameless",
           decoy_or_none(state["name"]), state["name"])
-    check("under the off caption only", state["caption"] == (
-        "v.pdf" + OFF, True, None), state["caption"])
+    check("no caption, no caption mark, no record (K-CAP)",
+          state["caption"][0] != "v.pdf" + OFF
+          and state["caption"][1:] == (None, None), state["caption"])
     check("and every other tab detached", state["other"])
     plant("core/layout.py", BROKEN[1], BROKEN[0])
     edit_boot("fixed")
     reload_boot()
     settle(lambda: loaded_tab(TAB2))
     check("at the next good load: stuck at its resting name (the decoy), "
-          "its line, the stuck caption", is_stuck(TAB1, P1)
+          "its line, no caption", is_stuck(TAB1, P1)
           and state["resting"] and decoy_or_none(state["resting"][0])
           and TAB1.file_name() == state["resting"][0],
           (TAB1.file_name(), TAB1.name()))
@@ -2305,6 +2395,16 @@ elif ROUTE == "x-nameless-caption":
           and TABN.settings().get("pdf_pane_detached") is None,
           (TABN.name(), TABN.syntax,
            TABN.settings().get("pdf_pane_detached")))
+    # K7: at the on, D-3''s trailing give_back_caption gives the nameless
+    # tab its caption back through caption_if_nameless -- here with its PDF
+    # gone, so prepare_view, which would also do it, never comes.
+    os.remove(P3)
+    reload_boot()
+    check("K7: the nameless tab's caption given back at the on, its mark "
+          "erased, still nameless", TABN.name() == "n.pdf"
+          and not TABN.settings().get("pdf_pane_caption")
+          and TABN.file_name() is None,
+          (TABN.name(), TABN.settings().get("pdf_pane_caption")))
 
 
 elif ROUTE == "x-facts-raise":
@@ -2894,7 +2994,7 @@ elif ROUTE == "stuck-diverted":
     check("Sublime's page lines went to the decoy, not v.pdf",
           (TAB1.id(), name) in WRITTEN and (TAB1.id(), P1) not in WRITTEN,
           WRITTEN)
-    check("stuck: no Viewer, the stuck caption, its line", is_stuck(TAB1, P1),
+    check("stuck: no Viewer, its line, no caption", is_stuck(TAB1, P1),
           (TAB1.name(), TAB1.get_status("pdfpane_err")))
     check("the line says to close it: its marks are written",
           "close this tab and open the PDF again"
@@ -3005,13 +3105,12 @@ elif ROUTE == "stuck-save":
         pdf = tab.settings().get("pdf_pane_path")
         for time_ in ("first", "second"):
             if time_ == "first" and at != REFUSAL:
-                # (0) sitting 1, item 4: a File > Save whose pre sets the
-                # tab's first stuck caption ends that pre at REFUSAL (the
-                # caption first, then the retarget), in both modes.
+                # (0) a File > Save before any other arm: S-5's pre ends at
+                # REFUSAL in both modes (K-CAP: no caption in it at all).
                 tab.dirty = tab is not TAB2
                 at_pre_end = []
                 save(tab, lambda: at_pre_end.append(tab.file_name()))
-                check("%s, the first caption at S-5's pre: the pre ends at "
+                check("%s, the first File > Save: S-5's pre ends at "
                       "REFUSAL, then rests at %s" % (
                           kind, os.path.basename(resting)),
                       at_pre_end == [REFUSAL] and tab.file_name() == resting,
@@ -3261,7 +3360,7 @@ elif ROUTE == "stuck-restart":
     settle(lambda: all(loaded_tab(t) for t in (TAB1, TAB2, TAB3)))
     for tab in (TAB1, TAB2, TAB3):
         pdf = tab.settings().get("pdf_pane_path")
-        check("a restart: %s rebuilt, named at its PDF, its caption back, "
+        check("a restart: %s rebuilt, named at its PDF, no stuck caption, "
               "no mark" % os.path.basename(pdf), loaded_tab(tab)
               and tab.file_name() == pdf and not tab.name().endswith(
                   "(restart Sublime)") and mark_of(tab) is None,
@@ -3841,11 +3940,11 @@ elif ROUTE == "rv-b40-valid-write":
     say("  v.pdf before / after", (before, sha(P1)))
 
 elif ROUTE == "x-stuck-off-syntax":
-    # Sitting 1, item 1 (S-3'): at an off, a stuck tab and a tab whose save
-    # is open get the off caption and Plain Text -- no syntax box asks for
-    # the page syntax while PdfPane is off -- and no retarget; in the
-    # clearing mode they go nameless, which is safe: Save All writes
-    # nothing over either PDF.
+    # S-3' under K-CAP: at an off, a stuck tab and a tab whose save is open
+    # get Plain Text only -- no syntax box asks for the page syntax while
+    # PdfPane is off -- with no caption, no caption mark and no retarget, so
+    # they keep their names in both modes; Save All writes nothing over
+    # either PDF.
     REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
     plant_stuck(TAB2, REFUSAL, None)
     add_mark(TAB1)
@@ -3853,21 +3952,22 @@ elif ROUTE == "x-stuck-off-syntax":
 
     def inside():
         moves = {tab.id(): len(tab.retargets) for tab in TABS}
+        names = {tab.id(): tab.name() for tab in TABS}
+        since = len(SET_NAMES)
         off()
-        state["tabs"] = [(tab.name(), tab.syntax, tab.settings().get(
-            "pdf_pane_caption"), tab.file_name(),
-            len(tab.retargets) - moves[tab.id()]) for tab in TABS]
+        state["tabs"] = [(tab.name() == names[tab.id()], tab.syntax,
+                          tab.settings().get("pdf_pane_caption"),
+                          tab.file_name(), len(tab.retargets) - moves[tab.id()],
+                          captions_on_named(tab, since)) for tab in TABS]
     save(TAB1, inside)
-    for tab, pdf, (name, syntax, mark, file_name, moved) in zip(
-            TABS, (P1, P2), state["tabs"]):
+    for tab, (same, syntax, mark, file_name, moved, captions) in zip(
+            TABS, state["tabs"]):
         label = "gap" if tab is TAB1 else "stuck"
-        check("%s tab at the off: the off caption and its mark, Plain Text, "
-              "no retarget" % label, name == os.path.basename(pdf) + OFF
-              and mark is True and syntax == PLAIN_TEXT and moved == 0,
-              (name, syntax, mark, moved))
-        if SET_NAME_CLEARS:
-            check("%s tab: the caption cleared its name" % label,
-                  file_name is None, file_name)
+        check("%s tab at the off: Plain Text, its caption untouched, no "
+              "caption mark, no retarget, still named" % label, same
+              and syntax == PLAIN_TEXT and not mark and moved == 0
+              and file_name is not None and not captions,
+              (same, syntax, mark, moved, file_name, captions))
     check("no syntax box: no tab of PdfPane's on another syntax while off",
           all(tab.syntax == PLAIN_TEXT for tab in TABS),
           [tab.syntax for tab in TABS])
@@ -3897,9 +3997,14 @@ elif ROUTE == "x-stuck-caption-name":
              ("REFUSAL", TAB3, REFUSAL)]
     for kind, tab, at in kinds:
         plant_stuck(tab, at, at)
+    since = len(SET_NAMES)
     reload_boot()
     settle(lambda: all(is_stuck(tab, tab.settings().get("pdf_pane_path"))
                        for _kind, tab, _at in kinds), 10)
+    check("K-CAP: no caption set on a stuck tab at the load", not any(
+        captions_on_named(tab, since) or tab.name()
+        for _kind, tab, _at in kinds),
+        [(tab.name(), captions_on_named(tab, since)) for _k, tab, _a in kinds])
     for kind, tab, at in kinds:
         check("%s: stuck at the load, named at its resting place" % kind,
               is_stuck(tab, tab.settings().get("pdf_pane_path"))
@@ -3941,51 +4046,73 @@ elif ROUTE == "x-giveback-caption":
           and TAB1.settings().get("pdf_pane_detached") == P1,
           (TAB1.file_name(), TAB1.settings().get("pdf_pane_detached")))
     TAB1.settings().set("pdf_pane_caption", True)
+    since = len(SET_NAMES)
     boot()._give_back_group(views)
-    check("given back: named at v.pdf, captioned v.pdf, the mark gone",
-          TAB1.file_name() == P1 and TAB1.name() == "v.pdf"
-          and not TAB1.settings().get("pdf_pane_caption"),
-          (TAB1.file_name(), TAB1.name()))
+    check("given back: named at v.pdf, showing v.pdf, the mark gone, no "
+          "caption set on it once named (K-CAP)", TAB1.file_name() == P1
+          and displayed_caption(TAB1) == "v.pdf"
+          and not TAB1.settings().get("pdf_pane_caption")
+          and not captions_on_named(TAB1, since),
+          (TAB1.file_name(), TAB1.name(), captions_on_named(TAB1, since)))
 
 elif ROUTE == "x-prepare-caption":
-    # The caption sweep: a restored tab named at its PDF, under the off
-    # caption with its mark, attached: prepare_view gives the caption back
-    # (caption(), keep_name) before its retarget test -- named at its PDF.
+    # K-CAP: a restored tab named at its PDF, its caption mark left over,
+    # attached: prepare_view's give_back_caption sets no caption on it (it
+    # is named) and only erases the mark; named at its PDF, no C.
     P3 = os.path.join(FILES, "r.pdf")
     shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
     TAB3 = View(WIN, P3)
-    TAB3._name = "r.pdf" + OFF
     TAB3.settings().set("pdf_pane_caption", True)
-    moves = len(TAB3.retargets)
+    since = len(SET_NAMES)
     live().viewer.prepare_view(TAB3, P3)
-    check("attached: named at r.pdf, captioned r.pdf",
-          TAB3.file_name() == P3 and TAB3.name() == "r.pdf",
-          (TAB3.file_name(), TAB3.name(), TAB3.retargets[moves:]))
+    check("attached: named at r.pdf, showing r.pdf, its caption untouched, "
+          "the mark erased", TAB3.file_name() == P3
+          and displayed_caption(TAB3) == "r.pdf"
+          and not TAB3.settings().get("pdf_pane_caption")
+          and not captions_on_named(TAB3, since),
+          (TAB3.file_name(), TAB3.name(), captions_on_named(TAB3, since)))
 
 elif ROUTE == "x-nametab-caption":
-    # The caption sweep: the put-back after a completed diverted save, on a
-    # tab whose caption differs (name_tab: the caption, then the retarget):
-    # named at v.pdf, captioned v.pdf, in both modes.
+    # The landed caption at the post (K-CAP's measured exception): the
+    # put-back after a completed diverted save (name_tab), on a tab whose
+    # caption differs: the PDF's name as its caption, then named at v.pdf,
+    # no C (the tail).
     add_mark(TAB1)
     for view in TAB1.buffer().views():
         view._name = "another caption"
+    since = len(SET_NAMES)
     save(TAB1)
-    check("after the save's put-back: named at v.pdf, captioned v.pdf",
-          TAB1.file_name() == P1 and TAB1.name() == "v.pdf",
-          (TAB1.file_name(), TAB1.name()))
+    calls = [(text, hook, caller) for vid, _name, text, hook, caller, *_r
+             in SET_NAMES[since:] if vid == TAB1.id()]
+    check("after the save's put-back: captioned v.pdf in the post by "
+          "name_tab, then named at v.pdf", TAB1.file_name() == P1
+          and displayed_caption(TAB1) == "v.pdf"
+          and calls == [("v.pdf", "post", "name_tab")],
+          (TAB1.file_name(), TAB1.name(), calls))
 
 elif ROUTE == "x-saveas-adopt-caption":
-    # The caption sweep: the Save As's adopt, the site itself -- the
-    # Viewer's flush_pending(into=) writes the copy, then the caption, then
-    # the retarget: named at the target, captioned after it, in both modes.
-    # (This model's Save As stops earlier, at "has not finished loading";
+    # The Save As's adopt, the site itself (K-CAP's measured exception).
+    # Sublime's Save As has named the view at the target and written it
+    # (its state is the target's); the Viewer's flush_pending(into=) writes
+    # the copy, captions the tab after it, and retargets: named at the
+    # target, no C. (This model's Save As stops earlier, at "has not finished loading";
     # savenet_probe models the whole Save As.)
     target = os.path.join(FILES, "t.pdf")
     add_mark(TAB1)
+    with open(target, "w") as f:            # Sublime's write of the buffer
+        f.write(TAB1.text)
+    for view in TAB1.buffer().views():
+        view._file = target
+    TAB1.buf.recorded = target
+    since = len(SET_NAMES)
     live().viewer.VIEWERS[TAB1.id()].flush_pending(into=target)
-    check("the Save As adopted its target: named at t.pdf, captioned t.pdf",
-          TAB1.file_name() == target and TAB1.name() == "t.pdf"
-          and pdf_head(target), (TAB1.file_name(), TAB1.name()))
+    check("the Save As adopted its target: the copy's name as its caption "
+          "(landed, at the post), named at t.pdf, a PDF there",
+          TAB1.file_name() == target and pdf_head(target)
+          and captions_on_named(TAB1, since) == [(target, "t.pdf")]
+          and [e[4] for e in SET_NAMES[since:]] == ["flush_pending"]
+          and displayed_caption(TAB1) == "t.pdf",
+          (TAB1.file_name(), TAB1.name(), captions_on_named(TAB1, since)))
 
 elif ROUTE == "x-open-caption":
     # The caption sweep: a new PdfPane tab (_open_pdf: new_file, the
@@ -3995,9 +4122,88 @@ elif ROUTE == "x-open-caption":
     before = set(map(id, WIN.views()))
     live().viewer._open_pdf(WIN, P3, False, None)
     made = [view for view in WIN.views() if id(view) not in before]
-    check("a new tab named at r.pdf, captioned r.pdf", len(made) == 1
-          and made[0].file_name() == P3 and made[0].name() == "r.pdf",
+    # K8: the caption set while nameless; prepare_view's retarget then
+    # makes name() read "" and the tab show its file's leaf, as on 4213.
+    check("a new tab named at r.pdf, showing r.pdf, name() reading ''",
+          len(made) == 1 and made[0].file_name() == P3
+          and made[0].name() == "" and displayed_caption(made[0]) == "r.pdf",
           [(view.file_name(), view.name()) for view in made])
+
+elif ROUTE == "x-refused-no-c":
+    # K-CAP (sitting 2's regression): S-5's refusal of a dirty held stuck
+    # tab, pre and post -- U only, no C, in both modes: no caption inside
+    # its pre, so Sublime's file state stays, and the put-back is clean of
+    # a box.
+    fake_holds()
+    HELD[8001] = P1                         # the dead generation's hold
+    plant_stuck(TAB1, P1, P1)
+    taken = count_stuck_saves()
+    before = sha(P1)
+    TAB1.dirty = True
+    written = save(TAB1)
+    check("S-5 took it, refused (U), and put it back at v.pdf", taken ==
+          [TAB1.id()] and written is None and TAB1.file_name() == P1
+          and sha(P1) == before, (taken, written, TAB1.file_name()))
+
+elif ROUTE == "x-nametab-no-c":
+    # K-CAP: a refused T-child's put-back through name_tab, on a dirty tab
+    # (a restored keyed tab with marks and no Viewer): no C in both modes.
+    # No revert: on 4213 this put-back never gave a C (V312-2, K2).
+    P3 = os.path.join(FILES, "a.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TAB3 = View(WIN, P3)
+    TAB3.settings().set("pdf_pane_pending", [dict(MIRROR_ITEM)])
+    TAB3.dirty = True
+    before = sha(P3)
+    written = save(TAB3)
+    check("refused (U), put back at a.pdf through name_tab", written is None
+          and TAB3.file_name() == P3 and sha(P3) == before,
+          (written, TAB3.file_name()))
+
+elif ROUTE == "x-k-cap":
+    # K-CAP over a full off/on with a stuck, a gap, a detached and a
+    # nameless tab: set_name is called only on views with no file name (the
+    # model logs each call with file_name()). Then K6: a detached tab saved
+    # as his own file while off is left there by the give back, its records
+    # dropped, with a line.
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    P3 = os.path.join(FILES, "d.pdf")
+    P4 = os.path.join(FILES, "n.pdf")
+    for path in (P3, P4):
+        shutil.copy(os.path.join(FIX, "outline.pdf"), path)
+    TAB3, TAB4 = View(WIN, P3), View(WIN, P4)
+    live().viewer.rebuild_views()
+    settle(lambda: loaded_tab(TAB3) and loaded_tab(TAB4))
+    plant_stuck(TAB2, REFUSAL, None)        # stuck
+    add_mark(TAB1)                          # gap: an off inside its save
+    TAB4.retarget("")                       # nameless
+    since = len(SET_NAMES)
+    save(TAB1, inside=off)
+    reload_boot()
+    settle(lambda: loaded_tab(TAB3))
+    # K-CAP: a named view captioned only inside a post, by the two landed
+    # sites (name_tab, the Save As adopt), and never a stuck one.
+    named = [entry for entry in SET_NAMES[since:] if entry[1] is not None
+             and not (entry[3] == "post" and entry[4] in (
+                 "name_tab", "flush_pending") and not entry[5])]
+    check("over the off/on, set_name only on views with no file name (or "
+          "the landed captions at a post)", not named
+          and len(SET_NAMES) > since, named)
+    check("the detached tab captioned while off, then given back at d.pdf",
+          TAB3.file_name() == P3, (TAB3.file_name(), TAB3.name()))
+    # K6
+    off()
+    check("K6: d.pdf's tab detached", detached(TAB3, P3))
+    his = os.path.join(FILES, "his.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), his)
+    TAB3.retarget(his)                      # his Save As while off, done
+    said = console(reload_boot)
+    check("K6: the give back left it at his file and said so, its records "
+          "dropped", "was saved as" in said and his in said
+          and TAB3.settings().get("pdf_pane_detached") is None,
+          (said[-300:], TAB3.settings().get("pdf_pane_detached")))
+    say("  K6: where prepare_view then left it (RP-4, recorded)",
+        TAB3.file_name())
 
 elif ROUTE == "b40-planted":
     # The control of B40's after-every-row check: a tab left at the real
@@ -4068,6 +4274,19 @@ if ROUTE.startswith("stuck-"):
     check("B30: with no guard, a Save All after the row writes nothing at "
           "any PDF", all(sha(path) == was for path, was in after.items()),
           [(os.path.basename(p), sha(p)) for p in after])
+
+# K3, judged at the row's end: no "changed on disk" box.
+C_BOXES, C_UNMEASURED = [], []
+for _buffer in {id(v.buf): v.buf for v in VIEWS.values() if v.valid}.values():
+    if _buffer.pending_c is not None:
+        _recorded = _buffer.pending_c[1]
+        (C_UNMEASURED if _recorded is not None and not os.path.exists(
+            _recorded) else C_BOXES).append(_buffer.pending_c)
+if C_UNMEASURED:
+    say("  K3 UNMEASURED (not judged): dirty retargets off a missing path",
+        C_UNMEASURED)
+check("K3: no C box (a dirty retarget onto a file its state is not of)",
+      not C_BOXES, C_BOXES)
 
 gc.collect()
 print("")

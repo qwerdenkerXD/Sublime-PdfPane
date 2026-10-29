@@ -3322,23 +3322,37 @@ class TestAStuckTab(unittest.TestCase):
                          "if self._stuck_save(view):\n    return")
         stuck = _code(self.PDFPANE["PdfPaneListener._stuck_save"])
         self.assertNotIn("mark_save_open", stuck)
-        # Sitting 1, item 4: the caption first, then the retarget, so the
-        # pre ends at REFUSAL whatever the caption did to the name.
-        self.assertLess(stuck.index("V.say_stuck(view, rest=False)"),
-                        stuck.index("view.retarget(self.REFUSAL)"))
+        # K-CAP: the retarget to REFUSAL, then S-6's line; no caption.
+        self.assertLess(stuck.index("view.retarget(self.REFUSAL)"),
+                        stuck.index("V.say_stuck(view)"))
+        self.assertNotIn("set_name", stuck)
+        self.assertNotIn("caption", stuck)
 
-    def test_the_stuck_caption_then_its_resting_place(self):
-        """S-6' (sitting 1, item 3): say_stuck sets every caption first,
-        then one retarget to the resting place if the name is not there."""
+    def test_a_stuck_tab_is_told_by_its_line_only(self):
+        """K-CAP (S-6, K8): say_stuck sets the status line only -- no
+        caption, no caption mark, no retarget -- and STUCK_CAPTION is gone;
+        the resting place is still read through pdfpane's one REFUSAL."""
         say = _code(self.VIEWER["say_stuck"])
-        self.assertLess(say.index("other.set_name(name + STUCK_CAPTION)"),
-                        say.index("view.retarget(place)"))
-        self.assertIn("place = resting_place(view)", say)
-        self.assertIn("if place is not None and view.file_name() != place:",
-                      say)
+        self.assertIn("other.set_status('pdfpane_err', line)", say)
+        for absent in ("set_name", "CAPTION_MARK", "retarget"):
+            self.assertNotIn(absent, say, absent)
+        self.assertEqual([a.arg for a in self.VIEWER["say_stuck"].args.args],
+                         ["view"])
+        for name in ("viewer.py", "pdfpane.py", "boot.py"):
+            self.assertNotIn("STUCK_CAPTION", ast.unparse(_tree(name)), name)
         self.assertIn("listener = getattr(getattr(_package, 'pdfpane', None),"
                       " 'PdfPaneListener', None)",
                       _code(self.VIEWER["_refusal"]))
+
+    def test_a_stuck_put_back_retargets_before_k0(self):
+        """Both stuck routes (_put_back_stuck, the no-record post) end in
+        _stuck_post, which retargets BEFORE K0: a dirty buffer retargeted
+        onto an existing decoy raised C (RP-1 (b))."""
+        post = _code(self.PDFPANE["PdfPaneListener._stuck_post"])
+        self.assertLess(post.index("view.retarget(name)"),
+                        post.index("V.keep_dirty(other)"))
+        self.assertIn("self._stuck_post(view)",
+                      _code(self.PDFPANE["PdfPaneListener._put_back_stuck"]))
 
     def test_the_put_back_is_the_marks_name_with_holds_as_a_belt(self):
         """S-5 (A'''): a plain retarget to the mark's resting name,
@@ -3827,7 +3841,7 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         node = _defs(_tree("boot.py"))["_detach_group"]
         tail = [ast.unparse(x) for x in node.body[-2:]]
         self.assertEqual(tail, [
-            "_each(views, lambda view: view.set_name(caption))",
+            "_each(views, lambda view: caption_if_nameless(view, caption))",
             "_each(views, lambda view: view.assign_syntax(PLAIN_TEXT))"])
         named = [x for x in node.body if isinstance(x, ast.If)
                  and ast.unparse(x.test) == "name is not None"]
@@ -3844,28 +3858,64 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         park = _code(self.PDFPANE["_leave_open_saves"])
         self.assertIn("gap.kind == 'held' and (not gap.holds)", park)
         self.assertIn("PdfPaneListener.REFUSAL", park)
-        # The caption sweep: S-9's caption (keep_name=False) before its
-        # retarget to REFUSAL.
-        self.assertLess(park.index("V.caption(view, caption, keep_name=False)"),
-                        park.index("view.retarget(PdfPaneListener.REFUSAL)"))
+        # K-CAP: S-9 only retargets; no caption, no caption mark.
+        self.assertIn("view.retarget(PdfPaneListener.REFUSAL)", park)
+        self.assertNotIn("caption", park.lower())
 
-    def test_the_caption_sweep(self):
-        """caption(): set_name, then with keep_name one retarget back to the
-        name it had; give_back_caption goes through it (D-3''s trailing
-        call too); prepare_view gives the caption back before its retarget
-        test, which reads the name after it."""
+    def test_k_cap(self):
+        """K-CAP, his rule: set_name only on a view with no file name, through
+        caption_if_nameless (boot.py's copy is pinned equal), a name that
+        cannot be read counted as named; no set_name( anywhere else but a
+        new_file view's own naming and the two landed captions at the post
+        (name_tab, the Save As adopt: K2 measured no file state lost there,
+        and they are load-bearing). give_back_caption goes through it;
+        prepare_view gives the caption back before its retarget test."""
         viewer = _defs(_tree("viewer.py"))
-        cap = [ast.unparse(n) for n in _statements(viewer["caption"])]
-        self.assertEqual(cap, [
-            "name = view.file_name()", "view.set_name(text)",
-            "if keep_name and name is not None and (view.file_name() != name):"
-            "\n    view.retarget(name)"])
-        self.assertIn("caption(view, os.path.basename(path))",
+        self.assertEqual([ast.unparse(n) for n in
+                          _statements(viewer["caption_if_nameless"])], [
+            "try:\n    if view.file_name() is not None:\n        return False"
+            "\nexcept Exception:\n    return False",
+            "view.set_name(text)", "return True"])
+        allowed = {("boot.py", "caption_if_nameless"),
+                   ("viewer.py", "caption_if_nameless"),
+                   ("viewer.py", "_open_pdf"),
+                   # K-CAP's measured exception, at the post (K2).
+                   ("viewer.py", "name_tab"),
+                   ("viewer.py", "Viewer.flush_pending"),
+                   ("pdfpane.py", "PdfPaneFindDiagnosticsCommand.run"),
+                   ("pdfpane.py", "PdfPaneSynctexStatusCommand._show"),
+                   ("pdfpane.py", "PdfPaneExtractTextCommand._show"),
+                   ("selfcheck.py", "_Check.__init__"),
+                   ("selfcheck.py", "_Check.finish")}
+        found = set()
+        for name in ["boot.py"] + _core_files():
+            def walk(node, stack):
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                        walk(child, stack + [child.name])
+                        continue
+                    if isinstance(child, ast.Call) and isinstance(
+                            child.func, ast.Attribute) \
+                            and child.func.attr == "set_name":
+                        found.add((name, ".".join(stack)))
+                    walk(child, stack)
+            walk(_tree(name), [])
+        self.assertEqual(found, allowed, found ^ allowed)
+        self.assertIn("caption_if_nameless(view, os.path.basename(path))",
                       _code(viewer["give_back_caption"]))
-        self.assertNotIn("set_name", _code(viewer["give_back_caption"]))
+        # The landed captions, each before its retarget.
+        tab = _code(viewer["name_tab"])
+        self.assertLess(tab.index("view.set_name(name)"),
+                        tab.index("view.retarget(path)"))
+        adopt = _code(viewer["Viewer.flush_pending"])
+        self.assertLess(adopt.index("self.view.set_name(os.path.basename(into))"),
+                        adopt.index("self.view.retarget(into)"))
         prepare = _code(viewer["prepare_view"])
         self.assertLess(prepare.index("give_back_caption(view)"),
                         prepare.index("name = view.file_name()"))
+        # K7: D-3''s trailing caption give back stays, through the helper.
+        self.assertIn("_each(views, _core.viewer.give_back_caption)",
+                      _code(_defs(_tree("boot.py"))["_give_back_group"]))
 
     def test_the_resting_name_is_the_ledgers_and_written_first(self):
         """A''': at every unload, the resting name from this generation's
@@ -3970,7 +4020,8 @@ class TestBootsCopiesAreTheGuards(unittest.TestCase):
               "names_the_refusal": "savenet.py",
               "has_pdf_header": "savenet.py", "is_pdf_file": "savenet.py",
               "ours_by_content": "viewer.py", "_pdf_bytes_in": "viewer.py",
-              "give_back_name": "pdfpane.py"}
+              "give_back_name": "pdfpane.py",
+              "caption_if_nameless": "viewer.py"}
 
     def test_the_copies_equal_the_originals(self):
         boot = _defs(_tree("boot.py"))
@@ -3992,7 +4043,11 @@ class TestBootsCopiesAreTheGuards(unittest.TestCase):
         """D-3''' in name_tab's order (the caption, then the name), and the
         marks erased only once the buffer is named again."""
         code = _code(_defs(_tree("boot.py"))["_give_back_group"])
-        self.assertLess(code.index("view.set_name('')"),
+        self.assertLess(code.index("caption_if_nameless(view, '')"),
                         code.index("owner.retarget(name)"))
+        # K6: only a buffer nameless or named at its record is retargeted;
+        # one saved as another file while off keeps it, its records gone.
+        self.assertLess(code.index("if now is not None and now != name:"),
+                        code.index("caption_if_nameless(view, '')"))
         self.assertLess(code.index("owner.file_name() == name"),
-                        code.index("view.settings().erase(DETACHED)"))
+                        code.rindex("view.settings().erase(DETACHED)"))

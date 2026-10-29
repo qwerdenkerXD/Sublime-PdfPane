@@ -448,10 +448,10 @@ write over your document. When PdfPane is back, each tab gets its name and its p
 PdfPane off and on, keeps each tab's place and its undo; an encrypted PDF asks for its password again, because
 PdfPane never holds a password while it is off.
 
-A tab whose save was still running at that moment shows *thesis.pdf (restart Sublime)*: that save can never
-finish, so the tab gets no pages and refuses its saves until Sublime restarts. Its line says what to do: with
-marks not yet written, restart Sublime (with hot exit on, they come back); with none, close the tab and open the
-PDF again.
+A tab whose save was still running at that moment can never finish that save, so the tab gets no pages and
+refuses its saves until Sublime restarts. Its status line says what to do: with marks not yet written, restart
+Sublime (with hot exit on, they come back); with none, close the tab and open the PDF again. Its title stays
+whatever Sublime shows for it.
 
 ### Printing
 

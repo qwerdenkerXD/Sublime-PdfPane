@@ -46,8 +46,8 @@ ROOT = os.path.dirname(BOOT_FILE)
 FOLDER_INSTALL = os.path.isfile(BOOT_FILE) and os.path.isdir(
     os.path.join(ROOT, "core"))
 #: A detached tab's mark (a str: the name to give back) and caption, and the
-#: caption mark of a tab left named (S-3). core/viewer.py holds the same
-#: names, pinned equal by tests/test_wiring.py.
+#: caption mark of a nameless tab captioned while off. core/viewer.py holds
+#: the same names, pinned equal by tests/test_wiring.py.
 DETACHED = "pdf_pane_detached"
 OFF = " (PdfPane is off)"
 CAPTION_MARK = "pdf_pane_caption"
@@ -279,15 +279,10 @@ def _detach_group(views):
     caption = os.path.basename(pdf) + OFF if pdf else OFF.strip()
     if saving:
         # A save of the buffer is open, or it is stuck (S-3'): no retarget,
-        # for its write's destination was fixed at its pre (BX-8); the off
-        # caption and Plain Text, so no box asks for the page syntax while
-        # PdfPane is off. The caption may clear the name (SG R-12: on 4213
-        # a changed caption cleared file_name()), which is safe: a nameless
-        # tab is nothing a save could hit.
-        # A plain set_name: viewer.caption's keep_name=False (K-2), which
-        # boot.py has to say itself, for it runs with no core too.
-        _each(views, lambda view: view.set_name(caption))
-        _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
+        # for its write's destination was fixed at its pre (BX-8); Plain
+        # Text, so no box asks for the page syntax while PdfPane is off; and
+        # no caption (K-CAP: the tab is named). His accepted cost, X-OFF: a
+        # Save As it opens while off is prefilled from its own name.
         _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
         return
     if name is not None:
@@ -315,7 +310,8 @@ def _detach_group(views):
         # the caption's too: the mark would put the PDF's name on the tab
         # even where that give back fails.
         _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
-    _each(views, lambda view: view.set_name(caption))
+    # Nameless by now (K-CAP: a view still named gets no caption).
+    _each(views, lambda view: caption_if_nameless(view, caption))
     _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
 
 
@@ -342,11 +338,15 @@ def _detach_all():
 def _give_back_group(views):
     """D-3'', one buffer: a buffer the detach took off its PDF (any of its
     views carries the record; views made while off do not) gets its name
-    back, in name_tab's order -- the caption first, then the name -- then
-    the page syntax, and only once it is named again are the records
-    erased. A view left under the off caption gets its PDF's name back.
-    A stuck buffer is left alone (S-4), and this, its first meeting with the
-    new generation, gives it the stuck caption and line (S-6, F24)."""
+    back, in name_tab's order -- the caption first, while nameless, then
+    the name -- then the page syntax, and only once it is named again are
+    the records erased. A view left under the off caption gets its PDF's
+    name back (K7: through caption_if_nameless, for still-nameless views).
+    K6: only a buffer that is nameless or named at its record is
+    retargeted; one saved as another file while off is left there, its
+    records dropped, with a line. A stuck buffer is left alone (S-4), and
+    this, its first meeting with the new generation, gives it S-6's line
+    (F24)."""
     if _core.viewer.stuck(views[0]):
         _core.viewer.say_stuck(views[0])
         return
@@ -359,7 +359,16 @@ def _give_back_group(views):
         if not isinstance(name, str):
             name = keyed[0].settings().get("pdf_pane_path") if keyed \
                 else None
-        _each(views, lambda view: view.set_name(""))
+        now = views[0].file_name()
+        if now is not None and now != name:
+            # K6: saved as another file while off (RS2's Save As dialog):
+            # left at his file, never retargeted off it.
+            print("PdfPane: %s was saved as %s while PdfPane was off -- "
+                  "left as it is" % (os.path.basename(name or ""), now))
+            _each(views, lambda view: view.settings().erase(DETACHED))
+            _each(views, lambda view: view.settings().erase(CAPTION_MARK))
+            return
+        _each(views, lambda view: caption_if_nameless(view, ""))
         try:
             owner.retarget(name)
         except Exception:
@@ -407,6 +416,17 @@ def names_the_refusal(name):
     return (fold_case(leaf) == fold_case(REFUSAL_LEAF)
             and fold_case(os.path.basename(folder))
             == fold_case(REFUSAL_FOLDER))
+
+
+def caption_if_nameless(view, text):
+    """core/viewer.py's caption_if_nameless."""
+    try:
+        if view.file_name() is not None:
+            return False
+    except Exception:
+        return False
+    view.set_name(text)
+    return True
 
 
 def give_back_name(name, pdf):

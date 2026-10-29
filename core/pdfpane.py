@@ -1351,19 +1351,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if gap is None:
             gap = V.SAVES[view.buffer_id()] = _Gap()
             gap.kind, gap.keyed = "stuck", view.id()
+            try:
+                view.retarget(self.REFUSAL)
+            except Exception:
+                traceback.print_exc()
         elif gap.kind != "stuck":
             return False
         gap.entries += 1
-        # name_tab's order: the caption first, then the retarget, so the
-        # destination at the pre's end is REFUSAL (RC-B), never a name the
-        # caption just cleared (SG R-12).
+        # K-CAP: no caption, only S-6's line (a caption on this named tab
+        # inside its pre lost Sublime's file state: U, then C, sitting 2).
         try:
-            V.say_stuck(view, rest=False)
-        except Exception:
-            traceback.print_exc()
-        try:
-            if view.file_name() != self.REFUSAL:
-                view.retarget(self.REFUSAL)
+            V.say_stuck(view)
         except Exception:
             traceback.print_exc()
         return True
@@ -1374,8 +1372,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         never where this save put it, nor a name read from the world now. A
         held PDF only while a hold still holds it: holds() asked of exactly
         the recorded string, a belt that can only refuse more. A plain
-        retarget, never name_tab: the mark, the caption and the line stay,
-        for the tab is still stuck. Then K0. An old post that ends the
+        retarget, never name_tab: the mark and the line stay, for the tab is
+        still stuck. Then K0. An old post that ends the
         record early is safe: Sublime's write in flight still fails at
         REFUSAL (BX-8)."""
         self._stuck_post(view)
@@ -4745,8 +4743,8 @@ def _leave_open_saves():
         program's handle denies writes (15b, _denied_elsewhere), goes to
         REFUSAL. That handle closes by nature, and after it no save while
         PdfPane is off or has no core could fail there. Its write in
-        flight, if any, was headed for the PDF already. The caption says
-        what to do (S-6).
+        flight, if any, was headed for the PDF already. S-6's line says
+        what to do (no caption, K-CAP).
     The resting name is written first and from the ledger, so a retarget
     that raises leaves it as it is. Each step on its own: one view's raise
     never keeps the next."""
@@ -4760,13 +4758,8 @@ def _leave_open_saves():
                 continue
             steps = [lambda: V.rest_mark(view, _resting_name(view, gap))]
             if gap.kind == "held" and not gap.holds:
-                # The caption first, then S-9's retarget (the one K-2
-                # allows), so the tab ends at REFUSAL even where the
-                # caption cleared its name (the caption sweep, SG R-12).
-                caption = os.path.basename(gap.pdf or "") + V.STUCK_CAPTION
-                steps += [lambda: V.caption(view, caption, keep_name=False),
-                          lambda: view.settings().set(V.CAPTION_MARK, True),
-                          lambda: view.retarget(PdfPaneListener.REFUSAL)]
+                # S-9's retarget, the one K-2 allows; no caption (K-CAP).
+                steps += [lambda: view.retarget(PdfPaneListener.REFUSAL)]
             for step in steps:
                 try:
                     step()

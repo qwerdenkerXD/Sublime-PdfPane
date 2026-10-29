@@ -4200,6 +4200,9 @@ class Viewer:
                 # Separate try blocks on purpose: a set_name that succeeds
                 # and a retarget that does not would leave the tab with no
                 # file at all, which is the very state this repairs.
+                # K-CAP's one measured exception, with name_tab: this runs
+                # at the post, where a caption on a named tab lost no file
+                # state (K2: V312-2, RN-2, RX-4).
                 try:
                     self.view.set_name(os.path.basename(into))
                 except Exception:
@@ -8395,7 +8398,6 @@ PROCESS_TOKEN = "_pdfpane_process"
 CAPTION_MARK = "pdf_pane_caption"
 #: A tab the unload took off its PDF: the name boot.py gives back (D-1').
 DETACHED = "pdf_pane_detached"
-STUCK_CAPTION = " (restart Sublime)"
 
 
 def process_token():
@@ -8485,17 +8487,13 @@ def resting_place(view):
     return refusal
 
 
-def say_stuck(view, rest=True):
-    """S-6: a stuck tab says what to do, by its unwritten marks, and its
-    caption, `<pdf> (restart Sublime)` with the caption mark, is never a
-    name a Save As it opens could be prefilled with. On every view of the
-    buffer, each step on its own. The line, also returned.
-
-    S-6', in name_tab's order: the caption first, then, if `rest` and the
-    buffer is no longer named at its resting place (a changed caption can
-    clear the name: SG R-12), one retarget there -- so a stuck tab rests at
-    its resting name after S-6 whatever set_name did. S-5's pre passes
-    rest=False: it retargets to REFUSAL itself, after the caption."""
+def say_stuck(view):
+    """S-6 (K-CAP): a stuck tab says what to do, by its unwritten marks, in
+    its status line. No caption -- a tab with a file name never gets one
+    from PdfPane (on 4213 a set_name there can lose Sublime's file state)
+    -- and no retarget: it rests where its dead save left it, and its next
+    refused save's post puts any other name back. On every view of the
+    buffer, each on its own. The line, also returned."""
     keyed = next((other for other in buffer_views(view)
                   if other.settings().get("pdf_pane_path")), view)
     name = os.path.basename(keyed.settings().get("pdf_pane_path") or "")
@@ -8505,46 +8503,39 @@ def say_stuck(view, rest=True):
         "they come back after the restart" % marks if marks
         else "close this tab and open the PDF again")
     for other in buffer_views(view):
-        for step in (lambda: other.set_name(name + STUCK_CAPTION),
-                     lambda: other.settings().set(CAPTION_MARK, True),
-                     lambda: other.set_status("pdfpane_err", line)):
-            try:
-                step()
-            except Exception:
-                traceback.print_exc()
-    if rest:
         try:
-            place = resting_place(view)
-            if place is not None and view.file_name() != place:
-                view.retarget(place)
+            other.set_status("pdfpane_err", line)
         except Exception:
             traceback.print_exc()
     return line
 
 
-def caption(view, text, keep_name=True):
-    """The caption sweep: a caption on a view that has, or must keep, a
-    name. On 4213 a set_name that changes the caption can clear
-    file_name() (SG R-12), so with `keep_name` a name the caption cleared
-    is put back by one retarget to the name it had -- from no name back to
-    the same path, which reads nothing and raises no box (RS3, RG-3).
-    keep_name=False where the tab is meant nameless or no retarget is
-    allowed (K-2): a plain set_name."""
-    name = view.file_name()
+def caption_if_nameless(view, text):
+    """K-CAP, his rule: PdfPane sets a tab's caption only while the tab has
+    no file name -- in practice after a retarget(""), or on a new_file view
+    before its first retarget. On 4213 a set_name on a named view can clear
+    file_name() and, inside a save, lose the file state Sublime recorded,
+    which ends in a "changed on disk" box (sitting 2). A name that cannot
+    be read counts as named. True if it set the caption. boot.py holds a
+    copy, pinned equal."""
+    try:
+        if view.file_name() is not None:
+            return False
+    except Exception:
+        return False
     view.set_name(text)
-    if keep_name and name is not None and view.file_name() != name:
-        view.retarget(name)
+    return True
 
 
 def give_back_caption(view):
-    """S-6's end: a tab left under the off or the stuck caption shows its
-    PDF's name again -- never while it is stuck. Through caption(): its
-    callers (D-3''s give back, prepare_view) may meet a named view."""
+    """S-6's end: a tab left under the off caption shows its PDF's name
+    again -- never while it is stuck. Through caption_if_nameless: on a
+    named view it only erases the caption mark (K-CAP)."""
     settings = view.settings()
     path = settings.get("pdf_pane_path")
     if not settings.get(CAPTION_MARK) or not path or stuck(view):
         return
-    caption(view, os.path.basename(path))
+    caption_if_nameless(view, os.path.basename(path))
     settings.erase(CAPTION_MARK)
 
 
@@ -8744,8 +8735,12 @@ def name_tab(view, path):
     """Name the tab after `path`: its caption, then its file. A rename the
     tab followed left the old caption on it, and a set_name that changes
     the caption can clear file_name() -- on 4200, and on 4213 too (SG
-    R-12, from a callback on a dirty tab) -- so the retarget comes after
-    it.
+    R-12) -- so the retarget comes after it. K-CAP's one measured exception,
+    with the Save As adopt: this runs at the post (the save's put-back) or
+    outside any save (attach's follow of a rename), where a caption on a
+    named tab lost no file state (K2: V312-2 63/63, RN-2, RX-4 12/12), and
+    the caption is load-bearing: an explicit caption does not follow a
+    retarget, so without it the tab keeps the old name.
     The save's put-back and attach's follow of a rename both end here, so
     the tab never names a file that is not there."""
     name = os.path.basename(path)

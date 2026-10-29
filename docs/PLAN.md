@@ -124,17 +124,17 @@ The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab
   buffer off its PDF, captioned *<pdf> (PdfPane is off)* in Plain Text, so a Save All while no guard is registered
   cannot write page lines over a PDF (rig finding G); the next load gives each its name back, before anything can
   return early. A buffer with a save open, or stuck, is not retargeted (its write's destination was fixed at its pre,
-  BX-8): it gets the off caption and Plain Text (S-3′). On 4213 that caption may clear its name (SG R-12), which is
-  safe: a nameless tab is nothing a save could hit.
+  BX-8) and gets no caption (K-CAP): Plain Text only (S-3′).
 - **No save in flight crosses a reload** (his decision, §18). A save's views carry a mark in Sublime's own state,
   `[process, generation]`, from its first pre to its last post; at an unload the dying generation adds the RESTING
   NAME from its own ledger (A‴, his decision): a held save's exact name, a diverted save's decoy, else REFUSAL. A
   buffer marked by a dead generation of this process is STUCK: no Viewer, never retargeted but to its resting name,
-  its saves refused at REFUSAL and put back at that resting name, caption *<pdf> (restart Sublime)* and a line saying
-  what to do. The caption comes first, then one retarget to the resting name if the caption cleared it (S-6′); a
-  stuck save's pre, and S-9's 15b park at the unload, likewise set the caption before their retarget to REFUSAL.
-  Every other caption on a view that has, or must keep, a name goes through `viewer.caption()`, which puts back a
-  name the caption cleared (the caption sweep), except where the tab is meant nameless or K-2 allows no retarget.
+  its saves refused at REFUSAL and put back at that resting name; S-6's status line says what to do. **K-CAP, his
+  rule:** PdfPane sets a caption only on a tab with no file name (`viewer.caption_if_nameless`, a pinned copy in
+  boot.py), because on 4213 a `set_name` on a named tab inside a save loses Sublime's file state, and the put-back
+  then raises "changed on disk" (sitting 2). So a stuck tab has no caption; its title is its resting place's leaf.
+  The one exception is master's two captions at a save's post, `name_tab`'s put-back and the Save As adopt: no file
+  state is lost there (V312-2, RN-2, RX-4), and without them the next Save As proposes the original's name.
   A restart is a new process, so every mark is no mark then. The unload never closes a hold (C-32's belt is gone): a
   held stuck PDF stays held until Sublime exits.
 - **The carry.** With no save open, each tab's state crosses as plain data, field by field, on the package object:
@@ -153,9 +153,11 @@ through a model of the loader.
 **Residues, declared** (the brief's table; X-PYC, X-L, X-K′ and X-M went with step 4): X-A, X-B, X-C, **X-G** (a
 git checkout that changes only `core/` runs the old code until a save of boot.py or a restart), **X-I** (a late user
 action of a retired generation is dropped, with the K-8 line where it was a user's; a worker of his action still
-running at a reload ends silently, at the released scratch), X-J, X-O, X-P, X-Q, X-R′, X-U, X-V′, X-X, and the
+running at a reload ends silently, at the released scratch), X-J, **X-OFF** (his accepted cost: while PdfPane is
+off, a stuck or gap tab keeps its own caption, so a Save As it opens is prefilled from it, and a confirmed overwrite
+there writes page lines, since no guard runs while off), X-O, X-P, X-Q, X-R′, X-U, X-V′, X-X, and the
 stuck tab's: **X-Y** (a save open at a reload leaves its tab stuck until a restart,
-its decoy or Save As copy in TEMP, its undo lost), **X-Y2′** (a stuck tab's ctrl+s starts nothing; its other saves
+its decoy or Save As copy in TEMP, its undo lost), **X-Y2′** (a stuck tab is told by S-6's line; its ctrl+s starts nothing; its other saves
 are refused, U only for a held one, which stays at its PDF; a stuck T-child or 15b tab rests at REFUSAL, where
 File ▸ Save and Save All open Sublime's Save As dialog and a build skips it; a WSL program's write over a held
 stuck PDF lands, with Sublime's "changed on disk" box), **X-Y3** (hot_exit off, Don't Save at Exit loses a stuck
