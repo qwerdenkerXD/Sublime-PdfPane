@@ -3198,11 +3198,25 @@ elif ROUTE == "stuck-a2":
     # never at v.pdf -- the resting name is the ledger's, not the first
     # stuck answer's. Then the reader closes, an off, and Save All: v.pdf
     # unchanged.
+    # A decoy-stuck tab is clean, scratch, mirror 0: a record still
+    # "diverted" at the unload had nothing unwritten, and nothing after it
+    # can unscratch it (§18.12 "After SG3 sitting 1"; R-9 6/6 on the real
+    # route). A dirty one is an unreal fixture: it invents a C (RP-1 (b)'s
+    # shape) that no route produces.
+    def decoy_stuck(tab):
+        for view in tab.buffer().views():
+            view.dirty, view.scratch = False, True
+            view.settings().erase("pdf_pane_pending")
+        check("the decoy-stuck tab: clean, scratch, mirror 0",
+              not tab.is_dirty() and tab.is_scratch()
+              and live().viewer.unwritten(tab) == 0,
+              (tab.is_dirty(), tab.is_scratch(),
+               live().viewer.unwritten(tab)))
     plant_stuck(TAB1, decoy, decoy)
+    decoy_stuck(TAB1)
     READERS.add(P1)
     before = sha(P1)
     TAB1.retarget(P1)
-    TAB1.dirty = True
     save(TAB1)
     check("(1) F1: a Save As onto v.pdf, a reader holding it: back at the "
           "decoy", TAB1.file_name() == decoy, TAB1.file_name())
@@ -3236,7 +3250,7 @@ elif ROUTE == "stuck-a2":
     # stuck record early: its put-back runs while the stuck write is in
     # flight. Nothing reaches v.pdf, and the tab is still stuck.
     plant_stuck(TAB1, decoy, decoy)
-    TAB1.dirty = True
+    decoy_stuck(TAB1)
     before = sha(P1)
     save(TAB1, inside=lambda: sublime_plugin.on_post_save(TAB1.id()))
     check("(5) F5: an old post inside the stuck save: v.pdf unchanged, the "
