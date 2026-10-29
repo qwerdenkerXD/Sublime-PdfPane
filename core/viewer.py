@@ -8400,7 +8400,7 @@ STUCK_CAPTION = " (restart Sublime)"
 
 def process_token():
     """This plugin host's token, made at its first use (never at an
-    import: a trial import may be discarded, L-8)."""
+    import: an import that fails is discarded, L-8)."""
     return sublime_plugin.__dict__.setdefault(PROCESS_TOKEN,
                                               uuid.uuid4().hex)
 

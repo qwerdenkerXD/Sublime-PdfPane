@@ -106,7 +106,7 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Re-run survival (SUB+): one entry module, generations swapped whole  *(steps 1–3 built 2026-10-26, step 4, the automatic reload, 2026-10-27; branch `subplus`)*
+## Re-run survival (SUB+): one entry module, generations swapped whole  *(steps 1–3 built 2026-10-26, branch `subplus`; step 4, the automatic reload, dropped by his decision 2026-10-29)*
 
 The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab carry and the host module, §18 as
 §18.11 and §18.12 amend it); the build brief is `rerun/build-subplus/BRIEF.md`. What the package is now:
@@ -150,12 +150,11 @@ The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab
 turns it red (`rerun/build-subplus/reverts.txt`). `tools/harness/reloads.py` gives savenet_probe the same routes
 through a model of the loader.
 
-**Residues, declared** (the brief's table, unchanged but for two named in the step-4 review): X-A, X-B, X-C, X-G,
-**X-I** (a late user action of a retired generation is dropped, with the K-8 line where it was a user's; a worker
-of his action still running at a reload ends silently, at the released scratch), X-J, X-K′, **X-L** (a stage lives
-in `sys.modules` beside the live generation, unreachable from live code; after a core save that stops at a dirty
-boot.py or at a touch that fails, it stays there until the next reload or off), X-M, X-O, X-P, X-Q, X-R′, X-U,
-X-V′, X-X, and the stuck tab's: **X-Y** (a save open at a reload leaves its tab stuck until a restart,
+**Residues, declared** (the brief's table; X-PYC, X-L, X-K′ and X-M went with step 4): X-A, X-B, X-C, **X-G** (a
+git checkout that changes only `core/` runs the old code until a save of boot.py or a restart), **X-I** (a late user
+action of a retired generation is dropped, with the K-8 line where it was a user's; a worker of his action still
+running at a reload ends silently, at the released scratch), X-J, X-O, X-P, X-Q, X-R′, X-U, X-V′, X-X, and the
+stuck tab's: **X-Y** (a save open at a reload leaves its tab stuck until a restart,
 its decoy or Save As copy in TEMP, its undo lost), **X-Y2′** (a stuck tab's ctrl+s starts nothing; its other saves
 are refused, U only for a held one, which stays at its PDF; a stuck T-child or 15b tab rests at REFUSAL, where
 File ▸ Save and Save All open Sublime's Save As dialog and a build skips it; a WSL program's write over a held

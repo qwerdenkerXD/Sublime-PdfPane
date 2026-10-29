@@ -746,14 +746,7 @@ plugin host.
 python3 tests/run.py
 ```
 
-A code edit runs after a save of a file under `core/` (a folder install, such
-as a clone linked into Packages): PdfPane imports the new code beside the
-running one, and if that works it moves `boot.py`'s modification time --
-never its bytes -- so that Sublime reloads PdfPane; the status bar says
-*loading the new code...* and then *the new code runs*. A save that does not
-import changes nothing and says so. `boot.py` itself takes effect at its own
-save. A git checkout that changes only `core/` needs a save of a core file,
-or a restart.
+After editing PdfPane's code, save `boot.py` or restart Sublime.
 
 ## Installing
 
