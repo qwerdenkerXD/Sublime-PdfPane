@@ -146,6 +146,8 @@ ROWS = [
     ("rv-b40-write-inside-save", "control"),
     ("x-refused-no-c", "pass"),
     ("x-refused-no-c@clears", "pass"),
+    ("x-refused-twice-no-c", "pass"),
+    ("x-refused-twice-no-c@clears", "pass"),
     ("x-nametab-no-c", "pass"),
     ("x-nametab-no-c@clears", "pass"),
     ("x-k-cap", "pass"),
@@ -299,9 +301,11 @@ class Sel(list):
 #: path it was last read from or written to. A dirty retarget onto an
 #: existing file other than that one leaves a C pending (Sublime asks ~2 s
 #: later); a completed write, a read, a clean retarget or a move to a
-#: missing path ends it. Judged at the row's end; a recorded path that does
-#: not exist (a restored tab at REFUSAL) is K3's UNMEASURED case, said apart
-#: and not judged.
+#: missing path ends it. Judged at each save's last post (G-K3: a later
+#: save's pre must not erase an earlier put-back's C) and at the row's end;
+#: a recorded path that does not exist (a restored tab at REFUSAL) is K3's
+#: UNMEASURED case, said apart and not judged.
+C_AT_POSTS = []
 #: Every set_name: (view id, its file_name() at the call, the caption, the
 #: save hook it ran in -- "pre", "post" or None --, the function that called
 #: it, and whether the view was stuck or had a save open then).
@@ -796,6 +800,8 @@ def save(view, inside=None, clean_at_post=False):
             sublime_plugin.on_post_save(other.id())
     finally:
         HOOK[0] = None
+    if view.buf.pending_c is not None:          # G-K3: the put-back's C
+        C_AT_POSTS.append(view.buf.pending_c)
     if written is not None:
         for other in views:
             other.dirty = False
@@ -4205,6 +4211,22 @@ elif ROUTE == "x-k-cap":
     say("  K6: where prepare_view then left it (RP-4, recorded)",
         TAB3.file_name())
 
+elif ROUTE == "x-refused-twice-no-c":
+    # G-K3: two refused saves of a dirty held stuck tab, each judged at its
+    # own last post: no C after the first, none after the second (a later
+    # save's pre, retargeting to REFUSAL, must not erase the first's C).
+    fake_holds()
+    HELD[8001] = P1                         # the dead generation's hold
+    plant_stuck(TAB1, P1, P1)
+    for time_ in ("first", "second"):
+        since = len(C_AT_POSTS)
+        TAB1.dirty = True
+        written = save(TAB1)
+        check("the %s refused save: U, back at v.pdf, no C at its post"
+              % time_, written is None and TAB1.file_name() == P1
+              and not C_AT_POSTS[since:],
+              (written, TAB1.file_name(), C_AT_POSTS[since:]))
+
 elif ROUTE == "b40-planted":
     # The control of B40's after-every-row check: a tab left at the real
     # REFUSAL, not stuck -- the check must fire.
@@ -4277,11 +4299,14 @@ if ROUTE.startswith("stuck-"):
 
 # K3, judged at the row's end: no "changed on disk" box.
 C_BOXES, C_UNMEASURED = [], []
-for _buffer in {id(v.buf): v.buf for v in VIEWS.values() if v.valid}.values():
-    if _buffer.pending_c is not None:
-        _recorded = _buffer.pending_c[1]
-        (C_UNMEASURED if _recorded is not None and not os.path.exists(
-            _recorded) else C_BOXES).append(_buffer.pending_c)
+_pending = list(C_AT_POSTS) + [
+    b.pending_c for b in {id(v.buf): v.buf for v in VIEWS.values()
+                          if v.valid}.values()
+    if b.pending_c is not None and b.pending_c not in C_AT_POSTS]
+for _c in _pending:
+    _recorded = _c[1]
+    (C_UNMEASURED if _recorded is not None and not os.path.exists(
+        _recorded) else C_BOXES).append(_c)
 if C_UNMEASURED:
     say("  K3 UNMEASURED (not judged): dirty retargets off a missing path",
         C_UNMEASURED)

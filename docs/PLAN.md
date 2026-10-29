@@ -154,7 +154,8 @@ through a model of the loader.
 git checkout that changes only `core/` runs the old code until a save of boot.py or a restart), **X-I** (a late user
 action of a retired generation is dropped, with the K-8 line where it was a user's; a worker of his action still
 running at a reload ends silently, at the released scratch), X-J, **X-OFF** (his accepted cost: while PdfPane is
-off, a stuck or gap tab keeps its own caption, so a Save As it opens is prefilled from it, and a confirmed overwrite
+off, a stuck or gap tab keeps its own caption, so a Save As it opens is prefilled with its PDF's name (RP-1; its
+source unmeasured), and a confirmed overwrite
 there writes page lines, since no guard runs while off), X-O, X-P, X-Q, X-R′, X-U, X-V′, X-X, and the
 stuck tab's: **X-Y** (a save open at a reload leaves its tab stuck until a restart,
 its decoy or Save As copy in TEMP, its undo lost), **X-Y2′** (a stuck tab is told by S-6's line; its ctrl+s starts nothing; its other saves

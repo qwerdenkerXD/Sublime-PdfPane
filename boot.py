@@ -282,7 +282,8 @@ def _detach_group(views):
         # for its write's destination was fixed at its pre (BX-8); Plain
         # Text, so no box asks for the page syntax while PdfPane is off; and
         # no caption (K-CAP: the tab is named). His accepted cost, X-OFF: a
-        # Save As it opens while off is prefilled from its own name.
+        # Save As it opens while off is prefilled with its PDF's name
+        # (RP-1; its source unmeasured).
         _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
         return
     if name is not None:
