@@ -1642,10 +1642,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 handle = savenet.hold(pdf)
                 if handle is not None:
                     gap.holds.append(handle)
-                elif self._denied_elsewhere(view, pdf, gap):
-                    view.retarget(pdf)
-                    gap.kind = "held"
-                    return
             if not gap.holds or not savenet.holds(pdf):
                 raise OSError("%s cannot be held" % pdf)
             view.retarget(pdf)
@@ -1690,51 +1686,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
             print("PdfPane: could not snapshot %s before a save (%s)"
                   % (path, e))
 
-    def _denied_elsewhere(self, view, path, gap):
-        """PdfPane's own hold on `path` could not be taken: may the refusal
-        still fail AT THE PDF (15b, C-53; design 14.23.17.19 B)? Yes when
-        another program's handle already denies writes to every other
-        opener (savenet.writes_denied: R43 (a) measured it for a writer
-        sharing reading only or nothing, and for a reader sharing reading
-        only), since Sublime's write at the PDF then fails there, with U
-        and no D or Save As dialog (R43 (b)). The own hold is tried once
-        more first -- the other program may have closed meanwhile -- and,
-        taken and checking, is IX's; taken and not checking, the T-child.
-        Only within RESCUE_LIMIT: the other handle can close in the few
-        milliseconds before Sublime's open, and then the write lands and
-        only the snapshot belt puts the PDF back (R43 (c)). So with no hold
-        the PDF is named only over a snapshot taken right here: a handle
-        that denies reading too (a writer sharing nothing) makes the
-        snapshot fail, and G4's path took none (review round 3, R3-1); then
-        the T-child. True: name the PDF, with the hold in `gap` if one was
-        taken now, else over this snapshot."""
-        try:
-            if os.path.getsize(path) > self.RESCUE_LIMIT:
-                return False
-        except OSError:
-            return False
-        if not savenet.writes_denied(path):
-            return False
-        handle = savenet.hold(path)
-        if handle is None:
-            self._rescue.pop(view.id(), None)
-            self._snapshot(view, path)
-            if view.id() not in self._rescue:
-                print("PdfPane: another program's handle on %s denies "
-                      "writes, and no copy of it could be kept -- the save "
-                      "is refused away from it" % os.path.basename(path))
-                return False
-            print("PdfPane: another program's handle on %s denies writes; "
-                  "the save is refused at the PDF itself"
-                  % os.path.basename(path))
-            return True
-        gap.holds.append(handle)
-        if savenet.holds(path):
-            return True
-        gap.holds.remove(handle)
-        savenet.release(handle)
-        return False
-
     def _refuse(self, view, path, reason, gap, named=None, own=True,
                 line=True):
         """Make this save fail, and say why on the tab.
@@ -1752,15 +1703,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
         released by the buffer's last on_post_save, which fires for a failed
         save too.
 
-        Where the hold cannot be taken because another program's handle
-        already denies writes, the PDF is named all the same, with no hold
-        of PdfPane's: Sublime's write fails there just as it does under the
-        hold (_denied_elsewhere, 15b; within RESCUE_LIMIT).
-
         THE T-CHILD where the PDF cannot be held: it is missing, the hold
-        cannot be taken and writes are not denied (another program writes
-        it, sharing writes), the hold does not check (a filesystem without
-        share modes), not Windows, or `own` is False (a
+        cannot be taken (another program's handle on it, whatever that
+        handle shares: 15b, which named the PDF with no hold under a writer
+        sharing reading, is declined, his decision 2026-10-30, F1-ii -- no
+        save is ever named at a PDF another program can let go of), the
+        hold does not check (a filesystem without share modes), not
+        Windows, or `own` is False (a
         Save As's refusal, C-5). And wherever a view of the buffer saves
         atomically (V.writes_in_place, IX's precondition): the hold then
         fails Sublime's move, not its write, and a read-only PDF gets
@@ -1781,7 +1730,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         is a refusal that has said why in its own words (D-12).
         """
         target, kind = self.REFUSAL, "refused"
-        snapped = False
         if own and os.path.isfile(path):
             in_place = V.writes_in_place(view)
             if not in_place:
@@ -1797,9 +1745,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 else:
                     gap.holds.remove(handle)
                     savenet.release(handle)
-            elif in_place and self._denied_elsewhere(view, path, gap):
-                target, kind, reason = path, "held", "held"
-                snapped = not gap.holds     # its snapshot is just taken
             if kind != "held" and sublime.platform() == "windows":
                 print("PdfPane: could not hold %s against writes (%s); "
                       "the save is refused away from it"
@@ -1813,8 +1758,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception as e:               # an API that grew a guard
             print("PdfPane: could not refuse the save (%s)" % e)
         self._unlink_decoy(gap)
-        if not snapped:
-            self._snapshot(view, path)       # the belt, after the refusal
+        self._snapshot(view, path)           # the belt, after the refusal
         if line and (reason == "noroom" or V.unwritten(view)):
             print(V.set_save_status(view, reason,
                                     os.path.basename(named or path),
@@ -4721,7 +4665,7 @@ def _resting_name(view, gap):
     """A''': where an open save's tab is to rest once this generation is
     gone, from its own ledger: a held save under PdfPane's own hold, the
     name Sublime gave it (file_name(), exactly); a diverted one, its decoy;
-    anything else -- a refusal at the T-child, 15b, a Save As in flight, a
+    anything else -- a refusal at the T-child, a Save As in flight, a
     stuck save -- REFUSAL."""
     if gap.kind == "held" and gap.holds:
         # Its name exactly -- or REFUSAL if it has none: a three-item mark
@@ -4735,19 +4679,12 @@ def _resting_name(view, gap):
 def _leave_open_saves():
     """At every unload, while this generation still knows its records,
     each open save's buffer is left so that no later generation need read
-    anything from the world to know it (S-9, A'''):
-      - every view of it gets this generation's mark with the save's
-        resting name (_resting_name): a stuck tab's refused saves put it
-        back there (S-5);
-      - a save named at its PDF with no hold of PdfPane's, because another
-        program's handle denies writes (15b, _denied_elsewhere), goes to
-        REFUSAL. That handle closes by nature, and after it no save while
-        PdfPane is off or has no core could fail there. Its write in
-        flight, if any, was headed for the PDF already. S-6's line says
-        what to do (no caption, K-CAP).
-    The resting name is written first and from the ledger, so a retarget
-    that raises leaves it as it is. Each step on its own: one view's raise
-    never keeps the next."""
+    anything from the world to know it (A'''): every view of it gets this
+    generation's mark with the save's resting name (_resting_name), and a
+    stuck tab's refused saves put it back there (S-5). Nothing is
+    retargeted here (K-2): S-9's 15b park went with 15b (F1-ii), for no
+    save is ever named at a PDF another program can let go of. Each view on
+    its own: one view's raise never keeps the next."""
     for window in sublime.windows():
         for view in window.views(include_transient=True):
             gap = V.SAVES.get(view.buffer_id())
@@ -4756,15 +4693,10 @@ def _leave_open_saves():
             # stuck under the next generation too (review F2 (a)).
             if gap is None or gap.kind == "stuck":
                 continue
-            steps = [lambda: V.rest_mark(view, _resting_name(view, gap))]
-            if gap.kind == "held" and not gap.holds:
-                # S-9's retarget, the one K-2 allows; no caption (K-CAP).
-                steps += [lambda: view.retarget(PdfPaneListener.REFUSAL)]
-            for step in steps:
-                try:
-                    step()
-                except Exception:
-                    traceback.print_exc()
+            try:
+                V.rest_mark(view, _resting_name(view, gap))
+            except Exception:
+                traceback.print_exc()
 
 
 def plugin_unloaded():

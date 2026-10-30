@@ -772,7 +772,9 @@ def _release_in_model(handle, close=None):
     return _release(handle, close or WINAPI.CloseHandle)
 
 
-_writes_denied = savenet.writes_denied
+# 15b's probe is declined with 15b (F1-ii): savenet has no writes_denied.
+# The model stays for a revert that restores 15b (row 213 must see it).
+_writes_denied = getattr(savenet, "writes_denied", None)
 
 
 def _writes_denied_in_model(path, create=None, close=None):
@@ -7952,18 +7954,17 @@ def _():
 
 @row(213)
 def _():
-    # 15b (C-53; design 14.23.17.19 B, R43): another program's handle on
-    # the PDF, PdfPane's hold not to be had. (a) A writer sharing reading
-    # only: the probe answers 32, the buffer is named at the PDF with no
-    # hold, Sublime's write fails there -- File > Save gets U and the PDF
-    # is unchanged; a focus-lost close by ctrl+w asks S only, no D, no A
-    # (R43 (b)). (b) A writer sharing writes too, and a flush that fails:
-    # the T-child, nothing written at the PDF. (c) The writer closes right after the naming:
-    # Sublime's write lands, and the snapshot belt puts the PDF back. (d)
-    # Over RESCUE_LIMIT: the T-child. Reverts: no probe ((a): the T-child,
-    # and the focus-lost close gives D and A); the naming without the size
-    # test ((d): a write tried at the PDF); naming at the PDF without the
-    # probe whenever the hold fails ((b): the write lands on the PDF).
+    # 15b DECLINED (F1-ii, his decision 2026-10-30; was C-53, R43): another
+    # program's handle on the PDF, PdfPane's hold not to be had, is the
+    # T-child whatever that handle shares -- the PDF is never named while
+    # another program can let go of it. (a) A writer sharing reading only:
+    # the T-child, nothing tried at the PDF, the PDF unchanged, the mark
+    # kept (a focus-lost close by ctrl+w gives the T-child's prompts, the
+    # declared cascade, X-WRITER). (b) A writer sharing writes, a flush that
+    # fails: the T-child. (c) The writer closing in the window: the PDF is
+    # never named, so no write can land. (d) Over RESCUE_LIMIT: the T-child.
+    # (e), (f): G4's path and an exclusive writer, the T-child. Revert: 15b
+    # restored ((a): the write tried at the PDF; (c): it lands).
     def writer(path, shares_writes):
         handle = WINAPI.CreateFile(
             path, GENERIC_READ | GENERIC_WRITE,
@@ -7996,11 +7997,10 @@ def _():
             done()
         tried, landed = writes_at(path)
         prompts = [p[0] for p in PROMPTS]
-        check("row 213 (a) a writer sharing reading only, %s: refused at the "
-              "PDF with no hold, U there, no D or A, the PDF unchanged" % route,
-              not went and tried >= 1 and not landed and read(path) == before
-              and "D" not in prompts and "A" not in prompts
-              and (BOXES if route == "File > Save" else prompts == ["S"])
+        check("row 213 (a) a writer sharing reading only, %s: the T-child "
+              "(F1-ii), nothing tried at the PDF, the PDF unchanged, the mark "
+              "kept" % route,
+              not went and not tried and not landed and read(path) == before
               and not ours() and unwritten(view) == 1 and view.is_dirty(),
               "went=%s writes=%d/%d prompts=%r boxes=%d holds=%r" % (
                   went, landed, tried, PROMPTS, len(BOXES), ours()))
@@ -8043,10 +8043,10 @@ def _():
         view.retarget = real_retarget
         done()
     tried, landed = writes_at(path)
-    check("row 213 (c) the writer closes right after the naming: Sublime's "
-          "write lands, and the belt puts the PDF back",
-          landed == 1 and read(path) == before and "was undone" in said
-          and unwritten(view) == 1,
+    check("row 213 (c) a writer that would close in the window: the PDF is "
+          "never named (F1-ii), nothing tried or landed there, nothing to undo",
+          not tried and not landed and read(path) == before
+          and "was undone" not in said and unwritten(view) == 1,
           "writes=%d/%d said=%r" % (landed, tried, said[-200:]))
     reset()
     path = copy_of("deny-write over the limit.pdf")
@@ -8123,8 +8123,9 @@ def _():
                 del P.open
             done()
         tried, landed = writes_at(path)
-        check("row 213 %s, the writer closing in the window: the PDF is as it "
-              "was" % case, read(path) == before and unwritten(view) == 1
+        check("row 213 %s, the writer closing in the window: the T-child "
+              "(F1-ii), nothing tried at the PDF, the PDF as it was" % case,
+              read(path) == before and unwritten(view) == 1 and not tried
               and (fired or case.startswith("(f)")),
               "writes=%d/%d same=%s said=%r" % (landed, tried,
                                                 read(path) == before,

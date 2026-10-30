@@ -32,9 +32,6 @@ this module holds:
     refused access (5).
   * **hold_for_append** -- W1's deny-write hold, the file object its
     append is made through (step 14).
-  * **writes_denied** -- whether another program's handle on the PDF
-    already denies writes, so a refusal can fail at the PDF with no hold of
-    PdfPane's (15b).
   * **hold**, **holds** and **release** -- a save PdfPane refuses fails at
     the PDF itself, as a read-only text file's does (v3.14, IX): PdfPane
     holds the file against writes for the save's length, and checks the
@@ -473,34 +470,6 @@ def hold_for_append(path, create=None, wrap=None):
     except BaseException:
         release(handle)
         raise
-
-
-def writes_denied(path, create=None, close=None):
-    r"""Does a handle another program holds on `path` already deny writes
-    to every other opener: an open of it for writing, sharing everything,
-    fails with a sharing violation (32). The probe is closed at once; it
-    opens an existing file only, and truncates and writes nothing.
-
-    MEASURED (R43, 3/3, on C:\ and \\wsl.localhost): 32 for a writer that
-    shares reading only, for a writer that shares nothing, and for a READER
-    that shares reading only (Acrobat's kind) -- every handle that does not
-    share writing; it opens for a writer that shares writing too, for a
-    reader that shares everything, and with no other handle. Where it
-    answers 32, Sublime's own write at the path fails as well (R43 (b)).
-    False everywhere but Windows. `create` is _winapi.CreateFile, `close`
-    _winapi.CloseHandle (15b; design 14.23.17.19 B)."""
-    if create is None:
-        if os.name != "nt":
-            return False
-        import _winapi
-        create = _winapi.CreateFile
-    try:
-        handle = create(path, GENERIC_WRITE, FILE_SHARE_ALL, 0, OPEN_EXISTING,
-                        0, 0)
-    except OSError as e:
-        return getattr(e, "winerror", None) == SHARING_VIOLATION
-    release(handle, close)
-    return False
 
 
 def refusal_path(package_dir):

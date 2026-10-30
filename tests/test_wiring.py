@@ -2022,22 +2022,17 @@ class TestTheSaveNet(unittest.TestCase):
                          save_as.count("own=False"))
 
     def test_a_hold_is_released_by_its_save_and_never_by_an_unload(self):
-        """The buffer's last on_post_save, never an unload (SUB+ S-3); _refuse,
-        _protect and _denied_elsewhere (15b) only a hold whose check failed,
-        before the PDF is named; nothing else, on_pre_close included
-        (14.23.17.11)."""
+        """The buffer's last on_post_save, never an unload (SUB+ S-3); _refuse
+        and _protect only a hold whose check failed, before the PDF is named;
+        nothing else, on_pre_close included (14.23.17.11). 15b's
+        _denied_elsewhere is gone (F1-ii)."""
         releasing = {name for name, node in self.PDFPANE.items()
                      if "release" in _refs(node)}
         # Not plugin_unloaded (S-3, K-2: C-32's belt is gone): an unload
         # can come inside a save's gap, and closes no hold.
         self.assertEqual(releasing, {"PdfPaneListener._refuse",
                                      "PdfPaneListener._protect",
-                                     "PdfPaneListener._denied_elsewhere",
                                      "PdfPaneListener.on_post_save"})
-        denied = _code(self.PDFPANE["PdfPaneListener._denied_elsewhere"])
-        self.assertLess(denied.index("savenet.release(handle)"),
-                        denied.index("return False", denied.index(
-                            "savenet.release(handle)")))
         refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])
         self.assertEqual(refuse.count("savenet.release("), 1)
         self.assertIn("savenet.release(handle)", refuse.split(
@@ -2320,28 +2315,20 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertFalse(tries[0].finalbody)
         closed = _code(self.PDFPANE["PdfPaneListener._fail_closed"])
         self.assertNotIn("release", closed)
-        # Every naming of the PDF comes after a checked hold, or after
-        # _denied_elsewhere's answer (15b), and before the T-child.
+        # The one naming of the PDF comes after a checked hold, and before
+        # the T-child; a hold that cannot be had is the T-child, whatever
+        # another program's handle denies (F1-ii: 15b declined).
         at = [i for i in range(len(closed))
               if closed.startswith("view.retarget(pdf)", i)]
-        self.assertEqual(len(at), 2)
-        self.assertIn("self._denied_elsewhere(view, pdf, gap)", closed[:at[0]])
-        self.assertNotIn("savenet.holds(pdf)", closed[:at[0]])
-        self.assertIn("savenet.holds(pdf)", closed[at[0]:at[1]])
-        self.assertLess(at[1], closed.index("view.retarget(self.REFUSAL)"))
-        # _denied_elsewhere: the size first (the belt must be able to undo
-        # the window), the probe before the second hold, a hold it keeps
-        # only when it checks.
-        denied = _code(self.PDFPANE["PdfPaneListener._denied_elsewhere"])
-        self.assertLess(denied.index("self.RESCUE_LIMIT"),
-                        denied.index("savenet.writes_denied(path)"))
-        self.assertLess(denied.index("savenet.writes_denied(path)"),
-                        denied.index("savenet.hold(path)"))
-        self.assertLess(denied.index("savenet.holds(path)"),
-                        denied.index("savenet.release(handle)"))
-        # Without a hold, only over a snapshot taken right there (R3-1).
-        self.assertLess(denied.index("self._snapshot(view, path)"),
-                        denied.index("view.id() not in self._rescue"))
+        self.assertEqual(len(at), 1)
+        self.assertIn("savenet.holds(pdf)", closed[:at[0]])
+        self.assertLess(at[0], closed.index("view.retarget(self.REFUSAL)"))
+        for name in ("PdfPaneListener._fail_closed", "PdfPaneListener._refuse"):
+            code = _code(self.PDFPANE[name])
+            self.assertNotIn("_denied_elsewhere", code, name)
+            self.assertNotIn("snapped", code, name)
+        self.assertNotIn("PdfPaneListener._denied_elsewhere", self.PDFPANE)
+        self.assertNotIn("writes_denied", _defs(_tree("savenet.py")))
 
     # The save net's v3.14 lines (step 13): each said by the code whole,
     # as the design words it -- one string constant equal to the line, so
@@ -2386,8 +2373,6 @@ class TestTheSaveNet(unittest.TestCase):
         ("pdfpane.py", "PdfPane: %s has not finished loading -- press Enter "
          "again in a moment", None),
         ("pdfpane.py", "PdfPane: %s %s -- Save As again in a moment", None),
-        ("pdfpane.py", "PdfPane: another program's handle on %s denies "
-         "writes; the save is refused at the PDF itself", None),
         ("pdfpane.py", "PdfPane: could not remove the save's temp file (%s)",
          None),
         ("viewer.py", "PdfPane: %s is being %s -- %s in a moment", None),
@@ -2559,7 +2544,6 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertEqual(importing, {("savenet.py", "hold"),
                                      ("savenet.py", "holds"),
                                      ("savenet.py", "release"),
-                                     ("savenet.py", "writes_denied"),
                                      ("savenet.py", "hold_for_append")})
 
 
@@ -3847,19 +3831,18 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
                  and ast.unparse(x.test) == "name is not None"]
         self.assertEqual(len(named), 1)
 
-    def test_a_15b_record_goes_to_refusal_at_every_unload(self):
-        """S-9: first in pdfpane's plugin_unloaded, which every unload runs,
-        vouched or not."""
+    def test_the_unload_marks_and_retargets_no_record(self):
+        """First in pdfpane's plugin_unloaded, which every unload runs,
+        vouched or not: the records' marks. S-9's 15b park is gone with 15b
+        (F1-ii): no retarget of a view with a record (K-2), no caption."""
         unloaded = self.PDFPANE["plugin_unloaded"]
         first = unloaded.body[0]
         self.assertIsInstance(first, ast.Try)
         self.assertEqual([ast.unparse(x) for x in first.body],
                          ["_leave_open_saves()"])
         park = _code(self.PDFPANE["_leave_open_saves"])
-        self.assertIn("gap.kind == 'held' and (not gap.holds)", park)
-        self.assertIn("PdfPaneListener.REFUSAL", park)
-        # K-CAP: S-9 only retargets; no caption, no caption mark.
-        self.assertIn("view.retarget(PdfPaneListener.REFUSAL)", park)
+        self.assertNotIn("retarget", park)
+        self.assertNotIn("not gap.holds", park)
         self.assertNotIn("caption", park.lower())
 
     def test_k_cap(self):
@@ -3919,12 +3902,10 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
 
     def test_the_resting_name_is_the_ledgers_and_written_first(self):
         """A''': at every unload, the resting name from this generation's
-        own record, on every view, before 15b's retarget (so a raise there
-        leaves it); file_name() exactly for a held save, the decoy for a
-        diverted one, REFUSAL for anything else."""
+        own record, on every view; file_name() exactly for a held save, the
+        decoy for a diverted one, REFUSAL for anything else."""
         park = _code(self.PDFPANE["_leave_open_saves"])
-        self.assertLess(park.index("V.rest_mark(view, _resting_name(view, gap))"),
-                        park.index("view.retarget(PdfPaneListener.REFUSAL)"))
+        self.assertIn("V.rest_mark(view, _resting_name(view, gap))", park)
         resting = [ast.unparse(n) for n in
                    _statements(self.PDFPANE["_resting_name"])]
         self.assertEqual(resting, [

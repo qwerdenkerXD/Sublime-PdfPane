@@ -91,7 +91,8 @@ def _install(ns):
     savenet.hold = ns["_hold_in_model"]
     savenet.holds = ns["_holds_in_model"]
     savenet.release = ns["_release_in_model"]
-    savenet.writes_denied = ns["_writes_denied_in_model"]
+    if getattr(savenet, "writes_denied", None) is not None:  # 15b's revert
+        savenet.writes_denied = ns["_writes_denied_in_model"]
     savenet.names_the_pdf = ns["_names_in_model"]
     savenet.identity_answer = ns["_identity_in_model"]
     ns["L"] = P.PdfPaneListener()

@@ -230,28 +230,6 @@ class TestHold(unittest.TestCase):
             savenet.hold_for_append("c.pdf", create=fake.create,
                                     wrap=lambda handle: handle)
 
-    def test_writes_denied_is_a_write_open_sharing_everything(self):
-        """15b, R43 (a): a sharing violation (32) on an open for writing
-        that shares everything is another handle denying writes."""
-        fake = FakeCreateFile(hold_error=windows_error(32))
-        self.assertTrue(savenet.writes_denied("c.pdf", create=fake.create,
-                                              close=fake.close))
-        self.assertEqual(fake.calls, [("c.pdf", savenet.GENERIC_WRITE,
-                                       savenet.FILE_SHARE_ALL,
-                                       savenet.OPEN_EXISTING)])
-
-    def test_writes_not_denied_when_the_probe_opens_or_fails_otherwise(self):
-        """It opens (a writer sharing writes, a reader sharing all): closed
-        at once, False; another error (5, a missing file): False."""
-        fake = FakeCreateFile()
-        self.assertFalse(savenet.writes_denied("c.pdf", create=fake.create,
-                                               close=fake.close))
-        self.assertEqual(fake.closed, [101])
-        for winerror in (5, 2):
-            fake = FakeCreateFile(hold_error=windows_error(winerror))
-            self.assertFalse(savenet.writes_denied(
-                "c.pdf", create=fake.create, close=fake.close))
-
     def test_a_check_that_opens_does_not_check_and_closes_its_handle(self):
         """P16's refute row: a filesystem that ignores share modes."""
         fake = FakeCreateFile()

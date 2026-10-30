@@ -56,7 +56,7 @@ ROWS = [
     ("entry-save-broken-entry", "pass"),
     ("entry-save-broken-core", "pass"),
     ("mark-lifetime", "pass"),
-    ("stuck-15b", "pass"),
+    ("stuck-writer", "pass"),
     ("stuck-unvouched", "pass"),
     ("stuck-nocore", "pass"),
     ("start-raises", "pass"),
@@ -154,7 +154,7 @@ ROWS = [
     ("x-k-cap@clears", "pass"),
     # The caption sweep: each row in both modes (the model's set_name keeps
     # the name, or clears it on a changed caption).
-    ("stuck-15b@clears", "pass"),
+    ("stuck-writer@clears", "pass"),
     ("x-giveback-caption", "pass"),
     ("x-giveback-caption@clears", "pass"),
     ("x-prepare-caption", "pass"),
@@ -1710,17 +1710,19 @@ elif ROUTE == "mark-lifetime":
             clone.close()
         TAB1.dirty = False
 
-elif ROUTE == "stuck-15b":
-    # S-9: a save named at its PDF with no hold of PdfPane's (another
-    # program's handle denies writes, 15b) goes to REFUSAL at the unload --
-    # a vouched reload's and an off's -- with no caption (K-CAP). Its write
-    # in flight fails there; once the other program closes, a save while
-    # PdfPane is off writes nothing at the PDF.
+elif ROUTE == "stuck-writer":
+    # F1-ii (B45, his decision 2026-10-30; was stuck-15b): a writer sharing
+    # reading only holds the PDF, so PdfPane's own hold cannot be had, and
+    # the refusal is the T-child -- at REFUSAL from its pre -- whatever that
+    # handle shares. An unload inside the save (a vouched reload's, an
+    # off's) retargets nothing (K-2; S-9's 15b park is gone); the write
+    # fails at REFUSAL, and the PDF is never named while the writer can let
+    # go of it.
     REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
 
-    def fifteen_b(tab, pdf):
+    def writer_holds(tab, pdf):
         fake_holds()
-        DENIED.add(pdf)
+        DENIED.add(pdf)                 # another program's handle on it
         V = live().viewer
         V.VIEWERS[tab.id()].note_at(1, 50.0, 50.0, "a note")
         tab.dirty = True
@@ -1731,25 +1733,26 @@ elif ROUTE == "stuck-15b":
         V.VIEWERS[tab.id()].flush_pending = failing
         live().savenet.why_unwritable = lambda *a, **k: "held"
 
-    def parked(tab, pdf, since):
-        # K-CAP: at REFUSAL, and no caption set on the named tab since the
-        # unload began (the log, for a retarget makes name() read "").
+    def at_refusal(tab, since):
+        # At REFUSAL, and no caption set on the named tab (K-CAP).
         return (tab.file_name() == REFUSAL
                 and not captions_on_named(tab, since)
                 and not tab.settings().get("pdf_pane_caption"))
     # R-boot: Sublime's reload lands inside c.pdf's save, before the write.
-    fifteen_b(TAB2, P2)
+    writer_holds(TAB2, P2)
     before2 = sha(P2)
     state = []
     moved = {}
     since = len(SET_NAMES)
-    save(TAB2, inside=lambda: (moved.update(retargets_across(
+    save(TAB2, inside=lambda: (state.append(at_refusal(TAB2, since)),
+                               moved.update(retargets_across(
         [TAB2], lambda: sublime_plugin.reload_plugin(PKG + ".boot"))),
-        state.append(parked(TAB2, P2, since))))
-    check("a vouched reload inside a 15b save: the tab at REFUSAL, no caption",
-          state == [True], (TAB2.file_name(), TAB2.name()))
-    check("and exactly one retarget, S-9's, to REFUSAL",
-          moved[TAB2.id()] == [REFUSAL], moved[TAB2.id()])
+        state.append(at_refusal(TAB2, since))))
+    check("a writer holds c.pdf: the T-child, at REFUSAL from its pre, and "
+          "still there after a vouched reload inside the save",
+          state == [True, True], (TAB2.file_name(), state))
+    check("and the reload retargeted nothing (K-2)", moved[TAB2.id()] == [],
+          moved[TAB2.id()])
     check("and its write failed there: c.pdf unchanged", sha(P2) == before2)
     DENIED.discard(P2)                   # the other program closes
     settle(lambda: loaded_tab(TAB1))
@@ -1759,17 +1762,19 @@ elif ROUTE == "stuck-15b":
           sha(P2) == before2 and TAB2.file_name() == REFUSAL,
           (sha(P2), TAB2.file_name()))
     # R-off: an off inside v.pdf's save.
-    fifteen_b(TAB1, P1)
+    writer_holds(TAB1, P1)
     before1 = sha(P1)
     state = []
     moved = {}
     since = len(SET_NAMES)
-    save(TAB1, inside=lambda: (moved.update(retargets_across([TAB1], off)),
-                               state.append(parked(TAB1, P1, since))))
-    check("an off inside a 15b save: the tab at REFUSAL, no caption",
-          state == [True], (TAB1.file_name(), TAB1.name()))
-    check("and exactly one retarget, S-9's, to REFUSAL",
-          moved[TAB1.id()] == [REFUSAL], moved[TAB1.id()])
+    save(TAB1, inside=lambda: (state.append(at_refusal(TAB1, since)),
+                               moved.update(retargets_across([TAB1], off)),
+                               state.append(at_refusal(TAB1, since))))
+    check("a writer holds v.pdf: the T-child, at REFUSAL from its pre, and "
+          "still there after an off inside the save", state == [True, True],
+          (TAB1.file_name(), state))
+    check("and the off retargeted nothing (K-2)", moved[TAB1.id()] == [],
+          moved[TAB1.id()])
     DENIED.discard(P1)                   # the other program closes
     TAB1.dirty = True
     save_all()
@@ -3258,9 +3263,11 @@ elif ROUTE == "stuck-a2":
           == decoy, (sha(P1), TAB1.file_name()))
     check("(5) F5: and still stuck", mark_of(TAB1) is not None
           and mark_of(TAB1)[1] == "a dead generation", mark_of(TAB1))
-    # (2) F1: S-9's retarget planted to raise, on a 15b save open at the
-    # reload: the tab stays at c.pdf, but the mark's resting name is
-    # REFUSAL, so its next save rests there, never at c.pdf.
+    # (2) F1 under F1-ii: a writer holds c.pdf, so a save open at the
+    # reload is the T-child from its pre -- at REFUSAL already -- and the
+    # reload retargets nothing (K-2); the mark rests at REFUSAL, and so does
+    # its next save, c.pdf unchanged. (Was S-9's retarget planted to raise
+    # on a 15b save: both are gone.)
     DENIED.add(P2)
     V = live().viewer
     for v in TAB2.buffer().views():
@@ -3276,38 +3283,28 @@ elif ROUTE == "stuck-a2":
         raise OSError("planted: another program holds it")
     V.VIEWERS[TAB2.id()].flush_pending = failing
     live().savenet.why_unwritable = lambda *a, **k: "held"
-    real_retarget = TAB2.retarget
-
-    def refusing(path):
-        if path == REFUSAL:
-            raise RuntimeError("planted: S-9's retarget raises")
-        real_retarget(path)
     state = {}
 
     def inside():
-        TAB2.retarget = refusing
+        state["pre"] = TAB2.file_name()
         state["moved"] = retargets_across([TAB2], lambda: (
             sublime_plugin.reload_plugin(PKG + ".boot")))[TAB2.id()]
-        TAB2.retarget = real_retarget
         state["at"], state["mark"] = TAB2.file_name(), mark_of(TAB2)
     save(TAB2, inside)
     DENIED.discard(P2)                  # the other program closes
     sublime.drain()
-    check("(2) F1: S-9's retarget raised: no retarget landed (K-2)",
-          state["moved"] == [], state["moved"])
-    check("(2) F1: the tab still at c.pdf, or nameless",
-          state["at"] in (P2, None), state["at"])
-    check("(2) F1: and its mark rests at REFUSAL all the same",
+    check("(2) F1-ii: the T-child, at REFUSAL from its pre; the reload "
+          "retargeted nothing (K-2)", state["pre"] == REFUSAL
+          and state["at"] == REFUSAL and state["moved"] == [],
+          (state["pre"], state["at"], state["moved"]))
+    check("(2) F1-ii: its mark rests at REFUSAL",
           state["mark"][2:] == [REFUSAL], state["mark"])
     before2 = sha(P2)
     TAB2.dirty = True
     save(TAB2)
-    # Nameless (the clearing mode), its save is Sublime's Save As dialog,
-    # with no hook: nothing written either way.
-    check("(2) F1: its next save rests at REFUSAL (or nameless: the dialog), "
-          "c.pdf unchanged", TAB2.file_name() in (REFUSAL, None)
-          and (TAB2.file_name() == REFUSAL or state["at"] is None)
-          and sha(P2) == before2, (TAB2.file_name(), sha(P2)))
+    check("(2) F1-ii: its next save rests at REFUSAL, c.pdf unchanged",
+          TAB2.file_name() == REFUSAL and sha(P2) == before2,
+          (TAB2.file_name(), sha(P2)))
 
 elif ROUTE == "stuck-clone":
     # v.pdf split -- a keyed twin, with a Viewer of its own -- and the

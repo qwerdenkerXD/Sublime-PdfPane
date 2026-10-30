@@ -159,13 +159,15 @@ source unmeasured), and a confirmed overwrite
 there writes page lines, since no guard runs while off), X-O, X-P, X-Q, X-R′, X-U, X-V′, X-X, and the
 stuck tab's: **X-Y** (a save open at a reload leaves its tab stuck until a restart,
 its decoy or Save As copy in TEMP, its undo lost), **X-Y2′** (a stuck tab is told by S-6's line; its ctrl+s starts nothing; its other saves
-are refused, U only for a held one, which stays at its PDF; a stuck T-child or 15b tab rests at REFUSAL, where
+are refused, U only for a held one, which stays at its PDF; a stuck T-child tab rests at REFUSAL, where
 File ▸ Save and Save All open Sublime's Save As dialog and a build skips it; a WSL program's write over a held
 stuck PDF lands, with Sublime's "changed on disk" box), **X-Y3** (hot_exit off, Don't Save at Exit loses a stuck
 tab's marks), **X-Z** (a held stuck PDF stays held until exit), **X-T′** (a Save As whose gap meets a reload),
 **X-PW** (two locked tabs at an off/on show one prompt until the password queue lands), **X-PI** (a password prompt
-open at a vouched reload goes inert), **X-AA** (15b's write landing after the writer closes, a reload before its
-post).
+open at a vouched reload goes inert), **X-WRITER** (15b declined, F1-ii, his decision 2026-10-30: a save while
+another program writes the PDF sharing reading only is the T-child -- U, its box naming REFUSAL's path, and with
+`save_on_focus_lost` on a close's cascade of Save As dialogs until the writer lets go, as master's "the T-child's
+cascade where IX cannot hold"; nothing is lost and the PDF is never named while the writer can let go of it).
 
 **Rig gates before landing:** RX-2 (the three-item mark and the put-back, on a real reload inside a held and a
 diverted save), RG-3 (whether a dirty tab's give back raises a "changed on disk" box), and the rest of the brief's
@@ -546,7 +548,9 @@ What a save of a PDF tab does now:
     writer sharing reading only or nothing, and for a reader sharing reading only, Acrobat's kind; it opens for a
     writer sharing writes and a reader sharing all). Where PdfPane's own hold cannot be had and the probe answers 32,
     the refusal names the PDF with no hold, within `RESCUE_LIMIT`: U, the sha unchanged, 0 D and 0 A in 30 s where
-    R19 counted 12 A (row 213).
+    R19 counted 12 A (row 213). **Declined in SUB+** (F1-ii, his decision 2026-10-30): a snapshot taken under such
+    a writer can be torn and was written back under "back as it was" (RA-3 (ii)), and an off inside the save let
+    the write land (X-AA, r10x). That shape is now the T-child; row 213 is inverted.
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).
