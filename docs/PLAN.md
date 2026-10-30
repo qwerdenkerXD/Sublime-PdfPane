@@ -558,10 +558,12 @@ What a save of a PDF tab does now:
     `savenet.hold_for_append` (read and write, sharing reading, never creating a file), which on Windows, against
     Windows programs, cannot be had while another one has the PDF open for writing (off Windows it is a plain open
     for update, and Linux-side writers pass it on a WSL share, RX-3) -- and its line is true per outcome: "back as it
-    was before the save" only on Windows, off `\\wsl$`/`\\wsl.localhost`, for a complete snapshot (`%%EOF` in its
-    last 2 KB) and a size afterwards equal to the snapshot's; else the bytes it put back and "check the file"; gone
-    (2), denied (5: nothing put back), another program's open handle (32) and a write failing midway (not in full)
-    each said as they are (row 220).
+    was before the save" only on a LOCAL FIXED volume (`savenet.on_local_fixed_volume`, an allow-list read from the
+    held handle's final path: `GetDriveTypeW` is `DRIVE_FIXED`; any UNC, `\\?\UNC\`, `//`, mapped drive or WSL
+    share is not), for a complete snapshot (`%%EOF` in its last 2 KB) and a size afterwards equal to the snapshot's;
+    else "was not a PDF after the save; PdfPane put back the N bytes … check the file"; gone (2), denied (5: nothing
+    put back), another program's open handle (32) and a write failing midway (not in full) each said as they are
+    (row 220).
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

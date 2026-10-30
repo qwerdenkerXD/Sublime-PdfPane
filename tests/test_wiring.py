@@ -2392,8 +2392,9 @@ class TestTheSaveNet(unittest.TestCase):
         # F1-iii's lines, by outcome (B46).
         ("pdfpane.py", "PdfPane: a save reached the PDF tab and was undone -- "
          "%s is back as it was before the save. Please report this.", None),
-        ("pdfpane.py", "PdfPane: a save reached %s; PdfPane put back the %d "
-         "bytes it read before the save -- check the file", None),
+        ("pdfpane.py", "PdfPane: %s was not a PDF after the save; PdfPane "
+         "put back the %d bytes it read before the save -- check the file",
+         None),
         ("pdfpane.py", "PdfPane: %s could not be put back in full (%s) -- "
          "check the file", None),
         ("pdfpane.py", "PdfPane: %s is gone -- nothing put back", None),

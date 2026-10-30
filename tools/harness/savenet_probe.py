@@ -802,6 +802,30 @@ def _hold_for_append_in_model(path, create=None, wrap=None):
                             wrap or (lambda handle: _ModelHeld(handle, path)))
 
 
+# F-3's volume rule in the model: its real body, with the platform calls
+# modelled. A held file's final path is C:\model\<leaf> (a local fixed
+# disk) unless a row gives it another (VOLUME, by the file's real path);
+# only C: is DRIVE_FIXED; Windows is WINDOWS[0].
+_on_local = savenet.on_local_fixed_volume
+VOLUME = {}
+
+
+def _final_in_model(fileno):
+    real = os.path.realpath(os.readlink("/proc/self/fd/%d" % fileno))
+    return VOLUME.get(real, "C:\\model\\" + os.path.basename(real))
+
+
+def _drive_in_model(root):
+    return savenet.DRIVE_FIXED if root.upper() == "C:\\" else 4
+
+
+def _local_in_model(path, fileno=None, final_path=None, drive_type=None,
+                    nt=None):
+    return _on_local(path, fileno, final_path or _final_in_model,
+                     drive_type or _drive_in_model,
+                     WINDOWS[0] if nt is None else nt)
+
+
 def _release_in_model(handle, close=None):
     return _release(handle, close or WINAPI.CloseHandle)
 
@@ -8371,11 +8395,12 @@ def _():
     # program has the file open for writing at the post: nothing put back,
     # and it says so; (d) the file gone: nothing put back, nothing created;
     # (e) access denied (5): nothing put back; (f) nothing landed: nothing
-    # said; and "as it was" only where it is known (the review's F-1): never
-    # (g) off Windows, (h) on a \\wsl.localhost share, or (i) when the size
-    # afterwards is not the snapshot's (a writer grew it); (j) a write that
-    # fails midway: not in full. Revert: F1-iii reverted ((b): the torn
-    # blob under "back as it was"; (c): a restore under the writer).
+    # said; and "as it was" only on a local fixed volume (F-1, F-3, an
+    # allow-list read from the held handle): never (g) off Windows, (h) on a
+    # WSL share, (k) on a mapped drive, or (i) when the size afterwards is
+    # not the snapshot's (a writer grew it); (j) a write that fails midway:
+    # not in full. Revert: F1-iii reverted ((b): the torn blob under "back
+    # as it was"; (c): a restore under the writer).
     def landing(path, then=None):
         landed = []
 
@@ -8407,7 +8432,8 @@ def _():
 
     cases = ("(a) complete", "(b) torn", "(c) a writer open", "(d) gone",
              "(e) denied", "(f) untouched", "(g) off Windows",
-             "(h) a WSL share", "(i) the size after", "(j) a failed write")
+             "(h) a WSL share", "(i) the size after", "(j) a failed write",
+             "(k) a mapped drive")
 
     class Wrapped:
         """hold_for_append's file object, with (i) another writer appending
@@ -8437,15 +8463,18 @@ def _():
         path = copy_of("belt %s.pdf" % case[:3], SMALL)
         view, viewer = open_tab(path)
         before = read(path)
-        real_snapshot = real_hold = real_wsl = None
+        real_snapshot = real_hold = None
         landed = []
-        if case[:3] in ("(g)", "(h)", "(i)", "(j)"):
+        if case[:3] in ("(g)", "(h)", "(i)", "(j)", "(k)"):
             landed = landing(path)
         if case.startswith("(g)"):
             WINDOWS[0] = False
         elif case.startswith("(h)"):
-            real_wsl = P.R.is_wsl_unc
-            P.R.is_wsl_unc = lambda p, path=path: p == path
+            # The held handle's final path is a WSL share's (F-3).
+            VOLUME[os.path.realpath(path)] = (
+                r"\\?\UNC\wsl.localhost\Ubuntu\home\x\belt (h).pdf")
+        elif case.startswith("(k)"):
+            VOLUME[os.path.realpath(path)] = r"\\?\Z:\belt (k).pdf"
         elif case[:3] in ("(i)", "(j)"):
             real_hold = savenet.hold_for_append
 
@@ -8470,7 +8499,7 @@ def _():
                 raise error
             landed = landing(path, lambda: setattr(savenet,
                                                    "hold_for_append", denied))
-        elif case[:3] not in ("(f)", "(g)", "(h)", "(i)", "(j)"):
+        elif case[:3] not in ("(f)", "(g)", "(h)", "(i)", "(j)", "(k)"):
             landed = landing(path)
         try:
             printed = console(lambda: (menu_save(view), run_for(2500)))
@@ -8479,8 +8508,7 @@ def _():
                 L._snapshot = real_snapshot
             if real_hold is not None:
                 savenet.hold_for_append = real_hold
-            if real_wsl is not None:
-                P.R.is_wsl_unc = real_wsl
+            VOLUME.clear()
             WINDOWS[0] = True
             done()
         now = read(path) if os.path.exists(path) else None
@@ -8503,6 +8531,9 @@ def _():
             in printed and "as it was" not in printed and now == before,
             "(h)": "PdfPane put back the" in printed and "check the file"
             in printed and "as it was" not in printed and now == before,
+            "(k)": "was not a PDF after the save" in printed
+            and "check the file" in printed and "as it was" not in printed
+            and now == before,
             "(i)": "PdfPane put back the" in printed and "check the file"
             in printed and "as it was" not in printed
             and now == before + b"% another writer\n",

@@ -59,7 +59,9 @@ No `sublime` import: tests/test_savenet.py runs every rule here headless.
 """
 
 import hashlib
+import ntpath
 import os
+import re
 
 
 # How far into a file its PDF header is looked for: mutool opens a PDF
@@ -475,6 +477,61 @@ def hold_for_append(path, create=None, wrap=None):
     except BaseException:
         release(handle)
         raise
+
+
+DRIVE_FIXED = 3                     # GetDriveTypeW: a local fixed disk
+_DRIVE = re.compile(r"^[A-Za-z]:$")
+
+
+def _final_path(fileno):
+    r"""GetFinalPathNameByHandleW of a held file: its path as the volume
+    sees it (\\?\C:\... for a local volume, \\?\UNC\... for a network
+    one). None when it cannot be had."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    size = 32768
+    buf = ctypes.create_unicode_buffer(size)
+    got = ctypes.windll.kernel32.GetFinalPathNameByHandleW(
+        wintypes.HANDLE(msvcrt.get_osfhandle(fileno)), buf, size, 0)
+    return buf.value if 0 < got < size else None
+
+
+def _drive_type(root):
+    import ctypes
+    return ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root))
+
+
+def on_local_fixed_volume(path, fileno=None, final_path=None,
+                          drive_type=None, nt=None):
+    r"""Is `path` on a LOCAL FIXED volume (F-3, by construction: an
+    allow-list)? The root is taken from the held handle's final path
+    (`fileno`, GetFinalPathNameByHandleW), else from ntpath.splitdrive of
+    `path`; only a drive letter whose GetDriveTypeW is DRIVE_FIXED is.
+    Everything else is not: any UNC (\\server, \\wsl$, \\wsl.localhost),
+    \\?\UNC\..., //..., a mapped or removable drive. Where a Linux-side
+    writer, a network or another machine can write the file, Windows'
+    share modes promise nothing. Never off Windows. Any failure is False.
+    `final_path`, `drive_type` and `nt` are injectable: the suite runs the
+    rule against modelled platform calls."""
+    if nt is None:
+        nt = os.name == "nt"
+    if not nt:
+        return False
+    try:
+        name = None
+        if fileno is not None:
+            name = (final_path or _final_path)(fileno)
+        if not name:
+            name = path
+        if name.startswith("\\\\?\\"):
+            name = name[4:]                 # \\?\UNC\... leaves no drive
+        drive = ntpath.splitdrive(name)[0]
+        if not _DRIVE.match(drive):
+            return False
+        return (drive_type or _drive_type)(drive + "\\") == DRIVE_FIXED
+    except Exception:
+        return False
 
 
 def refusal_path(package_dir):

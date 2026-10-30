@@ -859,3 +859,46 @@ class TestStatusLine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheLocalFixedVolume(unittest.TestCase):
+    """F-3 (an allow-list, by construction): "back as it was" only on a
+    local fixed volume, read from the held handle's final path or from the
+    path's drive; every other spelling is not, with the platform calls
+    modelled (F-5)."""
+
+    @staticmethod
+    def drive_type(root):
+        return {"C:\\": savenet.DRIVE_FIXED, "Z:\\": 4}.get(root.upper(), 0)
+
+    SPELLINGS = [
+        ("\\\\wsl.localhost\\Ubuntu\\home\\x\\a.pdf", False),
+        ("\\\\WSL$\\Ubuntu\\home\\x\\a.pdf", False),
+        ("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\x\\a.pdf", False),
+        ("//wsl.localhost/Ubuntu/home/x/a.pdf", False),
+        ("\\\\server\\share\\a.pdf", False),
+        ("Z:\\a.pdf", False),                       # a mapped drive (REMOTE)
+        ("C:\\Users\\x\\a.pdf", True),
+        ("\\\\?\\C:\\Users\\x\\a.pdf", True),
+    ]
+
+    def test_by_the_handles_final_path(self):
+        for final, local in self.SPELLINGS:
+            self.assertEqual(savenet.on_local_fixed_volume(
+                "C:\\Users\\x\\a.pdf", fileno=3,
+                final_path=lambda fileno, final=final: final,
+                drive_type=self.drive_type, nt=True), local, final)
+
+    def test_by_the_path_when_no_handle_is_held(self):
+        for path, local in self.SPELLINGS:
+            self.assertEqual(savenet.on_local_fixed_volume(
+                path, drive_type=self.drive_type, nt=True), local, path)
+
+    def test_never_off_windows_and_false_on_any_failure(self):
+        self.assertFalse(savenet.on_local_fixed_volume(
+            "C:\\a.pdf", drive_type=self.drive_type, nt=False))
+
+        def failing(root):
+            raise OSError("planted")
+        self.assertFalse(savenet.on_local_fixed_volume(
+            "C:\\a.pdf", drive_type=failing, nt=True))

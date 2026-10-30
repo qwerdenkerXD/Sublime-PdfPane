@@ -4644,18 +4644,20 @@ def put_back(path, blob, cap, restored):
     sharing reading only, OPEN_EXISTING: it never creates a file, and on
     Windows, against Windows programs, it cannot be had while another one
     has the file open for writing, so nothing is put back under such a
-    writer. Off Windows it is a plain open for update, and on a \\wsl$ or
-    \\wsl.localhost share Linux-side writers pass Windows' share modes
-    (RX-3): there it guards against no writer. Through it: len(blob) + 1
-    bytes and the size are read and judged (savenet.untouched); only if
-    touched, seek(0), the snapshot written, truncated. None when untouched;
-    else the line, true for its outcome: `restored` ("as it was before the
-    save") ONLY on Windows, off a WSL share, for a complete snapshot (%%EOF
-    in its last 2 KB), and with the file's size afterwards the snapshot's;
-    otherwise the bytes it put back and "check the file". A hold that
-    cannot be had says what its error says (2, 5, 32), after a plain read
-    has judged the file touched; a write that fails midway says it was not
-    put back in full. One try."""
+    writer. Off Windows it is a plain open for update, and on any volume
+    that is not a local fixed disk (a WSL share, where Linux-side writers
+    pass Windows' share modes, RX-3; a network share; a mapped drive) it
+    guards against no writer. Through it: len(blob) + 1 bytes and the size
+    are read and judged (savenet.untouched); only if touched, seek(0), the
+    snapshot written, truncated. None when untouched; else the line, true
+    for its outcome: `restored` ("as it was before the save") ONLY on a
+    local fixed volume (savenet.on_local_fixed_volume, an allow-list read
+    from the held handle; never off Windows), for a complete snapshot
+    (%%EOF in its last 2 KB), and with the file's size afterwards the
+    snapshot's; otherwise the bytes it put back and "check the file". A
+    hold that cannot be had says what its error says (2, 5, 32), after a
+    plain read has judged the file touched; a write that fails midway says
+    it was not put back in full. One try."""
     name = os.path.basename(path)
     try:
         try:
@@ -4689,17 +4691,20 @@ def put_back(path, blob, cap, restored):
             except OSError as e:
                 return ("PdfPane: %s could not be put back in full (%s) -- "
                         "check the file" % (name, e))
+            # F-3, an allow-list: a local fixed volume, read from the held
+            # handle's own final path (never a spelling test).
+            local = savenet.on_local_fixed_volume(path, held.fileno())
     except OSError as e:
         return "PdfPane: %s could not be put back (%s)" % (name, e)
     try:
         size_now = os.stat(path).st_size        # the re-stat after the write
     except OSError:
         size_now = None
-    if V.on_windows() and not R.is_wsl_unc(path) \
-            and b"%%EOF" in blob[-2048:] and size_now == len(blob):
+    if local and b"%%EOF" in blob[-2048:] and size_now == len(blob):
         return restored
-    return ("PdfPane: a save reached %s; PdfPane put back the %d bytes it "
-            "read before the save -- check the file" % (name, len(blob)))
+    return ("PdfPane: %s was not a PDF after the save; PdfPane put back the "
+            "%d bytes it read before the save -- check the file"
+            % (name, len(blob)))
 
 
 def _resting_name(view, gap):
