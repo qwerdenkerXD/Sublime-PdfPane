@@ -4641,15 +4641,21 @@ def put_back(path, blob, cap, restored):
     """F1-iii (B46, his decision 2026-10-30): the belt's one judge and
     restore, for _finish and for 15e's _alias_landed. Through ONE
     savenet.hold_for_append on the snapshot's path -- read and write,
-    sharing reading only, OPEN_EXISTING: it never creates a file, and while
-    another program has the file open for writing it cannot be had, so
-    nothing is ever put back under a writer. Through it: len(blob) + 1
+    sharing reading only, OPEN_EXISTING: it never creates a file, and on
+    Windows, against Windows programs, it cannot be had while another one
+    has the file open for writing, so nothing is put back under such a
+    writer. Off Windows it is a plain open for update, and on a \\wsl$ or
+    \\wsl.localhost share Linux-side writers pass Windows' share modes
+    (RX-3): there it guards against no writer. Through it: len(blob) + 1
     bytes and the size are read and judged (savenet.untouched); only if
     touched, seek(0), the snapshot written, truncated. None when untouched;
-    else the line, true for its outcome: `restored` only when the snapshot
-    is complete (%%EOF in its last 2 KB), the bytes it holds otherwise; and
-    for a hold that cannot be had, what the error says (2, 5, 32), after a
-    plain read has judged the file touched. One try."""
+    else the line, true for its outcome: `restored` ("as it was before the
+    save") ONLY on Windows, off a WSL share, for a complete snapshot (%%EOF
+    in its last 2 KB), and with the file's size afterwards the snapshot's;
+    otherwise the bytes it put back and "check the file". A hold that
+    cannot be had says what its error says (2, 5, 32), after a plain read
+    has judged the file touched; a write that fails midway says it was not
+    put back in full. One try."""
     name = os.path.basename(path)
     try:
         try:
@@ -4668,8 +4674,8 @@ def put_back(path, blob, cap, restored):
                 return ("PdfPane: another program has %s open -- PdfPane did "
                         "not put anything back" % name)
             if code == 5:
-                return ("PdfPane: %s could not be written (read-only or "
-                        "denied) -- it holds what the save wrote" % name)
+                return ("PdfPane: %s: PdfPane could not write it (read-only or "
+                        "denied) -- nothing put back; check the file" % name)
             return "PdfPane: %s could not be put back (%s)" % (name, e)
         with held:
             contents = held.read(len(blob) + 1)
@@ -4677,15 +4683,23 @@ def put_back(path, blob, cap, restored):
             if savenet.untouched(contents, size, blob, cap):
                 return None
             held.seek(0)
-            held.write(blob)
-            held.truncate()
+            try:
+                held.write(blob)
+                held.truncate()
+            except OSError as e:
+                return ("PdfPane: %s could not be put back in full (%s) -- "
+                        "check the file" % (name, e))
     except OSError as e:
         return "PdfPane: %s could not be put back (%s)" % (name, e)
-    if b"%%EOF" in blob[-2048:]:
+    try:
+        size_now = os.stat(path).st_size        # the re-stat after the write
+    except OSError:
+        size_now = None
+    if V.on_windows() and not R.is_wsl_unc(path) \
+            and b"%%EOF" in blob[-2048:] and size_now == len(blob):
         return restored
     return ("PdfPane: a save reached %s; PdfPane put back the %d bytes it "
-            "read before the save -- another program may have been writing "
-            "it; check the file" % (name, len(blob)))
+            "read before the save -- check the file" % (name, len(blob)))
 
 
 def _resting_name(view, gap):

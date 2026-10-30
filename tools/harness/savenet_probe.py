@@ -8370,9 +8370,12 @@ def _():
     # RA-3): the N bytes, "check the file", never "as it was"; (c) another
     # program has the file open for writing at the post: nothing put back,
     # and it says so; (d) the file gone: nothing put back, nothing created;
-    # (e) access denied (5); (f) nothing landed: nothing said. Revert:
-    # F1-iii reverted ((b): the torn blob under "back as it was"; (c): a
-    # restore under the writer).
+    # (e) access denied (5): nothing put back; (f) nothing landed: nothing
+    # said; and "as it was" only where it is known (the review's F-1): never
+    # (g) off Windows, (h) on a \\wsl.localhost share, or (i) when the size
+    # afterwards is not the snapshot's (a writer grew it); (j) a write that
+    # fails midway: not in full. Revert: F1-iii reverted ((b): the torn
+    # blob under "back as it was"; (c): a restore under the writer).
     def landing(path, then=None):
         landed = []
 
@@ -8403,14 +8406,53 @@ def _():
             FOREIGN.discard(handle)
 
     cases = ("(a) complete", "(b) torn", "(c) a writer open", "(d) gone",
-             "(e) denied", "(f) untouched")
+             "(e) denied", "(f) untouched", "(g) off Windows",
+             "(h) a WSL share", "(i) the size after", "(j) a failed write")
+
+    class Wrapped:
+        """hold_for_append's file object, with (i) another writer appending
+        the moment it is closed, or (j) its write failing."""
+
+        def __init__(self, held, path, fail):
+            self.held, self.path, self.fail = held, path, fail
+
+        def __getattr__(self, name):
+            return getattr(self.held, name)
+
+        def write(self, data):
+            if self.fail:
+                raise OSError(28, "No space left on device (planted)")
+            return self.held.write(data)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.held.close()
+            if not self.fail:
+                with open(self.path, "ab") as fh:
+                    fh.write(b"% another writer\n")
     for case in cases:
         reset()
         path = copy_of("belt %s.pdf" % case[:3], SMALL)
         view, viewer = open_tab(path)
         before = read(path)
-        real_snapshot = real_hold = None
+        real_snapshot = real_hold = real_wsl = None
         landed = []
+        if case[:3] in ("(g)", "(h)", "(i)", "(j)"):
+            landed = landing(path)
+        if case.startswith("(g)"):
+            WINDOWS[0] = False
+        elif case.startswith("(h)"):
+            real_wsl = P.R.is_wsl_unc
+            P.R.is_wsl_unc = lambda p, path=path: p == path
+        elif case[:3] in ("(i)", "(j)"):
+            real_hold = savenet.hold_for_append
+
+            def wrapped(p, *a, real=real_hold, fail=case.startswith("(j)"),
+                        **k):
+                return Wrapped(real(p, *a, **k), p, fail)
+            savenet.hold_for_append = wrapped
         if case.startswith("(b)"):
             real_snapshot = torn_snapshot(view)
         if case.startswith("(c)"):
@@ -8428,7 +8470,7 @@ def _():
                 raise error
             landed = landing(path, lambda: setattr(savenet,
                                                    "hold_for_append", denied))
-        elif not case.startswith("(f)"):
+        elif case[:3] not in ("(f)", "(g)", "(h)", "(i)", "(j)"):
             landed = landing(path)
         try:
             printed = console(lambda: (menu_save(view), run_for(2500)))
@@ -8437,6 +8479,9 @@ def _():
                 L._snapshot = real_snapshot
             if real_hold is not None:
                 savenet.hold_for_append = real_hold
+            if real_wsl is not None:
+                P.R.is_wsl_unc = real_wsl
+            WINDOWS[0] = True
             done()
         now = read(path) if os.path.exists(path) else None
         said = {
@@ -8448,12 +8493,21 @@ def _():
             "(c)": "another program has" in printed and "did not put "
             "anything back" in printed and now == b"\n\n\n\n",
             "(d)": "is gone -- nothing put back" in printed and now is None,
-            "(e)": "could not be written (read-only or denied)" in printed
-            and now == b"\n\n\n\n",
+            "(e)": "could not write it (read-only or denied) -- nothing put "
+            "back; check the file" in printed and now == b"\n\n\n\n",
             "(f)": not any(line in printed for line in (
                 "PdfPane put back", "as it was before", "nothing put back",
-                "did not put anything back", "could not be written"))
-            and now == before}[case[:3]]
+                "did not put anything back", "could not write it"))
+            and now == before,
+            "(g)": "PdfPane put back the" in printed and "check the file"
+            in printed and "as it was" not in printed and now == before,
+            "(h)": "PdfPane put back the" in printed and "check the file"
+            in printed and "as it was" not in printed and now == before,
+            "(i)": "PdfPane put back the" in printed and "check the file"
+            in printed and "as it was" not in printed
+            and now == before + b"% another writer\n",
+            "(j)": "could not be put back in full" in printed
+            and "as it was" not in printed}[case[:3]]
         check("row 220 %s: the belt's outcome and its true line" % case,
               (bool(landed) or case.startswith("(f)")) and said,
               "landed=%s now=%s printed=%r" % (

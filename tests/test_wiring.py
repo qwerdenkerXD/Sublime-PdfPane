@@ -2393,15 +2393,16 @@ class TestTheSaveNet(unittest.TestCase):
         ("pdfpane.py", "PdfPane: a save reached the PDF tab and was undone -- "
          "%s is back as it was before the save. Please report this.", None),
         ("pdfpane.py", "PdfPane: a save reached %s; PdfPane put back the %d "
-         "bytes it read before the save -- another program may have been "
-         "writing it; check the file", None),
+         "bytes it read before the save -- check the file", None),
+        ("pdfpane.py", "PdfPane: %s could not be put back in full (%s) -- "
+         "check the file", None),
         ("pdfpane.py", "PdfPane: %s is gone -- nothing put back", None),
         ("pdfpane.py", "PdfPane: could not take %s off this tab -- do not "
          "save it until PdfPane runs again", None),
         ("pdfpane.py", "PdfPane: another program has %s open -- PdfPane did "
          "not put anything back", None),
-        ("pdfpane.py", "PdfPane: %s could not be written (read-only or "
-         "denied) -- it holds what the save wrote", None),
+        ("pdfpane.py", "PdfPane: %s: PdfPane could not write it (read-only or "
+         "denied) -- nothing put back; check the file", None),
         ("viewer.py", "PdfPane: WSL could not make the save's working copy "
          "-- saved in place (slow); the console says why",
          "WSL could not make the save's working copy -- saved in place "

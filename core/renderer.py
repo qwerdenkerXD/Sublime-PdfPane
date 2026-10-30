@@ -853,6 +853,12 @@ def _strip_long_prefix(path):
     return path
 
 
+def is_wsl_unc(path):
+    r"""Is `path` on a \\wsl$ or \\wsl.localhost share, where Linux-side
+    writers get past Windows' share modes (RX-3)?"""
+    return bool(_WSL_UNC_RE.match(path or ""))
+
+
 def win_to_wsl(path):
     r"""Translate a host path into something a Linux binary can open.
 
