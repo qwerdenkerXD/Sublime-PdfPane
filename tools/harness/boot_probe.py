@@ -148,6 +148,8 @@ ROWS = [
     ("x-refused-no-c@clears", "pass"),
     ("x-refused-twice-no-c", "pass"),
     ("x-refused-twice-no-c@clears", "pass"),
+    ("stuck-saveas-off", "pass"),
+    ("stuck-saveas-off@clears", "pass"),
     ("x-nametab-no-c", "pass"),
     ("x-nametab-no-c@clears", "pass"),
     ("x-k-cap", "pass"),
@@ -4237,6 +4239,76 @@ elif ROUTE == "x-refused-twice-no-c":
               % time_, written is None and TAB1.file_name() == P1
               and not C_AT_POSTS[since:],
               (written, TAB1.file_name(), C_AT_POSTS[since:]))
+
+elif ROUTE == "stuck-saveas-off":
+    # S-5' (B44): an API Save As of a stuck REFUSAL tab renames it with no
+    # pre and no post (R-2, 4/4); the unload puts it back at its resting
+    # place, so a ctrl+s while PdfPane is off gets Sublime's Save As dialog
+    # and writes nothing. (a) Onto t.pdf, a new file (the measured shape);
+    # (b) onto v.pdf itself; (c) onto his own existing file: left there
+    # (F4); (d) a stuck save in flight at the unload has a record: never
+    # retargeted (K-2). Revert: no S-5' ((a): t.pdf made with page lines;
+    # (b): page lines over v.pdf).
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    T = os.path.join(FILES, "t.pdf")
+    HIS = os.path.join(FILES, "his.txt")     # his own file, not a PDF
+    with open(HIS, "w") as f:
+        f.write("his own file\n")
+    for arm, onto in (("(a) onto t.pdf", T), ("(b) onto v.pdf", P1),
+                      ("(c) onto his own file", HIS)):
+        plant_stuck(TAB1, REFUSAL, REFUSAL)
+        TAB1.dirty = True
+        TAB1.retarget(onto)                 # the API Save As: no pre, no post
+        check("%s: the precondition -- named at the target, no record"
+              % arm, TAB1.file_name() == onto
+              and TAB1.buffer_id() not in live().viewer.SAVES,
+              (TAB1.file_name(), TAB1.buffer_id() in live().viewer.SAVES))
+        before = {path: sha(path) for path in (P1, HIS)}
+        off()
+        rests = HIS if onto == HIS else REFUSAL
+        check("%s: after the off, the tab rests at %s" % (
+            arm, os.path.basename(rests)), TAB1.file_name() == rests,
+            TAB1.file_name())
+        written = save(TAB1)                # ctrl+s while PdfPane is off
+        if onto == HIS:
+            say("  %s: his own file, as he chose (F4, declared)" % arm,
+                written)
+        else:
+            check("%s: a ctrl+s while off: Sublime's Save As dialog, nothing "
+                  "written, t.pdf not made, v.pdf unchanged" % arm,
+                  written is None and not os.path.exists(T)
+                  and sha(P1) == before[P1], (written, os.path.exists(T)))
+        reload_boot()
+        settle(lambda: loaded_tab(TAB2))
+    # (e) S-5′'s retarget refused (an API that grew a guard): the tab still
+    # names v.pdf, and S2's line says not to save it.
+    plant_stuck(TAB1, REFUSAL, REFUSAL)
+    TAB1.retarget(P1)
+    real_retarget = TAB1.retarget
+
+    def refusing(path, real=real_retarget):
+        if path == REFUSAL:
+            raise RuntimeError("planted: the retarget is refused")
+        real(path)
+    TAB1.retarget = refusing
+    said = console(off)
+    TAB1.retarget = real_retarget
+    check("(e) S-5′'s retarget refused: the tab still at v.pdf, and S2's line",
+          TAB1.file_name() == P1 and "could not take v.pdf off this tab -- do "
+          "not save it until PdfPane runs again" in said, said[-300:])
+    TAB1.retarget(REFUSAL)                  # the row's own clean-up
+    reload_boot()
+    settle(lambda: loaded_tab(TAB2))
+    # (d) a stuck save in flight at the unload: it has a record (S-5's),
+    # sits at REFUSAL from its pre, and the off retargets nothing (K-2).
+    decoy = os.path.join(tempfile.gettempdir(), "pdfpane-save-planted.txt")
+    with open(decoy, "w") as f:
+        f.write("\n" * 7)
+    plant_stuck(TAB1, decoy, decoy)
+    moved = {}
+    save(TAB1, inside=lambda: moved.update(retargets_across([TAB1], off)))
+    check("(d) a stuck save in flight at the off: no retarget of it (K-2)",
+          moved[TAB1.id()] == [], moved[TAB1.id()])
 
 elif ROUTE == "b40-planted":
     # The control of B40's after-every-row check: a tab left at the real

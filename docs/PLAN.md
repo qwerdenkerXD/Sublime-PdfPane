@@ -135,7 +135,10 @@ The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab
   then raises "changed on disk" (sitting 2). So a stuck tab has no caption; its title is its resting place's leaf.
   The one exception is master's two captions at a save's post, `name_tab`'s put-back and the Save As adopt: no file
   state is lost there (V312-2, RN-2, RX-4), and without them the next Save As proposes the original's name.
-  A restart is a new process, so every mark is no mark then. The unload never closes a hold (C-32's belt is gone): a
+  An API Save As of a stuck tab renames it with no pre and no post (R-2), so at every unload S-5′ puts each stuck,
+  named view with no record that names its PDF or a missing file back at its resting place (a tab named at another
+  existing file, his own, is left), and says when it could not. A restart is a new process, so every mark is no mark
+  then. The unload never closes a hold (C-32's belt is gone): a
   held stuck PDF stays held until Sublime exits.
 - **The carry.** With no save open, each tab's state crosses as plain data, field by field, on the package object:
   path, undo and redo and the saved marks in the mirror's one form (obj, record, serial, base, stale), the stale

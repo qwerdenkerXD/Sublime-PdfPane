@@ -2396,6 +2396,8 @@ class TestTheSaveNet(unittest.TestCase):
          "bytes it read before the save -- another program may have been "
          "writing it; check the file", None),
         ("pdfpane.py", "PdfPane: %s is gone -- nothing put back", None),
+        ("pdfpane.py", "PdfPane: could not take %s off this tab -- do not "
+         "save it until PdfPane runs again", None),
         ("pdfpane.py", "PdfPane: another program has %s open -- PdfPane did "
          "not put anything back", None),
         ("pdfpane.py", "PdfPane: %s could not be written (read-only or "
@@ -3854,6 +3856,28 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         named = [x for x in node.body if isinstance(x, ast.If)
                  and ast.unparse(x.test) == "name is not None"]
         self.assertEqual(len(named), 1)
+
+    def test_s5_prime_rests_a_stuck_view_with_no_record(self):
+        """S-5' (B44): its own loop, after the records' marks; only a stuck,
+        named view with no record, at its PDF or a missing file and not at
+        its resting place; one try per view, the name read again, S2's
+        line."""
+        park = self.PDFPANE["_leave_open_saves"]
+        self.assertEqual(ast.unparse(park.body[-1]), "_rest_stuck_views()")
+        rest = _code(self.PDFPANE["_rest_stuck_views"])
+        order = [rest.index(part) for part in (
+            "if view.buffer_id() in V.SAVES or not V.stuck(view):",
+            "if name is None:", "place = V.resting_place(view)",
+            "savenet.names_the_pdf(name, pdf) != 'not'",
+            "if not at_pdf and os.path.exists(name):",
+            "view.retarget(place)", "if view.file_name() != place:")]
+        self.assertEqual(order, sorted(order))
+        loop = next(n for n in ast.walk(self.PDFPANE["_rest_stuck_views"])
+                    if isinstance(n, ast.For) and ast.unparse(n.target)
+                    == "view")
+        self.assertIsInstance(loop.body[0], ast.Try)
+        self.assertEqual(len(loop.body), 1)
+        self.assertIn("do not save it until PdfPane runs again", rest)
 
     def test_the_unload_marks_and_retargets_no_record(self):
         """First in pdfpane's plugin_unloaded, which every unload runs,

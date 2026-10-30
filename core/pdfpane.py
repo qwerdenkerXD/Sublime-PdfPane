@@ -4708,10 +4708,11 @@ def _leave_open_saves():
     each open save's buffer is left so that no later generation need read
     anything from the world to know it (A'''): every view of it gets this
     generation's mark with the save's resting name (_resting_name), and a
-    stuck tab's refused saves put it back there (S-5). Nothing is
-    retargeted here (K-2): S-9's 15b park went with 15b (F1-ii), for no
-    save is ever named at a PDF another program can let go of. Each view on
-    its own: one view's raise never keeps the next."""
+    stuck tab's refused saves put it back there (S-5). No view with a
+    record is retargeted (K-2): S-9's 15b park went with 15b (F1-ii), for
+    no save is ever named at a PDF another program can let go of. Then
+    S-5' rests the stuck views that have none (_rest_stuck_views). Each
+    view on its own: one view's raise never keeps the next."""
     for window in sublime.windows():
         for view in window.views(include_transient=True):
             gap = V.SAVES.get(view.buffer_id())
@@ -4722,6 +4723,48 @@ def _leave_open_saves():
                 continue
             try:
                 V.rest_mark(view, _resting_name(view, gap))
+            except Exception:
+                traceback.print_exc()
+    _rest_stuck_views()
+
+
+def _rest_stuck_views():
+    """S-5' (B44): an API Save As of a stuck tab renames it with no pre and
+    no post (R-2, 4/4), so it can rest named at its target -- a new file, or
+    the PDF itself -- and while PdfPane is off a save there writes its page
+    lines with nothing to guard it. So at every unload, its own loop: a
+    stuck, named view whose buffer has no record (K-2: a view with one is
+    never retargeted), named at its PDF (any spelling) or at a file that
+    does not exist, and not at its resting place, goes back there by a
+    plain retarget. A tab named at another existing file -- his own, saved
+    as while off -- is left (F4). One try per view; the name read again
+    after, and a line if the tab still names where it should not."""
+    for window in sublime.windows():
+        for view in window.views(include_transient=True):
+            try:
+                if view.buffer_id() in V.SAVES or not V.stuck(view):
+                    continue
+                name = view.file_name()
+                if name is None:
+                    continue                # nameless: nothing a save hits
+                place = V.resting_place(view)
+                if place is None or name == place:
+                    continue
+                pdf = next((other.settings().get("pdf_pane_path")
+                            for other in V.buffer_views(view)
+                            if other.settings().get("pdf_pane_path")), None)
+                at_pdf = pdf is not None and \
+                    savenet.names_the_pdf(name, pdf) != "not"
+                if not at_pdf and os.path.exists(name):
+                    continue                # his own file (F4)
+                try:
+                    view.retarget(place)
+                except Exception:
+                    traceback.print_exc()
+                if view.file_name() != place:
+                    print("PdfPane: could not take %s off this tab -- do not "
+                          "save it until PdfPane runs again"
+                          % os.path.basename(pdf or name))
             except Exception:
                 traceback.print_exc()
 
