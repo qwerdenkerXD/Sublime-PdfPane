@@ -857,10 +857,6 @@ class TestStatusLine(unittest.TestCase):
         self.assertEqual(sorted(savenet.FOUND), sorted(savenet.REMEDIES))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestTheLocalFixedVolume(unittest.TestCase):
     """F-3 (an allow-list, by construction): "back as it was" only on a
     local fixed volume, read from the held handle's final path or from the
@@ -902,3 +898,7 @@ class TestTheLocalFixedVolume(unittest.TestCase):
             raise OSError("planted")
         self.assertFalse(savenet.on_local_fixed_volume(
             "C:\\a.pdf", drive_type=failing, nt=True))
+
+
+if __name__ == "__main__":
+    unittest.main()
