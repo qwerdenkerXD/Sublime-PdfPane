@@ -402,7 +402,9 @@ the PDF: your marks go into it. A Save As onto a spelling of the PDF that no
 file check can tell from another file — `\\wsl$` for `\\wsl.localhost`, a
 hard link inside a WSL folder, `C:\` for its `\\wsl.localhost\…\mnt\c`
 spelling — is looked at once Sublime has written it: if that write reached
-the PDF, PdfPane puts the PDF back as it was and refuses the Save As with
+the PDF, PdfPane puts back the copy it kept before the save (never while
+another program has the PDF open for writing; its line says what it could
+do) and refuses the Save As with
 *that is thesis.pdf itself -- use ctrl+s to save it, or choose another
 name*. Over 256 MB no copy is kept to put back, and such a Save As writes
 the copy over the PDF itself; if that copy cannot be written, the PDF is

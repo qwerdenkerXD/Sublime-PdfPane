@@ -768,6 +768,40 @@ def _holds_in_model(path, create=None, close=None):
                   close or WINAPI.CloseHandle)
 
 
+_hold_for_append = savenet.hold_for_append
+
+
+class _ModelHeld:
+    """hold_for_append's file object in the model: the model's share-mode
+    handle (read and write, sharing reading only) with the real file opened
+    for update; closing it closes both (F1-iii's belt)."""
+
+    def __init__(self, handle, path):
+        self.handle, self.f = handle, open(path, "r+b", buffering=0)
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        self.f.close()
+        if self.handle is not None:
+            WINAPI.CloseHandle(self.handle)
+            self.handle = None
+
+
+def _hold_for_append_in_model(path, create=None, wrap=None):
+    if not WINDOWS[0]:
+        return _hold_for_append(path, create, wrap)
+    return _hold_for_append(path, create or WINAPI.CreateFile,
+                            wrap or (lambda handle: _ModelHeld(handle, path)))
+
+
 def _release_in_model(handle, close=None):
     return _release(handle, close or WINAPI.CloseHandle)
 
@@ -8325,6 +8359,107 @@ def _():
           done and read(path) == before and "was undone" in printed,
           "planted=%s same=%s undone=%s" % (bool(done), read(path) == before,
                                             "was undone" in printed))
+
+@row(220)
+def _():
+    # F1-iii (B46, his decision 2026-10-30): the belt's one function. A
+    # plain save's page lines land on the PDF (the belt's case), and the
+    # post puts the snapshot back only through one hold_for_append, with a
+    # line true for its outcome: (a) a complete snapshot: "back as it was
+    # before the save"; (b) a torn one (a writer mid-write at the snapshot,
+    # RA-3): the N bytes, "check the file", never "as it was"; (c) another
+    # program has the file open for writing at the post: nothing put back,
+    # and it says so; (d) the file gone: nothing put back, nothing created;
+    # (e) access denied (5); (f) nothing landed: nothing said. Revert:
+    # F1-iii reverted ((b): the torn blob under "back as it was"; (c): a
+    # restore under the writer).
+    def landing(path, then=None):
+        landed = []
+
+        def over(at, path=path):
+            if not landed:
+                landed.append(at)
+                with open(path, "wb") as fh:
+                    fh.write(b"\n\n\n\n")         # Sublime's page lines
+                if then is not None:
+                    then()
+        AFTER_WRITE.append(over)
+        return landed
+
+    def torn_snapshot(view):
+        real = L._snapshot
+
+        def tear(v, p, real=real):
+            real(v, p)
+            if v.id() in L._rescue:
+                kept, blob, cap = L._rescue[v.id()]
+                L._rescue[v.id()] = (kept, blob[:len(blob) // 2], cap)
+        L._snapshot = tear
+        return real
+
+    def done():
+        for handle in list(FOREIGN):
+            WINAPI.CloseHandle(handle)
+            FOREIGN.discard(handle)
+
+    cases = ("(a) complete", "(b) torn", "(c) a writer open", "(d) gone",
+             "(e) denied", "(f) untouched")
+    for case in cases:
+        reset()
+        path = copy_of("belt %s.pdf" % case[:3], SMALL)
+        view, viewer = open_tab(path)
+        before = read(path)
+        real_snapshot = real_hold = None
+        landed = []
+        if case.startswith("(b)"):
+            real_snapshot = torn_snapshot(view)
+        if case.startswith("(c)"):
+            landed = landing(path, lambda: FOREIGN.add(WINAPI.CreateFile(
+                path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, 0, 3, 0,
+                0)))
+        elif case.startswith("(d)"):
+            landed = landing(path, lambda: os.remove(path))
+        elif case.startswith("(e)"):
+            real_hold = savenet.hold_for_append
+
+            def denied(p, *a, **k):
+                error = PermissionError(13, "Access is denied", p)
+                error.winerror = 5
+                raise error
+            landed = landing(path, lambda: setattr(savenet,
+                                                   "hold_for_append", denied))
+        elif not case.startswith("(f)"):
+            landed = landing(path)
+        try:
+            printed = console(lambda: (menu_save(view), run_for(2500)))
+        finally:
+            if real_snapshot is not None:
+                L._snapshot = real_snapshot
+            if real_hold is not None:
+                savenet.hold_for_append = real_hold
+            done()
+        now = read(path) if os.path.exists(path) else None
+        said = {
+            "(a)": "is back as it was before the save" in printed
+            and now == before,
+            "(b)": "PdfPane put back the" in printed and "check the file"
+            in printed and "as it was" not in printed
+            and now == before[:len(before) // 2],
+            "(c)": "another program has" in printed and "did not put "
+            "anything back" in printed and now == b"\n\n\n\n",
+            "(d)": "is gone -- nothing put back" in printed and now is None,
+            "(e)": "could not be written (read-only or denied)" in printed
+            and now == b"\n\n\n\n",
+            "(f)": not any(line in printed for line in (
+                "PdfPane put back", "as it was before", "nothing put back",
+                "did not put anything back", "could not be written"))
+            and now == before}[case[:3]]
+        check("row 220 %s: the belt's outcome and its true line" % case,
+              (bool(landed) or case.startswith("(f)")) and said,
+              "landed=%s now=%s printed=%r" % (
+                  bool(landed), None if now is None else len(now),
+                  printed[-300:]))
+
 
 @row(219)
 def _():

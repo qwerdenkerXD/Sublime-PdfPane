@@ -2270,14 +2270,25 @@ class TestTheSaveNet(unittest.TestCase):
         both pops unpack it."""
         snap = _code(self.PDFPANE["PdfPaneListener._snapshot"])
         self.assertIn("savenet.write_cap(view.size())", snap)
+        # F1-iii (B46): both sites call the one belt and open nothing
+        # themselves; the belt judges and restores through one
+        # hold_for_append, never open(path, "wb").
         for name in ("PdfPaneListener._finish", "PdfPaneListener._alias_landed"):
             code = _code(self.PDFPANE[name])
             self.assertIn("path, blob, cap = saved", code, name)
-            self.assertIn("contents = f.read(len(blob) + 1)", code, name)
-            self.assertIn("os.fstat(f.fileno()).st_size", code, name)
-            self.assertIn("savenet.untouched(contents, size, blob, cap)",
-                          code, name)
+            self.assertIn("put_back(path, blob, cap, ", code, name)
+            self.assertNotIn("open(path", code, name)
             self.assertNotIn("has_pdf_header", code, name)
+        belt = _code(self.PDFPANE["put_back"])
+        self.assertNotIn("'wb'", belt)
+        self.assertEqual(belt.count("savenet.hold_for_append(path)"), 1)
+        self.assertLess(belt.index("held.read(len(blob) + 1)"),
+                        belt.index("savenet.untouched(contents, size, blob, cap)",
+                                   belt.index("held.read(len(blob) + 1)")))
+        self.assertLess(belt.index("held.seek(0)"), belt.index("held.write(blob)"))
+        self.assertLess(belt.index("held.write(blob)"),
+                        belt.index("held.truncate()"))
+        self.assertIn("os.fstat(held.fileno()).st_size", belt)
 
     def test_the_orphan_hands_over_before_its_is_valid_test(self):
         """15g, I2 (C-57, C-59; the attack's F1): the orphan's poll asks
@@ -2377,7 +2388,18 @@ class TestTheSaveNet(unittest.TestCase):
          None),
         ("viewer.py", "PdfPane: %s is being %s -- %s in a moment", None),
         ("pdfpane.py", "PdfPane: the Save As onto %s reached %s itself -- it "
-         "is back as it was", None),
+         "is back as it was before the save", None),
+        # F1-iii's lines, by outcome (B46).
+        ("pdfpane.py", "PdfPane: a save reached the PDF tab and was undone -- "
+         "%s is back as it was before the save. Please report this.", None),
+        ("pdfpane.py", "PdfPane: a save reached %s; PdfPane put back the %d "
+         "bytes it read before the save -- another program may have been "
+         "writing it; check the file", None),
+        ("pdfpane.py", "PdfPane: %s is gone -- nothing put back", None),
+        ("pdfpane.py", "PdfPane: another program has %s open -- PdfPane did "
+         "not put anything back", None),
+        ("pdfpane.py", "PdfPane: %s could not be written (read-only or "
+         "denied) -- it holds what the save wrote", None),
         ("viewer.py", "PdfPane: WSL could not make the save's working copy "
          "-- saved in place (slow); the console says why",
          "WSL could not make the save's working copy -- saved in place "
@@ -3267,7 +3289,9 @@ class TestTheRetiredGeneration(unittest.TestCase):
                 if isinstance(node, ast.Call) and ast.unparse(
                         node.func).endswith("hold_for_append"):
                     found.append(module)
-        self.assertEqual(found, ["renderer.py"])
+        # And F1-iii's belt, whose hold is closed by its own `with`.
+        self.assertEqual(sorted(found), ["pdfpane.py", "renderer.py"])
+        self.assertIn("with held:", _code(_defs(_tree("pdfpane.py"))["put_back"]))
         apply = _defs(_tree("renderer.py"))["MuPdfBackend._apply_w1"]
         assigns = [n for n in ast.walk(apply) if isinstance(n, ast.Assign)
                    and "hold_for_append" in ast.unparse(n.value)]

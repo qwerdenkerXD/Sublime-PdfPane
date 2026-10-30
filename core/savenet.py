@@ -455,6 +455,11 @@ def hold_for_append(path, create=None, wrap=None):
     (msvcrt.open_osfhandle and os.fdopen); both injectable, so the rule
     runs headless."""
     if create is None:
+        if os.name != "nt":
+            # No share modes off Windows: the file opened for update, which
+            # never creates one (F1-iii's belt runs here too); a writer can
+            # still write beside it.
+            return open(path, "r+b", buffering=0)
         import _winapi
         create = _winapi.CreateFile
     if wrap is None:

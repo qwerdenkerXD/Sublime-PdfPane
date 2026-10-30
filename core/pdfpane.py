@@ -6,6 +6,7 @@ shapes this file is that PdfPane must never take a tab away from someone
 before it can put a page in its place.
 """
 
+import errno
 import json
 import os
 import subprocess
@@ -2320,27 +2321,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if saved is None:
             return False
         path, blob, cap = saved
-        try:
-            with open(path, "rb") as f:
-                # The belt's rule (savenet.untouched): the snapshot's own
-                # bytes, the head, or a header in a file larger than any
-                # write of the buffer could be -- a PDF with junk before
-                # its header, untouched or rewritten by another program in
-                # the gap, is his PDF (the attack on 15g, F2; the merge
-                # review's row 920), and page lines holding the find's host
-                # line for a search of "%PDF" are not (row 921).
-                contents = f.read(len(blob) + 1)
-                size = os.fstat(f.fileno()).st_size
-                if savenet.untouched(contents, size, blob, cap):
-                    return False
-            with open(path, "wb") as f:
-                f.write(blob)
-        except OSError as e:
-            print("PdfPane: %s was overwritten through %s and could not be "
-                  "restored (%s)" % (os.path.basename(path), target, e))
-        else:
-            print("PdfPane: the Save As onto %s reached %s itself -- it is "
-                  "back as it was" % (target, os.path.basename(path)))
+        # The belt (put_back): a PDF with junk before its header, untouched
+        # or rewritten by another program in the gap, is his PDF (the attack
+        # on 15g, F2; the merge review's row 920), and page lines holding the
+        # find's host line for a search of "%PDF" are not (row 921).
+        message = put_back(
+            path, blob, cap, "PdfPane: the Save As onto %s reached %s itself "
+            "-- it is back as it was before the save"
+            % (target, os.path.basename(path)))
+        if message is None:
+            return False
+        print(message)
         self._discard_copy(made)
         try:
             view.retarget(ours)
@@ -2434,27 +2425,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
                           os.path.basename(path)))
             print(message)
             return sublime.status_message(message)
-        try:
-            # The belt's rule (savenet.untouched): the snapshot's own bytes
-            # (an untouched PDF with a byte order mark before "%PDF" was
-            # rewritten and called undone), the head, or a header in a file
-            # larger than any write of the buffer could be (another
-            # program's new version, the merge review's row 920) -- never a
-            # header alone, which page lines holding the find panel's host
-            # line for a search of "%PDF" have (row 921).
-            with open(path, "rb") as f:
-                contents = f.read(len(blob) + 1)
-                size = os.fstat(f.fileno()).st_size
-            if savenet.untouched(contents, size, blob, cap):
-                return                      # the save did not reach the file
-            with open(path, "wb") as f:
-                f.write(blob)
-        except OSError as e:
-            return print("PdfPane: %s was overwritten by a save and could "
-                         "not be restored (%s)" % (path, e))
-        message = ("PdfPane: a save reached the PDF tab and was undone -- "
-                   "%s is back as it was. Please report this."
-                   % os.path.basename(path))
+        message = put_back(
+            path, blob, cap, "PdfPane: a save reached the PDF tab and was "
+            "undone -- %s is back as it was before the save. Please report "
+            "this." % os.path.basename(path))
+        if message is None:
+            return                          # the save did not reach the file
         print(message)
         sublime.status_message(message)
 
@@ -4659,6 +4635,57 @@ def buffer_facts(views):
     save, and a record whose mark failed to set is one."""
     ours = any(V.pdfpane_buffer(view) for view in views)
     return ours, ours and (V.saving(views[0]) or V.stuck(views[0]))
+
+
+def put_back(path, blob, cap, restored):
+    """F1-iii (B46, his decision 2026-10-30): the belt's one judge and
+    restore, for _finish and for 15e's _alias_landed. Through ONE
+    savenet.hold_for_append on the snapshot's path -- read and write,
+    sharing reading only, OPEN_EXISTING: it never creates a file, and while
+    another program has the file open for writing it cannot be had, so
+    nothing is ever put back under a writer. Through it: len(blob) + 1
+    bytes and the size are read and judged (savenet.untouched); only if
+    touched, seek(0), the snapshot written, truncated. None when untouched;
+    else the line, true for its outcome: `restored` only when the snapshot
+    is complete (%%EOF in its last 2 KB), the bytes it holds otherwise; and
+    for a hold that cannot be had, what the error says (2, 5, 32), after a
+    plain read has judged the file touched. One try."""
+    name = os.path.basename(path)
+    try:
+        try:
+            held = savenet.hold_for_append(path)
+        except OSError as e:
+            code = getattr(e, "winerror", None) or {
+                errno.ENOENT: 2, errno.EACCES: 5, errno.EPERM: 5}.get(e.errno)
+            if code == 2:
+                return "PdfPane: %s is gone -- nothing put back" % name
+            with open(path, "rb") as f:
+                contents = f.read(len(blob) + 1)
+                size = os.fstat(f.fileno()).st_size
+            if savenet.untouched(contents, size, blob, cap):
+                return None
+            if code == 32:
+                return ("PdfPane: another program has %s open -- PdfPane did "
+                        "not put anything back" % name)
+            if code == 5:
+                return ("PdfPane: %s could not be written (read-only or "
+                        "denied) -- it holds what the save wrote" % name)
+            return "PdfPane: %s could not be put back (%s)" % (name, e)
+        with held:
+            contents = held.read(len(blob) + 1)
+            size = os.fstat(held.fileno()).st_size
+            if savenet.untouched(contents, size, blob, cap):
+                return None
+            held.seek(0)
+            held.write(blob)
+            held.truncate()
+    except OSError as e:
+        return "PdfPane: %s could not be put back (%s)" % (name, e)
+    if b"%%EOF" in blob[-2048:]:
+        return restored
+    return ("PdfPane: a save reached %s; PdfPane put back the %d bytes it "
+            "read before the save -- another program may have been writing "
+            "it; check the file" % (name, len(blob)))
 
 
 def _resting_name(view, gap):

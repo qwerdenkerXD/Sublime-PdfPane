@@ -550,7 +550,12 @@ What a save of a PDF tab does now:
     the refusal names the PDF with no hold, within `RESCUE_LIMIT`: U, the sha unchanged, 0 D and 0 A in 30 s where
     R19 counted 12 A (row 213). **Declined in SUB+** (F1-ii, his decision 2026-10-30): a snapshot taken under such
     a writer can be torn and was written back under "back as it was" (RA-3 (ii)), and an off inside the save let
-    the write land (X-AA, r10x). That shape is now the T-child; row 213 is inverted.
+    the write land (X-AA, r10x). That shape is now the T-child; row 213 is inverted. **And one belt** (F1-iii, B46):
+    `_finish` and 15e's `_alias_landed` put a snapshot back only through `put_back` -- one
+    `savenet.hold_for_append` (read and write, sharing reading, never creating a file), which cannot be had while
+    another program has the PDF open for writing -- and its line is true per outcome: "back as it was before the
+    save" only for a complete snapshot (`%%EOF` in its last 2 KB), else the bytes it put back and "check the file";
+    gone (2), denied (5) and another program's open handle (32) each said as they are (row 220).
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).
