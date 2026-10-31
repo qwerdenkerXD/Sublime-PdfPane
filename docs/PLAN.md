@@ -361,6 +361,11 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   seam; the save net passes neither. The dead `unlockable` chain of `open_at`, `open_pdf` and
   `_open_pdf` went with it (E-9). Wiring pin: every `view.close()` stands behind `may_close` or acts
   on a view PdfPane never keyed.
+- **Password prompts on tab focus (pwfocus, his decision 2026-10-31; design `pwfocus/design.md` rev. 4).** Built
+  commit by commit:
+  - **C1:** the probe's other-reason console line says what the tab opens with -- "opening without a password" for
+    the first probe, "opening with the password given" for his (A3-5); and its answer passes K-8's late line only for
+    his typed password (`late_line=password is not None`, A1-6 a). Rows: lock_probe's C1 rows.
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

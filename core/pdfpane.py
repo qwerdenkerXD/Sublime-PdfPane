@@ -180,19 +180,26 @@ def _check_password(window, path, back, password, proceed, on_cancel=None):
             # but which of the two happened decides whether a prompt appears,
             # so the reason is worth a line. The class name is in it because
             # the last time this line printed, the class WAS the answer.
+            # Worded by what this probe carried (A3-5): with his typed
+            # password the tab opens with it, not without one.
             print("PdfPane: %s: the probe failed for another reason (%s: %s); "
-                  "opening without a password"
-                  % (os.path.basename(path), type(e).__name__, e))
+                  "opening %s"
+                  % (os.path.basename(path), type(e).__name__, e,
+                     "without a password" if password is None
+                     else "with the password given"))
             wrong = False
         # `again` is what tells the reader their password was refused rather
         # than that the document simply wants one: the first probe carries no
         # password, so only a later one can be wrong.
-        # His typed password's answer: K-8 if it comes too late (F6).
+        # His typed password's answer: K-8 if it comes too late (F6). Only
+        # his: the first probe carries nothing he typed, so a late answer to
+        # it is no lost act of his (A1-6 a).
         sublime.set_timeout(
             lambda: _ask_password(window, path, back, proceed,
                                   again=password is not None,
                                   on_cancel=on_cancel)
-            if wrong else proceed(password), 0, late_line=True)
+            if wrong else proceed(password), 0,
+            late_line=password is not None)
 
     threading.Thread(target=work, daemon=True).start()
 

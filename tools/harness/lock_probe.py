@@ -177,6 +177,45 @@ if win.asked:
     check("and the password still gets through",
           opened == ["swordfish"], "%r" % (opened,))
 
+# ----------------------------------------------------------------------
+# The probe's own words and its late line (pwfocus C1: A3-5, A1-6 a)
+# ----------------------------------------------------------------------
+# A probe failing for another reason says what the tab opens with: without
+# a password for the first probe, with the password given for his. And only
+# his typed password's answer is his act, so only it may say K-8 late.
+import contextlib
+import io
+
+
+class Refusing:
+    def geometry(self, path, password=None):
+        raise RuntimeError("the probe's planted failure")
+
+
+real_timeout = P.sublime.set_timeout
+for typed in (None, "swordfish"):
+    seen = []
+    P.sublime.set_timeout = (lambda fn, delay=0, late_line=False, seen=seen:
+                             seen.append(late_line))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        P._check_password(win, locked, Refusing(), typed, lambda pw: None)
+        for _ in range(100):
+            if seen:
+                break
+            time.sleep(0.02)
+    P.sublime.set_timeout = real_timeout
+    said = out.getvalue()
+    check("C1: the probe's other-reason line says %s"
+          % ("without a password" if typed is None
+             else "the password given"),
+          ("opening without a password" in said) == (typed is None)
+          and ("opening with the password given" in said)
+          == (typed is not None), repr(said))
+    check("C1: its answer says K-8 late only for his typed password (%s)"
+          % ("none typed" if typed is None else "typed"),
+          seen == [typed is not None], repr(seen))
+
 V.open_pdf = real_open
 sublime._windows.remove(win)
 
