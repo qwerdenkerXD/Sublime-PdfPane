@@ -183,14 +183,13 @@ def view_kind(view):
     panel, find, the console, an overlay's input, an output panel); "tab"
     for one whose sheet is not transient -- a semi-transient side-bar
     preview included (RF-TR a); None for a transient sheet, ignored (RF-TR
-    b), and for a view that cannot say."""
-    try:
-        if view.sheet_id() == 0:
-            return "widget"
-        sheet = view.sheet()
-        if sheet is not None and sheet.is_transient():
-            return None
-    except Exception:
+    b). No blanket except (the review's F2): every 4213 view answers
+    sheet_id(), and a closed one answers 0 or a sheet of None -- anything
+    else is a fault to see, not a view to ignore."""
+    if view.sheet_id() == 0:
+        return "widget"
+    sheet = view.sheet()
+    if sheet is not None and sheet.is_transient():
         return None
     return "tab"
 
