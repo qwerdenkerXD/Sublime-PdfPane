@@ -365,9 +365,15 @@ def open_at(window, path, page=None, on_ready=None, on_cancel=None):
     path = os.path.abspath(path)
     found = V.find_view(window, path) if window is not None else None
     if found is not None:
-        # The focus first (open_pdf's hand-off), then his act's tick, which
-        # then finds the tab in front.
-        V.open_pdf(window, path, on_ready=ready)
+        if _locked_now(found) and _our_prompt_focused(found.window(), found):
+            # RFA-1: the hand-off would take the focus out of his prompt,
+            # and what he types would go nowhere. Straight to the join; the
+            # caller's ending still runs.
+            sublime.set_timeout(ready, 0)
+        else:
+            # The focus first (open_pdf's hand-off), then his act's tick,
+            # which then finds the tab in front.
+            V.open_pdf(window, path, on_ready=ready)
         if _locked_now(found):
             _explicit(found)
         return
@@ -458,6 +464,18 @@ def _in_front(view, window):
     return front is not None and front.id() == view.id()
 
 
+def _our_prompt_focused(window, view):
+    """Is our shown prompt, the slot's, for this very tab, up with a widget
+    holding `window`'s focus? From the slot and the focus record."""
+    if window is None:
+        return False
+    ask = _SLOT.get(window.id())
+    return (ask is not None and ask.state == "shown"
+            and ask.view.id() == view.id()
+            and findui.focused_widget(window) is not None
+            and window.active_panel() == "input")
+
+
 def _locked_now(view):
     """Locked, all four: marked so, open, no Viewer, not stuck."""
     return (view.id() in V._locked and V.live(view)
@@ -491,10 +509,7 @@ def _front(window, explicit=None, activation=False):
         # F's stop: a widget holds the focus -- no withdraw, no ask but an
         # explicit one, whose show is gated (#4 b). Our own prompt up for
         # the tab in front is the join.
-        ours = (ask is not None and ask.state == "shown"
-                and window.active_panel() == "input"
-                and front is not None and ask.view.id() == front.id())
-        if ours:
+        if front is not None and _our_prompt_focused(window, front):
             if explicit is not None:
                 ask.explicit = True
                 sublime.status_message(
