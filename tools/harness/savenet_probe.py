@@ -303,6 +303,9 @@ class View:
     def is_valid(self): return self.valid
     def window(self): return self.win if self.valid else None
     def file_name(self): return self.buf.name
+    def encoding(self):
+        return ("Hexadecimal" if getattr(self.buf, "hexadecimal", False)
+                else "UTF-8")
     def settings(self): return self._s
     def buffer(self): return _BufferHandle(self.buf)
     def buffer_id(self): return self.buf.bid
@@ -1628,6 +1631,11 @@ def reset():
     PRIOR.clear()
     del TEXTS[:]
     savenet.only_page_lines = _only_page_lines
+    # C-4 keeps a Save As copy that did not go over (X-COPY-LEAK): each row
+    # checks its own, and none outlives it into the next row's listing.
+    for name in os.listdir(TEMP):
+        if name.startswith("pdfpane-saveas-"):
+            os.unlink(os.path.join(TEMP, name))
 
 
 def sentinel(row):
@@ -5604,23 +5612,22 @@ def save_as_oracle(row, target):
 
 
 def copy_over_fails(how):
-    """The finished copy's byte copy over Sublime's write fails (C4): at
-    the open, part way, or after its last byte. Only that copy."""
-    real = V.shutil.copyfile
+    """The finished copy's byte copy over Sublime's write fails (C4; C-5's
+    savenet.copy_over): at the open, part way, or after its last byte. Only
+    that copy."""
+    mod = P.savenet
+    real = mod.copy_over
 
-    def copyfile(src, dst, *args, **kwargs):
-        if not os.path.basename(src).startswith("pdfpane-saveas-"):
-            return real(src, dst, *args, **kwargs)
+    def copy_over(copy, target):
         if how == "at the open":
             raise OSError(28, "No space left on device (the probe)")
-        data = read(src)
-        with open(dst, "wb") as fh:
+        data = read(copy)
+        with open(target, "wb") as fh:
             fh.write(data if how == "after the last byte"
                      else data[:len(data) // 2])
         raise OSError(28, "No space left on device (the probe)")
-    V.shutil = type("shutil", (), dict(vars(shutil), copyfile=staticmethod(
-        copyfile)))
-    return lambda: setattr(V, "shutil", shutil)
+    mod.copy_over = copy_over
+    return lambda: setattr(mod, "copy_over", real)
 
 
 def held_by_another(path):
@@ -5874,9 +5881,13 @@ def _():
     # (an empty T: check-2 F2). Left untouched, each with its line: absent
     # (Sublime could not create it), an unchanged real PDF (held), page
     # lines with a third party's bytes after them (f4p-file). F4: the
-    # buffer changed after the pre still copies over. Reverts: 14.23.17.17's
-    # UTF-8 decode; fe836d3's identity test; the dirty verdict; ink without
-    # its +4; 0x00 out of the byte set.
+    # buffer changed after the pre still copies over. (C) C-5's lower
+    # bound: Hexadecimal's 0 B on a tab loaded as Hexadecimal, and a trim to
+    # 0 B on one page, copied over; a trim to 0 B over several pages (a
+    # writer's truncate looks the same) left as it is, "is empty", the copy
+    # kept and named. Reverts: 14.23.17.17's UTF-8 decode; fe836d3's
+    # identity test; the dirty verdict; ink without its +4; 0x00 out of the
+    # byte set; the lower bound gone (several pages' 0 B copied over).
     five = os.path.join(REPO, "tests", "fixtures", "slides.pdf")
     one = os.path.join(ROOT, "one page.pdf")
     if not os.path.exists(one):
@@ -5884,7 +5895,7 @@ def _():
                          capture_output=True, timeout=120)
     arms = [(shape, FIXTURE) for shape in SHAPES]
     arms += [("UTF-8 with BOM", five), ("UTF-16 LE with BOM", five),
-             ("UTF-8 with BOM", one), ("UTF-8", one)]
+             ("UTF-8 with BOM", one), ("UTF-8", one), ("trimmed", one)]
     for shape, source in arms:
         reset()
         path = copy_of("shape %s %d.pdf" % (shape, len(arms)), source)
@@ -5893,7 +5904,20 @@ def _():
         mark(viewer)
         target = os.path.join(os.path.dirname(path), "as %s.pdf" % shape)
         SHAPE[0] = SHAPES[shape]
+        if shape.startswith("Hexadecimal"):
+            view.buf.hexadecimal = True
         said = save_as(view, target)
+        if shape == "trimmed" and viewer.n_pages() > 1:
+            kept = [n for n in os.listdir(TEMP)
+                    if n.startswith("pdfpane-saveas-")]
+            check("row 175: (C) C-5, a trim to 0 B over %d pages: left as it "
+                  "is, \"is empty\", the copy kept and named" % viewer.n_pages(),
+                  read(target) == b"" and view.file_name() == path
+                  and unwritten(view) == 1 and len(kept) == 1
+                  and any("is empty" in m and kept[0] in m for m in said),
+                  "size=%d kept=%r %r" % (len(read(target)), kept, said[-1:]))
+            save_as_oracle(175, target)
+            continue
         check("row 175: Sublime's write as %s over %d page(s): copied over" % (
                   shape, viewer.n_pages()),
               annots(target) == before + 1 and is_pdf_any(target)
@@ -5990,8 +6014,9 @@ def _():
                 reads.append(len(data))
                 return data
 
-        def counted(target, text, real=_only_page_lines):
-            return real(target, text, stat=counted_stat, opener=Counted)
+        def counted(target, text, real=_only_page_lines, **kwargs):
+            return real(target, text, stat=counted_stat, opener=Counted,
+                        **kwargs)
         savenet.only_page_lines = counted
         try:
             said = save_as(view, target)
@@ -6249,10 +6274,11 @@ def _():
             UNREADABLE.append(where)
             raise PermissionError(13, "Permission denied", target)
 
-        def unreadable(target, text, real=_only_page_lines):
+        def unreadable(target, text, real=_only_page_lines, **kwargs):
             return real(target, text,
                         stat=denied if where == "the stat" else os.stat,
-                        opener=denied if where == "the read" else open)
+                        opener=denied if where == "the read" else open,
+                        **kwargs)
         del UNREADABLE[:]
         savenet.only_page_lines = unreadable
         try:
@@ -6288,8 +6314,8 @@ def _():
         raise PermissionError(13, "Permission denied", target)
     os.path.exists = lambda name: False if name == target else real_exists(
         name)
-    savenet.only_page_lines = lambda target_, text, real=_only_page_lines: (
-        real(target_, text, stat=denied, opener=denied))
+    savenet.only_page_lines = lambda target_, text, real=_only_page_lines, \
+        **kwargs: real(target_, text, stat=denied, opener=denied, **kwargs)
     try:
         said = save_as(view, target)
     finally:
@@ -8472,6 +8498,155 @@ def _():
               done and claims == different and landed,
               "done=%s claims=%s marks %d -> %d said=%r" % (
                   done, claims, marks, annots(path), said[-2:]))
+
+
+@row(223)
+def _():
+    # (C) commit 3, C-4 + C-5 + C-6 + C-11: the copy-over and its lines.
+    # C-5's open: (a) another program holding the target for writing at the
+    # post -- nothing written, the copy kept and named, Sublime's page lines
+    # left and said; (b) a copy that fails part way: "an incomplete file",
+    # the copy kept and named; (c) one that raises after its last byte: it
+    # went over, the copy deleted. (d) A raise in the bookkeeping after it
+    # went over, onto a different file: "your annotated PDF was written to",
+    # never "incomplete" or "still unsaved"; the copy deleted, the marks
+    # still pending for the PDF, which does not hold them. (e) The same onto
+    # the PDF under a hard link: the marks it holds pending no more, so a
+    # save after it writes none of them again. (f) No Viewer at the post,
+    # onto a different file: the copy over it, the marks kept in the mirror.
+    # (g) No Viewer, onto the hard link: the copy kept and named with C-7's
+    # line, which names the PDF's own path. (h) A raise before the copy-over
+    # (N4): the finally keeps and names the copy, "may hold". (i) C-6: the
+    # tab's own line stays after the outcome and is replaced at the next
+    # save. (j) C-11: an index that failed in the gap is "absent" after the
+    # copy went over. Reverts: the copy deleted whatever ((a), (b), (g),
+    # (h)); no default line ((h)); shutil.copyfile for the open ((a));
+    # "incomplete" after a booking raise ((d)); no drop on "same" ((e)); the
+    # no-Viewer copy onto any target ((g)); the key never erased ((i)); no
+    # index reset ((j)).
+    def kept():
+        return [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+                if n.startswith("pdfpane-saveas-")]
+
+    def names_copy(said, copies):
+        return len(copies) == 1 and any(copies[0] in m for m in said)
+
+    for case in ("(a) a writer at the post", "(b) part way",
+                 "(c) after the last byte", "(d) a booking raise, different",
+                 "(e) a booking raise, same", "(f) no Viewer, different",
+                 "(g) no Viewer, same", "(h) a raise before the copy-over",
+                 "(i) the tab's line", "(j) the index"):
+        reset()
+        path = copy_of("c3 %s.pdf" % case[:3], SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        marks = annots(path)
+        target = os.path.join(folder(), "target.pdf")
+        same = case.endswith("same")
+        if same:
+            os.link(path, target)
+        elif case[:3] in ("(a)", "(b)"):
+            # His file, which the Save As replaces: the failure path never
+            # removes it, so what it holds afterwards is read and said.
+            with open(target, "wb") as fh:
+                fh.write(b"his old file\n")
+        undo = []
+        if case.startswith("(a)"):
+            AFTER_WRITE.append(lambda at: at == target and another_program(
+                target, writes=True))
+        elif case.startswith("(b)"):
+            undo.append(copy_over_fails("part way"))
+        elif case.startswith("(c)"):
+            undo.append(copy_over_fails("after the last byte"))
+        elif "booking" in case:
+            real_book = viewer._book
+
+            def book(records, real=real_book):
+                raise RuntimeError("planted (the probe): in the booking")
+            viewer._book = book
+            undo.append(lambda viewer=viewer: delattr(viewer, "_book"))
+        elif "no Viewer" in case:
+            AFTER_WRITE.append(lambda at: at == target and V.VIEWERS.pop(
+                view.id(), None))
+        elif case.startswith("(h)"):
+            def raising(*args, **kwargs):
+                raise RuntimeError("planted (the probe): before the copy-over")
+            savenet.only_page_lines = raising
+        elif case.startswith("(j)"):
+            viewer.index_state = "failed"
+        try:
+            said = save_as(view, target)
+        finally:
+            for done in undo:
+                done()
+            release_others()
+            savenet.only_page_lines = _only_page_lines
+        run_for(500)
+        copies = kept()
+        status = view.get_status("pdfpane_saveas")
+        if case.startswith("(a)"):
+            ok = (names_copy(said, copies) and view.file_name() == path
+                  and unwritten(view) == 1 and not is_pdf_any(target)
+                  and any("could not write target.pdf" in m
+                          and "is not a PDF: it holds what the Save As left "
+                          "there" in m for m in said))
+        elif case.startswith("(b)"):
+            ok = (names_copy(said, copies) and unwritten(view) == 1
+                  and any("holds an incomplete file" in m for m in said))
+        elif case.startswith("(c)"):
+            ok = (not copies and view.file_name() == target
+                  and annots(target) == marks + 1
+                  and any("wrote target.pdf" in m for m in said))
+        elif case.startswith("(d)"):
+            ok = (not copies and annots(target) == marks + 1
+                  and view.file_name() == path and unwritten(view) == 1
+                  and any("your annotated PDF was written to %s; PdfPane "
+                          "could not finish updating the tab" % target in m
+                          for m in said)
+                  and not any("incomplete" in m or "still unsaved" in m
+                              for m in said))
+        elif case.startswith("(e)"):
+            menu_save(view)
+            run_for(2500)
+            ok = (not copies and annots(path) == marks + 1
+                  and unwritten(view) == 0
+                  and any("your annotated PDF was written to" in m
+                          for m in said))
+        elif case.startswith("(f)"):
+            ok = (not copies and annots(target) == marks + 1
+                  and view.file_name() == path and unwritten(view) == 1
+                  and annots(path) == marks
+                  and any("wrote target.pdf with your marks and %s is "
+                          "unchanged" % os.path.basename(path) in m
+                          for m in said))
+        elif case.startswith("(g)"):
+            ok = (len(copies) == 1 and view.file_name() == path
+                  and any("a Save As of %s was interrupted; your annotated "
+                          "PDF is in %s. Close this tab without saving, copy "
+                          "that file over %s, then reopen it" % (
+                              os.path.basename(path), copies[0], path) in m
+                          for m in said))
+        elif case.startswith("(h)"):
+            ok = (names_copy(said, copies)
+                  and any("the Save As to target.pdf did not finish -- "
+                          "target.pdf may hold the tab's page lines" in m
+                          for m in said))
+        elif case.startswith("(i)"):
+            first = status
+            menu_save(view)
+            run_for(2500)
+            ok = ("wrote target.pdf" in first
+                  and not view.get_status("pdfpane_saveas"))
+        else:
+            ok = (V.for_view(view).index_state in ("absent", "building",
+                                                   "complete")
+                  and annots(target) == marks + 1)
+        check("row 223 %s: C-4/C-5/C-6/C-11's outcome and its line" % case,
+              ok, "copies=%d name=%s unwritten=%d marks %d -> %d/%d "
+              "status=%r said=%r" % (
+                  len(copies), os.path.basename(view.file_name() or ""),
+                  unwritten(view), marks, annots(path), annots(target),
+                  status[:80], said[-2:]))
 
 
 @row(219)

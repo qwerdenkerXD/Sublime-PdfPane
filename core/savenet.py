@@ -183,7 +183,7 @@ def write_cap(chars):
     return 8 * (chars + 1) + 4
 
 
-def only_page_lines(target, text, stat=os.stat, opener=open):
+def only_page_lines(target, text, stat=os.stat, opener=open, hexed=False):
     """Does `target` hold nothing but what Sublime's write of `text` could
     have put there (C2)? The Save As outcome: True, PdfPane's finished copy
     goes over it; False, PdfPane leaves it as it is.
@@ -191,22 +191,47 @@ def only_page_lines(target, text, stat=os.stat, opener=open):
     True when the target exists, is at most `cap` bytes, and has at most
     `ink` bytes outside PAGE_LINE_BYTES (page_line_bounds). Any encoding,
     line ending, trim or truncation of a write of page lines is that; a
-    document is not (C3). The read is bounded: one stat, then at most cap +
-    1 bytes, and only within cap (c6). A missing target is False; any other
-    error of the stat or the read is raised: the caller's own verdict
-    (round 3, landed finding 2). `stat` and `opener` are injectable."""
+    document is not (C3). C-5's lower bound: 0 B passes only for a tab
+    loaded as Hexadecimal (`hexed`, R37) or of one page (`text` with no
+    line break) -- of several pages, it is a writer's truncate (RA-5 (a)).
+    Any byte at all is above it: a writer's own bytes fail `ink`, and a
+    prefix of page lines is Sublime's write failing part way (F9). The read is bounded: one stat, then at most cap + 1 bytes,
+    and only within cap (c6). A missing target is False; any other error of
+    the stat or the read is raised: the caller's own verdict (round 3,
+    landed finding 2). `stat` and `opener` are injectable."""
     cap, ink = page_line_bounds(text)
     try:
         size = stat(target).st_size
     except FileNotFoundError:
         return False
-    if size > cap:
+    if size > cap or (size == 0 and not hexed and "\n" in text):
         return False
     with opener(target, "rb") as fh:
         data = fh.read(cap + 1)
     if len(data) > cap:
         return False
     return sum(1 for byte in data if byte not in PAGE_LINE_BYTES) <= ink
+
+
+def copy_over(copy, target):
+    """C-5 ((C)): a Save As's finished `copy` put over Sublime's write at
+    `target` -- one byte copy through W1's open (hold_for_append: read and
+    write, sharing reading only, never creating), so a target another
+    program holds for writing is not opened at all, and none can write
+    beside it; then the rest past the copy cut off. Any OSError -- the
+    open, a read, the write, the cut -- raises, and the caller writes
+    nothing more (its copy kept and named, C-4)."""
+    with open(copy, "rb") as source:
+        held = hold_for_append(target)
+        try:
+            while True:
+                chunk = source.read(1 << 20)
+                if not chunk:
+                    break
+                held.write(chunk)
+            held.truncate()
+        finally:
+            held.close()
 
 
 def same_bytes(a, b):

@@ -4070,8 +4070,9 @@ class Viewer:
 
         `into` makes it a SAVE AS onto that path, finished at on_post_save
         (C2): `made` is the copy write_copy finished BEFORE Sublime's write
-        (v3.13) -- its temp file, and write_copy's five -- put over `into`
-        by one byte copy; without `made`, write_copy makes the copy here.
+        (v3.13) -- its temp file, and write_copy's five -- which the caller
+        has already put over `into` (C-5, savenet.copy_over): only the
+        bookkeeping is left. Without `made`, write_copy makes the copy here.
         The tab then adopts the file he named, which is what Save As means
         for every other file type in the editor.
 
@@ -4085,15 +4086,9 @@ class Viewer:
         marks = list(self.pending)
         if into and made is not None:
             # A Save As whose copy was finished BEFORE Sublime's own write
-            # (v3.13, write_copy): it goes over that write now, and only the
-            # bookkeeping below is left. A plain byte copy into the file
-            # Sublime has just written. A copy that raised and left the
-            # target equal to the finished copy did land (C4, C-46).
-            try:
-                shutil.copyfile(made[0], into)
-            except OSError:
-                if not savenet.same_bytes(made[0], into):
-                    raise
+            # (v3.13, write_copy) and is over it already (C-5: the caller's
+            # one byte copy, then `went_over`): only the bookkeeping below
+            # is left.
             written, edits, changed, done, marks = made[1]
         elif into:
             written, edits, changed, done, marks = self.write_copy(into)

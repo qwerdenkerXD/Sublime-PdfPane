@@ -2166,10 +2166,29 @@ class TestTheSaveNet(unittest.TestCase):
                         copy.index("view.substr("))
         self.assertIn("_not_ready(view, ours)", copy)
         finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
-        self.assertLess(finish.index("savenet.only_page_lines(target, text)"),
-                        finish.index("flush_pending("))
+        self.assertLess(finish.index(
+            "savenet.only_page_lines(target, text, hexed=hexed)"),
+            finish.index("savenet.copy_over(made[0], target)"))
         self.assertIn("except OSError as e:", finish)
         self.assertNotIn("is_pdf_file", finish)
+        # C-4, C-5: the one byte copy, `went_over` in the statement after
+        # it, then the bookkeeping; nothing in the finish deletes the copy.
+        self.assertLess(finish.index("savenet.copy_over(made[0], target)"),
+                        finish.index("gap.went_over = True"))
+        self.assertLess(finish.index("gap.went_over = True"),
+                        finish.index("flush_pending("))
+        for name in ("_finish_save_as", "_copy_not_over", "_save_as_left",
+                     "_booking_failed"):
+            body = _code(self.PDFPANE["PdfPaneListener." + name])
+            self.assertNotIn("_discard_copy", body, name)
+            self.assertNotIn("os.unlink(made", body, name)
+        post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
+        self.assertLess(post.index("if gap.went_over:"),
+                        post.index("self._discard_copy(gap.save_as[2])"))
+        self.assertEqual({name for name, node in self.PDFPANE.items()
+                          if "_discard_copy" in _refs(node)
+                          and not name.endswith("._discard_copy")},
+                         {"PdfPaneListener.on_post_save"})
 
     def test_the_own_name_rule_at_its_five_sites(self):
         """14.23.17.18 D (step 8a): _pdf_of, _is_save_as, ctrl+s's rename
@@ -2785,7 +2804,9 @@ class TestTheKeptTab(unittest.TestCase):
     def test_k0_reaches_loaded_tabs_where_sublime_calls_a_buffer_saved(self):
         self.assertTrue({"Viewer._save_pending",
                          "PdfPaneListener._finish",
-                         "PdfPaneListener._finish_save_as"}
+                         "PdfPaneListener._copy_not_over",
+                         "PdfPaneListener._save_as_left",
+                         "PdfPaneListener._booking_failed"}
                         <= self.callers("keep_marked_dirty"))
 
     def test_a_loading_tab_is_left_to_its_on_load(self):
@@ -3315,14 +3336,18 @@ class TestTheRetiredGeneration(unittest.TestCase):
             self.assertIn(part, release)
 
     def test_w1s_hold_is_local_to_its_append(self):
-        """G-5': nothing outside _apply_w1 keeps W1's held handle."""
+        """G-5': nothing outside _apply_w1 keeps W1's held handle; (C)
+        C-5's copy_over opens its own, closed in its finally."""
         found = []
         for module in _package_modules():
             for node in ast.walk(_tree(module)):
                 if isinstance(node, ast.Call) and ast.unparse(
                         node.func).endswith("hold_for_append"):
                     found.append(module)
-        self.assertEqual(found, ["renderer.py"])
+        self.assertEqual(sorted(found), ["renderer.py", "savenet.py"])
+        copy_over = _code(_defs(_tree("savenet.py"))["copy_over"])
+        self.assertIn("held = hold_for_append(target)", copy_over)
+        self.assertIn("finally:\n        held.close()", copy_over)
         apply = _defs(_tree("renderer.py"))["MuPdfBackend._apply_w1"]
         assigns = [n for n in ast.walk(apply) if isinstance(n, ast.Assign)
                    and "hold_for_append" in ast.unparse(n.value)]

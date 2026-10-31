@@ -243,6 +243,9 @@ class FakeViewer:
         # a Save As with the document still there is never taken for a
         # rename of it (follow_rename).
         self.identity = savenet.identity(os.stat(pdf))
+        # The text index's state, which a Save As resets once its copy went
+        # over (C-11).
+        self.index_state = "absent"
         self.flushed = 0
         self.repaired = 0
         self.wrote_into = None

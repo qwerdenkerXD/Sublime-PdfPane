@@ -547,7 +547,7 @@ class TestOnlyPageLines(unittest.TestCase):
                       self.T.replace("\n", "\r\n").encode(),
                       self.T.replace("\n", "\r").encode(),
                       self.T.encode("utf-16"), b"\xfe\xff"
-                      + self.T.encode("utf-16-be"), b"",
+                      + self.T.encode("utf-16-be"),
                       self.T[:30].encode(), (self.T + "\n").encode()):
             self.assertTrue(savenet.only_page_lines(self.target(shape),
                                                     self.T), shape[:8])
@@ -557,6 +557,17 @@ class TestOnlyPageLines(unittest.TestCase):
             self.HOST.encode("cp1253")), self.HOST))
         self.assertTrue(savenet.only_page_lines(self.target(
             self.HOST.encode("utf-16")), self.HOST))
+
+    def test_the_lower_bound(self):
+        """(C) C-5: 0 B over several pages is not page lines -- a writer's
+        truncate reads the same -- unless the tab is loaded as Hexadecimal
+        (R37); over one page it is. Any byte is above the bound (F9: a
+        prefix of Sublime's failed write)."""
+        self.assertFalse(savenet.only_page_lines(self.target(b""), self.T))
+        self.assertTrue(savenet.only_page_lines(self.target(b""), self.T,
+                                                hexed=True))
+        self.assertTrue(savenet.only_page_lines(self.target(b""), ""))
+        self.assertTrue(savenet.only_page_lines(self.target(b"\n"), self.T))
 
     def test_no_host_line_arms(self):
         """check-2 F2: a BOM is the +4; UTF-16's NULs are in the set; a

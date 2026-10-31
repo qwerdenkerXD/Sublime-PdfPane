@@ -582,9 +582,25 @@ What a save of a PDF tab does now:
     `on_local_fixed_volume` are gone. **C-2:** `identity_answer(target, pdf)` is asked once at the post, for every
     target, before any unlink (a target Sublime created reads "different"), and drives only the lines: "<pdf> is
     unchanged" for "different" alone; `existed` (the pre's `os.path.exists`) still governs the unlink (row 222).
-    Rows 189 and 214 (a), (b) inverted. **Open until commit 3:** onto a "same"/"unknown" spelling, a copy-over that
-    fails (or an unreadable target) still discards the copy, so the PDF can be left holding page lines (row 222 (g)
-    shows the line); commit 3's C-4 keeps and names the copy.
+    Rows 189 and 214 (a), (b) inverted.
+  - **(C), commit 3 (C-4, C-5, C-6, C-11, 2026-10-31): the copy-over and its lines.** **C-5:** the copy goes over
+    Sublime's write by one byte copy through W1's open (`savenet.copy_over`: `hold_for_append`, sharing READ,
+    OPEN_EXISTING; RS-C0 measured it taken 160/160, so N6's fallback is not built); any `OSError` writes nothing more
+    -- unless the target already holds the copy's bytes (C-46). The landed test's lower bound: 0 B over several pages
+    is not page lines (a writer's truncate reads the same), unless the tab is loaded as Hexadecimal (R37); any byte is
+    above it (F9's prefix of a failed write). With no Viewer at the post, the copy goes over a proven "different"
+    target only (the mirror keeps the marks); any other target keeps and names the copy with C-7's line. **C-4:**
+    `gap.went_over`, set in the statement after the byte copy; `on_post_save`'s finally is the one decider -- the copy
+    is deleted only once it went over, otherwise kept and named, by its outcome's line or by the finally's own "did
+    not finish -- may hold the tab's page lines" (N4). **X-COPY-LEAK, declared:** a kept copy is never deleted by
+    PdfPane (one PDF-sized file in TEMP per Save As whose copy did not go over). **C-6:** every Save As outcome sets
+    the tab's `pdfpane_saveas` key (and the console and the status message), erased at the tab's next save's finish;
+    the copy clause only while the copy is on disk; "<pdf> is unchanged" for "different" alone; after `went_over`, a
+    raise in the bookkeeping says "your annotated PDF was written to <target>; PdfPane could not finish updating the
+    tab" -- and, for a target that may be the PDF itself, drops the marks the copy holds from the pending list, so no
+    later save writes them twice (N3). **C-11:** `index_state` "absent" after `went_over` (not over a build in
+    flight). Rows 175 (the bound), 223 (each `OSError` path, the booking raise on "different" and "same", the no-Viewer
+    arms, the finally's default, the key, the index); row 153's F9 arms unchanged.
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

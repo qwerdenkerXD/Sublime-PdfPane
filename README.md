@@ -411,7 +411,11 @@ leave its own write at that path — another program holds the file, the
 folder refuses it — PdfPane leaves the file as it is and says so: *the Save
 As did not create X -- nothing was written there*, or *X holds something
 other than the tab's pages -- PdfPane left it as it is*; your marks stay
-unsaved. A tab holding unsaved marks whose PDF cannot be opened —
+unsaved. Whenever PdfPane's copy — your PDF with your marks — does not go
+over the file you named, PdfPane keeps it in your TEMP folder as
+`pdfpane-saveas-….pdf` and names it in the line; PdfPane never deletes such
+a copy, so delete it yourself once you no longer need it. The line stays in
+the tab's status bar until its next save. A tab holding unsaved marks whose PDF cannot be opened —
 caught mid-compile, missing or encrypted after a restart — stays open with
 them and reads as modified: *PdfPane: Reload* opens it again, and it reopens
 by itself when you come back to it once its file has changed and is
