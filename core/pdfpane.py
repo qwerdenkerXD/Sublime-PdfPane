@@ -6,7 +6,6 @@ shapes this file is that PdfPane must never take a tab away from someone
 before it can put a page in its place.
 """
 
-import errno
 import json
 import os
 import subprocess
@@ -459,7 +458,7 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
             # Through Sublime's own save, not by calling the flush here:
             # on_pre_save is the hook every route runs through, and going
             # around it would mean one route that writes without the
-            # snapshot, the diversion and the mtime claim behind it.
+            # diversion, its check and the mtime claim behind it.
             #
             # With no arguments, so synchronous (v3.14, X): its on_post_save
             # runs inside this command, and no input runs between the
@@ -767,8 +766,6 @@ class _Gap:
         self.save_as = None     # (target, ours, the finished copy, existed,
         #                          the buffer's text Sublime is to write)
         self.reason = None      # a refusal's cause, as its line names it
-        self.alias = False      # a Save As onto a target of unknown
-        #                          identity, the PDF snapshotted (15e)
         self.adopted = None     # (view id, password) of a view the pre
         #                          adopted (C-60), attached at the post
         self.skipped = []       # ids of keyed views rebuild_views passed
@@ -1253,19 +1250,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # so it runs here, off the UI thread; the reopen is handed back.
             V.retry_on_activation(view)
 
-    # The belt under the divert and the refusal. Sublime is being told the
-    # buffer belongs to the PDF, and the buffer is one line per page -- so a
-    # save that got through to the PDF would replace a document with a few
-    # bytes of buffer. Every save that reaches on_pre_save keeps the bytes
-    # here first (_snapshot, below RESCUE_LIMIT), and on_post_save puts them
-    # back if what is on disk is no longer a PDF. The snapshot is taken on
-    # every save; the put-back is for a save that landed on the PDF after
-    # all, which no measured route does.
-    _rescue = {}
-    # A save's destination, its hold and its Save As copy are not kept
-    # here: they are its buffer's record of open saves (_Gap, V.SAVES),
-    # finished once at the buffer's last on_post_save (G', v3.14).
-    RESCUE_LIMIT = 256 * 1024 * 1024
+    # No belt ((C), C-8): the pre checks each of its retargets instead, so
+    # Sublime's write never has the PDF as its destination. A save's
+    # destination, its hold and its Save As copy are its buffer's record of
+    # open saves (_Gap, V.SAVES), finished once at the buffer's last
+    # on_post_save (G', v3.14).
     # Where a refused save is pointed when the PDF cannot be held (the
     # T-child): under the package's own path, a zip once installed and a
     # folder two levels short unpacked. Both refuse the write and create
@@ -1553,12 +1542,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # this one logs "reloading" and clobbers the buffer.
         #
         # And unconditionally, which it was not: the divert used to sit
-        # behind the snapshot, so a PDF over RESCUE_LIMIT (283 MB became 6
-        # bytes) and a deleted one (a 138-byte file appeared in its place)
-        # took the save at the document's own path. Measured live, 3 of 3.
+        # behind the old snapshot's size limit, so a 283 MB PDF became 6
+        # bytes and a deleted one got a 138-byte file in its place.
+        # Measured live, 3 of 3.
         #
         # Nothing else moves: the flush writes to viewer.path, which is the
-        # document either way, and the snapshot below still comes after it.
+        # document either way.
         # A divert that cannot be made refuses the save: a write over the
         # PDF is never the fallback.
         if not self._divert(view, path, gap):
@@ -1712,38 +1701,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         sublime.status_message(message)
         return False
 
-    def _snapshot(self, view, path):
-        """Keep the document's bytes, so on_post_save can put them back if a
-        save reached it after all. The belt: below RESCUE_LIMIT only."""
-        try:
-            size = os.path.getsize(path)
-            if size > self.RESCUE_LIMIT:
-                # The divert, or the refusal, carries a document this size
-                # alone.
-                print("PdfPane: %s is too large to snapshot (%d MB) -- there "
-                      "is nothing to put back if this save lands on it"
-                      % (os.path.basename(path), size // (1 << 20)))
-                return
-            with open(path, "rb") as f:
-                # With the bytes, the most a write of the buffer as it is
-                # now can be: the belt's rule needs it (savenet.untouched).
-                self._rescue[view.id()] = (path, f.read(),
-                                           savenet.write_cap(view.size()))
-            # Every save that reaches on_pre_save comes here: a plain save
-            # over marks, which ctrl+s starts on purpose (S6), File > Save,
-            # which no command hook sees, and a refusal, after it refused.
-            # Once, when the command refusal was all there was, reaching
-            # here meant a route had got past it; it no longer does, and the
-            # line says only what is true (R38 logged it on every save).
-            print("PdfPane: %s is snapshotted for this save (%d bytes) and "
-                  "will be put back if the save lands on it"
-                  % (os.path.basename(path), size))
-        except Exception as e:
-            # Every exception, not only OSError: it runs after the refusal
-            # itself, which a raise here must not undo (G rule 6).
-            print("PdfPane: could not snapshot %s before a save (%s)"
-                  % (path, e))
-
     def _refuse(self, view, path, reason, gap, named=None, own=True,
                 line=True):
         """Make this save fail, and say why on the tab.
@@ -1780,8 +1737,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
         `gap` is the buffer's record of this save (G'): the hold goes into it
         in the statement that takes it, and the refusal itself -- the
-        retarget -- comes before the snapshot, so nothing after it can turn
-        it into a completed save (G rule 6). `named` is the file the line
+        retarget, confirmed (C-8) -- comes before anything else, so nothing
+        after it can turn it into a completed save (G rule 6). `named` is the file the line
         names when it is not `path`: a Save As's target (v3.13). The line is
         set only over unwritten marks, or for "noroom"; a Save As whose copy
         failed with none has said so in its own message, and `line` False
@@ -1905,22 +1862,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         target = view.file_name()
         gap.pdf = ours
         viewer = V.for_view(view)
-        if os.path.lexists(target) and savenet.same_identity(target, ours):
-            # D-12 (14.23.17.18 E; his decision 2026-10-24, refuse): a Save
-            # As onto the PDF itself under another spelling -- a hard link,
-            # an 8.3 name, a subst or mapped drive, \\localhost\c$ -- which
-            # under Y writes the page lines through to it (R5 (vii)). Only
-            # after names_the_pdf called the spelling not the PDF: a case
-            # alias it accepts takes the own-name route and is never
-            # refused, and neither is a ctrl+s (R38 (f): file_name() never
-            # drifts beyond case). Sublime abandons the dialog's write at the
-            # T-child (rcp (a)); nothing is written anywhere.
-            message = ("PdfPane: that is %s itself -- use ctrl+s to save it, "
-                       "or choose another name" % os.path.basename(ours))
-            print(message)
-            sublime.status_message(message)
-            return self._refuse(view, ours, "other", gap, named=target,
-                                own=False, line=False)
+        # C-1 and C-3 ((C), his decision 2026-10-30, F1 = (i) "allow"):
+        # every Save As is the landed Save As -- onto a new file, an older
+        # copy, and the PDF itself under any spelling ("same", "unknown" or
+        # "different"). D-12's refusal is gone: a Save As onto an existing
+        # file replaces it, always, and onto the PDF the copy is the PDF as
+        # read at this pre plus his marks, which is his save.
         if V.unwritten(view):
             # The plain save's readiness rule, in S3's order (14.23.3 (a)):
             # "missing", "not open" -- a kept tab, with nothing to write a
@@ -1995,16 +1942,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return self._refuse(view, ours, "other", gap, named=target,
                                 own=False)
         gap.kind = "save as"
-        # A target that may be the PDF under a spelling no stat can tell
-        # (15e, A40, his decision 2026-10-25): identity_answer "unknown" --
-        # a zero st_dev or st_ino (every 9p file, R34), or a stat that
-        # fails (C:\ against \\wsl.localhost\...\mnt\c). The PDF's bytes are
-        # kept, within RESCUE_LIMIT, before Sublime's write; the post looks
-        # at the PDF by its own spelling first (_alias_landed).
-        if os.path.lexists(target) \
-                and savenet.identity_answer(target, ours) == "unknown":
-            self._snapshot(view, ours)
-            gap.alias = view.id() in self._rescue
         # LAST, after write_copy: the buffer's text, which is what Sublime
         # is about to write (C1). Page lines by the test above, n - 1
         # newlines since the clear; the post judges the target against it
@@ -2037,7 +1974,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         on the original, because a tab named after a file holding the tab's
         buffer is a lie about both of them; a target that did not exist
         before the Save As (`existed`) is removed then.
+
+        C-2 ((C)): one identity answer, asked here for every target before
+        any unlink -- a target Sublime has just created reads "different"
+        by its own stat. It drives only the lines: "<pdf> is unchanged" is
+        said for "different" alone. It refuses and deletes nothing;
+        `existed` (the pre's os.path.exists) still governs the unlink.
         """
+        answer = savenet.identity_answer(target, ours)
+        unchanged = (" and %s is unchanged" % os.path.basename(ours)
+                     if answer == "different" else "")
         viewer = V.for_view(view)
         if viewer is None:
             # A kept tab has no Viewer to write with (attack v3.11 row 907:
@@ -2099,9 +2045,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     "there -- PdfPane could not put the copy there" % name
                     if left else
                     "%s holds an incomplete file -- do not rely on it" % name)
-            message = ("PdfPane: could not write %s (%s) -- %s is unchanged "
-                       "and your marks are still unsaved; %s"
-                       % (name, e, os.path.basename(ours), held))
+            message = ("PdfPane: could not write %s (%s) -- your marks are "
+                       "still unsaved%s; %s" % (name, e, unchanged, held))
             print(message)
             # Visibly (his F2 decision): the save line says it and stays
             # until the marks are written. Sublime has called the buffer
@@ -2119,10 +2064,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # The copy went over Sublime's own write: Sublime's state is not the
         # copy's, and the buffer is clean -- it reads the copy back.
         V.read_back(view)
-        message = ("PdfPane: wrote %s%s -- this tab now shows the copy, and "
-                   "%s is unchanged"
+        message = ("PdfPane: wrote %s%s -- this tab now shows the copy%s"
                    % (name, (" with %d mark(s)" % written) if written else "",
-                      os.path.basename(ours)))
+                      unchanged))
         print(message)
         sublime.status_message(message)
         # Sublime's write went into the buffer as well as onto the disk,
@@ -2169,14 +2113,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Restoring afterwards is second best: the document really is
         overwritten first, Sublime notices its own write and reloads the
         file into the tab, and a crash in between would take the PDF with
-        it. A document over RESCUE_LIMIT has no snapshot at all. Retarget
-        moves the destination instead, so the write lands on a throwaway
-        file and the PDF is never opened for writing.
-
-        Whether Sublime resolves the destination before or after this hook
-        is not documented and cannot be measured headlessly, so this is
-        written to be harmless if it is ignored: the snapshot still stands,
-        and on_post_save says which of the two actually happened.
+        it. Retarget moves the destination instead, so the write lands on a
+        throwaway file and the PDF is never opened for writing. The pre
+        reads the name back right after (C-8): a retarget that did not take
+        refuses the save before the flush.
 
         Recorded in the buffer's `gap`, the decoy as soon as it is made, so
         the finish removes it whatever happens next. True if diverted.
@@ -2366,47 +2306,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             traceback.print_exc()
 
-    def _alias_landed(self, view, gap):
-        """15e: a Save As onto a target of unknown identity, the PDF
-        snapshotted at its pre. At the post, BEFORE the outcome test, the
-        PDF is read by its own spelling: its head no longer %PDF means
-        Sublime's page lines went through the target to it. The snapshot
-        goes back, and the Save As ends refused with D-12's line -- the
-        copy does not go over, since the target is his PDF. Its head still
-        %PDF: the snapshot is dropped and the outcome test runs as before.
-        True if it ended the Save As."""
-        target, ours, made = gap.save_as[0], gap.save_as[1], gap.save_as[2]
-        saved = self._rescue.pop(gap.keyed, None)
-        if saved is None:
-            return False
-        path, blob, cap = saved
-        # The belt (put_back): a PDF with junk before its header, untouched
-        # or rewritten by another program in the gap, is his PDF (the attack
-        # on 15g, F2; the merge review's row 920), and page lines holding the
-        # find's host line for a search of "%PDF" are not (row 921).
-        message = put_back(
-            path, blob, cap, "PdfPane: the Save As onto %s reached %s itself "
-            "-- it is back as it was before the save"
-            % (target, os.path.basename(path)))
-        if message is None:
-            return False
-        print(message)
-        self._discard_copy(made)
-        try:
-            view.retarget(ours)
-        except Exception:
-            pass
-        message = ("PdfPane: that is %s itself -- use ctrl+s to save it, "
-                   "or choose another name" % os.path.basename(ours))
-        print(message)
-        # Sublime's write completed at the target and called the buffer
-        # saved: the document is read back, and K0 waits for it.
-        V.read_back(view)
-        V.keep_marked_dirty(view)
-        self._repair(view)
-        sublime.status_message(message)
-        return True
-
     @staticmethod
     def _read_cause_again(view, gap):
         """A refusal that found the PDF read-only asks why_unwritable again,
@@ -2448,11 +2347,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # A Save As of ours is waiting for exactly this: Sublime has now
         # finished writing to the path the reader named, so the copy can go
         # over it without moving the destination under a save in flight.
-        # Nothing below applies -- on_pre_save returned before it snapshotted
-        # anything, because the document was never the destination.
+        # Nothing below applies: the document was never the destination.
         if gap.kind == "save as":
-            if gap.alias and self._alias_landed(view, gap):
-                return
             return self._finish_save_as(view, *gap.save_as)
         # A tab that could not even try its marks must not read clean over
         # them: dirty again BEFORE the put-back, whose retarget then meets
@@ -2485,10 +2381,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # on one where a post were still to come, Sublime's write could
         # still follow it, and a release here would unprotect the PDF
         # (14.23.17.11).
-        #
-        # A snapshot whose save never completed would otherwise be held for
-        # the life of the session -- up to RESCUE_LIMIT of it.
-        self._rescue.pop(view.id(), None)
         # The buffer's read-back goes only with its last view (C-30).
         V.read_back_closed(view)
         # A Split View clone is left holding the document: it gets the keys
@@ -4667,76 +4559,6 @@ def buffer_facts(views):
     save, and a record whose mark failed to set is one."""
     ours = any(V.pdfpane_buffer(view) for view in views)
     return ours, ours and (V.saving(views[0]) or V.stuck(views[0]))
-
-
-def put_back(path, blob, cap, restored):
-    """F1-iii (B46, his decision 2026-10-30): the belt's one judge and
-    restore, for _finish and for 15e's _alias_landed. Through ONE
-    savenet.hold_for_append on the snapshot's path -- read and write,
-    sharing reading only, OPEN_EXISTING: it never creates a file, and on
-    Windows, against Windows programs, it cannot be had while another one
-    has the file open for writing, so nothing is put back under such a
-    writer. Off Windows it is a plain open for update, and on any volume
-    that is not a local fixed disk (a WSL share, where Linux-side writers
-    pass Windows' share modes, RX-3; a network share; a mapped drive) it
-    guards against no writer. Through it: len(blob) + 1 bytes and the size
-    are read and judged (savenet.untouched); only if touched, seek(0), the
-    snapshot written, truncated. None when untouched; else the line, true
-    for its outcome: `restored` ("as it was before the save") ONLY on a
-    local fixed volume (savenet.on_local_fixed_volume, an allow-list read
-    from the held handle; never off Windows), for a complete snapshot
-    (%%EOF in its last 2 KB), and with the file's size afterwards the
-    snapshot's; otherwise the bytes it put back and "check the file". A
-    hold that cannot be had says what its error says (2, 5, 32), after a
-    plain read has judged the file touched; a write that fails midway says
-    it was not put back in full. One try."""
-    name = os.path.basename(path)
-    try:
-        try:
-            held = savenet.hold_for_append(path)
-        except OSError as e:
-            code = getattr(e, "winerror", None) or {
-                errno.ENOENT: 2, errno.EACCES: 5, errno.EPERM: 5}.get(e.errno)
-            if code == 2:
-                return "PdfPane: %s is gone -- nothing put back" % name
-            with open(path, "rb") as f:
-                contents = f.read(len(blob) + 1)
-                size = os.fstat(f.fileno()).st_size
-            if savenet.untouched(contents, size, blob, cap):
-                return None
-            if code == 32:
-                return ("PdfPane: another program has %s open -- PdfPane did "
-                        "not put anything back" % name)
-            if code == 5:
-                return ("PdfPane: %s: PdfPane could not write it (read-only or "
-                        "denied) -- nothing put back; check the file" % name)
-            return "PdfPane: %s could not be put back (%s)" % (name, e)
-        with held:
-            contents = held.read(len(blob) + 1)
-            size = os.fstat(held.fileno()).st_size
-            if savenet.untouched(contents, size, blob, cap):
-                return None
-            held.seek(0)
-            try:
-                held.write(blob)
-                held.truncate()
-            except OSError as e:
-                return ("PdfPane: %s could not be put back in full (%s) -- "
-                        "check the file" % (name, e))
-            # F-3, an allow-list: a local fixed volume, read from the held
-            # handle's own final path (never a spelling test).
-            local = savenet.on_local_fixed_volume(path, held.fileno())
-    except OSError as e:
-        return "PdfPane: %s could not be put back (%s)" % (name, e)
-    try:
-        size_now = os.stat(path).st_size        # the re-stat after the write
-    except OSError:
-        size_now = None
-    if local and b"%%EOF" in blob[-2048:] and size_now == len(blob):
-        return restored
-    return ("PdfPane: %s was not a PDF after the save; PdfPane put back the "
-            "%d bytes it read before the save -- check the file"
-            % (name, len(blob)))
 
 
 def _resting_name(view, gap):

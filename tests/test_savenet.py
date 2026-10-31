@@ -661,34 +661,6 @@ class TestIsPdfFile(unittest.TestCase):
         self.assertFalse(savenet.is_pdf_file(self.folder))
 
 
-class TestUntouched(unittest.TestCase):
-    """The belt's rule (the merge review, 2026-10-25): the snapshot, the
-    head, or a header in a file larger than any write of the buffer."""
-
-    BLOB = b"\xef\xbb\xbf%PDF-1.7\n" + b"x" * 5000
-
-    def test_the_snapshot_or_the_head(self):
-        self.assertTrue(savenet.untouched(self.BLOB, len(self.BLOB),
-                                          self.BLOB, 100))
-        self.assertTrue(savenet.untouched(b"%PDF-1.4 new", 12, self.BLOB,
-                                          100))
-
-    def test_a_header_only_above_the_cap(self):
-        newer = self.BLOB + b"% newer\n"
-        self.assertTrue(savenet.untouched(newer, len(newer), self.BLOB, 100))
-        host = b"\n %PDF hit\n" + b"\n" * 60
-        self.assertFalse(savenet.untouched(host, len(host), self.BLOB,
-                                           savenet.write_cap(70)))
-
-    def test_page_lines_are_not(self):
-        lines = b"\n" * 69
-        self.assertFalse(savenet.untouched(lines, 69, self.BLOB, 564))
-
-    def test_the_cap_is_page_line_bounds(self):
-        self.assertEqual(savenet.write_cap(69),
-                         savenet.page_line_bounds("\n" * 69)[0])
-
-
 class TestRefusalPath(unittest.TestCase):
 
     def test_two_levels_under_the_package(self):
@@ -855,49 +827,6 @@ class TestStatusLine(unittest.TestCase):
     def test_the_table_is_every_reason(self):
         self.assertEqual(sorted(self.TABLE), sorted(savenet.REASONS))
         self.assertEqual(sorted(savenet.FOUND), sorted(savenet.REMEDIES))
-
-
-class TestTheLocalFixedVolume(unittest.TestCase):
-    """F-3 (an allow-list, by construction): "back as it was" only on a
-    local fixed volume, read from the held handle's final path or from the
-    path's drive; every other spelling is not, with the platform calls
-    modelled (F-5)."""
-
-    @staticmethod
-    def drive_type(root):
-        return {"C:\\": savenet.DRIVE_FIXED, "Z:\\": 4}.get(root.upper(), 0)
-
-    SPELLINGS = [
-        ("\\\\wsl.localhost\\Ubuntu\\home\\x\\a.pdf", False),
-        ("\\\\WSL$\\Ubuntu\\home\\x\\a.pdf", False),
-        ("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\x\\a.pdf", False),
-        ("//wsl.localhost/Ubuntu/home/x/a.pdf", False),
-        ("\\\\server\\share\\a.pdf", False),
-        ("Z:\\a.pdf", False),                       # a mapped drive (REMOTE)
-        ("C:\\Users\\x\\a.pdf", True),
-        ("\\\\?\\C:\\Users\\x\\a.pdf", True),
-    ]
-
-    def test_by_the_handles_final_path(self):
-        for final, local in self.SPELLINGS:
-            self.assertEqual(savenet.on_local_fixed_volume(
-                "C:\\Users\\x\\a.pdf", fileno=3,
-                final_path=lambda fileno, final=final: final,
-                drive_type=self.drive_type, nt=True), local, final)
-
-    def test_by_the_path_when_no_handle_is_held(self):
-        for path, local in self.SPELLINGS:
-            self.assertEqual(savenet.on_local_fixed_volume(
-                path, drive_type=self.drive_type, nt=True), local, path)
-
-    def test_never_off_windows_and_false_on_any_failure(self):
-        self.assertFalse(savenet.on_local_fixed_volume(
-            "C:\\a.pdf", drive_type=self.drive_type, nt=False))
-
-        def failing(root):
-            raise OSError("planted")
-        self.assertFalse(savenet.on_local_fixed_volume(
-            "C:\\a.pdf", drive_type=failing, nt=True))
 
 
 if __name__ == "__main__":

@@ -802,30 +802,6 @@ def _hold_for_append_in_model(path, create=None, wrap=None):
                             wrap or (lambda handle: _ModelHeld(handle, path)))
 
 
-# F-3's volume rule in the model: its real body, with the platform calls
-# modelled. A held file's final path is C:\model\<leaf> (a local fixed
-# disk) unless a row gives it another (VOLUME, by the file's real path);
-# only C: is DRIVE_FIXED; Windows is WINDOWS[0].
-_on_local = savenet.on_local_fixed_volume
-VOLUME = {}
-
-
-def _final_in_model(fileno):
-    real = os.path.realpath(os.readlink("/proc/self/fd/%d" % fileno))
-    return VOLUME.get(real, "C:\\model\\" + os.path.basename(real))
-
-
-def _drive_in_model(root):
-    return savenet.DRIVE_FIXED if root.upper() == "C:\\" else 4
-
-
-def _local_in_model(path, fileno=None, final_path=None, drive_type=None,
-                    nt=None):
-    return _on_local(path, fileno, final_path or _final_in_model,
-                     drive_type or _drive_in_model,
-                     WINDOWS[0] if nt is None else nt)
-
-
 def _release_in_model(handle, close=None):
     return _release(handle, close or WINAPI.CloseHandle)
 
@@ -1604,7 +1580,7 @@ def reset():
     V.VIEWERS.clear()
     V._SHARED.clear()
     V._ticking = False
-    for table in ("_diverted", "_rescue", "_saving_as", "_closing",
+    for table in ("_diverted", "_saving_as", "_closing",
                   "_holds"):
         if hasattr(L, table):
             getattr(L, table).clear()
@@ -1882,9 +1858,7 @@ def _():
     path = copy_of("big.pdf")
     original = read(path)
     view, viewer = open_tab(path)
-    L.RESCUE_LIMIT = 1024
     out = capture(lambda: menu_save(view))
-    del L.RESCUE_LIMIT
     check("row 8: over the (lowered) limit, File > Save: diverted, intact",
           read(path) == original and not wrote_over(path))
     check("row 8: no snapshot of a plain save (C-8, the belt out), so no "
@@ -1908,12 +1882,10 @@ def _():
     path = copy_of("big.pdf")
     original = read(path)
     view, viewer = open_tab(path)
-    L.RESCUE_LIMIT = 1024
     menu_save(view)                     # its timer is due in 5 s
     run_for(4990)
     menu_save(view, gap=20)             # and comes due in this save's gap
     run_for(6000)
-    del L.RESCUE_LIMIT
     check("row 10: UNREAL option, the first timer due inside the second "
           "save's gap: intact", read(path) == original
           and not wrote_over(path))
@@ -1925,7 +1897,6 @@ def _():
     view, viewer = open_tab(path)
     before = annots(path)
     mark(viewer)
-    L.RESCUE_LIMIT = 1024
     real = viewer.flush_pending
 
     def slow(*args, **kwargs):
@@ -1935,7 +1906,6 @@ def _():
     menu_save(view, gap=0)              # the loop runs before the write
     viewer.flush_pending = real
     run_for(6000)
-    del L.RESCUE_LIMIT
     check("row 11: UNREAL option, a flush longer than the timer: the write "
           "lands in the decoy, the mark is written",
           not wrote_over(path) and is_pdf(path)
@@ -4779,8 +4749,8 @@ def _():
 def _():
     # G4 (v3.14.3): a one-shot raise at each statement of the opener's
     # on_pre_save -- after the divert, in the hold, in its check, after the
-    # retarget, in set_save_status -- with RESCUE_LIMIT planted low, so no
-    # snapshot puts anything back: the save ends refused, never completed;
+    # retarget, in set_save_status -- with no belt to put anything back
+    # (C-8): the save ends refused, never completed;
     # the PDF is never named without a checked hold (each retarget onto it
     # is watched); the PDF unchanged; no hold left after the post. A
     # writable marked PDF whose flush fails, and a read-only one. Revert:
@@ -4806,8 +4776,6 @@ def _():
                 flush_fails(path)
             if cause == "a hold that does not check":
                 WINAPI.effective = False
-            limit = L.RESCUE_LIMIT
-            L.RESCUE_LIMIT = 1
             fired, named = [], []
             real_retarget = view.retarget
 
@@ -4848,7 +4816,6 @@ def _():
                 for target, attribute, real in restore:
                     setattr(target, attribute, real)
                 view.retarget = real_retarget
-                L.RESCUE_LIMIT = limit
                 BACKEND.write_fails = None
                 WINAPI.effective = True
             tried, landed = writes_at(path)
@@ -4887,8 +4854,6 @@ def _():
             read_only(path)
         else:
             flush_fails(path)
-        limit = L.RESCUE_LIMIT
-        L.RESCUE_LIMIT = 1
         decoys, at_write, fired = [], [], []
         real_divert, real_write = L._divert, write_file
         kept = P.PdfPaneListener.__dict__["_unlink_decoy"]
@@ -4917,7 +4882,6 @@ def _():
             P.PdfPaneListener._unlink_decoy = kept
             L._divert = real_divert
             write_file = real_write
-            L.RESCUE_LIMIT = limit
             BACKEND.write_fails = None
         left = [d for d in decoys if d and os.path.exists(d)]
         check("row 169: G4, %s, a raise at _refuse's decoy removal: the decoy "
@@ -5181,13 +5145,13 @@ def _():
     # filesystem without share modes: the ineffective fake); another
     # program writing the PDF (the hold cannot be taken); not Windows. The
     # PDF unchanged (still absent, when it was), nothing written at it.
-    # And no longer over RESCUE_LIMIT (C-2's gate gone, 14.23.15.3): IX
-    # there. Revert: the own path without the check (Z2: the page lines
-    # over the PDF in the ineffective fake); C-2's gate back (the T-child
-    # over the limit).
+    # And a writable PDF with nothing in the way: IX (14.23.15.3 took the
+    # size gate out; (C) took RESCUE_LIMIT itself out). Revert: the own path
+    # without the check (Z2: the page lines over the PDF in the ineffective
+    # fake).
     for case in ("missing", "a check that does not check",
                  "another program writes it", "not Windows",
-                 "over RESCUE_LIMIT"):
+                 "a writable PDF"):
         reset()
         path = copy_of("t-child %s.pdf" % case)
         view, viewer = open_tab(path)
@@ -5204,21 +5168,17 @@ def _():
         if case != "missing":
             # The flush fails for a cause the file does not show.
             BACKEND.write_fails = OSError(5, "the flush failed (the probe)")
-        limit = L.RESCUE_LIMIT
-        if case == "over RESCUE_LIMIT":
-            L.RESCUE_LIMIT = len(before) - 1
         del LOG[:], BOXES[:], PROMPTS[:]
         try:
             went = menu_save(view)
             held = ours()
         finally:
-            L.RESCUE_LIMIT = limit
             BACKEND.write_fails = None
             for handle in list(FOREIGN):
                 WINAPI.CloseHandle(handle)
                 FOREIGN.discard(handle)
         tried, landed = writes_at(path)
-        ix = case == "over RESCUE_LIMIT"
+        ix = case == "a writable PDF"
         unchanged = (not os.path.exists(path) if case == "missing"
                      else read(path) == before)
         check("row 147: %s: %s, the PDF unchanged" % (
@@ -7648,18 +7608,17 @@ def _():
 
 @row(189)
 def _():
-    # D-12 (14.23.17.18 E; his decision 2026-10-24, refuse): a Save As onto
-    # an existing other spelling of the PDF that same_identity sees -- a
-    # hard link, an 8.3 name, subst Q:, mapped R:, \\localhost\c$ -- is
-    # refused at the T-child with "that is thesis.pdf itself -- use ctrl+s
-    # to save it, or choose another name", and nothing is written anywhere.
+    # (C) C-1/C-3 (his decision 2026-10-30, F1 = (i) "allow"; was D-12's
+    # refusal): a Save As onto an existing other spelling of the PDF -- a
+    # hard link, an 8.3 name, subst Q:, mapped R:, \\localhost\c$ -- is the
+    # landed Save As: Sublime writes, and the copy (the PDF as read at the
+    # pre plus his mark) goes over it, so the PDF ends annotated; no
+    # refusal, and no line says the PDF is unchanged (C-2: "same").
     # The model maps each spelling to the PDF's own file, in its stat and in
     # its write (check-2 F13): a hard link, else a symlink. A case alias in
     # a folder that ignores case is names_the_pdf's "same file" and is never
     # refused: the own route, the mark written into the PDF, no box (R38
-    # (d)). Reverts: same_identity disabled (page lines through the alias
-    # onto the PDF); D-12 before names_the_pdf (the case alias refused); the
-    # low 64 bits of st_ino (test_savenet: a ReFS sibling pair refused).
+    # (d)). Revert: D-12 back (each alias refused as "that is X itself").
     for alias in ("a hard link", "an 8.3 name", "subst Q:", "mapped R:",
                   "\\\\localhost\\c$"):
         reset()
@@ -7673,15 +7632,16 @@ def _():
             os.link(path, spelled)
         else:
             os.symlink(path, spelled)
+        marks = annots(path)
         said = save_as(view, spelled)
-        landed = [e[1] for e in LOG if e[0] == "write" and e[2]]
-        check("row 189: D-12, a Save As onto %s of the PDF: refused, the "
-              "line, nothing written anywhere" % alias,
-              read(path) == before and not landed and BOXES == [spelled]
-              and view.file_name() == path and unwritten(view) == 1
-              and any("that is thesis.pdf itself -- use ctrl+s to save it, "
-                      "or choose another name" in m for m in said),
-              "landed=%r boxes=%d %r" % (landed, len(BOXES), said[-1:]))
+        run_for(1500)
+        check("row 189: (C), a Save As onto %s of the PDF: the landed Save "
+              "As -- the PDF a PDF with the mark, no refusal, no 'unchanged'"
+              % alias, read(path)[:5] == b"%PDF-" and annots(path) == marks + 1
+              and not BOXES and unwritten(view) == 0
+              and not any("itself" in m or "is unchanged" in m for m in said),
+              "marks %d -> %d boxes=%d %r" % (marks, annots(path), len(BOXES),
+                                              said[-2:]))
     reset()
     path = copy_of("thesis.pdf", SMALL)
     alias = spelling(path, "Thesis.pdf")
@@ -8020,7 +7980,8 @@ def _():
     # kept (a focus-lost close by ctrl+w gives the T-child's prompts, the
     # declared cascade, X-WRITER). (b) A writer sharing writes, a flush that
     # fails: the T-child. (c) The writer closing in the window: the PDF is
-    # never named, so no write can land. (d) Over RESCUE_LIMIT: the T-child.
+    # never named, so no write can land. (d) A large PDF (RESCUE_LIMIT is
+    # gone with (C)): the T-child.
     # (e), (f): G4's path and an exclusive writer, the T-child. Revert: 15b
     # restored ((a): the write tried at the PDF; (c): it lands).
     def writer(path, shares_writes):
@@ -8112,28 +8073,22 @@ def _():
     mark(viewer)
     before = read(path)
     writer(path, False)
-    limit = L.RESCUE_LIMIT
-    L.RESCUE_LIMIT = 1
     del LOG[:]
     try:
         went = menu_save(view)
     finally:
-        L.RESCUE_LIMIT = limit
         done()
     tried, landed = writes_at(path)
-    check("row 213 (d) a writer sharing reading only, over RESCUE_LIMIT: the "
+    check("row 213 (d) a writer sharing reading only, no size gate: the "
           "T-child", not went and not tried and read(path) == before,
           "went=%s writes=%d/%d" % (went, landed, tried))
     # (e) Review round 3's row 910: G4's path -- a raise after the divert
     # -- with a writer sharing reading only, closing the moment the tab is
-    # named at the PDF. G4 takes no snapshot, so it may not name the PDF
-    # without a hold: _denied_elsewhere's own snapshot is the belt, and the
-    # PDF is back as it was. (f) Row 911: an exclusive writer (sharing
-    # nothing: the probe answers 32 too), which denies reading as well, so
-    # the snapshot fails -- the T-child, nothing written at the PDF. The
-    # model: pdfpane's open() obeys the model's share modes for reading.
-    # Revert: naming without a hold whatever the snapshot ((f): page lines
-    # over the PDF, nothing to put back).
+    # named at the PDF: the T-child (F1-ii), the PDF never named. (f) Row
+    # 911: an exclusive writer (sharing nothing: the probe answers 32 too),
+    # which denies reading as well -- the T-child, nothing written at the
+    # PDF. The model: pdfpane's open() obeys the model's share modes for
+    # reading.
     import builtins
 
     def model_open(name, mode="r", *args, **kwargs):
@@ -8192,16 +8147,15 @@ def _():
 
 @row(214)
 def _():
-    # 15e (A40; his decision 2026-10-25; the design's row 207, renumbered):
-    # a Save As onto an existing target whose identity is unknown. (a) A
-    # C:\ tab onto its \\wsl.localhost\...\mnt\c spelling (the model: the
-    # alias reaches the PDF, its stat raises PermissionError 13): the PDF
-    # snapshotted, Sublime's page lines land on it through the alias, the
-    # post puts it back byte-equal, D-12's line, no copy. (b) \\wsl$ against
-    # \\wsl.localhost for a 9p PDF (both read st_dev 0): the same. (c) A real
-    # different target of unknown identity: the snapshot dropped, the copy
-    # over the target as before, the PDF unchanged. Revert: no snapshot
-    # ((a), (b): the PDF left as page lines, row 33).
+    # (C) C-1 (was 15e, A40): a Save As onto an existing target whose
+    # identity is unknown is the landed Save As. (a) A C:\ tab onto its
+    # \\wsl.localhost\...\mnt\c spelling (the model: the alias reaches the
+    # PDF, its stat raises PermissionError 13) and (b) \\wsl$ against
+    # \\wsl.localhost for a 9p PDF (both st_dev 0): Sublime's page lines
+    # land on the PDF through the alias, then the copy goes over them -- the
+    # PDF ends annotated, and no line says it is unchanged (C-2:
+    # "unknown"). (c) A real different target of unknown identity: the copy
+    # over it, the PDF unchanged. Revert: 15e back ((a), (b): refused).
     for case in ("(a) the mnt\\c spelling", "(b) a 9p alias",
                  "(c) a different 9p file"):
         reset()
@@ -8221,6 +8175,7 @@ def _():
                 UNSTATTABLE.add(spelled)
             else:
                 NINEP.update((spelled, path))
+        marks = annots(path)
         got = []
         printed = console(lambda: got.append(save_as(view, spelled)))
         said = got[0]
@@ -8230,11 +8185,10 @@ def _():
                   and annots(spelled) == annots(path) + 1
                   and not any("itself" in m for m in said))
         else:
-            ok = (read(path) == before and view.file_name() == path
-                  and unwritten(view) == 1 and "it is back as it was" in printed
-                  and any("that is alias %s.pdf itself -- use ctrl+s to "
-                          "save it, or choose another name" % case[:3] in m
-                          for m in said))
+            ok = (read(path)[:5] == b"%PDF-" and annots(path) == marks + 1
+                  and unwritten(view) == 0
+                  and not any("itself" in m or "is unchanged" in m
+                              for m in said))
         check("row 214 %s: a Save As onto a target of unknown identity" % case,
               ok, "pdf intact=%s name=%s annots %d/%d said=%r" % (
                   read(path) == before, os.path.basename(view.file_name()),
@@ -8244,23 +8198,19 @@ def _():
 @row(218)
 def _():
     # 15g, the attack's side note (F2 there), with master's 35e981b rule
-    # taken at the merge: the belt and 15e's alias check take a file equal
-    # to its snapshot, or beginning %PDF, as untouched. Over a PDF with a
-    # byte order mark before its header: (a) a File > Save with nothing to
-    # write leaves the PDF untouched -- no write, no "undone" line; (b) a
-    # Save As onto a different 9p file of unknown identity (row 214 (c))
-    # goes over it, not refused as "that is X itself". (c) Master's review
-    # F1: page lines holding the find's host line for a search of "%PDF",
-    # planted over the PDF after Sublime's write, are put back by the belt.
-    # The merge review's rule (savenet.untouched): (d) its row 920, a BOM
-    # PDF another program rewrote in the save's gap, also BOM-prefixed: his
-    # new version is left, nothing said undone; (e) the same in a Save As
-    # onto a target of unknown identity: not refused as "that is X itself";
-    # (f) its row 921, a survivor of a hookless close whose save lands as
-    # page lines holding the real decoys.layout("%PDF") host line: put
-    # back. Reverts: the belt's five bytes; the alias check's five bytes;
-    # the belt by a header search within 1024 bytes ((c), (f)); the rule
-    # without its header half ((d), (e)); without its cap ((c), (f)).
+    # taken at the merge, as (C) leaves it: the belt (C-8) and 15e's alias
+    # check (C-1) are out, so nothing reads "untouched" any more; the rows
+    # stay as the outcomes they pinned. Over a PDF with a byte order mark
+    # before its header: (a) a File > Save with nothing to write leaves the
+    # PDF untouched -- no write, no "undone" line; (b) a Save As onto a
+    # different 9p file of unknown identity (row 214 (c)) goes over it. (c)
+    # Master's review F1: page lines holding the find's host line, planted
+    # over the PDF after Sublime's write: X-API (C-10), nothing put back.
+    # (d) The merge review's row 920, a BOM PDF another program rewrote in
+    # the save's gap: his new version is left, nothing said undone; (e) the
+    # same in a Save As onto a target of unknown identity: not refused as
+    # "that is X itself"; (f) its row 921, a survivor's save landing as page
+    # lines holding the real decoys.layout("%PDF") host line: X-API.
     reset()
     path = copy_of("bom belt.pdf", SMALL)
     data = read(path)
@@ -8466,6 +8416,64 @@ def _():
                   len(tries), landed, tried, unwritten(view), printed[-300:]))
 
 
+@row(222)
+def _():
+    # (C) commit 2, C-2: one identity answer, asked at the post for every
+    # target before any unlink, drives only the lines -- "<pdf> is
+    # unchanged" for "different" alone. The success line: (a) a target
+    # Sublime created (reads "different" by its own stat); (b) an existing
+    # different file; (c) the PDF under a hard link ("same": the PDF ends
+    # annotated); (d) a different 9p file (st_dev 0, "unknown"); (e) a
+    # different file whose stat fails ("unknown", unreadable). The failure
+    # line, the copy-over failing at its open: (f) onto an existing
+    # different file; (g) onto the hard link; (h) onto a target Sublime
+    # created, which the failure path then unlinks -- asked after the
+    # unlink it would read "unknown". Reverts: "unchanged" whatever the
+    # answer ((c)-(e), (g)); the answer asked after the unlink ((h)).
+    for case in ("(a) created", "(b) different", "(c) same", "(d) unknown",
+                 "(e) unreadable", "(f) different, the copy fails",
+                 "(g) same, the copy fails", "(h) created, the copy fails"):
+        reset()
+        path = copy_of("c2 %s.pdf" % case[:3], SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        marks = annots(path)
+        target = os.path.join(folder(), "target.pdf")
+        if "same" in case:
+            os.link(path, target)
+        elif "created" not in case:
+            with open(target, "wb") as fh:
+                fh.write(b"his other file\n")
+        if case.startswith("(d)"):
+            NINEP.update((target, path))
+        elif case.startswith("(e)"):
+            UNSTATTABLE.add(target)
+        undo = (copy_over_fails("at the open") if "fails" in case
+                else (lambda: None))
+        try:
+            said = save_as(view, target)
+        finally:
+            undo()
+            NINEP.clear()
+            UNSTATTABLE.clear()
+        run_for(500)
+        claims = any("%s is unchanged" % os.path.basename(path) in m
+                     for m in said)
+        different = case[:3] in ("(a)", "(b)", "(f)", "(h)")
+        if "fails" in case:
+            done = any("could not write target.pdf" in m for m in said)
+        else:
+            done = any("wrote target.pdf" in m for m in said)
+        landed = (annots(path) == marks + 1 if "same" in case
+                  and "fails" not in case else True)
+        check("row 222 %s: the line says %s is unchanged %s" % (
+                  case, os.path.basename(path),
+                  "(\"different\")" if different else "nowhere"),
+              done and claims == different and landed,
+              "done=%s claims=%s marks %d -> %d said=%r" % (
+                  done, claims, marks, annots(path), said[-2:]))
+
+
 @row(219)
 def _():
     # The interim master patch (b372141), merged: save_probe section 5's
@@ -8473,8 +8481,8 @@ def _():
     # model, adoption at an event and the poll planted off so only the
     # save's pre acts, after a hookless close as measured. (a) Two clones
     # left behind: the PDF unchanged, the buffer named after it, one view
-    # keyed. (b) A PDF over RESCUE_LIMIT: diverted all the same, no
-    # snapshot needed. (c) No .pdf in its name, a byte order mark before
+    # keyed. (b) The PDF that was over RESCUE_LIMIT (gone with (C)):
+    # diverted like any other. (c) No .pdf in its name, a byte order mark before
     # its header, no orphan: recognised by the header. (d) The clone made
     # writable by another package, its orphan still there: the orphan
     # decides. (e) No room for a decoy: refused "noroom", the PDF unchanged,
@@ -8503,14 +8511,10 @@ def _():
                                         marks=False)
     before = read(path)
     del LOG[:]
-    L.RESCUE_LIMIT = 16
-    try:
-        with no_event_adoption():
-            ctrl_s(heir)
-            settle(heir, clean=True)
-    finally:
-        del L.RESCUE_LIMIT
-    check("row 219 (b) over RESCUE_LIMIT: diverted all the same, the PDF "
+    with no_event_adoption():
+        ctrl_s(heir)
+        settle(heir, clean=True)
+    check("row 219 (b) no size gate: diverted like any other, the PDF "
           "unchanged", read(path) == before and decoy_writes()
           and writes_at(path) == (0, 0) and heir.file_name() == path,
           "same=%s decoys=%r at=%r" % (read(path) == before, decoy_writes(),

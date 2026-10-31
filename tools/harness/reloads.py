@@ -92,7 +92,6 @@ def _install(ns):
     savenet.holds = ns["_holds_in_model"]
     savenet.release = ns["_release_in_model"]
     savenet.hold_for_append = ns["_hold_for_append_in_model"]
-    savenet.on_local_fixed_volume = ns["_local_in_model"]
     if getattr(savenet, "writes_denied", None) is not None:  # 15b's revert
         savenet.writes_denied = ns["_writes_denied_in_model"]
     savenet.names_the_pdf = ns["_names_in_model"]

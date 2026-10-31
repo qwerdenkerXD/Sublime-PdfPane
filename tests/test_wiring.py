@@ -1952,7 +1952,7 @@ class TestTheSaveNet(unittest.TestCase):
 
     SAVE_CODE = ("PdfPaneListener.on_pre_save", "PdfPaneListener._open",
                  "PdfPaneListener._pre_save", "PdfPaneListener._protect",
-                 "PdfPaneListener._fail_closed", "PdfPaneListener._snapshot",
+                 "PdfPaneListener._fail_closed",
                  "PdfPaneListener._refuse", "PdfPaneListener._save_as_copy",
                  "PdfPaneListener._divert", "PdfPaneListener._undivert",
                  "PdfPaneListener.on_post_save", "PdfPaneListener._finish",
@@ -2261,35 +2261,20 @@ class TestTheSaveNet(unittest.TestCase):
             self.assertLess(apply.index(first), apply.index(then))
         self.assertIn("was not the file's own bytes -- nothing written", apply)
 
-    def test_the_belt_compares_with_its_snapshot_then_the_head(self):
-        """The belt and 15e's alias check ask one rule, savenet.untouched
-        (the merge review, 2026-10-25): the snapshot's bytes, the %PDF
-        head, or a header in a file larger than the write cap the snapshot
-        recorded -- read from the file and its size by the open handle. The
-        snapshot records that cap from the buffer it was taken over, and
-        both pops unpack it."""
-        snap = _code(self.PDFPANE["PdfPaneListener._snapshot"])
-        self.assertIn("savenet.write_cap(view.size())", snap)
-        # F1-iii (B46): the one belt's caller opens nothing itself; the belt
-        # judges and restores through one hold_for_append, never
-        # open(path, "wb"). After C-8 only 15e's site is left (until
-        # commit 2 of (C) removes 15e).
-        for name in ("PdfPaneListener._alias_landed",):
-            code = _code(self.PDFPANE[name])
-            self.assertIn("path, blob, cap = saved", code, name)
-            self.assertIn("put_back(path, blob, cap, ", code, name)
-            self.assertNotIn("open(path", code, name)
-            self.assertNotIn("has_pdf_header", code, name)
-        belt = _code(self.PDFPANE["put_back"])
-        self.assertNotIn("'wb'", belt)
-        self.assertEqual(belt.count("savenet.hold_for_append(path)"), 1)
-        self.assertLess(belt.index("held.read(len(blob) + 1)"),
-                        belt.index("savenet.untouched(contents, size, blob, cap)",
-                                   belt.index("held.read(len(blob) + 1)")))
-        self.assertLess(belt.index("held.seek(0)"), belt.index("held.write(blob)"))
-        self.assertLess(belt.index("held.write(blob)"),
-                        belt.index("held.truncate()"))
-        self.assertIn("os.fstat(held.fileno()).st_size", belt)
+    def test_no_belt_and_no_15e(self):
+        """(C) C-8 and C-1: no snapshot, no put-back, no 15e alias check
+        anywhere -- every Save As is the landed one, and a plain save's
+        retargets are checked in its pre instead."""
+        for gone in ("PdfPaneListener._snapshot", "PdfPaneListener._alias_landed",
+                     "put_back"):
+            self.assertNotIn(gone, self.PDFPANE)
+        for gone in ("untouched", "on_local_fixed_volume"):
+            self.assertNotIn(gone, _defs(_tree("savenet.py")))
+        for name, node in self.PDFPANE.items():
+            refs = _refs(node)
+            self.assertNotIn("_rescue", refs, name)
+            self.assertNotIn("RESCUE_LIMIT", refs, name)
+            self.assertNotIn("alias", refs, name)
 
     def test_the_orphan_hands_over_before_its_is_valid_test(self):
         """15g, I2 (C-57, C-59; the attack's F1): the orphan's poll asks
@@ -2351,9 +2336,6 @@ class TestTheSaveNet(unittest.TestCase):
         ("savenet.py", "PdfPane: %s is writable now -- save again to write "
          "your marks", "thesis.pdf is writable now -- save again to write "
          "your marks"),
-        ("pdfpane.py", "PdfPane: that is %s itself -- use ctrl+s to save it, "
-         "or choose another name", "that is thesis.pdf itself -- use ctrl+s "
-         "to save it, or choose another name"),
         ("pdfpane.py", "PdfPane: the Save As did not create %s -- nothing was "
          "written there, and your marks are still unsaved",
          "the Save As did not create X -- nothing was written there"),
@@ -2388,8 +2370,6 @@ class TestTheSaveNet(unittest.TestCase):
         ("pdfpane.py", "PdfPane: could not remove the save's temp file (%s)",
          None),
         ("viewer.py", "PdfPane: %s is being %s -- %s in a moment", None),
-        ("pdfpane.py", "PdfPane: the Save As onto %s reached %s itself -- it "
-         "is back as it was before the save", None),
         # F1-iii's lines, by outcome (B46).
         # (C)'s C-8 and C-9 lines.
         ("pdfpane.py", "PdfPane: Sublime did not move this save to its temp "
@@ -2398,18 +2378,8 @@ class TestTheSaveNet(unittest.TestCase):
          "this save -- it may not be refused; check %s after it", None),
         ("pdfpane.py", "PdfPane: a save reached this tab under a name it does "
          "not recognise (%s) -- it was refused", None),
-        ("pdfpane.py", "PdfPane: %s was not a PDF after the save; PdfPane "
-         "put back the %d bytes it read before the save -- check the file",
-         None),
-        ("pdfpane.py", "PdfPane: %s could not be put back in full (%s) -- "
-         "check the file", None),
-        ("pdfpane.py", "PdfPane: %s is gone -- nothing put back", None),
         ("pdfpane.py", "PdfPane: could not take %s off this tab -- do not "
          "save it until PdfPane runs again", None),
-        ("pdfpane.py", "PdfPane: another program has %s open -- PdfPane did "
-         "not put anything back", None),
-        ("pdfpane.py", "PdfPane: %s: PdfPane could not write it (read-only or "
-         "denied) -- nothing put back; check the file", None),
         ("viewer.py", "PdfPane: WSL could not make the save's working copy "
          "-- saved in place (slow); the console says why",
          "WSL could not make the save's working copy -- saved in place "
@@ -2490,12 +2460,14 @@ class TestTheSaveNet(unittest.TestCase):
         loaded = _code(self.PDFPANE["plugin_loaded"])
         self.assertLess(loaded.index("V.y_sweep()"),
                         loaded.index("V.with_backend(V.rebuild_views)"))
+        # (C) C-1/C-3: D-12's refusal is gone -- nothing in pdfpane asks
+        # same_identity, and the one identity answer is C-2's, at the post.
         same = {name for name, node in self.PDFPANE.items()
                 if "same_identity" in _refs(node)}
-        self.assertEqual(same, {"PdfPaneListener._save_as_copy"})
-        copy = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
-        self.assertLess(copy.index("savenet.same_identity(target, ours)"),
-                        copy.index("_not_ready(view, ours)"))
+        self.assertEqual(same, set())
+        asked = {name for name, node in self.PDFPANE.items()
+                 if "identity_answer" in _refs(node)}
+        self.assertEqual(asked, {"PdfPaneListener._finish_save_as"})
 
     def test_ix_only_when_every_view_writes_in_place(self):
         """IX's precondition (step 9a; R5, P14's refuted arm): no hold is
@@ -3350,9 +3322,7 @@ class TestTheRetiredGeneration(unittest.TestCase):
                 if isinstance(node, ast.Call) and ast.unparse(
                         node.func).endswith("hold_for_append"):
                     found.append(module)
-        # And F1-iii's belt, whose hold is closed by its own `with`.
-        self.assertEqual(sorted(found), ["pdfpane.py", "renderer.py"])
-        self.assertIn("with held:", _code(_defs(_tree("pdfpane.py"))["put_back"]))
+        self.assertEqual(found, ["renderer.py"])
         apply = _defs(_tree("renderer.py"))["MuPdfBackend._apply_w1"]
         assigns = [n for n in ast.walk(apply) if isinstance(n, ast.Assign)
                    and "hold_for_append" in ast.unparse(n.value)]
@@ -3687,8 +3657,7 @@ STATE = {
                "_TOGGLE_COMMANDS": "constant", "_TOGGLE_IGNORED": "constant",
                "_TOLD": "carried", "_WIDGETS": "restart",
                "_WINDOWS": "restart", "_vim": "restart"},
-    "pdfpane": {"PdfPaneListener._rescue": "restart",
-                "PdfPaneMenuFindCommand.DO": "constant",
+    "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
                 "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
                 "_MENU_TARGET": "restart", "_offered_disable": "restart"},
     "pdftext": {"TYPOGRAPHIC_LIGATURES": "constant",
@@ -3785,7 +3754,7 @@ class TestEveryStateIsClassified(unittest.TestCase):
         self.assertLessEqual(kinds, {"restart", "constant", "carried"})
 
     def test_the_scan_sees_a_class_level_container(self):
-        self.assertIn("PdfPaneListener._rescue", self.found("pdfpane.py"))
+        self.assertIn("PdfPaneMenuFindCommand.DO", self.found("pdfpane.py"))
 
 
 class TestTheMarkAndTheDetach(unittest.TestCase):

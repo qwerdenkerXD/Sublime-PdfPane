@@ -575,6 +575,16 @@ What a save of a PDF tab does now:
     half keeps its snapshot until commit 2. **X-API (C-10), declared:** a write whose destination Sublime fixed
     before the pre, or that does not follow a retarget the name shows, is seen by no check, and nothing is said
     (rows 218 (c) and (f)). Row 221 checks each retarget's mismatch.
+  - **(C), commit 2 (C-1 to C-3, 2026-10-31): every Save As is native.** A Save As onto the PDF under any spelling
+    ("same", "unknown" or "different") is the landed Save As: the copy (the PDF as read at the pre plus his marks)
+    finished at the pre, Sublime's write, the copy over it at the post -- so the PDF ends annotated. D-12's refusal,
+    15e's snapshot, `gap.alias`, `_alias_landed`, `put_back`, `RESCUE_LIMIT` and `savenet.untouched` /
+    `on_local_fixed_volume` are gone. **C-2:** `identity_answer(target, pdf)` is asked once at the post, for every
+    target, before any unlink (a target Sublime created reads "different"), and drives only the lines: "<pdf> is
+    unchanged" for "different" alone; `existed` (the pre's `os.path.exists`) still governs the unlink (row 222).
+    Rows 189 and 214 (a), (b) inverted. **Open until commit 3:** onto a "same"/"unknown" spelling, a copy-over that
+    fails (or an unreadable target) still discards the copy, so the PDF can be left holding page lines (row 222 (g)
+    shows the line); commit 3's C-4 keeps and names the copy.
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

@@ -157,8 +157,8 @@ check("a tab whose file name differs only in case is still ours",
 # 2. the net, for the routes the refusal does not know about
 # ----------------------------------------------------------------------
 listener.on_pre_save(tab)
-check("the net takes no snapshot of a plain save (C-8: the belt is out; the "
-      "pre checks its retarget instead)", tab.id() not in listener._rescue)
+check("the net keeps no snapshot store (C-8: the belt is out; the pre "
+      "checks its retarget instead)", not hasattr(listener, "_rescue"))
 
 # ...and points the tab somewhere else for the length of the write, so the
 # document is never opened for writing at all. File > Save is `save` with
@@ -177,9 +177,8 @@ listener.on_post_save(tab)
 check("the document is untouched and the tab has its name back",
       open(pdf, "rb").read() == ORIGINAL and tab.retargeted == pdf
       and not os.path.exists(decoy))
-check("and the snapshot is not left behind, nor the save's record",
-      tab.id() not in listener._rescue
-      and tab.buffer_id() not in V.SAVES)
+check("and the save's record is not left behind",
+      tab.buffer_id() not in V.SAVES)
 
 
 # And a build where the retarget does not take (C-8): the pre reads the
@@ -195,8 +194,7 @@ check("a divert that does not take: the save is refused in its pre",
 tab.retarget = real_retarget
 listener.on_post_save(tab)
 check("and nothing is held for it afterwards",
-      tab.id() not in listener._rescue
-      and tab.buffer_id() not in V.SAVES)
+      tab.buffer_id() not in V.SAVES)
 
 # A save that never reached the file must not be "restored" over a document
 # that has since changed on disk -- the head is checked, not assumed.
@@ -451,8 +449,8 @@ check("a tab with no file name reaches no flush -- the old default",
 # section 5 runs in savenet_probe.py instead, against the build's model of
 # a hookless close: rows 216 and 217 (the closes, the reload, the clone's
 # pre first or alone, the content routes, the controls, the fault path),
-# 218 (the belt over a BOM PDF and over page lines holding "%PDF") and 219
-# (two clones, over RESCUE_LIMIT, a header with no .pdf name, the orphan
+# 218 (a BOM PDF, and page lines holding "%PDF" -- X-API since (C) took the
+# belt out) and 219 (two clones, a header with no .pdf name, the orphan
 # deciding for a writable clone, no room for a decoy, a read-only .txt).
 
 print()

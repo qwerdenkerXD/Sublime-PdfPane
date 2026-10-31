@@ -395,31 +395,23 @@ With `save_on_focus_lost` on, a close there can also bring up a *Save As*
 dialog for each save Sublime had queued; cancel them.
 
 *File ▸ Save As…* writes a copy with your marks to the file you name, and
-the tab moves onto the copy; the original is not touched, with one
-exception. A Save As onto the PDF's own name in another letter case
-(*Thesis.pdf* for *thesis.pdf*) in a folder that ignores case is a save of
-the PDF: your marks go into it. A Save As onto a spelling of the PDF that no
-file check can tell from another file — `\\wsl$` for `\\wsl.localhost`, a
-hard link inside a WSL folder, `C:\` for its `\\wsl.localhost\…\mnt\c`
-spelling — is looked at once Sublime has written it: if that write reached
-the PDF, PdfPane puts back the copy it kept before the save (on Windows,
-never while another Windows program has the PDF open for writing; its line
-says what it could do, and says "as it was" only where that holds) and
-refuses the Save As with
-*that is thesis.pdf itself -- use ctrl+s to save it, or choose another
-name*. Over 256 MB no copy is kept to put back, and such a Save As writes
-the copy over the PDF itself; if that copy cannot be written, the PDF is
-left holding the empty page lines Sublime wrote there. Onto an existing
-file, Sublime may show its *Unable to save* box although PdfPane's copy then
-lands there: the status bar's line is the true one. Where Sublime did not
+the tab moves onto the copy. A Save As onto the PDF's own name in another
+letter case (*Thesis.pdf* for *thesis.pdf*) in a folder that ignores case is
+a save of the PDF: your marks go into it. A Save As onto the PDF under any
+other name — a hard link, a short 8.3 name, a substituted or mapped drive,
+`\\localhost\c$`, `\\wsl$` for `\\wsl.localhost`, `C:\` for its
+`\\wsl.localhost\…\mnt\c` spelling — is a Save As like any other: Sublime
+writes there, and PdfPane puts the copy (the PDF as it was plus your marks)
+over that write, so the PDF ends holding your marks. The status bar's line
+says the original *is unchanged* only where PdfPane can tell the file you
+named is another file. Onto an existing file, Sublime may show its *Unable
+to save* box although PdfPane's copy then lands there: the status bar's line
+is the true one. Where Sublime did not
 leave its own write at that path — another program holds the file, the
 folder refuses it — PdfPane leaves the file as it is and says so: *the Save
 As did not create X -- nothing was written there*, or *X holds something
 other than the tab's pages -- PdfPane left it as it is*; your marks stay
-unsaved. A Save As onto the PDF itself under another name — a hard link, a
-short 8.3 name, a substituted or mapped drive, `\\localhost\c$` — is
-refused: *that is thesis.pdf itself -- use ctrl+s to save it, or choose
-another name*. A tab holding unsaved marks whose PDF cannot be opened —
+unsaved. A tab holding unsaved marks whose PDF cannot be opened —
 caught mid-compile, missing or encrypted after a restart — stays open with
 them and reads as modified: *PdfPane: Reload* opens it again, and it reopens
 by itself when you come back to it once its file has changed and is

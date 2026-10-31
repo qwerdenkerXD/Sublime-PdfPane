@@ -19,8 +19,10 @@ this module holds:
   * **note_text** -- a note's text as compared, every break a "\\n" (M5),
     and **NEAR_PT**, the one tolerance two read-backs of a mark's rects
     are the same mark within (M3).
-  * **same_identity** -- whether two spellings are one file, by the
-    volume and the file id (D-12), for a Save As onto the PDF itself.
+  * **identity_answer** and **same_identity** -- whether two spellings are
+    one file, by the volume and the file id: "same", "different" or
+    "unknown". (C)'s C-2 asks it once at a Save As's post, for the lines
+    only; it refuses nothing (D-12's refusal is gone).
   * **names_the_pdf** -- whether the file name a tab reports is the
     document's: the exact string, else a fold gate the same on every OS,
     then the filesystem asked by exact names (design 14.23.17.18 D), the
@@ -43,9 +45,9 @@ this module holds:
     own path, which is a zip once installed and a folder two levels short
     unpacked. Both were measured to refuse the write and create nothing.
     Never the document's own folder.
-  * **untouched** and **write_cap** -- the rescue belt's rule: did a save
-    leave the snapshotted PDF as it was (the snapshot, the head, or a header
-    in a file larger than any write of the buffer).
+  * **write_cap** -- the most a write of the buffer's text can be
+    (page_line_bounds' cap). The rescue belt and its rule (untouched) are
+    gone ((C), C-8): the pre checks its retargets instead.
   * **is_pdf_file** -- whether a path is a PDF's, by its extension or a
     header in its first PDF_HEAD bytes (**has_pdf_header**): the save net's
     last route to a buffer of page lines named after a PDF (15g, I1).
@@ -59,9 +61,7 @@ No `sublime` import: tests/test_savenet.py runs every rule here headless.
 """
 
 import hashlib
-import ntpath
 import os
-import re
 
 
 # How far into a file its PDF header is looked for: mutool opens a PDF
@@ -183,20 +183,6 @@ def write_cap(chars):
     return 8 * (chars + 1) + 4
 
 
-def untouched(contents, size, blob, cap):
-    """The belt's rule (the merge review's, 2026-10-25): did a save leave
-    the PDF its snapshot `blob` was taken of untouched? `contents` is the
-    file's first len(blob) + 1 bytes, `size` its size, `cap` the write_cap
-    of the buffer at the snapshot. Untouched when it equals the snapshot;
-    or begins %PDF; or holds a PDF header in its first PDF_HEAD bytes AND
-    is larger than any write of the buffer could be -- so another
-    program's new version of a PDF with junk before its header is his, and
-    page lines holding the find panel's host line for a search of "%PDF",
-    always within the cap, are not."""
-    return (contents == blob or contents.startswith(b"%PDF")
-            or (size > cap and has_pdf_header(contents)))
-
-
 def only_page_lines(target, text, stat=os.stat, opener=open):
     """Does `target` hold nothing but what Sublime's write of `text` could
     have put there (C2)? The Save As outcome: True, PdfPane's finished copy
@@ -264,9 +250,7 @@ def identity_answer(a, b, stat=os.stat, windows=os.name == "nt"):
 
 
 def same_identity(a, b, stat=os.stat, windows=os.name == "nt"):
-    """D-12's refusal: "same" only. "unknown" reads as "different" -- a 9p
-    collision is real -- and a Save As there takes the snapshot instead
-    (15e, identity_answer)."""
+    """identity_answer's "same" only; "unknown" reads as not the same."""
     return identity_answer(a, b, stat, windows) == "same"
 
 
@@ -477,61 +461,6 @@ def hold_for_append(path, create=None, wrap=None):
     except BaseException:
         release(handle)
         raise
-
-
-DRIVE_FIXED = 3                     # GetDriveTypeW: a local fixed disk
-_DRIVE = re.compile(r"^[A-Za-z]:$")
-
-
-def _final_path(fileno):
-    r"""GetFinalPathNameByHandleW of a held file: its path as the volume
-    sees it (\\?\C:\... for a local volume, \\?\UNC\... for a network
-    one). None when it cannot be had."""
-    import ctypes
-    import msvcrt
-    from ctypes import wintypes
-    size = 32768
-    buf = ctypes.create_unicode_buffer(size)
-    got = ctypes.windll.kernel32.GetFinalPathNameByHandleW(
-        wintypes.HANDLE(msvcrt.get_osfhandle(fileno)), buf, size, 0)
-    return buf.value if 0 < got < size else None
-
-
-def _drive_type(root):
-    import ctypes
-    return ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root))
-
-
-def on_local_fixed_volume(path, fileno=None, final_path=None,
-                          drive_type=None, nt=None):
-    r"""Is `path` on a LOCAL FIXED volume (F-3, by construction: an
-    allow-list)? The root is taken from the held handle's final path
-    (`fileno`, GetFinalPathNameByHandleW), else from ntpath.splitdrive of
-    `path`; only a drive letter whose GetDriveTypeW is DRIVE_FIXED is.
-    Everything else is not: any UNC (\\server, \\wsl$, \\wsl.localhost),
-    \\?\UNC\..., //..., a mapped or removable drive. Where a Linux-side
-    writer, a network or another machine can write the file, Windows'
-    share modes promise nothing. Never off Windows. Any failure is False.
-    `final_path`, `drive_type` and `nt` are injectable: the suite runs the
-    rule against modelled platform calls."""
-    if nt is None:
-        nt = os.name == "nt"
-    if not nt:
-        return False
-    try:
-        name = None
-        if fileno is not None:
-            name = (final_path or _final_path)(fileno)
-        if not name:
-            name = path
-        if name.startswith("\\\\?\\"):
-            name = name[4:]                 # \\?\UNC\... leaves no drive
-        drive = ntpath.splitdrive(name)[0]
-        if not _DRIVE.match(drive):
-            return False
-        return (drive_type or _drive_type)(drive + "\\") == DRIVE_FIXED
-    except Exception:
-        return False
 
 
 def refusal_path(package_dir):
