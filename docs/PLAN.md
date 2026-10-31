@@ -447,6 +447,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     drop, a side-bar click) of a declined front tab runs no open route, so the decline stays until a switch or Reload;
     **X-PF-TWIN** two tabs of one PDF are separate tabs: declining one and switching to the other asks again;
     **X-PF-AUTOLIN** auto-open of a linearized locked PDF: its `on_ready` never runs, and the binary tab stays (master).
+    **X-PF-DISCOVER** `_ask` holds the slot before `V.with_backend`: if `discover_backend`'s thread fails to start, the
+    slot stays "probing" (Reload joins it until the next generation).
   - **The C1-C3 review's fixes (`pwfocus/review/c1-c3.md`):** **F1** (class 1): `_answered` on a tab no longer locked
     at his Enter lets go of the slot (`_let_go`, X) -- the dead "shown" ask had turned every later `_front` into a
     join, so "PdfPane: Reload asks for it" was false; row 901 (the review's, ported; the first Reload after must ask).
