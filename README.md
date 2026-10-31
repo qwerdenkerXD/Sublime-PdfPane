@@ -199,8 +199,10 @@ Bind them yourself with `{"fit": "page"}` or `{"fit": "height"}` on
 `pdf_pane_zoom` if you want them under a key.
 
 An encrypted PDF asks for its password as it opens, and asks again if it is
-wrong. Escape keeps its tab open, saying it needs a password; *PdfPane:
-Reload* asks again. It is kept in memory for as long as Sublime runs and
+wrong. A tab of one that is already open -- after a restart, say -- asks
+only when you bring it to the front, one prompt at a time. Escape keeps its
+tab open, saying it needs a password; *PdfPane: Reload* asks again, and so
+does coming back to it from another tab. It is kept in memory for as long as Sublime runs and
 written nowhere.
 Sublime's input panel is the only text prompt a package has and it does not
 mask, so the password is visible while you type it.
@@ -429,7 +431,8 @@ your TEMP folder as `pdfpane-saveas-….pdf`. A tab holding unsaved marks whose 
 caught mid-compile, missing or encrypted after a restart — stays open with
 them and reads as modified: *PdfPane: Reload* opens it again, and it reopens
 by itself when you come back to it once its file has changed and is
-complete. An encrypted one asks for its password in that tab. One
+complete. An encrypted one asks for its password in that tab, when it is
+in front. One
 consequence worth knowing if you run build systems from the keyboard: with a
 PdfPane tab focused, `${file}` is the PDF, not the `.tex` beside it.
 

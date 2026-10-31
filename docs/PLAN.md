@@ -386,6 +386,22 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     the slot's own ask (#11), never closes, and reads the path. Until C4's activation trigger, a tab behind the front
     is asked only by Reload. Boot rows put e.pdf in front; `retired-cancel` now shows X-PF-GEN (the old generation's
     prompt holds the gate; Reload asks). Rows 232 (a)-(k).
+  - **C4 (rev. 5):** the ask follows the focus. **T1:** `on_activated` -> `_activated` after findui's record: a tab's
+    activation (a semi-transient side-bar preview included) clears another view's decline; any non-transient
+    activation schedules `_front(window, activation=True)`; a transient sheet does nothing (#5). **F:** findui's
+    `_FOCUS` holds one more field per window, `("widget", id)`: a widget's activation (`sheet_id() == 0`) sets it, a
+    tab's clears it, `note_inactive` (from the new `on_deactivated`) clears it by id across windows, `forget_window`
+    (and `forget_closed`) drop it; findui's own answers unchanged (findui_probe, its pins). **T3:** Reload on a locked
+    tab (`_explicit`) clears its decline and marks an ask under way explicit, synchronously (#1), then
+    `_front(window, explicit=view)`; no "opening X again" (A2-3). **T4:** `hide_panel` and `show_panel` (#8, RF-3b).
+    **`_front`:** F's stop (no withdraw, no ask but an explicit one; our own prompt focused is the join: "X's password
+    prompt is open below"); the withdraw on an activation's tick only, local to the window; the heal (explicit); the
+    join's lines read ("open below", "checking X's password"); `_declined` (QF2) honoured unless explicit; an explicit
+    act whose tab is not in front says its own line (L). An explicit ask says "PdfPane: checking X" once its probe has
+    started (#4 a), and its refused show "X needs a password -- close the panel, then PdfPane: Reload" (F or the gate,
+    read just then). The cancel declines when no panel is up and the tab is in front. Row 233 (each arm of the
+    design's C4 list); 231 (a) now honours QF2 (declined: Q-ACT's reopen does not ask; Reload does). The model's
+    views say `sheet_id()` and their sheet's transient flags.
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

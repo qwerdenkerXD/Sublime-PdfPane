@@ -172,8 +172,52 @@ _ACTIVE = {}
 # The find panel's input view, per window. Kept rather than looked up:
 # window.views() does not list widgets, so there is no way to find it again
 # once it has been activated -- and it is the only place the query lives.
-_FOCUS = {}             # window id -> "widget" | "tab" | "other"
+_FOCUS = {}             # window id -> "widget" | "tab" | "other"; and
+#                         ("widget", window id) -> the focused widget's
+#                         view id (pwfocus's F: a widget holds the focus)
 _WIDGETS = {}
+
+
+def view_kind(view):
+    """pwfocus (rev. 5): "widget" for a view with sheet_id() == 0 (an input
+    panel, find, the console, an overlay's input, an output panel); "tab"
+    for one whose sheet is not transient -- a semi-transient side-bar
+    preview included (RF-TR a); None for a transient sheet, ignored (RF-TR
+    b), and for a view that cannot say."""
+    try:
+        if view.sheet_id() == 0:
+            return "widget"
+        sheet = view.sheet()
+        if sheet is not None and sheet.is_transient():
+            return None
+    except Exception:
+        return None
+    return "tab"
+
+
+def _note_widget(view, window):
+    """F's one field: a widget's activation records it; a tab's clears it
+    (every measured order deactivates the widget first, #6); a transient
+    sheet's leaves it."""
+    kind = view_kind(view)
+    if kind == "widget":
+        _FOCUS[("widget", window.id())] = view.id()
+    elif kind == "tab":
+        _FOCUS.pop(("widget", window.id()), None)
+
+
+def note_inactive(view):
+    """on_deactivated: the widget it names loses the field, in every window
+    (#6: by id, across windows)."""
+    for key in [key for key, value in _FOCUS.items()
+                if type(key) is tuple and value == view.id()]:
+        _FOCUS.pop(key, None)
+
+
+def focused_widget(window):
+    """F's reader: the id of the widget holding `window`'s focus, or None."""
+    return _FOCUS.get(("widget", window.id())) if window is not None \
+        else None
 
 
 def note_active(view):
@@ -181,6 +225,7 @@ def note_active(view):
     window = view.window()
     if window is None:
         return
+    _note_widget(view, window)
     if is_find_widget(view):
         _WIDGETS[window.id()] = view
         _FOCUS[window.id()] = "widget"
@@ -241,10 +286,24 @@ def find_widget(window):
 
 def forget_window(window):
     if window is not None:
-        _ACTIVE.pop(window.id(), None)
-        _WIDGETS.pop(window.id(), None)
-        _FOCUS.pop(window.id(), None)
-        _WINDOWS.pop(window.id(), None)
+        forget_window_id(window.id())
+
+
+def forget_closed(open_ids):
+    """Every record of a window not in `open_ids` dropped (pwfocus #11)."""
+    held = {key if type(key) is int else key[1] for key in _FOCUS}
+    for window_id in held - set(open_ids):
+        forget_window_id(window_id)
+
+
+def forget_window_id(window_id):
+    """forget_window by the id alone: for a window already closed (pwfocus's
+    _front drops the records of windows no longer open, #11)."""
+    _ACTIVE.pop(window_id, None)
+    _WIDGETS.pop(window_id, None)
+    _FOCUS.pop(window_id, None)
+    _FOCUS.pop(("widget", window_id), None)
+    _WINDOWS.pop(window_id, None)
 
 
 def _view_in(window, view_id):

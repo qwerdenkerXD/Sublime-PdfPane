@@ -375,16 +375,60 @@ def prompt_password(window, path, view):
 # answer or a cancel that is not the latest for its tab writes nothing.
 
 class _Ask:
-    """One ask: a window, the tab, its PDF, and where it is ("probing" or
-    "shown")."""
+    """One ask: a window, the tab, its PDF, where it is ("probing" or
+    "shown"), and whether an explicit act of his owns it (T3: its refusal
+    and its start speak)."""
 
-    def __init__(self, window, view, path):
+    def __init__(self, window, view, path, explicit=False):
         self.window, self.view, self.path = window, view, path
         self.state = "probing"
+        self.explicit = explicit
 
 
 _SLOT = {}          # window id -> the _Ask that window's prompt is for
 _CHECKING = {}      # view id -> the _Ask whose typed answer is being checked
+_declined = None    # the one view id whose prompt he declined (his QF2)
+
+
+def _activated(view):
+    """T1 (pwfocus): an activation. For a tab (a semi-transient preview
+    included), another view's decline is cleared (QF2); then `_front` runs
+    one tick later (P1 a: nothing is shown inside the activation). A
+    transient sheet's activation does nothing (#5). findui's note_active
+    has already fed the focus record."""
+    global _declined
+    kind = findui.view_kind(view)
+    window = view.window()
+    if kind is None or window is None:
+        return
+    if kind == "tab" and _declined is not None and _declined != view.id():
+        _declined = None
+    sublime.set_timeout(lambda: _front(window, activation=True), 0)
+
+
+def _explicit(view):
+    """T3: his explicit act on a locked tab (PdfPane: Reload; PdfPane: Open
+    on its document). Synchronously, before any tick (#1): its decline is
+    cleared, and an ask for it already under way becomes his explicit one;
+    then `_front` runs, explicit, one tick later."""
+    global _declined
+    if _declined == view.id():
+        _declined = None
+    window = view.window()
+    if window is None:
+        return
+    for ask in (_SLOT.get(window.id()), _CHECKING.get(view.id())):
+        if ask is not None and ask.view.id() == view.id():
+            ask.explicit = True
+    sublime.set_timeout(lambda: _front(window, explicit=view), 0)
+
+
+def _own_line(view):
+    """L: a found tab without a loaded Viewer says its OWN line -- its
+    pdfpane_err, else its pdfpane status -- rather than a composed one."""
+    line = view.get_status("pdfpane_err") or view.get_status("pdfpane")
+    if line:
+        sublime.status_message(line)
 
 
 def _front_view(window):
@@ -408,19 +452,45 @@ def _locked_now(view):
             and V.for_view(view) is None and not V.stuck(view))
 
 
-def _front(window, activation=False):
+def _front(window, explicit=None, activation=False):
     """Decide, from the state at this moment, whether `window`'s tab in
-    front is asked (the UI thread). Drops the slots of closed windows; on
-    an activation's tick only, withdraws an ask whose tab is no longer this
-    window's own active sheet (rev. 5: the asked tab leaves the front only
-    by another tab's activation); joins one already running for this tab;
-    else asks the tab in front if it is locked."""
+    front is asked (the UI thread). `explicit`: the view of his explicit act
+    (T3), or None. Steps (design §1): drop closed windows' records; F's stop
+    (a widget holds the focus); on an activation's tick only, withdraw an
+    ask whose tab is no longer this window's own active sheet; the heal
+    (explicit); a join; else ask the tab in front if it is locked and not
+    declined (unless explicit)."""
     live = {w.id() for w in sublime.windows()}
     for wid in [wid for wid in _SLOT if wid not in live]:
         _SLOT.pop(wid, None)
+    findui.forget_closed(live)
     if window is None or window.id() not in live:
         return
     ask = _SLOT.get(window.id())
+    front = _front_view(window)
+    if explicit is not None and (front is None
+                                 or front.id() != explicit.id()):
+        # #7: his act's tab is not the one in front -- it is not asked;
+        # it says its own line (L).
+        return _own_line(explicit)
+    name = os.path.basename(front.settings().get("pdf_pane_path") or "") \
+        if front is not None else ""
+    if findui.focused_widget(window) is not None:
+        # F's stop: a widget holds the focus -- no withdraw, no ask but an
+        # explicit one, whose show is gated (#4 b). Our own prompt up for
+        # the tab in front is the join.
+        ours = (ask is not None and ask.state == "shown"
+                and window.active_panel() == "input"
+                and front is not None and ask.view.id() == front.id())
+        if ours:
+            if explicit is not None:
+                ask.explicit = True
+                sublime.status_message(
+                    "PdfPane: %s's password prompt is open below" % name)
+            return
+        if explicit is None:
+            return
+        activation = False
     if activation and ask is not None:
         sheet = window.active_sheet()
         here = sheet.view() if sheet is not None else None
@@ -432,21 +502,43 @@ def _front(window, activation=False):
             if ask.state == "shown" and window.active_panel() == "input":
                 window.run_command("hide_panel", {"cancel": True})
             ask = None
-    view = _front_view(window)
+    view = front
     if view is None or not _locked_now(view):
         return
-    if ask is not None and ask.view.id() == view.id():
-        return                                  # join: it is under way
+    if explicit is not None and ask is not None \
+            and ask.view.id() == view.id() and ask.state == "shown" \
+            and window.active_panel() != "input":
+        # The heal, a belt (RF-HP found no route here): a shown ask whose
+        # panel is gone is dead.
+        _SLOT.pop(window.id(), None)
+        ask = None
     checking = _CHECKING.get(view.id())
-    if checking is not None:
-        return                                  # join: his answer's check
-    _ask(window, view, view.settings().get("pdf_pane_path"))
+    if (ask is not None and ask.view.id() == view.id()) or checking:
+        # The join: nothing new. An explicit act says the state it read.
+        if explicit is not None:
+            for under_way in (ask, checking):
+                if under_way is not None:
+                    under_way.explicit = True
+            if ask is not None and ask.view.id() == view.id() \
+                    and ask.state == "shown" \
+                    and window.active_panel() == "input":
+                sublime.status_message(
+                    "PdfPane: %s's password prompt is open below" % name)
+            elif checking is not None:
+                sublime.status_message(
+                    "PdfPane: checking %s's password" % name)
+        return
+    if explicit is None and _declined == view.id():
+        return                                  # declined (QF2)
+    _ask(window, view, view.settings().get("pdf_pane_path"),
+         explicit=explicit is not None)
 
 
-def _ask(window, view, path):
+def _ask(window, view, path, explicit=False):
     """A new ask for the tab in front: it takes the slot, and its probe runs
-    once discovery has answered (V.with_backend)."""
-    ask = _SLOT[window.id()] = _Ask(window, view, path)
+    once discovery has answered (V.with_backend; #4 c). An explicit one
+    says "checking X" once its probe has started (#4 a)."""
+    ask = _SLOT[window.id()] = _Ask(window, view, path, explicit)
 
     def ready():
         back = V.backend()
@@ -457,6 +549,9 @@ def _ask(window, view, path):
                 "PdfPane: no renderer to open %s with"
                 % os.path.basename(path))
         _probe(ask, back, None)
+        if ask.explicit:
+            sublime.status_message("PdfPane: checking %s"
+                                   % os.path.basename(path))
 
     V.with_backend(ready)
 
@@ -507,15 +602,21 @@ def _show(ask, back, again=False):
     of anyone's up but an output panel (the gate). A raise is printed, and
     nothing is shown."""
     window, view = ask.window, ask.view
+    name = os.path.basename(ask.path)
     home = view.window()
     if home is None or home.id() != window.id():
         return
     if not (_in_front(view, window) and _locked_now(view)):
         return
     panel = window.active_panel()
-    if panel is not None and not panel.startswith("output."):
+    if findui.focused_widget(window) is not None or (
+            panel is not None and not panel.startswith("output.")):
+        # F or the gate, read just now: an explicit ask says so (#1, #4 b).
+        if ask.explicit:
+            sublime.status_message(
+                "PdfPane: %s needs a password -- close the panel, then "
+                "PdfPane: Reload" % name)
         return
-    name = os.path.basename(ask.path)
     print("PdfPane: asking for the password to %s" % name)
     try:
         # show_input_panel is the only text prompt a package has, and it
@@ -546,6 +647,7 @@ def _cancelled(ask):
     THIS ask (#11): a withdraw's late cancel is not. Never closes (his
     QF1); the verdict's line stands -- unless the PDF is gone: the cancel
     reads the path (#3), and a missing file is said as attach says it."""
+    global _declined
     wid = ask.window.id()
     if _SLOT.get(wid) is not ask:
         return
@@ -553,6 +655,9 @@ def _cancelled(ask):
     view = ask.view
     if not V.live(view):
         return
+    if ask.window.active_panel() is None and _in_front(view, ask.window):
+        _declined = view.id()           # his QF2: until another tab, Reload
+        #                                 or Open
     if not os.path.isfile(ask.path):
         V.say_missing(view, ask.path)
 
@@ -1323,6 +1428,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # document over -- this comes as the close leaves it visible (R46).
         V.adopt_survivor(view)
         findui.note_active(view)
+        _activated(view)                # T1 (pwfocus)
         findui.recheck_vim(view)
         if findui.stale_mark(view):
             findui.trace("a find-prompt mark outlived its prompt -- erased")
@@ -1341,8 +1447,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # out (VI), whichever read brings them.
             view.run_command("revert")
 
+    def on_deactivated(self, view):
+        """F's second clear (pwfocus #6): the widget it names, if any, holds
+        the focus no more."""
+        findui.note_inactive(view)
+
     def on_post_window_command(self, window, command_name, args):
         self._seen(window, "on_post_window_command", command_name)
+        if command_name in ("hide_panel", "show_panel") and window:
+            # T4 (#8, RF-3b): a panel closed or changed -- the gate may be
+            # open now.
+            sublime.set_timeout(lambda: _front(window), 0)
 
     def on_selection_modified(self, view):
         """Where Sublime's find landed, if it landed on the hidden line of a
@@ -4616,6 +4731,10 @@ class PdfPaneReloadCommand(PdfPaneBase):
 
     def run(self, edit):
         if self.viewer() is None:
+            if _locked_now(self.view):
+                # T3 (pwfocus): a locked tab is asked, not reloaded (F11);
+                # its lines are the ask's own (A2-3).
+                return _explicit(self.view)
             path = self.view.settings().get("pdf_pane_path")
             if path:
                 sublime.status_message("PdfPane: opening %s again"

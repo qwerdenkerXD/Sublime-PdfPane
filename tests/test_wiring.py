@@ -3365,6 +3365,29 @@ class TestTheRetiredGeneration(unittest.TestCase):
         body = _code(result)
         self.assertLess(body.index("latest = "), body.index("finally:"))
 
+    def test_the_ask_follows_the_focus(self):
+        """pwfocus C4: T1 in on_activated after findui's record; F's second
+        clear in on_deactivated; T4 on hide_panel and show_panel; T3 in
+        Reload before its "opening X again"; F's reader is findui's one
+        record (no second tracker)."""
+        on = _code(self.PDFPANE["PdfPaneListener.on_activated"])
+        self.assertLess(on.index("findui.note_active(view)"),
+                        on.index("_activated(view)"))
+        self.assertIn("findui.note_inactive(view)",
+                      _code(self.PDFPANE["PdfPaneListener.on_deactivated"]))
+        post = _code(self.PDFPANE["PdfPaneListener.on_post_window_command"])
+        self.assertIn("('hide_panel', 'show_panel')", post)
+        reload = _code(self.PDFPANE["PdfPaneReloadCommand.run"])
+        self.assertLess(reload.index("_explicit(self.view)"),
+                        reload.index("opening %s again"))
+        front = _code(self.PDFPANE["_front"])
+        self.assertIn("findui.focused_widget(window)", front)
+        self.assertIn("findui.forget_closed(live)", front)
+        findui = _defs(_tree("findui.py"))
+        self.assertIn("_note_widget(view, window)",
+                      _code(findui["note_active"]))
+        self.assertIn("sheet_id() == 0", _code(findui["view_kind"]))
+
     def test_only_the_note_panel_keeps_its_text(self):
         """G-3'': the note panel's text is printed after the stop; a
         password panel never prints what was typed."""
@@ -3790,6 +3813,7 @@ STATE = {
                "_WINDOWS": "restart", "_vim": "restart"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
+                "_declined": "restart",
                 "PdfPaneListener.HOLDS": "constant",
                 "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
                 "_MENU_TARGET": "restart", "_offered_disable": "restart"},
