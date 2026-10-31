@@ -2738,7 +2738,7 @@ class TestTheKeptTab(unittest.TestCase):
                     closing.add(name)
         self.assertIn("_open_failed", closing)
         # pwfocus (his QF1): a cancel at a password prompt never closes.
-        self.assertNotIn("_declined_in_place", closing)
+        self.assertNotIn("_cancelled", closing)
         self.assertNotIn("say_missing", closing)
         self.assertNotIn("say_locked", closing)
         self.assertNotIn("kept_cancelled", self.everything())
@@ -2993,7 +2993,10 @@ class TestTheKeptTab(unittest.TestCase):
         given and reopens nothing; `view` has no default."""
         node = self.PDFPANE["prompt_password"]
         self.assertNotIn("open_at", _refs(node))
-        self.assertIn("attach", _refs(node))
+        # pwfocus C3: it decides through _front, and the verdict attaches.
+        self.assertIn("_front", _refs(node))
+        self.assertIn("V.attach(view, password, unlockable=False, "
+                      "on_error=V._kept)", _code(self.PDFPANE["_result"]))
         names = [a.arg for a in node.args.args]
         self.assertEqual(names[:3], ["window", "path", "view"])
         self.assertEqual(len(node.args.defaults), len(names) - 3)
@@ -3328,12 +3331,39 @@ class TestTheRetiredGeneration(unittest.TestCase):
                     passing.append((module, ast.unparse(node.func)))
         self.assertEqual(sorted(passing), [
             ("pdfpane.py", "sublime.set_timeout"),   # unlock's answer (F6)
+            ("pdfpane.py", "sublime.set_timeout"),   # the in-place verdict
             ("pdfpane.py", "sublime.set_timeout"),   # Copy as text's _show
             ("pdfpane.py", "sublime.set_timeout"),   # export: its own line
             ("selfcheck.py", "V.with_backend"),
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout")])
+
+    def test_the_password_prompt_is_shown_only_from_a_verdict(self):
+        """pwfocus C3: the in-place prompt is shown only by _show, reached
+        only from a probe's verdict (_result); _show checks the slot's
+        window, the front and the gate; every exit of _result empties what
+        its ask holds (a finally)."""
+        defs = _defs(_tree("pdfpane.py"))
+        callers = {name for name, node in defs.items()
+                   if any(isinstance(n, ast.Call)
+                          and isinstance(n.func, ast.Name)
+                          and n.func.id == "_show" for n in ast.walk(node))}
+        self.assertEqual(callers, {"_result"})
+        shows = [name for name, node in defs.items()
+                 if any(isinstance(n, ast.Call) and ast.unparse(n.func) ==
+                        "sublime.show_input_panel" for n in ast.walk(node))
+                 and "Password for" in _code(node)]
+        self.assertEqual(sorted(shows), ["_ask_password", "_show"])
+        show = _code(defs["_show"])
+        for part in ("home.id() != window.id()", "_in_front(view, window)",
+                     "_locked_now(view)", "panel.startswith('output.')"):
+            self.assertIn(part, show)
+        result = defs["_result"]
+        tries = [n for n in ast.walk(result) if isinstance(n, ast.Try)]
+        self.assertTrue(tries and tries[0].finalbody)
+        body = _code(result)
+        self.assertLess(body.index("latest = "), body.index("finally:"))
 
     def test_only_the_note_panel_keeps_its_text(self):
         """G-3'': the note panel's text is printed after the stop; a
@@ -3759,6 +3789,7 @@ STATE = {
                "_TOLD": "carried", "_WIDGETS": "restart",
                "_WINDOWS": "restart", "_vim": "restart"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
+                "_SLOT": "restart", "_CHECKING": "restart",
                 "PdfPaneListener.HOLDS": "constant",
                 "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
                 "_MENU_TARGET": "restart", "_offered_disable": "restart"},

@@ -449,7 +449,12 @@ class View:
     def folded_regions(self): return []
     def erase_phantoms(self, k): pass
     def element(self): return None
-    def sheet(self): return None
+    def sheet(self):
+        # Its own sheet (pwfocus's "in front", RF-SH); the input panel's
+        # view (no window) has none here.
+        if self._w is None:
+            return None
+        return types.SimpleNamespace(id=lambda: self._id, view=lambda: self)
     def is_auto_complete_visible(self): return False
     def close(self):
         self.valid = False
@@ -477,12 +482,20 @@ class Window:
         return list(self._views) + (list(self._transient)
                                     if include_transient else [])
     def active_view(self): return self._views[0] if self._views else None
+    def active_sheet(self):
+        # The tab in front: `front` when a row puts one there, else the
+        # active view (pwfocus asks only the tab in front).
+        view = getattr(self, "front", None) or self.active_view()
+        return view.sheet() if view is not None and view.valid else None
     def find_output_panel(self, name): return None
     def create_output_panel(self, name, unlisted=False):
         return View(None, None)
     def project_data(self): return None
     def settings(self): return sublime._Settings()
-    def active_panel(self): return None
+    def active_panel(self):
+        # Our input panel up is "input" (pwfocus's gate); no other panel is
+        # modelled here.
+        return "input" if self.panel is not None else None
     def focus_view(self, v): pass
     def run_command(self, *a): pass
     def show_input_panel(self, caption, initial, on_done, on_change,
@@ -2531,6 +2544,7 @@ elif ROUTE == "retired-cancel":
     # cancel closes now, his QF1.)
     E = encrypted("e.pdf")
     TABE = View(WIN, E)
+    WIN.front = TABE            # pwfocus: only the tab in front is asked
     live().viewer.rebuild_views()
     check("e.pdf locked: its prompt is up", settle(
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
@@ -2539,12 +2553,18 @@ elif ROUTE == "retired-cancel":
     off()
     reload_boot()
     settle(loaded)
-    check("on: a new prompt for e.pdf replaced the old one", settle(
-        lambda: WIN.panel is not None and WIN.panel is not old_panel
-        and "e.pdf" in WIN.panel["caption"], 10),
-        WIN.panel and WIN.panel["caption"])
+    # pwfocus (X-PF-GEN): the old generation's prompt stays up, inert, and
+    # holds the gate -- the new generation shows nothing over it.
+    settle(lambda: WIN.panel is not old_panel, 3)
+    check("on: the old prompt stays up, nothing shown over it (X-PF-GEN)",
+          WIN.panel is old_panel, WIN.panel and WIN.panel["caption"])
+    WIN.escape()
     check("the old prompt's Cancel closed nothing: e.pdf is open",
           TABE.valid)
+    live().pdfpane.PdfPaneReloadCommand(TABE).run(None)
+    check("Reload: the new generation asks for e.pdf", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
+        10), WIN.panel and WIN.panel["caption"])
     WIN.enter(PASSWORD)
     check("the new prompt's answer opens e.pdf in the new generation",
           settle(lambda: getattr(live().viewer.VIEWERS.get(TABE.id()),
@@ -3400,6 +3420,7 @@ elif ROUTE in ("entry-save", "entry-save-noanchor"):
             return out
         live().pdfpane.carry_out = carry_without_place
     TABE = opened(encrypted("e.pdf"), PASSWORD)
+    WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
     TAB1.y = 3000.0
     y = TAB1.y
@@ -3422,6 +3443,7 @@ elif ROUTE == "offon-carried":
     # not -- never held while PdfPane is off -- so e.pdf asks again, and
     # the renderer is found again.
     TABE = opened(encrypted("e.pdf"), PASSWORD)
+    WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
     TAB1.y = 3000.0
     y = TAB1.y
@@ -3445,6 +3467,7 @@ elif ROUTE == "password-never-off":
     # keeps the password; the off that follows strips it from that waiting
     # hand-over too (his S-7: never held while PdfPane is off).
     TABE = opened(encrypted("e.pdf"), PASSWORD)
+    WIN.front = TABE            # pwfocus: only the tab in front is asked
     plant("core/layout.py", *BROKEN)
     reload_boot()                           # vouched, and no core
     check("no core: the hand-over waits, and holds no password (F9: to him "
@@ -3479,6 +3502,7 @@ elif ROUTE == "made-saved":
     # others still cross (M2' C: one raise lost the password, the undo and
     # the place). Here e.pdf's saved marks hold something that is not one.
     TABE = opened(encrypted("e.pdf"), PASSWORD)
+    WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
     live().viewer.VIEWERS[TABE.id()].made = [object()]
     said = console(reload_boot)
@@ -3517,6 +3541,7 @@ elif ROUTE == "13b":
     # from another version, dropped with its line -- the undo is empty, the
     # password asked, as at a restart.
     TABE = opened(encrypted("e.pdf"), PASSWORD)
+    WIN.front = TABE            # pwfocus: only the tab in front is asked
     with_undo(TAB1)
     plant("core/viewer.py", "HANDOFF_FORMAT = 1\n", "HANDOFF_FORMAT = 2\n")
     said = console(lambda: (reload_boot(), settle(loaded)))
@@ -3898,6 +3923,7 @@ elif ROUTE == "boot-edited":
     # edit): not vouched -- the tabs detached on the way and given back,
     # the undo and place carried, the password asked again.
     TABE = opened(encrypted("e.pdf"), PASSWORD)
+    WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
     TAB1.y = 3000.0
     n0 = len(TAB1.retargets)

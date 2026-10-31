@@ -159,43 +159,49 @@ def unlock(window, path, proceed, on_cancel=None):
     V.with_backend(ready)
 
 
+def _verdict(back, path, password):
+    """One geometry() probe of `path` with `password` (None: without one),
+    on the caller's thread: "opens", "needs" (a password, or another one)
+    or "other" (a failure of another kind, said on the console). The one
+    probe of both routes: the open route's unlock and the in-place ask."""
+    try:
+        if password is None:
+            back.geometry(path)
+        else:
+            back.geometry(path, password=password)
+        return "opens"
+    except R.PasswordRequired:
+        # Named through the module and never imported by name: see the
+        # note in viewer.py. `except PasswordRequired` here is what let an
+        # encrypted document open without a prompt -- the class this module
+        # bound at import was the previous one, and the branch below caught
+        # it instead and said "another reason", quoting a message only
+        # PasswordRequired ever produces.
+        return "needs"
+    except Exception as e:
+        # Not this function's failure to report: opening the tab raises the
+        # same thing again, and the Viewer says it in one place -- but which
+        # of the two happened decides whether a prompt appears, so the
+        # reason is worth a line. The class name is in it because the last
+        # time this line printed, the class WAS the answer. Worded by what
+        # this probe carried (A3-5): with his typed password the tab opens
+        # with it, not without one.
+        print("PdfPane: %s: the probe failed for another reason (%s: %s); "
+              "opening %s"
+              % (os.path.basename(path), type(e).__name__, e,
+                 "without a password" if password is None
+                 else "with the password given"))
+        return "other"
+
+
 def _check_password(window, path, back, password, proceed, on_cancel=None,
-                    on_locked=None, acted=False):
-    """One geometry() probe, off the UI thread, and what its answer means.
-    `on_locked()` runs at a "needs a password" answer, before the ask: an
-    in-place tab's locked state is written at that evidence (E). `acted`:
-    an act of his waits on this probe (PdfPane: Open), so a late answer
-    says K-8 as his typed password's does."""
+                    acted=False):
+    """The open route's probe (no tab yet), off the UI thread, and what its
+    answer means. `acted`: an act of his waits on this probe (PdfPane:
+    Open), so a late answer says K-8 as his typed password's does."""
 
     def work():
-        try:
-            if password is None:
-                back.geometry(path)
-            else:
-                back.geometry(path, password=password)
-            wrong = False
-        except R.PasswordRequired:
-            # Named through the module and never imported by name: see the
-            # note in viewer.py. `except PasswordRequired` here is what let
-            # an encrypted document open without a prompt -- the class this
-            # module bound at import was the previous one, and the branch
-            # below caught it instead and said "another reason", quoting a
-            # message only PasswordRequired ever produces.
-            wrong = True
-        except Exception as e:
-            # Not this function's failure to report: opening the tab raises
-            # the same thing again, and the Viewer says it in one place --
-            # but which of the two happened decides whether a prompt appears,
-            # so the reason is worth a line. The class name is in it because
-            # the last time this line printed, the class WAS the answer.
-            # Worded by what this probe carried (A3-5): with his typed
-            # password the tab opens with it, not without one.
-            print("PdfPane: %s: the probe failed for another reason (%s: %s); "
-                  "opening %s"
-                  % (os.path.basename(path), type(e).__name__, e,
-                     "without a password" if password is None
-                     else "with the password given"))
-            wrong = False
+        wrong = _verdict(back, path, password) == "needs"
         # `again` is what tells the reader their password was refused rather
         # than that the document simply wants one: the first probe carries no
         # password, so only a later one can be wrong.
@@ -205,19 +211,15 @@ def _check_password(window, path, back, password, proceed, on_cancel=None,
         def answer():
             if not wrong:
                 return proceed(password)
-            if on_locked is not None:
-                on_locked()
             _ask_password(window, path, back, proceed,
-                          again=password is not None, on_cancel=on_cancel,
-                          on_locked=on_locked)
+                          again=password is not None, on_cancel=on_cancel)
         sublime.set_timeout(answer, 0,
                             late_line=acted or password is not None)
 
     threading.Thread(target=work, daemon=True).start()
 
 
-def _ask_password(window, path, back, proceed, again=False, on_cancel=None,
-                  on_locked=None):
+def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
     name = os.path.basename(path)
     window = window or sublime.active_window()
     if window is None:                          # nothing to ask in
@@ -234,7 +236,7 @@ def _ask_password(window, path, back, proceed, again=False, on_cancel=None,
     sublime.show_input_panel(
         window, "%sPassword for %s:" % ("Wrong password. " if again else "", name), "",
         lambda text: _check_password(window, path, back, text, proceed,
-                                     on_cancel, on_locked),
+                                     on_cancel),
         None,
         on_cancel or (lambda: stays_closed(path)))
 
@@ -356,44 +358,203 @@ def open_at(window, path, page=None, on_ready=None, on_cancel=None):
                                        password=password), on_cancel)
 
 
-def prompt_password(window, path, view, on_error=None, on_cancel=None):
-    """Ask for `path`'s password IN PLACE: the answer attaches `view`, the
-    tab that showed the document locked (save net K2, S3 = B). viewer.py
-    calls this by name, through V._prompt_password, looked up at the call.
-
-    The renderer has already refused the file, so looks_encrypted's tail
-    test is not asked again -- a linearized PDF keeps /Encrypt near its
-    start. The answer's attach passes unlockable=False: one ask per load.
-
-    `on_error` and `on_cancel` are native opening's give back;
-    the save net passes neither: V._kept for a load that still fails, and
-    _declined_in_place for Cancel, which never closes the tab (his QF1).
-    Each "needs a password" answer writes the locked state (E,
-    V.say_locked) before the prompt.
-    """
-    back = V.backend()
-    if back is None:
-        return sublime.status_message(
-            "PdfPane: no renderer to open %s with" % os.path.basename(path))
-    return _check_password(
-        window, path, back, None,
-        lambda password: V.attach(view, password, unlockable=False,
-                                  on_error=on_error or V._kept)
-        if view.is_valid() else None,
-        on_cancel=on_cancel or (lambda: _declined_in_place(view, path)),
-        on_locked=lambda: V.say_locked(view, path)
-        if view.is_valid() else None)
+def prompt_password(window, path, view):
+    """T2 (pwfocus): `view`'s load found `path` locked (_kept wrote it, E)
+    -- ask, if that tab is the one in front. viewer.py calls this by name,
+    through V._prompt_password, looked up at the call. A tab that is not
+    in front is asked when it is (his decision, 2026-10-31)."""
+    _front(window)
 
 
-def _declined_in_place(view, path):
-    """Cancel at an in-place prompt (QF1): the tab stays, never closed --
-    the answer's line ("needs a password -- PdfPane: Reload asks for it")
-    stands. Unless the PDF is gone: the cancel reads the path (#3), and a
-    missing file is said as attach says it, the tab not locked any more."""
-    if not view.is_valid():
+# --------------------------------------------- the password ask (pwfocus)
+#
+# THE RULE (design pwfocus/design.md, rev. 4): a locked tab is asked for
+# its password only while it is in front and has the focus; at most one
+# prompt of ours is up per window. An ask is one object, its identity the
+# key every late callback is checked against (#2, #11): a result, an
+# answer or a cancel that is not the latest for its tab writes nothing.
+
+class _Ask:
+    """One ask: a window, the tab, its PDF, and where it is ("probing" or
+    "shown")."""
+
+    def __init__(self, window, view, path):
+        self.window, self.view, self.path = window, view, path
+        self.state = "probing"
+
+
+_SLOT = {}          # window id -> the _Ask that window's prompt is for
+_CHECKING = {}      # view id -> the _Ask whose typed answer is being checked
+
+
+def _front_view(window):
+    """The tab in front of `window`, if that window is the active one: its
+    active sheet's view (RF-SH: a sheet in front is no tab), or None."""
+    active = sublime.active_window()
+    if active is None or active.id() != window.id():
+        return None
+    sheet = window.active_sheet()
+    return sheet.view() if sheet is not None else None
+
+
+def _in_front(view, window):
+    front = _front_view(window)
+    return front is not None and front.id() == view.id()
+
+
+def _locked_now(view):
+    """Locked, all four: marked so, open, no Viewer, not stuck."""
+    return (view.id() in V._locked and V.live(view)
+            and V.for_view(view) is None and not V.stuck(view))
+
+
+def _front(window, activation=False):
+    """Decide, from the state at this moment, whether `window`'s tab in
+    front is asked (the UI thread). Drops the slots of closed windows; on
+    an activation's tick only, withdraws an ask whose tab is no longer this
+    window's own active sheet (rev. 5: the asked tab leaves the front only
+    by another tab's activation); joins one already running for this tab;
+    else asks the tab in front if it is locked."""
+    live = {w.id() for w in sublime.windows()}
+    for wid in [wid for wid in _SLOT if wid not in live]:
+        _SLOT.pop(wid, None)
+    if window is None or window.id() not in live:
         return
-    if not os.path.isfile(path):
-        V.say_missing(view, path)
+    ask = _SLOT.get(window.id())
+    if activation and ask is not None:
+        sheet = window.active_sheet()
+        here = sheet.view() if sheet is not None else None
+        if here is None or here.id() != ask.view.id():
+            # Withdraw: emptied first, so the cancel it brings is not
+            # current. Local to this window: no active_window() test, so a
+            # window that only lost the focus keeps its prompt (RF-4c).
+            _SLOT.pop(window.id(), None)
+            if ask.state == "shown" and window.active_panel() == "input":
+                window.run_command("hide_panel", {"cancel": True})
+            ask = None
+    view = _front_view(window)
+    if view is None or not _locked_now(view):
+        return
+    if ask is not None and ask.view.id() == view.id():
+        return                                  # join: it is under way
+    checking = _CHECKING.get(view.id())
+    if checking is not None:
+        return                                  # join: his answer's check
+    _ask(window, view, view.settings().get("pdf_pane_path"))
+
+
+def _ask(window, view, path):
+    """A new ask for the tab in front: it takes the slot, and its probe runs
+    once discovery has answered (V.with_backend)."""
+    ask = _SLOT[window.id()] = _Ask(window, view, path)
+
+    def ready():
+        back = V.backend()
+        if back is None:
+            if _SLOT.get(window.id()) is ask:
+                _SLOT.pop(window.id(), None)
+            return sublime.status_message(
+                "PdfPane: no renderer to open %s with"
+                % os.path.basename(path))
+        _probe(ask, back, None)
+
+    V.with_backend(ready)
+
+
+def _probe(ask, back, password):
+    """One geometry() probe off the UI thread; its verdict comes back to
+    _result through a delay-0 hand-off."""
+    path = ask.path
+
+    def work():
+        verdict = _verdict(back, path, password)
+        sublime.set_timeout(lambda: _result(ask, back, password, verdict), 0,
+                            late_line=password is not None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _result(ask, back, password, verdict):
+    """X and E: a probe's verdict. Only the latest ask for the tab writes
+    (#2) -- read before anything is emptied -- and only while the tab is
+    open, has no Viewer and is not stuck; every exit empties what this ask
+    holds, unless it was shown."""
+    wid, view = ask.window.id(), ask.view
+    in_slot = _SLOT.get(wid) is ask
+    latest = in_slot or _CHECKING.get(view.id()) is ask
+    try:
+        if not latest:
+            return
+        if not (V.live(view) and V.for_view(view) is None
+                and not V.stuck(view)):
+            return
+        if verdict == "needs":
+            V.say_locked(view, ask.path)
+            if in_slot:
+                _show(ask, back, again=password is not None)
+            return
+        V.attach(view, password, unlockable=False, on_error=V._kept)
+    finally:
+        if _SLOT.get(wid) is ask and ask.state != "shown":
+            _SLOT.pop(wid, None)
+        if _CHECKING.get(view.id()) is ask:
+            _CHECKING.pop(view.id(), None)
+
+
+def _show(ask, back, again=False):
+    """The prompt, only from a latest "needs a password" verdict of the
+    slot's ask: its tab in its own window, in front, locked, and no panel
+    of anyone's up but an output panel (the gate). A raise is printed, and
+    nothing is shown."""
+    window, view = ask.window, ask.view
+    home = view.window()
+    if home is None or home.id() != window.id():
+        return
+    if not (_in_front(view, window) and _locked_now(view)):
+        return
+    panel = window.active_panel()
+    if panel is not None and not panel.startswith("output."):
+        return
+    name = os.path.basename(ask.path)
+    print("PdfPane: asking for the password to %s" % name)
+    try:
+        # show_input_panel is the only text prompt a package has, and it
+        # does not mask (the README says so).
+        sublime.show_input_panel(
+            window, "%sPassword for %s:" % (
+                "Wrong password. " if again else "", name), "",
+            lambda text: _answered(ask, back, text), None,
+            lambda: _cancelled(ask))
+    except Exception:
+        traceback.print_exc()
+        return
+    ask.state = "shown"
+
+
+def _answered(ask, back, text):
+    """His answer: checked by a probe with it, while the tab is locked --
+    even if the ask is no longer the slot's (RF-EN's order joins it)."""
+    if not _locked_now(ask.view):
+        return
+    ask.state = "probing"
+    _CHECKING[ask.view.id()] = ask
+    _probe(ask, back, text)
+
+
+def _cancelled(ask):
+    """Escape, or any hide of our prompt. Current only while the slot holds
+    THIS ask (#11): a withdraw's late cancel is not. Never closes (his
+    QF1); the verdict's line stands -- unless the PDF is gone: the cancel
+    reads the path (#3), and a missing file is said as attach says it."""
+    wid = ask.window.id()
+    if _SLOT.get(wid) is not ask:
+        return
+    _SLOT.pop(wid, None)
+    view = ask.view
+    if not V.live(view):
+        return
+    if not os.path.isfile(ask.path):
+        V.say_missing(view, ask.path)
 
 
 # --------------------------------------------------------------- internal

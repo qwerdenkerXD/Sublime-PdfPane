@@ -373,6 +373,19 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     (`_check_password`'s `on_locked`), before the prompt; and dropped at its evidence (A1-7): `_kept`'s other failure,
     and `V.say_missing` -- attach's missing-file branch, which the cancel now runs when the PDF is gone (#3: the
     cancel reads the path), so Q-ACT reopens the tab once the file is back. Rows 47, 48 flipped; 231.
+  - **C3:** only the tab in front is asked (`_SLOT`: one ask per window; `_CHECKING`: his answer's check). T2 --
+    `_kept`'s locked load, through `prompt_password` -- runs `_front(window)`: closed windows' slots dropped; on an
+    activation's tick only (rev. 5), an ask whose tab is no longer this window's own `active_sheet()` withdrawn
+    (`hide_panel {cancel}` if shown); a join for the same tab; else a new ask for the tab in front (that window's
+    `active_sheet()`, `active_window()`) if it is locked (in `_locked`, open, no Viewer, not stuck). The probe runs in
+    `V.with_backend` (`_verdict`, shared with the open route). The verdict (`_result`): identity read first -- only
+    the slot's or `_CHECKING`'s ask writes (#2); E's guard (open, no Viewer, not stuck); "needs" writes
+    `say_locked`, then `_show` if it was the slot's; else `attach(..., on_error=V._kept)`; a `finally` empties what the
+    ask holds unless shown (X). `_show` (reached only from `_result`, pinned): the tab in its slot's window, in
+    front, locked, and the gate (`active_panel()` None or `output.*`). The cancel (`_cancelled`) is current only for
+    the slot's own ask (#11), never closes, and reads the path. Until C4's activation trigger, a tab behind the front
+    is asked only by Reload. Boot rows put e.pdf in front; `retired-cancel` now shows X-PF-GEN (the old generation's
+    prompt holds the gate; Reload asks). Rows 232 (a)-(k).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

@@ -249,8 +249,18 @@ class Win:
                 return view
         return None
 
-    def run_command(self, name, args=None): pass
+    def run_command(self, name, args=None):
+        # pwfocus's withdraw: hide_panel {"cancel": true} closes the input
+        # panel up, and Sublime calls its on_cancel (RF-HP).
+        if name == "hide_panel" and PANELS.up is not None:
+            PANELS.cancel()
     def focus_view(self, view): self.active = view
+    def active_sheet(self):
+        # The tab in front (RF-SH): the active view's sheet, while it is open.
+        view = self.active
+        return view.sheet() if view is not None and view.valid else None
+    def active_panel(self):
+        return "input" if PANELS.up is not None else None
 
     def show_input_panel(self, caption, initial, on_done, on_change,
                          on_cancel):
@@ -303,6 +313,9 @@ class View:
     def is_valid(self): return self.valid
     def window(self): return self.win if self.valid else None
     def file_name(self): return self.buf.name
+    def sheet(self):
+        # Its own sheet: a tab's id and view (pwfocus's "in front", RF-SH).
+        return types.SimpleNamespace(id=lambda: self.vid, view=lambda: self)
     def encoding(self):
         return ("Hexadecimal" if getattr(self.buf, "hexadecimal", False)
                 else "UTF-8")
@@ -1602,6 +1615,9 @@ def reset():
         if hasattr(V, table):
             getattr(V, table).clear()
     PANELS.__init__()
+    for table in ("_SLOT", "_CHECKING"):        # pwfocus's asks
+        if hasattr(P, table):
+            getattr(P, table).clear()
     RESOLVED[0] = False
     READ_MS[0] = 20
     for handle in list(WINAPI.handles):
@@ -9198,6 +9214,226 @@ def _():
           and err(view) == "PdfPane: c2 linearized open.pdf needs a password "
           "-- PdfPane: Reload asks for it",
           "view=%s err=%r" % (view and view.valid, view and err(view)))
+
+
+@contextlib.contextmanager
+def held_probes():
+    """pwfocus's probe threads held: each work() is collected, to be run
+    when a row says (the probe's verdict then comes back through the UI
+    queue, as it would)."""
+    works = []
+    real = P.threading
+    P.threading = types.SimpleNamespace(
+        Thread=lambda target, daemon=True: types.SimpleNamespace(
+            start=lambda: works.append(target)))
+    try:
+        yield works
+    finally:
+        P.threading = real
+
+
+def run_probe(work):
+    """A held probe, run now, its verdict delivered."""
+    work()
+    sublime.drain()
+
+
+@row(232)
+def _():
+    # pwfocus C3: only the tab in front is asked; the ask's identity; every
+    # result branch empties; E's guards. (a) A restart with two locked
+    # tabs: only the one in front is asked. (b) The gate: another input
+    # panel up -- nothing of ours shown, the slot empty. (c) Each verdict
+    # empties what its ask holds: the password opens (slot and check
+    # empty); another failure (nothing left). (d) The tab closed while its
+    # probe runs: nothing written. (e) The PDF deleted before its probe:
+    # "not there right now", nothing left. (f) A raise in the verdict's
+    # attach: the slot still emptied. (g) A closed window's slot dropped at
+    # the next decision. (h) A withdrawn ask's verdict writes nothing. (i)
+    # Two probes for one tab, the older one last: it writes nothing, no
+    # second prompt. (j) A "needs a password" verdict after the tab loaded
+    # by another route: nothing written. (k) The show only in the slot's
+    # window. Reverts: every locked tab asked ((a)); no gate ((b)); no
+    # finally ((c), (f)); no liveness guard ((d)); no dead-window drop
+    # ((g)); no identity check ((h), (i)); no E guard ((j)); no window check
+    # ((k)).
+    def clean():
+        return not P._SLOT and not P._CHECKING
+
+    # (a)
+    reset()
+    back_path = encrypted("c3 behind.pdf")
+    front_path = encrypted("c3 front.pdf")
+    front = restored(front_path, 0, clean=True)
+    behind = restored(back_path, 0, clean=True)     # the last to load
+    WIN.active = front                              # but not in front
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    run_for(500)
+    check("row 232 (a) a restart, two locked tabs: only the one in front is "
+          "asked", PANELS.shown == ["Password for c3 front.pdf:"]
+          and behind.id() in V._locked and front.id() in V._locked
+          and err(behind) == "PdfPane: c3 behind.pdf needs a password -- "
+          "PdfPane: Reload asks for it", repr(PANELS.shown))
+    PANELS.answer(PASSWORD)
+    wait_for(lambda: loaded(front), 20)
+    check("row 232 (c) the password opens it: nothing of the ask is left",
+          loaded(front) and clean(), repr((P._SLOT, P._CHECKING)))
+    # (b)
+    reset()
+    path = encrypted("c3 gate.pdf")
+    view = restored(path, 0, clean=True)
+    PANELS.show("Go to page (1-9):", lambda text: None, None)   # not ours
+    rebuilt()
+    wait_for(lambda: P._SLOT, 5)
+    wait_for(lambda: not P._SLOT, 20)                # its verdict came back
+    check("row 232 (b) the gate: another input panel up, nothing of ours "
+          "shown, the slot empty, the line said",
+          PANELS.shown == ["Go to page (1-9):"] and clean()
+          and view.id() in V._locked and "needs a password" in err(view),
+          repr(PANELS.shown))
+    PANELS.cancel()
+    # (c) another failure
+    reset()
+    path = encrypted("c3 other.pdf")
+    view = restored(path, 0, clean=True)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        BACKEND.geometry_fails = True
+        try:
+            run_probe(works[0])
+            tried_once_more(view, STARTS.count(view.id()) - 1)
+        finally:
+            BACKEND.geometry_fails = False
+    check("row 232 (c) another failure: nothing of the ask left, no prompt",
+          clean() and not PANELS.shown and is_kept(view), repr(PANELS.shown))
+    # (d)
+    reset()
+    path = encrypted("c3 closed.pdf")
+    view = restored(path, 0, clean=True)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        V._locked.discard(view.id())
+        view.set_status("pdfpane_err", "")
+        view.valid = False
+        WIN.views_.remove(view)
+        run_probe(works[0])
+    check("row 232 (d) the tab closed while its probe ran: nothing written",
+          clean() and view.id() not in V._locked and not err(view)
+          and not PANELS.shown, repr((err(view), PANELS.shown)))
+    # (e)
+    reset()
+    path = encrypted("c3 deleted.pdf")
+    view = restored(path, 0, clean=True)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        os.remove(path)
+        run_probe(works[0])
+    run_for(500)
+    check("row 232 (e) the PDF deleted before its probe: \"not there right "
+          "now\", not locked, nothing left", clean() and not PANELS.shown
+          and view.id() not in V._locked and "is not there right now"
+          in err(view), repr(err(view)))
+    # (f)
+    reset()
+    path = encrypted("c3 raise.pdf")
+    view = restored(path, 0, clean=True)
+    real_attach = V.attach
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        BACKEND.geometry_fails = True
+
+        def raising(*args, **kwargs):
+            raise RuntimeError("planted (the probe): in the verdict's attach")
+        V.attach = raising
+        try:
+            run_probe(works[0])
+        except RuntimeError:
+            pass
+        finally:
+            V.attach = real_attach
+            BACKEND.geometry_fails = False
+    del RAISED[:]
+    check("row 232 (f) a raise in the verdict's attach: the slot emptied",
+          clean(), repr(P._SLOT))
+    # (g)
+    reset()
+    path = encrypted("c3 window.pdf")
+    view = restored(path, 0, clean=True)
+    other = Win()
+    P._SLOT[other.id()] = P._Ask(other, view, path)
+    sublime._windows.remove(other)
+    P._front(WIN)
+    check("row 232 (g) a closed window's slot dropped at the next decision",
+          other.id() not in P._SLOT, repr(P._SLOT))
+    PANELS.cancel()
+    # (h) and (i)
+    reset()
+    one = encrypted("c3 one.pdf")
+    two = encrypted("c3 two.pdf")
+    first = restored(one, 0, clean=True)
+    second = restored(two, 0, clean=True)
+    with held_probes() as works:
+        WIN.active = first
+        rebuilt()
+        wait_for(lambda: works, 20)
+        old = works[-1]                         # first's probe
+        WIN.active = second
+        P._front(WIN, activation=True)          # first withdrawn; second asked
+        wait_for(lambda: len(works) >= 2, 20)
+        V._locked.discard(first.id())
+        first.set_status("pdfpane_err", "")
+        run_probe(old)
+        check("row 232 (h) a withdrawn ask's verdict writes nothing",
+              first.id() not in V._locked and not err(first)
+              and not PANELS.shown, repr((err(first), PANELS.shown)))
+        V.say_locked(first, one)
+        WIN.active = first
+        P._front(WIN, activation=True)          # first asked again
+        wait_for(lambda: len(works) >= 3, 20)
+        newer = works[-1]
+        stale = works[-2]                       # second's, withdrawn
+        run_probe(newer)
+        shown = list(PANELS.shown)
+        V._locked.discard(second.id())
+        second.set_status("pdfpane_err", "")
+        run_probe(stale)
+    check("row 232 (i) two probes, the older one last: one prompt, and the "
+          "older writes nothing", shown == ["Password for c3 one.pdf:"]
+          and PANELS.shown == shown and second.id() not in V._locked
+          and not err(second), repr((shown, PANELS.shown, err(second))))
+    PANELS.cancel()
+    # (j)
+    reset()
+    path = encrypted("c3 loaded meanwhile.pdf")
+    view = restored(path, 0, clean=True)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        V.attach(view, PASSWORD, unlockable=False)
+        wait_for(lambda: loaded(view), 20)
+        V._locked.discard(view.id())
+        run_probe(works[0])
+    check("row 232 (j) a \"needs\" verdict after the tab loaded another way: "
+          "nothing written, no prompt", loaded(view) and clean()
+          and view.id() not in V._locked and not PANELS.shown,
+          repr(PANELS.shown))
+    # (k)
+    reset()
+    path = encrypted("c3 moved.pdf")
+    view = restored(path, 0, clean=True)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        other = Win()
+        view.win = other                        # dragged to another window
+        run_probe(works[0])
+    check("row 232 (k) the show only in the slot's window: none after a move",
+          not PANELS.shown and clean(), repr(PANELS.shown))
 
 
 @row(219)
