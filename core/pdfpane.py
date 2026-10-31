@@ -124,8 +124,10 @@ def unlock(window, path, proceed, on_cancel=None):
     which is a document that opens and then renders no pages.
 
     `on_cancel` replaces the "stays closed" line Cancel gives: native
-    opening's give back passes its own. The save net's in-place
-    ask for a tab that is already open goes through prompt_password.
+    opening's give back passes its own. This is the route with no tab yet
+    (it asks at once, his QF3). A tab that is already open is never asked
+    here: open_at finds it first, and the in-place ask (_front) asks it only
+    while it is in front.
     """
     name = os.path.basename(path)
     if not looks_encrypted(path):
@@ -341,7 +343,8 @@ def turn_to(window, path, page):
 
 
 def open_at(window, path, page=None, on_ready=None, on_cancel=None):
-    """The one route into a tab: unlock, open, then turn to `page`.
+    """The one route into a tab: a tab already showing the document
+    answers (R7), else unlock and open; then turn to `page`.
 
     `page` is 1-based and works whether the tab is already open or not --
     V.open_pdf calls on_ready either way -- and the jump goes on the back

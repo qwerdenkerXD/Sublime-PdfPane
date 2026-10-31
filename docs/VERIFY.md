@@ -671,11 +671,22 @@ the review.
       Sublime's box → *Reload*. **Working:** dirty throughout; after the
       box, still dirty, and the activation the box hands back gives the
       pages (K7).
-- [ ] [dev rig] **B2, a hot-exit restart with an encrypted marked tab.** The
-      in-place prompt; *Cancel*; a few activations of the tab; *PdfPane:
-      Reload*. **Working:** ONE prompt at the start; Cancel's
+- [ ] [dev rig] **B2, a hot-exit restart with an encrypted marked tab in
+      front.** The in-place prompt; *Cancel*; a few activations of the tab;
+      *PdfPane: Reload*. **Working:** ONE prompt at the start; Cancel's
       re-activation asks nothing; Reload asks; the password opens the same
       tab; `ctrl+s` writes the mark.
+- [ ] [dev rig] **B2b, password prompts on tab focus, on the built package**
+      (his decision 2026-10-31; `docs/PLAN.md`, K2's pwfocus entry). A restart
+      with two locked tabs; a switch to the other; *Reload* from the palette
+      with Find up; *PdfPane: Open* with our prompt focused; a side-bar
+      preview under the prompt; a tab closed while its prompt is up.
+      **Working:** one prompt, for the tab in front only; the switch takes
+      the first prompt down and asks the second; "close the panel, then
+      PdfPane: Reload"; "X's password prompt is open below", no second prompt;
+      the preview takes the prompt down; no raise from an activation of a
+      closed view (`findui.view_kind` has no except: its premise that such a
+      view answers `sheet_id()` is unmeasured).
 - [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
       real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
       then back. **Working:** it reopens only when the file is complete and

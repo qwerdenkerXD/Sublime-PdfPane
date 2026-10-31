@@ -7643,9 +7643,9 @@ _package = sys.modules[__package__]
 
 
 def _prompt_password():
-    """pdfpane.py's prompt_password(window, path, view), which asks for
-    the password of the document a kept tab shows and opens THAT tab with
-    it -- or None while pdfpane.py is not loaded.
+    """pdfpane.py's prompt_password(window, path, view), which hands a kept
+    tab found locked to the in-place ask (asked while it is in front, and
+    the answer opens THAT tab) -- or None while pdfpane.py is not loaded.
 
     Looked up at every call and never kept here. viewer.py cannot import it
     -- pdfpane imports viewer -- and a locked document reaches its failure
@@ -7751,9 +7751,11 @@ def _open_pdf(window, path, transient, on_ready, password=None):
 
 # Q-ACT (his answer yes): a kept tab retries when he activates it, if its
 # file is not locked, has changed since the last failure, and is complete.
-# `_locked`: the views whose last load was refused for a password. Set by
-# _kept BEFORE it asks, so the activation Cancel hands back already sees it
-# (RC-K9(c)); cleared only by a successful _loaded, never by the answer.
+# `_locked`: the views last found to need a password. Written at its
+# evidence (pwfocus E): say_locked, at _kept's locked load BEFORE any ask (so
+# the activation Cancel hands back already sees it, RC-K9(c)) and at a
+# "needs a password" verdict. Cleared at its evidence, never by the answer
+# itself: a successful _loaded, _kept's other failure, say_missing.
 # `_failed_at`: the (mtime_ns, size) the last failed attempt saw, or None
 # for a file that was not there.
 _locked = set()
@@ -7850,7 +7852,8 @@ def _open_failed(view, path, message, unlockable=True):
     """Closes the tab whose document would not open -- one this module
     created a moment ago, or a restored tab -- unless it holds a mark
     (K2) or its document is locked: then it is kept, and a locked one is
-    asked for its password in place (S3 = B), the same tab opening."""
+    asked for its password in place while it is in front (S3 = B; pwfocus),
+    the same tab opening."""
     opening_failed(path)                # reported: an auto-open's end
     held = VIEWERS.get(view.id())
     asks = (unlockable and held is not None and held.locked
@@ -8088,8 +8091,9 @@ def _kept(view, path, message, unlockable=True):
     """A load failed on a tab PdfPane keeps -- a heir, a restored or
     project tab with marks, a Reload, a locked document asked in place:
     keep the tab, its keys and its marks, and say why. Never closes it.
-    A locked one is asked for its password in place, once per
-    `unlockable` (the answer's own attach passes False)."""
+    A locked one goes to the in-place ask, once per `unlockable` (the
+    answer's own attach passes False), which asks only while it is in
+    front."""
     viewer = VIEWERS.pop(view.id(), None)
     if viewer is not None:
         viewer.close()

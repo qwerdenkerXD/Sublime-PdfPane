@@ -199,11 +199,13 @@ Bind them yourself with `{"fit": "page"}` or `{"fit": "height"}` on
 `pdf_pane_zoom` if you want them under a key.
 
 An encrypted PDF asks for its password as it opens, and asks again if it is
-wrong. A tab of one that is already open -- after a restart, say -- asks
-only when you bring it to the front, one prompt at a time. Escape keeps its
-tab open, saying it needs a password; *PdfPane: Reload* asks again, and so
-does coming back to it from another tab. It is kept in memory for as long as Sublime runs and
-written nowhere.
+wrong. A tab of one that is already open — after a restart, say — asks only
+when you bring it to the front, so you enter a password only for the tab you
+want to read, one prompt at a time. Escape keeps the tab open and says it
+needs a password; *PdfPane: Reload* or *PdfPane: Open* asks again, and so does
+coming back to it from another tab. With a panel such as Find or the console
+open, the prompt waits until you close it; *PdfPane: Reload* then says so. The
+password is kept in memory for as long as Sublime runs and written nowhere.
 Sublime's input panel is the only text prompt a package has and it does not
 mask, so the password is visible while you type it.
 
@@ -457,8 +459,8 @@ Sublime for several seconds, and a save that takes more than 120 s — about
 While PdfPane is turned off — disabled, being upgraded, or stopped by an error in its own code — every PdfPane tab
 is taken off its PDF and shows *thesis.pdf (PdfPane is off)* in plain text: a Save All then has nothing it could
 write over your document. When PdfPane is back, each tab gets its name and its pages back. An upgrade, or turning
-PdfPane off and on, keeps each tab's place and its undo; an encrypted PDF asks for its password again, because
-PdfPane never holds a password while it is off.
+PdfPane off and on, keeps each tab's place and its undo; an encrypted PDF asks for its password again when its tab
+is in front, because PdfPane never holds a password while it is off.
 
 A tab whose save was still running at that moment can never finish that save, so the tab gets no pages and
 refuses its saves until Sublime restarts. Its status line says what to do: with marks not yet written, restart

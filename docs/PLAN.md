@@ -166,8 +166,8 @@ are refused, U only for a held one, which stays at its PDF; a stuck T-child tab 
 File ▸ Save and Save All open Sublime's Save As dialog and a build skips it; a WSL program's write over a held
 stuck PDF lands, with Sublime's "changed on disk" box), **X-Y3** (hot_exit off, Don't Save at Exit loses a stuck
 tab's marks), **X-Z** (a held stuck PDF stays held until exit), **X-T′** (a Save As whose gap meets a reload: since (C), **X-SA-GAP**, below),
-**X-PW** (two locked tabs at an off/on show one prompt until the password queue lands), **X-PI** (a password prompt
-open at a vouched reload goes inert), **X-WRITER** (15b declined, F1-ii, his decision 2026-10-30: a save while
+**X-PI** (a password prompt
+open at a vouched reload goes inert: pwfocus's X-PF-GEN), **X-WRITER** (15b declined, F1-ii, his decision 2026-10-30: a save while
 another program writes the PDF sharing reading only is the T-child -- U, its box naming REFUSAL's path, and with
 `save_on_focus_lost` on a close's cascade of Save As dialogs until the writer lets go, as master's "the T-child's
 cascade where IX cannot hold"; nothing is lost and the PDF is never named while the writer can let go of it).
@@ -350,18 +350,19 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   keeps the tab, marks or not (C11). Print says "not open in this tab -- PdfPane: Reload tries again"
   for a keyed tab with no Viewer once discovery has answered (`reader_state`), not "still loading".
 - **K2, PdfPane closes a tab only when it holds no unwritten mark** (`V.may_close`; his S2 = A), and
-  every locked tab is asked for its password in place (his S3 = B). `_open_failed` hands a tab to
-  `_kept` when it may not close or its load was locked; `_kept` records the failure, marks a locked
-  view in `V._locked` BEFORE it asks, says why on the tab, refreshes the save line, runs K0 and asks
-  through `prompt_password(window, path, view)` — which no longer reopens through `open_at` (C18):
-  it probes without `looks_encrypted`'s tail gate, so a linearized encrypted PDF is asked too (F5),
+  a locked tab is asked for its password in place, while it is in front (his S3 = B; pwfocus, below). `_open_failed`
+  hands a tab to `_kept` when it may not close or its load was locked; `_kept` records the failure, marks a locked
+  view in `V._locked` BEFORE any ask, says why on the tab, refreshes the save line, runs K0 and hands it to
+  `prompt_password(window, path, view)` — which does not reopen through `open_at` (C18): the ask
+  probes without `looks_encrypted`'s tail gate, so a linearized encrypted PDF is asked too (F5),
   and its answer attaches THAT tab. Cancel never closes the tab (pwfocus C2, his QF1, below).
   `on_cancel` of `unlock` is native opening's seam; `prompt_password(window, path, view)` takes no
   callbacks since pwfocus C3 (it runs `_front`). The dead `unlockable` chain of `open_at`, `open_pdf` and
   `_open_pdf` went with it (E-9). Wiring pin: every `view.close()` stands behind `may_close` or acts
   on a view PdfPane never keyed.
-- **Password prompts on tab focus (pwfocus, his decision 2026-10-31; design `pwfocus/design.md` rev. 5).** Built
-  commit by commit:
+- **Password prompts on tab focus (pwfocus, his decision 2026-10-31; design `pwfocus/design.md` rev. 5).** A locked
+  tab is asked only while it is in front and has the focus; at most one prompt per window; no queue. Built commit by
+  commit:
   - **C1:** the probe's other-reason console line says what the tab opens with -- "opening without a password" for
     the first probe, "opening with the password given" for his (A3-5); and its answer passes K-8's late line only for
     his typed password and for the probe his PdfPane: Open waits on (`late_line=acted or password is not None`;
@@ -383,8 +384,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     `say_locked`, then `_show` if it was the slot's; else `attach(..., on_error=V._kept)`; a `finally` empties what the
     ask holds unless shown (X). `_show` (reached only from `_result`, pinned): the tab in its slot's window, in
     front, locked, and the gate (`active_panel()` None or `output.*`). The cancel (`_cancelled`) is current only for
-    the slot's own ask (#11), never closes, and reads the path. Until C4's activation trigger, a tab behind the front
-    is asked only by Reload. Boot rows put e.pdf in front; `retired-cancel` now shows X-PF-GEN (the old generation's
+    the slot's own ask (#11), never closes, and reads the path. Boot rows put e.pdf in front; `retired-cancel` now shows X-PF-GEN (the old generation's
     prompt holds the gate; Reload asks). Rows 232 (a)-(k).
   - **C4 (rev. 5):** the ask follows the focus. **T1:** `on_activated` -> `_activated` after findui's record: a tab's
     activation (a semi-transient side-bar preview included) clears another view's decline; any non-transient
@@ -410,6 +410,43 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     page N", #9), at `_open_pdf`'s found branch (no "already open in another window" for such a tab, A3-3) and at the
     forward search's `ready` for a tab with no Viewer -- which returns BEFORE it gives the focus back to the .tex
     (pin #7). Row 234 (a)-(e).
+  - **The facts it stands on** (measured on master 7533032, `pwfocus/rig/README.txt`, 2026-10-31; 3/3 or 6/6):
+    - **P1 (RF-1):** a prompt shown inside `on_activated` loses the focus; one a tick later keeps it. At Escape the
+      input widget deactivates, the tab is activated (4-9 ms), then `on_cancel`. **P2 (RF-2):** held ctrl+Tab and
+      ctrl+PageDown activate every tab passed, 5-13 ms apart. **P3 (RF-3):** find or the console can be up while a
+      click activates the tab; with the palette up a click fires nothing, and its Escape deactivates its widget, then
+      activates the tab. **P4 (RF-4):** at a start only the focused window's front tab is activated.
+    - **RF-3b:** a panel closed with the focus in the tab is seen only by `hide_panel`'s window-command hooks.
+      **RF-4b:** at `_kept`, `active_window()` is the focused window. **RF-4c:** a window switch activates the incoming
+      front tab, or the input widget if a prompt is up there. **RF-5:** a click away, or ctrl+PageDown inside the
+      prompt: the widget deactivates, the next tab is activated, the panel still up; `hide_panel {cancel}` closes it,
+      `on_cancel` 8-9 ms later, no key lost. **RF-EN:** at Enter the widget deactivates, the tab is activated, then
+      `on_done`. **RF-HP:** every hide route gives `on_cancel` within 25 ms, `active_panel()` None inside it (an output
+      panel shown over the prompt: "output.*"). **RF-OV:** every widget pairs an activation with a deactivation; Goto
+      Anything's preview of an OPEN tab fires nothing while `active_view()` and `active_sheet()` follow the row.
+      **RF-SH:** a sheet click fires nothing; `active_view()` is None, `active_sheet()` the sheet. **RF-GEN:** a
+      retired generation's prompt stays up: Enter says K-8, Escape is silent. **RF-LIN:** `looks_encrypted` misses a
+      linearized encrypted PDF, so Open makes a tab and asks in place. **RF-G:** Open on an open document asked
+      needlessly on a loaded tab, and dropped the password on a kept locked one (class 2, fixed by R7).
+    - **Rev. 4's premises, rev. 5's definition of a tab:** **RF-DS:** inside `destroy_output_panel` the focused widget
+      deactivates, then the tab is activated 4-7 ms later: no record goes stale. **RF-PO:** the palette's widget
+      deactivates, the tab is activated, Reload's `run` comes, then the activation's tick before the run's; the Main
+      menu's "Open PDF…" fires no focus event, with `active_panel() == "input"` in `run`. **RF-TR:** a side-bar single
+      click is SEMI-transient (`is_transient()` False) and fires `on_activated`, so it is a tab; Goto Anything's
+      preview of an unopened file is transient, gets `on_load` and fires no activation. **RF-FL:** at a switch between
+      Sublime windows every widget deactivates, and the same one re-activates at the return. **RF-MO:** `open_file` and
+      a side-bar click return the existing view with no `on_load`: an activation if another tab was in front, else
+      nothing. Rev. 5 also put the withdraw on an activation's tick only, from tracing RF-FL.
+  - **Residues of the design, class 3 (declared):** **X-PF-CYCLE** a flash while cycling, no key lost; **X-PF-SHEET** the
+    prompt stays below a sheet until the next tab activation; **X-PF-APP** Alt+Tab to another application is unmeasured
+    (a missed pair is cleared by the next tab activation); **X-PF-LAST** the asked tab closed with no other tab to take
+    the front; **X-PF-RACE** the withdraw within ~10 ms of a foreign input panel replacing ours; **X-PF-MOVE** a dragged
+    tab's prompt stays in the old window; **X-PF-WRONG** "Wrong password." is not repeated after a refused re-ask;
+    **X-PF-GEN** an inert old prompt holds the gate until answered; **X-PF-APPEAR** a tab appearing between R7's look
+    and `_open_pdf`; **X-PF-DECLINE-HP** a foreign `hide_panel` declines; **X-PF-NATIVE** a native open (File ▸ Open, a
+    drop, a side-bar click) of a declined front tab runs no open route, so the decline stays until a switch or Reload;
+    **X-PF-TWIN** two tabs of one PDF are separate tabs: declining one and switching to the other asks again;
+    **X-PF-AUTOLIN** auto-open of a linearized locked PDF: its `on_ready` never runs, and the binary tab stays (master).
   - **The C1-C3 review's fixes (`pwfocus/review/c1-c3.md`):** **F1** (class 1): `_answered` on a tab no longer locked
     at his Enter lets go of the slot (`_let_go`, X) -- the dead "shown" ask had turned every later `_front` into a
     join, so "PdfPane: Reload asks for it" was false; row 901 (the review's, ported; the first Reload after must ask).
