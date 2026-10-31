@@ -2558,9 +2558,20 @@ elif ROUTE == "retired-cancel":
     settle(lambda: WIN.panel is not old_panel, 3)
     check("on: the old prompt stays up, nothing shown over it (X-PF-GEN)",
           WIN.panel is old_panel, WIN.panel and WIN.panel["caption"])
+    # G-7's witness (review F4): no cancel closes anything since QF1, so the
+    # old prompt's cancel is made observable -- e.pdf gone at that moment, a
+    # live cancel would read the path and write "not there right now".
+    with open(E, "rb") as fh:
+        kept_bytes = fh.read()
+    os.unlink(E)
+    TABE.set_status("pdfpane_err", "")
     WIN.escape()
-    check("the old prompt's Cancel closed nothing: e.pdf is open",
-          TABE.valid)
+    check("the old prompt's Cancel did nothing (G-7): no line written, "
+          "e.pdf's tab open", TABE.valid
+          and "not there right now" not in TABE.get_status("pdfpane_err"),
+          TABE.get_status("pdfpane_err"))
+    with open(E, "wb") as fh:
+        fh.write(kept_bytes)
     live().pdfpane.PdfPaneReloadCommand(TABE).run(None)
     check("Reload: the new generation asks for e.pdf", settle(
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
