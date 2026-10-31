@@ -2553,27 +2553,35 @@ class TestTheSaveNet(unittest.TestCase):
                   and not name.endswith("._what_it_holds")}
         self.assertEqual(asking, {"PdfPaneListener._copy_not_over",
                                   "PdfPaneListener._finish_save_as"})
-        # By the tree, not by the first index (R-1): exactly one call in
-        # each, and it lies inside the failure branch.
-        for name, branch in (
-                ("PdfPaneListener._finish_save_as", "not landed"),
+        # By the tree, not by the first index (R-1): exactly these calls,
+        # each inside a failure branch -- the finish's unreadable target
+        # (its `except OSError`) and `if not landed:`, and _copy_not_over's.
+        for name, branches, count in (
+                ("PdfPaneListener._finish_save_as",
+                 ("not landed", "except OSError as e:"), 2),
                 ("PdfPaneListener._copy_not_over",
-                 "answer != 'different' and os.path.exists(target)")):
+                 ("answer != 'different' and os.path.exists(target)",), 1)):
             func = self.PDFPANE[name]
             parents = {child: node for node in ast.walk(func)
                        for child in ast.iter_child_nodes(node)}
             calls = [node for node in ast.walk(func)
                      if isinstance(node, ast.Call)
                      and ast.unparse(node.func) == "self._what_it_holds"]
-            self.assertEqual(len(calls), 1, name)
-            node, inside = calls[0], False
-            while node is not func:
-                node = parents[node]
-                if isinstance(node, ast.If) \
-                        and ast.unparse(node.test) == branch:
-                    inside = True
-            self.assertTrue(inside, "%s: _what_it_holds outside `if %s:`"
-                            % (name, branch))
+            self.assertEqual(len(calls), count, name)
+            for node in calls:
+                inside = False
+                while node is not func:
+                    node = parents[node]
+                    if isinstance(node, ast.If) \
+                            and ast.unparse(node.test) in branches:
+                        inside = True
+                    if isinstance(node, ast.ExceptHandler) and \
+                            ast.unparse(node).startswith(
+                                "except OSError as e:") and \
+                            "except OSError as e:" in branches:
+                        inside = True
+                self.assertTrue(inside, "%s: _what_it_holds outside %r"
+                                % (name, branches))
         write_copy = _code(self.VIEWER["Viewer.write_copy"])
         self.assertIn("sizes.append(os.path.getsize(into))", write_copy)
         for name in ("Viewer.flush_pending", "Viewer.write_copy"):

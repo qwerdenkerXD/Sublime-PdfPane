@@ -2013,7 +2013,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # Unreadable (round 3, landed finding 2): an existing target's
             # \\wsl.localhost\...\mnt\c spelling raises PermissionError at
             # its stat (R34). Its own verdict, never "absent" or "left as it
-            # is": what is there cannot be said.
+            # is": what is there cannot be said. Of the target -- the PDF,
+            # read by its own path, can be (his rule: never inferred from
+            # the other file; the rig's RS-C2 9p arm).
+            if answer != "different":
+                print("PdfPane: could not read %s to check the Save As (%s)"
+                      % (name, e))
+                return self._save_as_left(
+                    view, gap, self._what_it_holds(gap, answer)[0])
             return self._save_as_left(view, gap, (
                 "PdfPane: could not read %s to check the Save As (%s) -- "
                 "PdfPane did not put the copy there; %s may hold the buffer "
@@ -2194,8 +2201,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         pdf = holds(ours)
         said = "%s %s" % (os.path.basename(ours), cls.HOLDS[pdf])
         if answer != "same":
-            said = "%s %s; %s" % (os.path.basename(target),
-                                  cls.HOLDS[holds(target)], said)
+            first = "%s %s" % (os.path.basename(target),
+                               cls.HOLDS[holds(target)])
+            # Two spellings with one leaf saying the same: said once.
+            if first != said:
+                said = "%s; %s" % (first, said)
         if pdf in ("page lines", "part of the copy"):
             return ("PdfPane: %s; your annotated PDF is in %s. Close this "
                     "tab without saving, copy that file over %s, then "

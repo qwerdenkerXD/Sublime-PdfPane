@@ -9037,6 +9037,72 @@ def _():
               % (copies[0], path) in m for m in said), said[-2:])
 
 
+@row(230)
+def _():
+    # The rig's final re-check, folded in. (a) RS-C2's 9p arm: a Save As
+    # onto the PDF's \\wsl.localhost spelling, whose stat and read raise
+    # (identity "unknown"), Sublime's write not landing: the PDF, read by
+    # its own path, is an untouched PDF, and the line says so -- never
+    # "may hold the buffer behind the tab's pages" -- with no advice to copy
+    # over it. (b) Two spellings with one leaf (\\wsl$ and \\wsl.localhost
+    # in the rig; a symlink of the same name here, 9p "unknown"), both 0 B
+    # at the post: "is empty" said once. Reverts: the unreadable branch's
+    # old line ((a)); both clauses said ((b)).
+    reset()
+    path = copy_of("c2 9p.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    before = read(path)
+    target = os.path.join(folder(), "alias 9p.pdf")
+    os.symlink(path, target)
+    UNSTATTABLE.add(target)
+    AFTER_WRITE.append(lambda at, path=path, before=before: at == target and (
+        open(path, "wb").write(before)))          # the 9p write never lands
+
+    def denied(target_, text, real=_only_page_lines, **kwargs):
+        if target_ == target:
+            raise PermissionError(13, "Permission denied (the probe)",
+                                  target_)
+        return real(target_, text, **kwargs)
+    savenet.only_page_lines = denied
+    try:
+        said = save_as(view, target)
+    finally:
+        savenet.only_page_lines = _only_page_lines
+        UNSTATTABLE.clear()
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    check("row 230 (a) an unreadable target, an untouched PDF: the PDF read "
+          "by its own path and said untouched, no advice",
+          read(path) == before and len(copies) == 1 and any(
+              "alias 9p.pdf could not be read; c2 9p.pdf still holds your "
+              "PDF -- PdfPane did not write it; your annotated PDF from this "
+              "Save As is in %s" % copies[0] in m for m in said)
+          and not any("may hold the buffer" in m or "copy that file over"
+                      in m for m in said), said[-2:])
+    reset()
+    path = copy_of("one leaf.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "one leaf.pdf")
+    os.symlink(path, target)
+    NINEP.update((target, path))
+    AFTER_WRITE.append(lambda at: at == target and (
+        open(target, "r+b").truncate(0)))
+    try:
+        said = save_as(view, target)
+    finally:
+        NINEP.clear()
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    check("row 230 (b) two spellings, one leaf, both empty: said once",
+          len(copies) == 1 and any(
+              "PdfPane: one leaf.pdf is empty; your annotated PDF from this "
+              "Save As is in %s" % copies[0] in m for m in said), said[-2:])
+
+
 @row(219)
 def _():
     # The interim master patch (b372141), merged: save_probe section 5's

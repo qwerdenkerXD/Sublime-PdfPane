@@ -653,6 +653,11 @@ What a save of a PDF tab does now:
     229 (rv 9004; two revisions cut past an %%EOF), `test_holds_now_by_the_pre_size` (holds_demo). **R-2, declared:**
     a copy-over cut exactly at `pre_size` leaves the PDF's own bytes, and is reported "still holds your PDF -- PdfPane
     did not write it": the bytes are his PDF's as they were; only "did not write" is not literal.
+  - **(C), the rig's final re-check folded in (2026-10-31).** The "could not read <target> to check the Save As"
+    branch (RS-C2's 9p arm) now reads the PDF by its own path too, for a target that is not "different", and says
+    what it holds, with the advice only for page lines or part of the copy: "alias could not be read; v.pdf still
+    holds your PDF -- PdfPane did not write it; ..." (row 230 (a)). Two spellings with one leaf giving the same
+    clause say it once (class 3; row 230 (b)). The failure-only pin admits the unreadable branch's call by the tree.
   - **(C)'s declared residues.** **X-SA-GAP** (his decision 2026-10-31, in his terms): "If Sublime reloads PdfPane,
     or crashes, in the instant between writing a Save As and PdfPane putting your annotated PDF over it, the file you
     chose holds the tab's page lines instead; if that file was your PDF under another name, your PDF holds them.
