@@ -2023,9 +2023,20 @@ class PdfPaneListener(sublime_plugin.EventListener):
             except OSError:
                 empty = False
             if answer != "different" and os.path.exists(target):
-                # F-B: the target may be the PDF itself -- C-7's wording.
-                return self._save_as_left(view, gap,
-                                          self._pdf_may_hold(gap, answer))
+                # F-C (the narrow review): the target may be the PDF
+                # itself, but it holds NOT what the Save As wrote -- another
+                # program's newer build, say -- so no overwrite step: the
+                # true description, and the pointer to the copy.
+                gap.said = True
+                held = (os.path.basename(ours) if answer == "same"
+                        else name)
+                return self._save_as_left(view, gap, (
+                    "PdfPane: %s is empty -- PdfPane did not put the copy "
+                    "over it" % held if empty else
+                    "PdfPane: %s holds something other than what the Save "
+                    "As wrote -- PdfPane left it as it is" % held)
+                    + "; your annotated PDF from before the Save As is in "
+                    "%s" % made[0])
             return self._save_as_left(view, gap, (
                 "PdfPane: the Save As did not create %s -- nothing was "
                 "written there, and your marks are still unsaved" % name
@@ -2147,9 +2158,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
     @staticmethod
     def _pdf_may_hold(gap, answer):
-        """F-B (the (C) review): a Save As left its target as it is, and
-        the target is not proven another file -- it may be the PDF itself,
-        holding what Sublime wrote. C-7's wording, naming the PDF's own
+        """F-B (the (C) review): the copy did not go over, and the target
+        is not proven another file -- it may be the PDF itself, holding what
+        Sublime wrote (_copy_not_over only: F-C). C-7's wording, naming the PDF's own
         path; "may" where the identity is unknown. The line names the
         copy."""
         target, ours, made = gap.save_as[:3]

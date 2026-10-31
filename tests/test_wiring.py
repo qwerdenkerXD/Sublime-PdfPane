@@ -3345,6 +3345,8 @@ class TestTheRetiredGeneration(unittest.TestCase):
         viewer = _defs(_tree("viewer.py"))
         pdfpane = _defs(_tree("pdfpane.py"))
         self.assertIn("pdf_pane_saveas_copy", _viewer_constant("_HANDED"))
+        # F-C's call 4: the pointer to a kept copy rides with a clone heir.
+        self.assertIn("pdf_pane_saveas_kept", _viewer_constant("_HANDED"))
         leave = _code(pdfpane["_leave_open_saves"])
         self.assertLess(leave.index("V.rest_mark(view"),
                         leave.index("_rest_save_as(view, gap)"))

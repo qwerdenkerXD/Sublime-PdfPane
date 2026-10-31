@@ -8740,8 +8740,9 @@ def _():
     # copy-over failed (a writer at the post) keeps and names its copy on
     # the tab's key; the next plain save replaces the key, but while the
     # copy file is there the key still points to it -- and once the file
-    # is gone, the next save's finish drops the pointer. Revert: the key
-    # erased at every finish (the pointer lost with the copy still there).
+    # is gone, the next save's finish drops the pointer. (b) A clone heir
+    # carries it. Reverts: the key erased at every finish (the pointer lost
+    # with the copy still there); the pointer not handed ((b)).
     reset()
     path = copy_of("c6 n5.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -8770,10 +8771,23 @@ def _():
           len(copies) == 1 and os.path.exists(copies[0])
           and after == "PdfPane: your annotated PDF from the last Save As "
           "is still kept in %s" % copies[0], after[:200])
-    os.unlink(copies[0])
-    menu_save(view)
+    # (b) A clone made now takes the pointer when the original closes on it
+    # (_HANDED, the review's call 4), and its next save keeps pointing.
+    heir = clone(view)
+    close(view, answer="nein")
+    run_for(500)
+    menu_save(heir)
     run_for(2500)
-    gone = view.get_status("pdfpane_saveas") or ""
+    carried = heir.get_status("pdfpane_saveas") or ""
+    check("row 225 (b): a clone heir carries the pointer, and its next save "
+          "still names the kept copy",
+          heir.settings().get("pdf_pane_saveas_kept") == copies[0]
+          and copies[0] in carried, (
+              heir.settings().get("pdf_pane_saveas_kept"), carried[:200]))
+    os.unlink(copies[0])
+    menu_save(heir)
+    run_for(2500)
+    gone = heir.get_status("pdfpane_saveas") or ""
     check("row 225: once the copy is gone, the next save drops the pointer",
           gone == "", gone[:200])
 
@@ -8818,9 +8832,10 @@ def _():
     check("row 226 (rv 9002): after the next save the copy is still there, "
           "and the key points to it", len(copies) == 1
           and os.path.exists(copies[0]) and copies[0] in after, after[:200])
-    # (b) The same through _save_as_left: another program's bytes after
-    # Sublime's page lines on the hard link ("something other than the
-    # tab's pages"): C-7's line again, naming the PDF's own path.
+    # (b) Through _save_as_left: another program's bytes after Sublime's
+    # page lines on the hard link -- not what the Save As wrote, so no
+    # overwrite step (F-C): the true description, the PDF named, and the
+    # pointer to the copy.
     reset()
     path = copy_of("same other.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -8833,13 +8848,55 @@ def _():
     run_for(500)
     copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
               if n.startswith("pdfpane-saveas-")]
-    check("row 226 (b) something other on the PDF itself: C-7's line names "
-          "the PDF's own path, the copy kept", len(copies) == 1 and any(
-              "same other.pdf now holds what the Save As left; your "
-              "annotated PDF is in %s. Close this tab without saving, copy "
-              "that file over %s, then reopen it" % (copies[0], path) in m
-              for m in said) and not any("alias.pdf holds something" in m
-                                         for m in said), said[-2:])
+    check("row 226 (b) something other on the PDF itself: the true "
+          "description, the PDF named, the pointer, no overwrite step (F-C)",
+          len(copies) == 1 and any(
+              "same other.pdf holds something other than what the Save As "
+              "wrote -- PdfPane left it as it is; your annotated PDF from "
+              "before the Save As is in %s" % copies[0] in m for m in said)
+          and not any("copy that file over" in m for m in said), said[-2:])
+
+
+@row(227)
+def _():
+    # The narrow review's rv 9003, adopted (F-C): a Save As onto the PDF
+    # under a hard link ("same"); inside its gap another program writes a
+    # NEW, valid version of the PDF in place (a build). At the post the
+    # target holds neither page lines nor the copy: the line describes it
+    # truly and points to the copy, and never says the PDF holds what the
+    # Save As left, nor tells him to copy the older PDF over the newer one;
+    # the newer build is left. Revert: C-7's line in _save_as_left.
+    reset()
+    path = copy_of("same newer.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "alias.pdf")
+    os.link(path, target)
+    newer = open(FIXTURE, "rb").read()
+
+    def build(at):
+        if at == target:
+            with open(target, "r+b") as fh:
+                fh.write(newer)
+                fh.truncate()
+    AFTER_WRITE.append(build)
+    try:
+        said = save_as(view, target)
+    finally:
+        release_others()
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    check("row 227 (rv 9003): a newer build in the gap: left, said truly, "
+          "the copy pointed to, no overwrite step",
+          read(path) == newer and len(copies) == 1
+          and any("same newer.pdf holds something other than what the Save "
+                  "As wrote -- PdfPane left it as it is; your annotated PDF "
+                  "from before the Save As is in %s" % copies[0] in m
+                  for m in said)
+          and not any("holds what the Save As left" in m
+                      or "copy that file over" in m for m in said),
+          said[-2:])
 
 
 @row(219)

@@ -618,8 +618,13 @@ What a save of a PDF tab does now:
     is not proven "different" (`_copy_not_over`, and `_save_as_left`'s "empty" and "something other" lines), the
     target may be the PDF itself, holding what Sublime wrote, so the line is C-7's, naming the PDF's own path:
     "<pdf> now holds what the Save As left; your annotated PDF is in <copy>. Close this tab without saving, copy that
-    file over <pdf>, then reopen it" -- "may now hold" for "unknown" (row 226, the review's rv 9002, and its arm (b);
-    row 222 (g)).
+    file over <pdf>, then reopen it" -- "may now hold" for "unknown" -- in `_copy_not_over` only (row 226, the
+    review's rv 9002; row 222 (g)). **F-C (the narrow review):** `_save_as_left`'s "empty" and "something other" lines
+    describe a target that is NOT what the Save As wrote (rv 9003: another program's newer build written in place in
+    the gap), so they keep their true description and, for a non-"different" target, add only the pointer: "<pdf>
+    holds something other than what the Save As wrote -- PdfPane left it as it is; your annotated PDF from before the
+    Save As is in <copy>" (and "<pdf> is empty -- PdfPane did not put the copy over it; ..."), no overwrite step
+    (rows 227, 226 (b)). The kept-copy pointer is in `_HANDED`, so a clone heir carries it (row 225 (b)).
   - **(C)'s declared residues.** **X-SA-GAP** (his decision 2026-10-31, in his terms): "If Sublime reloads PdfPane,
     or crashes, in the instant between writing a Save As and PdfPane putting your annotated PDF over it, the file you
     chose holds the tab's page lines instead; if that file was your PDF under another name, your PDF holds them.

@@ -8114,7 +8114,8 @@ SAVE_STATUS = "pdfpane_save"
 # What a clone takes from the original closing on it, besides the keys and
 # the marks.
 _HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert",
-           "pdf_pane_identity", "pdf_pane_saveas_copy")
+           "pdf_pane_identity", "pdf_pane_saveas_copy",
+           "pdf_pane_saveas_kept")
 
 
 def buffer_views(view):
