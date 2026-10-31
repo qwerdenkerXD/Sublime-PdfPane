@@ -9194,7 +9194,7 @@ def _():
     asked, attempts = len(PANELS.shown), STARTS.count(view.id())
     activate(view)
     wait_for(lambda: view.id() in V._locked, 20)
-    run_for(500)
+    answered()
     # pwfocus C4 (his QF2): he declined this tab's prompt, and nothing since
     # was another tab, Reload or Open -- locked again, not asked.
     check("row 231 (a) the file back, his next look: Q-ACT reopens it, "
@@ -9316,7 +9316,7 @@ def _():
     WIN.active = front                              # but not in front
     rebuilt()
     wait_for(lambda: PANELS.shown, 20)
-    run_for(500)
+    answered()
     check("row 232 (a) a restart, two locked tabs: only the one in front is "
           "asked", PANELS.shown == ["Password for c3 front.pdf:"]
           and behind.id() in V._locked and front.id() in V._locked
@@ -9535,6 +9535,17 @@ def said(words):
     return any(words in m for m in STATUS)
 
 
+def answered():
+    """Real time, for a "no prompt" check on an unheld probe (round 2, R2-1):
+    ticks() and run_for() only move the model's clock, so a probe thread may
+    still be running when they return. The ticks, then every ask under way
+    in any window has had its answer delivered."""
+    ticks()
+    wait_for(lambda: not P._CHECKING and not any(
+        ask.state == "probing" for ask in P._SLOT.values()), 20)
+    ticks()
+
+
 @row(233)
 def _():
     # pwfocus C4: activation (T1), the one focus record (F, findui's),
@@ -9552,7 +9563,7 @@ def _():
     L.on_deactivated(INPUT)
     activate(e1)
     PANELS.cancel()
-    ticks()
+    answered()
     check("row 233 P1 b: Escape -- declined, not asked again by the tick",
           len(PANELS.shown) == 1 and P._declined == e1.id()
           and "needs a password" in err(e1), repr(PANELS.shown))
@@ -9624,7 +9635,7 @@ def _():
     L.on_activated(INPUT)
     del STATUS[:]
     P._explicit(e1)
-    ticks()
+    answered()
     check("row 233 #4 b (i): our prompt focused, then his act -- \"open "
           "below\", no second prompt", len(PANELS.shown) == 1 and said(
               "PdfPane: c4 open below.pdf's password prompt is open below"),
@@ -9706,7 +9717,8 @@ def _():
     WIN.active = e1
     L.on_activated(PALETTE)                 # its deactivation never comes
     rebuilt()
-    run_for(1000)
+    wait_for(lambda: e1.id() in V._locked, 20)
+    answered()
     stopped = not PANELS.shown
     activate(e1)
     wait_for(lambda: PANELS.shown, 20)
@@ -9720,7 +9732,8 @@ def _():
     away = FakeWidget(WIN, "console:input")
     L.on_activated(away)
     rebuilt()
-    run_for(1000)
+    wait_for(lambda: e1.id() in V._locked, 20)
+    answered()
     stopped = not PANELS.shown
     away.win = None                         # its window reads none now
     L.on_deactivated(away)
@@ -9795,11 +9808,11 @@ def _():
     L.on_activated(GOTO)
     WIN.active = other                      # the preview, no event
     L.on_post_window_command(WIN, "hide_panel", {})
-    ticks()
+    answered()
     held = PANELS.up is not None
     L.on_deactivated(GOTO)
     activate(e1)                            # he chose e1 again
-    ticks()
+    answered()
     check("row 233 RF-OV: Goto Anything's silent preview -- nothing "
           "withdrawn; the chosen tab decides", held and PANELS.up is not None
           and len(PANELS.shown) == 1, repr(PANELS.shown))
@@ -9896,7 +9909,10 @@ def _():
     V._open_pdf(WIN, path, False, None, password=PASSWORD)
     view = WIN.find_open_file(path)
     wait_for(lambda: loaded(view), 20)
-    printed = console(lambda: (P.open_at(WIN, path), ticks(), run_for(500)))
+    # unlock's probe is in no slot: a real-time wait for a prompt that must
+    # not come.
+    printed = console(lambda: (P.open_at(WIN, path), answered(),
+                               wait_for(lambda: PANELS.shown, 2)))
     check("row 234 (b) Open on a loaded tab: no probe, no prompt (RF-G)",
           not PANELS.shown and "probing the renderer" not in printed
           and loaded(view), repr((PANELS.shown, printed[-200:])))
@@ -9947,12 +9963,17 @@ def _():
     V.say_locked(w2, path)
     del STATUS[:]
     P.open_at(WIN, path)
-    ticks()
-    run_for(500)
-    check("row 234 (d) another window's locked tab: its own line, no prompt",
-          not PANELS.shown and said("PdfPane: c5 elsewhere.pdf needs a "
-                                    "password -- PdfPane: Reload asks for it")
-          and not said("already open in another window"), repr(STATUS))
+    answered()
+    # Real time, on ITS window's panel: that is where a prompt would land.
+    wait_for(lambda: second.panels().shown, 2)
+    check("row 234 (d) another window's locked tab: its own line, no probe, "
+          "no prompt in either window",
+          not PANELS.shown and not second.panels().shown
+          and not said("checking") and said(
+              "PdfPane: c5 elsewhere.pdf needs a password -- PdfPane: Reload "
+              "asks for it")
+          and not said("already open in another window"),
+          repr((second.panels().shown, STATUS)))
     # (e)
     reset()
     path, e1 = locked_front("c5 auto.pdf")
@@ -10212,8 +10233,7 @@ def _():
     L.on_activated(PALETTE)
     L.on_deactivated(PALETTE)
     activate(e1)                            # the palette closed, nothing run
-    ticks()
-    run_for(500)
+    answered()
     check("row 912 (review, QF2) a declined tab: the palette opened and "
           "closed -- still declined, not asked",
           declined and P._declined == e1.id() and len(PANELS.shown) == 1,
@@ -10322,6 +10342,38 @@ def _():
         P.threading = real
     check("row 921 (review, #4 a) no probe started: no \"checking X\"",
           not said("checking r21") and not P._SLOT, repr((STATUS, P._SLOT)))
+
+
+@row(922)
+def _():
+    # The honest model's blind spot: a prompt in ANOTHER window lands in
+    # that window's panels. A locked tab in the window not in front, at its
+    # load and at PdfPane: Open from the window in front: no prompt in
+    # EITHER window (L, #7, THE RULE's "in front").
+    reset()
+    second = Win()
+    path = encrypted("r22 elsewhere.pdf")
+    w2 = restored(path, 0, clean=True)
+    WIN.views_.remove(w2)
+    w2.win = second
+    second.views_.append(w2)
+    second.active = w2
+    rebuilt()
+    wait_for(lambda: w2.id() in V._locked, 20)
+    run_for(500)
+    wait_for(lambda: False, 1)
+    at_load = list(second.panels().shown)
+    P.open_at(WIN, path)
+    ticks()
+    run_for(500)
+    wait_for(lambda: False, 1)
+    at_open = list(second.panels().shown)
+    check("row 922 (review) another window's locked tab: no prompt in its "
+          "own panel, at its load or at Open from here",
+          at_load == [] and at_open == [] and not PANELS.shown,
+          repr((at_load, at_open, PANELS.shown)))
+    second.panels().cancel()
+    sublime._windows.remove(second)
 
 
 @row(235)
