@@ -402,6 +402,14 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     read just then). The cancel declines when no panel is up and the tab is in front. Row 233 (each arm of the
     design's C4 list); 231 (a) now honours QF2 (declined: Q-ACT's reopen does not ask; Reload does). The model's
     views say `sheet_id()` and their sheet's transient flags.
+  - **C5, the open route:** **R7** -- `open_at` takes `os.path.abspath(path)` and asks `V.find_view` first: a found
+    tab answers with no probe and no prompt (RF-G: no needless ask on a loaded tab, no dropped password on a kept
+    one); a locked one is his explicit act's (T3, after `open_pdf`'s focus hand-off), so a declined tab is asked
+    (A3-1); no tab: `unlock` as before (QF3). **L** -- `V.say_own_line`: a found tab without a loaded Viewer says its
+    own line (its `pdfpane_err`, else its `pdfpane` status) at `turn_to` (no more "opened X, but could not turn to
+    page N", #9), at `_open_pdf`'s found branch (no "already open in another window" for such a tab, A3-3) and at the
+    forward search's `ready` for a tab with no Viewer -- which returns BEFORE it gives the focus back to the .tex
+    (pin #7). Row 234 (a)-(e).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

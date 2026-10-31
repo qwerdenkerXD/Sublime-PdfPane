@@ -9841,6 +9841,111 @@ def _():
           PANELS.shown == ["Password for c4 window.pdf:"], repr(PANELS.shown))
 
 
+@row(234)
+def _():
+    # pwfocus C5, the open route (R7, L, A3-1, #7, #9; RF-G). (a) PdfPane:
+    # Open on a kept locked tab he declined: asked in place, once, and the
+    # password reaches THAT tab. (b) Open on a loaded tab (an encrypted PDF
+    # opened with its password): no probe, no prompt. (c) L: Open at a page
+    # on a locked tab, a tab whose PDF is missing and a tab still loading:
+    # each repeats its own line, never "opened X, but could not turn to
+    # page N". (d) Another window's locked tab: its own line, no prompt.
+    # (e) Auto-open of a .pdf whose locked tab is open: the binary tab
+    # closes. Reverts: no R7 ((b): a prompt on a loaded tab); R7 without
+    # T3 ((a): the declined tab not asked); turn_to's old line ((c)); the
+    # old "already open in another window" line ((d)).
+    # (a)
+    reset()
+    path, e1 = locked_front("c5 declined.pdf")
+    PANELS.cancel()                             # declined (QF2)
+    ticks()
+    run_for(500)
+    declined = P._declined == e1.id()
+    asked = len(PANELS.shown)
+    P.open_at(WIN, path)
+    wait_for(lambda: len(PANELS.shown) > asked, 20)
+    once = len(PANELS.shown) == asked + 1
+    PANELS.answer(PASSWORD)
+    wait_for(lambda: loaded(e1), 20)
+    check("row 234 (a) Open on a declined locked tab: asked once in place, "
+          "the password opens THAT tab", declined and once and loaded(e1)
+          and WIN.find_open_file(path) is e1, repr(PANELS.shown))
+    # (b)
+    reset()
+    path = encrypted("c5 loaded.pdf")
+    V._open_pdf(WIN, path, False, None, password=PASSWORD)
+    view = WIN.find_open_file(path)
+    wait_for(lambda: loaded(view), 20)
+    printed = console(lambda: (P.open_at(WIN, path), ticks(), run_for(500)))
+    check("row 234 (b) Open on a loaded tab: no probe, no prompt (RF-G)",
+          not PANELS.shown and "probing the renderer" not in printed
+          and loaded(view), repr((PANELS.shown, printed[-200:])))
+    # (c)
+    reset()
+    path, e1 = locked_front("c5 page locked.pdf")
+    PANELS.cancel()
+    del STATUS[:]
+    P.open_at(WIN, path, page=3)
+    ticks()
+    locked_line = said("PdfPane: c5 page locked.pdf needs a password -- "
+                       "PdfPane: Reload asks for it")
+    PANELS.cancel()
+    reset()
+    path = copy_of("c5 page missing.pdf")
+    view = restored(path, 1)
+    os.remove(path)
+    rebuilt()
+    wait_for(lambda: "is not there right now" in err(view), 20)
+    del STATUS[:]
+    P.open_at(WIN, path, page=3)
+    ticks()
+    missing_line = said("PdfPane: c5 page missing.pdf is not there right "
+                        "now -- PdfPane: Reload when it is back")
+    reset()
+    path = copy_of("c5 page loading.pdf")
+    BACKEND.gate.clear()                        # its load held
+    try:
+        V._open_pdf(WIN, path, False, None)
+        view = WIN.find_open_file(path)
+        del STATUS[:]
+        P.turn_to(WIN, path, 3)
+        loading_line = said("PdfPane: loading c5 page loading.pdf...")
+    finally:
+        BACKEND.gate.set()
+    wait_for(lambda: loaded(view), 20)
+    check("row 234 (c) L: a page on a locked, a missing and a loading tab -- "
+          "each its own line, never \"could not turn to page\"",
+          locked_line and missing_line and loading_line
+          and not said("could not turn to page"),
+          repr((locked_line, missing_line, loading_line, STATUS)))
+    # (d)
+    reset()
+    path = encrypted("c5 elsewhere.pdf")
+    second = Win()
+    w2 = View(Buf(path, "\n"), second)
+    w2.settings().update({"pdf_pane": True, "pdf_pane_path": path})
+    V.say_locked(w2, path)
+    del STATUS[:]
+    P.open_at(WIN, path)
+    ticks()
+    run_for(500)
+    check("row 234 (d) another window's locked tab: its own line, no prompt",
+          not PANELS.shown and said("PdfPane: c5 elsewhere.pdf needs a "
+                                    "password -- PdfPane: Reload asks for it")
+          and not said("already open in another window"), repr(STATUS))
+    # (e)
+    reset()
+    path, e1 = locked_front("c5 auto.pdf")
+    PANELS.cancel()
+    binary = View(Buf(path, "%PDF-1.7 binary\n"), WIN)
+    P.auto_open(binary)
+    ticks()
+    run_for(500)
+    check("row 234 (e) auto-open of a .pdf whose locked tab is open: the "
+          "binary tab closes", not binary.valid and e1.valid,
+          repr((binary.valid, e1.valid)))
+
+
 @row(219)
 def _():
     # The interim master patch (b372141), merged: save_probe section 5's

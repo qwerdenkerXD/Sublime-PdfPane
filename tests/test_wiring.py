@@ -3388,6 +3388,25 @@ class TestTheRetiredGeneration(unittest.TestCase):
                       _code(findui["note_active"]))
         self.assertIn("sheet_id() == 0", _code(findui["view_kind"]))
 
+    def test_the_open_route_on_a_found_tab(self):
+        """pwfocus C5: R7 -- open_at takes the absolute path and looks for a
+        tab first; a found one answers (no unlock), a locked one is his
+        explicit act's (T3). L at its three sites. Pin #7: the forward
+        search's ready returns at a found tab with no Viewer BEFORE it gives
+        the focus back to the .tex."""
+        open_at = _code(self.PDFPANE["open_at"])
+        self.assertLess(open_at.index("os.path.abspath(path)"),
+                        open_at.index("V.find_view(window, path)"))
+        self.assertLess(open_at.index("V.find_view(window, path)"),
+                        open_at.index("unlock(window, path"))
+        self.assertIn("_explicit(found)", open_at)
+        self.assertIn("V.say_own_line(view)", _code(self.PDFPANE["turn_to"]))
+        self.assertIn("say_own_line(existing)",
+                      _code(self.VIEWER["_open_pdf"]))
+        ready = _code(self.PDFPANE["PdfPaneForwardSearchCommand.run"])
+        self.assertLess(ready.index("return V.say_own_line(view)"),
+                        ready.index("window.focus_view(source)"))
+
     def test_only_the_note_panel_keeps_its_text(self):
         """G-3'': the note panel's text is printed after the stop; a
         password panel never prints what was typed."""

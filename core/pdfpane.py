@@ -320,7 +320,9 @@ def turn_to(window, path, page):
     """Put a tab that has just opened on the page a caller asked for."""
     view = V.find_view(window, path) if window is not None else None
     viewer = V.for_view(view) if view is not None else None
-    if viewer is None or viewer.layout is None:
+    if view is not None and (viewer is None or viewer.layout is None):
+        return V.say_own_line(view)     # L (#9, A3-2)
+    if viewer is None:
         return sublime.status_message(
             "PdfPane: opened %s, but could not turn to page %s"
             % (os.path.basename(path), page))
@@ -353,6 +355,19 @@ def open_at(window, path, page=None, on_ready=None, on_cancel=None):
         if on_ready:
             on_ready()
 
+    # R7 (pwfocus; QF3, QF4): a tab already showing the document answers --
+    # no probe, no prompt (RF-G); a locked one is his explicit act's (T3:
+    # its decline cleared, asked when in front, A3-1). No tab: unlock as
+    # before.
+    path = os.path.abspath(path)
+    found = V.find_view(window, path) if window is not None else None
+    if found is not None:
+        # The focus first (open_pdf's hand-off), then his act's tick, which
+        # then finds the tab in front.
+        V.open_pdf(window, path, on_ready=ready)
+        if _locked_now(found):
+            _explicit(found)
+        return
     unlock(window, path,
            lambda password: V.open_pdf(window, path, on_ready=ready,
                                        password=password), on_cancel)
@@ -423,12 +438,6 @@ def _explicit(view):
     sublime.set_timeout(lambda: _front(window, explicit=view), 0)
 
 
-def _own_line(view):
-    """L: a found tab without a loaded Viewer says its OWN line -- its
-    pdfpane_err, else its pdfpane status -- rather than a composed one."""
-    line = view.get_status("pdfpane_err") or view.get_status("pdfpane")
-    if line:
-        sublime.status_message(line)
 
 
 def _front_view(window):
@@ -472,7 +481,7 @@ def _front(window, explicit=None, activation=False):
                                  or front.id() != explicit.id()):
         # #7: his act's tab is not the one in front -- it is not asked;
         # it says its own line (L).
-        return _own_line(explicit)
+        return V.say_own_line(explicit)
     name = os.path.basename(front.settings().get("pdf_pane_path") or "") \
         if front is not None else ""
     if findui.focused_widget(window) is not None:
@@ -3722,6 +3731,12 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             window = source.window() or sublime.active_window()
             view = V.find_view(window, target) if window else None
             viewer = V.for_view(view) if view is not None else None
+            if view is not None and viewer is None:
+                # L, and pin #7: a found tab with no Viewer (locked, kept)
+                # says its own line, and KEEPS the focus -- a locked one is
+                # asked there; keep_focus is not restored. (A loading one
+                # takes the search as before.)
+                return V.say_own_line(view)
             if viewer is None:
                 return sublime.status_message(
                     "PdfPane: could not open %s" % os.path.basename(target))

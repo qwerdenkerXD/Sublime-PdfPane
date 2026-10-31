@@ -7675,6 +7675,17 @@ def _refusal():
     return getattr(listener, "REFUSAL", None)
 
 
+def say_own_line(view):
+    """L (pwfocus): a found tab without a loaded Viewer -- locked, kept for
+    another reason, or still loading -- says its OWN line, its pdfpane_err
+    or else its pdfpane status, rather than a composed one (#9, A3-2, A3-3).
+    True if it had one."""
+    line = view.get_status("pdfpane_err") or view.get_status("pdfpane")
+    if line:
+        sublime.status_message(line)
+    return bool(line)
+
+
 def _open_pdf(window, path, transient, on_ready, password=None):
     if sublime.retired:
         return made_late(path)
@@ -7684,7 +7695,11 @@ def _open_pdf(window, path, transient, on_ready, password=None):
     home = existing.window() if existing is not None else None
     if home is not None:
         home.focus_view(existing)
-        if window is None or home.id() != window.id():
+        held = for_view(existing)
+        if (held is None or held.layout is None) \
+                and say_own_line(existing):
+            pass                # L: not loaded -- its own line says what
+        elif window is None or home.id() != window.id():
             # Already open elsewhere, so that tab answers rather than a
             # second copy of everything behind it. Deliberately not
             # bring_to_front(): the arrangement this happens in is .tex in

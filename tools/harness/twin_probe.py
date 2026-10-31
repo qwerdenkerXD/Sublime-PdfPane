@@ -68,6 +68,7 @@ class FakeView:
     def set_viewport_position(self, p, a): self.y = p[1]
     def text_point(self, r, c): return r * 12
     def set_status(self, k, v): self._st[k] = v
+    def get_status(self, k): return self._st.get(k, "")
     def erase_status(self, k): self._st.pop(k, None)
     def style(self): return {"background": "#303841"}
     def size(self): return 0
