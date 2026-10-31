@@ -273,7 +273,7 @@ class FakeViewer:
         refused (C1, step 8b)."""
         return True
 
-    def write_copy(self, into):
+    def write_copy(self, into, sizes=None):
         """A Save As's copy, written into PdfPane's own temp file before
         Sublime writes the target (v3.13), the tab untouched."""
         self.copied_into = into
@@ -406,7 +406,7 @@ broken.settings().set("pdf_pane_path", pdf)
 
 
 class RefusingViewer(FakeViewer):
-    def write_copy(self, into):
+    def write_copy(self, into, sizes=None):
         raise IOError("no room on device")
 
 

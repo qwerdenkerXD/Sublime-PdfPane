@@ -570,22 +570,49 @@ class TestOnlyPageLines(unittest.TestCase):
         self.assertTrue(savenet.only_page_lines(self.target(b"\n"), self.T))
 
     def test_holds_now(self):
-        """(C) F-C: what a target holds, read: page lines, empty, a
-        complete PDF (a prefix of the copy, as the PDF under an incremental
-        update is), part of the copy, any other PDF, something else."""
+        """(C) F-C: what a file holds, read: page lines, empty, untouched
+        (the copy's first pre-size bytes), part of the copy, any other PDF,
+        something else."""
         pdf = b"%PDF-1.7\n1 0 obj\n%%EOF\n"
         copy = os.path.join(self.dir, "copy.pdf")
         with open(copy, "wb") as fh:
             fh.write(pdf + b"2 0 obj appended\n%%EOF\n")
 
         def holds(data):
-            return savenet.holds_now(self.target(data), self.T, copy)
+            return savenet.holds_now(self.target(data), self.T, copy,
+                                     pre_size=len(pdf))
         self.assertEqual(holds(self.T.encode()), "page lines")
         self.assertEqual(holds(b""), "empty")
-        self.assertEqual(holds(pdf), "a PDF")
+        self.assertEqual(holds(pdf), "untouched")
         self.assertEqual(holds(pdf[:10]), "part of the copy")
         self.assertEqual(holds(b"%PDF-1.5 someone else's half"), "a PDF")
         self.assertEqual(holds(b"their own bytes"), "something else")
+
+    def test_holds_now_by_the_pre_size(self):
+        """(C) F-E (the narrow review's holds_demo): an old PDF of two
+        revisions, the copy a third. Untouched only at exactly the pre's
+        size and bytes; a copy-over cut past any %%EOF, or inside the first
+        revision, is part of the copy -- the %%EOF test comes after."""
+        rev1 = b"%PDF-1.7\n" + b"1 0 obj <<>> endobj\n" * 200 + \
+            b"trailer <<>>\n%%EOF\n"
+        rev2 = b"2 0 obj <</Annot (saved mark)>> endobj\n" * 100 + \
+            b"trailer <<>>\n%%EOF\n"
+        rev3 = b"3 0 obj <</Annot (new mark)>> endobj\n" * 100 + \
+            b"trailer <<>>\n%%EOF\n"
+        copy = os.path.join(self.dir, "copy.pdf")
+        with open(copy, "wb") as fh:
+            fh.write(rev1 + rev2 + rev3)
+        pre = len(rev1 + rev2)
+
+        def holds(data):
+            return savenet.holds_now(self.target(data), "\n" * 9, copy,
+                                     pre_size=pre)
+        self.assertEqual(holds(rev1 + rev2), "untouched")
+        self.assertEqual(holds(rev1 + (rev2 + rev3)[:300]),
+                         "part of the copy")
+        self.assertEqual(holds(rev1[:2000]), "part of the copy")
+        self.assertEqual(holds(rev1 + rev2 + rev3[:300]), "part of the copy")
+        self.assertEqual(holds(b"%PDF-1.5 a newer build\n%%EOF\n"), "a PDF")
 
     def test_no_host_line_arms(self):
         """check-2 F2: a BOM is the +4; UTF-16's NULs are in the set; a

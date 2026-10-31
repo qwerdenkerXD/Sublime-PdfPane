@@ -2162,8 +2162,8 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(copy.index("V.read_back_in_flight(view)"),
                         copy.index("viewer.buffer_is_ours()"))
         self.assertLess(copy.index("viewer.buffer_is_ours()"),
-                        copy.index("viewer.write_copy(made)"))
-        self.assertLess(copy.index("viewer.write_copy(made)"),
+                        copy.index("viewer.write_copy(made, sizes)"))
+        self.assertLess(copy.index("viewer.write_copy(made, sizes)"),
                         copy.index("view.substr("))
         self.assertIn("_not_ready(view, ours)", copy)
         finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
@@ -2539,6 +2539,30 @@ class TestTheSaveNet(unittest.TestCase):
             ("selfcheck.py", "_write_probe"), ("viewer.py", "_scheme_file"),
             ("viewer.py", "save_places")})
 
+    def test_the_extra_reads_happen_only_on_failure(self):
+        """His condition (F-D/F-E, 2026-10-31): reading what the target and
+        the PDF hold (savenet.holds_now) happens only where a Save As failed
+        or was left -- _what_it_holds, from _copy_not_over and from the
+        finish's not-landed branch, before the copy-over -- never on a
+        normal save; the pre's size comes from PdfPane's own copy."""
+        callers = {name for name, node in self.PDFPANE.items()
+                   if "holds_now" in _refs(node)}
+        self.assertEqual(callers, {"PdfPaneListener._what_it_holds"})
+        asking = {name for name, node in self.PDFPANE.items()
+                  if "_what_it_holds" in _refs(node)
+                  and not name.endswith("._what_it_holds")}
+        self.assertEqual(asking, {"PdfPaneListener._copy_not_over",
+                                  "PdfPaneListener._finish_save_as"})
+        finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
+        self.assertLess(finish.index("if not landed:"),
+                        finish.index("self._what_it_holds(gap, answer)"))
+        self.assertLess(finish.index("self._what_it_holds(gap, answer)"),
+                        finish.index("savenet.copy_over(made[0], target)"))
+        write_copy = _code(self.VIEWER["Viewer.write_copy"])
+        self.assertIn("sizes.append(os.path.getsize(into))", write_copy)
+        for name in ("Viewer.flush_pending", "Viewer.write_copy"):
+            self.assertNotIn("holds_now", _code(self.VIEWER[name]), name)
+
     def test_each_retarget_of_the_pre_is_checked_and_no_belt(self):
         """C-8 (the belt out): the divert's retarget checked by
         names_a_decoy right after it and before the flush, refused on a
@@ -2870,7 +2894,7 @@ class TestTheKeptTab(unittest.TestCase):
         """VIII: write_copy in on_pre_save, before the Save As is
         registered; on_post_save adopts only the finished copy."""
         body = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
-        self.assertLess(body.index(".write_copy(made)"),
+        self.assertLess(body.index(".write_copy(made, sizes)"),
                         body.index("gap.save_as ="))
         finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
         self.assertEqual(finish.count("flush_pending("), 1)
@@ -3704,6 +3728,7 @@ STATE = {
                "_TOLD": "carried", "_WIDGETS": "restart",
                "_WINDOWS": "restart", "_vim": "restart"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
+                "PdfPaneListener.HOLDS": "constant",
                 "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
                 "_MENU_TARGET": "restart", "_offered_disable": "restart"},
     "pdftext": {"TYPOGRAPHIC_LIGATURES": "constant",

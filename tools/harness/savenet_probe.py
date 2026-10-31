@@ -4351,8 +4351,8 @@ def _():
     copies = []
     for viewer in (wa, wb):
         real = viewer.write_copy
-        viewer.write_copy = (lambda into, real=real:
-                             copies.append(into) or real(into))
+        viewer.write_copy = (lambda into, sizes=None, real=real:
+                             copies.append(into) or real(into, sizes))
     menu_save(a)
     run_for(2500)
     check("row 157: twins' Save As: one copy, landed at the target with "
@@ -5613,8 +5613,8 @@ def save_as_oracle(row, target):
 
 def copy_over_fails(how):
     """The finished copy's byte copy over Sublime's write fails (C4; C-5's
-    savenet.copy_over): at the open, part way, or after its last byte. Only
-    that copy."""
+    savenet.copy_over): at the open, part way, after its last byte, or --
+    `how` a number -- after that many bytes. Only that copy."""
     mod = P.savenet
     real = mod.copy_over
 
@@ -5624,6 +5624,7 @@ def copy_over_fails(how):
         data = read(copy)
         with open(target, "wb") as fh:
             fh.write(data if how == "after the last byte"
+                     else data[:how] if isinstance(how, int)
                      else data[:len(data) // 2])
         raise OSError(28, "No space left on device (the probe)")
     mod.copy_over = copy_over
@@ -5827,9 +5828,9 @@ def _():
             fh.write(b"%PDF-1.4 placeholder\n" * 3)
         real = viewer.write_copy
 
-        def their_change(into, real=real, target=target, source=source,
-                         name=name):
-            done = real(into)
+        def their_change(into, sizes=None, real=real, target=target,
+                         source=source, name=name):
+            done = real(into, sizes)
             # Their program writes the target, and keeps it open for writing.
             if source:
                 shutil.copyfile(source, target)
@@ -8489,8 +8490,8 @@ def _():
         different = case[:3] in ("(a)", "(b)", "(f)", "(h)")
         if case.startswith("(g)"):
             # F-B: onto the PDF itself, C-7's line naming its own path.
-            done = any("%s now holds the tab's page lines from this Save "
-                       "As" % os.path.basename(path) in m and "copy that "
+            done = any("%s holds the tab's page lines;" %
+                       os.path.basename(path) in m and "copy that "
                        "file over %s" % path in m for m in said)
         elif "fails" in case:
             done = any("could not write target.pdf" in m for m in said)
@@ -8821,9 +8822,9 @@ def _():
               if n.startswith("pdfpane-saveas-")]
     check("row 226 (rv 9002): the copy kept, and C-7's line names the "
           "PDF's own path", len(copies) == 1 and any(
-              "same fail.pdf now holds the tab's page lines from this Save "
-              "As; your annotated PDF is in %s. Close this tab without "
-              "saving, copy that file over %s, then reopen it"
+              "same fail.pdf holds the tab's page lines; your annotated "
+              "PDF is in %s. Close this tab without saving, copy that file "
+              "over %s, then reopen it"
               % (copies[0], path) in m for m in said)
           and not is_pdf_any(path), said[-2:])
     check("row 226 (RS-C4): the tab reads dirty over its pending mark",
@@ -8858,8 +8859,8 @@ def _():
     check("row 226 (b) something else on the PDF itself: what it holds, "
           "the PDF named, the pointer, no overwrite step (F-C)",
           len(copies) == 1 and any(
-              "same other.pdf holds something else -- PdfPane left it as it "
-              "is; your annotated PDF from this Save As is in %s" % copies[0]
+              "same other.pdf holds something else; your annotated PDF from "
+              "this Save As is in %s" % copies[0]
               in m for m in said)
           and not any("copy that file over" in m for m in said), said[-2:])
 
@@ -8897,8 +8898,8 @@ def _():
     check("row 227 (rv 9003): a newer build in the gap: left, said truly, "
           "the copy pointed to, no overwrite step",
           read(path) == newer and len(copies) == 1
-          and any("same newer.pdf still holds a PDF -- PdfPane did not write "
-                  "it; your annotated PDF from this Save As is in %s"
+          and any("same newer.pdf holds a PDF that PdfPane did not write; "
+                  "your annotated PDF from this Save As is in %s"
                   % copies[0] in m for m in said)
           and not any("holds what the Save As left" in m
                       or "copy that file over" in m for m in said),
@@ -8948,15 +8949,14 @@ def _():
         if case.startswith("(c)"):
             check("row 228 (c) part way: \"part of PdfPane's copy\", the "
                   "advice to copy it over", len(copies) == 1 and any(
-                      "%s now holds part of PdfPane's copy, not a whole PDF; "
+                      "%s holds part of PdfPane's copy, not a whole PDF; "
                       "your annotated PDF is in %s. Close this tab without "
                       "saving, copy that file over %s, then reopen it" % (
                           os.path.basename(path), copies[0], path) in m
                       for m in said), said[-2:])
             continue
-        words = ("still holds a PDF -- PdfPane did not write it"
-                 if case.startswith("(a)") else
-                 "is empty -- PdfPane left it as it is")
+        words = ("still holds your PDF -- PdfPane did not write it"
+                 if case.startswith("(a)") else "is empty")
         check("row 228 %s: the line says what the PDF holds, the copy "
               "pointed to, no overwrite advice" % case,
               len(copies) == 1
@@ -8967,6 +8967,74 @@ def _():
                       for m in said)
               and not any("copy that file over" in m for m in said),
               said[-2:])
+
+
+@row(229)
+def _():
+    # The narrow review's rv 9004 and holds_demo, adopted (F-D, F-E; his
+    # rule: a message never infers one file's state from the other's).
+    # (a) A Save As onto a DIFFERENT file of unknown identity (9p, as every
+    # \\wsl.localhost file) whose copy-over fails at the open: the target
+    # holds the page lines, the PDF is intact. Both are read by their own
+    # paths and named with what each holds; no advice to copy over the
+    # intact PDF; the read-back runs (no "changed on disk" box, row 140).
+    # (b) A PDF of two revisions (a saved mark), a Save As onto it under a
+    # hard link, the copy-over cut 300 bytes past the PDF's own end -- just
+    # past a %%EOF: "part of PdfPane's copy", and the advice. Reverts: the
+    # target-only read ((a)); the %%EOF test before the prefix test ((b)).
+    reset()
+    path = copy_of("unk diff.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    before = read(path)
+    target = os.path.join(folder(), "his choice.pdf")
+    shutil.copyfile(SMALL, target)              # an existing file he named
+    NINEP.update((target, path))
+    undo = copy_over_fails("at the open")
+    try:
+        said = save_as(view, target)
+    finally:
+        undo()
+        NINEP.clear()
+        release_others()
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    check("row 229 (a) (rv 9004) an unknown different target: each file "
+          "named with what it holds, no advice over the intact PDF",
+          read(path) == before and len(copies) == 1 and any(
+              "his choice.pdf holds the tab's page lines; unk diff.pdf still "
+              "holds your PDF -- PdfPane did not write it; your annotated PDF "
+              "from this Save As is in %s" % copies[0] in m for m in said)
+          and not any("copy that file over" in m for m in said), said[-2:])
+    reset()
+    path = copy_of("two revisions.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    menu_save(view)                     # the PDF's second revision
+    run_for(2500)
+    viewer = V.for_view(view)
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+    size = len(read(path))
+    target = os.path.join(folder(), "alias.pdf")
+    os.link(path, target)
+    undo = copy_over_fails(size + 300)
+    try:
+        said = save_as(view, target)
+    finally:
+        undo()
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    check("row 229 (b) two revisions, the copy-over cut 300 B past the PDF's "
+          "end: \"part of PdfPane's copy\", the advice",
+          annots(path) >= 1 and len(read(path)) == size + 300
+          and len(copies) == 1 and any(
+              "two revisions.pdf holds part of PdfPane's copy, not a whole "
+              "PDF; your annotated PDF is in %s. Close this tab without "
+              "saving, copy that file over %s, then reopen it"
+              % (copies[0], path) in m for m in said), said[-2:])
 
 
 @row(219)

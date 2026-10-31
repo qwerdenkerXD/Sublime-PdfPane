@@ -4035,7 +4035,7 @@ class Viewer:
             self.repaint_pages(pages)
         self.update_status()
 
-    def write_copy(self, into):
+    def write_copy(self, into, sizes=None):
         """A Save As copy at `into`, the pending marks written into it, and
         the tab left exactly as it was (as a print's copy is): the part of
         a Save As that can fail. Returns write_pending's four (written,
@@ -4046,6 +4046,11 @@ class Viewer:
         # against it, and a copy that arrives with an mtime other than the
         # document's would reload the tab against its own write.
         shutil.copy2(self.path, into)
+        if sizes is not None:
+            # The PDF's size as copied, from PdfPane's own copy (no read of
+            # his file): the copy begins with exactly these bytes, which is
+            # how a failed Save As tells an untouched PDF (holds_now).
+            sizes.append(os.path.getsize(into))
         # copy2 copies the mode too: a read-only PDF gave a read-only
         # copy that mutool could not open, and the mark was never
         # written (attack v3.11 F2). His decision: the copy is writable.

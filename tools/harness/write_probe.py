@@ -872,7 +872,8 @@ cw.add_pending(PageAnnotation(0, "Highlight", [(60.0, 60.0, 140.0, 74.0)],
 cv._name = again
 copies = []
 real_copy = cw.write_copy
-cw.write_copy = lambda into: copies.append(into) or real_copy(into)
+cw.write_copy = lambda into, sizes=None: (copies.append(into)
+                                          or real_copy(into, sizes))
 try:
     listener.on_pre_save(cv)
     listener.on_pre_save(cv)            # a second pre, the save still open

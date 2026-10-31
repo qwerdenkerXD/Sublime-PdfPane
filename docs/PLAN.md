@@ -638,6 +638,18 @@ What a save of a PDF tab does now:
     "unknown". **RS-C4, by construction:** after a failed copy-over that leaves the PDF holding the page lines Sublime
     wrote, no read-back is issued (its read of page lines would never end one, so K0 never came and the tab read
     clean over a pending mark, 3/3); K0 runs at once. Rows 228 (read-only, 0 B, part way), 226 (K0), 227, 222 (g).
+  - **(C), F-D and F-E (the narrow review; his rule of 2026-10-31: a message never infers one file's state from the
+    other's).** On a failed or left Save As onto a target that is not "different", the target AND the PDF are each
+    read by their own path (`savenet.holds_now`) and each named with what it holds -- once for "same", one file:
+    "<target> holds the tab's page lines; <pdf> still holds your PDF -- PdfPane did not write it; your annotated PDF
+    from this Save As is in <copy>". "Untouched" is exact: the file equals the copy's first `pre_size` bytes (the
+    PDF's size as the copy began, from PdfPane's own copy) at exactly that size; any other strict prefix of the copy
+    is "part of the copy" -- also past a multi-revision PDF's %%EOF (F-E); "a PDF" only after. The advice to copy
+    the annotated PDF over the PDF, and K0's skipped read-back, only when the PDF itself holds what this Save As left
+    (the advice: page lines or part of the copy; the skipped read-back: page lines). Otherwise the read-back runs:
+    F-D's "unknown" different target (every `\\wsl.localhost` file) no longer advises overwriting an intact PDF,
+    nor brings a C box. The reads happen only on failure (pinned). Rows 229 (rv 9004; two revisions cut past an
+    %%EOF), `test_holds_now_by_the_pre_size` (holds_demo).
   - **(C)'s declared residues.** **X-SA-GAP** (his decision 2026-10-31, in his terms): "If Sublime reloads PdfPane,
     or crashes, in the instant between writing a Save As and PdfPane putting your annotated PDF over it, the file you
     chose holds the tab's page lines instead; if that file was your PDF under another name, your PDF holds them.
