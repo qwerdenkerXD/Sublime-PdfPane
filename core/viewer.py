@@ -8114,7 +8114,7 @@ SAVE_STATUS = "pdfpane_save"
 # What a clone takes from the original closing on it, besides the keys and
 # the marks.
 _HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert",
-           "pdf_pane_identity")
+           "pdf_pane_identity", "pdf_pane_saveas_copy")
 
 
 def buffer_views(view):
@@ -8393,6 +8393,11 @@ PROCESS_TOKEN = "_pdfpane_process"
 CAPTION_MARK = "pdf_pane_caption"
 #: A tab the unload took off its PDF: the name boot.py gives back (D-1').
 DETACHED = "pdf_pane_detached"
+#: (C) C-7: a Save As open at an unload leaves its finished copy in TEMP,
+#: and its views this: [process, generation, copy path, target]. Read only
+#: while the buffer's mark is of the same process and generation (S-6's
+#: line), erased with the mark; a clone heir takes it (_HANDED).
+SAVE_AS_COPY = "pdf_pane_saveas_copy"
 
 
 def process_token():
@@ -8415,6 +8420,7 @@ def save_mark(view):
             and mark[0] == process_token():
         return mark
     settings.erase(SAVE_OPEN)
+    settings.erase(SAVE_AS_COPY)
     return None
 
 
@@ -8436,6 +8442,7 @@ def erase_save_mark(view):
         mark = save_mark(other)
         if mark is not None and mark[:2] == mine:
             other.settings().erase(SAVE_OPEN)
+            other.settings().erase(SAVE_AS_COPY)
 
 
 def stuck(view):
@@ -8452,6 +8459,31 @@ def rest_mark(view, name):
     mark = [process_token(), sublime.GENERATION, name]
     for other in buffer_views(view):
         other.settings().set(SAVE_OPEN, mark)
+
+
+def rest_save_as_copy(view, copy, target):
+    """C-7: a Save As open at this unload -- its copy kept in TEMP, the
+    target its line names -- on every view of the buffer, beside the mark
+    rest_mark writes."""
+    note = [process_token(), sublime.GENERATION, copy, target]
+    for other in buffer_views(view):
+        other.settings().set(SAVE_AS_COPY, note)
+
+
+def save_as_copy(view):
+    """C-7: (copy, target) of the Save As whose generation's mark this
+    stuck buffer carries, or None. A note is read only when its process and
+    generation are the mark's: an older note, or one with no mark, is not
+    read."""
+    marks = [mark for mark in map(save_mark, buffer_views(view))
+             if mark is not None]
+    for other in buffer_views(view):
+        note = other.settings().get(SAVE_AS_COPY)
+        if type(note) is list and len(note) == 4 \
+                and all(type(part) is str for part in note) \
+                and any(note[:2] == mark[:2] for mark in marks):
+            return note[2], note[3]
+    return None
 
 
 def resting_name(view):
@@ -8493,10 +8525,19 @@ def say_stuck(view):
                   if other.settings().get("pdf_pane_path")), view)
     name = os.path.basename(keyed.settings().get("pdf_pane_path") or "")
     marks = unwritten(keyed)
-    line = "PdfPane: %s was being saved when PdfPane reloaded -- %s" % (
-        name, "restart Sublime to save its %d mark(s); with hot exit on, "
-        "they come back after the restart" % marks if marks
-        else "close this tab and open the PDF again")
+    kept = save_as_copy(view)
+    if kept is not None:
+        # C-7: a Save As interrupted by the reload -- its copy holds the PDF
+        # with every mark, so the one true line names it (and replaces the
+        # restart advice: the copy, not a restart, is how they are saved).
+        line = ("PdfPane: a Save As of %s was interrupted; your annotated PDF "
+                "is in %s. Close this tab without saving, copy that file over "
+                "%s, then reopen it" % (name, kept[0], kept[1]))
+    else:
+        line = "PdfPane: %s was being saved when PdfPane reloaded -- %s" % (
+            name, "restart Sublime to save its %d mark(s); with hot exit "
+            "on, they come back after the restart" % marks if marks
+            else "close this tab and open the PDF again")
     for other in buffer_views(view):
         try:
             other.set_status("pdfpane_err", line)

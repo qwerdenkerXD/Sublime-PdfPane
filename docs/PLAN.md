@@ -165,7 +165,7 @@ its decoy or Save As copy in TEMP, its undo lost), **X-Y2′** (a stuck tab is t
 are refused, U only for a held one, which stays at its PDF; a stuck T-child tab rests at REFUSAL, where
 File ▸ Save and Save All open Sublime's Save As dialog and a build skips it; a WSL program's write over a held
 stuck PDF lands, with Sublime's "changed on disk" box), **X-Y3** (hot_exit off, Don't Save at Exit loses a stuck
-tab's marks), **X-Z** (a held stuck PDF stays held until exit), **X-T′** (a Save As whose gap meets a reload),
+tab's marks), **X-Z** (a held stuck PDF stays held until exit), **X-T′** (a Save As whose gap meets a reload: since (C), **X-SA-GAP**, below),
 **X-PW** (two locked tabs at an off/on show one prompt until the password queue lands), **X-PI** (a password prompt
 open at a vouched reload goes inert), **X-WRITER** (15b declined, F1-ii, his decision 2026-10-30: a save while
 another program writes the PDF sharing reading only is the T-child -- U, its box naming REFUSAL's path, and with
@@ -601,6 +601,24 @@ What a save of a PDF tab does now:
     later save writes them twice (N3). **C-11:** `index_state` "absent" after `went_over` (not over a build in
     flight). Rows 175 (the bound), 223 (each `OSError` path, the booking raise on "different" and "same", the no-Viewer
     arms, the finally's default, the key, the index); row 153's F9 arms unchanged.
+  - **(C), commit 4 (C-7, 2026-10-31): every unload keeps and names its Save As copies.** The unload asks no
+    identity to decide: a "save as" record dying with its generation leaves its copy in TEMP (nothing deletes it) and
+    writes `pdf_pane_saveas_copy` = [process, generation, copy, target] on every view of the buffer, beside the mark
+    (`V.rest_save_as_copy`); in `_HANDED`, so a clone heir takes it; read only while its process and generation are
+    the mark's (`V.save_as_copy`); erased with the mark. S-6's line for such a tab is the one true line -- "a Save As
+    of v.pdf was interrupted; your annotated PDF is in <copy>. Close this tab without saving, copy that file over
+    <target>, then reopen it" -- naming v.pdf's own path for a target proven "same" (`identity_answer` asked once at
+    the unload, for the wording only). S-8's Save As line is amended: Sublime writes the page lines to the target he
+    named, **which can be the PDF under another spelling** (C-1); that window is X-SA-GAP. Row 224 (a reload in the
+    gap onto different, unknown and same; the clone heir; an older generation's note not read).
+  - **(C)'s declared residues.** **X-SA-GAP** (his decision 2026-10-31, in his terms): "If Sublime reloads PdfPane,
+    or crashes, in the instant between writing a Save As and PdfPane putting your annotated PDF over it, the file you
+    chose holds the tab's page lines instead; if that file was your PDF under another name, your PDF holds them.
+    Nothing is lost: PdfPane's copy holds your PDF with all your marks. After a reload the tab tells you where that
+    copy is. Close the tab without saving, copy the file over, then reopen it. That manual step is the whole cost.
+    After a crash nothing can tell you, and the copy is in your TEMP folder as `pdfpane-saveas-….pdf`." A class-1
+    window, accepted because it is recoverable and named. **X-COPY-LEAK** (C-4), **X-API** (C-10), **X-WSLW** (C-5:
+    a Linux writer on `\\wsl.localhost` passes either open).
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

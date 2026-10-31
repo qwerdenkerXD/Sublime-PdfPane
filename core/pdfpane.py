@@ -4700,6 +4700,21 @@ def _resting_name(view, gap):
     return PdfPaneListener.REFUSAL
 
 
+def _rest_save_as(view, gap):
+    """C-7 ((C)): a Save As record dying with this generation leaves its
+    finished copy in TEMP -- nothing deletes it, for the record that would
+    is gone -- and names it on the buffer's views (V.rest_save_as_copy), for
+    S-6's line. The identity is asked once, here, for the wording only: a
+    target proven "same" is named by the PDF's own path."""
+    if gap.kind != "save as" or gap.save_as is None or gap.went_over:
+        return
+    target, ours, made = gap.save_as[:3]
+    if made is None:
+        return
+    same = savenet.identity_answer(target, ours) == "same"
+    V.rest_save_as_copy(view, made[0], ours if same else target)
+
+
 def _leave_open_saves():
     """At every unload, while this generation still knows its records,
     each open save's buffer is left so that no later generation need read
@@ -4720,6 +4735,10 @@ def _leave_open_saves():
                 continue
             try:
                 V.rest_mark(view, _resting_name(view, gap))
+            except Exception:
+                traceback.print_exc()
+            try:
+                _rest_save_as(view, gap)
             except Exception:
                 traceback.print_exc()
     _rest_stuck_views()

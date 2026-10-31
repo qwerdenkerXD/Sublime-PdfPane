@@ -1610,8 +1610,9 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                 key = node.args[0]
                 literal = isinstance(key, ast.Constant)
                 if not literal and _refs(key) in ({"SAVE_OPEN"},
-                                                  {"CAPTION_MARK"}):
-                    continue                # SUB+'s marks (S-1, S-6)
+                                                  {"CAPTION_MARK"},
+                                                  {"SAVE_AS_COPY"}):
+                    continue                # SUB+'s marks (S-1, S-6), C-7
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
@@ -2480,13 +2481,15 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(loaded.index("V.y_sweep()"),
                         loaded.index("V.with_backend(V.rebuild_views)"))
         # (C) C-1/C-3: D-12's refusal is gone -- nothing in pdfpane asks
-        # same_identity, and the one identity answer is C-2's, at the post.
+        # same_identity, and the identity answers are C-2's, at the post,
+        # and C-7's at the unload, for the wording only.
         same = {name for name, node in self.PDFPANE.items()
                 if "same_identity" in _refs(node)}
         self.assertEqual(same, set())
         asked = {name for name, node in self.PDFPANE.items()
                  if "identity_answer" in _refs(node)}
-        self.assertEqual(asked, {"PdfPaneListener._finish_save_as"})
+        self.assertEqual(asked, {"PdfPaneListener._finish_save_as",
+                                 "_rest_save_as"})
 
     def test_ix_only_when_every_view_writes_in_place(self):
         """IX's precondition (step 9a; R5, P14's refuted arm): no hold is
@@ -3334,6 +3337,22 @@ class TestTheRetiredGeneration(unittest.TestCase):
         for part in ("atexit.unregister(_drop_scratch)", "_exiting = True",
                      "_drop_scratch(*mine)"):
             self.assertIn(part, release)
+
+    def test_c7_the_copy_note_rides_with_the_mark(self):
+        """(C) C-7: the unload names each open Save As's copy on its
+        buffer's views, beside the mark; a clone heir takes it (_HANDED);
+        it is erased with the mark; S-6's line reads it."""
+        viewer = _defs(_tree("viewer.py"))
+        pdfpane = _defs(_tree("pdfpane.py"))
+        self.assertIn("pdf_pane_saveas_copy", _viewer_constant("_HANDED"))
+        leave = _code(pdfpane["_leave_open_saves"])
+        self.assertLess(leave.index("V.rest_mark(view"),
+                        leave.index("_rest_save_as(view, gap)"))
+        self.assertIn("V.rest_save_as_copy(", _code(pdfpane["_rest_save_as"]))
+        for name in ("erase_save_mark", "save_mark"):
+            self.assertIn("erase(SAVE_AS_COPY)", _code(viewer[name]), name)
+        self.assertIn("save_as_copy(view)", _code(viewer["say_stuck"]))
+        self.assertIn("note[:2] == mark[:2]", _code(viewer["save_as_copy"]))
 
     def test_w1s_hold_is_local_to_its_append(self):
         """G-5': nothing outside _apply_w1 keeps W1's held handle; (C)

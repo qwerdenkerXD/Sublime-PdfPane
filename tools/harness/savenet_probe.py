@@ -8649,6 +8649,85 @@ def _():
                   status[:80], said[-2:]))
 
 
+@row(224, ORDERS)
+def _(route, order):
+    # (C) commit 4, C-7: a reload in a Save As's gap (UNREAL: the post
+    # withheld past it) -- onto (a) a different file, (b) one of unknown
+    # identity (9p), (c) the PDF under a hard link ("same"). The dying
+    # generation keeps the finished copy in TEMP and writes
+    # [process, generation, copy, target] on every view of the buffer, the
+    # mark staying three items; the new generation's S-6 line is the one
+    # true line, naming the PDF's own path for "same"; the late post keeps
+    # the copy and the note. (d) A clone made after the reload carries the
+    # note when the original closes on it (_HANDED). (e) A note of another
+    # generation than the mark's is not read: the restart advice. Reverts:
+    # no note at the unload ((a)-(c)); the target's spelling for "same"
+    # ((c)); the note not handed ((d)); read without the generation's match
+    # ((e)).
+    for case in ("(a) different", "(b) unknown", "(c) same"):
+        reset()
+        path = copy_of("c7 %s.pdf" % case[:3], SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        marks = annots(path)
+        target = os.path.join(folder(), "target.pdf")
+        if case.endswith("same"):
+            os.link(path, target)
+        elif case.endswith("unknown"):
+            with open(target, "wb") as fh:
+                fh.write(b"his other file\n")
+            NINEP.update((target, path))
+        token, generation = V.process_token(), V.sublime.GENERATION
+        save_as(view, target,
+                act=lambda v: menu_save(v, withhold_post=True))
+        copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+                  if n.startswith("pdfpane-saveas-")]
+        reloaded(224, route, order)
+        named = path if case.endswith("same") else target
+        note = view.settings().get("pdf_pane_saveas_copy")
+        resting = view.settings().get("pdf_pane_save_open")
+        line = view.get_status("pdfpane_err")
+        hook(view, "on_post_save")          # the late post, a stuck one's
+        run_for(500)
+        ok = (len(copies) == 1 and note == [token, generation, copies[0],
+                                            named]
+              and type(resting) is list and len(resting) == 3
+              and line == "PdfPane: a Save As of %s was interrupted; your "
+              "annotated PDF is in %s. Close this tab without saving, copy "
+              "that file over %s, then reopen it" % (
+                  os.path.basename(path), copies[0], named)
+              and os.path.exists(copies[0])
+              and annots(copies[0]) == marks + 1
+              and view.settings().get("pdf_pane_saveas_copy") == note)
+        check("row 224 %s: a reload in a Save As's gap (%s, the %s order): "
+              "the copy kept, the note beside the mark, S-6's one true line"
+              % (case, route, order), ok,
+              "copies=%d note=%r mark=%r line=%r" % (
+                  len(copies), note, resting, line))
+        if case.startswith("(a)"):
+            heir = clone(view)
+            close(view, answer="nein")
+            run_for(500)
+            check("row 224 (d) a clone made after the reload carries the note "
+                  "when the original closes on it (%s, the %s order)"
+                  % (route, order),
+                  heir.settings().get("pdf_pane_saveas_copy") == note,
+                  "heir=%r" % heir.settings().get("pdf_pane_saveas_copy"))
+            heir.settings().set("pdf_pane_saveas_copy",
+                                [token, "an older generation", copies[0],
+                                 named])
+            again = V.say_stuck(heir)
+            check("row 224 (e) a note of another generation than the mark's "
+                  "is not read: the restart advice (%s, the %s order)"
+                  % (route, order),
+                  "was being saved when PdfPane reloaded" in again
+                  and copies[0] not in again, repr(again))
+        NINEP.clear()
+        V.SAVES.clear()
+        for other in WIN.views_:
+            other.valid = False         # a stuck tab rests at REFUSAL (X-Y2')
+
+
 @row(219)
 def _():
     # The interim master patch (b372141), merged: save_probe section 5's
