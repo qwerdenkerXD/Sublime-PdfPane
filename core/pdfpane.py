@@ -561,7 +561,8 @@ def _ask(window, view, path, explicit=False):
                 "PdfPane: no renderer to open %s with"
                 % os.path.basename(path))
         _probe(ask, back, None)
-        if ask.explicit:
+        # True when said: a probe that did not start has let go of the slot.
+        if ask.explicit and _SLOT.get(window.id()) is ask:
             sublime.status_message("PdfPane: checking %s"
                                    % os.path.basename(path))
 

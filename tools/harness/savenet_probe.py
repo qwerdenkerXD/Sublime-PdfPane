@@ -10295,6 +10295,35 @@ def _():
     PANELS.cancel()
 
 
+@row(921)
+def _():
+    # #4 a: "checking X" is true when said: a probe has started. His Reload
+    # when the probe thread does not start (F7's exit): no such line.
+    reset()
+    path = encrypted("r21 no thread.pdf")
+    view = restored(path, 0, clean=True)
+    WIN.active = view
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    PANELS.cancel()
+    ticks()
+    del STATUS[:]
+    real = P.threading
+
+    def no_thread(target, daemon=True):
+        def start():
+            raise RuntimeError("planted (review): can't start thread")
+        return types.SimpleNamespace(start=start)
+    P.threading = types.SimpleNamespace(Thread=no_thread)
+    try:
+        reload_tab(view)
+        ticks()
+    finally:
+        P.threading = real
+    check("row 921 (review, #4 a) no probe started: no \"checking X\"",
+          not said("checking r21") and not P._SLOT, repr((STATUS, P._SLOT)))
+
+
 @row(235)
 def _():
     # The review's F7 (X): a probe that never delivers lets go of the slot.
