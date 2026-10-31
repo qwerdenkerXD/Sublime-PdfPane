@@ -449,6 +449,11 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     **X-PF-AUTOLIN** auto-open of a linearized locked PDF: its `on_ready` never runs, and the binary tab stays (master).
     **X-PF-DISCOVER** `_ask` holds the slot before `V.with_backend`: if `discover_backend`'s thread fails to start, the
     slot stays "probing" (Reload joins it until the next generation).
+  - **RF-A on the built tree (`pwfocus/rig/README.txt`, 288f0a2): items 1-9 pass.** Fixed from it: Open on the tab whose
+    prompt is up and focused no longer moves the focus out of the prompt (RFA-1, row 237); a locked tab shows only
+    PdfPane's own line, the renderer's raw "is encrypted and needs a password" no longer doubling it in the status bar
+    (master's write, row 236). **RF-VK:** nothing raises on a live, closing or dead view; a dead one answers
+    `sheet_id()` 0, `TextSheet(0)` and `window()` None, reads "widget" and writes no record (row 238).
   - **The C1-C3 review's fixes (`pwfocus/review/c1-c3.md`):** **F1** (class 1): `_answered` on a tab no longer locked
     at his Enter lets go of the slot (`_let_go`, X) -- the dead "shown" ask had turned every later `_front` into a
     join, so "PdfPane: Reload asks for it" was false; row 901 (the review's, ported; the first Reload after must ask).

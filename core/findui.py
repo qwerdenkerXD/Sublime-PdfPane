@@ -183,9 +183,10 @@ def view_kind(view):
     panel, find, the console, an overlay's input, an output panel); "tab"
     for one whose sheet is not transient -- a semi-transient side-bar
     preview included (RF-TR a); None for a transient sheet, ignored (RF-TR
-    b). No blanket except (the review's F2): every 4213 view answers
-    sheet_id(), and a closed one answers 0 or a sheet of None -- anything
-    else is a fault to see, not a view to ignore."""
+    b). No except (the review's F2; RF-VK measured no raise on any view,
+    live, closing or dead). A dead view answers sheet_id() 0 and a
+    TextSheet(0), never a sheet of None, so it reads "widget" -- but both
+    callers return earlier on its window() None, and it writes no record."""
     if view.sheet_id() == 0:
         return "widget"
     sheet = view.sheet()
