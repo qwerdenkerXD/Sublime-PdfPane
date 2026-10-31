@@ -9282,8 +9282,8 @@ def _():
     # "not there right now", nothing left. (f) A raise in the verdict's
     # attach: the slot still emptied. (g) A closed window's slot dropped at
     # the next decision. (h) A withdrawn ask's verdict writes nothing. (i)
-    # Two probes for one tab, the older one last: it writes nothing, no
-    # second prompt. (j) A "needs a password" verdict after the tab loaded
+    # Two tabs' probes, the withdrawn tab's (the older) last: it writes
+    # nothing, no second prompt -- the same-tab case is row 908. (j) A "needs a password" verdict after the tab loaded
     # by another route: nothing written. (k) The show only in the slot's
     # window. Reverts: every locked tab asked ((a)); no gate ((b)); no
     # finally ((c), (f)); no liveness guard ((d)); no dead-window drop
@@ -9434,8 +9434,9 @@ def _():
         V._locked.discard(second.id())
         second.set_status("pdfpane_err", "")
         run_probe(stale)
-    check("row 232 (i) two probes, the older one last: one prompt, and the "
-          "older writes nothing", shown == ["Password for c3 one.pdf:"]
+    check("row 232 (i) two tabs' probes, the withdrawn tab's older one "
+          "last: one prompt, and it writes nothing (the same-tab case: row "
+          "908)", shown == ["Password for c3 one.pdf:"]
           and PANELS.shown == shown and second.id() not in V._locked
           and not err(second), repr((shown, PANELS.shown, err(second))))
     PANELS.cancel()
@@ -9944,6 +9945,290 @@ def _():
     check("row 234 (e) auto-open of a .pdf whose locked tab is open: the "
           "binary tab closes", not binary.valid and e1.valid,
           repr((binary.valid, e1.valid)))
+
+
+# The (C1-C3) review's rows, ported (review/c1-c3.md): 901-903, 907-909.
+@row(901)
+def _():
+    # X: his Enter at our prompt after the tab stopped being locked (a
+    # Reload while the prompt was up found the PDF gone). Then the file is
+    # back and Reload runs: the tab says "Reload asks for it" -- does it?
+    reset()
+    path = encrypted("r1 answered unlocked.pdf")
+    data = read(path)
+    view = restored(path, 0, clean=True)
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    shown0 = len(PANELS.shown)
+    os.remove(path)
+    # The PDF found gone while our prompt is up (at the review's tree, a
+    # Reload's reopen did it; since C4 a Reload on a locked tab is an ask,
+    # so the missing branch is run here directly): not locked any more.
+    V.say_missing(view, path)
+    sublime.drain()
+    print("R901 after Reload over a gone PDF: err=%r locked=%s up=%s" % (
+        err(view), view.id() in V._locked, PANELS.up is not None))
+    PANELS.answer(PASSWORD)                 # his Enter
+    sublime.drain()
+    print("R901 after Enter: slot=%r" % ({k: (a.view.id(), a.state)
+                                         for k, a in P._SLOT.items()},))
+    with open(path, "wb") as fh:
+        fh.write(data)
+    first_asks = None
+    for attempt in (1, 2):
+        before = STARTS.count(view.id())
+        reload_tab(view)
+        tried_once_more(view, before)
+        run_for(500)
+        wait_for(lambda: len(PANELS.shown) > shown0, 10)    # its probe, real time
+        if first_asks is None:
+            # C4's heal would rescue an explicit second Reload; the FIRST
+            # one (a reopen, then T2) must ask already (F1).
+            first_asks = len(PANELS.shown) > shown0
+        print("R901 Reload %d: err=%r prompts=%d slot=%r" % (
+            attempt, err(view), len(PANELS.shown) - shown0,
+            {k: (a.view.id(), a.state) for k, a in P._SLOT.items()}))
+    check("row 901 (review, X) Enter after the tab stopped being locked, "
+          "the file back: \"Reload asks for it\" is true -- Reload asks",
+          first_asks and len(PANELS.shown) > shown0
+          and "Reload asks for it" in err(view),
+          "prompts=%r err=%r" % (PANELS.shown, err(view)))
+    PANELS.cancel()
+
+
+def _deferred_hide():
+    """Sublime's order for the withdraw (RF-5): hide_panel's on_cancel
+    comes 8-9 ms later, not inside the call."""
+    real = Win.run_command
+
+    def run_command(self, name, args=None):
+        if name == "hide_panel" and PANELS.up is not None:
+            sublime.set_timeout(PANELS.cancel, 9)
+    Win.run_command = run_command
+    return lambda: setattr(Win, "run_command", real)
+
+
+@row(902)
+def _():
+    # #11: a withdraw's LATE cancel never touches a re-ask of the same tab.
+    # e1 asked and shown; e2 activated (withdraw); e1 activated again (a new
+    # ask for e1) -- then the first prompt's on_cancel arrives.
+    reset()
+    one = encrypted("r2 one.pdf")
+    two = encrypted("r2 two.pdf")
+    e2 = restored(two, 0, clean=True)
+    e1 = restored(one, 0, clean=True)
+    undo = _deferred_hide()
+    try:
+        WIN.active = e1
+        rebuilt()
+        wait_for(lambda: PANELS.shown, 20)
+        first = P._SLOT.get(WIN.id())
+        with held_probes() as works:
+            WIN.active = e2
+            P._front(WIN, activation=True)      # withdraw e1's; e2 asked
+            WIN.active = e1
+            P._front(WIN, activation=True)      # withdraw e2's; e1 re-asked
+            reask = P._SLOT.get(WIN.id())
+            run_for(20)                         # the late on_cancel arrives
+            held = P._SLOT.get(WIN.id())
+            shown = len(PANELS.shown)
+            for work in list(works):
+                run_probe(work)
+            run_for(50)
+    finally:
+        undo()
+    check("row 902 (review, #11) the withdrawn prompt's late cancel leaves "
+          "the re-ask of the same tab: it is still the slot's, and it shows",
+          first is not None and reask is not None and reask is not first
+          and held is reask and len(PANELS.shown) == shown + 1
+          and PANELS.shown[-1] == "Password for r2 one.pdf:",
+          "held is reask=%s shown=%r" % (held is reask, PANELS.shown))
+    PANELS.cancel()
+
+
+@row(903)
+def _():
+    # E: a latest verdict for a tab that is stuck (a save mark of another
+    # generation on its buffer) writes nothing.
+    reset()
+    path = encrypted("r3 stuck.pdf")
+    view = restored(path, 0, clean=True)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        V._locked.discard(view.id())
+        view.set_status("pdfpane_err", "")
+        view.settings().set(V.SAVE_OPEN, [V.process_token(), "gone-gen"])
+        stuck = V.stuck(view)
+        run_probe(works[0])
+    run_for(200)
+    check("row 903 (review, E) a stuck tab's verdict writes nothing, no "
+          "prompt, nothing left", stuck and view.id() not in V._locked
+          and not err(view) and not PANELS.shown and not P._SLOT
+          and not P._CHECKING,
+          "stuck=%s err=%r shown=%r" % (stuck, err(view), PANELS.shown))
+    view.settings().erase(V.SAVE_OPEN)
+
+
+@row(907)
+def _():
+    # Step 5's second join: his answer being checked (_CHECKING) while the
+    # ask left the slot (withdrawn by a pass to another tab and back): the
+    # tab in front is not asked again over his answer.
+    reset()
+    one = encrypted("r7 one.pdf")
+    two = encrypted("r7 two.pdf")
+    e2 = restored(two, 0, clean=True)
+    e1 = restored(one, 0, clean=True)
+    WIN.active = e1
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    with held_probes() as works:
+        PANELS.answer(PASSWORD)                 # his answer: a held probe
+        checking = P._CHECKING.get(e1.id())
+        WIN.active = e2
+        P._front(WIN, activation=True)          # a pass to e2 ...
+        WIN.active = e1
+        P._front(WIN, activation=True)          # ... and back to e1
+        slot = P._SLOT.get(WIN.id())
+        n = len(works)
+        for work in list(works):
+            run_probe(work)
+        wait_for(lambda: loaded(e1), 20)
+        run_for(200)
+    check("row 907 (review, join on _CHECKING) back on a tab whose answer is "
+          "being checked: no new ask, one prompt only, the answer opens it",
+          checking is not None and (slot is None or slot.view.id() != e1.id())
+          and loaded(e1) and PANELS.shown == ["Password for r7 one.pdf:"],
+          "slot=%r probes=%d shown=%r loaded=%s" % (
+              slot and (slot.view.id(), slot.state), n, PANELS.shown,
+              loaded(e1)))
+    PANELS.cancel()
+
+
+@row(908)
+def _():
+    # #2 literally: two probes for ONE tab, the older one last. e1's first
+    # probe held; a pass to e2 and back re-asks e1 (a second probe for e1);
+    # the newer one answers and shows; then the older one: nothing written,
+    # no second prompt.
+    reset()
+    one = encrypted("r8 one.pdf")
+    two = encrypted("r8 two.pdf")
+    e2 = restored(two, 0, clean=True)
+    e1 = restored(one, 0, clean=True)
+    with held_probes() as works:
+        WIN.active = e1
+        rebuilt()
+        wait_for(lambda: works, 20)
+        older = works[0]
+        WIN.active = e2
+        P._front(WIN, activation=True)
+        sublime.drain()
+        WIN.active = e1
+        P._front(WIN, activation=True)
+        sublime.drain()
+        wait_for(lambda: len(works) >= 3, 5)
+        newer = [w for w in works if w is not older][-1]
+        run_probe(newer)
+        shown = list(PANELS.shown)
+        V._locked.discard(e1.id())
+        e1.set_status("pdfpane_err", "")
+        run_probe(older)
+    check("row 908 (review, #2) two probes for one tab, the older last: one "
+          "prompt, and the older writes nothing",
+          shown == ["Password for r8 one.pdf:"] and PANELS.shown == shown
+          and e1.id() not in V._locked and not err(e1),
+          repr((len(works), shown, PANELS.shown, err(e1))))
+    PANELS.cancel()
+
+
+@row(909)
+def _():
+    # A1-6 (a) on the in-place route (C1's rule, now in C3's _probe): the
+    # first probe, nothing typed, passes no K-8 late line; his typed
+    # answer's probe does.
+    reset()
+    path = encrypted("r9 late line.pdf")
+    view = restored(path, 0, clean=True)
+    seen = []
+    real = P.sublime.set_timeout
+
+    def capturing(fn, delay=0, late_line=False):
+        seen.append(late_line)
+        return real(fn, delay, late_line=late_line)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        P.sublime.set_timeout = capturing
+        try:
+            works[0]()
+        finally:
+            P.sublime.set_timeout = real
+        sublime.drain()
+        wait_for(lambda: PANELS.shown, 5)
+        PANELS.answer("not the password")
+        P.sublime.set_timeout = capturing
+        try:
+            works[1]()
+        finally:
+            P.sublime.set_timeout = real
+        sublime.drain()
+    check("row 909 (review, A1-6 a) the in-place first probe passes no late "
+          "line; his typed answer's does", seen == [False, True], repr(seen))
+    PANELS.cancel()
+
+
+@row(235)
+def _():
+    # The review's F7 (X): a probe that never delivers lets go of the slot.
+    # (a) Its thread does not start; (b) _verdict itself raises past its own
+    # except. Then a Reload still asks. And F2's rv6: (c) a build's output
+    # panel up does not hold the gate -- the prompt shows over it.
+    # Reverts: no let-go at either exit ((a), (b)); the gate refusing
+    # output.* ((c)).
+    for case in ("(a) the thread does not start", "(b) _verdict raises"):
+        reset()
+        path = encrypted("f7 %s.pdf" % case[:3])
+        view = restored(path, 0, clean=True)
+        real_threading, real_verdict = P.threading, P._verdict
+
+        def no_thread(target, daemon=True):
+            def start():
+                raise RuntimeError("planted (the probe): can't start thread")
+            return types.SimpleNamespace(start=start)
+
+        def raising(back, path, password):
+            raise RuntimeError("planted (the probe): _verdict raised")
+        if case.startswith("(a)"):
+            P.threading = types.SimpleNamespace(Thread=no_thread)
+        else:
+            P._verdict = raising
+        try:
+            rebuilt()
+            wait_for(lambda: view.id() in V._locked, 20)
+            wait_for(lambda: P._SLOT, 5)            # its ask made ...
+            wait_for(lambda: not P._SLOT, 10)       # ... and let go of
+            empty = not P._SLOT and not P._CHECKING
+        finally:
+            P.threading, P._verdict = real_threading, real_verdict
+        reload_tab(view)
+        wait_for(lambda: PANELS.shown, 20)
+        check("row 235 %s: the slot let go, and Reload asks" % case,
+              empty and len(PANELS.shown) == 1, repr((empty, PANELS.shown)))
+        PANELS.cancel()
+    reset()
+    path = encrypted("f2 output panel.pdf")
+    view = restored(path, 0, clean=True)
+    WIN.active = view
+    WIN.other_panel = "output.exec"
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    check("row 235 (c) the gate: a build's output panel up -- the prompt "
+          "shows over it", PANELS.shown == ["Password for f2 output panel.pdf:"],
+          repr(PANELS.shown))
+    PANELS.cancel()
 
 
 @row(219)
