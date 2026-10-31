@@ -84,6 +84,7 @@ ROWS = [
     ("y-clone-made-off", "pass"),
     ("y-redetach-giveback-fails", "pass"),
     ("retired-cancel", "pass"),
+    ("pwfocus-kinds", "pass"),
     ("retired-timer", "pass"),
     ("host-find-mark", "pass"),
     ("host-late-line", "pass"),
@@ -454,7 +455,12 @@ class View:
         # view (no window) has none here.
         if self._w is None:
             return None
-        return types.SimpleNamespace(id=lambda: self._id, view=lambda: self)
+        return types.SimpleNamespace(id=lambda: self._id, view=lambda: self,
+                                     is_transient=lambda: False)
+    def sheet_id(self):
+        # pwfocus's view_kind: a tab has a sheet, the input panel's view
+        # (no window here) is a widget.
+        return self._id if self._w is not None else 0
     def is_auto_complete_visible(self): return False
     def close(self):
         self.valid = False
@@ -2580,6 +2586,25 @@ elif ROUTE == "retired-cancel":
     check("the new prompt's answer opens e.pdf in the new generation",
           settle(lambda: getattr(live().viewer.VIEWERS.get(TABE.id()),
                                  "layout", None) is not None, 10))
+
+elif ROUTE == "pwfocus-kinds":
+    # pwfocus (the C4-C5 review's F2): through 4213's real loader, a tab's
+    # and a widget's activations reach T1 and F's field -- view_kind
+    # answers kinds here, and the record follows the focus.
+    core = live()
+    kinds = (core.findui.view_kind(TAB1), core.findui.view_kind(WIN.input_view))
+    check("view_kind: a tab is a tab, the input panel's view a widget",
+          kinds == ("tab", "widget"), kinds)
+    WIN.input_view._w = WIN                 # the widget, in its window now
+    WIN.input_view.sheet_id = lambda: 0
+    sublime_plugin.on_activated(WIN.input_view.id())
+    held = core.findui.focused_widget(WIN)
+    sublime_plugin.on_activated(TAB1.id())
+    check("F's field: set by the widget's activation, cleared by the tab's",
+          held == WIN.input_view.id()
+          and core.findui.focused_widget(WIN) is None,
+          (held, core.findui.focused_widget(WIN)))
+    WIN.input_view._w = None
 
 elif ROUTE == "retired-timer":
     # A scheme settle armed (a Preferences change), then a reload (R-boot):

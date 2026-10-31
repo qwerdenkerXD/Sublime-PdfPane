@@ -40,7 +40,7 @@ view per window, shared with every other panel.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 findui_probe.py
 """
-import os, re, sys, time
+import os, re, sys, time, types
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import buffer_view
@@ -84,6 +84,20 @@ def same(a, b):
 
 
 listener = Listener()
+
+# pwfocus (the C4-C5 review's F2): T1 and F's field must really run here --
+# every view_kind answer is counted, and the end checks some were kinds.
+KINDS = []
+_real_view_kind = F.view_kind
+
+
+def _counted_view_kind(view):
+    kind = _real_view_kind(view)
+    KINDS.append(kind)
+    return kind
+
+
+F.view_kind = _counted_view_kind
 
 # Every fallback to the prompt, counted from the first scenario on (step 6):
 # nothing the harness knows to be benign may send a tab there.
@@ -174,6 +188,8 @@ class Panel:
         self._s = sublime._Settings()
 
     def id(self): return self._id
+    def sheet_id(self): return 0            # a widget (pwfocus's view_kind)
+    def sheet(self): return None
     def element(self): return "output:output"
     def window(self): return self._window
     def settings(self): return self._s
@@ -208,11 +224,17 @@ class Window:
         # reaches on_activated is modelled only where asked.
         self.activate_on_show = False
         self.prompts = []               # (caption, initial) per input panel
+        # Listed as every real window is: pwfocus's _front drops the
+        # records of windows sublime.windows() no longer lists.
+        sublime._windows.append(self)
 
     def id(self): return self._id
     # Fresh handles, as Sublime's are (sublime.Fresh).
     def views(self, include_transient=False): return [sublime.fresh(v) for v in self._views]
     def active_panel(self): return self.panel
+    def active_sheet(self):
+        view = self.active_view()
+        return view.sheet() if view is not None and view.sheet_id() else None
 
     def show_input_panel(self, caption, initial, done, change, cancel):
         """PdfPane's prompt, the fallback: it takes the find panel's place."""
@@ -305,6 +327,8 @@ class Widget:
         self._s = sublime._Settings()
         self._s.set("is_widget", True)
     def id(self): return self._id
+    def sheet_id(self): return 0            # a widget (pwfocus's view_kind)
+    def sheet(self): return None
     def window(self): return self._window
     def is_valid(self): return True
     def element(self): return "find:input"
@@ -3649,6 +3673,10 @@ class FakeView:
         self._sel = FakeSel()
         self.y = 0.0
     def id(self): return self._id
+    def sheet_id(self): return self._id     # a tab (pwfocus's view_kind)
+    def sheet(self):
+        return types.SimpleNamespace(id=lambda: self._id, view=lambda: self,
+                                     is_transient=lambda: False)
     def is_valid(self): return True
     def window(self): return self._win
     def settings(self): return self._s
@@ -3683,6 +3711,9 @@ class FakeWindow:
     def views(self, include_transient=False): return [sublime.fresh(v) for v in self._views]
     def focus_view(self, v): self.focused = v
     def active_panel(self): return self._shown
+    def active_sheet(self):
+        view = self.active_view()
+        return view.sheet() if view is not None and view.sheet_id() else None
     def create_output_panel(self, name, unlisted=False):
         panel = self._panels.get(name)
         if panel is None:
@@ -3911,6 +3942,11 @@ F.forget_view(view)
 check("closing the PDF tab forgets the prompt", F.bar_for(window) is None)
 check("and takes the mark with it",
       not the_widget.settings().get("pdf_pane_find_prompt"))
+
+check("pwfocus: T1 and F's field ran here -- view_kind answered a kind",
+      sum(1 for kind in KINDS if kind is not None) > 0,
+      "%d answers, %d kinds" % (len(KINDS),
+                                sum(1 for kind in KINDS if kind is not None)))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

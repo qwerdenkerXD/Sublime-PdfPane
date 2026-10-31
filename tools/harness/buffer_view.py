@@ -80,6 +80,7 @@ are counted in API.
 import importlib.util
 import os
 import time
+import types
 
 import sublime
 
@@ -407,6 +408,10 @@ class BufferView(Phantoms):
     # -- what every probe's view answers
 
     def id(self): return self._id
+    def sheet_id(self): return self._id     # a tab (pwfocus's view_kind)
+    def sheet(self):
+        return types.SimpleNamespace(id=lambda: self._id, view=lambda: self,
+                                     is_transient=lambda: False)
     def buffer_id(self): return self.store.id
     def buffer(self): return self.store
     def is_valid(self): return self.valid
