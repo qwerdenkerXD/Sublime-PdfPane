@@ -383,7 +383,7 @@ def prompt_password(window, path, view):
 
 # --------------------------------------------- the password ask (pwfocus)
 #
-# THE RULE (design pwfocus/design.md, rev. 4): a locked tab is asked for
+# THE RULE (design pwfocus/design.md, rev. 5): a locked tab is asked for
 # its password only while it is in front and has the focus; at most one
 # prompt of ours is up per window. An ask is one object, its identity the
 # key every late callback is checked against (#2, #11): a result, an
@@ -571,11 +571,33 @@ def _probe(ask, back, password):
     path = ask.path
 
     def work():
-        verdict = _verdict(back, path, password)
+        try:
+            verdict = _verdict(back, path, password)
+        except BaseException:
+            # _verdict's own except branch raised (F7): no verdict comes,
+            # so this exit empties what the ask holds (X).
+            traceback.print_exc()
+            sublime.set_timeout(lambda: _let_go(ask), 0)
+            return
         sublime.set_timeout(lambda: _result(ask, back, password, verdict), 0,
                             late_line=password is not None)
 
-    threading.Thread(target=work, daemon=True).start()
+    try:
+        threading.Thread(target=work, daemon=True).start()
+    except Exception:
+        # The thread did not start (F7): no verdict will come.
+        traceback.print_exc()
+        _let_go(ask)
+
+
+def _let_go(ask):
+    """X for an exit with no verdict: the slot emptied if it holds this ask,
+    and his answer's check dropped if it is this one."""
+    wid = ask.window.id()
+    if _SLOT.get(wid) is ask:
+        _SLOT.pop(wid, None)
+    if _CHECKING.get(ask.view.id()) is ask:
+        _CHECKING.pop(ask.view.id(), None)
 
 
 def _result(ask, back, password, verdict):
@@ -599,9 +621,9 @@ def _result(ask, back, password, verdict):
             return
         V.attach(view, password, unlockable=False, on_error=V._kept)
     finally:
-        if _SLOT.get(wid) is ask and ask.state != "shown":
-            _SLOT.pop(wid, None)
-        if _CHECKING.get(view.id()) is ask:
+        if ask.state != "shown":
+            _let_go(ask)
+        elif _CHECKING.get(view.id()) is ask:
             _CHECKING.pop(view.id(), None)
 
 
@@ -643,9 +665,11 @@ def _show(ask, back, again=False):
 
 def _answered(ask, back, text):
     """His answer: checked by a probe with it, while the tab is locked --
-    even if the ask is no longer the slot's (RF-EN's order joins it)."""
+    even if the ask is no longer the slot's (RF-EN's order joins it). A tab
+    no longer locked at his Enter: nothing to check, and the ask lets go of
+    the slot (X; review F1) -- it was "shown", and its prompt is gone."""
     if not _locked_now(ask.view):
-        return
+        return _let_go(ask)
     ask.state = "probing"
     _CHECKING[ask.view.id()] = ask
     _probe(ask, back, text)
