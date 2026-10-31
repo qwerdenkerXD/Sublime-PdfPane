@@ -1640,7 +1640,14 @@ class Viewer:
             return
         self.locked = locked
         if error:
-            self.view.set_status("pdfpane", "PdfPane: %s" % error)
+            if locked and on_error:
+                # The failure's handler writes the tab's own line (_kept,
+                # say_locked): the renderer's raw text beside it read double
+                # in the status bar. Erased, not just unwritten: this key
+                # still says "loading X...".
+                self.view.erase_status("pdfpane")
+            else:
+                self.view.set_status("pdfpane", "PdfPane: %s" % error)
             print("PdfPane: %s: %s" % (self.path, error))
             if on_error:
                 on_error(error)

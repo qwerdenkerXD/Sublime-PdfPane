@@ -10425,6 +10425,105 @@ def _():
     P._SLOT.clear()
 
 
+@row(236)
+def _():
+    # The (doubled status line): a locked tab shows only the line PdfPane
+    # owns. pdfpane_err is "X needs a password -- PdfPane: Reload asks for
+    # it"; the pdfpane key holds neither the renderer's raw "is encrypted and
+    # needs a password" nor a stale "loading X...". Another failure keeps its
+    # raw line there. Revert: the raw text written for a password failure too.
+    reset()
+    path, e1 = locked_front("c7 one line.pdf")
+    check("row 236 a locked tab: its own line only, both keys read",
+          err(e1) == "PdfPane: c7 one line.pdf needs a password -- PdfPane: "
+          "Reload asks for it" and e1.get_status("pdfpane") == "",
+          repr((err(e1), e1.get_status("pdfpane"))))
+    PANELS.cancel()
+    reset()
+    path = copy_of("c7 other failure.pdf")
+    view = restored(path, 1)
+    BACKEND.geometry_fails = True
+    try:
+        rebuilt()
+        wait_for(lambda: "could not open" in err(view), 20)
+    finally:
+        BACKEND.geometry_fails = False
+    check("row 236 another failure keeps its raw line beside its own",
+          "geometry failed" in view.get_status("pdfpane")
+          and "could not open" in err(view),
+          repr((err(view), view.get_status("pdfpane"))))
+
+
+@row(237)
+def _():
+    # RF-A's RFA-1: Open on the tab whose prompt is up and focused. The
+    # hand-off to the tab would move the focus out of the prompt (ACT-10-
+    # OPEN: "open below" true, typed keys lost), so R7 skips it and goes to
+    # the join; its on_ready still runs (an auto-open's binary tab closes).
+    # With the focus NOT in our prompt the hand-off stays (row 916's order).
+    # Revert: the hand-off always.
+    focused = []
+    real_focus = Win.focus_view
+
+    def spying(self, view):
+        focused.append(view.id())
+        return real_focus(self, view)
+    Win.focus_view = spying
+    try:
+        reset()
+        path, e1 = locked_front("c7 focused.pdf")
+        INPUT = FakeWidget(WIN, "input:input")
+        L.on_activated(INPUT)
+        ticks()
+        del STATUS[:], focused[:]
+        ran = []
+        P.open_at(WIN, path, on_ready=lambda: ran.append(True))
+        answered()
+        check("row 237 Open with our prompt focused: no hand-off, the join's "
+              "line, the focus record kept, one prompt, on_ready ran",
+              not focused and said("PdfPane: c7 focused.pdf's password prompt "
+                                   "is open below")
+              and P.findui.focused_widget(WIN) == INPUT.id()
+              and len(PANELS.shown) == 1 and PANELS.up is not None
+              and ran == [True],
+              repr((focused, STATUS, PANELS.shown, ran)))
+        PANELS.cancel()
+        reset()
+        path, e1 = locked_front("c7 not focused.pdf")
+        ticks()
+        del focused[:]
+        P.open_at(WIN, path)
+        answered()
+        check("row 237 our prompt up but the focus not in it: the hand-off "
+              "stays", focused == [e1.id()], repr(focused))
+        PANELS.cancel()
+    finally:
+        Win.focus_view = real_focus
+
+
+@row(238)
+def _():
+    # RF-VK's measured dead view: valid False, sheet_id 0, window None. It
+    # reads "widget", and writes no record: note_active and _activated both
+    # end at window() None. Revert: note_active's early return gone.
+    reset()
+    path = copy_of("c7 dead.pdf")
+    view, viewer = open_tab(path)
+    dead = FakeWidget(None, None)
+    dead.is_valid = lambda: False
+    P._declined = 424242
+    before = dict(P.findui._FOCUS)
+    L.on_activated(dead)
+    L.on_deactivated(dead)
+    ticks()
+    check("row 238 a dead view (valid False, sheet_id 0, window None): reads "
+          "widget, no record written, no decline touched",
+          P.findui.view_kind(dead) == "widget"
+          and P.findui._FOCUS == before and P._declined == 424242,
+          repr((before, P.findui._FOCUS, P._declined)))
+    P._declined = None
+
+
 @row(235)
 def _():
     # The review's F7 (X): a probe that never delivers lets go of the slot.
