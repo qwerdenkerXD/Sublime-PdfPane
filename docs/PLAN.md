@@ -356,11 +356,11 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   through `prompt_password(window, path, view)` — which no longer reopens through `open_at` (C18):
   it probes without `looks_encrypted`'s tail gate, so a linearized encrypted PDF is asked too (F5),
   and its answer attaches THAT tab. Cancel never closes the tab (pwfocus C2, his QF1, below).
-  `on_error`/`on_cancel` of `prompt_password` and `unlock` are native opening's
-  seam; the save net passes neither. The dead `unlockable` chain of `open_at`, `open_pdf` and
+  `on_cancel` of `unlock` is native opening's seam; `prompt_password(window, path, view)` takes no
+  callbacks since pwfocus C3 (it runs `_front`). The dead `unlockable` chain of `open_at`, `open_pdf` and
   `_open_pdf` went with it (E-9). Wiring pin: every `view.close()` stands behind `may_close` or acts
   on a view PdfPane never keyed.
-- **Password prompts on tab focus (pwfocus, his decision 2026-10-31; design `pwfocus/design.md` rev. 4).** Built
+- **Password prompts on tab focus (pwfocus, his decision 2026-10-31; design `pwfocus/design.md` rev. 5).** Built
   commit by commit:
   - **C1:** the probe's other-reason console line says what the tab opens with -- "opening without a password" for
     the first probe, "opening with the password given" for his (A3-5); and its answer passes K-8's late line only for
@@ -370,7 +370,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   - **C2:** a cancel never closes (his QF1; `kept_cancelled` is gone): the tab stays with the answer's line, "X needs a
     password -- PdfPane: Reload asks for it" -- the linearized case (RF-LIN) too. The locked state is written at its
     evidence (E): `V.say_locked` at `_kept`'s locked load and at every "needs a password" probe answer
-    (`_check_password`'s `on_locked`), before the prompt; and dropped at its evidence (A1-7): `_kept`'s other failure,
+    (since C3, the verdict's `_result`), before the prompt; and dropped at its evidence (A1-7): `_kept`'s other failure,
     and `V.say_missing` -- attach's missing-file branch, which the cancel now runs when the PDF is gone (#3: the
     cancel reads the path), so Q-ACT reopens the tab once the file is back. Rows 47, 48 flipped; 231.
   - **C3:** only the tab in front is asked (`_SLOT`: one ask per window; `_CHECKING`: his answer's check). T2 --
@@ -410,6 +410,16 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     page N", #9), at `_open_pdf`'s found branch (no "already open in another window" for such a tab, A3-3) and at the
     forward search's `ready` for a tab with no Viewer -- which returns BEFORE it gives the focus back to the .tex
     (pin #7). Row 234 (a)-(e).
+  - **The C1-C3 review's fixes (`pwfocus/review/c1-c3.md`):** **F1** (class 1): `_answered` on a tab no longer locked
+    at his Enter lets go of the slot (`_let_go`, X) -- the dead "shown" ask had turned every later `_front` into a
+    join, so "PdfPane: Reload asks for it" was false; row 901 (the review's, ported; the first Reload after must ask).
+    **F7:** a probe that never delivers (its thread does not start; `_verdict` itself raises) lets go too; row 235
+    (a), (b). **F2:** the review's rows 902 (a withdraw's late cancel vs the re-ask, RF-5's order), 903 (E on a stuck
+    tab), 907 (the `_CHECKING` join), 909 (A1-6 a on the in-place route) ported, and row 235 (c) shows the prompt over
+    a build's output panel; its reverts rv1-rv4 and rv6 are red here. **F3:** row 232 (i) relabelled (two tabs);
+    the same-tab case is row 908. **F4:** boot_probe `retired-cancel` witnesses G-7 again (e.pdf gone at the old
+    prompt's Escape: a live cancel would write "not there right now"). **F5:** the build's `frozen.sh` exports the
+    real 4213 loader, and a SKIPPED probe counts as a failure.
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed
