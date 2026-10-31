@@ -648,8 +648,11 @@ What a save of a PDF tab does now:
     the annotated PDF over the PDF, and K0's skipped read-back, only when the PDF itself holds what this Save As left
     (the advice: page lines or part of the copy; the skipped read-back: page lines). Otherwise the read-back runs:
     F-D's "unknown" different target (every `\\wsl.localhost` file) no longer advises overwriting an intact PDF,
-    nor brings a C box. The reads happen only on failure (pinned). Rows 229 (rv 9004; two revisions cut past an
-    %%EOF), `test_holds_now_by_the_pre_size` (holds_demo).
+    nor brings a C box. The reads happen only on failure (pinned by the tree: exactly one `_what_it_holds` call in
+    `_finish_save_as`, inside `if not landed:`, and one in `_copy_not_over`, inside its failure branch -- R-1). Rows
+    229 (rv 9004; two revisions cut past an %%EOF), `test_holds_now_by_the_pre_size` (holds_demo). **R-2, declared:**
+    a copy-over cut exactly at `pre_size` leaves the PDF's own bytes, and is reported "still holds your PDF -- PdfPane
+    did not write it": the bytes are his PDF's as they were; only "did not write" is not literal.
   - **(C)'s declared residues.** **X-SA-GAP** (his decision 2026-10-31, in his terms): "If Sublime reloads PdfPane,
     or crashes, in the instant between writing a Save As and PdfPane putting your annotated PDF over it, the file you
     chose holds the tab's page lines instead; if that file was your PDF under another name, your PDF holds them.

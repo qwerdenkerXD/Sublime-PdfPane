@@ -2553,11 +2553,27 @@ class TestTheSaveNet(unittest.TestCase):
                   and not name.endswith("._what_it_holds")}
         self.assertEqual(asking, {"PdfPaneListener._copy_not_over",
                                   "PdfPaneListener._finish_save_as"})
-        finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
-        self.assertLess(finish.index("if not landed:"),
-                        finish.index("self._what_it_holds(gap, answer)"))
-        self.assertLess(finish.index("self._what_it_holds(gap, answer)"),
-                        finish.index("savenet.copy_over(made[0], target)"))
+        # By the tree, not by the first index (R-1): exactly one call in
+        # each, and it lies inside the failure branch.
+        for name, branch in (
+                ("PdfPaneListener._finish_save_as", "not landed"),
+                ("PdfPaneListener._copy_not_over",
+                 "answer != 'different' and os.path.exists(target)")):
+            func = self.PDFPANE[name]
+            parents = {child: node for node in ast.walk(func)
+                       for child in ast.iter_child_nodes(node)}
+            calls = [node for node in ast.walk(func)
+                     if isinstance(node, ast.Call)
+                     and ast.unparse(node.func) == "self._what_it_holds"]
+            self.assertEqual(len(calls), 1, name)
+            node, inside = calls[0], False
+            while node is not func:
+                node = parents[node]
+                if isinstance(node, ast.If) \
+                        and ast.unparse(node.test) == branch:
+                    inside = True
+            self.assertTrue(inside, "%s: _what_it_holds outside `if %s:`"
+                            % (name, branch))
         write_copy = _code(self.VIEWER["Viewer.write_copy"])
         self.assertIn("sizes.append(os.path.getsize(into))", write_copy)
         for name in ("Viewer.flush_pending", "Viewer.write_copy"):
