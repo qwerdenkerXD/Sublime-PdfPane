@@ -8454,8 +8454,9 @@ def _():
     # line, the copy-over failing at its open: (f) onto an existing
     # different file; (g) onto the hard link; (h) onto a target Sublime
     # created, which the failure path then unlinks -- asked after the
-    # unlink it would read "unknown". Reverts: "unchanged" whatever the
-    # answer ((c)-(e), (g)); the answer asked after the unlink ((h)).
+    # unlink it would read "unknown". (g) says C-7's line (F-B). Reverts:
+    # "unchanged" whatever the answer ((c)-(e), (g)); the answer asked
+    # after the unlink ((h)).
     for case in ("(a) created", "(b) different", "(c) same", "(d) unknown",
                  "(e) unreadable", "(f) different, the copy fails",
                  "(g) same, the copy fails", "(h) created, the copy fails"):
@@ -8486,7 +8487,12 @@ def _():
         claims = any("%s is unchanged" % os.path.basename(path) in m
                      for m in said)
         different = case[:3] in ("(a)", "(b)", "(f)", "(h)")
-        if "fails" in case:
+        if case.startswith("(g)"):
+            # F-B: onto the PDF itself, C-7's line naming its own path.
+            done = any("%s now holds what the Save As left" %
+                       os.path.basename(path) in m and "copy that file over "
+                       "%s" % path in m for m in said)
+        elif "fails" in case:
             done = any("could not write target.pdf" in m for m in said)
         else:
             done = any("wrote target.pdf" in m for m in said)
@@ -8726,6 +8732,114 @@ def _(route, order):
         V.SAVES.clear()
         for other in WIN.views_:
             other.valid = False         # a stuck tab rests at REFUSAL (X-Y2')
+
+
+@row(225)
+def _():
+    # The (C) review's rv 9001, adopted (F-A, C-6/N5): a Save As whose
+    # copy-over failed (a writer at the post) keeps and names its copy on
+    # the tab's key; the next plain save replaces the key, but while the
+    # copy file is there the key still points to it -- and once the file
+    # is gone, the next save's finish drops the pointer. Revert: the key
+    # erased at every finish (the pointer lost with the copy still there).
+    reset()
+    path = copy_of("c6 n5.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "target.pdf")
+    with open(target, "wb") as fh:
+        fh.write(b"his old file\n")
+    AFTER_WRITE.append(lambda at: at == target and another_program(
+        target, writes=True))
+    try:
+        save_as(view, target)
+    finally:
+        release_others()
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    first = view.get_status("pdfpane_saveas")
+    check("row 225 (rv 9001): after the failed copy-over the key names the "
+          "kept copy", len(copies) == 1 and copies[0] in first,
+          (copies, first[:200]))
+    menu_save(view)
+    run_for(2500)
+    after = view.get_status("pdfpane_saveas") or ""
+    check("row 225 (rv 9001): after the next plain save the copy is still "
+          "there, and the key still points to it (N5)",
+          len(copies) == 1 and os.path.exists(copies[0])
+          and after == "PdfPane: your annotated PDF from the last Save As "
+          "is still kept in %s" % copies[0], after[:200])
+    os.unlink(copies[0])
+    menu_save(view)
+    run_for(2500)
+    gone = view.get_status("pdfpane_saveas") or ""
+    check("row 225: once the copy is gone, the next save drops the pointer",
+          gone == "", gone[:200])
+
+
+@row(226)
+def _():
+    # The (C) review's rv 9002, adopted (F-B): a Save As onto the PDF
+    # itself (a hard link, "same") whose copy-over fails (a writer at the
+    # post): the PDF holds Sublime's page lines and the copy is the only
+    # good PDF. The line is C-7's, naming the PDF's own path, never the
+    # alias alone; the copy kept; no line says the PDF is unchanged; the
+    # next plain save keeps the copy and the key's pointer to it. Revert:
+    # the alias-only line ("alias.pdf is not a PDF").
+    reset()
+    path = copy_of("same fail.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "alias.pdf")
+    os.link(path, target)
+    AFTER_WRITE.append(lambda at: at == target and another_program(
+        target, writes=True))
+    try:
+        said = save_as(view, target)
+    finally:
+        release_others()
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    check("row 226 (rv 9002): the copy kept, and C-7's line names the "
+          "PDF's own path", len(copies) == 1 and any(
+              "same fail.pdf now holds what the Save As left; your annotated "
+              "PDF is in %s. Close this tab without saving, copy that file "
+              "over %s, then reopen it" % (copies[0], path) in m
+              for m in said) and not is_pdf_any(path), said[-2:])
+    check("row 226 (rv 9002): no line says the PDF is unchanged, none names "
+          "the alias alone", not any("is unchanged" in m or "alias.pdf is "
+                                     "not a PDF" in m for m in said),
+          said[-2:])
+    menu_save(view)
+    run_for(2500)
+    after = view.get_status("pdfpane_saveas") or ""
+    check("row 226 (rv 9002): after the next save the copy is still there, "
+          "and the key points to it", len(copies) == 1
+          and os.path.exists(copies[0]) and copies[0] in after, after[:200])
+    # (b) The same through _save_as_left: another program's bytes after
+    # Sublime's page lines on the hard link ("something other than the
+    # tab's pages"): C-7's line again, naming the PDF's own path.
+    reset()
+    path = copy_of("same other.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "alias.pdf")
+    os.link(path, target)
+    AFTER_WRITE.append(lambda at: at == target and (
+        open(at, "ab").write(b"their own bytes, appended")))
+    said = save_as(view, target)
+    run_for(500)
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    check("row 226 (b) something other on the PDF itself: C-7's line names "
+          "the PDF's own path, the copy kept", len(copies) == 1 and any(
+              "same other.pdf now holds what the Save As left; your "
+              "annotated PDF is in %s. Close this tab without saving, copy "
+              "that file over %s, then reopen it" % (copies[0], path) in m
+              for m in said) and not any("alias.pdf holds something" in m
+                                         for m in said), said[-2:])
 
 
 @row(219)

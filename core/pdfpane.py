@@ -2022,6 +2022,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 empty = os.path.getsize(target) == 0
             except OSError:
                 empty = False
+            if answer != "different" and os.path.exists(target):
+                # F-B: the target may be the PDF itself -- C-7's wording.
+                return self._save_as_left(view, gap,
+                                          self._pdf_may_hold(gap, answer))
             return self._save_as_left(view, gap, (
                 "PdfPane: the Save As did not create %s -- nothing was "
                 "written there, and your marks are still unsaved" % name
@@ -2055,7 +2059,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             savenet.copy_over(made[0], target)
         except OSError as e:
             if not savenet.same_bytes(made[0], target):
-                return self._copy_not_over(view, gap, e, unchanged)
+                return self._copy_not_over(view, gap, e, answer)
         gap.went_over = True
         if viewer is None:
             # C-5 (N4): a proven "different" target needs only the copy.
@@ -2089,13 +2093,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self._repair(view)
         sublime.set_timeout(lambda: self._repair(view), 0)
 
-    def _copy_not_over(self, view, gap, e, unchanged):
+    def _copy_not_over(self, view, gap, e, answer):
         """C-5: the byte copy over Sublime's write raised, and the target
         does not hold the copy. Back on the document, the marks still
         pending; the line says what the target holds, read from it (F6,
         C4), and C-4 keeps the copy, which the line names."""
         target, ours, made, existed, text, hexed = gap.save_as
         name = os.path.basename(target)
+        unchanged = (" and %s is unchanged" % os.path.basename(ours)
+                     if answer == "different" else "")
         try:
             view.retarget(ours)
         except Exception:
@@ -2130,9 +2136,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.read_back(view)
         V.keep_marked_dirty(view)
         self._repair(view)
+        if answer != "different" and os.path.exists(target):
+            # F-B: the target may be the PDF itself -- C-7's wording.
+            print("PdfPane: could not write %s (%s)" % (name, e))
+            return self._save_as_says(view, gap,
+                                      self._pdf_may_hold(gap, answer))
         self._save_as_says(view, gap, (
             "PdfPane: could not write %s (%s) -- your marks are still "
             "unsaved%s; %s" % (name, e, unchanged, held)))
+
+    @staticmethod
+    def _pdf_may_hold(gap, answer):
+        """F-B (the (C) review): a Save As left its target as it is, and
+        the target is not proven another file -- it may be the PDF itself,
+        holding what Sublime wrote. C-7's wording, naming the PDF's own
+        path; "may" where the identity is unknown. The line names the
+        copy."""
+        target, ours, made = gap.save_as[:3]
+        gap.said = True
+        return ("PdfPane: %s %s what the Save As left; your annotated PDF "
+                "is in %s. Close this tab without saving, copy that file "
+                "over %s, then reopen it" % (
+                    os.path.basename(ours),
+                    "now holds" if answer == "same" else "may now hold",
+                    made[0], ours))
 
     def _booking_failed(self, view, viewer, gap, answer, e):
         """C-6 (N3): the copy went over (`gap.went_over`), and the
@@ -2185,23 +2212,65 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self._save_as_says(view, gap, message)
 
     SAVE_AS_KEY = "pdfpane_saveas"
+    #: C-6 (N5): the copy the tab's last Save As kept, for as long as the
+    #: file is there (_save_as_carry).
+    SAVE_AS_KEPT = "pdf_pane_saveas_kept"
 
     def _save_as_says(self, view, gap, line):
         """C-6 ((C)): a Save As outcome's line -- to the console, the
         status bar's message, and the tab's own key (SAVE_AS_KEY), which
-        stays until the tab's next save outcome replaces it (_finish). A
-        copy that did not go over is kept (C-4) and named here, while the
-        file is there."""
+        the tab's next save outcome replaces (_finish), all but its pointer
+        to a kept copy (_save_as_carry). A copy that did not go over is
+        kept (C-4) and named here, while the file is there; one an earlier
+        Save As kept, still there, is named too."""
         copy = gap.save_as[2][0] if gap.save_as else None
-        if not gap.said and not gap.went_over and copy \
-                and os.path.exists(copy):
+        kept = bool(not gap.went_over and copy and os.path.exists(copy))
+        if kept and not gap.said:
             line = "%s; your annotated PDF is kept in %s" % (line, copy)
+        elif not kept:
+            older = self._kept_copy(view)
+            if older:
+                line = ("%s; your annotated PDF from an earlier Save As is "
+                        "still kept in %s" % (line, older))
         gap.said = True
+        if kept:
+            try:
+                view.settings().set(self.SAVE_AS_KEPT, copy)
+            except Exception:
+                traceback.print_exc()
         print(line)
         sublime.status_message(line)
         try:
             if view.is_valid():
                 view.set_status(self.SAVE_AS_KEY, line)
+        except Exception:
+            traceback.print_exc()
+
+    def _kept_copy(self, view):
+        """The copy the tab's last Save As kept, if the file is still
+        there; else None, and the pointer goes."""
+        try:
+            kept = view.settings().get(self.SAVE_AS_KEPT)
+            if kept and os.path.exists(kept):
+                return kept
+            view.settings().erase(self.SAVE_AS_KEPT)
+        except Exception:
+            traceback.print_exc()
+        return None
+
+    def _save_as_carry(self, view):
+        """C-6 (N5), at every save's finish: the tab's last Save As line
+        is replaced -- by this outcome's own, if it is a Save As -- but a
+        pointer to a copy that Save As kept stays while the file is there,
+        and goes only once it is gone."""
+        try:
+            kept = self._kept_copy(view)
+            if kept:
+                view.set_status(self.SAVE_AS_KEY, (
+                    "PdfPane: your annotated PDF from the last Save As is "
+                    "still kept in %s" % kept))
+            else:
+                view.erase_status(self.SAVE_AS_KEY)
         except Exception:
             traceback.print_exc()
 
@@ -2467,11 +2536,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # finished writing to the path the reader named, so the copy can go
         # over it without moving the destination under a save in flight.
         # Nothing below applies: the document was never the destination.
-        # C-6: the tab's last Save As line is replaced by this outcome.
-        try:
-            view.erase_status(self.SAVE_AS_KEY)
-        except Exception:
-            traceback.print_exc()
+        # C-6: the tab's last Save As line is replaced by this outcome --
+        # all but its pointer to a copy still kept (N5).
+        self._save_as_carry(view)
         if gap.kind == "save as":
             return self._finish_save_as(view, gap)
         # A tab that could not even try its marks must not read clean over

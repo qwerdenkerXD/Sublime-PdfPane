@@ -594,8 +594,10 @@ What a save of a PDF tab does now:
     is deleted only once it went over, otherwise kept and named, by its outcome's line or by the finally's own "did
     not finish -- may hold the tab's page lines" (N4). **X-COPY-LEAK, declared:** a kept copy is never deleted by
     PdfPane (one PDF-sized file in TEMP per Save As whose copy did not go over). **C-6:** every Save As outcome sets
-    the tab's `pdfpane_saveas` key (and the console and the status message), erased at the tab's next save's finish;
-    the copy clause only while the copy is on disk; "<pdf> is unchanged" for "different" alone; after `went_over`, a
+    the tab's `pdfpane_saveas` key (and the console and the status message), replaced at the tab's next save's finish
+    -- all but its pointer to a kept copy, which stays ("your annotated PDF from the last Save As is still kept in
+    <copy>") until the file is gone (N5; the review's F-A, `_save_as_carry`); the copy clause only while the copy is
+    on disk; "<pdf> is unchanged" for "different" alone; after `went_over`, a
     raise in the bookkeeping says "your annotated PDF was written to <target>; PdfPane could not finish updating the
     tab" -- and, for a target that may be the PDF itself, drops the marks the copy holds from the pending list, so no
     later save writes them twice (N3). **C-11:** `index_state` "absent" after `went_over` (not over a build in
@@ -611,6 +613,13 @@ What a save of a PDF tab does now:
     the unload, for the wording only). S-8's Save As line is amended: Sublime writes the page lines to the target he
     named, **which can be the PDF under another spelling** (C-1); that window is X-SA-GAP. Row 224 (a reload in the
     gap onto different, unknown and same; the clone heir; an older generation's note not read).
+  - **(C), the review's fix (F-A, F-B, 2026-10-31).** F-A: above, C-6's pointer to a kept copy outlives the next
+    save while the file is there (row 225, the review's rv 9001). F-B: where the copy did not go over and the target
+    is not proven "different" (`_copy_not_over`, and `_save_as_left`'s "empty" and "something other" lines), the
+    target may be the PDF itself, holding what Sublime wrote, so the line is C-7's, naming the PDF's own path:
+    "<pdf> now holds what the Save As left; your annotated PDF is in <copy>. Close this tab without saving, copy that
+    file over <pdf>, then reopen it" -- "may now hold" for "unknown" (row 226, the review's rv 9002, and its arm (b);
+    row 222 (g)).
   - **(C)'s declared residues.** **X-SA-GAP** (his decision 2026-10-31, in his terms): "If Sublime reloads PdfPane,
     or crashes, in the instant between writing a Save As and PdfPane putting your annotated PDF over it, the file you
     chose holds the tab's page lines instead; if that file was your PDF under another name, your PDF holds them.
