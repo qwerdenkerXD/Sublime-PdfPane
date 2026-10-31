@@ -2023,20 +2023,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
             except OSError:
                 empty = False
             if answer != "different" and os.path.exists(target):
-                # F-C (the narrow review): the target may be the PDF
-                # itself, but it holds NOT what the Save As wrote -- another
-                # program's newer build, say -- so no overwrite step: the
-                # true description, and the pointer to the copy.
-                gap.said = True
-                held = (os.path.basename(ours) if answer == "same"
-                        else name)
-                return self._save_as_left(view, gap, (
-                    "PdfPane: %s is empty -- PdfPane did not put the copy "
-                    "over it" % held if empty else
-                    "PdfPane: %s holds something other than what the Save "
-                    "As wrote -- PdfPane left it as it is" % held)
-                    + "; your annotated PDF from before the Save As is in "
-                    "%s" % made[0])
+                # F-C (C-6, "read, never guessed"): the target may be the
+                # PDF itself -- the line says what it holds now.
+                return self._save_as_left(
+                    view, gap, self._what_it_holds(gap, answer)[0])
             return self._save_as_left(view, gap, (
                 "PdfPane: the Save As did not create %s -- nothing was "
                 "written there, and your marks are still unsaved" % name
@@ -2137,40 +2127,73 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 "there -- PdfPane could not put the copy there" % name
                 if left else
                 "%s holds an incomplete file -- do not rely on it" % name)
+        line = holds = None
+        if answer != "different" and os.path.exists(target):
+            # F-B/F-C (C-6, "read, never guessed"): the target may be the
+            # PDF itself -- the line says what it holds now.
+            line, holds = self._what_it_holds(gap, answer)
         # Visibly (his F2 decision): the save line says it and stays until
         # the marks are written. Sublime has called the buffer saved at the
         # target; it reads the document back, and K0 runs where that read's
-        # bytes are taken out (M1, without the box: v3.12; v3.13).
+        # bytes are taken out (M1, without the box: v3.12; v3.13). But when
+        # the document the tab goes back on now holds the page lines
+        # Sublime wrote, Sublime's state for the buffer is already that
+        # file's, and a read of them ends no read-back (read_landed: text
+        # PdfPane wrote), so K0 would never come (RS-C4): no read-back, K0
+        # now.
         if V.unwritten(view):
             V.set_save_status(view, savenet.why_unwritable(target)
                               or "other", name, at=target)
-        V.read_back(view)
+        if holds != "page lines":
+            V.read_back(view)
         V.keep_marked_dirty(view)
         self._repair(view)
-        if answer != "different" and os.path.exists(target):
-            # F-B: the target may be the PDF itself -- C-7's wording.
+        if line is not None:
             print("PdfPane: could not write %s (%s)" % (name, e))
-            return self._save_as_says(view, gap,
-                                      self._pdf_may_hold(gap, answer))
+            return self._save_as_says(view, gap, line)
         self._save_as_says(view, gap, (
             "PdfPane: could not write %s (%s) -- your marks are still "
             "unsaved%s; %s" % (name, e, unchanged, held)))
 
     @staticmethod
-    def _pdf_may_hold(gap, answer):
-        """F-B (the (C) review): the copy did not go over, and the target
-        is not proven another file -- it may be the PDF itself, holding what
-        Sublime wrote (_copy_not_over only: F-C). C-7's wording, naming the PDF's own
-        path; "may" where the identity is unknown. The line names the
-        copy."""
-        target, ours, made = gap.save_as[:3]
+    def _what_it_holds(gap, answer):
+        """F-B/F-C (C-6, "what the target holds is read, never guessed"):
+        the line for a Save As whose copy did not go over, onto a target
+        that is not proven another file -- it may be the PDF itself. Chosen
+        by what the target holds now (savenet.holds_now), the PDF named by
+        its own path, "may" where the identity is unknown; the advice to
+        copy the annotated PDF over it only where it holds what this Save
+        As left there (page lines, or part of PdfPane's copy). Returns
+        (the line, what it holds)."""
+        target, ours, made, existed, text, hexed = gap.save_as
         gap.said = True
-        return ("PdfPane: %s %s what the Save As left; your annotated PDF "
-                "is in %s. Close this tab without saving, copy that file "
-                "over %s, then reopen it" % (
-                    os.path.basename(ours),
-                    "now holds" if answer == "same" else "may now hold",
-                    made[0], ours))
+        pdf, copy = os.path.basename(ours), made[0]
+        same = answer == "same"
+        try:
+            holds = savenet.holds_now(target, text, copy, hexed)
+        except OSError:
+            holds = "unreadable"
+        over = ("; your annotated PDF is in %s. Close this tab without "
+                "saving, copy that file over %s, then reopen it" % (copy, ours))
+        kept = "; your annotated PDF from this Save As is in %s" % copy
+        line = {
+            "page lines": "PdfPane: %s %s the tab's page lines from this "
+            "Save As%s" % (pdf, "now holds" if same else "may now hold",
+                           over),
+            "part of the copy": "PdfPane: %s %s part of PdfPane's copy, not "
+            "a whole PDF%s" % (pdf, "now holds" if same else "may now hold",
+                               over),
+            "a PDF": "PdfPane: %s %s a PDF -- PdfPane did not write it%s"
+            % (pdf, "still holds" if same else "may still hold", kept),
+            "empty": "PdfPane: %s %s empty -- PdfPane left it as it is%s"
+            % (pdf, "is" if same else "may be", kept),
+            "something else": "PdfPane: %s %s something else -- PdfPane "
+            "left it as it is%s" % (pdf, "holds" if same else "may hold",
+                                    kept),
+            "unreadable": "PdfPane: %s could not be read -- PdfPane left it "
+            "as it is%s" % (pdf, kept),
+        }[holds]
+        return line, holds
 
     def _booking_failed(self, view, viewer, gap, answer, e):
         """C-6 (N3): the copy went over (`gap.went_over`), and the

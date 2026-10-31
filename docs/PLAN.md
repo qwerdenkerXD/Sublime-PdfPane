@@ -625,6 +625,19 @@ What a save of a PDF tab does now:
     holds something other than what the Save As wrote -- PdfPane left it as it is; your annotated PDF from before the
     Save As is in <copy>" (and "<pdf> is empty -- PdfPane did not put the copy over it; ..."), no overwrite step
     (rows 227, 226 (b)). The kept-copy pointer is in `_HANDED`, so a clone heir carries it (row 225 (b)).
+  - **(C), the gates' sitting 1 folded in (RS-C3, RS-C4, RS-C6, 2026-10-31): one rule, C-6's "what the target holds
+    is read, never guessed".** F-B's line was chosen by identity, and was false where Sublime's write failed on a
+    read-only "same" alias (RS-C6, 6/6: the PDF untouched) and where latexmk truncated the PDF at the post (RS-C3, 3/3:
+    following it would put the older copy over the new build). Now, in `_copy_not_over` and `_save_as_left` alike, a
+    non-"different" target's line is chosen by `savenet.holds_now`: **page lines** -- "<pdf> now holds the tab's page
+    lines from this Save As; your annotated PDF is in <copy>. Close this tab without saving, copy that file over
+    <pdf>, then reopen it"; **part of the copy** (a copy-over that stopped part way) -- the same advice; **a PDF**
+    (a %PDF head; with %%EOF in its tail it is taken for a whole PDF first, since the untouched PDF is a prefix of
+    PdfPane's incremental copy) -- "<pdf> still holds a PDF -- PdfPane did not write it; your annotated PDF from this
+    Save As is in <copy>"; **empty** / **something else** -- "... -- PdfPane left it as it is; ..."; "may" for
+    "unknown". **RS-C4, by construction:** after a failed copy-over that leaves the PDF holding the page lines Sublime
+    wrote, no read-back is issued (its read of page lines would never end one, so K0 never came and the tab read
+    clean over a pending mark, 3/3); K0 runs at once. Rows 228 (read-only, 0 B, part way), 226 (K0), 227, 222 (g).
   - **(C)'s declared residues.** **X-SA-GAP** (his decision 2026-10-31, in his terms): "If Sublime reloads PdfPane,
     or crashes, in the instant between writing a Save As and PdfPane putting your annotated PDF over it, the file you
     chose holds the tab's page lines instead; if that file was your PDF under another name, your PDF holds them.

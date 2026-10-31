@@ -213,6 +213,37 @@ def only_page_lines(target, text, stat=os.stat, opener=open, hexed=False):
     return sum(1 for byte in data if byte not in PAGE_LINE_BYTES) <= ink
 
 
+def holds_now(target, text, copy, hexed=False):
+    """What a Save As's target holds now, read, never guessed (C-6; the
+    (C) gates' RS-C3 and RS-C6): "page lines" (only_page_lines, within its
+    bound), "empty", "a PDF" (a %PDF head and %%EOF in its last 1024
+    bytes: the PDF as it was -- which is a prefix of PdfPane's copy, an
+    incremental update of it -- or another program's newer build), "part of
+    the copy" (any other strict prefix of PdfPane's own copy: a copy-over
+    that stopped part way), "a PDF" again for any other %PDF head, or
+    "something else". OSError when it cannot be read."""
+    if only_page_lines(target, text, hexed=hexed):
+        return "page lines"
+    size = os.path.getsize(target)
+    if size == 0:
+        return "empty"
+    with open(target, "rb") as held:
+        head = held.read(5)
+        held.seek(max(0, size - 1024))
+        tail = held.read()
+    if head.startswith(b"%PDF") and b"%%EOF" in tail:
+        return "a PDF"
+    if size < os.path.getsize(copy):
+        with open(target, "rb") as held, open(copy, "rb") as ours:
+            while True:
+                chunk = held.read(1 << 20)
+                if not chunk:
+                    return "part of the copy"
+                if ours.read(len(chunk)) != chunk:
+                    break
+    return "a PDF" if head.startswith(b"%PDF") else "something else"
+
+
 def copy_over(copy, target):
     """C-5 ((C)): a Save As's finished `copy` put over Sublime's write at
     `target` -- one byte copy through W1's open (hold_for_append: read and

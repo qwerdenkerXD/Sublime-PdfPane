@@ -569,6 +569,24 @@ class TestOnlyPageLines(unittest.TestCase):
         self.assertTrue(savenet.only_page_lines(self.target(b""), ""))
         self.assertTrue(savenet.only_page_lines(self.target(b"\n"), self.T))
 
+    def test_holds_now(self):
+        """(C) F-C: what a target holds, read: page lines, empty, a
+        complete PDF (a prefix of the copy, as the PDF under an incremental
+        update is), part of the copy, any other PDF, something else."""
+        pdf = b"%PDF-1.7\n1 0 obj\n%%EOF\n"
+        copy = os.path.join(self.dir, "copy.pdf")
+        with open(copy, "wb") as fh:
+            fh.write(pdf + b"2 0 obj appended\n%%EOF\n")
+
+        def holds(data):
+            return savenet.holds_now(self.target(data), self.T, copy)
+        self.assertEqual(holds(self.T.encode()), "page lines")
+        self.assertEqual(holds(b""), "empty")
+        self.assertEqual(holds(pdf), "a PDF")
+        self.assertEqual(holds(pdf[:10]), "part of the copy")
+        self.assertEqual(holds(b"%PDF-1.5 someone else's half"), "a PDF")
+        self.assertEqual(holds(b"their own bytes"), "something else")
+
     def test_no_host_line_arms(self):
         """check-2 F2: a BOM is the +4; UTF-16's NULs are in the set; a
         one-page buffer is empty."""
