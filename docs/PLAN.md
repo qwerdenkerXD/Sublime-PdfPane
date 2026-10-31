@@ -665,7 +665,14 @@ What a save of a PDF tab does now:
     copy is. Close the tab without saving, copy the file over, then reopen it. That manual step is the whole cost.
     After a crash nothing can tell you, and the copy is in your TEMP folder as `pdfpane-saveas-….pdf`." A class-1
     window, accepted because it is recoverable and named. **X-COPY-LEAK** (C-4), **X-API** (C-10), **X-WSLW** (C-5:
-    a Linux writer on `\\wsl.localhost` passes either open).
+    a Linux writer on `\\wsl.localhost` passes either open). Class 3, declared by his severity rule (last review,
+    `savenet-c/review/ff/`): **X-LEAF** — two spellings of one PDF with the same leaf and different verdicts read as
+    "v.pdf could not be read; v.pdf still holds your PDF" (each clause true); **X-UNREAD-PDF** — when the PDF's own
+    read raises too, the line says only "could not be read", with no hint that it may hold page lines;
+    **X-LEFT-CLEAN** — a Save As whose target reads as unreadable but whose write landed leaves the tab clean with a
+    mark pending (`_save_as_left` always reads back; the copy is kept and named); **X-ALIAS-VIEW** — after a Save As
+    onto an alias spelling a forward search opens a second Viewer; the failure-only pin admits any `except OSError`
+    handler in `_finish_save_as` (a test weakness; row 230 (a) catches the case it misses).
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).
