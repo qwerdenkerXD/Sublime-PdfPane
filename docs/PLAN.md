@@ -364,7 +364,9 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   commit by commit:
   - **C1:** the probe's other-reason console line says what the tab opens with -- "opening without a password" for
     the first probe, "opening with the password given" for his (A3-5); and its answer passes K-8's late line only for
-    his typed password (`late_line=password is not None`, A1-6 a). Rows: lock_probe's C1 rows.
+    his typed password and for the probe his PdfPane: Open waits on (`late_line=acted or password is not None`;
+    unlock passes `acted=True`): an in-place tab's first probe, which no act of his started, says nothing late (A1-6
+    a), while an Open's still does (review F6, boot_probe `host-late-line`). Rows: lock_probe's C1 rows.
   - **C2:** a cancel never closes (his QF1; `kept_cancelled` is gone): the tab stays with the answer's line, "X needs a
     password -- PdfPane: Reload asks for it" -- the linearized case (RF-LIN) too. The locked state is written at its
     evidence (E): `V.say_locked` at `_kept`'s locked load and at every "needs a password" probe answer

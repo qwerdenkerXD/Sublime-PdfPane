@@ -216,6 +216,25 @@ for typed in (None, "swordfish"):
           % ("none typed" if typed is None else "typed"),
           seen == [typed is not None], repr(seen))
 
+# ...and the probe his PdfPane: Open waits on is his act too (review F6):
+# unlock's first probe passes the late line, nothing typed.
+seen = []
+P.sublime.set_timeout = (lambda fn, delay=0, late_line=False, seen=seen:
+                         seen.append(late_line))
+P._check_password(win, locked, Refusing(), None, lambda pw: None,
+                  acted=True)
+for _ in range(100):
+    if seen:
+        break
+    time.sleep(0.02)
+P.sublime.set_timeout = real_timeout
+check("C1: the probe PdfPane: Open waits on says K-8 late (his act)",
+      seen == [True], repr(seen))
+src = open(os.path.join(os.path.dirname(P.__file__), "pdfpane.py")).read()
+check("C1: unlock's probe is marked his act",
+      "_check_password(window, path, back, None, proceed, on_cancel,\n"
+      "                        acted=True)" in src)
+
 V.open_pdf = real_open
 sublime._windows.remove(win)
 

@@ -151,16 +151,21 @@ def unlock(window, path, proceed, on_cancel=None):
             print("PdfPane: %s: no renderer to probe with, opening anyway"
                   % name)
             return proceed(None)
-        _check_password(window, path, back, None, proceed, on_cancel)
+        # His PdfPane: Open waits on this probe: its late answer is an act
+        # of his that did nothing, so it says K-8 (review F6).
+        _check_password(window, path, back, None, proceed, on_cancel,
+                        acted=True)
 
     V.with_backend(ready)
 
 
 def _check_password(window, path, back, password, proceed, on_cancel=None,
-                    on_locked=None):
+                    on_locked=None, acted=False):
     """One geometry() probe, off the UI thread, and what its answer means.
     `on_locked()` runs at a "needs a password" answer, before the ask: an
-    in-place tab's locked state is written at that evidence (E)."""
+    in-place tab's locked state is written at that evidence (E). `acted`:
+    an act of his waits on this probe (PdfPane: Open), so a late answer
+    says K-8 as his typed password's does."""
 
     def work():
         try:
@@ -194,9 +199,9 @@ def _check_password(window, path, back, password, proceed, on_cancel=None,
         # `again` is what tells the reader their password was refused rather
         # than that the document simply wants one: the first probe carries no
         # password, so only a later one can be wrong.
-        # His typed password's answer: K-8 if it comes too late (F6). Only
-        # his: the first probe carries nothing he typed, so a late answer to
-        # it is no lost act of his (A1-6 a).
+        # His typed password's answer: K-8 if it comes too late (F6); and
+        # the probe his Open waits on. Not an in-place tab's first probe,
+        # which no act of his started (A1-6 a).
         def answer():
             if not wrong:
                 return proceed(password)
@@ -205,7 +210,8 @@ def _check_password(window, path, back, password, proceed, on_cancel=None,
             _ask_password(window, path, back, proceed,
                           again=password is not None, on_cancel=on_cancel,
                           on_locked=on_locked)
-        sublime.set_timeout(answer, 0, late_line=password is not None)
+        sublime.set_timeout(answer, 0,
+                            late_line=acted or password is not None)
 
     threading.Thread(target=work, daemon=True).start()
 
