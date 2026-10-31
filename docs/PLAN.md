@@ -420,6 +420,18 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     the same-tab case is row 908. **F4:** boot_probe `retired-cancel` witnesses G-7 again (e.pdf gone at the old
     prompt's Escape: a live cancel would write "not there right now"). **F5:** the build's `frozen.sh` exports the
     real 4213 loader, and a SKIPPED probe counts as a failure.
+  - **The C4-C5 review's fixes (`pwfocus/review/c4-c5.md`):** F1: its rows 910 (the cancel declines only with no
+    panel up), 912 (only a TAB clears a decline), 913 (the heal), 915 (F at the show), 916 (R7's hand-off order)
+    ported; its reverts ra, ri, rk, rm, rj are red here. F2: `findui.view_kind` no longer swallows every exception;
+    findui_probe's and boot_probe's fake views answer `sheet_id()` (findui_probe counts `view_kind`'s kinds, boot_probe
+    row `pwfocus-kinds` checks them through 4213's loader); the savenet model's `focus_view` fires the activation, each
+    window has its own input panel, and `hide_panel`'s cancel comes a tick later (RF-5) -- no row turned red but
+    233 RF-4c, whose prompt now shows in its own window's panel (where it is checked). Row 901 now reaches
+    `_answered`'s early return directly. **Residues, class 3 (declared):** F3 -- the forward search skips its
+    `keep_focus` restore for a found tab with no Viewer in ANOTHER window too (whether `focus_view` there moves the
+    keyboard is unmeasured); F4 -- `turn_to` on a loading tab says "loading X..." and drops the page (L's wording;
+    master dropped it too); F5 -- the find commands' `note_active` clears findui's widget field without an
+    activation (harmless: the gate refuses while find is up, and the withdraw runs only on an activation's tick).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed
