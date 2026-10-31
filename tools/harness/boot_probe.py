@@ -2526,8 +2526,9 @@ elif ROUTE == "y-redetach-giveback-fails":
 elif ROUTE == "retired-cancel":
     # A locked e.pdf's prompt up; an off/on, whose new prompt replaces it.
     # Sublime calls the old prompt's on_cancel then, and it belongs to a
-    # stopped generation: it does nothing (G-7). Else kept_cancelled closes
-    # e.pdf, a clean tab with no marks (PM-2's mechanics).
+    # stopped generation: it does nothing (G-7). (Before pwfocus C2 a
+    # cancel closed e.pdf, a clean tab with no marks -- PM-2's mechanics; no
+    # cancel closes now, his QF1.)
     E = encrypted("e.pdf")
     TABE = View(WIN, E)
     live().viewer.rebuild_views()

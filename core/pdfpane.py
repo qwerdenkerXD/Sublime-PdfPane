@@ -156,8 +156,11 @@ def unlock(window, path, proceed, on_cancel=None):
     V.with_backend(ready)
 
 
-def _check_password(window, path, back, password, proceed, on_cancel=None):
-    """One geometry() probe, off the UI thread, and what its answer means."""
+def _check_password(window, path, back, password, proceed, on_cancel=None,
+                    on_locked=None):
+    """One geometry() probe, off the UI thread, and what its answer means.
+    `on_locked()` runs at a "needs a password" answer, before the ask: an
+    in-place tab's locked state is written at that evidence (E)."""
 
     def work():
         try:
@@ -194,17 +197,21 @@ def _check_password(window, path, back, password, proceed, on_cancel=None):
         # His typed password's answer: K-8 if it comes too late (F6). Only
         # his: the first probe carries nothing he typed, so a late answer to
         # it is no lost act of his (A1-6 a).
-        sublime.set_timeout(
-            lambda: _ask_password(window, path, back, proceed,
-                                  again=password is not None,
-                                  on_cancel=on_cancel)
-            if wrong else proceed(password), 0,
-            late_line=password is not None)
+        def answer():
+            if not wrong:
+                return proceed(password)
+            if on_locked is not None:
+                on_locked()
+            _ask_password(window, path, back, proceed,
+                          again=password is not None, on_cancel=on_cancel,
+                          on_locked=on_locked)
+        sublime.set_timeout(answer, 0, late_line=password is not None)
 
     threading.Thread(target=work, daemon=True).start()
 
 
-def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
+def _ask_password(window, path, back, proceed, again=False, on_cancel=None,
+                  on_locked=None):
     name = os.path.basename(path)
     window = window or sublime.active_window()
     if window is None:                          # nothing to ask in
@@ -221,7 +228,7 @@ def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
     sublime.show_input_panel(
         window, "%sPassword for %s:" % ("Wrong password. " if again else "", name), "",
         lambda text: _check_password(window, path, back, text, proceed,
-                                     on_cancel),
+                                     on_cancel, on_locked),
         None,
         on_cancel or (lambda: stays_closed(path)))
 
@@ -354,8 +361,9 @@ def prompt_password(window, path, view, on_error=None, on_cancel=None):
 
     `on_error` and `on_cancel` are native opening's give back;
     the save net passes neither: V._kept for a load that still fails, and
-    V.kept_cancelled for Cancel (a tab without marks closes, one with marks
-    stays).
+    _declined_in_place for Cancel, which never closes the tab (his QF1).
+    Each "needs a password" answer writes the locked state (E,
+    V.say_locked) before the prompt.
     """
     back = V.backend()
     if back is None:
@@ -366,7 +374,20 @@ def prompt_password(window, path, view, on_error=None, on_cancel=None):
         lambda password: V.attach(view, password, unlockable=False,
                                   on_error=on_error or V._kept)
         if view.is_valid() else None,
-        on_cancel=on_cancel or (lambda: V.kept_cancelled(view, path)))
+        on_cancel=on_cancel or (lambda: _declined_in_place(view, path)),
+        on_locked=lambda: V.say_locked(view, path)
+        if view.is_valid() else None)
+
+
+def _declined_in_place(view, path):
+    """Cancel at an in-place prompt (QF1): the tab stays, never closed --
+    the answer's line ("needs a password -- PdfPane: Reload asks for it")
+    stands. Unless the PDF is gone: the cancel reads the path (#3), and a
+    missing file is said as attach says it, the tab not locked any more."""
+    if not view.is_valid():
+        return
+    if not os.path.isfile(path):
+        V.say_missing(view, path)
 
 
 # --------------------------------------------------------------- internal

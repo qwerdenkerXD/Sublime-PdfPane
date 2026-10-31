@@ -7979,21 +7979,25 @@ def may_close(view):
     return unwritten(view) == 0
 
 
-def kept_cancelled(view, path):
-    """Cancel at the password prompt for a tab asked in place."""
-    name = os.path.basename(path)
-    if not view.is_valid():
-        return
-    if may_close(view):
-        VIEWERS.pop(view.id(), None)
-        _unwatch_tab(view)
-        view.set_scratch(True)
-        view.close()
-        sublime.status_message("PdfPane: %s stays closed -- it needs a "
-                               "password" % name)
-        return
-    view.set_status("pdfpane_err", "PdfPane: %s is not open in this tab -- "
-                    "it needs a password; PdfPane: Reload asks again" % name)
+def say_locked(view, path):
+    """E (pwfocus): a load or a probe found `path` needs a password -- the
+    tab is locked, and says so. The one writer of that state with
+    say_missing and _kept's other failure, each at its evidence."""
+    _locked.add(view.id())
+    view.set_status("pdfpane_err", "PdfPane: %s needs a password -- "
+                    "PdfPane: Reload asks for it" % os.path.basename(path))
+
+
+def say_missing(view, path):
+    """attach's missing-file branch, and a declined prompt's stat (#3): the
+    PDF is not there, the tab says so, and it is not locked any more --
+    Q-ACT reopens it once the file is back (A1-7)."""
+    _failed_at[view.id()] = file_state(path)
+    _locked.discard(view.id())
+    message = ("PdfPane: %s is not there right now -- PdfPane: "
+               "Reload when it is back" % os.path.basename(path))
+    print("%s (%s)" % (message, path))
+    view.set_status("pdfpane_err", message)
 
 
 def attach(view, password=None, unlockable=True, on_error=None):
@@ -8039,11 +8043,7 @@ def attach(view, password=None, unlockable=True, on_error=None):
         path = name
         name_tab(view, path)            # its caption too, as a save's
     if not os.path.isfile(path):
-        _failed_at[view.id()] = file_state(path)
-        message = ("PdfPane: %s is not there right now -- PdfPane: "
-                   "Reload when it is back" % os.path.basename(path))
-        print("%s (%s)" % (message, path))
-        view.set_status("pdfpane_err", message)
+        say_missing(view, path)
         return None
     if _backend is None:
         message = ("PdfPane: no renderer yet for %s -- see the "
@@ -8083,11 +8083,14 @@ def _kept(view, path, message, unlockable=True):
     if view.is_valid():
         locked = viewer is not None and viewer.locked
         if locked:
-            _locked.add(view.id())      # before the prompt (finding 1)
-        view.set_status("pdfpane_err", (
-            "PdfPane: %s needs a password -- PdfPane: Reload asks for it"
-            if locked else "PdfPane: could not open %s -- see the console; "
-            "PdfPane: Reload tries again") % name)
+            say_locked(view, path)      # before the prompt (finding 1)
+        else:
+            # Another failure: not locked any more (A1-7), so Q-ACT may
+            # retry it once its file changes.
+            _locked.discard(view.id())
+            view.set_status("pdfpane_err", (
+                "PdfPane: could not open %s -- see the console; "
+                "PdfPane: Reload tries again") % name)
         # A save refused while it loaded said "save again in a moment",
         # which is not true any more: it is not open now.
         if save_reason(view)[0] == "loading":

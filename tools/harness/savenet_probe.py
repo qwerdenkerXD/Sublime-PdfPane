@@ -2804,11 +2804,11 @@ def _():
                                "restored.pdf:"], repr(PANELS.shown))
     PANELS.cancel()
     sublime.drain()
-    check("row 47: Cancel: the tab stays, \"Reload asks again\"",
+    check("row 47: Cancel: the tab stays, the answer's line stands (pwfocus "
+          "E: \"needs a password -- PdfPane: Reload asks for it\")",
           is_kept(view) and mirror(view) == 1
-          and err(view) == "PdfPane: locked restored.pdf is not open in this "
-          "tab -- it needs a password; PdfPane: Reload asks again",
-          repr(err(view)))
+          and err(view) == "PdfPane: locked restored.pdf needs a password -- "
+          "PdfPane: Reload asks for it", repr(err(view)))
     asked = len(PANELS.shown)
     reload_tab(view)
     wait_for(lambda: len(PANELS.shown) > asked, 20)
@@ -2843,11 +2843,15 @@ def _():
         else:
             PANELS.cancel()
             sublime.drain()
-            check("row 48: Cancel: it closes, \"stays closed\"",
-                  asked and not view.valid
-                  and "PdfPane: locked no marks.pdf stays closed -- it needs "
-                  "a password" in STATUS, "asked=%s valid=%s" % (
-                      asked, view.valid))
+            check("row 48: (pwfocus, his QF1) Cancel never closes: the tab "
+                  "stays, locked, \"needs a password -- PdfPane: Reload asks "
+                  "for it\"",
+                  asked and is_kept(view) and view.id() in V._locked
+                  and err(view) == "PdfPane: locked no marks.pdf needs a "
+                  "password -- PdfPane: Reload asks for it"
+                  and not any("stays closed" in m for m in STATUS),
+                  "asked=%s valid=%s err=%r" % (asked, view.valid,
+                                                err(view)))
     reset()
     path = copy_of("not locked no marks.pdf")
     view = restored(path, 0, clean=True)
@@ -9101,6 +9105,99 @@ def _():
           len(copies) == 1 and any(
               "PdfPane: one leaf.pdf is empty; your annotated PDF from this "
               "Save As is in %s" % copies[0] in m for m in said), said[-2:])
+
+
+@row(231)
+def _():
+    # pwfocus C2 (E, #3, A1-7): the locked state is written at its
+    # evidence, and taken away at its evidence. (a) A declined prompt whose
+    # PDF was deleted meanwhile: the cancel reads the path and says "not
+    # there right now", the tab not locked any more; when the file is back,
+    # Q-ACT reopens it at his next look, and it is asked again. (b) A locked
+    # tab whose next load fails for another reason: _kept's other branch
+    # drops the lock. (c) A locked tab whose PDF is gone at a Reload:
+    # attach's missing branch drops it. (d) RF-LIN: a linearized PDF opened
+    # and declined keeps its new tab. Reverts: the cancel's stat ((a): the
+    # locked line over a missing file); _kept's discard ((b)); the missing
+    # branch's discard ((a), (c)); master's closing cancel ((d), row 48).
+    reset()
+    path = encrypted("c2 declined gone.pdf")
+    data = read(path)
+    view = restored(path, 0, clean=True)
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    os.remove(path)
+    PANELS.cancel()
+    sublime.drain()
+    gone = err(view)
+    check("row 231 (a) declined over a deleted PDF: \"not there right now\", "
+          "not locked, the tab kept",
+          is_kept(view) and view.id() not in V._locked
+          and gone == "PdfPane: c2 declined gone.pdf is not there right now "
+          "-- PdfPane: Reload when it is back", repr(gone))
+    with open(path, "wb") as fh:
+        fh.write(data)
+    asked, attempts = len(PANELS.shown), STARTS.count(view.id())
+    activate(view)
+    wait_for(lambda: len(PANELS.shown) > asked, 20)
+    check("row 231 (a) the file back, his next look: Q-ACT reopens it, and "
+          "it is asked again", STARTS.count(view.id()) > attempts
+          and len(PANELS.shown) == asked + 1 and view.id() in V._locked,
+          "runs %d -> %d prompts %d -> %d" % (
+              attempts, STARTS.count(view.id()), asked, len(PANELS.shown)))
+    PANELS.cancel()
+    sublime.drain()
+    reset()
+    path = encrypted("c2 other failure.pdf")
+    view = restored(path, 0, clean=True)
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    PANELS.cancel()
+    sublime.drain()
+    locked = view.id() in V._locked
+    shutil.copyfile(FIXTURE, path)          # a plain PDF now, but its load
+    BACKEND.geometry_fails = True           # fails for another reason
+    try:
+        before = STARTS.count(view.id())
+        reload_tab(view)
+        tried_once_more(view, before)
+    finally:
+        BACKEND.geometry_fails = False
+    check("row 231 (b) a locked tab's load fails for another reason: not "
+          "locked any more, \"could not open\"", locked and is_kept(view)
+          and view.id() not in V._locked
+          and err(view).startswith("PdfPane: could not open c2 other "
+                                   "failure.pdf"), repr(err(view)))
+    reset()
+    path = encrypted("c2 missing at reload.pdf")
+    view = restored(path, 0, clean=True)
+    rebuilt()
+    wait_for(lambda: PANELS.shown, 20)
+    PANELS.cancel()
+    sublime.drain()
+    locked = view.id() in V._locked
+    os.remove(path)
+    reload_tab(view)
+    check("row 231 (c) a locked tab's PDF gone at a Reload: not locked any "
+          "more, \"not there right now\"", locked and is_kept(view)
+          and view.id() not in V._locked and "is not there right now"
+          in err(view), repr(err(view)))
+    # (d) RF-LIN's shape (his QF1 includes it): a linearized encrypted PDF
+    # opened by PdfPane: Open -- the tail test misses it, so a tab is made
+    # and asked in place; Escape keeps that new tab (master closed it).
+    reset()
+    path = encrypted("c2 linearized open.pdf", linearized=True)
+    P.open_at(WIN, path)
+    wait_for(lambda: PANELS.shown, 20)
+    view = WIN.find_open_file(path)
+    PANELS.cancel()
+    sublime.drain()
+    check("row 231 (d) RF-LIN: a linearized PDF opened, asked in place, "
+          "Escape: the new tab stays, locked, its line",
+          view is not None and is_kept(view) and view.id() in V._locked
+          and err(view) == "PdfPane: c2 linearized open.pdf needs a password "
+          "-- PdfPane: Reload asks for it",
+          "view=%s err=%r" % (view and view.valid, view and err(view)))
 
 
 @row(219)

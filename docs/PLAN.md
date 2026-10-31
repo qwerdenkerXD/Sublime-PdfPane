@@ -355,9 +355,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   view in `V._locked` BEFORE it asks, says why on the tab, refreshes the save line, runs K0 and asks
   through `prompt_password(window, path, view)` — which no longer reopens through `open_at` (C18):
   it probes without `looks_encrypted`'s tail gate, so a linearized encrypted PDF is asked too (F5),
-  and its answer attaches THAT tab. Cancel closes a tab without marks ("stays closed -- it needs a
-  password") and keeps one with marks ("is not open in this tab -- it needs a password; PdfPane:
-  Reload asks again"). `on_error`/`on_cancel` of `prompt_password` and `unlock` are native opening's
+  and its answer attaches THAT tab. Cancel never closes the tab (pwfocus C2, his QF1, below).
+  `on_error`/`on_cancel` of `prompt_password` and `unlock` are native opening's
   seam; the save net passes neither. The dead `unlockable` chain of `open_at`, `open_pdf` and
   `_open_pdf` went with it (E-9). Wiring pin: every `view.close()` stands behind `may_close` or acts
   on a view PdfPane never keyed.
@@ -366,6 +365,12 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   - **C1:** the probe's other-reason console line says what the tab opens with -- "opening without a password" for
     the first probe, "opening with the password given" for his (A3-5); and its answer passes K-8's late line only for
     his typed password (`late_line=password is not None`, A1-6 a). Rows: lock_probe's C1 rows.
+  - **C2:** a cancel never closes (his QF1; `kept_cancelled` is gone): the tab stays with the answer's line, "X needs a
+    password -- PdfPane: Reload asks for it" -- the linearized case (RF-LIN) too. The locked state is written at its
+    evidence (E): `V.say_locked` at `_kept`'s locked load and at every "needs a password" probe answer
+    (`_check_password`'s `on_locked`), before the prompt; and dropped at its evidence (A1-7): `_kept`'s other failure,
+    and `V.say_missing` -- attach's missing-file branch, which the cancel now runs when the PDF is gone (#3: the
+    cancel reads the path), so Q-ACT reopens the tab once the file is back. Rows 47, 48 flipped; 231.
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

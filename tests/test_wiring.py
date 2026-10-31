@@ -1967,7 +1967,8 @@ class TestTheSaveNet(unittest.TestCase):
                         "clear_save_status", "save_reason", "buffer_views",
                         "writes_in_place",
                         "refresh_save_status", "keep_dirty", "reopen",
-                        "may_close", "kept_cancelled", "loaded_keyed",
+                        "may_close", "say_locked", "say_missing",
+                        "loaded_keyed",
                         "retry_wanted", "retry_on_activation", "file_state",
                         "complete_on_disk", "_open_failed", "rebuild_views")
 
@@ -2443,7 +2444,9 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(attach.index("follow_rename(view, name)"),
                         attach.index("name_tab(view, path)"))
         self.assertLess(attach.index("name_tab(view, path)"),
-                        attach.index("is not there right now"))
+                        attach.index("say_missing(view, path)"))
+        self.assertIn("is not there right now",
+                      _code(self.VIEWER["say_missing"]))
         self.assertIn("V.name_tab(view, path)",
                       _code(self.PDFPANE["PdfPaneListener._undivert"]))
         self.assertIn("'pdf_pane_identity'",
@@ -2734,7 +2737,11 @@ class TestTheKeptTab(unittest.TestCase):
                         and ast.unparse(sub.func.value).endswith("view"):
                     closing.add(name)
         self.assertIn("_open_failed", closing)
-        self.assertIn("kept_cancelled", closing)
+        # pwfocus (his QF1): a cancel at a password prompt never closes.
+        self.assertNotIn("_declined_in_place", closing)
+        self.assertNotIn("say_missing", closing)
+        self.assertNotIn("say_locked", closing)
+        self.assertNotIn("kept_cancelled", self.everything())
         for name in sorted(closing):
             if name in self.UNKEYED_CLOSERS:
                 continue
