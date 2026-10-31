@@ -10187,8 +10187,12 @@ def _():
         finally:
             P.sublime.set_timeout = real
         sublime.drain()
+    # The first probe's delivery is the first capture; C4 adds other
+    # delay-0 hand-offs (ticks), none with a late line.
     check("row 909 (review, A1-6 a) the in-place first probe passes no late "
-          "line; his typed answer's does", seen == [False, True], repr(seen))
+          "line; his typed answer's does",
+          seen and seen[0] is False and seen.count(True) == 1
+          and seen[-1] is True, repr(seen))
     PANELS.cancel()
 
 
@@ -10374,6 +10378,51 @@ def _():
           repr((at_load, at_open, PANELS.shown)))
     second.panels().cancel()
     sublime._windows.remove(second)
+
+
+@row(920)
+def _():
+    # _let_go's identity: an older ask's no-verdict exit never empties a
+    # slot a newer ask holds, nor a newer check. e1's probe held; a pass to
+    # e2 gives e2 the slot; e1's _verdict then raises.
+    reset()
+    e2 = restored(encrypted("r20 two.pdf"), 0, clean=True)
+    e1 = restored(encrypted("r20 one.pdf"), 0, clean=True)
+    real = P._verdict
+    with held_probes() as works:
+        WIN.active = e1
+        rebuilt()
+        wait_for(lambda: works, 20)
+        older = works[0]
+        WIN.active = e2
+        P._front(WIN, activation=True)
+        sublime.drain()
+        newer = P._SLOT.get(WIN.id())
+
+        def raising(back, path, password):
+            raise RuntimeError("planted (review): _verdict raised")
+        P._verdict = raising
+        try:
+            older()
+            sublime.drain()
+        finally:
+            P._verdict = real
+        held = P._SLOT.get(WIN.id())
+        # ... and his late Enter on a withdrawn, unlocked tab's ask
+        stale = P._Ask(WIN, e1, e1.settings().get("pdf_pane_path"))
+        V._locked.discard(e1.id())
+        P._answered(stale, None, "typed")
+        held2 = P._SLOT.get(WIN.id())
+        P._CHECKING[e2.id()] = newer
+        other = P._Ask(WIN, e2, newer.path)
+        P._let_go(other)
+        kept_check = P._CHECKING.get(e2.id()) is newer
+        P._CHECKING.pop(e2.id(), None)
+    check("row 920 (review, _let_go) an older ask's exits leave the newer "
+          "ask's slot and check alone", newer is not None and held is newer
+          and held2 is newer and kept_check,
+          repr((held is newer, held2 is newer, kept_check)))
+    P._SLOT.clear()
 
 
 @row(235)
