@@ -157,9 +157,8 @@ check("a tab whose file name differs only in case is still ours",
 # 2. the net, for the routes the refusal does not know about
 # ----------------------------------------------------------------------
 listener.on_pre_save(tab)
-check("the net snapshots the document before a save",
-      tab.id() in listener._rescue
-      and listener._rescue[tab.id()][1] == ORIGINAL)
+check("the net takes no snapshot of a plain save (C-8: the belt is out; the "
+      "pre checks its retarget instead)", tab.id() not in listener._rescue)
 
 # ...and points the tab somewhere else for the length of the write, so the
 # document is never opened for writing at all. File > Save is `save` with
@@ -183,20 +182,21 @@ check("and the snapshot is not left behind, nor the save's record",
       and tab.buffer_id() not in V.SAVES)
 
 
-# And the backstop, for a build where the retarget is ignored and the write
-# reaches the document anyway. Whether Sublime resolves the destination
-# before or after on_pre_save is not documented; the snapshot costs nothing
-# and the answer must not depend on it.
+# And a build where the retarget does not take (C-8): the pre reads the
+# name back after the divert, finds no decoy, and refuses the save before
+# anything is flushed -- no belt to put bytes back after, nothing to need it.
+real_retarget = tab.retarget
+tab.retarget = lambda name: None            # a retarget that does not take
 listener.on_pre_save(tab)
-tab._name = pdf                             # as though retarget did nothing
-with open(pdf, "wb") as handle:             # what a save would have written
-    handle.write(b"1\n2\n3\n4\n")
+gap = V.SAVES.get(tab.buffer_id())
+check("a divert that does not take: the save is refused in its pre",
+      gap is not None and gap.kind in ("refused", "held"),
+      gap and gap.kind)
+tab.retarget = real_retarget
 listener.on_post_save(tab)
-check("and puts every byte back if the write reached it anyway",
-      open(pdf, "rb").read() == ORIGINAL,
-      "%d bytes" % os.path.getsize(pdf))
-check("and does not hold the snapshot afterwards",
-      tab.id() not in listener._rescue)
+check("and nothing is held for it afterwards",
+      tab.id() not in listener._rescue
+      and tab.buffer_id() not in V.SAVES)
 
 # A save that never reached the file must not be "restored" over a document
 # that has since changed on disk -- the head is checked, not assumed.

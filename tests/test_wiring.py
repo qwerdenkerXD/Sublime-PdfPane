@@ -2270,10 +2270,11 @@ class TestTheSaveNet(unittest.TestCase):
         both pops unpack it."""
         snap = _code(self.PDFPANE["PdfPaneListener._snapshot"])
         self.assertIn("savenet.write_cap(view.size())", snap)
-        # F1-iii (B46): both sites call the one belt and open nothing
-        # themselves; the belt judges and restores through one
-        # hold_for_append, never open(path, "wb").
-        for name in ("PdfPaneListener._finish", "PdfPaneListener._alias_landed"):
+        # F1-iii (B46): the one belt's caller opens nothing itself; the belt
+        # judges and restores through one hold_for_append, never
+        # open(path, "wb"). After C-8 only 15e's site is left (until
+        # commit 2 of (C) removes 15e).
+        for name in ("PdfPaneListener._alias_landed",):
             code = _code(self.PDFPANE[name])
             self.assertIn("path, blob, cap = saved", code, name)
             self.assertIn("put_back(path, blob, cap, ", code, name)
@@ -2390,8 +2391,13 @@ class TestTheSaveNet(unittest.TestCase):
         ("pdfpane.py", "PdfPane: the Save As onto %s reached %s itself -- it "
          "is back as it was before the save", None),
         # F1-iii's lines, by outcome (B46).
-        ("pdfpane.py", "PdfPane: a save reached the PDF tab and was undone -- "
-         "%s is back as it was before the save. Please report this.", None),
+        # (C)'s C-8 and C-9 lines.
+        ("pdfpane.py", "PdfPane: Sublime did not move this save to its temp "
+         "file -- it was refused; save again", None),
+        ("pdfpane.py", "PdfPane could not confirm where Sublime will write "
+         "this save -- it may not be refused; check %s after it", None),
+        ("pdfpane.py", "PdfPane: a save reached this tab under a name it does "
+         "not recognise (%s) -- it was refused", None),
         ("pdfpane.py", "PdfPane: %s was not a PDF after the save; PdfPane "
          "put back the %d bytes it read before the save -- check the file",
          None),
@@ -2506,15 +2512,66 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertIn("buffer_views(view)", test)
         self.assertIn("get('atomic_save') is False", test)
 
-    def test_the_refusal_comes_before_its_snapshot(self):
+    def test_no_write_open_on_the_pdf_outside_w1(self):
+        """C-8: with the belt gone, nothing in core/ opens a file for
+        writing but these, none of them the PDF: the export's PNG, print's
+        and the renderer's own temp files and scripts, the self-check's
+        probe, the colour scheme and the places, and savenet's two opens
+        for update (why_unwritable's probe, W1's hold_for_append). A new
+        one fails here."""
+        found = set()
+        for name in _core_files():
+            def walk(node, stack, name=name):
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                        walk(child, stack + [child.name])
+                        continue
+                    if isinstance(child, ast.Call) and ast.unparse(
+                            child.func) in ("open", "opener", "os.fdopen") \
+                            and len(child.args) > 1 and isinstance(
+                                child.args[1], ast.Constant) and any(
+                                c in child.args[1].value for c in "wa+"):
+                        found.add((name, ".".join(stack)))
+                    walk(child, stack)
+            walk(_tree(name), [])
+        self.assertEqual(found, {
+            ("pdfpane.py", "PdfPaneExportPngCommand._export.work"),
+            ("printing.py", "Job._run"), ("printing.py", "Job._mark"),
+            ("printing.py", "Job._copy"), ("printing.py", "Job._state"),
+            ("renderer.py", "MuPdfBackend._run_js"),
+            ("renderer.py", "MuPdfBackend._run_w1"),
+            ("savenet.py", "why_unwritable"), ("savenet.py", "hold_for_append"),
+            ("savenet.py", "hold_for_append.wrap"),
+            ("selfcheck.py", "_write_probe"), ("viewer.py", "_scheme_file"),
+            ("viewer.py", "save_places")})
+
+    def test_each_retarget_of_the_pre_is_checked_and_no_belt(self):
+        """C-8 (the belt out): the divert's retarget checked by
+        names_a_decoy right after it and before the flush, refused on a
+        mismatch; every refusal's retarget confirmed (_confirm_refusal: one
+        re-refusal, then a line); no snapshot in a plain save."""
+        pre = _code(self.PDFPANE["PdfPaneListener._pre_save"])
+        self.assertLess(pre.index("self._divert(view, path, gap)"),
+                        pre.index("savenet.names_a_decoy(view.file_name() or '')"))
+        self.assertLess(pre.index("savenet.names_a_decoy(view.file_name() or '')"),
+                        pre.index("viewer.flush_pending()"))
         refuse = _code(self.PDFPANE["PdfPaneListener._refuse"])
         self.assertLess(refuse.index("view.retarget(target)"),
-                        refuse.index("self._snapshot(view, path)"))
-        snapshot = self.PDFPANE["PdfPaneListener._snapshot"]
-        handlers = [h for sub in ast.walk(snapshot) if isinstance(sub, ast.Try)
-                    for h in sub.handlers]
-        self.assertEqual([ast.unparse(h.type) for h in handlers],
-                         ["Exception"])
+                        refuse.index("self._confirm_refusal(view, gap, path, "
+                                     "target)"))
+        closed = _code(self.PDFPANE["PdfPaneListener._fail_closed"])
+        self.assertEqual(closed.count("self._confirm_refusal("), 2)
+        took = _code(self.PDFPANE["PdfPaneListener._took"])
+        self.assertIn("savenet.names_the_refusal(name)", took)
+        self.assertIn("savenet.names_the_pdf(name, target) != 'not'", took)
+        confirm = _code(self.PDFPANE["PdfPaneListener._confirm_refusal"])
+        self.assertEqual(confirm.count("view.retarget("), 1)
+        for name in ("PdfPaneListener._pre_save", "PdfPaneListener._refuse",
+                     "PdfPaneListener._fail_closed", "PdfPaneListener._finish"):
+            code = _code(self.PDFPANE[name])
+            self.assertNotIn("_snapshot", code, name)
+            self.assertNotIn("_rescue", code, name)
+            self.assertNotIn("put_back", code, name)
 
     def test_on_pre_close_touches_no_open_save(self):
         """14.23.17.11: v3.12's jobs and C-30's, nothing else."""

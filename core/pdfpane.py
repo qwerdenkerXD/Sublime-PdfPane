@@ -1522,12 +1522,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return self._save_as_copy(view, ours, gap)
             else:
                 if ours:
-                    # A save is reaching a PdfPane tab that the net does not
-                    # recognise as one. Silence here reads as "the net held".
-                    print("PdfPane: a save is reaching this tab and the "
-                          "rescue net does not cover it -- pdf_pane_path is "
-                          "%r but the tab reports %r"
-                          % (ours, view.file_name()))
+                    # C-9: a save reaching a PdfPane tab under a name the
+                    # net does not recognise fails closed, at the T-child.
+                    message = ("PdfPane: a save reached this tab under a name "
+                               "it does not recognise (%s) -- it was refused"
+                               % view.file_name())
+                    # The finish puts the tab back at the name it had.
+                    gap.pdf = view.file_name()
+                    self._refuse(view, ours, "other", gap, own=False,
+                                 line=False)
+                    print(message)
+                    sublime.status_message(message)
                 return
         gap.pdf = path
         # THE DIVERT FIRST, and for every save that reaches a PdfPane tab.
@@ -1558,6 +1563,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # PDF is never the fallback.
         if not self._divert(view, path, gap):
             return self._refuse(view, path, "noroom", gap)
+        if not savenet.names_a_decoy(view.file_name() or ""):
+            # C-8: the divert did not take -- the tab names no decoy, so
+            # Sublime's write would not go to the temp file. Refused before
+            # the flush, under IX's hold where it holds, else the T-child.
+            message = ("PdfPane: Sublime did not move this save to its temp "
+                       "file -- it was refused; save again")
+            self._refuse(view, path, "other", gap, line=False)
+            print(message)
+            sublime.status_message(message)
+            return
         if V.save_reason(view)[0] == "noroom":
             V.clear_save_status(view)           # there was room this time
         n = V.unwritten(view)
@@ -1592,7 +1607,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
                           % (os.path.basename(path), e))
                     reason = savenet.why_unwritable(path) or "other"
                     return self._refuse(view, path, reason, gap)
-        self._snapshot(view, path)
 
     def _protect(self, view, gap):
         """A keyed pre while its buffer's save is open (G'): a twin's (pre,
@@ -1647,6 +1661,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 raise OSError("%s cannot be held" % pdf)
             view.retarget(pdf)
             gap.kind = "held"
+            self._confirm_refusal(view, gap, pdf, pdf)
             return
         except Exception as e:
             print("PdfPane: the save is refused away from the PDF (%s)" % e)
@@ -1654,6 +1669,48 @@ class PdfPaneListener(sublime_plugin.EventListener):
             view.retarget(self.REFUSAL)
         except Exception as e:              # an API that grew a guard
             print("PdfPane: could not refuse the save (%s)" % e)
+        self._confirm_refusal(view, gap, pdf, self.REFUSAL)
+
+    def _took(self, view, target):
+        """C-8: does the tab name what a refusal retargeted it to? REFUSAL
+        by names_the_refusal, the PDF (IX) by the own-name rule. Sublime
+        keeps the string passed (RS-C1, 255/255): these are the existing
+        rules, as they are."""
+        name = view.file_name()
+        if not name:
+            return False
+        if target == self.REFUSAL:
+            return savenet.names_the_refusal(name)
+        return savenet.names_the_pdf(name, target) != "not"
+
+    def _confirm_refusal(self, view, gap, path, target):
+        """C-8 (N9): a refusal's retarget is checked before anything else
+        of the pre. A retarget that did not take gets ONE re-refusal -- IX
+        where PdfPane's hold holds, else the T-child -- and then the chain
+        stops, with a line that blames nobody and says what to do. True if
+        the tab names where the refusal sent it."""
+        if self._took(view, target):
+            return True
+        again = path if (path and gap.holds and savenet.holds(path)) \
+            else self.REFUSAL
+        gap.kind = "held" if again == path else "refused"
+        try:
+            view.retarget(again)
+        except Exception as e:              # an API that grew a guard
+            print("PdfPane: could not refuse the save (%s)" % e)
+        if self._took(view, again):
+            return True
+        name = view.file_name()
+        if name and savenet.names_a_decoy(name):
+            # Sublime will write to the decoy the tab still names: kept on
+            # the record, so the post's finally removes it after the write.
+            gap.decoy = name
+        message = ("PdfPane could not confirm where Sublime will write this "
+                   "save -- it may not be refused; check %s after it"
+                   % os.path.basename(path or ""))
+        print(message)
+        sublime.status_message(message)
+        return False
 
     def _snapshot(self, view, path):
         """Keep the document's bytes, so on_post_save can put them back if a
@@ -1758,8 +1815,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
             view.retarget(target)
         except Exception as e:               # an API that grew a guard
             print("PdfPane: could not refuse the save (%s)" % e)
-        self._unlink_decoy(gap)
-        self._snapshot(view, path)           # the belt, after the refusal
+        # The decoy goes once the refusal took; a tab still naming it keeps
+        # it recorded, for the post's finally to remove after the write.
+        if self._confirm_refusal(view, gap, path, target):
+            self._unlink_decoy(gap)
         if line and (reason == "noroom" or V.unwritten(view)):
             print(V.set_save_status(view, reason,
                                     os.path.basename(named or path),
@@ -2404,37 +2463,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # (the session ~0.5 s after a save, rig r38): dirty again before the
         # put-back, whose retarget then meets a dirty buffer (RC-K7(a)).
         V.keep_marked_dirty(view)
-        # The name comes back first: everything below compares file_name()
-        # against the snapshotted path, and while a save is diverted they
-        # differ on purpose.
+        # The name comes back. No belt follows (C-8): a plain save's pre
+        # checked that its divert or refusal took before the flush, so
+        # Sublime's write never had the PDF as its destination.
         self._undivert(view, gap)
-        saved = self._rescue.pop(gap.keyed, None)
-        if saved is None:
-            return
-        path, blob, cap = saved
-        # Save As renames the buffer first, so the file Sublime just wrote is
-        # NOT the file that was snapshotted. Writing the PDF's bytes into a
-        # file the user has just named would be its own act of destruction,
-        # and reporting it as a rescue would be a lie.
-        if view.file_name() != path:
-            message = ("PdfPane: this tab was saved as %s -- that file now "
-                       "holds the buffer behind the tab's pages, not a PDF. "
-                       "%s itself "
-                       "is untouched."
-                       % (os.path.basename(view.file_name() or "another file"),
-                          os.path.basename(path)))
-            print(message)
-            return sublime.status_message(message)
-        message = put_back(
-            path, blob, cap, "PdfPane: a save reached the PDF tab and was "
-            "undone -- %s is back as it was before the save. Please report "
-            "this." % os.path.basename(path))
-        if message is None:
-            return                          # the save did not reach the file
-        print(message)
-        sublime.status_message(message)
-
-
 
     def on_reload(self, view):
         # Sublime reloaded the PDF into a buffer that is meant to hold one

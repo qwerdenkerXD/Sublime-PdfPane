@@ -1887,8 +1887,8 @@ def _():
     del L.RESCUE_LIMIT
     check("row 8: over the (lowered) limit, File > Save: diverted, intact",
           read(path) == original and not wrote_over(path))
-    check("row 8: a console line, and no status line about it",
-          "too large to snapshot" in out
+    check("row 8: no snapshot of a plain save (C-8, the belt out), so no "
+          "line about its size", "too large to snapshot" not in out
           and not any("too large" in m for m in STATUS),
           repr([m for m in STATUS if "large" in m]))
 
@@ -8310,9 +8310,10 @@ def _():
                 fh.write(b"\n\n%PDF search hit\n\n")
     AFTER_WRITE.append(over_the_pdf)
     printed = console(lambda: (menu_save(view), run_for(2500)))
-    check("row 218 (c) page lines holding a host line for a search of %PDF, "
-          "landed on the PDF: the belt puts the PDF back",
-          landed and read(path) == before and "was undone" in printed,
+    check("row 218 (c) page lines landing on the PDF past the checked divert "
+          "(X-API, C-10): the belt is out (C-8), nothing puts it back and "
+          "nothing says it did", landed and read(path) != before
+          and "was undone" not in printed and "as it was" not in printed,
           "landed=%r same=%s undone=%s" % (landed, read(path) == before,
                                             "was undone" in printed))
     reset()
@@ -8379,171 +8380,90 @@ def _():
     with no_event_adoption():
         printed = console(lambda: (ctrl_s(heir), run_for(2500)))
     check("row 218 (f) (the merge review's row 921) a survivor's save landing "
-          "as page lines holding the real %PDF host line: put back",
-          done and read(path) == before and "was undone" in printed,
+          "as page lines past the checked divert (X-API): nothing put back, "
+          "nothing said", done and read(path) != before
+          and "was undone" not in printed and "as it was" not in printed,
           "planted=%s same=%s undone=%s" % (bool(done), read(path) == before,
                                             "was undone" in printed))
 
-@row(220)
+@row(221)
 def _():
-    # F1-iii (B46, his decision 2026-10-30): the belt's one function. A
-    # plain save's page lines land on the PDF (the belt's case), and the
-    # post puts the snapshot back only through one hold_for_append, with a
-    # line true for its outcome: (a) a complete snapshot: "back as it was
-    # before the save"; (b) a torn one (a writer mid-write at the snapshot,
-    # RA-3): the N bytes, "check the file", never "as it was"; (c) another
-    # program has the file open for writing at the post: nothing put back,
-    # and it says so; (d) the file gone: nothing put back, nothing created;
-    # (e) access denied (5): nothing put back; (f) nothing landed: nothing
-    # said; and "as it was" only on a local fixed volume (F-1, F-3, an
-    # allow-list read from the held handle): never (g) off Windows, (h) on a
-    # WSL share, (k) on a mapped drive, or (i) when the size afterwards is
-    # not the snapshot's (a writer grew it); (j) a write that fails midway:
-    # not in full. Revert: F1-iii reverted ((b): the torn blob under "back
-    # as it was"; (c): a restore under the writer).
-    def landing(path, then=None):
-        landed = []
+    # (C) commit 1, C-8 and C-9: the belt is out; the pre reads back each
+    # of its retargets before the flush, by the existing name rules. (a) A
+    # divert that does not take: refused before the flush (IX here, its
+    # hold holding), the marks unwritten, the PDF untouched, and its line.
+    # (b) IX's retarget onto the PDF that does not take: ONE re-refusal,
+    # then the chain stops with "could not confirm". (c) The T-child's
+    # retarget to REFUSAL that does not take, off Windows: the same. (d) A
+    # refusal whose retarget takes on the re-refusal: confirmed, no line.
+    # (e) C-9: a save reaching a keyed tab under a name nothing recognises
+    # is refused at the T-child, with its line. Reverts: no divert check
+    # ((a): flushed into a PDF Sublime then writes); no confirmation ((b),
+    # (c): no line); an endless chain ((b): more than two tries).
+    def ignoring(view, pattern, takes_after=None):
+        real = view.retarget
+        tries = []
 
-        def over(at, path=path):
-            if not landed:
-                landed.append(at)
-                with open(path, "wb") as fh:
-                    fh.write(b"\n\n\n\n")         # Sublime's page lines
-                if then is not None:
-                    then()
-        AFTER_WRITE.append(over)
-        return landed
+        def retarget(name, real=real):
+            if pattern(name):
+                tries.append(name)
+                if takes_after is None or len(tries) <= takes_after:
+                    return                      # it does not take
+            real(name)
+        view.retarget = retarget
+        return real, tries
 
-    def torn_snapshot(view):
-        real = L._snapshot
-
-        def tear(v, p, real=real):
-            real(v, p)
-            if v.id() in L._rescue:
-                kept, blob, cap = L._rescue[v.id()]
-                L._rescue[v.id()] = (kept, blob[:len(blob) // 2], cap)
-        L._snapshot = tear
-        return real
-
-    def done():
-        for handle in list(FOREIGN):
-            WINAPI.CloseHandle(handle)
-            FOREIGN.discard(handle)
-
-    cases = ("(a) complete", "(b) torn", "(c) a writer open", "(d) gone",
-             "(e) denied", "(f) untouched", "(g) off Windows",
-             "(h) a WSL share", "(i) the size after", "(j) a failed write",
-             "(k) a mapped drive")
-
-    class Wrapped:
-        """hold_for_append's file object, with (i) another writer appending
-        the moment it is closed, or (j) its write failing."""
-
-        def __init__(self, held, path, fail):
-            self.held, self.path, self.fail = held, path, fail
-
-        def __getattr__(self, name):
-            return getattr(self.held, name)
-
-        def write(self, data):
-            if self.fail:
-                raise OSError(28, "No space left on device (planted)")
-            return self.held.write(data)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            self.held.close()
-            if not self.fail:
-                with open(self.path, "ab") as fh:
-                    fh.write(b"% another writer\n")
-    for case in cases:
+    for case in ("(a) the divert", "(b) IX", "(c) the T-child",
+                 "(d) taken again", "(e) the pass-through"):
         reset()
-        path = copy_of("belt %s.pdf" % case[:3], SMALL)
+        path = copy_of("c8 %s.pdf" % case[:3])
         view, viewer = open_tab(path)
+        mark(viewer)
         before = read(path)
-        real_snapshot = real_hold = None
-        landed = []
-        if case[:3] in ("(g)", "(h)", "(i)", "(j)", "(k)"):
-            landed = landing(path)
-        if case.startswith("(g)"):
+        real = None
+        if case.startswith("(a)"):
+            real, tries = ignoring(view, savenet.names_a_decoy)
+        elif case.startswith("(b)"):
+            flush_fails(path)
+            real, tries = ignoring(view, lambda name, path=path: name == path)
+        elif case.startswith("(c)"):
+            flush_fails(path)
             WINDOWS[0] = False
-        elif case.startswith("(h)"):
-            # The held handle's final path is a WSL share's (F-3).
-            VOLUME[os.path.realpath(path)] = (
-                r"\\?\UNC\wsl.localhost\Ubuntu\home\x\belt (h).pdf")
-        elif case.startswith("(k)"):
-            VOLUME[os.path.realpath(path)] = r"\\?\Z:\belt (k).pdf"
-        elif case[:3] in ("(i)", "(j)"):
-            real_hold = savenet.hold_for_append
-
-            def wrapped(p, *a, real=real_hold, fail=case.startswith("(j)"),
-                        **k):
-                return Wrapped(real(p, *a, **k), p, fail)
-            savenet.hold_for_append = wrapped
-        if case.startswith("(b)"):
-            real_snapshot = torn_snapshot(view)
-        if case.startswith("(c)"):
-            landed = landing(path, lambda: FOREIGN.add(WINAPI.CreateFile(
-                path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, 0, 3, 0,
-                0)))
+            real, tries = ignoring(view, savenet.names_the_refusal)
         elif case.startswith("(d)"):
-            landed = landing(path, lambda: os.remove(path))
-        elif case.startswith("(e)"):
-            real_hold = savenet.hold_for_append
-
-            def denied(p, *a, **k):
-                error = PermissionError(13, "Access is denied", p)
-                error.winerror = 5
-                raise error
-            landed = landing(path, lambda: setattr(savenet,
-                                                   "hold_for_append", denied))
-        elif case[:3] not in ("(f)", "(g)", "(h)", "(i)", "(j)", "(k)"):
-            landed = landing(path)
+            flush_fails(path)
+            real, tries = ignoring(view, lambda name, path=path: name == path,
+                                   takes_after=1)
+        else:
+            real_test = L._is_save_as
+            L._is_save_as = lambda v, ours: False
+            view.retarget(os.path.join(os.path.dirname(path), "other.pdf"))
+            tries = []
+        del LOG[:]
         try:
-            printed = console(lambda: (menu_save(view), run_for(2500)))
+            printed = console(lambda: (menu_save(view), run_for(500)))
         finally:
-            if real_snapshot is not None:
-                L._snapshot = real_snapshot
-            if real_hold is not None:
-                savenet.hold_for_append = real_hold
-            VOLUME.clear()
+            if real is not None:
+                view.retarget = real
+            if case.startswith("(e)"):
+                L._is_save_as = real_test
+            BACKEND.write_fails = None
             WINDOWS[0] = True
-            done()
-        now = read(path) if os.path.exists(path) else None
-        said = {
-            "(a)": "is back as it was before the save" in printed
-            and now == before,
-            "(b)": "PdfPane put back the" in printed and "check the file"
-            in printed and "as it was" not in printed
-            and now == before[:len(before) // 2],
-            "(c)": "another program has" in printed and "did not put "
-            "anything back" in printed and now == b"\n\n\n\n",
-            "(d)": "is gone -- nothing put back" in printed and now is None,
-            "(e)": "could not write it (read-only or denied) -- nothing put "
-            "back; check the file" in printed and now == b"\n\n\n\n",
-            "(f)": not any(line in printed for line in (
-                "PdfPane put back", "as it was before", "nothing put back",
-                "did not put anything back", "could not write it"))
-            and now == before,
-            "(g)": "PdfPane put back the" in printed and "check the file"
-            in printed and "as it was" not in printed and now == before,
-            "(h)": "PdfPane put back the" in printed and "check the file"
-            in printed and "as it was" not in printed and now == before,
-            "(k)": "was not a PDF after the save" in printed
-            and "check the file" in printed and "as it was" not in printed
-            and now == before,
-            "(i)": "PdfPane put back the" in printed and "check the file"
-            in printed and "as it was" not in printed
-            and now == before + b"% another writer\n",
-            "(j)": "could not be put back in full" in printed
-            and "as it was" not in printed}[case[:3]]
-        check("row 220 %s: the belt's outcome and its true line" % case,
-              (bool(landed) or case.startswith("(f)")) and said,
-              "landed=%s now=%s printed=%r" % (
-                  bool(landed), None if now is None else len(now),
-                  printed[-300:]))
+        tried, landed = writes_at(path)
+        ok = {
+            "(a)": "did not move this save to its temp file" in printed
+            and unwritten(view) == 1 and read(path) == before and not landed,
+            "(b)": len(tries) == 2 and "could not confirm where Sublime will "
+            "write this save" in printed and read(path) == before,
+            "(c)": len(tries) == 2 and "could not confirm where Sublime will "
+            "write this save" in printed and read(path) == before,
+            "(d)": len(tries) == 2 and "could not confirm" not in printed
+            and read(path) == before,
+            "(e)": "under a name it does not recognise" in printed
+            and "it was refused" in printed and read(path) == before}[case[:3]]
+        check("row 221 %s: C-8/C-9's check and its line" % case, ok,
+              "tries=%d writes=%d/%d unwritten=%d printed=%r" % (
+                  len(tries), landed, tried, unwritten(view), printed[-300:]))
 
 
 @row(219)

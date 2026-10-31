@@ -564,6 +564,17 @@ What a save of a PDF tab does now:
     else "was not a PDF after the save; PdfPane put back the N bytes … check the file"; gone (2), denied (5: nothing
     put back), another program's open handle (32) and a write failing midway (not in full) each said as they are
     (row 220).
+  - **(C), commit 1 (design `savenet-c/design.md` C-8 to C-10, 2026-10-31): the belt is out of every plain save.**
+    The pre reads back each of its retargets before the flush, by the existing name rules, which RS-C1 measured as
+    exact (255/255): after the divert the tab must name a decoy (`names_a_decoy`), or the save is refused there (IX
+    where PdfPane's hold holds, else the T-child) with "Sublime did not move this save to its temp file -- it was
+    refused; save again"; after a refusal's retarget it must name REFUSAL (`names_the_refusal`) or, for IX, the PDF
+    (the own-name rule), with ONE re-refusal and then "could not confirm where Sublime will write this save -- it may
+    not be refused; check <pdf> after it". A save reaching a keyed tab under a name nothing recognises is refused at
+    the T-child (C-9). No plain save snapshots, so nothing is put back after one, and row 220 goes; 15e's Save As
+    half keeps its snapshot until commit 2. **X-API (C-10), declared:** a write whose destination Sublime fixed
+    before the pre, or that does not follow a retarget the name shows, is seen by no check, and nothing is said
+    (rows 218 (c) and (f)). Row 221 checks each retarget's mismatch.
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

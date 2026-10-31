@@ -2000,35 +2000,10 @@ elif ROUTE == "saving-rebuild":
           TAB8.id() in V.VIEWERS)
     settled("(d) its pages", lambda: laid_out(TAB8))
 
-    # (e) the belt puts the PDF back at the finish: the attach comes after
-    # it, so the Viewer never starts over the file the save left.
-    TAB9, P9 = restored("e.pdf")
-    before = sha(P9)
-    heads = []
-    real_start = V.Viewer.start
-
-    def start(viewer, *a, **k):
-        if viewer.view is TAB9:
-            with open(P9, "rb") as f:
-                heads.append(f.read(5))
-        return real_start(viewer, *a, **k)
-    V.Viewer.start = start
-
-    def inside_e():
-        V.rebuild_views()
-        sublime.drain()
-        with open(P9, "w") as f:                 # a write that reached it
-            f.write(TAB9.text)
-    save(TAB9, inside_e)
-    V.Viewer.start = real_start
-    check("(e) the belt put e.pdf back at the finish", sha(P9) == before,
-          sha(P9))
-    check("(e) the Viewer started only over the PDF put back",
-          heads == [b"%PDF-"], heads)
-    check("(e) and the tab is open, attached",
-          TAB9.valid and TAB9.id() in V.VIEWERS,
-          (TAB9.valid, TAB9.id() in V.VIEWERS))
-    settled("(e) its pages", lambda: laid_out(TAB9))
+    # (e) went with the belt ((C) C-8, 2026-10-31): it planted a write
+    # reaching the PDF past the divert and checked that the attach came
+    # after the belt put it back. A plain save no longer snapshots, so that
+    # order has no subject; the write itself is X-API (savenet_probe 218).
 
     # (f) an adopted view (C-60: a clone left by a tab closed without a
     # hook) skipped as well is attached once, by _attach_adopted -- also
