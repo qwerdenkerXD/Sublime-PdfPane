@@ -251,12 +251,27 @@ class Win:
                 return view
         return None
 
+    def panels(self):
+        # One input panel per window (measured: one input-panel view per
+        # window): WIN's is PANELS, every other window its own.
+        if self is WIN:
+            return PANELS
+        return self.__dict__.setdefault("own_panels", Panels())
     def run_command(self, name, args=None):
-        # pwfocus's withdraw: hide_panel {"cancel": true} closes the input
-        # panel up, and Sublime calls its on_cancel (RF-HP).
-        if name == "hide_panel" and PANELS.up is not None:
-            PANELS.cancel()
-    def focus_view(self, view): self.active = view
+        # pwfocus's withdraw: hide_panel {"cancel": true} closes this
+        # window's input panel, and Sublime calls its on_cancel on a LATER
+        # tick (RF-5: 8-9 ms after), not inside the call.
+        if name == "hide_panel" and self.panels().up is not None:
+            sublime.set_timeout(self.panels().cancel, 9)
+    def focus_view(self, view):
+        # Sublime's focus_view fires the activation (R7's T1) -- unless the
+        # view is in front already.
+        if self.active is view:
+            return
+        self.active = view
+        if L is not None and view is not None and view.valid:
+            L.on_activated(view)
+            L.on_activated_async(view)
     def active_sheet(self):
         # The tab in front (RF-SH): the active view's sheet, while it is
         # open -- or a sheet a row put in front (an image: no view).
@@ -267,13 +282,13 @@ class Win:
     def active_panel(self):
         # An input panel up (ours or not), else a panel a row put up (find,
         # the console, output.exec).
-        if PANELS.up is not None:
+        if self.panels().up is not None:
             return "input"
         return getattr(self, "other_panel", None)
 
     def show_input_panel(self, caption, initial, on_done, on_change,
                          on_cancel):
-        return PANELS.show(caption, on_done, on_cancel, initial)
+        return self.panels().show(caption, on_done, on_cancel, initial)
     def active_group(self): return 0
     def project_data(self): return None
     def find_output_panel(self, name): return None
@@ -9835,11 +9850,15 @@ def _():
     sublime._windows[:] = [second, WIN]     # it is the active one now
     try:
         L.on_activated(w2)
-        wait_for(lambda: PANELS.shown, 20)
+        wait_for(lambda: second.panels().shown, 20)
     finally:
         sublime._windows[:] = [WIN, second]
-    check("row 233 RF-4c: a window switch -- its front tab asked",
-          PANELS.shown == ["Password for c4 window.pdf:"], repr(PANELS.shown))
+    # The prompt shows in ITS window's input panel (one per window).
+    check("row 233 RF-4c: a window switch -- its front tab asked, in its "
+          "own window", second.panels().shown == ["Password for c4 "
+                                                  "window.pdf:"]
+          and not PANELS.shown, repr((second.panels().shown,
+                                      PANELS.shown)))
 
 
 @row(234)
@@ -9950,50 +9969,22 @@ def _():
 # The (C1-C3) review's rows, ported (review/c1-c3.md): 901-903, 907-909.
 @row(901)
 def _():
-    # X: his Enter at our prompt after the tab stopped being locked (a
-    # Reload while the prompt was up found the PDF gone). Then the file is
-    # back and Reload runs: the tab says "Reload asks for it" -- does it?
+    # The C1-C3 review's F1, pinned directly (the C4-C5 review's F6: C4 took
+    # away the route its first row used): the tab stops being locked by any
+    # means while our ask is "shown" -- then his Enter reaches _answered's
+    # early return, which must let go of the slot (X). Else every later
+    # _front for the tab joins a dead ask, and "Reload asks for it" lies.
+    # Revert: the early return without the let-go.
     reset()
-    path = encrypted("r1 answered unlocked.pdf")
-    data = read(path)
-    view = restored(path, 0, clean=True)
-    rebuilt()
-    wait_for(lambda: PANELS.shown, 20)
-    shown0 = len(PANELS.shown)
-    os.remove(path)
-    # The PDF found gone while our prompt is up (at the review's tree, a
-    # Reload's reopen did it; since C4 a Reload on a locked tab is an ask,
-    # so the missing branch is run here directly): not locked any more.
-    V.say_missing(view, path)
-    sublime.drain()
-    print("R901 after Reload over a gone PDF: err=%r locked=%s up=%s" % (
-        err(view), view.id() in V._locked, PANELS.up is not None))
+    path, e1 = locked_front("r1 answered unlocked.pdf")
+    shown = P._SLOT.get(WIN.id())
+    V._locked.discard(e1.id())              # unlocked, by whatever route
     PANELS.answer(PASSWORD)                 # his Enter
     sublime.drain()
-    print("R901 after Enter: slot=%r" % ({k: (a.view.id(), a.state)
-                                         for k, a in P._SLOT.items()},))
-    with open(path, "wb") as fh:
-        fh.write(data)
-    first_asks = None
-    for attempt in (1, 2):
-        before = STARTS.count(view.id())
-        reload_tab(view)
-        tried_once_more(view, before)
-        run_for(500)
-        wait_for(lambda: len(PANELS.shown) > shown0, 10)    # its probe, real time
-        if first_asks is None:
-            # C4's heal would rescue an explicit second Reload; the FIRST
-            # one (a reopen, then T2) must ask already (F1).
-            first_asks = len(PANELS.shown) > shown0
-        print("R901 Reload %d: err=%r prompts=%d slot=%r" % (
-            attempt, err(view), len(PANELS.shown) - shown0,
-            {k: (a.view.id(), a.state) for k, a in P._SLOT.items()}))
-    check("row 901 (review, X) Enter after the tab stopped being locked, "
-          "the file back: \"Reload asks for it\" is true -- Reload asks",
-          first_asks and len(PANELS.shown) > shown0
-          and "Reload asks for it" in err(view),
-          "prompts=%r err=%r" % (PANELS.shown, err(view)))
-    PANELS.cancel()
+    check("row 901 (review F1) Enter on a tab no longer locked: the shown "
+          "ask lets go of the slot", shown is not None
+          and shown.state == "shown" and not P._SLOT and not P._CHECKING,
+          repr((shown and shown.state, P._SLOT, P._CHECKING)))
 
 
 def _deferred_hide():
@@ -10177,6 +10168,130 @@ def _():
         sublime.drain()
     check("row 909 (review, A1-6 a) the in-place first probe passes no late "
           "line; his typed answer's does", seen == [False, True], repr(seen))
+    PANELS.cancel()
+
+
+# The C4-C5 review's rows, ported (review/c4-c5.md): 910, 912, 913, 915, 916.
+@row(910)
+def _():
+    # The cancel declines only with no panel up (design "The cancel"):
+    # RF-HP -- an output panel shown over our prompt cancels it with
+    # active_panel() "output.rp". Not declined; when the output panel
+    # closes (T4), the tab in front is asked again.
+    reset()
+    path, e1 = locked_front("r10 output over.pdf")
+    WIN.other_panel = "output.rp"
+    PANELS.cancel()                         # replaced by the output panel
+    sublime.drain()
+    declined = P._declined
+    WIN.other_panel = None
+    L.on_post_window_command(WIN, "hide_panel", {})
+    ticks()
+    wait_for(lambda: len(PANELS.shown) > 1, 10)
+    check("row 910 (review) our prompt replaced by an output panel: not "
+          "declined; asked again when it closes",
+          declined is None and len(PANELS.shown) == 2,
+          repr((declined, PANELS.shown)))
+    PANELS.cancel()
+
+
+@row(912)
+def _():
+    # QF2: only another TAB clears a decline -- a widget's activation (the
+    # palette opened and closed with nothing run) does not.
+    reset()
+    path, e1 = locked_front("r12 palette.pdf")
+    INPUT = FakeWidget(WIN, "input:input")
+    PALETTE = FakeWidget(WIN, "command_palette:input")
+    L.on_activated(INPUT)
+    L.on_deactivated(INPUT)
+    activate(e1)
+    PANELS.cancel()                         # Escape: declined
+    ticks()
+    declined = P._declined == e1.id()
+    L.on_activated(PALETTE)
+    L.on_deactivated(PALETTE)
+    activate(e1)                            # the palette closed, nothing run
+    ticks()
+    run_for(500)
+    check("row 912 (review, QF2) a declined tab: the palette opened and "
+          "closed -- still declined, not asked",
+          declined and P._declined == e1.id() and len(PANELS.shown) == 1,
+          repr((P._declined, PANELS.shown)))
+
+
+@row(913)
+def _():
+    # The heal (explicit only): a shown ask whose panel is gone without a
+    # cancel is dead; his Reload empties it and asks.
+    reset()
+    path, e1 = locked_front("r13 heal.pdf")
+    PANELS.up = None                        # the panel gone, no callback
+    del STATUS[:]
+    reload_tab(e1)
+    ticks()
+    wait_for(lambda: len(PANELS.shown) > 1, 10)
+    check("row 913 (review, heal) a dead shown ask: Reload asks again",
+          len(PANELS.shown) == 2, repr((PANELS.shown, STATUS[-3:])))
+    PANELS.cancel()
+
+
+@row(915)
+def _():
+    # F at the show: he moves into a focused output panel (the gate lets
+    # output.* through) while the probe runs -- the prompt is not shown
+    # over his focus; it is asked once he is back in the tab.
+    reset()
+    path = encrypted("r15 output midprobe.pdf")
+    e1 = restored(path, 0, clean=True)
+    WIN.active = e1
+    OUT = FakeWidget(WIN, "output:output")
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        WIN.other_panel = "output.exec"
+        L.on_activated(OUT)                 # he clicks into the build output
+        run_probe(works[0])
+        ticks()
+        refused = list(PANELS.shown)
+        L.on_deactivated(OUT)
+        activate(e1)
+        ticks()
+        for work in works[1:]:
+            run_probe(work)
+    wait_for(lambda: PANELS.shown, 5)
+    check("row 915 (review, F at the show) a focused output panel mid-probe: "
+          "no prompt over it; asked back in the tab",
+          refused == [] and PANELS.shown == ["Password for r15 output "
+                                             "midprobe.pdf:"],
+          repr((refused, PANELS.shown)))
+    PANELS.cancel()
+
+
+@row(916)
+def _():
+    # R7's hand-off (L, #7): PdfPane: Open on a declined locked tab that is
+    # BEHIND another tab of its window: focused first, then his explicit
+    # ask -- "checking X", and the prompt.
+    reset()
+    path, e1 = locked_front("r16 behind.pdf")
+    PANELS.cancel()                         # declined
+    ticks()
+    x = View(Buf(os.path.join(folder(), "x16.txt"), "text\n"), WIN)
+    activate(x)                             # another tab in front
+    ticks()
+    P._declined = e1.id()                   # declined still (QF2's case
+    #                                         is Open, not the tab switch)
+    del STATUS[:]
+    asked = len(PANELS.shown)
+    P.open_at(WIN, path)
+    ticks()
+    wait_for(lambda: len(PANELS.shown) > asked, 10)
+    check("row 916 (review, R7 hand-off) Open on a declined locked tab "
+          "behind another: focused, then his explicit ask",
+          len(PANELS.shown) == asked + 1 and said("PdfPane: checking r16 "
+                                                  "behind.pdf"),
+          repr((PANELS.shown, STATUS)))
     PANELS.cancel()
 
 
