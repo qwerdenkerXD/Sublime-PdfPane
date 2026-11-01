@@ -333,6 +333,7 @@ class Widget:
     def is_valid(self): return True
     def element(self): return "find:input"
     def is_read_only(self): return False     # an input is written to
+    def is_loading(self): return False
     def file_name(self): return None
     def settings(self): return self._s
     def size(self): return len(self.text)
@@ -3674,6 +3675,7 @@ class FakeView:
         self.y = 0.0
     def id(self): return self._id
     def sheet_id(self): return self._id     # a tab (pwfocus's view_kind)
+    def is_loading(self): return False
     def sheet(self):
         return types.SimpleNamespace(id=lambda: self._id, view=lambda: self,
                                      is_transient=lambda: False)

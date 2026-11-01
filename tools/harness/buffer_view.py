@@ -439,6 +439,7 @@ class BufferView(Phantoms):
         BAR.erase_status(self, k)
     def set_read_only(self, flag): self.read_only = flag
     def is_read_only(self): return self.read_only
+    def is_loading(self): return False
 
     @_fake_time
     def sel(self):

@@ -9502,6 +9502,7 @@ class FakeWidget:
     def window(self): return self.win
     def sheet_id(self): return 0
     def sheet(self): return None
+    def is_loading(self): return False
     def element(self): return self.el
     def settings(self): return self._s
     def is_valid(self): return True
