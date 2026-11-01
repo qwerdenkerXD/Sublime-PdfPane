@@ -9541,8 +9541,12 @@ def answered():
     still be running when they return. The ticks, then every ask under way
     in any window has had its answer delivered."""
     ticks()
-    wait_for(lambda: not P._CHECKING and not any(
-        ask.state == "probing" for ask in P._SLOT.values()), 20)
+    # A timeout fails: a stalled probe must not read as "no prompt" (R3-2).
+    if not wait_for(lambda: not P._CHECKING and not any(
+            ask.state == "probing" for ask in P._SLOT.values()), 20):
+        check("answered(): every ask under way had its answer within 20 s",
+              False, repr(([(a.view.id(), a.state)
+                            for a in P._SLOT.values()], list(P._CHECKING))))
     ticks()
 
 
@@ -10522,6 +10526,44 @@ def _():
           and P.findui._FOCUS == before and P._declined == 424242,
           repr((before, P.findui._FOCUS, P._declined)))
     P._declined = None
+
+
+@row(239)
+def _():
+    # The review's row 940, its second half (R3-1): _our_prompt_focused's
+    # panel test. A stale slot -- our prompt gone with no cancel, find up and
+    # focused -- then Open: the panel test fails, so the hand-off runs, no
+    # false "open below", and the refusal is said. Revert: the helper without
+    # the panel test.
+    focused, real_focus = [], Win.focus_view
+
+    def spying(self, view):
+        focused.append(view.id())
+        return real_focus(self, view)
+    Win.focus_view = spying
+    try:
+        reset()
+        path, e1 = locked_front("r40 stale.pdf")
+        PANELS.up = None
+        WIN.other_panel = "find"
+        L.on_activated(FakeWidget(WIN, "find:input"))
+        ticks()
+        del STATUS[:], focused[:]
+        with held_probes() as works:
+            P.open_at(WIN, path)
+            ticks()
+            handed = list(focused)
+            for work in list(works):
+                run_probe(work)
+        answered()
+        check("row 239 (review 940) a stale shown ask under focused find: the "
+              "hand-off runs, no \"open below\", the refusal said",
+              handed == [e1.id()] and not said("open below")
+              and said("close the panel, then PdfPane: Reload"),
+              repr((handed, STATUS)))
+    finally:
+        Win.focus_view = real_focus
+        WIN.other_panel = None
 
 
 @row(235)
