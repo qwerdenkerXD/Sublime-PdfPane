@@ -676,17 +676,15 @@ the review.
       *PdfPane: Reload*. **Working:** ONE prompt at the start; Cancel's
       re-activation asks nothing; Reload asks; the password opens the same
       tab; `ctrl+s` writes the mark.
-- [ ] [dev rig] **B2b, password prompts on tab focus, on the built package**
-      (his decision 2026-10-31; `docs/PLAN.md`, K2's pwfocus entry). A restart
-      with two locked tabs; a switch to the other; *Reload* from the palette
-      with Find up; *PdfPane: Open* with our prompt focused; a side-bar
-      preview under the prompt; a tab closed while its prompt is up.
-      **Working:** one prompt, for the tab in front only; the switch takes
-      the first prompt down and asks the second; "close the panel, then
-      PdfPane: Reload"; "X's password prompt is open below", no second prompt;
-      the preview takes the prompt down; no raise from an activation of a
-      closed view (`findui.view_kind` has no except: its premise that such a
-      view answers `sheet_id()` is unmeasured).
+- [ ] **B2b, password prompts on tab focus: what only you can see.** The dev
+      rig answered the rest (see *Answered*). In your own setup, with your
+      packages, a locked tab in front: (a) read the status bar; (b) *PdfPane:
+      Open* from the palette with the prompt up, then click back into the
+      prompt and type; (c) Alt+Tab to another application and back with the
+      prompt up. **Working:** (a) one PdfPane line, "X needs a password --
+      PdfPane: Reload asks for it"; (b) the typed text appears in the prompt;
+      (c) the prompt is still there and takes what you type. **Tell me:** what
+      you saw in each, and any other package's text beside (a).
 - [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
       real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
       then back. **Working:** it reopens only when the file is complete and
@@ -899,6 +897,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Why did the note panel look highlighted? | Sublime's `replace` leaves the selection over what it wrote. Cleared now — a reading surface selects nothing until the reader does. Same shape as the note prompt arriving fully selected. |
 | Does the interim Save As guard hold? | Yes, confirmed in the editor 2026-08-28. Nothing is written to the chosen path, the status bar says why, the tab comes back on the original document at the page you were reading, and `ctrl+s` afterwards still commits marks normally. |
 | Does an encrypted PDF prompt for its password? | Yes — after a fix. `except PasswordRequired` failed to catch one, because Sublime reloads modules singly and `importlib.reload` makes new class objects: the imported name was the *previous* class. Every renderer exception is named through the module now, and `test_wiring.py` fails the build if any module catches another's by a bare name. |
+| Do password prompts follow the tab in front, on the built package? | Yes, dev rig, 3 runs each, 2026-11-01: one prompt at a restart, for the tab in front; a switch takes it down and asks the next; Escape keeps the tab; Reload and Open ask; with Find up the refusal says to close the panel; a side-bar preview takes the prompt down; nothing raises on a closed view. Details: `PLAN.md`, K2's pwfocus entry. |
 | Why has that document no working hyperlinks? | It has none. Zero `/Link` annotations — not the encryption, not the permissions, both measured. Printing to PDF flattens them. `mutool show … grep \| grep -c "/Subtype */Link"` counts them without PdfPane. |
 | Does reopening walk the page backwards? | It did — a ratchet: the restore parked on the boundary between two pages, and `chrome` is an estimate until Sublime's first real layout reading moves every offset. Jumps land on the top of the page's *image* now. |
 | Why did Go to page never hear its `enter`? | Sublime keeps **one** input-panel view per window and hands it to every `show_input_panel`. Our prompt's mark was left on it. Three holders now: the mark comes off every close route, commands ask the live prompt whether it owns the widget, and a stray mark is erased when the widget takes focus. |
