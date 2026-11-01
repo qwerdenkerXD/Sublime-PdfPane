@@ -447,6 +447,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     drop, a side-bar click) of a declined front tab runs no open route, so the decline stays until a switch or Reload;
     **X-PF-TWIN** two tabs of one PDF are separate tabs: declining one and switching to the other asks again;
     **X-PF-AUTOLIN** auto-open of a linearized locked PDF: its `on_ready` never runs, and the binary tab stays (master).
+    **X-PF-OTHER-WINDOW** with a prompt up in window B, an Open or forward search from window A may move B's inner focus
+    out of the prompt (unmeasured; one click or Escape to recover, no data at risk);
     **X-PF-DISCOVER** `_ask` holds the slot before `V.with_backend`: if `discover_backend`'s thread fails to start, the
     slot stays "probing" (Reload joins it until the next generation).
   - **RF-A on the built tree (`pwfocus/rig/README.txt`, 288f0a2): items 1-9 pass.** Fixed from it: Open on the tab whose
