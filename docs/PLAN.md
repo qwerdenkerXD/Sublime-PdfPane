@@ -484,6 +484,12 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     keyboard is unmeasured); F4 -- `turn_to` on a loading tab says "loading X..." and drops the page (L's wording;
     master dropped it too); F5 -- the find commands' `note_active` clears findui's widget field without an
     activation (harmless: the gate refuses while find is up, and the withdraw runs only on an activation's tick).
+- **The survivor waits for a read (2026-11-01, C0a; native opening's design v3.4 §2.10):** a view being read reads loading,
+  dirty, read-only, size 0 (rig NO-HEX, 3/3), so `ours_by_content` passed it and an activation in that gap keyed it: a slow
+  open with auto-open off, or the front tab at a restart, became a PdfPane tab with a false console line. `adopt_survivor` now
+  returns on `is_loading()`, and its line says only "X is open in this tab now". Rig on the built tree: not keyed during the
+  read or a reopen, no false line; with auto-open on the byte view closes when the new tab has loaded. An orphan's `_hand_on`
+  adopts at its poll mid-read, on purpose: waiting would lose its marks.
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed
