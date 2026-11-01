@@ -1962,9 +1962,14 @@ elif ROUTE == "saving-rebuild":
     # (a) diverted (a completed save, no marks): attached after the post,
     # and its clean tab read back; the read, when it lands, ends it.
     TAB4, P4 = restored("b.pdf", marks=False)
+    # Whether it was ISSUED, not whether it is still running: a load delivered
+    # in save()'s last drain can already have ended it (review R3-3).
+    issued, real_read_back = [], V.read_back
+    V.read_back = lambda view: issued.append(real_read_back(view)) or issued[-1]
     save(TAB4, lambda: (V.rebuild_views(), sublime.drain()),
          clean_at_post=True)
-    reading = TAB4.buffer_id() in V._reading
+    V.read_back = real_read_back
+    reading = True in issued
     check("(a) diverted: attached after the post, and its read-back issued",
           TAB4.id() in V.VIEWERS and reading,
           (TAB4.id() in V.VIEWERS, reading))
