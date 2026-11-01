@@ -11879,6 +11879,83 @@ def model_checks():
          repr((raised, OTHER.seen)))
 
 
+# ------------------------------------------- C0a: a view being read (NO-HEX)
+
+def being_read(name, source=FIXTURE):
+    """A .pdf view while Sublime reads it, at its open or in a reopen, as
+    NO-HEX (f) measured it: is_loading, dirty, read-only, size 0."""
+    path = copy_of(name, source)
+    buf = Buf(path, "", modified=True, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    return path, View(buf, WIN)
+
+
+def read_ends(view, text):
+    """Its read ends: the bytes in, clean, writable, nothing loading."""
+    view.buf.text = text
+    view.buf.modified = view.buf.read_only = view.buf.loading = False
+
+
+def untouched_by_survivor(view):
+    return not view.settings().get("pdf_pane_path") \
+        and V.for_view(view) is None
+
+
+@row(240)
+def _():
+    # C0a (design 2.10; A14). (a) An activation and a first command on a
+    # view being read: no key, no line, no Viewer -- and the save guard
+    # keeps its reach (d). Then the read ends as text: still not adopted.
+    # Revert: the is_loading test out (keyed, and the line).
+    path, view = being_read("c0a in flight.pdf")
+    said = capture(lambda: (activate(view),
+                            L.on_text_command(view, "move", {}),
+                            sublime.drain()))
+    check("row 240 (a) activated and commanded mid-read: no key, no line, no "
+          "Viewer", untouched_by_survivor(view) and "open in this tab" not in
+          said, repr((view.settings().get("pdf_pane_path"), said[-120:])))
+    check("row 240 (d) the save guard still sees it (pdfpane_buffer: content)",
+          V.pdfpane_buffer(view) == "content", V.pdfpane_buffer(view))
+    read_ends(view, read(path).decode("latin-1"))
+    said = capture(lambda: (activate(view), sublime.drain()))
+    check("row 240 (a) its read ended as text: not adopted at the next look",
+          untouched_by_survivor(view) and "open in this tab" not in said)
+
+    # (b) A real survivor is adopted as before, once its read ends: the
+    # clone of a tab closed without a hook, with the orphan's mark.
+    reset()
+    path, closed, orphan, heir = survivor("c0a survivor.pdf")
+    heir.buf.loading = True
+    activate(heir)
+    L.on_text_command(heir, "move", {})
+    check("row 240 (b) a survivor being read waits", untouched_by_survivor(heir))
+    heir.buf.loading = False
+    said = capture(lambda: activate(heir))
+    held, detail = adopted_ok(heir, path, 1)
+    check("row 240 (b) its read over: adopted at its next event, the mark kept",
+          held, detail)
+
+    # (b) and (c) The content route, page lines with no orphan (a plugin
+    # reload emptied VIEWERS): adopted, and the line claims only what is so.
+    reset()
+    path = copy_of("c0a content.pdf")
+    buf = Buf(path, "\n" * 70, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    view = View(buf, WIN)
+    activate(view)
+    check("row 240 (b) page lines being read: not adopted",
+          untouched_by_survivor(view))
+    buf.loading = False
+    said = capture(lambda: activate(view))
+    held, detail = adopted_ok(view, path, 0)
+    check("row 240 (b) page lines read: adopted", held, detail)
+    check("row 240 (c) the line says only that it is open here",
+          "PdfPane: c0a content.pdf is open in this tab now\n" in said
+          and "closed" not in said, repr(said[-160:]))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

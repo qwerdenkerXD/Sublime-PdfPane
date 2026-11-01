@@ -9024,12 +9024,18 @@ def adopt_survivor(view):
     an unkeyed view of a buffer an orphan Viewer holds, or of page lines
     over a PDF, with no live keyed view, is adopted (adopt re-tests the
     last). The cheap tests first, since this runs for every command: a view
-    of an ordinary buffer pays a scan of VIEWERS and is_read_only(). True
-    if adopted; a raise is printed, and the event goes on."""
+    of an ordinary buffer pays a scan of VIEWERS and is_read_only(). A view
+    being read is not one yet: at its open or in a reopen it reads loading,
+    dirty, read-only and empty (NO-HEX (f)), which ours_by_content would
+    pass, and the activation comes before its on_load (P2). A real survivor
+    is adopted at its next event, or by the orphan's poll. True if adopted;
+    a raise is printed, and the event goes on."""
     try:
         if view is None or stuck(view):
             return False                # S-4: a stuck tab is left alone
         if view.settings().get("pdf_pane_path"):
+            return False
+        if view.is_loading():
             return False
         if orphan_of(view) is None and not ours_by_content(view):
             return False
@@ -9092,8 +9098,7 @@ def adopt(view, orphan=None, attach_now=True):
     y_everywhere(view)
     if orphan is not None:
         orphan.close()
-    print("PdfPane: %s is open in this tab now -- the tab that showed it "
-          "closed without a word to PdfPane" % os.path.basename(path))
+    print("PdfPane: %s is open in this tab now" % os.path.basename(path))
     if attach_now:
         finish_hand_over(view, password)
     return (password,)

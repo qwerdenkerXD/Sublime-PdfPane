@@ -4284,3 +4284,25 @@ class TestBootsCopiesAreTheGuards(unittest.TestCase):
                         code.index("caption_if_nameless(view, '')"))
         self.assertLess(code.index("owner.file_name() == name"),
                         code.rindex("view.settings().erase(DETACHED)"))
+
+
+class TestTheSurvivorWaitsForTheRead(unittest.TestCase):
+    """C0a (A14): a view being read reads as ours_by_content's page lines
+    (NO-HEX (f)), and is not adopted at an event; the save guard, which
+    shares that test, keeps its reach."""
+
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def test_the_read_is_tested_before_the_content(self):
+        code = _code(self.VIEWER["adopt_survivor"])
+        self.assertLess(code.index("view.is_loading()"),
+                        code.index("ours_by_content(view)"))
+
+    def test_the_guard_does_not_wait(self):
+        for guard in ("ours_by_content", "pdfpane_buffer"):
+            self.assertNotIn("is_loading", _refs(self.VIEWER[guard]))
+
+    def test_the_line_claims_nothing_about_a_closed_tab(self):
+        code = _code(self.VIEWER["adopt"])
+        self.assertIn("is open in this tab now", code)
+        self.assertNotIn("without a word", code)
