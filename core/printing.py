@@ -509,12 +509,12 @@ class Job:
         self.folder = None
         self.opened = False
         self.wake = threading.Event()
-        self.started = time.time()
+        self.started = time.monotonic()
         self.thread = None
         self.threads = []           # the helpers and the chunk workers
         # The job's own record (printout.marker_text): when it was made,
         # which orders the finished jobs, and its WSL-side folder.
-        self.created = time.time_ns()
+        self.created = _next_stamp()
         self.scratch = None
         self.chain = None           # the PDF the chain runs on (W-7)
         self.copy_fits = False      # WSL's /tmp has room for its copy
@@ -746,7 +746,7 @@ class Job:
         # is the newest done one.
         self._mark("done")
         self._release_folder()
-        elapsed = time.time() - self.started
+        elapsed = time.monotonic() - self.started
         print(PREPARED % (pages(self.total), elapsed))
         _post(self.window, ONE_IN if self.total == 1
               else ALL_IN % self.total)
@@ -1046,6 +1046,15 @@ def _tell_quiet(window, line):
 # ------------------------------------------------------------ the sweep
 
 _running_folder = None
+_last_stamp = [0]
+
+
+def _next_stamp():
+    """A job's `created`, which orders the finished ones: the wall clock's, and
+    never back. It steps back (2.4 s seen under WSL), and a stamp that followed
+    would keep the older folder and delete the newest."""
+    _last_stamp[0] = max(time.time_ns(), _last_stamp[0] + 1)
+    return _last_stamp[0]
 
 # This Sublime instance's id and the open file that holds its lock, for the
 # plugin host's whole life (printout, "whose folder it is").

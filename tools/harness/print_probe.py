@@ -1146,6 +1146,28 @@ check("P1a C starting: A goes, B (the newest done then) stays",
       not os.path.exists(first.folder) and os.path.isdir(second.folder)
       and os.path.isdir(third.folder))
 
+# The wall clock steps back between two prints (2.4 s seen under WSL): the
+# newer print is still the newer, and its time is not negative.
+reset()
+first = done_job()
+real_time_ns, real_time = PR.time.time_ns, PR.time.time
+PR.time.time_ns = lambda: real_time_ns() - 800000000
+PR.time.time = lambda: real_time() - 0.8
+try:
+    second = done_job()
+    third = done_job()
+finally:
+    PR.time.time_ns, PR.time.time = real_time_ns, real_time
+check("P1a the clock back 0.8 s between prints: each stamp after the last",
+      first.created < second.created < third.created,
+      repr((first.created, second.created, third.created)))
+check("P1a and the sweep kept the newer: A goes, B stays",
+      not os.path.exists(first.folder) and os.path.isdir(second.folder)
+      and os.path.isdir(third.folder))
+check("P1a a print's own time does not read the wall clock",
+      0 <= PR.time.monotonic() - third.started < 300,
+      repr(third.started))
+
 # A cancelled job leaves a folder that is not a print anyone can use: the
 # next print's sweep takes it even though it is the newest.
 reset()
