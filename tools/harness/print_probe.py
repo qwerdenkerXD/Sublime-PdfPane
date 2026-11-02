@@ -1358,7 +1358,7 @@ gate = threading.Event()
 backend.hook = lambda runner, pages: gate.wait(10)
 html_print(view)
 job = PR._job
-wait_for(lambda: job.opened)
+wait_for(lambda: job.opened and backend.seen)
 scratch = backend.scratches[0] if backend.scratches else None
 check("R10 through wsl.exe the job has a folder of its own on WSL's side",
       scratch is not None and os.path.basename(scratch)
@@ -1382,7 +1382,7 @@ for label, how in (("cancel", "cancel"), ("unload", "unload")):
     view, viewer = pdf_tab(window, backend=backend, pages=2)
     html_print(view)
     job = PR._job
-    wait_for(lambda: job.opened)
+    wait_for(lambda: job.opened and backend.seen)
     if how == "cancel":
         job.cancel()
     else:
@@ -1401,7 +1401,7 @@ backend = WslBackend(hook=lambda runner, pages: gate.wait(10),
 view, viewer = pdf_tab(window, backend=backend, pages=2)
 html_print(view)
 job = PR._job
-wait_for(lambda: job.opened)
+wait_for(lambda: job.opened and backend.seen)
 real_clear = printout.clear_scratch
 printout.clear_scratch = lambda path, name: False if path else True
 job.cancel()
