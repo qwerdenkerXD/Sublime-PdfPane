@@ -350,7 +350,13 @@ class View:
     def sheet_id(self): return self.vid
     def encoding(self):
         return ("Hexadecimal" if getattr(self.buf, "hexadecimal", False)
-                else "UTF-8")
+                else getattr(self.buf, "encoding_read", "UTF-8"))
+    def clear_undo_stack(self):
+        # Its save point: is_dirty() reads against it, so a clear on a dirty
+        # buffer reads False (design 1.2, measured).
+        self.commands.append("clear_undo_stack")
+        del self.buf.undo[:]
+        self.buf.modified = False
     def settings(self): return self._s
     def buffer(self): return _BufferHandle(self.buf)
     def buffer_id(self): return self.buf.bid
@@ -11960,6 +11966,49 @@ def _():
     check("row 240 (c) the line says only that it is open here",
           "PdfPane: c0a content.pdf is open in this tab now\n" in said
           and "closed" not in said, repr(said[-160:]))
+
+
+# ----------------------------------- Sublime's own view of a .pdf (the model)
+# What native_probe's rows open and fail back to: Sublime's view of a PDF,
+# read in an encoding, as NO-TEXTSAVE and NO-HEX measured it.
+
+WESTERN = "Western (Windows 1252)"
+HEX = "Hexadecimal"
+
+
+def as_bytes_form(data):
+    """A Hexadecimal buffer: 16 bytes a line, 2.5 x the file (NO-HEX (f))."""
+    return "".join(data[at:at + 16].hex(" ", 2) + "\n"
+                   for at in range(0, len(data), 16))
+
+
+def as_text_form(data):
+    """A PDF's bytes decoded as text: every CR gone (NO-TEXTSAVE (a))."""
+    return re.sub("\r\n?", "\n", data.decode("latin-1"))
+
+
+def buffer_form(data, encoding):
+    if encoding is None:
+        return data.decode("latin-1")   # the model's other buffers, as ever
+    return as_bytes_form(data) if encoding == "Hexadecimal" \
+        else as_text_form(data)
+
+
+def sublime_holds(path, encoding=WESTERN, dirty=False, text=None):
+    """A view of `path` as Sublime holds it after its read: clean, in an
+    encoding, its text as NO-TEXTSAVE measured (or `text`, typed)."""
+    data = read(path)
+    buf = Buf(path, buffer_form(data, encoding) if text is None else text,
+              modified=dirty, scratch=False)
+    buf.state = ("read", path)
+    buf.encoding_read = encoding
+    buf.hexadecimal = encoding == HEX
+    return View(buf, WIN)
+
+
+def file_mark(path):
+    """The file's bytes and its date."""
+    return read(path), os.stat(path).st_mtime_ns
 
 
 # ------------------------------------------------- the once-only option
