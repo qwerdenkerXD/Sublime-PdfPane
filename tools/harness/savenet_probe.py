@@ -509,18 +509,22 @@ def read_into(buf, name, view, data=None, ident=None):
     buf.read_identity = ident
     first = not buf.reads
     buf.reads += 1
-    if view is not None and view.valid and (first or not buf.read_only):
+    keyed = any(other.settings().get("pdf_pane_path") for other in buf.views)
+    if view is not None and view.valid and (
+            first or (keyed and not buf.read_only)):
         L.on_load(view)
+    elif view is not None and view.valid and not keyed:
+        # A text tab's re-read: on_reload or on_revert, never on_load (P3's
+        # control, NO-HEX (g), NO-GUARD (a)).
+        L.on_reload(view)
     if view is not None:
         view.read_seen = True
     for other in list(buf.views):
         # A view this read is the first to reach -- a Split View clone
-        # made since -- gets its on_load, and on_load_async after it.
+        # made since -- gets its on_load.
         if other.valid and not getattr(other, "read_seen", True):
             other.read_seen = True
             L.on_load(other)
-            sublime.set_timeout(lambda other=other: other.valid
-                                and L.on_load_async(other), 0)
 
 
 def reread(buf, name, view=None):
@@ -2903,7 +2907,8 @@ def _():
                   asked and is_kept(view) and view.id() in V._locked
                   and err(view) == "PdfPane: locked no marks.pdf needs a "
                   "password -- PdfPane: Reload asks for it"
-                  and not any("stays closed" in m for m in STATUS),
+                  and not any("needs a password" in m and "Reload" not in m
+                              for m in STATUS),
                   "asked=%s valid=%s err=%r" % (asked, view.valid,
                                                 err(view)))
     reset()
@@ -8005,7 +8010,7 @@ def _():
     # (the model's first-read rule): the clone stays, no new tab, the
     # original's Viewer unchanged. (b) The original closed first (the heir
     # keyed), then a save and its read: the heir stays. (c) The control: a
-    # .pdf opened as text, no PdfPane view of its buffer, is auto-opened
+    # .pdf opened as text, no PdfPane view of its buffer, becomes PdfPane's
     # and its binary tab closed. Revert: today's `pdf_pane` test alone
     # ((a) the clone closed; (b) a fresh tab).
     for case in ("(a) a clone", "(b) the heir"):
@@ -8043,16 +8048,15 @@ def _():
     buf = Buf(path, raw, modified=False, scratch=False)
     buf.state = ("read", path)
     binary = View(buf, WIN)
-    L.on_load_async(binary)
-    wait_for(lambda: not binary.valid)
+    L.on_load(binary)
+    wait_for(lambda: loaded(binary))
     run_for(1500)
     pdfpane = [v for v in WIN.views_ if v.valid
                and v.settings().get("pdf_pane_path") == path]
-    check("row 212 (c): a .pdf opened as text is auto-opened, its binary tab "
-          "closed", not binary.valid and len(pdfpane) == 1
-          and V.for_view(pdfpane[0]) is not None,
-          "binary valid=%s pdfpane tabs=%d same=%s" % (
-              binary.valid, len(pdfpane), pdfpane and pdfpane[0] is binary))
+    check("row 212 (c): a .pdf opened as text becomes PdfPane's, in the same "
+          "tab", binary.valid and pdfpane == [binary]
+          and V.for_view(binary) is not None,
+          "valid=%s pdfpane tabs=%d" % (binary.valid, len(pdfpane)))
 
 
 @row(213)
@@ -9984,7 +9988,7 @@ def _():
     path, e1 = locked_front("c5 auto.pdf")
     PANELS.cancel()
     binary = View(Buf(path, "%PDF-1.7 binary\n"), WIN)
-    P.auto_open(binary)
+    L.on_load(binary)
     ticks()
     run_for(500)
     check("row 234 (e) auto-open of a .pdf whose locked tab is open: the "

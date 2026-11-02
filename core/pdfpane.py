@@ -108,7 +108,7 @@ def looks_encrypted(path):
         return False
 
 
-def unlock(window, path, proceed, on_cancel=None):
+def unlock(window, path, proceed):
     """Ask for the password an encrypted document needs, then `proceed`.
 
     Before this, an encrypted PDF had no way in at all: the tab opened,
@@ -123,9 +123,8 @@ def unlock(window, path, proceed, on_cancel=None):
     once and forgetting it would unlock the geometry probe and nothing else,
     which is a document that opens and then renders no pages.
 
-    `on_cancel` replaces the "stays closed" line Cancel gives: native
-    opening's give back passes its own. This is the route with no tab yet
-    (it asks at once, his QF3). A tab that is already open is never asked
+    This is the route with no tab yet (it asks at once, his QF3). A tab that
+    is already open is never asked
     here: open_at finds it first, and the in-place ask (_front) asks it only
     while it is in front.
     """
@@ -155,8 +154,7 @@ def unlock(window, path, proceed, on_cancel=None):
             return proceed(None)
         # His PdfPane: Open waits on this probe: its late answer is an act
         # of his that did nothing, so it says K-8 (review F6).
-        _check_password(window, path, back, None, proceed, on_cancel,
-                        acted=True)
+        _check_password(window, path, back, None, proceed, acted=True)
 
     V.with_backend(ready)
 
@@ -196,8 +194,7 @@ def _verdict(back, path, password):
         return "other"
 
 
-def _check_password(window, path, back, password, proceed, on_cancel=None,
-                    acted=False):
+def _check_password(window, path, back, password, proceed, acted=False):
     """The open route's probe (no tab yet), off the UI thread, and what its
     answer means. `acted`: an act of his waits on this probe (PdfPane:
     Open), so a late answer says K-8 as his typed password's does."""
@@ -214,20 +211,19 @@ def _check_password(window, path, back, password, proceed, on_cancel=None,
             if not wrong:
                 return proceed(password)
             _ask_password(window, path, back, proceed,
-                          again=password is not None, on_cancel=on_cancel)
+                          again=password is not None)
         sublime.set_timeout(answer, 0,
                             late_line=acted or password is not None)
 
     threading.Thread(target=work, daemon=True).start()
 
 
-def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
+def _ask_password(window, path, back, proceed, again=False):
     name = os.path.basename(path)
     window = window or sublime.active_window()
     if window is None:                          # nothing to ask in
         message = ("PdfPane: %s needs a password and there is no window to "
                    "ask in" % name)
-        V.opening_failed(path)          # a failure it reported: an end
         print(message)
         return sublime.status_message(message)
     print("PdfPane: asking for the password to %s" % name)
@@ -237,85 +233,104 @@ def _ask_password(window, path, back, proceed, again=False, on_cancel=None):
     # pretending otherwise.
     sublime.show_input_panel(
         window, "%sPassword for %s:" % ("Wrong password. " if again else "", name), "",
-        lambda text: _check_password(window, path, back, text, proceed,
-                                     on_cancel),
+        lambda text: _check_password(window, path, back, text, proceed),
         None,
-        on_cancel or (lambda: stays_closed(path)))
+        lambda: sublime.status_message("PdfPane: %s needs a password" % name))
 
 
-def stays_closed(path):
-    """What Cancel at a password prompt says by default."""
-    sublime.status_message("PdfPane: %s stays closed -- it needs a password"
-                           % os.path.basename(path))
+# -------------------------------------------------------------- native opening
 
-
-# ---------------------------------------------------------------- auto-open
-
-def auto_open(view):
-    """on_load_async: a .pdf opened as a binary tab becomes a PdfPane
-    tab, the binary one closing once that lays out. In V.opening() from its
-    start to each of its ends: the tab made (on_ready), the binary tab
-    closed, Cancel at its password prompt, no renderer, and any failure it
-    reported (V.opening_failed)."""
-    if too_old():
-        return
+def open_natively(view):
+    """on_load of a view that is no PdfPane tab's (design 2.1): a .pdf Sublime
+    has just read becomes PdfPane's in the same tab, unless one of these says
+    it stays Sublime's. A stopped generation makes nothing (G-1''): its queued
+    work would never run, and the buffer would stay blank."""
     name = view.file_name() or ""
-    if not name.lower().endswith(".pdf"):
+    if not name.lower().endswith(".pdf") or sublime.retired:
         return
-    if view.settings().get("pdf_pane"):
-        return
-    # A view of a PdfPane buffer is never a binary PDF to open: a Split
-    # View clone carries no pdf_pane_* setting (14.23.17.3), and its first
-    # read -- a save's read-back -- fires on_load like a fresh .pdf's, so it
-    # was closed for the original tab (15c, A38, C-54; the same code on
-    # master). The test y_everywhere uses.
-    if any(other.settings().get("pdf_pane_path")
-           for other in V.buffer_views(view)):
+    if view.settings().get("pdf_pane_declined"):
         return
     if not V.settings().get("auto_open_pdfs", True):
         return
+    if not V.adoptable(view):
+        return
     window = view.window() or sublime.active_window()
-    V.opening().add(view.id())
+    if V.find_view(window, name) is not None:
+        # Another window's tab, or this one's under another spelling: it
+        # answers (R7), and this view goes once that has happened.
+        open_at(window, name, on_ready=lambda: _close_binary(view))
+    elif V.no_renderer():
+        V.report_no_backend()
+        offer_disable_auto_open(window)
+    else:
+        adopt_loaded(view, name)
+
+
+def adopt_loaded(view, path, password=None):
+    """`view`, of a .pdf Sublime has read, becomes PdfPane's tab, inside the
+    hook that found it, so no frame shows the bytes (P8). Scratch first, so the
+    blank cannot dirty it; then the clear, the save point at the empty buffer.
+    prepare_view's retarget does not run: the tab already names the PDF. No
+    caption (K-CAP), no set_encoding, no read-back: Sublime read this buffer
+    itself. A view closed while discovery runs answers is_valid() True (R17),
+    so V.live."""
+    view.set_scratch(True)
+    V.blank(view)
+    view.clear_undo_stack()
+    V.prepare_view(view, path)
+    window = view.window()
 
     def go():
-        # Order is the whole point. The prototype closed the tab and then
-        # discovered it had no renderer, so a Windows user without WSL lost
-        # the tab and got a modal on every PDF they opened. Here the binary
-        # tab survives unless a PdfPane tab actually laid out.
+        if not V.live(view):
+            return
         if V.backend() is None:
-            V.opening().discard(view.id())
+            _give_back(view, path, "no PDF renderer found")
             V.report_no_backend()
             offer_disable_auto_open(window)
             return
-
-        def cancelled():
-            V.opening().discard(view.id())
-            stays_closed(name)
-        open_at(window, name, on_ready=lambda: _close_binary(view),
-                on_cancel=cancelled)
+        V.attach(view, password, on_error=_adoption_failed)
 
     V.with_backend(go)
 
 
+def _adoption_failed(view, path, message, unlockable=True):
+    """attach's on_error on this route: `view` may have closed meanwhile."""
+    if V.live(view):
+        _give_back(view, path, message, unlockable)
+
+
+def _give_back(view, path, message, unlockable=True):
+    """The load failed: Sublime's own view of the file comes back, unless a
+    widget holds the keyboard: a reopen would leave it in an editable byte view
+    (P5b), so the tab is kept with its line. _open_failed keeps its own rule,
+    and its line."""
+    if findui.focused_widget(view.window()) is not None:
+        return V._kept(view, path, message, unlockable)
+    V._open_failed(view, path, message, unlockable, closer=to_sublime)
+
+
+def to_sublime(view, path):
+    """Close `view` and open `path` as Sublime would, declined, so its on_load
+    leaves it alone. Synchronous inside close()'s callback, so a lone window
+    lives and no reload comes between (P5, NO-LONE). K2 is asked here, so no
+    later caller goes round it. Its place, selection and focus are C2's."""
+    if not V.may_close(view):
+        return V._kept(view, path, "it holds marks not yet written")
+    window = view.window()
+
+    def closed(did_close):
+        if not did_close:
+            return V._kept(view, path, "the tab would not close")
+        reopened = window.open_file(path)
+        reopened.settings().set("pdf_pane_declined", True)
+
+    view.set_scratch(True)
+    view.close(closed)
+
+
 def _close_binary(view):
-    V.opening().discard(view.id())
     if view.is_valid() and not view.is_dirty():
         view.close()
-
-
-def reopen_dropped():
-    """At the load: each auto-open a stopped generation began and never
-    ended is begun again here, by on_load_async's own test (round-2 F2
-    (a')). Only those: a restored binary tab, or one whose prompt he
-    cancelled, is not in the set."""
-    for view_id in sorted(V.opening()):
-        V.opening().discard(view_id)
-        try:
-            view = sublime.View(view_id)
-            if view.is_valid():
-                auto_open(view)
-        except Exception:
-            traceback.print_exc()
 
 
 def turn_to(window, path, page):
@@ -342,14 +357,13 @@ def turn_to(window, path, page):
     viewer.goto(number)
 
 
-def open_at(window, path, page=None, on_ready=None, on_cancel=None):
+def open_at(window, path, page=None, on_ready=None):
     """The one route into a tab: a tab already showing the document
     answers (R7), else unlock and open; then turn to `page`.
 
     `page` is 1-based and works whether the tab is already open or not --
     V.open_pdf calls on_ready either way -- and the jump goes on the back
-    stack, so alt+left returns to where the reader was. `on_cancel` is
-    unlock's.
+    stack, so alt+left returns to where the reader was.
     """
 
     def ready():
@@ -379,7 +393,7 @@ def open_at(window, path, page=None, on_ready=None, on_cancel=None):
         return
     unlock(window, path,
            lambda password: V.open_pdf(window, path, on_ready=ready,
-                                       password=password), on_cancel)
+                                       password=password))
 
 
 def prompt_password(window, path, view):
@@ -1573,9 +1587,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
             V.read_back_done(view)
             return
         V.loaded_keyed(view)
-
-    def on_load_async(self, view):
-        auto_open(view)
+        if not view.settings().get("pdf_pane_path"):
+            open_natively(view)
 
     # A window's PDF tabs follow its project (box 25): V.SCHEME_ROUTES names
     # these three, and each hands one pass to the UI thread, where the
@@ -3019,7 +3032,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # a window close or Close Other Tabs closing the clone before the
         # original (15f's F1).
         V.CLOSED.add(view.id())
-        V.opening().discard(view.id())   # a binary tab closed: its open ends
         V.drop_carry(view)              # a carry never taken (C-10)
 
 
@@ -5118,7 +5130,6 @@ def plugin_loaded(handoff=None):
     V.judge_all()
     # Y on every view of every keyed buffer, before anything can save one.
     V.y_sweep()
-    reopen_dropped()
     if any(view.settings().get("pdf_pane_path")
            for window in sublime.windows() for view in window.views()):
         V.with_backend(V.rebuild_views)

@@ -356,7 +356,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   `prompt_password(window, path, view)` — which does not reopen through `open_at` (C18): the ask
   probes without `looks_encrypted`'s tail gate, so a linearized encrypted PDF is asked too (F5),
   and its answer attaches THAT tab. Cancel never closes the tab (pwfocus C2, his QF1, below).
-  `on_cancel` of `unlock` is native opening's seam; `prompt_password(window, path, view)` takes no
+  `prompt_password(window, path, view)` takes no
   callbacks since pwfocus C3 (it runs `_front`). The dead `unlockable` chain of `open_at`, `open_pdf` and
   `_open_pdf` went with it (E-9). Wiring pin: every `view.close()` stands behind `may_close` or acts
   on a view PdfPane never keyed.

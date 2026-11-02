@@ -91,7 +91,7 @@ ROWS = [
     ("late-callback", "pass"),
     ("note-retired", "pass"),
     ("host-typed-after", "pass"),
-    ("host-late-open", "pass"),
+    ("adopted-late", "pass"),
     ("host-failed-start", "pass"),
     ("host-token-fresh", "pass"),
     ("scratch-three", "pass"),
@@ -366,6 +366,7 @@ class View:
         self.dirty = False
         self.text = "\n" * 7            # page lines
         self.valid = True
+        self.cleared = 0
         VIEWS[self._id] = self
         if window is not None:
             (window._transient if transient else window._views).append(self)
@@ -462,12 +463,15 @@ class View:
         # (no window here) is a widget.
         return self._id if self._w is not None else 0
     def is_auto_complete_visible(self): return False
-    def close(self):
+    def clear_undo_stack(self): self.cleared += 1
+    def close(self, on_close=None):
         self.valid = False
         if self._w is not None:
             for where in (self._w._views, self._w._transient):
                 if self in where:
                     where.remove(self)
+        if on_close is not None:            # synchronous (P5)
+            on_close(True)
         return True
 
 
@@ -484,6 +488,10 @@ class Window:
         self.input_view = View(None, None)
         self.panel = None
     def id(self): return 1
+    def open_file(self, path, flags=0, group=-1):
+        view = View(self, None)
+        view._file = path
+        return view
     def views(self, include_transient=False):
         return list(self._views) + (list(self._transient)
                                     if include_transient else [])
@@ -2795,62 +2803,67 @@ elif ROUTE == "host-typed-after":
     check("the replaced note panel printed what was typed after the unload",
           '"BEFORE AFTER"' in said, said)
 
-elif ROUTE == "host-late-open":
-    # (1) A .pdf opened while discovery runs, when a reload stops that
-    # generation: its auto-open waited for discovery, and the new
-    # generation's load opens it (round-2 F2 (a')). (2) One whose password
-    # prompt he cancelled before a reload is not asked again.
+elif ROUTE == "adopted-late":
+    # Design 2.8, C1 i. (1) A .pdf read while discovery runs is adopted at
+    # once, keyed and blank, when a reload stops that generation: its queued
+    # work dies with it, and the new generation's rebuild attaches it: one
+    # Viewer, the same view. (2) One whose prompt he cancelled stays, keyed,
+    # and is the kept tab it is across a reload: asked while in front (2.8, T1),
+    # and in no other way. (3) One that fails comes back as Sublime's view,
+    # declined, and no load begins it again.
     V0 = live().viewer
     raw, P3 = raw_pdf("late.pdf")
     with V0._discovery_lock:
         V0._backend = V0._backend_error = None
-    sublime_plugin.on_load_async(raw.id())
+    sublime_plugin.on_load(raw.id())
     sublime.drain()
-    check("the auto-open waits for discovery",
-          raw.valid and len(V0._discovery_waiters) == 1,
-          V0._discovery_waiters)
+    check("adopted at its on_load: keyed, blanked, cleared; it waits for "
+          "discovery", raw.settings().get("pdf_pane_path") == P3
+          and raw.cleared == 1 and len(V0._discovery_waiters) == 1,
+          (raw.settings().get("pdf_pane_path"), V0._discovery_waiters))
     reload_boot()
-    check("the new generation opens it, and the binary tab goes", settle(
-        lambda: any(v.path == P3 and v.layout is not None
-                    for v in live().viewer.VIEWERS.values())
-        and not raw.valid, 20), raw.valid)
-    check("no open is left owed",
-          not sublime_plugin.__dict__.get("_pdfpane_opening"),
-          sublime_plugin.__dict__.get("_pdfpane_opening"))
+    check("the new generation attaches it: one Viewer, the same view", settle(
+        lambda: loaded_tab(raw), 20)
+        and [v.view.id() for v in live().viewer.VIEWERS.values()
+             if v.path == P3] == [raw.id()], raw.valid)
     raw_e, E = raw_pdf("e.pdf")
     os.unlink(E)
     encrypted("e.pdf")
-    sublime_plugin.on_load_async(raw_e.id())
-    check("e.pdf's prompt is up", settle(
+    WIN.front = raw_e
+    sublime_plugin.on_load(raw_e.id())
+    check("e.pdf is asked in place, in front", settle(
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
         10), WIN.panel and WIN.panel["caption"])
     WIN.escape()
+    check("Escape keeps the tab", raw_e.valid)
+    WIN.front = None
     # Up to 5 s for a prompt: a re-ask would come from its probe's thread.
     said = console(lambda: (reload_boot(), settle(loaded), settle(
         lambda: WIN.panel is not None, 5)))
-    check("after a reload, the cancelled e.pdf is not asked again",
-          WIN.panel is None and "password to e.pdf" not in said,
+    check("after a reload, not in front: the kept e.pdf is not asked",
+          WIN.panel is None and "password to e.pdf" not in said
+          and raw_e.settings().get("pdf_pane_path") == E,
           WIN.panel and WIN.panel["caption"])
-    # (3) An auto-open that fails says why, and that is an end (call 6, as
-    # corrected): the next load does not begin it again.
     raw_x, PX = raw_pdf("broken.pdf")
     plant_not_a_pdf(PX, "this is not a PDF\n")
-    said = console(lambda: (sublime_plugin.on_load_async(raw_x.id()), settle(
-        lambda: raw_x.id() not in sublime_plugin.__dict__.get(
-            "_pdfpane_opening", ()), 10)))
-    check("a failed auto-open says why, and ends",
-          "could not open" in said and "broken.pdf" in said
-          and raw_x.id() not in sublime_plugin.__dict__.get(
-              "_pdfpane_opening", ()), said[-300:])
+    said = console(lambda: (sublime_plugin.on_load(raw_x.id()), settle(
+        lambda: not raw_x.valid, 10)))
+    reopened = [v for v in WIN.views() if v.file_name() == PX]
+    check("a failed adoption says why, and Sublime's view comes back, declined",
+          "could not open" in said and "broken.pdf" in said and not raw_x.valid
+          and len(reopened) == 1
+          and reopened[0].settings().get("pdf_pane_declined"), said[-300:])
+    sublime_plugin.on_load(reopened[0].id())
     said = console(lambda: (reload_boot(), settle(loaded), settle(
         lambda: False, 5)))             # 5 s for a second attempt to say so
-    check("it is not begun again at the next load", "broken.pdf" not in said,
-          said[-300:])
+    check("its first read and the next load leave it alone",
+          "broken.pdf" not in said
+          and not reopened[0].settings().get("pdf_pane_path"), said[-300:])
 
 elif ROUTE == "host-failed-start":
     # y_sweep raises at a start (R-boot'): that generation is stopped (its
-    # host retired), so no timer of it runs, and a .pdf opened then stays a
-    # binary tab (its auto-open waits on one of its timers). Its save hooks
+    # host retired), so no timer of it runs, and a .pdf opened then stays
+    # Sublime's: nothing blanks what nothing would attach. Its save hooks
     # are listener methods and still guard (round-2 F4).
     plant("core/pdfpane.py", "    V.y_sweep()\n",
           "    V.y_sweep()\n    raise RuntimeError('planted: y_sweep raises')\n")
@@ -2864,14 +2877,16 @@ elif ROUTE == "host-failed-start":
     core.viewer.restyle_all = lambda *a, **k: fired.append(1)
     core.viewer.preferences_changed()
     raw, P3 = raw_pdf("y.pdf")
-    sublime_plugin.on_load_async(raw.id())
+    sublime_plugin.on_load(raw.id())
     for _ in range(20):
         sublime.drain()
         sublime.drain_delayed(20)
         time.sleep(0.05)
     check("a timer of that generation does nothing", fired == [], fired)
-    check("a .pdf opened then stays a binary tab",
-          raw.valid and not core.viewer.VIEWERS, list(core.viewer.VIEWERS))
+    check("a .pdf opened then stays Sublime's, unkeyed, not cleared",
+          raw.valid and not core.viewer.VIEWERS and not raw.cleared
+          and not raw.settings().get("pdf_pane_path"),
+          list(core.viewer.VIEWERS))
     TAB1.retarget(P1)                       # named at its PDF again
     TAB1.dirty = True
     before = sha(P1)

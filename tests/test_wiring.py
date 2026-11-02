@@ -2705,8 +2705,8 @@ class TestTheKeptTab(unittest.TestCase):
     # The closes that act on a view PdfPane never keyed, and why.
     UNKEYED_CLOSERS = {
         "_close_binary":
-            "the binary tab Sublime opened for the .pdf: auto_open "
-            "declines a keyed one, and PdfPane's own tab is a new_file",
+            "the view of a .pdf whose tab is elsewhere (N6): open_natively "
+            "runs only on an unkeyed one, and adoptable is its guard",
         "_Check.finish": "the self-check's measuring view, a scratch "
                          "new_file never keyed",
     }
@@ -2733,10 +2733,14 @@ class TestTheKeptTab(unittest.TestCase):
             for sub in ast.walk(node):
                 if isinstance(sub, ast.Call) \
                         and isinstance(sub.func, ast.Attribute) \
-                        and sub.func.attr == "close" and not sub.args \
+                        and sub.func.attr == "close" \
                         and ast.unparse(sub.func.value).endswith("view"):
                     closing.add(name)
+        # With arguments too (G-2): to_sublime's close(closed), asking
+        # may_close itself, so no later caller goes round K2.
         self.assertIn("_open_failed", closing)
+        self.assertIn("to_sublime", closing)
+        self.assertIn("may_close", _refs(self.everything()["to_sublime"][1]))
         # pwfocus (his QF1): a cancel at a password prompt never closes.
         self.assertNotIn("_cancelled", closing)
         self.assertNotIn("say_missing", closing)
@@ -3426,23 +3430,17 @@ class TestTheRetiredGeneration(unittest.TestCase):
         self.assertIn("if text == baseline:", _code(
             _defs(_tree("host.py"))["show_input_panel"]))
 
-    def test_the_dropped_opens_are_begun_again_at_the_load(self):
-        """F2 (a'): the auto-opens a stopped generation began and never
-        ended, kept on Sublime's own module, made at first use (L-8)."""
-        self.assertIn("reopen_dropped()", _code(self.PDFPANE["plugin_loaded"]))
-        self.assertIn("sublime_plugin.__dict__.setdefault(OPENING, set())",
-                      _code(self.VIEWER["opening"]))
-        # Every reported failure is an end too (call 6, corrected).
-        for site in ("_open_failed", "_open_pdf"):
-            self.assertIn("opening_failed(path)", _code(self.VIEWER[site]),
-                          site)
-        self.assertIn("V.opening_failed(path)",
-                      _code(self.PDFPANE["_ask_password"]))
-        self.assertIn("auto_open(view)",
-                      _code(self.PDFPANE["PdfPaneListener.on_load_async"]))
-        for end in ("_close_binary", "PdfPaneListener.on_close"):
-            self.assertIn("V.opening().discard(view.id())",
-                          _code(self.PDFPANE[end]), end)
+    def test_no_open_is_ever_half_begun(self):
+        """Design 2.8: an adoption is one hook, so nothing is left to begin
+        again at a load."""
+        for name in ("reopen_dropped", "auto_open", "stays_closed",
+                     "PdfPaneListener.on_load_async"):
+            self.assertNotIn(name, self.PDFPANE)
+        for name in ("opening", "opening_failed"):
+            self.assertNotIn(name, self.VIEWER)
+        for name in ("open_at", "unlock", "_check_password", "_ask_password"):
+            self.assertNotIn("on_cancel", [
+                arg.arg for arg in self.PDFPANE[name].args.args], name)
 
     def test_a_failed_start_is_stopped_and_a_dead_host_is_no_core(self):
         """F4: a start that raises is shut down; F7: a load over the
@@ -4307,3 +4305,66 @@ class TestTheSurvivorWaitsForTheRead(unittest.TestCase):
         code = _code(self.VIEWER["adopt"])
         self.assertIn("is open in this tab now", code)
         self.assertNotIn("without a word", code)
+
+
+class TestAdoptInPlace(unittest.TestCase):
+    """C1 (design 2.1, 2.2, 2.3)."""
+
+    PANE = _defs(_tree("pdfpane.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def test_the_order_of_an_adoption(self):
+        code = _code(self.PANE["adopt_loaded"])
+        at = [code.index(step) for step in (
+            "view.set_scratch(True)", "V.blank(view)",
+            "view.clear_undo_stack()", "V.prepare_view(view, path)",
+            "V.with_backend(go)")]
+        self.assertEqual(at, sorted(at))
+
+    def test_one_clear_undo_stack_in_the_package(self):
+        sites = [(module, name) for module in _core_files()
+                 for name, node in _defs(_tree(module)).items()
+                 if "clear_undo_stack" in _refs(node)]
+        self.assertEqual(sites, [("pdfpane.py", "adopt_loaded")])
+
+    def test_an_adoption_names_no_tab_and_reads_nothing_back(self):
+        refs = _refs(self.PANE["adopt_loaded"])
+        for name in ("set_name", "name_tab", "set_encoding", "read_back",
+                     "new_file", "focus_view", "select_sheets"):
+            self.assertNotIn(name, refs)
+
+    def test_the_guards_in_their_order(self):
+        code = _code(self.PANE["open_natively"])
+        at = [code.index(step) for step in (
+            "name.lower().endswith('.pdf')", "pdf_pane_declined",
+            "auto_open_pdfs", "V.adoptable(view)", "V.find_view(window, name)",
+            "V.no_renderer()", "adopt_loaded(view, name)")]
+        self.assertEqual(at, sorted(at))
+
+    def test_a_keyed_view_never_reaches_it(self):
+        code = _code(self.PANE["PdfPaneListener.on_load"])
+        self.assertLess(code.index("V.loaded_keyed(view)"),
+                        code.index("open_natively(view)"))
+        self.assertIn("view.settings().get('pdf_pane_path')", code)
+
+    def test_failure_reads_live_never_is_valid(self):
+        for name in ("_adoption_failed", "adopt_loaded"):
+            refs = _refs(self.PANE[name])
+            self.assertIn("live", refs, name)
+            self.assertNotIn("is_valid", refs, name)
+
+    def test_the_give_back_asks_the_widget_and_keeps_the_rule(self):
+        code = _code(self.PANE["_give_back"])
+        self.assertLess(code.index("findui.focused_widget"),
+                        code.index("closer=to_sublime"))
+        failed = _code(self.VIEWER["_open_failed"])
+        self.assertLess(failed.index("may_close(view)"),
+                        failed.index("closer(view, path)"))
+
+    def test_the_reopen_is_inside_the_close(self):
+        """NO-LONE: a reopen later than the callback loses a lone window."""
+        code = _code(self.PANE["to_sublime"])
+        self.assertLess(code.index("def closed"), code.index("view.close(closed)"))
+        self.assertIn("window.open_file(path)", code)
+        self.assertNotIn("set_timeout", code)
+        self.assertIn("pdf_pane_declined", code)

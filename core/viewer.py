@@ -1092,6 +1092,12 @@ def with_backend(callback, late_line=False):
     discover_backend()
 
 
+def no_renderer():
+    """Has discovery answered, with none? reader_state's read: not "not
+    discovered yet", which waits (RT2-1)."""
+    return _backend is None and _backend_error is not None
+
+
 def report_no_backend():
     """Non-destructive failure: status bar, console, and a way out."""
     sublime.status_message(
@@ -7638,8 +7644,8 @@ def save_places():
 def open_pdf(window, path, transient=False, on_ready=None, password=None):
     """Open `path` in a PdfPane tab, or focus the tab already showing it.
 
-    Callable from any thread -- on_load_async is the usual caller -- and every
-    view operation is marshalled onto the UI thread.
+    Callable from any thread: every view operation is marshalled onto the UI
+    thread.
     """
     sublime.set_timeout(
         lambda: _open_pdf(window, path, transient, on_ready, password), 0)
@@ -7727,7 +7733,6 @@ def _open_pdf(window, path, transient, on_ready, password=None):
 
     if _backend is None:
         if _backend_error is not None:
-            opening_failed(path)
             report_no_backend()
             return
         with_backend(lambda: _open_pdf(window, path, transient, on_ready,
@@ -7735,7 +7740,6 @@ def _open_pdf(window, path, transient, on_ready, password=None):
         return
 
     if not os.path.isfile(path):
-        opening_failed(path)
         sublime.status_message("PdfPane: no such file: %s" % path)
         return
 
@@ -7826,42 +7830,13 @@ def loaded_keyed(view):
                      if view.is_valid() else None)
 
 
-#: The attribute of Sublime's sublime_plugin module that holds the views
-#: whose auto-open has begun and not ended (round-2 F2 (a')): Sublime's own
-#: state, so a generation that stops before an end leaves it for the next
-#: one, whose load begins it again (pdfpane.reopen_dropped). Made at first
-#: use, never at an import (L-8); a new process starts with none.
-OPENING = "_pdfpane_opening"
-
-
-def opening():
-    return sublime_plugin.__dict__.setdefault(OPENING, set())
-
-
-def opening_failed(path):
-    """An open of `path` reported why it failed: that is an end of every
-    auto-open of it, as "no renderer" is. It is never begun again at a
-    later load -- master never retries an auto-open; his activation, or
-    opening the file again, does."""
-    if not path:
-        return
-    for view_id in list(opening()):
-        try:
-            name = sublime.View(view_id).file_name()
-        except Exception:
-            name = None
-        # The save net's one rule for "names this PDF" (find_view's too).
-        if name and savenet.names_the_pdf(name, path) != "not":
-            opening().discard(view_id)
-
-
-def _open_failed(view, path, message, unlockable=True):
+def _open_failed(view, path, message, unlockable=True, closer=None):
     """Closes the tab whose document would not open -- one this module
     created a moment ago, or a restored tab -- unless it holds a mark
     (K2) or its document is locked: then it is kept, and a locked one is
     asked for its password in place while it is in front (S3 = B; pwfocus),
-    the same tab opening."""
-    opening_failed(path)                # reported: an auto-open's end
+    the same tab opening. `closer(view, path)` closes it instead, where
+    Sublime's view of the file should come back (pdfpane.to_sublime)."""
     held = VIEWERS.get(view.id())
     asks = (unlockable and held is not None and held.locked
             and _prompt_password() is not None)
@@ -7871,7 +7846,10 @@ def _open_failed(view, path, message, unlockable=True):
     _unwatch_tab(view)
     if view.is_valid():
         view.set_scratch(True)
-        view.close()
+        if closer is not None:
+            closer(view, path)
+        else:
+            view.close()
     sublime.status_message("PdfPane: could not open %s -- see the console"
                            % os.path.basename(path))
     print("PdfPane: could not open %s\n  %s" % (path, message))
@@ -9058,6 +9036,21 @@ def pdfpane_buffer(view):
     if ours_by_content(view):
         return "content"
     return None
+
+
+def adoptable(view):
+    """May a load of `view` empty it (design 2.1, N5)? It is no PdfPane
+    buffer's by the save guard's own test, nothing else shows the buffer, and
+    nothing in it is unsaved. Never blank a shared or dirty buffer."""
+    return (pdfpane_buffer(view) is None and len(buffer_views(view)) == 1
+            and not view.is_dirty())
+
+
+def blank(view):
+    """Empty `view`'s buffer, and leave it read-only: write_buffer's lift."""
+    view.set_read_only(False)
+    view.run_command("pdf_pane_replace", {"text": ""})
+    view.set_read_only(True)
 
 
 def adopt(view, orphan=None, attach_now=True):
