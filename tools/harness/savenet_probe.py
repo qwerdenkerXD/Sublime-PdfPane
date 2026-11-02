@@ -10399,6 +10399,7 @@ def _():
         rebuilt()
         wait_for(lambda: works, 20)
         older = works[0]
+        wait_for(lambda: e2.id() in V._locked, 20)
         WIN.active = e2
         P._front(WIN, activation=True)
         sublime.drain()
