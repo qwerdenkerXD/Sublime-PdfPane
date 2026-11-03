@@ -1325,6 +1325,26 @@ def _():
           not split.closed and not view.closed)
 
 
+@row(29)
+def _():
+    # The review of C3's 52: another plugin's scratch view named a .pdf, holding
+    # typed text that is nowhere on disk: is_dirty() False, and not adoptable: the
+    # entry leaves it. Revert: the scratch test out (the text gone).
+    fresh()
+    path, view = plain("scratch typed.pdf")
+    view.buf.text = "typed in a scratch view, nowhere on disk"
+    view.buf.scratch = True
+    check("row 29 the plant: it reads clean", not view.is_dirty())
+    entry(files=[path])
+    sublime.drain()
+    wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
+    run_for(500)
+    check("row 29 a scratch view with text: untouched, a tab beside it",
+          view.buf.text.startswith("typed in a scratch view")
+          and not view.settings().get("pdf_pane_path") and not view.closed
+          and len(tabs_of(path)) == 1, repr(view.buf.text[:20]))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

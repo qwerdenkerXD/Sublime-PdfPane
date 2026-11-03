@@ -501,7 +501,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   base he could type into it). **X-LOCK-RELOAD** (Escape on a locked tab in front, then a plugin reload: asked again, §2.8; the
   decline does not cross a generation). **X-CLONE-WAIT** (a clone made during the wait, then a failed load: the heir takes the
   keys and is kept with its line, and `pdf_pane_declined` lands where nothing reads it; harmless, read and not run).
-  **X-PLUGIN-OPEN** (an open that has itself moved the keyboard out of a widget counts as on this tab: Sublime moves it to the new
+  **A scratch view is not adoptable** (X-SCRATCH-TEXT's shape, closed: another plugin's scratch view named `.pdf` never reads dirty,
+  whatever it holds; the entry opens a tab beside it). **X-PLUGIN-OPEN** (an open that has itself moved the keyboard out of a widget counts as on this tab: Sublime moves it to the new
   tab, so F reads no widget by the failure and the give back reopens: a typed key is in the byte view, dirty, the file unchanged,
   and a save of it rewrites the PDF as Sublime saves any binary it shows as text (X-SUBLIME-TEXTSAVE). The rig drove `open_file` from a plugin, c1-rw; Open Recent, a drop or `subl`
   may be the same call, not run). **X-NO-VIEW-FRONT** (`active_view()` is None with an image or HTML sheet in front, so the

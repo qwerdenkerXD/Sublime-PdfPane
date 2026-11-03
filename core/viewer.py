@@ -9041,9 +9041,10 @@ def pdfpane_buffer(view):
 def adoptable(view):
     """May a load of `view` empty it (design 2.1, N5)? It is no PdfPane
     buffer's by the save guard's own test, nothing else shows the buffer, and
-    nothing in it is unsaved. Never blank a shared or dirty buffer."""
+    nothing in it is unsaved. Never blank a shared or dirty buffer, nor a
+    scratch one: it never reads dirty, whatever another plugin typed in it."""
     return (pdfpane_buffer(view) is None and len(buffer_views(view)) == 1
-            and not view.is_dirty())
+            and not view.is_dirty() and not view.is_scratch())
 
 
 def plain_view(window, name):
