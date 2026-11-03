@@ -2804,7 +2804,7 @@ elif ROUTE == "host-typed-after":
           '"BEFORE AFTER"' in said, said)
 
 elif ROUTE == "adopted-late":
-    # Design 2.8, C1 i. (1) A .pdf read while discovery runs is adopted at
+    # Design 2.8, C1 i, on both orders. (1) A .pdf read while discovery runs is adopted at
     # once, keyed and blank, when a reload stops that generation: its queued
     # work dies with it, and the new generation's rebuild attaches it: one
     # Viewer, the same view. (2) One whose prompt he cancelled stays, keyed,
@@ -2826,6 +2826,14 @@ elif ROUTE == "adopted-late":
         lambda: loaded_tab(raw), 20)
         and [v.view.id() for v in live().viewer.VIEWERS.values()
              if v.path == P3] == [raw.id()], raw.valid)
+    # Off and on, a loaded adopted tab: a keyed, named buffer, so the detach
+    # applies, and the name comes back (2.8).
+    off()
+    check("off: the adopted tab is detached", detached(raw, P3),
+          (raw.file_name(), raw.name()))
+    reload_boot()
+    check("on: given back, its Viewer the same view's", given_back(raw, P3)
+          and settle(lambda: loaded_tab(raw), 20), raw.file_name())
     raw_e, E = raw_pdf("e.pdf")
     os.unlink(E)
     encrypted("e.pdf")
