@@ -274,15 +274,12 @@ def open_natively(view):
 
 def preview_made_tab(view):
     """on_activated: Enter made a transient preview a tab (NO-GOTO: the same view,
-    activated, with no on_load), so open_natively's rules run now. Only for a view
-    its on_load marked: an old byte tab's activation does nothing."""
-    if not view.settings().get("pdf_pane_previewed"):
-        return
-    sheet = view.sheet()
-    if sheet is None or sheet.is_transient():
-        return
-    view.settings().erase("pdf_pane_previewed")
-    open_natively(view)
+    activated, with no on_load), so open_natively's rules run now: one still
+    transient is marked again there. Only for a view its on_load marked: an old
+    byte tab's activation does nothing."""
+    if view.settings().get("pdf_pane_previewed"):
+        view.settings().erase("pdf_pane_previewed")
+        open_natively(view)
 
 
 def adopt_loaded(view, path, password=None):

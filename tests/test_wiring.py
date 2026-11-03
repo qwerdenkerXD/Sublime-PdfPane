@@ -4452,7 +4452,7 @@ class TestAdoptInPlace(unittest.TestCase):
         made = _code(self.PANE["preview_made_tab"])
         self.assertLess(made.index("get('pdf_pane_previewed')"),
                         made.index("erase('pdf_pane_previewed')"))
-        self.assertLess(made.index("sheet.is_transient()"),
+        self.assertLess(made.index("erase('pdf_pane_previewed')"),
                         made.index("open_natively(view)"))
         self.assertNotIn("adopt_loaded", _refs(self.PANE["preview_made_tab"]))
         self.assertIn("preview_made_tab(view)",
