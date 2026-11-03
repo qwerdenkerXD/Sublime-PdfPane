@@ -489,6 +489,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   returns on `is_loading()`, and its line says only "X is open in this tab now". Rig on the built tree: not keyed during the
   read or a reopen, no false line; with auto-open on the byte view closes when the new tab has loaded. An orphan's `_hand_on`
   adopts at its poll mid-read, on purpose: waiting would lose its marks.
+- **A cancel while `wsl.exe` makes a print's folder** leaves an empty `pdfpane-print-*` in WSL's `/tmp` until WSL's next reboot: the
+  marker never named it, so no sweep finds it. Empty, and at master too (review of C3; class 3).
 - **Adopt in place (C1; native opening's design v3.6 §2.1, §2.2, §2.3; a candidate until the after-C1 jobs).** Notes:
   **A carried place, at the base too:** a read landing before a new generation's first good tick loses the carried place,
   since `_rewrite_buffer` takes `last_anchor`, None until then (class 3, the scroll position only; it needs a host stalled for
