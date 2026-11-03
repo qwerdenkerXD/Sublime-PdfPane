@@ -164,6 +164,11 @@ default `binary_file_patterns`, so Goto Anything will not find one — use the
 side bar (a click opens it; with auto-open off, or with a Sublime view of it
 open, it also has **Open in PdfPane**), the File menu, or the palette.
 
+**Open as Text** (the side bar, or *PdfPane: Open as Text* in the palette)
+gives back Sublime's own text view of the PDF. Do not save that view: a save,
+even with no edit, rewrites the PDF from the text and can break it, which is
+what Sublime does to any binary file it shows as text, with or without PdfPane.
+
 Inside a PdfPane tab:
 
 | Key | Action |

@@ -507,7 +507,11 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   does, so that preview keeps the pages; nothing is lost; his ask is not met). **X-TEXT-GONE** (a kept tab whose file is gone: *Open as
   Text* gives an empty named view; nothing is lost; read, not run).
   **A scratch view is not adoptable** (X-SCRATCH-TEXT's shape, closed: another plugin's scratch view named `.pdf` never reads dirty,
-  whatever it holds; the entry opens a tab beside it). **X-PLUGIN-OPEN** (an open that has itself moved the keyboard out of a widget counts as on this tab: Sublime moves it to the new
+  whatever it holds; the entry opens a tab beside it).
+  **X-SUBLIME-TEXTSAVE** (his decision on Q-E, 2026-11-03: no guard against Sublime's own behaviour. A save of Sublime's text
+  view of a PDF rewrites it: with no edit, `verify.pdf` 116061 → 116056 B, all 425 CR bytes gone, mutool repairing it; the rig
+  measured it with PdfPane not installed, so it is Sublime's for any binary it decodes as text. *Open as Text*, auto-open off, a
+  failed load's view and a declined view are such views; README says not to save one). **X-PLUGIN-OPEN** (an open that has itself moved the keyboard out of a widget counts as on this tab: Sublime moves it to the new
   tab, so F reads no widget by the failure and the give back reopens: a typed key is in the byte view, dirty, the file unchanged,
   and a save of it rewrites the PDF as Sublime saves any binary it shows as text (X-SUBLIME-TEXTSAVE). Not plugin-only: the rig shows the keyboard leaving the panel with `open_file`
   from a plugin, `open_recent_file` and the real File ▸ Open Recent; a drop and `subl` were not driven).
