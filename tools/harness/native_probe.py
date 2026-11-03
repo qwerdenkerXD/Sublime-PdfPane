@@ -1345,6 +1345,60 @@ def _():
           and len(tabs_of(path)) == 1, repr(view.buf.text[:20]))
 
 
+@row(30)
+def _():
+    # The review of C3's 56: drop_preview_clones closes only an unkeyed preview of
+    # this PDF: a keyed semi-transient view stays, and another PDF's preview.
+    # Reverts: its key test out; its name test out.
+    fresh()
+    path = copy_of("drop keyed.pdf")
+    keyed, viewer = open_tab(path)
+    keyed.semi = True
+    other = clone(keyed)
+    V.drop_preview_clones(WIN, path)
+    run_for(100)
+    check("row 30 a keyed semi-transient view: stays", not keyed.closed
+          and V.for_view(keyed) is viewer and not other.closed,
+          repr(keyed.closed))
+
+    fresh()
+    path, view = plain("drop this.pdf")
+    preview = clone(view)
+    preview.semi = True
+    other_path, other = plain("drop another.pdf")
+    other_preview = clone(other)
+    other_preview.semi = True
+    V.drop_preview_clones(WIN, path)
+    check("row 30 this PDF's preview closed, another PDF's left", preview.closed
+          and not other_preview.closed and not other.closed)
+
+
+@row(31)
+def _():
+    # The review of C3's 55: typed or closed during the prompt: proceed asks again,
+    # his view untouched, a tab of its own. Revert: proceed not asking again.
+    for what in ("typed", "closed"):
+        fresh()
+        source = encrypted("prompt %s source.pdf" % what)
+        path = os.path.join(folder(), "prompt %s.pdf" % what)
+        shutil.copy(source, path)
+        view = sublime_holds(path)
+        entry(files=[path])
+        wait_for(lambda: PANELS.up is not None, 10)
+        if what == "typed":
+            view.buf.text, view.buf.modified = "his edit", True
+        else:
+            view.close()
+        PANELS.answer(PASSWORD)
+        wait_for(lambda: [t for t in tabs_of(path) if loaded(t)], 20)
+        run_for(500)
+        tabs = tabs_of(path)
+        check("row 31 %s in the prompt: his view untouched, a tab of its own" % what,
+              len(tabs) == 1 and view not in tabs
+              and (what != "typed" or view.buf.text == "his edit"),
+              repr((len(tabs), view in tabs)))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
