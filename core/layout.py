@@ -30,6 +30,14 @@ import bisect
 MAX_CHROME = 200.0
 
 
+def nearest_range(page, ranges):
+    """(distance, below) from `page` to the closest of `ranges`: distance 0
+    inside one; below 1 past a range's last page, 0 before its first."""
+    return min(((0, 0) if first <= page <= last else
+                (first - page, 0) if page < first else (page - last, 1))
+               for first, last in ranges)
+
+
 class Layout:
 
     def __init__(self, boxes, chrome=24.0):
@@ -280,28 +288,33 @@ class Layout:
 
     # -- eviction ----------------------------------------------------------
 
-    def evict(self, resident_bytes, first, last, budget_bytes):
+    def evict(self, resident_bytes, ranges, budget_bytes):
         """Pages to drop so the resident rasters fit `budget_bytes`.
 
         Byte-budgeted rather than count-based: the prototype kept 16 pages on
         an assumed ~100 KB each, which is ~2.5x low for vector text and far
         lower still for a scanned page.
 
-        Pages in [first, last] are never dropped -- they are on screen, would
-        blank out, and would be re-requested immediately. So the result can
-        still exceed the budget; that is the honest outcome.
+        `ranges`: every (first, last) on screen -- the tab's, and each clone's
+        of its buffer (design 2.6, G-a). A page inside any of them is never
+        dropped -- it is on screen, would blank out, and would be re-requested
+        immediately. So the result can still exceed the budget; that is the
+        honest outcome.
         """
+        ranges = [(first, last) for first, last in ranges if last >= first] \
+            or [(0, -1)]
         total = sum(resident_bytes.values())
         if total <= budget_bytes:
             return []
 
         def rank(page):
-            # Farthest from the viewport goes first. On a tie, drop the page
-            # behind the viewport: scrolling forward is the common case.
-            distance = (first - page) if page < first else (page - last)
-            return (-distance, 0 if page < first else 1, page)
+            # Farthest from the nearest viewport goes first. On a tie, drop
+            # the page behind it: scrolling forward is the common case.
+            distance, below = nearest_range(page, ranges)
+            return (-distance, below, page)
 
-        candidates = [p for p in resident_bytes if p < first or p > last]
+        candidates = [p for p in resident_bytes
+                      if not any(first <= p <= last for first, last in ranges)]
         candidates.sort(key=rank)
 
         dropped = []

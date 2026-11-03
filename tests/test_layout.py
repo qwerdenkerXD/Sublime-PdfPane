@@ -375,12 +375,12 @@ class TestEvict(unittest.TestCase):
     def test_no_op_under_budget(self):
         lay = Layout(ROTATED)
         resident = dict((p, 100 * 1024) for p in range(10))
-        self.assertEqual(lay.evict(resident, 4, 5, 2 * 1024 * 1024), [])
+        self.assertEqual(lay.evict(resident, [(4, 5)], 2 * 1024 * 1024), [])
 
     def test_drops_farthest_first_until_it_fits(self):
         lay = Layout(ROTATED)
         resident = dict((p, 1000) for p in range(20))       # 20 KB resident
-        dropped = lay.evict(resident, 10, 11, 15000)
+        dropped = lay.evict(resident, [(10, 11)], 15000)
         # Distances from [10, 11]: 0 is 10 back, 19 is 8 ahead, so the tail
         # only starts losing pages once the head is down to the same distance.
         self.assertEqual(dropped, [0, 1, 2, 19, 3])
@@ -390,7 +390,7 @@ class TestEvict(unittest.TestCase):
     def test_never_drops_a_visible_page(self):
         lay = Layout(ROTATED)
         resident = dict((p, 900 * 1024) for p in range(30, 40))
-        dropped = lay.evict(resident, 33, 36, 1024)         # absurdly tight
+        dropped = lay.evict(resident, [(33, 36)], 1024)         # absurdly tight
         self.assertEqual(sorted(dropped), [30, 31, 32, 37, 38, 39])
         for page in range(33, 37):
             self.assertNotIn(page, dropped)
@@ -398,7 +398,7 @@ class TestEvict(unittest.TestCase):
     def test_visible_alone_over_budget_drops_nothing(self):
         lay = Layout(ROTATED)
         resident = {5: 4 * 1024 * 1024, 6: 4 * 1024 * 1024}
-        self.assertEqual(lay.evict(resident, 5, 6, 1024), [])
+        self.assertEqual(lay.evict(resident, [(5, 6)], 1024), [])
 
     def test_a_scanned_page_evicts_more_than_a_vector_one(self):
         """Byte-budgeted, not count-based: one heavy page can free the budget
@@ -406,17 +406,17 @@ class TestEvict(unittest.TestCase):
         lay = Layout(ROTATED)
         heavy = {0: 8 * 1024 * 1024, 4: 20 * 1024, 5: 20 * 1024,
                  6: 20 * 1024, 7: 20 * 1024}
-        self.assertEqual(lay.evict(heavy, 5, 6, 1024 * 1024), [0])
+        self.assertEqual(lay.evict(heavy, [(5, 6)], 1024 * 1024), [0])
 
     def test_ties_prefer_dropping_pages_behind_the_viewport(self):
         lay = Layout(ROTATED)
         resident = {8: 1000, 12: 1000, 10: 1000}
-        self.assertEqual(lay.evict(resident, 10, 10, 1500), [8, 12])
+        self.assertEqual(lay.evict(resident, [(10, 10)], 1500), [8, 12])
 
     def test_budget_of_zero_clears_everything_off_screen(self):
         lay = Layout(ROTATED)
         resident = dict((p, 500) for p in range(6))
-        self.assertEqual(sorted(lay.evict(resident, 2, 3, 0)), [0, 1, 4, 5])
+        self.assertEqual(sorted(lay.evict(resident, [(2, 3)], 0)), [0, 1, 4, 5])
 
 
 class TestLargeDocument(unittest.TestCase):

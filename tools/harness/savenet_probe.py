@@ -353,6 +353,11 @@ class ViewSettings(sublime._Settings):
             return ATOMIC[0]
         return dict.get(self, k, d)
 
+    def has(self, k):
+        """True for a key his Preferences set too (rig n0-ph): has() cannot
+        tell a value set on the view from an inherited one."""
+        return k in self or k == "atomic_save"
+
 
 class View:
     _next = [10]
@@ -2547,11 +2552,19 @@ def _():
 def twin(view):
     """A second keyed view of the same buffer with a Viewer of its own: two
     views of one PDF that rebuild_views gave a Viewer each (a session that
-    restored the keys onto a clone, RC10)."""
+    restored the keys onto a clone, RC10). UNREAL since R28 (a restored clone
+    has no key) and NO-TWIN, and attach refuses it (design 2.6, C6): planted
+    past that check, so these rows keep holding the save net's records per
+    buffer against a second Viewer."""
     other = clone(view)
     other.settings().set("pdf_pane", True)
     other.settings().set("pdf_pane_path", view.settings().get("pdf_pane_path"))
-    viewer = V.attach(other)
+    drawn_already = V._drawn_already
+    V._drawn_already = lambda view: False
+    try:
+        viewer = V.attach(other)
+    finally:
+        V._drawn_already = drawn_already
     if viewer is None or not wait_for(lambda: viewer.layout is not None):
         raise RuntimeError("no Viewer, or it never laid out")
     return other, viewer
@@ -7673,8 +7686,9 @@ def _():
 
 
 def has_y(view):
-    """Does the view carry Y in its own layer (not his global setting)?"""
-    return view.settings().has("atomic_save") \
+    """Does the view carry Y in its own layer (not his global setting)? Read
+    from the layer itself: has() answers for his Preferences too."""
+    return "atomic_save" in view.settings() \
         and view.settings().get("atomic_save") is False
 
 
@@ -7744,8 +7758,8 @@ def _():
     L.on_clone(other)
     V.y_sweep()
     check("row 163: off Windows, no Y: atomic_save follows his own setting",
-          not view.settings().has("atomic_save")
-          and not other.settings().has("atomic_save"),
+          "atomic_save" not in view.settings()
+          and "atomic_save" not in other.settings(),
           "view=%r clone=%r" % (dict(view.settings()), dict(other.settings())))
 
 

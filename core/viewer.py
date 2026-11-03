@@ -54,7 +54,7 @@ import sublime_plugin
 from . import host as sublime
 from . import overlay
 from . import pdftext
-from .layout import Layout
+from .layout import Layout, nearest_range
 from . import savenet
 from . import scheme
 from . import synctex
@@ -839,6 +839,17 @@ _SHARED = {}                    # buffer key -> _SharedBuffer
 _PANELS = {}                    # buffer key -> {window id: NotePanel}
 
 
+def _drawn_already(view):
+    """Has a live Viewer of this view's buffer laid its pages already? Then a
+    second must not: phantoms being the buffer's, it would lay every page
+    again (design 2.6). No route makes one -- one key per buffer (NO-TWIN),
+    and every heir's Viewer comes after the old one closed -- so attach
+    checks it."""
+    key = _buffer_key(view)
+    return any(other._shared_key == key and live(other.view)
+               for other in list(VIEWERS.values()))
+
+
 def _buffer_key(view):
     """The buffer behind `view`. Every View answers buffer_id(); a probe's
     fake that does not shares its buffer with no other view."""
@@ -1333,6 +1344,10 @@ class Viewer:
         self.wanted = []            # page snapshot for the worker, best first
         self.cap = 1                # pages per batch, alongside self.wanted
         self.visible = (0, -1)
+        # Each clone of this buffer's on-screen pages, read at the last
+        # sync_wanted only (design 2.6, G-a): the render window and eviction
+        # take them too. `visible` stays the tab's own.
+        self.clone_ranges = []
         self.generation = 0         # bumped to invalidate in-flight renders
         self.anchor = None          # (page, fraction) to restore after reflow
         self.mtime = 0.0
@@ -2896,6 +2911,14 @@ class Viewer:
         self.ps.update(phantoms)
         self._pushed = htmls
 
+    def clones(self):
+        """The other live views of this tab's buffer that carry no key: its
+        clones (design 2.6). They show this Viewer's pages already, phantoms
+        being the buffer's. Live by the windows (R17), never is_valid()."""
+        return [other for other in buffer_views(self.view)
+                if other.id() != self.view.id()
+                and not other.settings().get("pdf_pane_path") and live(other)]
+
     def _retitle(self):
         """Push the titles again after poll() saw the line height change.
 
@@ -2988,6 +3011,20 @@ class Viewer:
         h = self.view.viewport_extent()[1]
         first, last = self.layout.visible_range(y, h)
         self.visible = (first, last)
+        # Each clone's own range, from its own viewport (G-a, N8): the last
+        # read only. One buffer, one layout, so the tab's ranges fit it. And
+        # its menu, PdfPane's mark entries (G-b): through set_timeout,
+        # the poll running on the async thread (attack v4, F4).
+        clones = self.clones()
+        self.clone_ranges = [
+            self.layout.visible_range(clone.viewport_position()[1],
+                                      clone.viewport_extent()[1])
+            for clone in clones]
+        for clone in clones:
+            if clone.settings().get("context_menu") != CLONE_MENU:
+                sublime.set_timeout(
+                    lambda clone=clone: clone.settings().set(
+                        "context_menu", CLONE_MENU), 0)
         # NOTHING a page's html contains depends on whether it is on screen
         # any more, so there is no memo to drop here. There was: the click
         # targets were built only for visible pages, and the memo made
@@ -3000,16 +3037,19 @@ class Viewer:
         # html depends on that changes must drop the pages it changed for.**
         # If a band is ever gated on the visible range again, that probe
         # fails and says so.
-        window = self.layout.window(first, last, self.prefetch())
+        prefetch = self.prefetch()
+        ranges = [(first, last)] + list(self.clone_ranges)
+        window = sorted(set().union(*(self.layout.window(f, l, prefetch)
+                                      for f, l in ranges)))
 
         def priority(page):
-            if first <= page <= last:
-                return (0, page - first)
-            # Below the viewport before above it: scrolling forward is the
-            # common case, and a page just passed is the least urgent.
-            if page > last:
-                return (1, page - last)
-            return (2, first - page)
+            # By the nearest range, the tab's or a clone's (attack v4, F3): a
+            # page on screen in either view first, then below a viewport
+            # before above it -- scrolling forward is the common case.
+            distance, below = nearest_range(page, ranges)
+            if distance == 0:
+                return (0, page)
+            return (1 if below else 2, distance)
 
         order = sorted(window, key=priority)
         cap = self.batch_cap()
@@ -3041,8 +3081,9 @@ class Viewer:
                    and p not in self.inflight]
         if not missing:
             return []
-        first, last = self.visible
-        on_screen = [p for p in missing if first <= p <= last]
+        on_screen = [p for p in missing
+                     if any(first <= p <= last for first, last
+                            in [self.visible] + list(self.clone_ranges))]
         if on_screen and len(on_screen) < len(missing):
             missing = on_screen
         batch = sorted(missing[:self.cap])
@@ -3192,7 +3233,7 @@ class Viewer:
         # `or 64` would be wrong here: 0 is a legitimate value meaning "keep
         # only what is visible", and falsiness cannot tell it from unset.
         budget = max(0, _int_setting("cache_budget_mb", 64)) * 1024 * 1024
-        first, last = self.visible
+        ranges = [self.visible] + list(self.clone_ranges)
         # Snapshot under the lock: the worker and _drop_rasters both mutate
         # self.cache, and a clear() landing mid-iteration would raise
         # "dictionary changed size during iteration" straight out of a
@@ -3211,15 +3252,16 @@ class Viewer:
                 url = self.cache[page]
                 html = self._html.get(page)
                 resident[page] = len(url) + (len(html) if html else 0)
-        dropped = self.layout.evict(resident, first, last, budget)
+        dropped = self.layout.evict(resident, ranges, budget)
         with self.cond:
             for page in dropped:
                 self.cache.pop(page, None)
                 self._html.pop(page, None)
             # A stretched raster is only worth its memory while its page is
-            # in view. Scrolled away, the page comes back re-rendered.
+            # in a view. Scrolled away, the page comes back re-rendered.
             for page in [p for p in self.stale
-                         if p < first - 1 or p > last + 1]:
+                         if not any(first - 1 <= p <= last + 1
+                                    for first, last in ranges)]:
                 self.stale.pop(page, None)
                 self._html.pop(page, None)
 
@@ -3858,7 +3900,7 @@ class Viewer:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def copy_page_text(self):
+    def copy_page_text(self, page=None):
         """The whole of the page being READ, on the clipboard.
 
         The page being read rather than the page pressed, so this is valid
@@ -3867,8 +3909,9 @@ class Viewer:
         Copy submenu from ever opening onto nothing: a parent entry carries
         no command and so cannot hide itself, measured 2026-08-28, and one
         child that is always right is a better answer than a placeholder.
+        `page`: a clone's, which reads elsewhere (design 2.6).
         """
-        page = self.current_page()
+        page = self.current_page() if page is None else page
         self._set_sync_status("PdfPane: reading page %d..." % (page + 1), hold=True)
         gen = self.doc_gen
 
@@ -4892,10 +4935,12 @@ class Viewer:
         """
         if not self.view.is_valid():
             return text
-        if text:
-            self.view.set_status("pdfpane_sync", text)
-        else:
-            self.view.erase_status("pdfpane_sync")
+        # And in each clone: a command run there says its line where he is.
+        for view in [self.view] + self.clones():
+            if text:
+                view.set_status("pdfpane_sync", text)
+            else:
+                view.erase_status("pdfpane_sync")
         self.sync_status_gen += 1
         if text and not hold:
             gen = self.sync_status_gen
@@ -4908,7 +4953,8 @@ class Viewer:
         if gen is not None and gen != self.sync_status_gen:
             return
         if self.view.is_valid():
-            self.view.erase_status("pdfpane_sync")
+            for view in [self.view] + self.clones():
+                view.erase_status("pdfpane_sync")
 
     def set_find_status(self, text):
         """What the find panel answers, on FIND_STATUS_KEY, and it goes away.
@@ -8064,6 +8110,10 @@ def attach(view, password=None, unlockable=True, on_error=None):
     # Every attempt counts, an early return's too: a tab restored with its
     # PDF missing (E2) is kept by definition (kept-attack-v37 2).
     _tried.add(view.id())
+    if _drawn_already(view):
+        print("PdfPane: %s has a live Viewer of its buffer already -- not "
+              "making a second" % os.path.basename(path))
+        return None
     # A rename restored without a save (R38's finding, 14.23.17.18 L): the
     # tab named after the file it was renamed to, its key the gone name.
     # Followed by follow_rename's one rule, never by a name alone.
@@ -9144,6 +9194,9 @@ def drop_preview_clones(window, name):
             closed.append(view.id())
             view.close()
     return closed
+
+
+CLONE_MENU = "PdfPane Clone Context.sublime-menu"
 
 
 def blank(view):

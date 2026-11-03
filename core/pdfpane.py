@@ -1455,9 +1455,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         return (replacement, {})
 
     def _undo_instead(self, view, command_name):
-        """Undo and redo mean the reader's marks inside a PdfPane tab."""
-        if view is None or self._pdf_of(view) is None:
+        """Undo and redo mean the reader's marks inside a PdfPane tab, and in
+        a clone of one whose Viewer is loaded: one history (design 2.6, G-c)."""
+        if view is None:
             return None
+        if self._pdf_of(view) is None:
+            keyed = V.live_keyed(view)
+            viewer = V.for_view(keyed) if keyed is not None else None
+            if view.settings().get("pdf_pane_path") or viewer is None \
+                    or viewer.layout is None:
+                return None
         if command_name in _UNDO_COMMANDS:
             return ("pdf_pane_undo_mark", {})
         if command_name in _REDO_COMMANDS:
@@ -1656,7 +1663,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         if view is None or command_name not in _FONT_COMMANDS:
             return None
-        if V.for_view(view) is None:
+        # In a clone the tab's Viewer zooms (G-d): one zoom for the buffer,
+        # drawn in both, and his text files left alone -- Sublime's own
+        # font-size change writes Preferences, every view's (attack v4, F5).
+        if V.for_view(V.live_keyed(view) or view) is None:
             return None
         return (replacement, _FONT_COMMANDS[command_name])
 
@@ -3317,6 +3327,39 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         return viewer
 
 
+class _ReadsTheTab:
+    """The commands that can run in a clone of a PdfPane tab (design 2.6,
+    N1): the clone's menu, mark undo and redo, zoom. Each acts on the tab --
+    the keyed view of its buffer -- and reads every state through it, in run,
+    is_visible, is_enabled and description alike: the hold, its line, the
+    Viewer, the mirror. Only on those commands, never on PdfPaneBase, so
+    nothing else reaches the tab from a clone (Discard, Back, Contents). In a
+    clone of a tab not loaded, none of them is offered. The press is read in
+    the view it came from: one buffer, one layout (measured)."""
+
+    def tab(self):
+        return V.live_keyed(self.view) or self.view
+
+    def viewer(self):
+        tab = self.tab()
+        viewer = V.for_view(tab)
+        if tab.id() != self.view.id() and (viewer is None
+                                           or viewer.layout is None):
+            return None
+        return viewer
+
+    def page_read_here(self, viewer, event):
+        """The page this view is reading: None in the tab (its own). In a
+        clone, the page pressed, else the clone's first page on screen."""
+        if self.tab().id() == self.view.id() or viewer.layout is None:
+            return None
+        hit = self.point_under(event)
+        if hit is not None:
+            return hit[0]
+        return viewer.layout.visible_range(self.view.viewport_position()[1],
+                                           self.view.viewport_extent()[1])[0]
+
+
 class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
     """Window-command face of pdf_pane_zoom.
 
@@ -3333,10 +3376,11 @@ class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
 
     def is_enabled(self):
         view = self.window.active_view()
-        return view is not None and V.for_view(view) is not None
+        return view is not None \
+            and V.for_view(V.live_keyed(view) or view) is not None
 
 
-class PdfPaneZoomCommand(PdfPaneBase):
+class PdfPaneZoomCommand(_ReadsTheTab, PdfPaneBase):
     """Zoom by a factor, to an absolute scale, or to a fit.
 
     `fit` takes "width", "page" or "height"; `true` still means width, which
@@ -4086,7 +4130,7 @@ class PdfPanePageClickCommand(PdfPaneBase):
                      event.get("button", 1), action)
 
 
-class PdfPaneHighlightHereCommand(PdfPaneBase):
+class PdfPaneHighlightHereCommand(_ReadsTheTab, PdfPaneBase):
     """Right-click a word, choose this, and it is highlighted.
 
     Nothing is written to the document here. The mark is PENDING: the tab
@@ -4153,8 +4197,8 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
                 "Take this highlight back")
 
     def run(self, edit, event=None):
-        if V.reading_back(self.view):
-            return V.say_reading_back(self.view)   # none mid-save, mid-read
+        if V.reading_back(self.tab()):
+            return V.say_reading_back(self.tab())   # none mid-save, mid-read
         viewer = self.loaded()
         if viewer is None:
             return
@@ -4172,7 +4216,7 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
         viewer.highlight_at(x, y)
 
 
-class PdfPaneCopyCommand(PdfPaneBase):
+class PdfPaneCopyCommand(_ReadsTheTab, PdfPaneBase):
     """Copy what is under the pointer: a word, a sentence, a link, a page.
 
     The page image cannot be selected -- it is an image, and minihtml
@@ -4275,7 +4319,7 @@ class PdfPaneCopyCommand(PdfPaneBase):
         if viewer is None:
             return
         if unit == "page":
-            return viewer.copy_page_text()
+            return viewer.copy_page_text(self.page_read_here(viewer, event))
         if unit == "link":
             uri = self._link_under(event)
             if not uri:
@@ -4301,7 +4345,7 @@ class PdfPaneCopyCommand(PdfPaneBase):
         viewer.copy_unit_at(x, y, unit)
 
 
-class PdfPaneUndoMarkCommand(PdfPaneBase):
+class PdfPaneUndoMarkCommand(_ReadsTheTab, PdfPaneBase):
     """ctrl+z in a PdfPane tab: take back the last unsaved mark.
 
     Only the unsaved ones. A mark that has been written is in the document,
@@ -4310,8 +4354,8 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
     """
 
     def run(self, edit):
-        if V.reading_back(self.view):
-            return V.say_reading_back(self.view)   # none mid-save, mid-read
+        if V.reading_back(self.tab()):
+            return V.say_reading_back(self.tab())   # none mid-save, mid-read
         viewer = self.viewer()
         if viewer is None:
             return
@@ -4337,12 +4381,12 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
                                    "put it back" % mark.annot.kind.lower())
 
 
-class PdfPaneRedoMarkCommand(PdfPaneBase):
+class PdfPaneRedoMarkCommand(_ReadsTheTab, PdfPaneBase):
     """ctrl+y: put back what undo took."""
 
     def run(self, edit):
-        if V.reading_back(self.view):
-            return V.say_reading_back(self.view)   # none mid-save, mid-read
+        if V.reading_back(self.tab()):
+            return V.say_reading_back(self.tab())   # none mid-save, mid-read
         viewer = self.viewer()
         if viewer is None:
             return
@@ -4419,7 +4463,7 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
 _MENU_TARGET = {}
 
 
-class PdfPaneNoteHereCommand(PdfPaneBase):
+class PdfPaneNoteHereCommand(_ReadsTheTab, PdfPaneBase):
     """Right-click: write a note here, or edit the one that is here.
 
     One command for both, because from the reader's side they are one
@@ -4486,8 +4530,8 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 else "Add a note to this %s" % annot.kind.lower())
 
     def run(self, edit, event=None):
-        if V.reading_back(self.view):
-            return V.say_reading_back(self.view)   # none mid-save, mid-read
+        if V.reading_back(self.tab()):
+            return V.say_reading_back(self.tab())   # none mid-save, mid-read
         viewer, annot, page, x_pt, y_pt = self._target(event)
         if viewer is None or page is None:
             return sublime.status_message("PdfPane: that is not on a page")
@@ -4511,7 +4555,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
 
         handle = getattr(self.view, "buffer", None)
         buffer = handle() if handle is not None else None
-        name = os.path.basename(self.view.settings().get("pdf_pane_path")
+        name = os.path.basename(self.tab().settings().get("pdf_pane_path")
                                 or "")
         # What the panel is open on, kept by the Viewer so that a flush
         # writing that mark rebases it (M10, K5): its identity, the record
@@ -4652,7 +4696,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         return None
 
 
-class PdfPaneRemoveHereCommand(PdfPaneBase):
+class PdfPaneRemoveHereCommand(_ReadsTheTab, PdfPaneBase):
     """Right-click an annotation, choose this, and it goes on the next save.
 
     Only annotations already in the file: an unsaved one is taken back with
@@ -4700,8 +4744,8 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
                 % (annot.kind.lower() if annot else "annotation"))
 
     def run(self, edit, event=None):
-        if V.reading_back(self.view):
-            return V.say_reading_back(self.view)   # none mid-save, mid-read
+        if V.reading_back(self.tab()):
+            return V.say_reading_back(self.tab())   # none mid-save, mid-read
         viewer, annot = self._annot_under(event)
         if viewer is None or not viewer.changeable(annot):
             return sublime.status_message(
@@ -4709,7 +4753,7 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         viewer.remove_annotation(annot)
 
 
-class PdfPaneSourceHereCommand(PdfPaneBase):
+class PdfPaneSourceHereCommand(_ReadsTheTab, PdfPaneBase):
     """Right-click a line, choose this, and its source opens.
 
     The discoverable half of inverse search, and the reason the arming

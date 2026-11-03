@@ -529,6 +529,26 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   reload's shutdown), now erases its key through a view of the buffer still open when its own view is gone; another Viewer of the
   buffer, if any, draws again. A live view's close is as before. savenet_probe's model holds phantoms per buffer now; rows
   241-246. Every earlier row under it: unchanged (one run showed row 195 red once, green 3/3 alone and at the base).
+- **Clones, native (C6, 2026-11-04; native opening's design v4.0 §2.6; a candidate until NO-CLONE2).** A clone (Split View,
+  New View into File) is master's unkeyed view of the same buffer and stays so: no Viewer, no phantoms of its own, no key, no
+  scratch, no edit. It shows the tab's pages already, phantoms being the buffer's, and at most one live Viewer is attached per
+  buffer (`attach` refuses a second). The tab's poll reads each clone's on-screen range (`clone_ranges`, the last read only):
+  `wanted`, its priority by the nearest range (a page on screen in either view first, then below a viewport before above it),
+  the batch, `Layout.evict` and the stale sweep take them; `visible`, and so the status, stay the tab's. The poll also sets the
+  clone's `context_menu` to `PdfPane Clone Context.sublime-menu` (highlight, note, remove, Copy, source), read with `get` --
+  `has()` reads Preferences -- and written through `set_timeout`, the poll running on the async thread. Those commands, mark
+  undo and redo and zoom resolve the tab per command (`_ReadsTheTab`: `run`, `is_visible`, `is_enabled` and `description`),
+  never in `PdfPaneBase`, so Discard, Back and Contents do nothing from a clone; a press is read in the clone's own view (one
+  buffer, one layout). `_undo_instead` answers a clone whose tab is loaded: one history. `_zoom_instead` answers it too: one
+  zoom for the buffer, and his text files left alone -- Sublime's own font-size change writes Preferences, every view's.
+  *All text on this page* copies the clone's page, and its line shows in the clone too. Split View copies none of PdfPane's view
+  settings (measured: no `context_menu`, the scheme Mariana, the gutter on). Rows 61-70 of `native_probe.py`; its side-bar helper
+  is `side_bar()` now, which had shadowed the model's `shown()`. **Residues:** X-CLONE-WIDTH, -ZOOM, -FIND, -NAV, -STATUS,
+  -MENU, -UNDO-LOAD, -WINDOW; -LINK only if NO-CLONE2 (e) says no (as built, a link clicked in a clone moves the tab), -PREVIEW
+  only if (f) shows it. **X-CLONE-LOCKED** (a clone of a locked tab shows blank lines and offers nothing, and activating it asks
+  for no password: the line is on the tab). **X-HEIR-REDRAW** (on *Nein* or *Ja* with a clone open, the old Viewer's close erases
+  its pages from both views, so the clone shows placeholders until the heir's Viewer renders). The menu write replaces any
+  other `context_menu` the clone holds, another package's or his own (rare, declared).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

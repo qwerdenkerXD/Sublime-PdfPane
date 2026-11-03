@@ -1,0 +1,69 @@
+[
+	// A clone of a PdfPane tab (Split View, a side-bar click into another
+	// group): what applies in that view and nothing else (design 2.6, N6).
+	// Each entry acts at the pointer and moves no view. Back, Forward and
+	// Contents would move the tab, not the clone, and Discard acts on every
+	// mark of the document: those stay in the tab's menu and the palette.
+	// With no loaded tab behind the clone, every entry is hidden.
+	{ "command": "pdf_pane_highlight_here" },
+	{ "command": "pdf_pane_note_here" },
+	{ "command": "pdf_pane_remove_here" },
+
+	{ "caption": "-", "id": "pdfpane_copy" },
+	{
+		"caption": "Copy",
+		"id": "pdfpane_copy_menu",
+		"children":
+		[
+			// A parent carries no command, so nothing can gate it: with
+			// every child hidden it is still drawn, measured 2026-08-28.
+			// "This page" is what makes that harmless -- it is keyed to
+			// the page being read rather than the one pressed, so it is
+			// right even over the grey margin beside the paper.
+			{
+				"caption": "Word",
+				"command": "pdf_pane_copy", "args": {"unit": "word"}
+			},
+			{
+				"caption": "Line",
+				"command": "pdf_pane_copy", "args": {"unit": "line"}
+			},
+			// Longer than a row, and both put the rows back together:
+			// a PDF stores neither. Sentence is the one a reader
+			// quoting a source actually wants, which is why it sits
+			// next to Line rather than at the end.
+			{
+				"caption": "Sentence",
+				"command": "pdf_pane_copy", "args": {"unit": "sentence"}
+			},
+			{
+				"caption": "Paragraph",
+				"command": "pdf_pane_copy", "args": {"unit": "paragraph"}
+			},
+			// Over an annotation that has something to say. The panel
+			// already shows that text selectably, which is why a panel was
+			// chosen over a tooltip -- but a reader who came to this menu
+			// for "copy the thing under my pointer" should not have to
+			// learn that a note is the one thing reached another way.
+			{
+				"caption": "Note",
+				"command": "pdf_pane_copy", "args": {"unit": "note"}
+			},
+			{ "caption": "-", "id": "pdfpane_copy_units" },
+			{
+				"caption": "Link address",
+				"command": "pdf_pane_copy", "args": {"unit": "link"}
+			},
+			{
+				"caption": "All text on this page",
+				"command": "pdf_pane_copy", "args": {"unit": "page"}
+			}
+		]
+	},
+
+	{ "caption": "-", "id": "pdfpane_source" },
+	{
+		"caption": "Open the source of this line",
+		"command": "pdf_pane_source_here"
+	}
+]

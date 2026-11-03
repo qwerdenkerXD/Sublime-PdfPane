@@ -1411,7 +1411,7 @@ def text_entry(**args):
     P.PdfPaneOpenAsTextCommand(WIN).run(**args)
 
 
-def shown(path):
+def side_bar(path):
     """(is *Open in PdfPane* shown, is *Open as Text* shown) on a side-bar right
     click on `path`, each judged as Sublime asks it."""
     return (P.PdfPaneOpenCommand(WIN).is_visible(files=[path]),
@@ -1496,11 +1496,11 @@ def _():
         fresh()
         path = state(label)
         with auto(True):
-            got = shown(path)
+            got = side_bar(path)
         check("row 33 (a) %s, auto-open on: (open, text) %r" % (label, on_open),
               got == on_open, repr(got))
         with auto(False):
-            got = shown(path)
+            got = side_bar(path)
         check("row 33 (a) %s, auto-open off: (open, text) %r" % (label, off_open),
               got == off_open, repr(got))
         for view in WIN.views_:
@@ -1546,7 +1546,7 @@ def _():
     tab("left.txt")
     path = copy_of("right click.pdf")
     check("row 34 (b) is_visible first: row 1, Open as Text",
-          shown(path) == (False, True), repr(shown(path)))
+          side_bar(path) == (False, True), repr(side_bar(path)))
     buf = Buf(path, "", modified=False, scratch=False)
     buf.state = ("read", path)
     buf.read_only = buf.loading = True
@@ -1620,8 +1620,8 @@ def _():
     real = P.to_sublime
     P.to_sublime = lambda *a, **k: called.append(a) or real(*a, **k)
     try:
-        check("row 36 (d) a marked tab: nothing shown", shown(path) == (False, False),
-              repr(shown(path)))
+        check("row 36 (d) a marked tab: nothing shown", side_bar(path) == (False, False),
+              repr(side_bar(path)))
         text_entry(files=[path])
         WIN.active = view
         text_entry()
@@ -1644,7 +1644,7 @@ def _():
     real_stuck = V.stuck
     V.stuck = lambda other: other.id() == view.id() or real_stuck(other)
     try:
-        offered = shown(path)
+        offered = side_bar(path)
         text_entry(files=[path])
         sublime.drain()
     finally:
@@ -1705,8 +1705,8 @@ def _():
     run_for(300)
     check("row 38 (f) declined: Escape in front, no prompt", PANELS.up is None
           and P._declined == view.id(), repr(P._declined))
-    check("row 38 (f) row 2b: both entries", shown(path) == (True, True),
-          repr(shown(path)))
+    check("row 38 (f) row 2b: both entries", side_bar(path) == (True, True),
+          repr(side_bar(path)))
     entry(files=[path])
     sublime.drain()
     asked = wait_for(lambda: PANELS.up is not None, 10)
@@ -1793,8 +1793,8 @@ def _():
     view, viewer = open_tab(path)
     view.group = 1
     preview = preview_of(view)
-    check("row 40 (h) keyed + a preview clone: row 2", shown(path) == (False, True),
-          repr(shown(path)))
+    check("row 40 (h) keyed + a preview clone: row 2", side_bar(path) == (False, True),
+          repr(side_bar(path)))
     text_entry(files=[path])
     run_for(200)
     back = text_given_back(path)
@@ -1809,8 +1809,8 @@ def _():
     path, view = plain("r declined.pdf")
     view.group = 1
     preview = preview_of(view)
-    check("row 40 (h) declined + a preview clone: row 4", shown(path) == (True, False),
-          repr(shown(path)))
+    check("row 40 (h) declined + a preview clone: row 4", side_bar(path) == (True, False),
+          repr(side_bar(path)))
     entry(files=[path])
     sublime.drain()
     ok = wait_for(lambda: loaded(view))
@@ -1834,8 +1834,8 @@ def _():
     path = copy_of("r split.pdf")
     view, viewer = open_tab(path)
     split = clone(view)
-    check("row 40 (h) a Split View clone stays row 3", shown(path) == (False, False),
-          repr(shown(path)))
+    check("row 40 (h) a Split View clone stays row 3", side_bar(path) == (False, False),
+          repr(side_bar(path)))
     run_for(100)
 
     # Both semi-transient (auto-off's preview in group 2): nothing discounted.
@@ -1846,7 +1846,7 @@ def _():
     preview = clone(view)
     preview.semi = True
     check("row 40 (h) both semi-transient: another view, row 3 (X-RCLICK-SEMI)",
-          shown(path) == (False, False), repr(shown(path)))
+          side_bar(path) == (False, False), repr(side_bar(path)))
 
     # A PDF open only in another window is "no view" here (C0-7, P9): Open as Text
     # in window B opens here, and A's tab stays. Off, row 1 reads Open here.
@@ -1856,10 +1856,10 @@ def _():
     tab_there, viewer = open_tab(path, win=second)
     _bring_to_front(WIN)
     check("row 40 open only in another window: row 1 here",
-          shown(path) == (False, True), repr(shown(path)))
+          side_bar(path) == (False, True), repr(side_bar(path)))
     with auto(False):
-        check("row 40 and auto-off: row 1 here, Open", shown(path) == (True, False),
-              repr(shown(path)))
+        check("row 40 and auto-off: row 1 here, Open", side_bar(path) == (True, False),
+              repr(side_bar(path)))
     text_entry(files=[path])
     run_for(200)
     here = [v for v in WIN.views_ if v.file_name() == path and not v.closed]
@@ -1887,9 +1887,9 @@ def _():
     check("row 41 the plant: locked, with a mark, no Viewer",
           P._locked_now(view) and unwritten(view) == 1)
     with auto(True):
-        on = shown(path)
+        on = side_bar(path)
     with auto(False):
-        off = shown(path)
+        off = side_bar(path)
     check("row 41 locked with a mark: Open shown, Open as Text not, on and off",
           on == (True, False) and off == (True, False), repr((on, off)))
 
@@ -1948,7 +1948,7 @@ def _():
         path = state(kind)
         act = entry if picked == "open" else text_entry
         with auto(on):
-            offered = shown(path)[0 if picked == "open" else 1]
+            offered = side_bar(path)[0 if picked == "open" else 1]
             del STATUS[:]
             act(files=[path])
             sublime.drain()
@@ -2217,7 +2217,7 @@ def _():
     want = ("PdfPane: locked marked line.pdf needs its password before its mark can "
             "be written -- PdfPane: Reload asks for it")
     check("row 56 its own row, Open shown", P.side_bar_row(WIN, path)
-          == "locked, marked" and shown(path) == (True, False), repr(shown(path)))
+          == "locked, marked" and side_bar(path) == (True, False), repr(side_bar(path)))
     del STATUS[:]
     text_entry(files=[path])
     check("row 56 the side bar's stale pick: the true line", STATUS[-1:] == [want],
@@ -2248,6 +2248,322 @@ def _():
           view.buf.text == text and not view.settings().get("pdf_pane_path")
           and not view.settings().get("pdf_pane_previewed") and not CALLS,
           repr(view.settings().get("pdf_pane_path")))
+
+
+# ------------------------------------------------------------- C6: clones
+# The model as measured (design 2.6, v4.0): phantoms are the buffer's, so a
+# clone shows the tab's pages (savenet's BufferPhantoms); Split View copies
+# none of PdfPane's view settings (savenet's clone(): fresh settings); a
+# view's settings read his Preferences where it sets none (ViewSettings).
+
+
+def cloned(name="clone.pdf", marks=0):
+    """A loaded PdfPane tab and its Split View clone, read at a poll."""
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    for _ in range(marks):
+        mark(viewer)
+    other = clone(view)
+    run_for(500)                        # the poll
+    return path, view, viewer, other
+
+
+def own_settings(view):
+    return {key for key in view.settings()}
+
+
+@row(61)
+def _():
+    # C6 a, c: one set of pages, the tab's, shown in the clone; the clone gets
+    # its menu at the poll and nothing else: no Viewer, no key, no pdf_pane, no
+    # scratch, no buffer edit, the tab dirty over its mark. A mark from the
+    # clone at a word marks that word. Revert: a second set on the clone (the
+    # extent doubles, a mark off by rows).
+    expected_mark(1)
+    fresh()
+    path, view, viewer, other = cloned("c6 one set.pdf", marks=1)
+    n = viewer.n_pages()
+    sets = [s for s in view.buf.phantom_sets if s.key == "pdfpane" and s.phantoms]
+    check("row 61 (a) one set: the buffer's pages laid once, the tab's",
+          len(shown(view.buf)) == 2 * n and sets == [viewer.ps],
+          "laid=%d sets=%d" % (len(shown(view.buf)), len(sets)))
+    check("row 61 (c) the clone: its menu, and nothing else set on it",
+          other.settings().get("context_menu") == V.CLONE_MENU
+          and own_settings(other) == {"context_menu"},
+          repr(sorted(own_settings(other))))
+    check("row 61 (c) master's unkeyed clone: no Viewer, no key, the buffer as it "
+          "was, the tab dirty over its mark", V.for_view(other) is None
+          and not other.settings().get("pdf_pane_path")
+          and other.commands == [] and view.is_dirty() and unwritten(view) == 1,
+          repr((V.for_view(other), other.commands)))
+    before = list(viewer.pending)
+    x, y = as_seen(viewer, 1, *word_point(viewer, 1))
+    P.PdfPaneHighlightHereCommand(other).run(None, {"x": x, "y": y - other.y})
+    wait_for(lambda: len(viewer.pending) > len(before), 30)
+    run_for(200)
+    made = [m.annot for m in viewer.pending if m not in before]
+    got = (made[0].page, [tuple(r) for r in made[0].rects]) if made else None
+    check("row 61 (e) a press in the clone marks that word, in the tab's list, "
+          "both views dirty", got == expected_mark(1) and view.is_dirty()
+          and other.is_dirty(), repr((got, expected_mark(1))))
+
+
+@row(62)
+def _():
+    # C6 b: the render window takes the clone's range, its on-screen pages
+    # before the tab's prefetch (attack v4, F3); eviction keeps both ranges;
+    # `visible` and the status still the tab's. Reverts: one range; the union
+    # out; the priority by the tab's range alone; `visible` widened.
+    path, view, viewer, other = cloned("c6 ranges.pdf")
+    far = viewer.n_pages() - 1
+    other.y = viewer.layout.offsets()[far]
+    viewer.sync_wanted()
+    with viewer.cond:
+        wanted = list(viewer.wanted)
+    after_tab = viewer.visible[1] + 1
+    check("row 62 (b) the clone's pages wanted, before the tab's prefetch",
+          far in wanted and after_tab in wanted
+          and wanted.index(far) < wanted.index(after_tab),
+          repr(wanted[:8]))
+    check("row 62 (b) `visible` and the page the status names: the tab's",
+          viewer.visible[0] == 0 and viewer.current_page() == 0,
+          repr((viewer.visible, viewer.current_page())))
+    wait_for(lambda: far in viewer.cache and 0 in viewer.cache, 30)
+    real = V._int_setting
+    V._int_setting = lambda key, default=None: 0 if key == "cache_budget_mb" \
+        else real(key, default)
+    try:
+        viewer.evict()
+    finally:
+        V._int_setting = real
+    check("row 62 (b) budget 0: both views' pages kept",
+          far in viewer.cache and 0 in viewer.cache, repr(sorted(viewer.cache)))
+
+
+@row(63)
+def _():
+    # C6 d: the clone's menu, exactly 2.6's; Discard, Back and Contents act on
+    # nothing from the clone; a clone of a tab not loaded, or locked, offers
+    # nothing (attack v4, F6). Revert: live_keyed in PdfPaneBase.
+    import json
+    import re as regex
+    with open(os.path.join(REPO, V.CLONE_MENU)) as fh:
+        menu = json.loads(regex.sub(r"//.*", "", fh.read()))
+
+    def commands(items):
+        for item in items:
+            if "command" in item:
+                yield item["command"], (item.get("args") or {}).get("unit")
+            yield from commands(item.get("children", []))
+    found = sorted(commands(menu), key=repr)
+    want = sorted([("pdf_pane_highlight_here", None), ("pdf_pane_note_here", None),
+                   ("pdf_pane_remove_here", None), ("pdf_pane_source_here", None)]
+                  + [("pdf_pane_copy", unit) for unit in (
+                      "word", "line", "sentence", "paragraph", "note", "link",
+                      "page")], key=repr)
+    check("row 63 (d) the clone's menu: exactly 2.6's entries", found == want,
+          repr(found))
+    path, view, viewer, other = cloned("c6 menu.pdf", marks=1)
+    check("row 63 (d) Discard, Back, Contents act on nothing from the clone",
+          not P.PdfPaneDropPendingCommand(other).is_visible()
+          and not P.PdfPaneGoBackCommand(other).is_enabled()
+          and not P.PdfPaneOutlineCommand(other).is_enabled())
+    P.PdfPaneDropPendingCommand(other).run(None)
+    check("row 63 (d) and Discard run there drops nothing", unwritten(view) == 1)
+
+    fresh()
+    BACKEND.gate.clear()                # the tab's geometry still to come
+    try:
+        path, view, at_return = opens("c6 loading.pdf")
+        sublime.drain()
+        other = clone(view)
+        check("row 63 (d) a clone of a tab still loading: nothing offered",
+              V.for_view(view) is not None
+              and not P.PdfPaneCopyCommand(other).is_visible("page")
+              and not P.PdfPaneHighlightHereCommand(other).is_visible(
+                  {"x": 1, "y": 1}))
+    finally:
+        BACKEND.gate.set()
+    wait_for(lambda: loaded(view))
+    run_for(300)
+
+    fresh()
+    source = encrypted("c6 locked source.pdf")
+    path, view, at_return = opens("c6 locked.pdf", "a shift+click above",
+                                  source=source)
+    wait_for(lambda: view.id() in V._locked, 10)
+    other = clone(view)
+    check("row 63 (d) a clone of a locked tab: nothing offered",
+          not P.PdfPaneCopyCommand(other).is_visible("page"))
+
+
+@row(64)
+def _():
+    # C6 e, N1: a mark from the clone while the tab is read back: refused, the
+    # PDF named. Revert: the resolution removed (reading_back(clone) False: a
+    # clean tab over a mark).
+    path, view, viewer, other = cloned("c6 read back.pdf", marks=1)
+    ctrl_s(view)
+    check("row 64 (e) the plant: the tab is read back", V.reading_back(view))
+    del STATUS[:]
+    P.PdfPaneUndoMarkCommand(other).run(None)
+    check("row 64 (e) ctrl+z from the clone mid-read: refused, the PDF named",
+          "PdfPane: c6 read back.pdf is being read back -- mark again in a "
+          "moment" in STATUS and not (unwritten(view) and not view.is_dirty()),
+          repr((STATUS[-1:], unwritten(view), view.is_dirty())))
+    run_for(2500)
+
+
+@row(65)
+def _():
+    # C6 f: ctrl+z and ctrl+y in either view: one history. Revert:
+    # _undo_instead unchanged.
+    def keys(view, name):
+        instead = L.on_text_command(view, name, {})
+        if instead is not None:
+            getattr(P, {"pdf_pane_undo_mark": "PdfPaneUndoMarkCommand",
+                        "pdf_pane_redo_mark": "PdfPaneRedoMarkCommand"}[
+                instead[0]])(view).run(None)
+        else:
+            view.run_command(name)
+        sublime.drain()
+
+    path, view, viewer, other = cloned("c6 undo.pdf", marks=1)
+    keys(other, "undo")
+    check("row 65 (f) the tab's mark, ctrl+z in the clone: taken back",
+          not viewer.pending, repr(viewer.pending))
+    keys(other, "redo")
+    check("row 65 (f) ctrl+y in the clone: put back", len(viewer.pending) == 1)
+    keys(view, "undo")
+    check("row 65 (f) ctrl+z in the tab: taken back", not viewer.pending)
+
+
+@row(66)
+def _():
+    # C6 g: a font-size key in the clone zooms the tab: one zoom for the buffer.
+    # Revert: _zoom_instead unchanged (the clone's lines change height).
+    path, view, viewer, other = cloned("c6 zoom.pdf")
+    before = viewer.zoom
+    instead = L.on_text_command(other, "increase_font_size", {})
+    check("row 66 (g) a font-size key in the clone: the tab's zoom",
+          instead is not None and instead[0] == "pdf_pane_zoom", repr(instead))
+    if instead is not None:
+        P.PdfPaneZoomCommand(other).run(None, **instead[1])
+    run_for(500)
+    check("row 66 (g) the tab's Viewer zoomed", viewer.zoom > before,
+          repr((before, viewer.zoom)))
+
+
+@row(67)
+def _():
+    # C6 h, i: master's: ctrl+s in the clone writes the marks; Nein on the tab,
+    # the clone keyed with the mark; Nein on the clone, the tab keeps it; 15g,
+    # then Save All with the clone in the background: refused, the mark kept.
+    path, view, viewer, other = cloned("c6 save.pdf", marks=1)
+    before = annots(path)
+    ctrl_s(other)
+    run_for(2500)
+    check("row 67 (h) ctrl+s in the clone: written once, both clean",
+          annots(path) == before + 1 and not view.is_dirty()
+          and not other.is_dirty(), repr(annots(path)))
+
+    fresh()
+    path, view, viewer, other = cloned("c6 nein tab.pdf", marks=1)
+    close(view, "nein")
+    sublime.drain()
+    wait_for(lambda: V.for_view(other) is not None
+             and V.for_view(other).layout is not None)
+    run_for(500)
+    check("row 67 (i) Nein on the tab: the clone keyed, its Viewer, the mark kept, "
+          "its pages laid once", other.settings().get("pdf_pane_path") == path
+          and unwritten(other) == 1
+          and len(shown(other.buf)) == 2 * V.for_view(other).n_pages(),
+          repr((unwritten(other), len(shown(other.buf)))))
+
+    fresh()
+    path, view, viewer, other = cloned("c6 nein clone.pdf", marks=1)
+    close(other, "nein")
+    sublime.drain()
+    check("row 67 (i) Nein on the clone: the tab keeps its mark",
+          V.for_view(view) is viewer and unwritten(view) == 1)
+
+    fresh()
+    path = copy_of("c6 hookless.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    other = clone(view)
+    run_for(500)
+    before = annots(path)
+    hookless_close(view, "nein")
+    close_all(WIN, "save_all")
+    sublime.drain()
+    check("row 67 (i) 15g, then Save All, the clone in the background: the PDF "
+          "unchanged, nothing \"wrote 0\", the mark kept",
+          annots(path) == before and not any("wrote 0" in m for m in STATUS)
+          and other.valid, repr((annots(path), STATUS[-2:])))
+    run_for(2500)
+
+
+@row(68)
+def _():
+    # Copy > All text on this page in a clone: the clone's page, and its line in
+    # the clone too (reused from the review of the first C6, F1 and F3).
+    # Reverts: the tab's page; the line on the tab only.
+    path, view, viewer, other = cloned("c6 copy page.pdf")
+    far = viewer.n_pages() - 1
+    other.y = viewer.layout.offsets()[far] + 5
+    viewer.sync_wanted()
+    asked = []
+    real = BACKEND.text
+
+    def text(pdf, pages, **kw):
+        asked.append(list(pages))
+        return real(pdf, pages, **kw)
+    BACKEND.text = text
+    try:
+        P.PdfPaneCopyCommand(other).run(None, "page", {"x": -50, "y": 5})
+        wait_for(lambda: asked, 10)
+        wait_for(lambda: "copied" in other.get_status("pdfpane_sync"), 10)
+    finally:
+        del BACKEND.text
+    check("row 68 the clone's page copied, the line in the clone",
+          asked[:1] == [[far + 1]] and "copied" in other.get_status(
+              "pdfpane_sync"), repr((asked, other.get_status("pdfpane_sync"))))
+
+
+@row(69)
+def _():
+    # The one-set pin's code: one live Viewer per buffer, at attach. Revert: the
+    # guard out (a second Viewer, every page laid twice).
+    path, view, viewer, other = cloned("c6 second.pdf")
+    other.settings().update({"pdf_pane": True, "pdf_pane_path": path})
+    made = V.attach(other)
+    run_for(1500)
+    check("row 69 attach on a second keyed view of a live tab's buffer: refused, "
+          "the pages laid once", made is None
+          and len(shown(view.buf)) == 2 * viewer.n_pages(),
+          repr((made, len(shown(view.buf)))))
+    for key in ("pdf_pane", "pdf_pane_path"):
+        other.settings().erase(key)
+    if made is not None:
+        made.close()
+
+
+@row(70)
+def _():
+    # C6 j: a reload: the menu kept, the clone's range read at the first poll.
+    path, view, viewer, other = cloned("c6 reload.pdf")
+    far = viewer.n_pages() - 1
+    other.y = viewer.layout.offsets()[far]
+    reloaded(70, "vouched", "314")
+    wait_for(lambda: V.for_view(view) is not None
+             and V.for_view(view).layout is not None)
+    run_for(600)
+    now = V.for_view(view)
+    check("row 70 (j) after a reload: the menu kept, the range read again",
+          other.settings().get("context_menu") == V.CLONE_MENU
+          and now.clone_ranges and now.clone_ranges[0][0] <= far,
+          repr(now.clone_ranges))
 
 
 # ------------------------------------------------------------------------ run

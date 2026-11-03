@@ -2945,7 +2945,11 @@ class TestTheKeptTab(unittest.TestCase):
             body = self.PDFPANE[name + ".run"].body
             first = [n for n in body if not (isinstance(n, ast.Expr)
                      and isinstance(getattr(n, "value", None), ast.Constant))][0]
-            self.assertIn("V.reading_back(self.view)", ast.unparse(first), name)
+            # In a clone the hold is the tab's (design 2.6, N1).
+            held = "V.reading_back(self.view)" \
+                if name == "PdfPaneDropPendingCommand" \
+                else "V.reading_back(self.tab())"
+            self.assertIn(held, ast.unparse(first), name)
 
     def test_the_tasks_after_a_command_ask_the_hold_too(self):
         """14.23.4 (step 10): the note's commit, found in its own task,
@@ -4483,4 +4487,114 @@ class TestAnHeirsPagesOnce(unittest.TestCase):
         self.assertLess(adopt.index("orphan.close()"),
                         adopt.index("finish_hand_over(view, password)"))
         self.assertIn("viewer.close()", _code(self.VIEWER["shutdown"]))
+
+
+class TestClones(unittest.TestCase):
+    """C6 (design 2.6): a clone of a PdfPane tab has no Viewer and no phantoms
+    of its own -- it shows the tab's, phantoms being the buffer's. The tab's
+    poll reads its range and gives it its menu; the commands that can run
+    there read the tab."""
+
+    PANE = _defs(_tree("pdfpane.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def test_one_set_of_pages_made_in_one_place(self):
+        """A second set would lay every page twice: no PhantomSet and no
+        add_phantom but the Viewer's own and the self-check's."""
+        made = []
+        for folder in (ROOT, CORE):
+            for name in sorted(os.listdir(folder)):
+                if not name.endswith(".py") or name == "selfcheck.py":
+                    continue
+                tree = ast.parse(_read(os.path.join(folder, name)), name)
+                for scope in ast.walk(tree):
+                    if not isinstance(scope, ast.ClassDef):
+                        continue
+                    for method in scope.body:
+                        if isinstance(method, ast.FunctionDef):
+                            for call in ast.walk(method):
+                                if isinstance(call, ast.Attribute) and call.attr \
+                                        in ("PhantomSet", "add_phantom"):
+                                    made.append((name, scope.name, method.name))
+                for call in ast.walk(tree):
+                    if isinstance(call, ast.Attribute) and call.attr \
+                            in ("PhantomSet", "add_phantom"):
+                        made.append((name,))
+        self.assertEqual(sorted(set(made)),
+                         [("viewer.py",), ("viewer.py", "Viewer", "__init__")])
+
+    def test_attach_makes_no_second_live_viewer_of_a_buffer(self):
+        code = _code(self.VIEWER["attach"])
+        self.assertLess(code.index("_tried.add(view.id())"),
+                        code.index("if _drawn_already(view):"))
+        self.assertIn("other._shared_key == key and live(other.view)",
+                      _code(self.VIEWER["_drawn_already"]))
+
+    def test_the_poll_gives_a_clone_its_menu_on_the_ui_thread(self):
+        """`get`, not `has`: has() reads Preferences. The write goes through
+        set_timeout: the poll runs on Sublime's async thread, and everything
+        it does to a view goes through set_timeout (attack v4, F4)."""
+        sync = self.VIEWER["Viewer.sync_wanted"]
+        code = _code(sync)
+        self.assertIn("clone.settings().get('context_menu') != CLONE_MENU", code)
+        self.assertNotIn(".has(", code)
+        writes = [call for call in ast.walk(sync) if isinstance(call, ast.Call)
+                  and ast.unparse(call.func).endswith("settings().set")]
+        self.assertEqual(len(writes), 1)
+        deferred = [call for call in ast.walk(sync) if isinstance(call, ast.Call)
+                    and ast.unparse(call.func) == "sublime.set_timeout"
+                    and writes[0] in ast.walk(call.args[0])]
+        self.assertEqual(len(deferred), 1)
+        self.assertEqual(_constant("viewer.py", "CLONE_MENU"),
+                         "PdfPane Clone Context.sublime-menu")
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, _constant(
+            "viewer.py", "CLONE_MENU"))))
+
+    def test_the_clones_ranges_feed_the_window_and_eviction(self):
+        """G-a: `wanted`, its priority, the batch, eviction and the stale
+        sweep take every clone's range; `visible` stays the tab's own."""
+        sync = _code(self.VIEWER["Viewer.sync_wanted"])
+        self.assertIn("self.visible = (first, last)", sync)
+        self.assertIn("ranges = [(first, last)] + list(self.clone_ranges)", sync)
+        self.assertIn("nearest_range(page, ranges)", sync)
+        self.assertIn("self.clone_ranges", _code(self.VIEWER["Viewer._next_batch"]))
+        evict = _code(self.VIEWER["Viewer.evict"])
+        self.assertIn("ranges = [self.visible] + list(self.clone_ranges)", evict)
+        self.assertIn("self.layout.evict(resident, ranges, budget)", evict)
+        self.assertNotIn("clone_ranges", "".join(
+            _code(node) for name, node in self.VIEWER.items()
+            if name not in ("Viewer.__init__", "Viewer.sync_wanted",
+                            "Viewer._next_batch", "Viewer.evict")))
+
+    def test_the_resolution_is_per_command_never_in_the_base(self):
+        """N1, N6: only these commands read the tab from a clone; Discard,
+        Back and Contents, and every other PdfPaneBase command, cannot."""
+        self.assertNotIn("live_keyed", _refs(self.PANE["PdfPaneBase.viewer"]))
+        tree = _tree("pdfpane.py")
+        base = [node for node in tree.body if isinstance(node, ast.ClassDef)
+                and node.name == "PdfPaneBase"][0]
+        self.assertNotIn("live_keyed", _refs(base))
+        reading = sorted(node.name for node in tree.body
+                         if isinstance(node, ast.ClassDef)
+                         and "_ReadsTheTab" in [ast.unparse(b) for b in node.bases])
+        self.assertEqual(reading, sorted([
+            "PdfPaneZoomCommand", "PdfPaneHighlightHereCommand",
+            "PdfPaneCopyCommand", "PdfPaneUndoMarkCommand",
+            "PdfPaneRedoMarkCommand", "PdfPaneNoteHereCommand",
+            "PdfPaneRemoveHereCommand", "PdfPaneSourceHereCommand"]))
+        self.assertIn("V.live_keyed(self.view) or self.view",
+                      _code(self.PANE["_ReadsTheTab.tab"]))
+
+    def test_undo_and_zoom_in_a_clone_are_the_tabs(self):
+        """G-c, G-d: one history, one zoom for the buffer."""
+        undo = _code(self.PANE["PdfPaneListener._undo_instead"])
+        self.assertIn("V.live_keyed(view)", undo)
+        self.assertIn("viewer.layout is None", undo)
+        self.assertIn("V.for_view(V.live_keyed(view) or view)",
+                      _code(self.PANE["PdfPaneListener._zoom_instead"]))
+
+    def test_a_clone_is_live_by_the_windows(self):
+        code = _code(self.VIEWER["Viewer.clones"])
+        self.assertIn("live(other)", code)
+        self.assertNotIn("is_valid", code)
 
