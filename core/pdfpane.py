@@ -248,6 +248,12 @@ def open_natively(view):
     name = view.file_name() or ""
     if not name.lower().endswith(".pdf") or sublime.retired:
         return
+    sheet = view.sheet()
+    if sheet is not None and sheet.is_transient():
+        # A Goto Anything row: the blank would promote it, leaving a tab per row
+        # he passes (P1). It waits to be a tab (design 2.7, NO-GOTO).
+        view.settings().set("pdf_pane_previewed", True)
+        return
     if view.settings().get("pdf_pane_declined"):
         return
     if not V.settings().get("auto_open_pdfs", True):
@@ -264,6 +270,19 @@ def open_natively(view):
         offer_disable_auto_open(window)
     else:
         adopt_loaded(view, name)
+
+
+def preview_made_tab(view):
+    """on_activated: Enter made a transient preview a tab (NO-GOTO: the same view,
+    activated, with no on_load), so open_natively's rules run now. Only for a view
+    its on_load marked: an old byte tab's activation does nothing."""
+    if not view.settings().get("pdf_pane_previewed"):
+        return
+    sheet = view.sheet()
+    if sheet is None or sheet.is_transient():
+        return
+    view.settings().erase("pdf_pane_previewed")
+    open_natively(view)
 
 
 def adopt_loaded(view, path, password=None):
@@ -1676,6 +1695,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # I2 (15g): a survivor of a tab closed without a hook takes the
         # document over -- this comes as the close leaves it visible (R46).
         V.adopt_survivor(view)
+        preview_made_tab(view)
         findui.note_active(view)
         _activated(view)                # T1 (pwfocus)
         findui.recheck_vim(view)

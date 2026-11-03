@@ -4442,3 +4442,18 @@ class TestAdoptInPlace(unittest.TestCase):
                          ["Open in PdfPane", "Open as Text"])
         self.assertIn('"PdfPane: Open as Text"',
                       _read("Default.sublime-commands"))
+
+    def test_a_transient_sheet_is_asked_first_and_waits(self):
+        """Design 2.7: before N2 and N3; its activation is the marked view's only,
+        and runs the same rules."""
+        code = _code(self.PANE["open_natively"])
+        self.assertLess(code.index("sheet.is_transient()"),
+                        code.index("pdf_pane_declined"))
+        made = _code(self.PANE["preview_made_tab"])
+        self.assertLess(made.index("get('pdf_pane_previewed')"),
+                        made.index("erase('pdf_pane_previewed')"))
+        self.assertLess(made.index("sheet.is_transient()"),
+                        made.index("open_natively(view)"))
+        self.assertNotIn("adopt_loaded", _refs(self.PANE["preview_made_tab"]))
+        self.assertIn("preview_made_tab(view)",
+                      _code(self.PANE["PdfPaneListener.on_activated"]))

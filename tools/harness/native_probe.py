@@ -105,7 +105,7 @@ def _noted_scratch(self, flag):
 def _noted_run(self, name, args=None):
     if name == "pdf_pane_replace":
         CALLS.append(("replace", (args or {}).get("text")))
-        self.semi = False               # an edit promotes a preview (P1)
+        self.semi = self.transient = False      # an edit promotes (P1)
     return _run(self, name, args)
 
 
@@ -1981,6 +1981,223 @@ def _():
         V.Viewer.goto = real_goto
     check("row 43 files= and a page, no view, auto-on: a tab, turned to that page",
           ok and 2 in turned, repr((tabs_of(path), turned)))
+
+
+def goto_row(name, source=FIXTURE):
+    """A row Goto Anything rests on (NO-GOTO): a new transient view, its first
+    read's on_load, and no activation. (path, view)."""
+    path = copy_of(name, source)
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    buf.encoding_read, buf.hexadecimal = WESTERN, False
+    view = View(buf, WIN)
+    view.transient = True
+    read_ends(view, as_text_form(read(path)))
+    L.on_load(view)
+    sublime.drain()
+    return path, view
+
+
+def goto_leaves(view):
+    """The overlay moves on, or Escape: its preview goes, no tab left."""
+    WIN.views_.remove(view)
+    view.buf.views.remove(view)
+    view.valid = False
+
+
+def goto_enter(view):
+    """Enter (NO-GOTO): the same view, promoted, the overlay's widget deactivated,
+    then on_activated about 7 ms later."""
+    view.transient = False
+    L.on_deactivated(GOTO_WIDGET[0])
+    run_for(7)
+    activate(view)
+
+
+def goto_up():
+    GOTO_WIDGET[0] = FakeWidget(WIN, "goto_anything:input")
+    L.on_activated(GOTO_WIDGET[0])
+
+
+GOTO_WIDGET = [None]
+
+
+@row(51)
+def _():
+    # C5 a: each row a transient on_load, untouched, unpromoted, with no Viewer;
+    # the overlay stays; Escape: all gone, no tab left, nothing asked of a backend.
+    # Revert: N4 out (the blank promotes it, and the overlay closes at the first
+    # row).
+    fresh()
+    goto_up()
+    rows = [goto_row("preview %d.pdf" % number) for number in range(3)]
+    for path, view in rows:
+        check("row 51 (a) %s: untouched: its bytes, transient, unkeyed, marked"
+              % os.path.basename(path), view.transient and view.size() > 0
+              and not view.settings().get("pdf_pane_path")
+              and view.settings().get("pdf_pane_previewed") and not CALLS,
+              repr(CALLS[:2]))
+    run_for(300)
+    check("row 51 (a) no Viewer, no new tab", not STARTS
+          and "new_file" not in WINDOW_CALLS and not OPENED, repr(STARTS))
+    for path, view in rows:
+        goto_leaves(view)
+    L.on_deactivated(GOTO_WIDGET[0])
+    run_for(300)
+    check("row 51 (a) Escape: nothing left, and no event made one",
+          not [v for v in WIN.views_ if v.valid] and not STARTS, repr(STARTS))
+    # N4 is asked first: a declined transient, and with auto-open off, the same.
+    fresh()
+    with auto(False):
+        path, view = goto_row("preview off.pdf")
+    check("row 51 (a) auto-off: marked too, untouched",
+          view.settings().get("pdf_pane_previewed") and view.size() > 0)
+    goto_leaves(view)
+
+
+@row(52)
+def _():
+    # C5 b: Enter: the same view id, promoted, then its activation: adopted, its
+    # pages. The others gone. The setting erased. Reverts: the activation's site
+    # out (bytes stay); its transient test out (the mark spent while a preview).
+    fresh()
+    goto_up()
+    first_path, first = goto_row("rest one.pdf")
+    path, view = goto_row("rest two.pdf")
+    goto_leaves(first)
+    activate(view)                      # a transient's own activation, if any
+    run_for(100)
+    check("row 52 (b) activated while still transient: nothing, the mark kept",
+          view.transient and view.size() > 0
+          and view.settings().get("pdf_pane_previewed")
+          and not view.settings().get("pdf_pane_path"), repr(view.size()))
+    vid = view.id()
+    goto_enter(view)
+    at_return = (view.settings().get("pdf_pane_path"), view.size())
+    ok = wait_for(lambda: loaded(view))
+    run_for(500)
+    check("row 52 (b) Enter: the same view, adopted at the activation, empty there",
+          at_return == (path, 0) and view.id() == vid and ok, repr(at_return))
+    check("row 52 (b) its pages, the setting erased, one Viewer, no new tab",
+          STARTS == [vid] and "new_file" not in WINDOW_CALLS
+          and not view.settings().get("pdf_pane_previewed")
+          and not first.settings().get("pdf_pane_path"), repr(STARTS))
+    activate(view)
+    run_for(100)
+    check("row 52 (b) a later look: nothing more", STARTS == [vid], repr(STARTS))
+
+
+@row(53)
+def _():
+    # 2.7: Enter where N2-N7 say Sublime keeps it: nothing, the setting erased, so
+    # Enter never leaves it marked: auto-open off; dirty; a tab of it elsewhere; no
+    # renderer. Reverts: the setting not erased (a later look adopts it);
+    # the guards bypassed at the activation (auto-off adopted).
+    def sublime_keeps(label, view):
+        text = view.buf.text
+        view.transient = False
+        activate(view)
+        sublime.drain()
+        run_for(100)
+        check("row 53 %s: Enter leaves it Sublime's, the setting erased" % label,
+              view.buf.text == text and not view.settings().get("pdf_pane_path")
+              and not view.settings().get("pdf_pane_previewed"),
+              repr(view.settings().get("pdf_pane_path")))
+
+    fresh()
+    with auto(False):
+        path, view = goto_row("enter off.pdf")
+        sublime_keeps("auto-open off", view)
+        activate(view)
+        run_for(100)
+        check("row 53 auto-off: a later look: still Sublime's",
+              not view.settings().get("pdf_pane_path"))
+    run_for(100)
+    activate(view)
+    run_for(100)
+    check("row 53 auto-on since: the setting is gone, so a look does not adopt it",
+          not view.settings().get("pdf_pane_path"))
+
+    fresh()
+    path, view = goto_row("enter dirty.pdf")
+    view.buf.text, view.buf.modified = "his edit", True
+    sublime_keeps("dirty", view)
+
+    fresh()
+    saved = V._backend, V._backend_error, V._discovery_started, P._offered_disable
+    V._backend, V._backend_error, V._discovery_started = None, "none here", True
+    P._offered_disable = False
+    try:
+        path, view = goto_row("enter none.pdf")
+        sublime_keeps("no renderer", view)
+    finally:
+        V._backend, V._backend_error, V._discovery_started, \
+            P._offered_disable = saved
+
+    # A tab of it in another window: that tab answers, and this view goes (N6).
+    fresh()
+    second = Win()
+    _bring_to_front(WIN)
+    path = copy_of("enter elsewhere.pdf")
+    keyed, viewer = open_tab(path, win=second)
+    _bring_to_front(WIN)
+    other_path, view = goto_row("enter elsewhere preview.pdf")
+    view.buf.name = path
+    view.transient = False
+    activate(view)
+    sublime.drain()
+    run_for(200)
+    check("row 53 N6 a tab elsewhere: it answers, this view goes", view.closed
+          and V.for_view(keyed) is viewer, repr(view.closed))
+    _bring_to_front(WIN)
+    sublime._windows.remove(second)
+    second.views_[:] = []
+
+
+@row(54)
+def _():
+    # C5 c: an old byte tab's activation does nothing: only a preview that was
+    # marked by its on_load. A click into a tab restored unkeyed, a side-bar preview
+    # already read. Revert: the pdf_pane_previewed test removed (every old byte tab
+    # adopted at a click).
+    fresh()
+    view = sublime_holds(copy_of("old tab.pdf"))
+    text = view.buf.text
+    activate(view)
+    run_for(200)
+    check("row 54 (c) a restored unkeyed tab: untouched at its activation",
+          view.buf.text == text and not view.settings().get("pdf_pane_path")
+          and not STARTS, repr(STARTS))
+    preview = sublime_holds(copy_of("old preview.pdf"))
+    preview.semi = True
+    text = preview.buf.text
+    activate(preview)
+    run_for(200)
+    check("row 54 (c) a semi-transient view, no mark: untouched",
+          preview.buf.text == text and not preview.settings().get("pdf_pane_path"))
+    txt = View(Buf(os.path.join(folder(), "notes.txt"), "text\n", scratch=False), WIN)
+    txt.transient = True
+    L.on_load(txt)
+    check("row 54 another name, transient: no mark",
+          not txt.settings().get("pdf_pane_previewed"))
+    txt.transient = False
+    activate(txt)
+
+
+@row(55)
+def _():
+    # A reload crosses the setting (P4; 2.8): a preview marked by the generation
+    # before, Enter on this one: adopted. Revert: the mark in module state.
+    fresh()
+    goto_up()
+    path, view = goto_row("rest reload.pdf")
+    reloaded(55, "vouched", "314")
+    goto_enter(view)
+    ok = wait_for(lambda: loaded(view))
+    run_for(500)
+    check("row 55 marked before a reload, Enter after it: adopted, the same view",
+          ok and view.settings().get("pdf_pane_path") == path, repr(ok))
 
 
 # ------------------------------------------------------------------------ run
