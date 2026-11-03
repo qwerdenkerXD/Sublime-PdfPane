@@ -26,6 +26,7 @@ in order to fail (F5). native-open/build/reverts_table.py runs them:
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 native_probe.py [ROW ...]
 """
+import contextlib
 import os
 import sys
 
@@ -1229,9 +1230,13 @@ def _():
 
     fresh()
     path = copy_of("g no view.pdf")
-    entry(files=[path])
-    sublime.drain()
-    ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
+    V.settings().set("auto_open_pdfs", False)   # row 1's Open is auto-off's (2.5)
+    try:
+        entry(files=[path])
+        sublime.drain()
+        ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
+    finally:
+        V.settings().erase("auto_open_pdfs")
     run_for(500)
     check("row 26 (g) no view: a new tab, as today", ok and "new_file" in WINDOW_CALLS
           and not OPENED, repr(WINDOW_CALLS))
@@ -1397,6 +1402,463 @@ def _():
               len(tabs) == 1 and view not in tabs
               and (what != "typed" or view.buf.text == "his edit"),
               repr((len(tabs), view in tabs)))
+
+
+def text_entry(**args):
+    """*Open as Text*, as Sublime runs it."""
+    P.PdfPaneOpenAsTextCommand(WIN).run(**args)
+
+
+def shown(path):
+    """(is *Open in PdfPane* shown, is *Open as Text* shown) on a side-bar right
+    click on `path`, each judged as Sublime asks it."""
+    return (P.PdfPaneOpenCommand(WIN).is_visible(files=[path]),
+            P.PdfPaneOpenAsTextCommand(WIN).is_visible(files=[path]))
+
+
+@contextlib.contextmanager
+def auto(on):
+    V.settings().set("auto_open_pdfs", on)
+    try:
+        yield
+    finally:
+        V.settings().erase("auto_open_pdfs")
+
+
+def text_given_back(path):
+    """What is left after *Open as Text*: Sublime's view of `path`, declined."""
+    views = [v for v in WIN.views_ if v.valid and not v.closed
+             and v.file_name() == path]
+    return views[0] if len(views) == 1 \
+        and views[0].settings().get("pdf_pane_declined") \
+        and not views[0].settings().get("pdf_pane_path") else None
+
+
+def locked_tab(name):
+    """A PDF adopted and found locked, not in front: kept, its line up."""
+    source = encrypted(name + " source.pdf")
+    path, view, at_return = opens(name + ".pdf", "a shift+click above",
+                                  source=source)
+    wait_for(lambda: view.id() in V._locked, 10)
+    run_for(200)
+    return path, view
+
+
+@row(33)
+def _():
+    # C4 a: each row of 2.5's table, auto-open on and off, as is_visible says it.
+    # Reverts: each cell's. (open, text) on, then off.
+    TABLE = (("1 no view", (False, True), (True, False)),
+             ("1 one still loading", (False, True), (True, False)),
+             ("2 a keyed view, alone", (False, True), (False, False)),
+             ("2b locked", (True, True), (True, False)),
+             ("3 a keyed view with a mark", (False, False), (False, False)),
+             ("3 a keyed view with another view", (False, False), (False, False)),
+             ("3 locked with another view", (True, False), (True, False)),
+             ("4 a Sublime view, declined", (True, False), (True, False)),
+             ("4 a Sublime view, dirty", (True, False), (True, False)))
+
+    def state(label):
+        if label == "1 no view":
+            return copy_of("t none.pdf")
+        if label == "1 one still loading":
+            path = copy_of("t loading.pdf")
+            view = sublime_holds(path)
+            view.buf.loading = True
+            return path
+        if label.startswith("2 "):
+            path = copy_of("t alone.pdf")
+            open_tab(path)
+            return path
+        if label == "2b locked":
+            return locked_tab("t locked")[0]
+        if label.endswith("with a mark"):
+            path = copy_of("t mark.pdf")
+            view, viewer = open_tab(path)
+            mark(viewer)
+            return path
+        if label.endswith("keyed view with another view"):
+            path = copy_of("t clone.pdf")
+            view, viewer = open_tab(path)
+            clone(view)
+            return path
+        if label == "3 locked with another view":
+            path, view = locked_tab("t locked clone")
+            clone(view)
+            return path
+        if label.endswith("declined"):
+            return plain("t declined.pdf")[0]
+        return plain("t dirty.pdf", dirty=True, text="his edit")[0]
+
+    for label, on_open, off_open in TABLE:
+        fresh()
+        path = state(label)
+        with auto(True):
+            got = shown(path)
+        check("row 33 (a) %s, auto-open on: (open, text) %r" % (label, on_open),
+              got == on_open, repr(got))
+        with auto(False):
+            got = shown(path)
+        check("row 33 (a) %s, auto-open off: (open, text) %r" % (label, off_open),
+              got == off_open, repr(got))
+        for view in WIN.views_:
+            view.buf.loading = False
+        for view in list(V.VIEWERS.values()):
+            view.pending[:] = []
+        run_for(300)
+
+    # What each does. Row 1, on: Sublime's view, declined; off: as today.
+    fresh()
+    path = copy_of("do none.pdf")
+    text_entry(files=[path])
+    run_for(200)
+    back = text_given_back(path)
+    check("row 33 (a) row 1, Open as Text: Sublime's view, declined, its first "
+          "read left alone", back is not None and back.size() > 0 and not STARTS,
+          repr(STARTS))
+    fresh()
+    path = copy_of("do off.pdf")
+    with auto(False):
+        entry(files=[path])
+        sublime.drain()
+        ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
+    run_for(500)
+    check("row 33 (a) row 1, auto-off, Open: a tab, as today", ok
+          and "new_file" in WINDOW_CALLS, repr(WINDOW_CALLS))
+    fresh()
+    path = copy_of("do on.pdf")
+    entry(files=[path])
+    sublime.drain()
+    run_for(300)
+    check("row 33 (a) row 1, auto-on, a stale Open: nothing done, it says why",
+          not tabs_of(path) and "new_file" not in WINDOW_CALLS
+          and any("do on.pdf" in m for m in STATUS), repr(STATUS[-1:]))
+
+
+@row(34)
+def _():
+    # C4 b, W1: the right click's measured order: is_visible (row 1), then the
+    # preview's on_load, adopted, then the pick: run reads row 2: back in the same
+    # place, the focus on it, declined. Revert: `run` not judging again.
+    fresh()
+    tab("left.txt")
+    path = copy_of("right click.pdf")
+    check("row 34 (b) is_visible first: row 1, Open as Text",
+          shown(path) == (False, True), repr(shown(path)))
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    buf.encoding_read, buf.hexadecimal = WESTERN, False
+    view = View(buf, WIN)
+    view.semi = True
+    select(WIN, view)
+    activate(view)
+    tab("right.txt")
+    WIN.active = view
+    read_ends(view, as_text_form(read(path)))
+    L.on_load(view)
+    ok = wait_for(lambda: loaded(view))
+    run_for(300)
+    check("row 34 (b) on_load adopted it, under the menu", ok
+          and view.settings().get("pdf_pane_path") == path)
+    text_entry(files=[path])
+    run_for(200)
+    back = text_given_back(path)
+    check("row 34 (b) run reads row 2: closed, back in place, focused, declined",
+          view.closed and back is not None and WIN.get_view_index(back) == (0, 1)
+          and WIN.active == back and back.size() > 0,
+          repr((view.closed, back is not None and WIN.get_view_index(back))))
+
+
+@row(35)
+def _():
+    # C4 c, W16: a mixed selection: each entry acts on exactly its own, judged
+    # again at the run. Revert: one action for all.
+    fresh()
+    nothing = copy_of("m none.pdf")
+    adopted = copy_of("m tab.pdf")
+    tab_view, viewer = open_tab(adopted)
+    held = copy_of("m marked.pdf")
+    held_view, held_viewer = open_tab(held)
+    mark(held_viewer)
+    declined, plain_view = plain("m declined.pdf")
+    files = [nothing, adopted, held, declined, "/a/folder/notes.txt"]
+    command = P.PdfPaneOpenCommand(WIN)
+    check("row 35 (c) both entries shown", command.is_visible(files=files)
+          and P.PdfPaneOpenAsTextCommand(WIN).is_visible(files=files))
+    del OPENED[:]
+    entry(files=files)
+    sublime.drain()
+    ok = wait_for(lambda: loaded(plain_view))
+    run_for(500)
+    check("row 35 (c) Open: only the Sublime view adopted", ok
+          and tabs_of(declined) == [plain_view] and not tabs_of(nothing)
+          and V.for_view(tab_view) is viewer and not held_view.closed,
+          repr(tabs_of(nothing)))
+    text_entry(files=files)
+    run_for(200)
+    check("row 35 (c) Open as Text: row 1's and row 2's; the marked tab, and the "
+          "new tab, as they were... the marked keeps its mark",
+          text_given_back(nothing) is not None and text_given_back(adopted) is not None
+          and not held_view.closed and unwritten(held_view) == 1,
+          repr(OPENED))
+
+
+@row(36)
+def _():
+    # C4 d: the trap: a marked tab offers nothing, and its run refuses too, by the
+    # same judgement: to_sublime is never reached, and V._kept never closes its
+    # Viewer. A stuck tab neither. Reverts: may_close out of the cell (with it out
+    # of to_sublime: marks lost on a give back); run acting without the cell.
+    fresh()
+    path = copy_of("trap marked.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    called = []
+    real = P.to_sublime
+    P.to_sublime = lambda *a, **k: called.append(a) or real(*a, **k)
+    try:
+        check("row 36 (d) a marked tab: nothing shown", shown(path) == (False, False),
+              repr(shown(path)))
+        text_entry(files=[path])
+        WIN.active = view
+        text_entry()
+        sublime.drain()
+    finally:
+        P.to_sublime = real
+    check("row 36 (d) both runs refuse: no to_sublime, its Viewer and pages as they "
+          "were, the mark held, no \"could not open\"", not called and not view.closed
+          and V.for_view(view) is viewer and viewer.layout is not None
+          and unwritten(view) == 1
+          and not any("could not open" in m for m in STATUS),
+          repr((called, STATUS[-2:])))
+    check("row 36 (d) and it says why",
+          any("trap marked.pdf" in m and "mark" in m for m in STATUS),
+          repr(STATUS[-1:]))
+
+    fresh()
+    path = copy_of("trap stuck.pdf")
+    view, viewer = open_tab(path)
+    real_stuck = V.stuck
+    V.stuck = lambda other: other.id() == view.id() or real_stuck(other)
+    try:
+        offered = shown(path)
+        text_entry(files=[path])
+        sublime.drain()
+    finally:
+        V.stuck = real_stuck
+    check("row 36 (d) a stuck tab: nothing shown, its run refuses",
+          offered == (False, False) and not view.closed, repr(offered))
+
+    fresh()
+    path = copy_of("trap clone.pdf")
+    view, viewer = open_tab(path)
+    other = clone(view)
+    text_entry(files=[path])
+    sublime.drain()
+    check("row 36 (d) another view of it: its run refuses",
+          not view.closed and not other.closed and V.for_view(view) is viewer)
+
+
+@row(37)
+def _():
+    # C4 e: Open as Text leaves a view on which an undo reaches nothing: a new
+    # buffer. A kept tab's bytes too: the way to them. Revert: `asked` off (the
+    # focus goes back).
+    fresh()
+    other = tab("the tex.tex")
+    path = copy_of("to text.pdf")
+    view, viewer = open_tab(path)
+    WIN.active = other
+    text_entry(files=[path])
+    run_for(200)
+    back = text_given_back(path)
+    check("row 37 (e) a new view, the bytes, nothing on its undo, clean", back is not
+          None and back.id() != view.id() and back.size() > 0
+          and back.buf.undo == [] and not back.is_dirty(), repr(back))
+    check("row 37 (e) he asked: the focus on it", WIN.active == back,
+          repr(WIN.active.id()))
+    check("row 37 (e) the Viewer gone with its tab", V.for_view(view) is None)
+
+    fresh()
+    path, view = locked_tab("to text locked")
+    text_entry(files=[path])
+    run_for(200)
+    back = text_given_back(path)
+    check("row 37 a locked kept tab: to its bytes, declined", view.closed
+          and back is not None and back.size() > 0, repr(view.closed))
+
+
+@row(38)
+def _():
+    # C4 f, QF2, RT-9: row 2b: Open clears the decline and asks. Revert: row 2b
+    # removed.
+    fresh()
+    path, view = locked_tab("two b")
+    activate(view)
+    ticks()
+    wait_for(lambda: PANELS.up is not None, 10)
+    PANELS.cancel()
+    sublime.drain()
+    run_for(300)
+    check("row 38 (f) declined: Escape in front, no prompt", PANELS.up is None
+          and P._declined == view.id(), repr(P._declined))
+    check("row 38 (f) row 2b: both entries", shown(path) == (True, True),
+          repr(shown(path)))
+    entry(files=[path])
+    sublime.drain()
+    asked = wait_for(lambda: PANELS.up is not None, 10)
+    check("row 38 (f) Open clears the decline and asks", asked
+          and P._declined != view.id(), repr(P._declined))
+    PANELS.cancel()
+    sublime.drain()
+
+
+@row(39)
+def _():
+    # C4 g: a run that finds nothing says why, never a silent click: each reason.
+    # And the palette's call: always listed, acts on the active PDF tab, or says
+    # why. Revert: the lines out.
+    def says(label, words, act):
+        del STATUS[:]
+        act()
+        sublime.drain()
+        check("row 39 (g) %s: says why" % label, any(words in m for m in STATUS),
+              repr(STATUS[-1:]))
+
+    fresh()
+    path = copy_of("why open.pdf")
+    tab_view, viewer = open_tab(path)
+    says("Open on a tab that is open", "already",
+         lambda: entry(files=[path]))
+    fresh()
+    path, view = plain("why text.pdf")
+    says("Open as Text on Sublime's view", "as text already",
+         lambda: text_entry(files=[path]))
+    fresh()
+    path = copy_of("why off.pdf")
+    tab_view, viewer = open_tab(path)
+    with auto(False):
+        says("Open as Text, auto-off, row 2's", "auto-open is off",
+             lambda: text_entry(files=[path]))
+    fresh()
+    path = copy_of("why off none.pdf")
+    with auto(False):
+        says("Open as Text, auto-off, row 1's", "auto-open is off",
+             lambda: text_entry(files=[path]))
+
+    # The palette's: listed always; what it acts on is the tab in front.
+    fresh()
+    command = P.PdfPaneOpenAsTextCommand(WIN)
+    check("row 39 the palette's: always listed", command.is_visible())
+    other = tab("no pdf.txt")
+    WIN.active = other
+    says("the palette, no PDF in front", "needs a PDF", lambda: text_entry())
+    fresh()
+    path = copy_of("palette keyed.pdf")
+    view, viewer = open_tab(path)
+    WIN.active = view
+    with auto(False):
+        text_entry()
+    run_for(200)
+    check("row 39 the palette acts on the PDF tab in front, auto-off too",
+          view.closed and text_given_back(path) is not None, repr(view.closed))
+    fresh()
+    path, view = plain("palette plain.pdf")
+    WIN.active = view
+    says("the palette on Sublime's view", "as text already", lambda: text_entry())
+
+
+@row(40)
+def _():
+    # C4 h: NO-RCLICK (f): the focus in group 1, the PDF in group 2, a right click:
+    # a clone first, semi-transient, unkeyed, no on_load, activated, then
+    # is_visible. Keyed: row 2; run closes the preview, acts on the original, in
+    # its group, with the focus. Declined: row 4. A dirty buffer closes nothing. A
+    # Split View clone stays row 3. Reverts: a preview clone counted as another
+    # view (row 3: the entry gone in his layout); the previews not closed.
+    def preview_of(view):
+        preview = clone(view)
+        preview.semi, preview.group = True, 0
+        WIN.active = preview
+        return preview
+
+    fresh()
+    WIN.groups = 2
+    tab("main.tex")
+    path = copy_of("r keyed.pdf")
+    view, viewer = open_tab(path)
+    view.group = 1
+    preview = preview_of(view)
+    check("row 40 (h) keyed + a preview clone: row 2", shown(path) == (False, True),
+          repr(shown(path)))
+    text_entry(files=[path])
+    run_for(200)
+    back = text_given_back(path)
+    check("row 40 (h) run: the preview closed, the original given back, in its "
+          "group, focused", preview.closed and view.closed and back is not None
+          and back.group == 1 and WIN.active == back,
+          repr((preview.closed, view.closed)))
+
+    fresh()
+    WIN.groups = 2
+    tab("main.tex")
+    path, view = plain("r declined.pdf")
+    view.group = 1
+    preview = preview_of(view)
+    check("row 40 (h) declined + a preview clone: row 4", shown(path) == (True, False),
+          repr(shown(path)))
+    entry(files=[path])
+    sublime.drain()
+    ok = wait_for(lambda: loaded(view))
+    run_for(300)
+    check("row 40 (h) Open: the preview closed, the original adopted", ok
+          and preview.closed and tabs_of(path) == [view], repr(preview.closed))
+
+    fresh()
+    WIN.groups = 2
+    path = copy_of("r dirty.pdf")
+    view, viewer = open_tab(path)
+    view.group = 1
+    mark(viewer)
+    preview = preview_of(view)
+    text_entry(files=[path])
+    sublime.drain()
+    check("row 40 (h) a dirty buffer: nothing closed, nothing given back",
+          not preview.closed and not view.closed and unwritten(view) == 1)
+
+    fresh()
+    path = copy_of("r split.pdf")
+    view, viewer = open_tab(path)
+    split = clone(view)
+    check("row 40 (h) a Split View clone stays row 3", shown(path) == (False, False),
+          repr(shown(path)))
+    run_for(100)
+
+    # Both semi-transient (auto-off's preview in group 2): nothing discounted.
+    fresh()
+    path = copy_of("r both semi.pdf")
+    view, viewer = open_tab(path)
+    view.semi = True
+    preview = clone(view)
+    preview.semi = True
+    check("row 40 (h) both semi-transient: another view, row 3 (X-RCLICK-SEMI)",
+          shown(path) == (False, False), repr(shown(path)))
+
+    # A PDF open only in another window is "no view" here (C0-7, P9).
+    fresh()
+    second = Win()
+    path = copy_of("r other window.pdf")
+    tab_there, viewer = open_tab(path, win=second)
+    _bring_to_front(WIN)
+    check("row 40 open only in another window: row 1 here",
+          shown(path) == (False, True), repr(shown(path)))
+    text_entry(files=[path])
+    run_for(200)
+    check("row 40 and its tab there is not closed", not tab_there.closed
+          and V.for_view(tab_there) is viewer, repr(tab_there.closed))
+    sublime._windows.remove(second)
+    second.views_[:] = []
 
 
 # ------------------------------------------------------------------------ run

@@ -2,6 +2,7 @@
     // Everything the package can do is reachable from here. The keymaps only
     // bind what is worth a key, and only inside a PdfPane tab.
     {"caption": "PdfPane: Open PDF", "command": "pdf_pane_open"},
+    {"caption": "PdfPane: Open as Text", "command": "pdf_pane_open_as_text"},
 
     // The settings and the key bindings were reachable only through
     // Preferences > Package Settings, which is four clicks and not where a

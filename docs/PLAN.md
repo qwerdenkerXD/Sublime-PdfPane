@@ -495,9 +495,9 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   **A carried place, at the base too:** a read landing before a new generation's first good tick loses the carried place,
   since `_rewrite_buffer` takes `last_anchor`, None until then (class 3, the scroll position only; it needs a host stalled for
   about a second).
-  **For C4:** `to_sublime` on a marked, loaded tab goes to `V._kept`, which closes a working Viewer and says "could not open": a
-  direct *Open as Text* must not go through this as written. C3 has no direct caller; its only road there is `_open_failed`, which
-  asks `may_close` first.
+  **`to_sublime` on a marked, loaded tab** goes to `V._kept`, which closes a working Viewer and says "could not open": a belt, and
+  never its road. `_open_failed` asks `may_close` first, and *Open as Text* (C4) has an empty cell there: its `run` refuses by the
+  same judgement as its `is_visible`, and says why.
   **Residues, each declared:** **X-NO-FILE-PDF** (a `.pdf` with no file there, `subl new.pdf` or a deleted Open Recent entry, if
   Sublime gives `on_load` there, which the rig reads: adopted read-only, with the true line "X is not there right now"; at the
   base he could type into it). **X-LOCK-RELOAD** (Escape on a locked tab in front, then a plugin reload: asked again, §2.8; the

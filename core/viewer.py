@@ -7481,6 +7481,17 @@ def prepare_view(view, path):
     sync_scheme(view)
 
 
+def find_here(window, path):
+    """This window's tab showing `path`, or None."""
+    for view in window.views():
+        shown = view.settings().get("pdf_pane_path")
+        # The own-name rule (names_the_pdf, 14.23.17.18 D): a case
+        # spelling is this document only where the filesystem says so.
+        if shown and savenet.names_the_pdf(path, shown) != "not":
+            return view
+    return None
+
+
 def find_view(window, path):
     """The tab already showing `path`: this window's for preference, then
     any other window's.
@@ -7499,25 +7510,16 @@ def find_view(window, path):
     focus_view() on a view owned by another one does nothing visible.
     _open_pdf() focuses it through the window that owns it.
     """
-    def showing(where):
-        for view in where.views():
-            shown = view.settings().get("pdf_pane_path")
-            # The own-name rule (names_the_pdf, 14.23.17.18 D): a case
-            # spelling is this document only where the filesystem says so.
-            if shown and savenet.names_the_pdf(path, shown) != "not":
-                return view
-        return None
-
     here = None
     if window is not None:
         here = window.id()
-        found = showing(window)
+        found = find_here(window, path)
         if found is not None:
             return found
     for other in sublime.windows():
         if other.id() == here:
             continue
-        found = showing(other)
+        found = find_here(other, path)
         if found is not None:
             return found
     return None
@@ -9064,24 +9066,49 @@ def plain_view(window, name):
     return None
 
 
-def drop_preview_clones(window, name):
-    """A right click with the PDF in another group makes a clone first: Sublime's
-    own preview, gone at the next click (NO-RCLICK (f)). Closed here while a view
-    that is not semi-transient stays, so it does not count as another view. A
-    clean buffer only: closing one view of a dirty one asks (NO-TWIN (b))."""
+def preview_clone(view):
+    """Is `view` Sublime's own preview of a buffer another view keeps: unkeyed,
+    semi-transient, while a view that is not semi-transient stays (NO-RCLICK
+    (f)), gone at the next click? A Split View clone is a tab, and is not; with
+    both semi-transient nothing is discounted."""
+    sheet = view.sheet()
+    if sheet is None or not sheet.is_semi_transient() \
+            or view.settings().get("pdf_pane_path"):
+        return False
+    for other in buffer_views(view):
+        kept = other.sheet()
+        if other.id() != view.id() and kept is not None \
+                and not kept.is_semi_transient():
+            return True
+    return False
+
+
+def alone_on_buffer(view):
+    """Does nothing show `view`'s buffer but it, Sublime's own previews apart?"""
+    return all(other.id() == view.id() or preview_clone(other)
+               for other in buffer_views(view))
+
+
+def viewing_here(window, name):
+    """The views in `window` of the file `name`, which PdfPane has not keyed."""
+    found = []
     for view in window.views():
         shown = view.file_name()
-        sheet = view.sheet()
-        if not shown or savenet.names_the_pdf(shown, name) == "not" \
-                or sheet is None or not sheet.is_semi_transient() \
-                or view.settings().get("pdf_pane_path") or view.is_dirty():
-            continue
-        for other in buffer_views(view):
-            kept = other.sheet()
-            if other.id() != view.id() and kept is not None \
-                    and not kept.is_semi_transient():
-                view.close()
-                break
+        if shown and savenet.names_the_pdf(shown, name) != "not" \
+                and not view.settings().get("pdf_pane_path"):
+            found.append(view)
+    return found
+
+
+def drop_preview_clones(window, name):
+    """A right click with the PDF in another group makes a clone first (NO-RCLICK
+    (f)): closed here, so it does not count as another view. A clean buffer only:
+    closing one view of a dirty one asks (NO-TWIN (b))."""
+    for view in window.views():
+        shown = view.file_name()
+        if shown and savenet.names_the_pdf(shown, name) != "not" \
+                and preview_clone(view) and not view.is_dirty():
+            view.close()
 
 
 def blank(view):

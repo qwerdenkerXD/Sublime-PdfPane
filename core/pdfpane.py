@@ -930,6 +930,70 @@ class PdfPaneSpliceCommand(sublime_plugin.TextCommand):
 
 # ------------------------------------------------------------------ opening
 
+OPEN_ENTRY, TEXT_ENTRY = "open", "text"
+
+
+def side_bar_row(window, path):
+    """Design 2.5's rows, by this PDF's state in this window: this window's
+    keyed view first, then a plain one. A PDF open only in another window is no
+    view here (P9). Each entry's is_visible and its run both read this, so what
+    a menu offered is judged again when it is picked (W1, W16)."""
+    keyed = V.find_here(window, path)
+    if keyed is not None:
+        if V.stuck(keyed):
+            return "stuck"
+        if not V.may_close(keyed):
+            return "marked"
+        if not V.alone_on_buffer(keyed):
+            return "locked, shared" if _locked_now(keyed) else "shared"
+        return "locked" if _locked_now(keyed) else "keyed"
+    plain = V.viewing_here(window, path)
+    if any(not view.is_loading() for view in plain):
+        return "sublime"
+    return "no view"
+
+
+def side_bar_entries(window, path, auto=None):
+    """The entries `path` offers: the table of design 2.5. A marked tab offers
+    nothing: to_sublime's road would close a working Viewer (V._kept)."""
+    if auto is None:
+        auto = V.settings().get("auto_open_pdfs", True)
+    row = side_bar_row(window, path)
+    if row == "no view":
+        return {TEXT_ENTRY} if auto else {OPEN_ENTRY}
+    if row == "keyed":
+        return {TEXT_ENTRY} if auto else set()
+    if row == "locked":
+        return {TEXT_ENTRY, OPEN_ENTRY} if auto else {OPEN_ENTRY}
+    if row == "locked, shared" or row == "sublime":
+        return {OPEN_ENTRY}
+    return set()
+
+
+def why_not(window, path, auto=None):
+    """Why neither its entry can act on `path`: the line a `run` that finds
+    nothing says, never a silent click."""
+    name = os.path.basename(path)
+    row = side_bar_row(window, path)
+    if row == "stuck":
+        return "PdfPane: %s has a save that cannot finish -- see its tab" % name
+    if row == "marked":
+        return ("PdfPane: %s has a mark not yet written -- save it or undo it "
+                "first" % name)
+    if row in ("shared", "locked, shared"):
+        return "PdfPane: %s has another view open -- close that first" % name
+    if row == "sublime":
+        return "PdfPane: %s is open as text already" % name
+    if not V.settings().get("auto_open_pdfs", True) \
+            and row in ("keyed", "no view"):
+        return ("PdfPane: auto-open is off, so %s opens as text as Sublime "
+                "opens it" % name)
+    if row == "no view":
+        return ("PdfPane: %s is not open -- Sublime opens it, and PdfPane takes "
+                "it from there" % name)
+    return "PdfPane: %s is open in PdfPane already" % name
+
+
 class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
     """Open a PDF.
 
@@ -947,6 +1011,13 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
     def run(self, path=None, files=None, paths=None, group=-1, index=-1,
             page=None):
         targets = self._targets(path, files, paths, group, index)
+        if targets and path is None and (files or paths):
+            # The side bar's: exactly those in its cell, judged again (W16).
+            named = targets
+            targets = [name for name in named
+                       if OPEN_ENTRY in side_bar_entries(self.window, name)]
+            if not targets:
+                return sublime.status_message(why_not(self.window, named[0]))
         if targets:
             for name in targets:
                 if path is None:
@@ -1010,7 +1081,11 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
             if path is None and not files and not paths \
                     and not self._tab_offers(group, index):
                 return False
-            return bool(self._targets(path, files, paths, group, index))
+            targets = self._targets(path, files, paths, group, index)
+            if path is None and (files or paths):
+                return any(OPEN_ENTRY in side_bar_entries(self.window, name)
+                           for name in targets)
+            return bool(targets)
         return True
 
     def _tab_offers(self, group, index):
@@ -1040,6 +1115,47 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
             return self.window.views_in_group(group)[index]
         except (IndexError, TypeError, ValueError):
             return None
+
+
+class PdfPaneOpenAsTextCommand(sublime_plugin.WindowCommand):
+    """*Open as Text* (design 2.5), Sublime's own view of a PDF. From the side bar
+    (`files`) by the table; from the palette (no arguments) on the PDF tab in
+    front, whatever auto-open says: a palette lists everything, and it is also
+    the way to the bytes from a kept tab."""
+
+    def run(self, files=None):
+        window = self.window
+        if files is None:
+            view = window.active_view()
+            name = view.file_name() if view else None
+            if not name or not name.lower().endswith(".pdf"):
+                return sublime.status_message(
+                    "PdfPane: Open as Text needs a PDF tab in front")
+            named, auto = [name], True
+        else:
+            named, auto = pdf_files(files), None
+        targets = [name for name in named
+                   if TEXT_ENTRY in side_bar_entries(window, name, auto)]
+        if named and not targets:
+            return sublime.status_message(why_not(window, named[0]))
+        for name in targets:
+            self._as_text(name)
+
+    def _as_text(self, name):
+        window = self.window
+        V.drop_preview_clones(window, name)
+        keyed = V.find_here(window, name)
+        if keyed is not None:
+            return to_sublime(keyed, keyed.settings().get("pdf_pane_path"),
+                              asked=True)
+        # No view yet: Sublime's own open, its on_load told to leave it (P4).
+        window.open_file(name).settings().set("pdf_pane_declined", True)
+
+    def is_visible(self, files=None):
+        if files is None:
+            return True
+        return any(TEXT_ENTRY in side_bar_entries(self.window, name)
+                   for name in pdf_files(files))
 
 
 class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):

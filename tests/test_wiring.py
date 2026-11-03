@@ -2207,7 +2207,7 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertIn("savenet.names_the_pdf(name, path) == 'not'",
                       _code(self.VIEWER["prepare_view"]))
         self.assertIn("savenet.names_the_pdf(path, shown) != 'not'",
-                      _code(self.VIEWER["find_view"]))
+                      _code(self.VIEWER["find_here"]))
         own = _code(self.VIEWER["own_name"])
         self.assertLess(own.index("not saving(view)"),
                         own.index("view.settings().set('pdf_pane_path', "
@@ -4417,3 +4417,28 @@ class TestAdoptInPlace(unittest.TestCase):
     def test_no_stays_closed_anywhere(self):
         for name in _core_files():
             self.assertNotIn("stays closed", _read(name), name)
+
+    def test_the_entries_both_judge_by_the_table_at_the_run(self):
+        """W1, W16: is_visible and run both read side_bar_entries, and to_sublime
+        is reached only past it: a marked tab's cell is empty (design 2.5)."""
+        for name in ("PdfPaneOpenAsTextCommand.run",
+                     "PdfPaneOpenAsTextCommand.is_visible",
+                     "PdfPaneOpenCommand.run", "PdfPaneOpenCommand.is_visible"):
+            self.assertIn("side_bar_entries", _refs(self.PANE[name]), name)
+        callers = {name for name, node in self.PANE.items()
+                   if "to_sublime" in _refs(node) and name != "to_sublime"}
+        self.assertEqual(callers, {"_give_back",
+                                   "PdfPaneOpenAsTextCommand._as_text"})
+        row = _code(self.PANE["side_bar_row"])
+        self.assertLess(row.index("V.stuck(keyed)"), row.index("V.may_close(keyed)"))
+        self.assertLess(row.index("V.may_close(keyed)"),
+                        row.index("V.alone_on_buffer(keyed)"))
+        self.assertIn("V.find_here(window, path)", row)
+        self.assertNotIn("find_view", row)
+
+    def test_the_entries_are_in_the_menus(self):
+        sidebar = json.loads(re.sub(r"//.*", "", _read("Side Bar.sublime-menu")))
+        self.assertEqual([e["caption"] for e in sidebar],
+                         ["Open in PdfPane", "Open as Text"])
+        self.assertIn('"PdfPane: Open as Text"',
+                      _read("Default.sublime-commands"))
