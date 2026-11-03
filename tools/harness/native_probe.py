@@ -1597,11 +1597,11 @@ def _():
           repr(tabs_of(nothing)))
     text_entry(files=files)
     run_for(200)
-    check("row 35 (c) Open as Text: row 1's and row 2's; the marked tab, and the "
-          "new tab, as they were... the marked keeps its mark",
+    check("row 35 (c) Open as Text: row 1's and row 2's given back; the marked tab "
+          "as it was, its Viewer and its mark",
           text_given_back(nothing) is not None and text_given_back(adopted) is not None
-          and not held_view.closed and unwritten(held_view) == 1,
-          repr(OPENED))
+          and not held_view.closed and unwritten(held_view) == 1
+          and V.for_view(held_view) is held_viewer, repr(OPENED))
 
 
 @row(36)
