@@ -605,7 +605,9 @@ there. The ones worth knowing:
 - `invert_style` — `"scheme"` remaps the page onto your colour scheme (needs
   MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
   and costs nothing
-- `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly
+- `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly;
+  a PDF you then open the usual way is Sublime's own text view, so do not save
+  it (see **Open as Text** above)
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
 - `synctex` / `synctex_path` — LaTeX synchronisation, and where the binary
   is

@@ -821,7 +821,7 @@ def _():
     # C2 e: a widget focused: kept, its line, no reopen; a panel merely visible,
     # the focus in the tab: given back (G-14). After C1's rig: on a plugin's
     # open_file Sublime has moved the keyboard, so F reads None and it reopens: a
-    # typed key is in the byte view, and C0''s dirty arm guards its save. Reverts:
+    # typed key is in the byte view; its save is Sublime's own (X-SUBLIME-TEXTSAVE). Reverts:
     # the F test out; a visible panel counted.
     fresh()
     P.findui._FOCUS[("widget", WIN.id())] = 12345
