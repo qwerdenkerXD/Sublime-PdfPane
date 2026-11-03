@@ -594,6 +594,26 @@ def _():
           repr((view.is_dirty(), unwritten(view))))
 
 
+@row(9)
+def _():
+    # N6: an edit typed in the byte view during the wait keeps it: that is what
+    # _close_binary's dirty test is for (review of C1, F3). Revert: the test out.
+    fresh()
+    second = Win()
+    path = copy_of("n6 typed.pdf")
+    tab, viewer = open_tab(path, win=second)
+    view = sublime_holds(path)
+    L.on_load(view)
+    view.buf.text, view.buf.modified = "his edit", True
+    sublime.drain()
+    run_for(200)
+    check("row 9 N6, an edit in the wait: not closed, the edit there, unkeyed",
+          not view.closed and view.buf.text == "his edit" and view.is_dirty()
+          and not view.settings().get("pdf_pane_path"), repr(view.closed))
+    sublime._windows.remove(second)
+    second.views_[:] = []
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

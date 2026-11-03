@@ -4365,6 +4365,10 @@ class TestAdoptInPlace(unittest.TestCase):
         """NO-LONE: a reopen later than the callback loses a lone window."""
         code = _code(self.PANE["to_sublime"])
         self.assertLess(code.index("def closed"), code.index("view.close(closed)"))
+        # Its own, whoever calls it: _open_failed's comes first only on that
+        # road (review of C1, F3).
+        self.assertLess(code.index("view.set_scratch(True)"),
+                        code.index("view.close(closed)"))
         self.assertIn("window.open_file(path)", code)
         self.assertNotIn("set_timeout", code)
         self.assertIn("pdf_pane_declined", code)
