@@ -2326,8 +2326,17 @@ def _():
           and wanted.index(far) < wanted.index(after_tab),
           repr(wanted[:8]))
     check("row 62 (b) `visible` and the page the status names: the tab's",
-          viewer.visible[0] == 0 and viewer.current_page() == 0,
+          viewer.visible[0] == 0 and viewer.visible[1] < far
+          and viewer.current_page() == 0,
           repr((viewer.visible, viewer.current_page())))
+    import types
+    state = types.SimpleNamespace(
+        wanted=wanted, cache={}, failed=set(), inflight=set(), cap=len(wanted),
+        visible=viewer.visible, clone_ranges=list(viewer.clone_ranges))
+    batch = V.Viewer._next_batch(state)
+    check("row 62 (b) the first batch: the pages on screen in either view alone",
+          batch == sorted(set(range(viewer.visible[0], viewer.visible[1] + 1))
+                          | {far}), repr(batch))
     wait_for(lambda: far in viewer.cache and 0 in viewer.cache, 30)
     real = V._int_setting
     V._int_setting = lambda key, default=None: 0 if key == "cache_budget_mb" \
