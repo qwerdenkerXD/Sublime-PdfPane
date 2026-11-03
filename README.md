@@ -161,7 +161,8 @@ Run **PdfPane: Self-check** to see what was found and where.
 
 Open any `.pdf`, or run **PdfPane: Open PDF**. Sublime ships `*.pdf` in its
 default `binary_file_patterns`, so Goto Anything will not find one — use the
-side bar's **Open in PdfPane**, the File menu, or the palette.
+side bar (a click opens it; with auto-open off, or with a Sublime view of it
+open, it also has **Open in PdfPane**), the File menu, or the palette.
 
 Inside a PdfPane tab:
 
