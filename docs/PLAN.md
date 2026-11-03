@@ -520,6 +520,15 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   failed tab's place, and `pdf_pane_declined` lands where nothing reads it; nothing lost; read, not run). **X-DECLINED-REBUILD** (a
   PDF that failed mid-write and was then rebuilt stays text until he closes it: the rewrite gives `on_reload`, as at the base,
   where the binary tab stayed).
+- **An heir's pages are laid once (2026-11-03; rig "Master: orphan phantoms", attack v4 F1; a class 1 at master).** Phantoms
+  belong to the buffer, not the view (rig "Phantoms across views", 3/3, PdfPane not installed): every view of a buffer shows every
+  phantom added through any of them, `erase_phantoms(key)` is buffer-wide, and a PhantomSet removes only its own. A tab closed with
+  no hook (Close Selected Tabs) with a Split View clone open left its Viewer's 140 phantoms in the buffer, its set bound to a view
+  the API can no longer find, and the heir's Viewer added 140 more: the layout doubled (81241 → 161221) and a mark landed a page
+  away. `Viewer.close()`, which every road to an heir passes first (15g's activation, the orphan's poll, a save's pre, a plugin
+  reload's shutdown), now erases its key through a view of the buffer still open when its own view is gone; another Viewer of the
+  buffer, if any, draws again. A live view's close is as before. savenet_probe's model holds phantoms per buffer now; rows
+  241-246. Every earlier row under it: unchanged (one run showed row 195 red once, green 3/3 alone and at the base).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

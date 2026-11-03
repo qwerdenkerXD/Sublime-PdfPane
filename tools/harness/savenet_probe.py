@@ -197,6 +197,9 @@ class Buf:
         self.failed = None
         self.save_as_next = False
         self.undo = []              # the texts Sublime's undo goes back to
+        # Every PhantomSet made through a view of it: phantoms belong to the
+        # buffer (rig "Phantoms across views", 3/3).
+        self.phantom_sets = []
 
     def has_state(self):
         """Does Sublime hold a file state for it: read or saved, not a
@@ -300,6 +303,47 @@ class Win:
         return lambda *a, **k: None
 
 
+_HarnessPhantoms = sublime.PhantomSet
+
+
+class BufferPhantoms(_HarnessPhantoms):
+    """Sublime's PhantomSet as the rig measured it ("Phantoms across views",
+    3/3, PdfPane not installed): a phantom added through any view of a buffer
+    shows in every view of it, whatever the key; update() acts on this set's
+    own phantoms only, and only through a view the API can still find -- one
+    gone from every window reaches nothing, so its phantoms stay."""
+
+    def __init__(self, view, key):
+        _HarnessPhantoms.__init__(self, view, key)
+        buf = getattr(view, "buf", None)
+        if buf is not None:
+            buf.phantom_sets.append(self)
+
+    def update(self, phantoms):
+        view = self.view
+        if getattr(view, "buf", None) is not None and not reachable(view):
+            return
+        _HarnessPhantoms.update(self, phantoms)
+
+
+def reachable(view):
+    return view.valid and view in view.win.views_
+
+
+def erase_phantoms(view, key):
+    """view.erase_phantoms(key): buffer-wide, whichever view added them."""
+    if reachable(view):
+        for phantoms in view.buf.phantom_sets:
+            if phantoms.key == key:
+                phantoms.phantoms = []
+
+
+def shown(buf, key="pdfpane"):
+    """The phantoms of `key` the buffer holds: what every view of it lays."""
+    return [p for phantoms in buf.phantom_sets if phantoms.key == key
+            for p in phantoms.phantoms]
+
+
 class ViewSettings(sublime._Settings):
     """A view's settings over his Preferences, as Sublime layers them: a
     key the view does not set reads his own value (atomic_save: ATOMIC)."""
@@ -366,6 +410,8 @@ class View:
     def set_scratch(self, flag): self.buf.scratch = flag
     def is_scratch(self): return self.buf.scratch
     def is_dirty(self): return self.buf.dirty()
+    def erase_phantoms(self, key): erase_phantoms(self, key)
+    def window_to_layout(self, point): return (point[0], point[1] + self.y)
     # A file still being read in (Sublime's own); the model's are read.
     def is_loading(self): return getattr(self.buf, "loading", False)
     def set_name(self, name): self.caption = name   # 4213: keeps file_name
@@ -679,6 +725,7 @@ PANELS = Panels()
 RESOLVED = [False]          # row 83's option: retarget resolves the name
 REFUSED_EDITS = []          # pdf_pane_replace on a read-only buffer (row 71)
 STARTS = []                 # every Viewer.start, by view id
+sublime.PhantomSet = BufferPhantoms
 L = None                    # the listener instance: reloads.install's
 WIN = Win()
 HOOKS = ["per-view"]        # or "once": the UNREAL once-per-buffer option
@@ -12009,6 +12056,178 @@ def sublime_holds(path, encoding=WESTERN, dirty=False, text=None):
 def file_mark(path):
     """The file's bytes and its date."""
     return read(path), os.stat(path).st_mtime_ns
+
+
+# --------------------------- an heir's pages, once (rig "Master: orphan phantoms")
+
+def word_point(viewer, page=1):
+    """A press over the first text on `page`: (x, y) in the Viewer's layout."""
+    wait_for(lambda: viewer.line_boxes.get(page) is not None, 30)
+    boxes = viewer.line_boxes[page]
+    x_pt, y_pt = (boxes[0] + boxes[2]) / 2.0, (boxes[1] + boxes[3]) / 2.0
+    layout = viewer.layout
+    scale = float(layout.page_size(page)[0]) / float(layout.boxes[page].w_pt)
+    return (viewer._pad + x_pt * scale,
+            layout.offsets()[page] + layout.chrome + y_pt * scale)
+
+
+def as_seen(viewer, page, x, y):
+    """Where the reader presses for that word in the view as Sublime lays it:
+    each page's image as often as the buffer holds it (phantoms belong to the
+    buffer), the first of them pressed."""
+    copies = len(shown(viewer.view.buf)) // max(1, 2 * viewer.n_pages())
+    heights = viewer.layout._page_heights()
+    return x, y + (copies - 1) * sum(heights[:page])
+
+
+EXPECTED = {}
+
+
+def expected_mark(page=1):
+    """The highlight a press on `page`'s first word makes in a tab alone."""
+    if page not in EXPECTED:
+        path = copy_of("alone %d.pdf" % page)
+        view, viewer = open_tab(path)
+        x, y = word_point(viewer, page)
+        P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        wait_for(lambda: viewer.pending, 30)
+        mark_made = viewer.pending[0].annot
+        EXPECTED[page] = (mark_made.page, [tuple(r) for r in mark_made.rects])
+        viewer.undo_mark()
+        view.valid = False
+        viewer.close()
+        run_for(200)
+    return EXPECTED[page]
+
+
+def heir_once(number, road, heir, orphan, path):
+    """The heir laid once: the buffer's pages 2n, the orphan's set empty, and
+    a press where the reader sees a word marks that word."""
+    viewer = V.for_view(heir)
+    n = viewer.n_pages()
+    laid = len(shown(heir.buf))
+    check("row %d %s: the heir's pages laid once (%d phantoms, %d pages)"
+          % (number, road, laid, n), laid == 2 * n and not orphan.ps.phantoms,
+          "laid=%d orphan's=%d" % (laid, len(orphan.ps.phantoms)))
+    want = expected_mark(1)
+    reset_pending = list(viewer.pending)
+    x, y = as_seen(viewer, 1, *word_point(viewer, 1))
+    P.PdfPaneHighlightHereCommand(heir).run(None, {"x": x, "y": y - heir.y})
+    wait_for(lambda: len(viewer.pending) > len(reset_pending), 30)
+    run_for(200)
+    made = [m.annot for m in viewer.pending if m not in reset_pending]
+    got = (made[0].page, [tuple(r) for r in made[0].rects]) if made else None
+    check("row %d %s: a press on a word marks that word" % (number, road),
+          got == want, repr((got, want)))
+
+
+@row(241)
+def _():
+    # The heir by 15g at its activation: Close Selected Tabs over the tab and
+    # another, the clone activated. Revert: the erase through the buffer out
+    # (every page laid twice, the mark a page away).
+    expected_mark(1)
+    reset()
+    path, closed, orphan, heir = survivor("o activation.pdf", marks=False)
+    activate(heir)
+    held, detail = adopted_ok(heir, path, 0)
+    check("row 241 adopted at its activation", held, detail)
+    heir_once(241, "activation", heir, orphan, path)
+
+
+@row(242)
+def _():
+    # The heir by the orphan's poll (_hand_on), no activation.
+    expected_mark(1)
+    reset()
+    path, closed, orphan, heir = survivor("o poll.pdf", marks=False)
+    held, detail = adopted_ok(heir, path, 0)
+    check("row 242 adopted at the orphan's poll", held, detail)
+    heir_once(242, "the poll", heir, orphan, path)
+
+
+@row(243)
+def _():
+    # The heir by a save's pre (adopt(attach_now=False)), its Viewer at the
+    # post, nothing else adopting first.
+    expected_mark(1)
+    reset()
+    with no_event_adoption():
+        path, closed, orphan, heir = survivor("o save.pdf", marks=False)
+        dirty_without_marks(heir)
+        menu_save(heir)
+    settle(heir)
+    check("row 243 adopted at the save's pre, attached at its post",
+          heir.settings().get("pdf_pane_path") == path
+          and V.for_view(heir) is not None)
+    heir_once(243, "a save's pre", heir, orphan, path)
+
+
+@row(244)
+def _():
+    # A plugin reload with an orphan pending: the old generation's shutdown
+    # closes the orphan, and the new one's adoption makes the heir.
+    expected_mark(1)
+    reset()
+    with no_event_adoption():
+        path, closed, orphan, heir = survivor("o reload.pdf", marks=False)
+        reloaded(244, "vouched", "314")
+    activate(heir)
+    held, detail = adopted_ok(heir, path, 0)
+    check("row 244 adopted after the reload", held, detail)
+    heir_once(244, "a reload", heir, orphan, path)
+
+
+@row(245)
+def _():
+    # The controls, a live view's close: the hand-over (ctrl+w, Nein), and a
+    # Reload of a loaded tab: once each, as at master.
+    expected_mark(1)
+    reset()
+    path = copy_of("o handover.pdf")
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    close(view, "nein")
+    sublime.drain()
+    held, detail = adopted_ok(heir, path, 0)
+    check("row 245 the hand-over", held, detail)
+    heir_once(245, "the hand-over", heir, viewer, path)
+
+    reset()
+    path = copy_of("o reload tab.pdf")
+    view, viewer = open_tab(path)
+    P.PdfPaneReloadCommand(view).run(None)
+    run_for(1500)
+    wait_for(lambda: V.for_view(view) is not None
+             and V.for_view(view).layout is not None)
+    run_for(500)
+    laid = len(shown(view.buf))
+    check("row 245 a Reload: its pages laid once", laid
+          == 2 * V.for_view(view).n_pages(), repr(laid))
+
+
+@row(246)
+def _():
+    # Another Viewer of the same buffer, when one closes with its view gone:
+    # its pages are drawn again after the buffer-wide erase. Revert: the erase
+    # without the redraw (that Viewer's pages gone).
+    reset()
+    path = copy_of("o twin.pdf")
+    view, viewer = open_tab(path)
+    twin = clone(view)
+    twin.settings().update({"pdf_pane": True, "pdf_pane_path": path})
+    second = V.Viewer(twin, path, BACKEND)
+    V.VIEWERS[twin.id()] = second
+    second.start(on_error=lambda message: None)
+    wait_for(lambda: second.layout is not None)
+    run_for(500)
+    hookless_close(view, "nein")
+    viewer.close()
+    run_for(300)
+    check("row 246 the twin's own pages still laid after the other closed",
+          len(second.ps.phantoms) == 2 * second.n_pages(),
+          repr(len(second.ps.phantoms)))
+    second.close()
 
 
 # ------------------------------------------------- the once-only option

@@ -1816,6 +1816,14 @@ class Viewer:
             self.ps.update([])
         except Exception:
             pass                    # the view is already gone; nothing to clear
+        # Phantoms belong to the buffer (rig "Phantoms across views", 3/3): a
+        # set bound to a view gone from every window reaches none of them, so
+        # an heir's Viewer would lay every page a second time (rig "Master:
+        # orphan phantoms": the extent doubled, a mark on another page). So
+        # they go by this set's key through a view of the buffer still open,
+        # before an heir pushes -- every road to one closes this Viewer first.
+        if not live(self.view):
+            self._erase_through_the_buffer()
         # The phantoms are gone, so the record of what was pushed must go
         # with them, or apply_phantoms would compare against a list that is
         # no longer up and skip a push it now owes.
@@ -1847,6 +1855,23 @@ class Viewer:
         with self.text_cond:
             self._text_stopped = True
             self.text_cond.notify_all()
+
+    def _erase_through_the_buffer(self):
+        """erase_phantoms is buffer-wide (measured), so this Viewer's key
+        goes from every view of its buffer, through one still open. Another
+        Viewer of the same buffer loses its pages with it, and pushes them
+        again."""
+        try:
+            survivors = live_views(self._shared_key)
+            if not survivors:
+                return
+            survivors[0].erase_phantoms(self.ps.key)
+            for other in list(VIEWERS.values()):
+                if other is not self and other._shared_key == self._shared_key:
+                    other._pushed = None
+                    sublime.set_timeout(other.apply_phantoms, 0)
+        except Exception:
+            traceback.print_exc()
 
     def _hand_on(self):
         """The orphan's own hand-over (C-59), queued by poll() for the UI

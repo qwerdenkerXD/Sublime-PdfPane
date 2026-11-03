@@ -4459,3 +4459,28 @@ class TestAdoptInPlace(unittest.TestCase):
         self.assertNotIn("adopt_loaded", _refs(self.PANE["preview_made_tab"]))
         self.assertIn("preview_made_tab(view)",
                       _code(self.PANE["PdfPaneListener.on_activated"]))
+
+
+class TestAnHeirsPagesOnce(unittest.TestCase):
+    """Phantoms belong to the buffer (rig "Phantoms across views"): a Viewer
+    whose view is gone erases its key through a view still open, in close(),
+    which every road to an heir passes (rig "Master: orphan phantoms")."""
+
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def test_close_erases_through_the_buffer_when_its_view_is_gone(self):
+        code = _code(self.VIEWER["Viewer.close"])
+        self.assertLess(code.index("self.ps.update([])"),
+                        code.index("self._erase_through_the_buffer()"))
+        self.assertIn("if not live(self.view):", code)
+        erase = _code(self.VIEWER["Viewer._erase_through_the_buffer"])
+        self.assertIn("live_views(self._shared_key)", erase)
+        self.assertIn("survivors[0].erase_phantoms(self.ps.key)", erase)
+        self.assertNotIn("self.view.erase_phantoms", erase)
+
+    def test_every_road_to_an_heir_closes_the_old_viewer_first(self):
+        adopt = _code(self.VIEWER["adopt"])
+        self.assertLess(adopt.index("orphan.close()"),
+                        adopt.index("finish_hand_over(view, password)"))
+        self.assertIn("viewer.close()", _code(self.VIEWER["shutdown"]))
+
