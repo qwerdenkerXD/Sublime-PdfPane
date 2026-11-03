@@ -723,8 +723,10 @@ def tab(name, group=0):
 @row(11)
 def _():
     # C2 a: group and index kept. d: the focus on another tab stays, in its own
-    # group or another. Reverts: open_file with no group; set_view_index out;
-    # the focus not put back.
+    # group or another. Beside another group's pair, a lone tab's give back
+    # leaves that pair. Reverts: set_view_index out; the focus not put back;
+    # select_sheets run for a lone tab. open_file's group is a wiring pin here:
+    # the model's set_view_index moves the view whatever group it opened in.
     fresh()
     WIN.groups = 2
     tab("t0.txt")
@@ -754,6 +756,19 @@ def _():
         check("row 11 (d) %s: the reopened view not side by side with it" % label,
               not same_group or selected(WIN).get(group) == [other.id()],
               repr(selected(WIN)))
+
+    fresh()
+    WIN.groups = 2
+    view = sublime_holds(copy_of("beside a pair.pdf"))
+    one = tab("one.txt", group=1)
+    two = tab("two.txt", group=1)
+    select(WIN, view)
+    select(WIN, one, two)
+    WIN.active = view
+    reopened = failing(view)
+    check("row 11 a lone tab beside another group's pair: the pair kept",
+          selected(WIN) == {0: [reopened.id()], 1: sorted([one.id(), two.id()])},
+          repr(selected(WIN)))
 
 
 @row(12)
@@ -821,15 +836,22 @@ def _():
     check("row 13 (e) a panel visible, the focus in the tab: given back",
           view.closed and OPENED and reopened.settings().get("pdf_pane_declined"))
 
-    # The rig's route, c1-rw: open_file from a plugin, the panel focused; F reads
-    # None by the failure; the keyboard is in the reopened view, as Sublime's own.
+    # The rig's route, c1-rw: an open with a panel focused: F reads the widget
+    # before it and None after, since Sublime itself moves the keyboard to the
+    # new tab; so by the failure there is no widget, and it reopens.
     fresh()
     path = copy_of("plugin open.pdf")
     original = read(path)
+    P.findui._FOCUS[("widget", WIN.id())] = 12345
+    before_open = P.findui.focused_widget(WIN)
     view = sublime_holds(path)
+    WIN.active = view
+    P.findui._FOCUS.clear()             # the open took the keyboard
     reopened = failing(view)
-    check("row 13 c1-rw: no widget by then: reopened, the keyboard on it",
-          WIN.active == reopened, repr(WIN.active.id()))
+    check("row 13 c1-rw: F read a widget before the open and none after; "
+          "reopened, the keyboard on it", before_open == 12345
+          and P.findui.focused_widget(WIN) is None and WIN.active == reopened,
+          repr(WIN.active.id()))
     reopened.buf.text, reopened.buf.modified = "q" + reopened.buf.text, True
     check("row 13 c1-rw: a typed key is in the byte view, dirty, the file "
           "unchanged (X-PLUGIN-OPEN)", reopened.is_dirty()
