@@ -1567,7 +1567,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         arriving mid-session (attach it), or a kept tab re-read by Revert,
         Reopen with Encoding or a put-back (K0 only). Synchronous, so the
         tab is dirty again before anything can close it (P3, P13). And a
-        read-back's first read -- the birth's -- which it ends."""
+        read-back's first read -- the birth's -- which it ends. A view that is
+        no PdfPane tab's goes to open_natively, inside this hook, so no frame
+        shows its bytes (P8)."""
         if too_old():
             return
         if V.read_back_in_flight(view):

@@ -267,9 +267,9 @@ def decide(view):
     if subject is not None:
         return PRINT, subject
     if is_tab(view):
-        # A .pdf tab that is not a PdfPane view: the binary tab while
-        # PdfPane opens it, one it gave up on, auto-open off, a clone
-        # whose original closed. Exporting it would print its hex.
+        # A .pdf tab that is not a PdfPane view: one it gave up on, auto-open
+        # off, a clone whose original closed. Exporting it would print its
+        # hex.
         name = view.file_name() or ""
         if name.lower().endswith(".pdf"):
             return SAY, NOT_A_PDFPANE_VIEW % os.path.basename(name)

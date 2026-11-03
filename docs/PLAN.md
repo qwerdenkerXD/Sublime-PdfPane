@@ -446,7 +446,6 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     and `_open_pdf`; **X-PF-DECLINE-HP** a foreign `hide_panel` declines; **X-PF-NATIVE** a native open (File ▸ Open, a
     drop, a side-bar click) of a declined front tab runs no open route, so the decline stays until a switch or Reload;
     **X-PF-TWIN** two tabs of one PDF are separate tabs: declining one and switching to the other asks again;
-    **X-PF-AUTOLIN** auto-open of a linearized locked PDF: its `on_ready` never runs, and the binary tab stays (master).
     **X-PF-OTHER-WINDOW** with a prompt up in window B, an Open or forward search from window A may move B's inner focus
     out of the prompt (unmeasured; one click or Escape to recover, no data at risk);
     **X-PF-PALETTE-OPEN** PdfPane: Open from the palette with our prompt up: the palette's close activates the tab, so
