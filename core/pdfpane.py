@@ -949,13 +949,16 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
         targets = self._targets(path, files, paths, group, index)
         if targets:
             for name in targets:
-                open_at(self.window, name, page)
+                if path is None:
+                    self._open_named(name, page)
+                else:
+                    open_at(self.window, name, page)
             return
 
         view = self.window.active_view()
         current = view.file_name() if view else None
         if current and current.lower().endswith(".pdf"):
-            open_at(self.window, current, page)
+            self._open_named(current, page)
             return
         start = os.path.dirname(current) if current else ""
         sublime.show_input_panel(
@@ -963,6 +966,29 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
             lambda p: open_at(self.window, os.path.expanduser(
                 os.path.expandvars(p.strip().strip('"'))), page),
             None, None)
+
+    def _open_named(self, name, page):
+        """The entry names a PDF (design 2.4): a clean Sublime view of it here
+        becomes its tab, in place, the probe's prompt first so Escape leaves
+        the bytes and the keyboard alone. Anything else opens as today. A page
+        is a forward search's: as today too."""
+        window = self.window
+        if page is not None:
+            return open_at(window, name, page)
+        V.drop_preview_clones(window, name)
+        if V.plain_view(window, name) is None:
+            return open_at(window, name)
+
+        def proceed(password):
+            # A probe may have taken a while, and a prompt longer.
+            plain = V.plain_view(window, name)
+            if plain is None:
+                return V.open_pdf(window, name, password=password)
+            plain.settings().erase("pdf_pane_declined")
+            window.focus_view(plain)
+            adopt_loaded(plain, name, password)
+
+        unlock(window, name, proceed)
 
     def is_visible(self, path=None, files=None, paths=None, group=-1, index=-1,
                    page=None):
@@ -981,8 +1007,20 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
                     or paths is not None
                     or (group is not None and group >= 0))
         if supplied:
+            if path is None and not files and not paths \
+                    and not self._tab_offers(group, index):
+                return False
             return bool(self._targets(path, files, paths, group, index))
         return True
+
+    def _tab_offers(self, group, index):
+        """The tab menu: on a Sublime view of a PDF, or a locked tab. A loaded
+        PdfPane tab has nothing to open (design 2.5)."""
+        tab = self._tab(group, index)
+        if tab is None:
+            return False
+        return _locked_now(tab) or (not tab.settings().get("pdf_pane_path")
+                                    and V.for_view(tab) is None)
 
     def _targets(self, path, files, paths, group, index):
         names = []

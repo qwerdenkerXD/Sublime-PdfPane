@@ -2707,6 +2707,9 @@ class TestTheKeptTab(unittest.TestCase):
         "_close_binary":
             "the view of a .pdf whose tab is elsewhere (N6): open_natively "
             "runs only on an unkeyed one, and adoptable is its guard",
+        "drop_preview_clones":
+            "Sublime's own preview of a buffer another view keeps: unkeyed, "
+            "semi-transient, and clean, by its test",
         "_Check.finish": "the self-check's measuring view, a scratch "
                          "new_file never keyed",
     }
@@ -4386,3 +4389,31 @@ class TestAdoptInPlace(unittest.TestCase):
             "reader.bring_to_front()")]
         self.assertEqual(at, sorted(at))
         self.assertNotIn("set_name", _refs(self.PANE["to_sublime"]))
+
+    def test_the_entry_adopts_through_plain_view_only(self):
+        """Design 2.4, option C: open_at untouched; only the entry adopts, the
+        prompt first, the focus only in proceed, plain_view asked again."""
+        callers = {name for name, node in self.PANE.items()
+                   if "adopt_loaded" in _refs(node)
+                   and name != "adopt_loaded"}
+        self.assertEqual(callers, {"open_natively",
+                                   "PdfPaneOpenCommand._open_named"})
+        self.assertNotIn("adopt_loaded", _refs(self.PANE["open_at"]))
+        code = _code(self.PANE["PdfPaneOpenCommand._open_named"])
+        self.assertEqual(code.count("V.plain_view(window, name)"), 2)
+        self.assertLess(code.index("def proceed"), code.index("window.focus_view"))
+        self.assertIn("unlock(window, name, proceed)", code)
+
+    def test_plain_view_lists_no_transient_view_and_reads_a_name_first(self):
+        code = _code(self.VIEWER["plain_view"])
+        self.assertIn("window.views()", code)
+        self.assertNotIn("include_transient", code)
+        self.assertLess(code.index("shown and"), code.index("names_the_pdf"))
+        for test in ("adoptable(view)", "not view.is_loading()",
+                     "os.path.isfile(name)", "not no_renderer()",
+                     "find_view(window, name) is None"):
+            self.assertIn(test, code)
+
+    def test_no_stays_closed_anywhere(self):
+        for name in _core_files():
+            self.assertNotIn("stays closed", _read(name), name)

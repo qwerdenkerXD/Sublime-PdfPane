@@ -9046,6 +9046,43 @@ def adoptable(view):
             and not view.is_dirty())
 
 
+def plain_view(window, name):
+    """The clean Sublime view of the PDF `name` in `window` that the entry may
+    take over (design 2.4), or None, and then the entry opens as today. Not a
+    transient preview: window.views() does not offer one up. Not discovered yet
+    is not "no renderer" (RT2-1): the first use of a session adopts too."""
+    for view in window.views():
+        shown = view.file_name()
+        if shown and shown.lower().endswith(".pdf") \
+                and savenet.names_the_pdf(shown, name) != "not" \
+                and not view.settings().get("pdf_pane_path") \
+                and for_view(view) is None and adoptable(view) \
+                and not view.is_loading() and os.path.isfile(name) \
+                and not no_renderer() and find_view(window, name) is None:
+            return view
+    return None
+
+
+def drop_preview_clones(window, name):
+    """A right click with the PDF in another group makes a clone first: Sublime's
+    own preview, gone at the next click (NO-RCLICK (f)). Closed here while a view
+    that is not semi-transient stays, so it does not count as another view. A
+    clean buffer only: closing one view of a dirty one asks (NO-TWIN (b))."""
+    for view in window.views():
+        shown = view.file_name()
+        sheet = view.sheet()
+        if not shown or savenet.names_the_pdf(shown, name) == "not" \
+                or sheet is None or not sheet.is_semi_transient() \
+                or view.settings().get("pdf_pane_path") or view.is_dirty():
+            continue
+        for other in buffer_views(view):
+            kept = other.sheet()
+            if other.id() != view.id() and kept is not None \
+                    and not kept.is_semi_transient():
+                view.close()
+                break
+
+
 def blank(view):
     """Empty `view`'s buffer, and leave it read-only: write_buffer's lift."""
     view.set_read_only(False)

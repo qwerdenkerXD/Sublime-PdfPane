@@ -1,6 +1,7 @@
 [
-    // For a PDF that was opened as a binary buffer, because "auto_open_pdfs"
-    // is off or because the tab was restored from a previous session.
+    // For a PDF that Sublime shows itself ("auto_open_pdfs" off, a tab given
+    // back or restored from a previous session), which becomes PdfPane's in
+    // place, or a locked PdfPane tab, which is asked. Hidden on a loaded one.
     // Sublime supplies "group" and "index" for tab context commands, so
     // pdf_pane_open must accept them and resolve the tab they identify rather
     // than the active view.
