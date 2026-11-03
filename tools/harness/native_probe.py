@@ -127,6 +127,9 @@ def _noted_new_file(self, flags=0):
 
 def _noted_focus(self, view):
     WINDOW_CALLS.append("focus_view")
+    # A sheet not selected becomes the selection of its group (P5).
+    if view.id() not in _groups(self).get(view.group, []):
+        _groups(self)[view.group] = [view.id()]
     return _focus(self, view)
 
 
@@ -744,9 +747,13 @@ def _():
         view = sublime_holds(copy_of("focus %d.pdf" % group))
         select(WIN, other)
         WIN.active = other
-        failing(view)
+        reopened = failing(view)
         check("row 11 (d) the focus on another tab %s stays" % label,
               WIN.active == other, repr(WIN.active.id()))
+        same_group = group == reopened.group
+        check("row 11 (d) %s: the reopened view not side by side with it" % label,
+              not same_group or selected(WIN).get(group) == [other.id()],
+              repr(selected(WIN)))
 
 
 @row(12)
