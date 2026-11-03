@@ -4400,7 +4400,7 @@ class TestAdoptInPlace(unittest.TestCase):
                                    "PdfPaneOpenCommand._open_named"})
         self.assertNotIn("adopt_loaded", _refs(self.PANE["open_at"]))
         code = _code(self.PANE["PdfPaneOpenCommand._open_named"])
-        self.assertEqual(code.count("V.plain_view(window, name)"), 2)
+        self.assertEqual(code.count("V.plain_view(window, name, closing)"), 2)
         self.assertLess(code.index("def proceed"), code.index("window.focus_view"))
         self.assertIn("unlock(window, name, proceed)", code)
 
@@ -4408,8 +4408,8 @@ class TestAdoptInPlace(unittest.TestCase):
         code = _code(self.VIEWER["plain_view"])
         self.assertIn("window.views()", code)
         self.assertNotIn("include_transient", code)
-        self.assertLess(code.index("shown and"), code.index("names_the_pdf"))
-        for test in ("adoptable(view)", "not view.is_loading()",
+        self.assertLess(code.index("shown"), code.index("names_the_pdf"))
+        for test in ("adoptable(view, closing)", "not view.is_loading()",
                      "os.path.isfile(name)", "not no_renderer()",
                      "find_view(window, name) is None"):
             self.assertIn(test, code)

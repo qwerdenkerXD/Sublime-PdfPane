@@ -1070,13 +1070,13 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
         window = self.window
         if page is not None:
             return open_at(window, name, page)
-        V.drop_preview_clones(window, name)
-        if V.plain_view(window, name) is None:
+        closing = V.drop_preview_clones(window, name)
+        if V.plain_view(window, name, closing) is None:
             return open_at(window, name)
 
         def proceed(password):
             # A probe may have taken a while, and a prompt longer.
-            plain = V.plain_view(window, name)
+            plain = V.plain_view(window, name, closing)
             if plain is None:
                 return V.open_pdf(window, name, password=password)
             plain.settings().erase("pdf_pane_declined")

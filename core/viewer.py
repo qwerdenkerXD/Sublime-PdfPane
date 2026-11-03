@@ -9040,26 +9040,32 @@ def pdfpane_buffer(view):
     return None
 
 
-def adoptable(view):
+def adoptable(view, closing=()):
     """May a load of `view` empty it (design 2.1, N5)? It is no PdfPane
     buffer's by the save guard's own test, nothing else shows the buffer, and
     nothing in it is unsaved. Never blank a shared or dirty buffer, nor a
-    scratch one: it never reads dirty, whatever another plugin typed in it."""
-    return (pdfpane_buffer(view) is None and len(buffer_views(view)) == 1
+    scratch one: it never reads dirty, whatever another plugin typed in it.
+    `closing`: ids of views just closed, which the buffer may still list in this
+    tick (R17; rig k5-f)."""
+    others = [other for other in buffer_views(view)
+              if other.id() != view.id() and other.id() not in closing]
+    return (pdfpane_buffer(view) is None and not others
             and not view.is_dirty() and not view.is_scratch())
 
 
-def plain_view(window, name):
+def plain_view(window, name, closing=()):
     """The clean Sublime view of the PDF `name` in `window` that the entry may
     take over (design 2.4), or None, and then the entry opens as today. Not a
     transient preview: window.views() does not offer one up. Not discovered yet
-    is not "no renderer" (RT2-1): the first use of a session adopts too."""
+    is not "no renderer" (RT2-1): the first use of a session adopts too.
+    `closing`: what drop_preview_clones has just closed."""
     for view in window.views():
         shown = view.file_name()
-        if shown and shown.lower().endswith(".pdf") \
+        if view.id() not in closing and shown \
+                and shown.lower().endswith(".pdf") \
                 and savenet.names_the_pdf(shown, name) != "not" \
                 and not view.settings().get("pdf_pane_path") \
-                and for_view(view) is None and adoptable(view) \
+                and for_view(view) is None and adoptable(view, closing) \
                 and not view.is_loading() and os.path.isfile(name) \
                 and not no_renderer() and find_view(window, name) is None:
             return view
@@ -9103,12 +9109,16 @@ def viewing_here(window, name):
 def drop_preview_clones(window, name):
     """A right click with the PDF in another group makes a clone first (NO-RCLICK
     (f)): closed here, so it does not count as another view. A clean buffer only:
-    closing one view of a dirty one asks (NO-TWIN (b))."""
+    closing one view of a dirty one asks (NO-TWIN (b)). The ids it closed: the
+    buffer may still list them in this tick, so plain_view is told."""
+    closed = []
     for view in window.views():
         shown = view.file_name()
         if shown and savenet.names_the_pdf(shown, name) != "not" \
                 and preview_clone(view) and not view.is_dirty():
+            closed.append(view.id())
             view.close()
+    return closed
 
 
 def blank(view):

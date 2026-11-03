@@ -71,8 +71,10 @@ def _close(self, on_close=None):
     L.on_pre_close(self)
     if self in self.win.views_:
         self.win.views_.remove(self)
-    if self in self.buf.views:
-        self.buf.views.remove(self)
+    # Buffer.views() still lists it until a later tick (R17's lingering; rig k5-f's
+    # shape, 3/3: what the same tick reads of the buffer counts a closed view).
+    sublime.set_timeout(lambda: self in self.buf.views
+                        and self.buf.views.remove(self), 0)
     for chosen in _groups(self.win).values():
         if self.id() in chosen:
             chosen.remove(self.id())
