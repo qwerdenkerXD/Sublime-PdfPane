@@ -2200,6 +2200,36 @@ def _():
           ok and view.settings().get("pdf_pane_path") == path, repr(ok))
 
 
+@row(56)
+def _():
+    # The review of C5's 71: a locked tab with a mark and no other view: Open as
+    # Text's stale pick and the palette's say why, truly: no "another view". Revert:
+    # its row read as "locked, shared".
+    fresh()
+    path = encrypted("locked marked line.pdf")
+    view = restored(path, 1, clean=False)
+    WIN.active = tab("other.txt")
+    rebuilt()
+    wait_for(lambda: view.id() in V._locked, 20)
+    run_for(200)
+    want = ("PdfPane: locked marked line.pdf needs its password before its mark can "
+            "be written -- PdfPane: Reload asks for it")
+    check("row 56 its own row, Open shown", P.side_bar_row(WIN, path)
+          == "locked, marked" and shown(path) == (True, False), repr(shown(path)))
+    del STATUS[:]
+    text_entry(files=[path])
+    check("row 56 the side bar's stale pick: the true line", STATUS[-1:] == [want],
+          repr(STATUS[-1:]))
+    WIN.active = view
+    del STATUS[:]
+    text_entry()
+    sublime.drain()
+    check("row 56 the palette's: the true line, the tab and its mark kept",
+          STATUS[-1:] == [want] and not view.closed and unwritten(view) == 1,
+          repr(STATUS[-1:]))
+    PANELS.up and PANELS.cancel()
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

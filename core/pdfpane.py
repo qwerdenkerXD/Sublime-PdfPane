@@ -959,7 +959,7 @@ def side_bar_row(window, path):
         if V.stuck(keyed):
             return "stuck"
         if not V.may_close(keyed):
-            return "locked, shared" if _locked_now(keyed) else "marked"
+            return "locked, marked" if _locked_now(keyed) else "marked"
         if not V.alone_on_buffer(keyed):
             return "locked, shared" if _locked_now(keyed) else "shared"
         return "locked" if _locked_now(keyed) else "keyed"
@@ -981,7 +981,7 @@ def side_bar_entries(window, path, auto=None):
         return {TEXT_ENTRY} if auto else set()
     if row == "locked":
         return {TEXT_ENTRY, OPEN_ENTRY} if auto else {OPEN_ENTRY}
-    if row == "locked, shared" or row == "sublime":
+    if row in ("locked, marked", "locked, shared", "sublime"):
         return {OPEN_ENTRY}
     return set()
 
@@ -1001,6 +1001,9 @@ def why_not(window, path, entry):
     if row == "marked":
         return ("PdfPane: %s has a mark not yet written -- save it or undo it "
                 "first" % name)
+    if row == "locked, marked":
+        return ("PdfPane: %s needs its password before its mark can be written "
+                "-- PdfPane: Reload asks for it" % name)
     if row in ("shared", "locked, shared"):
         return "PdfPane: %s has another view open -- close that first" % name
     if row == "sublime":
