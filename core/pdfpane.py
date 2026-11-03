@@ -943,7 +943,7 @@ def side_bar_row(window, path):
         if V.stuck(keyed):
             return "stuck"
         if not V.may_close(keyed):
-            return "marked"
+            return "locked, shared" if _locked_now(keyed) else "marked"
         if not V.alone_on_buffer(keyed):
             return "locked, shared" if _locked_now(keyed) else "shared"
         return "locked" if _locked_now(keyed) else "keyed"

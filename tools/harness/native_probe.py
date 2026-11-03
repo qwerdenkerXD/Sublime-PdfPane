@@ -1861,6 +1861,28 @@ def _():
     second.views_[:] = []
 
 
+@row(41)
+def _():
+    # The review of C4's 61, 2.5 row 3: a locked tab with a mark offers Open in
+    # PdfPane, on and off; Open as Text stays refused. Revert: marked judged before
+    # locked.
+    fresh()
+    path = encrypted("locked marked.pdf")
+    view = restored(path, 1, clean=False)
+    WIN.active = tab("other.txt")
+    rebuilt()
+    wait_for(lambda: view.id() in V._locked, 20)
+    run_for(200)
+    check("row 41 the plant: locked, with a mark, no Viewer",
+          P._locked_now(view) and unwritten(view) == 1)
+    with auto(True):
+        on = shown(path)
+    with auto(False):
+        off = shown(path)
+    check("row 41 locked with a mark: Open shown, Open as Text not, on and off",
+          on == (True, False) and off == (True, False), repr((on, off)))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
