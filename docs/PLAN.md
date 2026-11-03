@@ -543,7 +543,9 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   zoom for the buffer, and his text files left alone -- Sublime's own font-size change writes Preferences, every view's.
   *All text on this page* copies the clone's page, and its line shows in the clone too. Split View copies none of PdfPane's view
   settings (measured: no `context_menu`, the scheme Mariana, the gutter on). Rows 61-70 of `native_probe.py`; its side-bar helper
-  is `side_bar()` now, which had shadowed the model's `shown()`. **Residues:** X-CLONE-WIDTH, -ZOOM, -FIND, -NAV, -STATUS,
+  is `side_bar()` now, which had shadowed the model's `shown()`. In savenet_probe's model `has()` answers for his Preferences
+  too, so row 163 reads the view's own layer; `twin()` (rows 39, 41, 157, 165b) plants its second Viewer past `attach`'s new
+  check, its state UNREAL since R28. **Residues:** X-CLONE-WIDTH, -ZOOM, -FIND, -NAV, -STATUS,
   -MENU, -UNDO-LOAD, -WINDOW; -LINK only if NO-CLONE2 (e) says no (as built, a link clicked in a clone moves the tab), -PREVIEW
   only if (f) shows it. **X-CLONE-LOCKED** (a clone of a locked tab shows blank lines and offers nothing, and activating it asks
   for no password: the line is on the tab). **X-HEIR-REDRAW** (on *Nein* or *Ja* with a clone open, the old Viewer's close erases
