@@ -309,20 +309,45 @@ def _give_back(view, path, message, unlockable=True):
     V._open_failed(view, path, message, unlockable, closer=to_sublime)
 
 
-def to_sublime(view, path):
+def to_sublime(view, path, asked=False):
     """Close `view` and open `path` as Sublime would, declined, so its on_load
-    leaves it alone. Synchronous inside close()'s callback, so a lone window
-    lives and no reload comes between (P5, NO-LONE). K2 is asked here, so no
-    later caller goes round it. Its place, selection and focus are C2's."""
+    leaves it alone: at its group and index, with the selection it was part of,
+    the keyboard where it was and the reader's window in front (P5, P5b,
+    P18). K2 is asked here, so no later caller goes round it. Everything after
+    the close is synchronous inside close()'s callback, so a lone window lives
+    and no reload comes between (NO-LONE). `asked`: he asked for this view, so
+    the focus stays on it, as Sublime's open would leave it.
+
+    A selection is read at the callback's first line: any later, the open has
+    collapsed it (P5b-sel), and every group's, since select_sheets sets them
+    all. open_file takes the focus and raises its window, so both go back."""
     if not V.may_close(view):
         return V._kept(view, path, "it holds marks not yet written")
     window = view.window()
+    group, index = window.get_view_index(view)
+    sheet_id = view.sheet().id()
+    in_group = {sheet.id() for sheet in window.selected_sheets_in_group(group)}
+    was_multi = sheet_id in in_group and len(in_group) > 1
+    active = window.active_view()
+    focus = None if asked or active is None or active.id() == view.id() \
+        else active
+    reader = sublime.active_window()
 
     def closed(did_close):
         if not did_close:
             return V._kept(view, path, "the tab would not close")
-        reopened = window.open_file(path)
+        selection = [sheet for each in range(window.num_groups())
+                     for sheet in window.selected_sheets_in_group(each)] \
+            if was_multi else []
+        reopened = window.open_file(path, 0, group)
         reopened.settings().set("pdf_pane_declined", True)
+        window.set_view_index(reopened, group, index)
+        if was_multi:
+            window.select_sheets(selection + [reopened.sheet()])
+        if focus is not None and V.live(focus):
+            window.focus_view(focus)
+        if reader is not None and reader.id() != window.id():
+            reader.bring_to_front()
 
     view.set_scratch(True)
     view.close(closed)

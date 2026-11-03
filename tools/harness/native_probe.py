@@ -17,7 +17,11 @@ in order to fail (F5). native-open/build/reverts_table.py runs them:
   * open_file: a view in its read, loading and read-only, clean (E1's control),
     then its first read's on_load, which holds a setting set meanwhile (P4);
   * a close with no reopen in its callback loses a lone window (NO-LONE);
-  * an edit promotes a preview (P1).
+  * an edit promotes a preview (P1);
+  * groups and the selection: open_file takes the focus, collapses its group's
+    selection and raises its window, set_view_index collapses it too (P5, P18);
+    select_sheets sets every group's (P5b-sel); an open dismisses a quick panel
+    (W4).
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 native_probe.py [ROW ...]
@@ -68,6 +72,9 @@ def _close(self, on_close=None):
         self.win.views_.remove(self)
     if self in self.buf.views:
         self.buf.views.remove(self)
+    for chosen in _groups(self.win).values():
+        if self.id() in chosen:
+            chosen.remove(self.id())
     self.closed = True
     L.on_close(self)
     if on_close is not None:
@@ -126,14 +133,87 @@ def _noted_focus(self, view):
 OPENED = []
 
 
+def _groups(self):
+    return self.__dict__.setdefault("selected", {})
+
+
+def _in_group(self, group):
+    return [view for view in self.views_ if view.group == group]
+
+
+def _get_view_index(self, view):
+    return view.group, _in_group(self, view.group).index(view)
+
+
+def _set_view_index(self, view, group, index):
+    self.views_.remove(view)
+    view.group = group
+    peers = _in_group(self, group)
+    at = self.views_.index(peers[index]) if index < len(peers) \
+        else len(self.views_)
+    self.views_.insert(at, view)
+    _groups(self)[group] = [view.id()]      # P5: it undoes a selection
+
+
+def _selected_sheets_in_group(self, group):
+    chosen = _groups(self).get(group, [])
+    return [view.sheet() for view in _in_group(self, group)
+            if view.id() in chosen]
+
+
+def _select_sheets(self, sheets):
+    chosen = {sheet.id() for sheet in sheets}
+    for group in range(self.groups):
+        _groups(self)[group] = [view.id() for view in _in_group(self, group)
+                                if view.id() in chosen]
+
+
+def _bring_to_front(self):
+    sublime._windows.remove(self)
+    sublime._windows.insert(0, self)
+
+
+def _show_quick_panel(self, *args, **kwargs):
+    self.quick_up = True
+
+
+def select(window, *views):
+    """He selects `views`, in their groups."""
+    for group in {view.group for view in views}:
+        _groups(window)[group] = [view.id() for view in views
+                                  if view.group == group]
+
+
+def selected(window):
+    return {group: sorted(ids) for group, ids in _groups(window).items() if ids}
+
+
+View.group = 0
+Win.groups = 1
+Win.quick_up = False
+Win.num_groups = lambda self: self.groups
+Win.get_view_index = _get_view_index
+Win.set_view_index = _set_view_index
+Win.selected_sheets_in_group = _selected_sheets_in_group
+Win.select_sheets = _select_sheets
+Win.bring_to_front = _bring_to_front
+Win.show_quick_panel = _show_quick_panel
+
+
 def _open_file(self, path, flags=0, group=-1):
-    """Sublime's own open: its read in flight, then the first read's on_load."""
+    """Sublime's own open: its read in flight, then the first read's on_load.
+    It takes the focus and raises its window (P5, P18), collapses its group's
+    selection (P5b-sel) and dismisses a quick panel (W4)."""
     OPENED.append(path)
+    self.quick_up = False
+    _bring_to_front(self)
     buf = Buf(path, "", modified=False, scratch=False)
     buf.state = ("read", path)
     buf.read_only = buf.loading = True
     buf.encoding_read, buf.hexadecimal = WESTERN, False
     view = View(buf, self)
+    view.group = max(group, 0)
+    _groups(self)[view.group] = [view.id()]
 
     def lands():
         if view.valid and not view.closed:
@@ -159,6 +239,8 @@ def prepared_order():
 
 def fresh():
     reset()
+    WIN.groups, WIN.quick_up = 1, False
+    WIN.__dict__.pop("selected", None)
     del CALLS[:], WINDOW_CALLS[:], OPENED[:]
     LONE_LOST[0] = EMPTY_CLOSES[0] = False
     del STARTS[:]
@@ -187,6 +269,10 @@ def opens(name, arm="a click", source=FIXTURE, encoding=WESTERN, data=None):
     buf.encoding_read, buf.hexadecimal = encoding, encoding == HEX
     view = View(buf, WIN)
     view.semi = arm != "File > Open"
+    if arm.startswith("a shift"):
+        select(WIN, anchor, view)
+    else:
+        select(WIN, view)
     if arm in ("a click", "a ctrl+click", "File > Open"):
         activate(view)
     elif arm == "a shift+click above":
@@ -612,6 +698,203 @@ def _():
           and not view.settings().get("pdf_pane_path"), repr(view.closed))
     sublime._windows.remove(second)
     second.views_[:] = []
+
+
+def failing(view):
+    """`view`, read, fails its adoption: _give_back's road, to its reopen."""
+    BACKEND.geometry_fails = True
+    L.on_load(view)
+    wait_for(lambda: OPENED, 10)
+    BACKEND.geometry_fails = False
+    run_for(200)
+    return [v for v in WIN.views_ if v.file_name() == view.file_name()
+            and not v.closed][0]
+
+
+def tab(name, group=0):
+    view = View(Buf(os.path.join(folder(), name), "text\n"), WIN)
+    view.group = group
+    return view
+
+
+@row(11)
+def _():
+    # C2 a: group and index kept. d: the focus on another tab stays, in its own
+    # group or another. Reverts: open_file with no group; set_view_index out;
+    # the focus not put back.
+    fresh()
+    WIN.groups = 2
+    tab("t0.txt")
+    tab("t1.txt", group=1)
+    view = sublime_holds(copy_of("place.pdf"))
+    view.group = 1
+    tab("t2.txt", group=1)
+    select(WIN, view)
+    WIN.active = view
+    reopened = failing(view)
+    check("row 11 (a) group and index kept", WIN.get_view_index(reopened) == (1, 1)
+          and reopened.id() != view.id(), repr(WIN.get_view_index(reopened)))
+    check("row 11 (a) the keyboard, on this tab, stays on it (not moved)",
+          WIN.active == reopened, repr(WIN.active.id()))
+
+    for label, group in (("in its group", 0), ("in another group", 1)):
+        fresh()
+        WIN.groups = 2
+        other = tab("focus.txt", group=group)
+        view = sublime_holds(copy_of("focus %d.pdf" % group))
+        select(WIN, other)
+        WIN.active = other
+        failing(view)
+        check("row 11 (d) the focus on another tab %s stays" % label,
+              WIN.active == other, repr(WIN.active.id()))
+
+
+@row(12)
+def _():
+    # C2 b: a shift pair, the focus in group 2: both groups' selections kept
+    # (W2). c: two given back in one tick (W12). Reverts: only this group's
+    # selection read; the read after open_file (it has collapsed).
+    fresh()
+    WIN.groups = 2
+    anchor = tab("anchor.txt")
+    view = sublime_holds(copy_of("pair.pdf"))
+    there = tab("there.txt", group=1)
+    select(WIN, anchor, view)
+    select(WIN, there)
+    WIN.active = there
+    reopened = failing(view)
+    check("row 12 (b) a pair, the focus in group 2: both groups' selections kept",
+          selected(WIN) == {0: sorted([anchor.id(), reopened.id()]),
+                            1: [there.id()]} and WIN.active == there,
+          repr((selected(WIN), WIN.active.id())))
+
+    fresh()
+    anchor = tab("anchor.txt")
+    first = sublime_holds(copy_of("one.pdf"))
+    second = sublime_holds(copy_of("two.pdf"))
+    select(WIN, anchor, first, second)
+    WIN.active = anchor
+    P.to_sublime(first, first.file_name())
+    P.to_sublime(second, second.file_name())
+    names = sorted(os.path.basename(v.file_name())
+                   for v in WIN.views_ if v.id() in selected(WIN).get(0, []))
+    check("row 12 (c) two in one tick: the whole selection kept, the focus too",
+          names == ["anchor.txt", "one.pdf", "two.pdf"] and WIN.active == anchor,
+          repr((names, WIN.active.id())))
+    run_for(200)
+
+
+@row(13)
+def _():
+    # C2 e: a widget focused: kept, its line, no reopen; a panel merely visible,
+    # the focus in the tab: given back (G-14). After C1's rig: on a plugin's
+    # open_file Sublime has moved the keyboard, so F reads None and it reopens: a
+    # typed key is in the byte view, and C0''s dirty arm guards its save. Reverts:
+    # the F test out; a visible panel counted.
+    fresh()
+    P.findui._FOCUS[("widget", WIN.id())] = 12345
+    view = sublime_holds(copy_of("widget.pdf"))
+    BACKEND.geometry_fails = True
+    L.on_load(view)
+    wait_for(lambda: "could not open" in view.get_status("pdfpane_err") or OPENED,
+             10)
+    BACKEND.geometry_fails = False
+    P.findui._FOCUS.clear()
+    check("row 13 (e) a widget focused: kept, the line, no reopen", not OPENED
+          and not view.closed and view.settings().get("pdf_pane_path")
+          and "could not open" in view.get_status("pdfpane_err"), repr(OPENED))
+
+    fresh()
+    WIN.other_panel = "console"
+    view = sublime_holds(copy_of("visible panel.pdf"))
+    reopened = failing(view)
+    WIN.other_panel = None
+    check("row 13 (e) a panel visible, the focus in the tab: given back",
+          view.closed and OPENED and reopened.settings().get("pdf_pane_declined"))
+
+    # The rig's route, c1-rw: open_file from a plugin, the panel focused; F reads
+    # None by the failure; the keyboard is in the reopened view, as Sublime's own.
+    fresh()
+    path = copy_of("plugin open.pdf")
+    original = read(path)
+    view = sublime_holds(path)
+    reopened = failing(view)
+    check("row 13 c1-rw: no widget by then: reopened, the keyboard on it",
+          WIN.active == reopened, repr(WIN.active.id()))
+    reopened.buf.text, reopened.buf.modified = "q" + reopened.buf.text, True
+    check("row 13 c1-rw: a typed key is in the byte view, dirty, the file "
+          "unchanged (X-PLUGIN-OPEN)", reopened.is_dirty()
+          and reopened.buf.text.startswith("q") and read(path) == original,
+          repr(reopened.is_dirty()))
+
+
+@row(14)
+def _():
+    # C2 f: the reader in window B: B in front (P18). g: no renderer: the offer
+    # after the reopen, so the open does not dismiss it (W4). Reverts:
+    # bring_to_front out; the offer before the give back.
+    fresh()
+    second = Win()
+    view = sublime_holds(copy_of("reader.pdf"))
+    WIN.active = view
+    _bring_to_front(second)
+    failing(view)
+    check("row 14 (f) the reader in another window: that window in front",
+          sublime.active_window() is second, repr(sublime.active_window().id()))
+    _bring_to_front(WIN)
+    sublime._windows.remove(second)
+    second.views_[:] = []
+
+    fresh()
+    saved = V._discovery_started, P._offered_disable
+    V._backend, V._backend_error, V._discovery_started = None, None, True
+    P._offered_disable = False
+    try:
+        path, view, at_return = opens("no renderer offer.pdf")
+        V._discovered(None, "none here")
+        sublime.drain()
+        check("row 14 (g) no renderer found after the blank: the offer stands, "
+              "over the reopen", OPENED == [path] and WIN.quick_up
+              and P._offered_disable, repr((OPENED, WIN.quick_up)))
+    finally:
+        V._backend, V._backend_error = BACKEND, None
+        V._discovery_started, P._offered_disable = saved
+    run_for(200)
+
+
+@row(15)
+def _():
+    # C2 h: a shift+clicked failure, both directions (NO-FOCUS (a)): the pair
+    # kept; below, the reopened view has the keyboard; above, the anchor keeps
+    # it. `asked`: on the new view, whatever had it. Reverts: `asked` read for
+    # nothing; was_multi out.
+    for arm in ("a shift+click below", "a shift+click above"):
+        fresh()
+        BACKEND.geometry_fails = True
+        path, view, at_return = opens("failed %s.pdf" % arm[-5:], arm)
+        wait_for(lambda: OPENED, 10)
+        BACKEND.geometry_fails = False
+        run_for(200)
+        reopened = [v for v in WIN.views_ if v.file_name() == path][0]
+        anchor = [v for v in WIN.views_
+                  if (v.file_name() or "").endswith("anchor.txt")][0]
+        check("row 15 (h) %s: the pair kept" % arm,
+              selected(WIN).get(0) == sorted([anchor.id(), reopened.id()]),
+              repr(selected(WIN)))
+        keyboard = reopened if arm.endswith("below") else anchor
+        check("row 15 (h) %s: the keyboard on %s" % (
+            arm, "the reopened view" if arm.endswith("below") else "the anchor"),
+            WIN.active == keyboard, repr(WIN.active.id()))
+
+    fresh()
+    other = tab("other.txt")
+    view = sublime_holds(copy_of("asked.pdf"))
+    WIN.active = other
+    P.to_sublime(view, view.file_name(), asked=True)
+    run_for(200)
+    reopened = [v for v in WIN.views_ if v.file_name().endswith("asked.pdf")][0]
+    check("row 15 asked: the focus on the new view, as Sublime's open leaves it",
+          WIN.active == reopened, repr(WIN.active.id()))
 
 
 # ------------------------------------------------------------------------ run

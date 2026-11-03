@@ -500,6 +500,9 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   base he could type into it). **X-LOCK-RELOAD** (Escape on a locked tab in front, then a plugin reload: asked again, §2.8; the
   decline does not cross a generation). **X-CLONE-WAIT** (a clone made during the wait, then a failed load: the heir takes the
   keys and is kept with its line, and `pdf_pane_declined` lands where nothing reads it; harmless, read and not run).
+  **X-PLUGIN-OPEN** (rig c1-rw; a plugin's `open_file` only, with a panel focused: Sublime moves the keyboard to the new tab, so
+  F reads no widget by the failure and the give back reopens: a typed key is in the byte view, dirty, the file unchanged, and a
+  save of it rewrites the PDF as Sublime saves any binary it shows as text (X-SUBLIME-TEXTSAVE). No route by real clicks was found).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

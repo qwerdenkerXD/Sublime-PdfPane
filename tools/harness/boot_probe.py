@@ -488,6 +488,11 @@ class Window:
         self.input_view = View(None, None)
         self.panel = None
     def id(self): return 1
+    def num_groups(self): return 1
+    def get_view_index(self, view): return 0, self._views.index(view)
+    def set_view_index(self, view, group, index): pass
+    def selected_sheets_in_group(self, group): return []
+    def bring_to_front(self): pass
     def open_file(self, path, flags=0, group=-1):
         view = View(self, None)
         view._file = path

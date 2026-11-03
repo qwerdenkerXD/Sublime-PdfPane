@@ -4308,7 +4308,7 @@ class TestTheSurvivorWaitsForTheRead(unittest.TestCase):
 
 
 class TestAdoptInPlace(unittest.TestCase):
-    """C1 (design 2.1, 2.2, 2.3)."""
+    """C1 and C2 (design 2.1, 2.2, 2.3)."""
 
     PANE = _defs(_tree("pdfpane.py"))
     VIEWER = _defs(_tree("viewer.py"))
@@ -4369,6 +4369,20 @@ class TestAdoptInPlace(unittest.TestCase):
         # road (review of C1, F3).
         self.assertLess(code.index("view.set_scratch(True)"),
                         code.index("view.close(closed)"))
-        self.assertIn("window.open_file(path)", code)
+        self.assertIn("window.open_file(path, 0, group)", code)
         self.assertNotIn("set_timeout", code)
         self.assertIn("pdf_pane_declined", code)
+
+    def test_the_reads_of_a_give_back_are_in_their_order(self):
+        """P5b-sel: the selection before the open; the place, the selection,
+        the focus and the window after it, in that order."""
+        code = _code(self.PANE["to_sublime"])
+        at = [code.index(step) for step in (
+            "window.get_view_index(view)", "window.active_view()",
+            "sublime.active_window()", "window.selected_sheets_in_group(each)",
+            "window.open_file(path, 0, group)",
+            "window.set_view_index(reopened, group, index)",
+            "window.select_sheets(", "window.focus_view(focus)",
+            "reader.bring_to_front()")]
+        self.assertEqual(at, sorted(at))
+        self.assertNotIn("set_name", _refs(self.PANE["to_sublime"]))
