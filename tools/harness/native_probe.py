@@ -1846,7 +1846,8 @@ def _():
     check("row 40 (h) both semi-transient: another view, row 3 (X-RCLICK-SEMI)",
           shown(path) == (False, False), repr(shown(path)))
 
-    # A PDF open only in another window is "no view" here (C0-7, P9).
+    # A PDF open only in another window is "no view" here (C0-7, P9): Open as Text
+    # in window B opens here, and A's tab stays. Off, row 1 reads Open here.
     fresh()
     second = Win()
     path = copy_of("r other window.pdf")
@@ -1854,10 +1855,17 @@ def _():
     _bring_to_front(WIN)
     check("row 40 open only in another window: row 1 here",
           shown(path) == (False, True), repr(shown(path)))
+    with auto(False):
+        check("row 40 and auto-off: row 1 here, Open", shown(path) == (True, False),
+              repr(shown(path)))
     text_entry(files=[path])
     run_for(200)
-    check("row 40 and its tab there is not closed", not tab_there.closed
-          and V.for_view(tab_there) is viewer, repr(tab_there.closed))
+    here = [v for v in WIN.views_ if v.file_name() == path and not v.closed]
+    check("row 40 Open as Text in this window: a view here, declined; that window's "
+          "tab open, its Viewer alive", not tab_there.closed
+          and V.for_view(tab_there) is viewer and len(here) == 1
+          and here[0].settings().get("pdf_pane_declined"),
+          repr((tab_there.closed, here)))
     sublime._windows.remove(second)
     second.views_[:] = []
 
