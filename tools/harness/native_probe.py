@@ -2230,6 +2230,24 @@ def _():
     PANELS.up and PANELS.cancel()
 
 
+@row(57)
+def _():
+    # The review of C5's 73: the file deleted between the row and Enter: the preview
+    # stays Sublime's, its text there, the mark gone. Revert: isfile out (the last
+    # copy blanked).
+    fresh()
+    path, view = goto_row("gone at enter.pdf")
+    os.remove(path)
+    view.transient = False
+    text = view.buf.text
+    activate(view)
+    run_for(200)
+    check("row 57 its file gone at Enter: its text kept, unkeyed, the mark gone",
+          view.buf.text == text and not view.settings().get("pdf_pane_path")
+          and not view.settings().get("pdf_pane_previewed") and not CALLS,
+          repr(view.settings().get("pdf_pane_path")))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

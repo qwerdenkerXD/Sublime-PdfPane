@@ -4453,6 +4453,8 @@ class TestAdoptInPlace(unittest.TestCase):
         self.assertLess(made.index("get('pdf_pane_previewed')"),
                         made.index("erase('pdf_pane_previewed')"))
         self.assertLess(made.index("erase('pdf_pane_previewed')"),
+                        made.index("os.path.isfile("))
+        self.assertLess(made.index("os.path.isfile("),
                         made.index("open_natively(view)"))
         self.assertNotIn("adopt_loaded", _refs(self.PANE["preview_made_tab"]))
         self.assertIn("preview_made_tab(view)",

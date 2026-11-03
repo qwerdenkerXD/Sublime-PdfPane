@@ -276,10 +276,12 @@ def preview_made_tab(view):
     """on_activated: Enter made a transient preview a tab (NO-GOTO: the same view,
     activated, with no on_load), so open_natively's rules run now: one still
     transient is marked again there. Only for a view its on_load marked: an old
-    byte tab's activation does nothing."""
+    byte tab's activation does nothing. A preview whose file has gone since stays
+    Sublime's: its buffer is the last copy."""
     if view.settings().get("pdf_pane_previewed"):
         view.settings().erase("pdf_pane_previewed")
-        open_natively(view)
+        if os.path.isfile(view.file_name() or ""):
+            open_natively(view)
 
 
 def adopt_loaded(view, path, password=None):
