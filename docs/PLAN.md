@@ -493,6 +493,13 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   **A carried place, at the base too:** a read landing before a new generation's first good tick loses the carried place,
   since `_rewrite_buffer` takes `last_anchor`, None until then (class 3, the scroll position only; it needs a host stalled for
   about a second).
+  **For C3:** `to_sublime` on a marked, loaded tab goes to `V._kept`, which closes a working Viewer and says "could not open": a
+  direct *Open as Text* must not go through this as written.
+  **Residues, each declared:** **X-NO-FILE-PDF** (a `.pdf` with no file there, `subl new.pdf` or a deleted Open Recent entry, if
+  Sublime gives `on_load` there, which the rig reads: adopted read-only, with the true line "X is not there right now"; at the
+  base he could type into it). **X-LOCK-RELOAD** (Escape on a locked tab in front, then a plugin reload: asked again, §2.8; the
+  decline does not cross a generation). **X-CLONE-WAIT** (a clone made during the wait, then a failed load: the heir takes the
+  keys and is kept with its line, and `pdf_pane_declined` lands where nothing reads it; harmless, read and not run).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

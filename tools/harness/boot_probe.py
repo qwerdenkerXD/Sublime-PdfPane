@@ -2808,8 +2808,8 @@ elif ROUTE == "adopted-late":
     # once, keyed and blank, when a reload stops that generation: its queued
     # work dies with it, and the new generation's rebuild attaches it: one
     # Viewer, the same view. (2) One whose prompt he cancelled stays, keyed,
-    # and is the kept tab it is across a reload: asked while in front (2.8, T1),
-    # and in no other way. (3) One that fails comes back as Sublime's view,
+    # and is the kept tab it is across a reload: asked while in front (2.8, T1,
+    # his Escape's decline ending with the generation), and in no other way. (3) One that fails comes back as Sublime's view,
     # declined, and no load begins it again.
     V0 = live().viewer
     raw, P3 = raw_pdf("late.pdf")
@@ -2852,6 +2852,13 @@ elif ROUTE == "adopted-late":
           WIN.panel is None and "password to e.pdf" not in said
           and raw_e.settings().get("pdf_pane_path") == E,
           WIN.panel and WIN.panel["caption"])
+    WIN.front = raw_e
+    reload_boot()
+    check("Escape in front, then a reload: in front, it is asked again", settle(
+        lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"], 10)
+        and raw_e.valid, WIN.panel and WIN.panel["caption"])
+    WIN.escape()
+    WIN.front = None
     raw_x, PX = raw_pdf("broken.pdf")
     plant_not_a_pdf(PX, "this is not a PDF\n")
     said = console(lambda: (sublime_plugin.on_load(raw_x.id()), settle(
