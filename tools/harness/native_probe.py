@@ -1965,14 +1965,22 @@ def _():
     # the filter read for a page too.
     fresh()
     path = copy_of("files and page.pdf")
-    entry(files=[path], page=2)
-    sublime.drain()
-    ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
-    run_for(500)
-    check("row 43 files= and a page, no view, auto-on: a tab, on that page", ok
-          and V.for_view(tabs_of(path)[0]).current_page() == 2
-          if ok and hasattr(V.for_view(tabs_of(path)[0]), "current_page") else ok,
-          repr(tabs_of(path)))
+    turned = []
+    real_goto = V.Viewer.goto
+
+    def noted_goto(self, page, *args, **kwargs):
+        turned.append(page)
+        return real_goto(self, page, *args, **kwargs)
+    V.Viewer.goto = noted_goto
+    try:
+        entry(files=[path], page=2)
+        sublime.drain()
+        ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
+        run_for(500)
+    finally:
+        V.Viewer.goto = real_goto
+    check("row 43 files= and a page, no view, auto-on: a tab, turned to that page",
+          ok and 2 in turned, repr((tabs_of(path), turned)))
 
 
 # ------------------------------------------------------------------------ run
