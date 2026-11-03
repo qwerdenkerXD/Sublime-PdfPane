@@ -380,6 +380,25 @@ def _():
     check("row 4 (f) closed in the load, and it fails: nothing reopened",
           not OPENED, repr(OPENED))
 
+    # A close with no hook at all (Close Selected Tabs, lingering as R17's): its
+    # load still answers, into _adoption_failed.
+    fresh()
+    BACKEND.gate.clear()
+    path, view, at_return = opens("closed no hook.pdf")
+    sublime.drain()
+    hookless_close(view, "nein", lingering=True)
+    BACKEND.geometry_fails = True
+    BACKEND.gate.set()
+    run_for(1000)
+    time.sleep(0.3)
+    run_for(1000)
+    BACKEND.geometry_fails = False
+    check("row 4 (f) closed with no hook, and its load fails: nothing reopened",
+          view.is_valid() and not V.live(view) and not OPENED, repr(OPENED))
+    orphan = V.VIEWERS.pop(view.id(), None)
+    if orphan is not None:
+        orphan.close()
+
 
 @row(5)
 def _():
@@ -414,9 +433,11 @@ def _():
     path, view = locked("a shift+click above", "locked above.pdf")
     run_until = wait_for(lambda: view.id() in V._locked, 10)
     run_for(500)
-    check("row 5 (g) a shift+click above: the line on the tab, no prompt",
-          run_until and not PANELS.shown and said_locked(view),
-          repr(PANELS.shown))
+    # In real time, for the probe's thread: a prompt could still be coming.
+    wait_for(lambda: PANELS.up is not None, 3)
+    check("row 5 (g) a shift+click above: the line on the tab, no prompt, no ask "
+          "under way", run_until and not PANELS.shown and said_locked(view)
+          and not P._SLOT and not P._CHECKING, repr((PANELS.shown, P._SLOT)))
     activate(view)
     ticks()
     asked = wait_for(lambda: PANELS.up is not None, 10)
