@@ -766,13 +766,15 @@ def _():
     anchor = tab("anchor.txt")
     view = sublime_holds(copy_of("pair.pdf"))
     there = tab("there.txt", group=1)
+    beside = tab("beside.txt", group=1)
     select(WIN, anchor, view)
-    select(WIN, there)
+    select(WIN, there, beside)          # a pair there too: a focus restores one
     WIN.active = there
     reopened = failing(view)
     check("row 12 (b) a pair, the focus in group 2: both groups' selections kept",
           selected(WIN) == {0: sorted([anchor.id(), reopened.id()]),
-                            1: [there.id()]} and WIN.active == there,
+                            1: sorted([there.id(), beside.id()])}
+          and WIN.active == there,
           repr((selected(WIN), WIN.active.id())))
 
     fresh()
