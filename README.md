@@ -467,6 +467,14 @@ refuses its saves until Sublime restarts. Its status line says what to do: with 
 Sublime (with hot exit on, they come back); with none, close the tab and open the PDF again. Its title stays
 whatever Sublime shows for it.
 
+### Large PDFs
+
+A PDF you open as Sublime opens any file becomes PdfPane's in that tab. Sublime reads the whole file first, which is what
+costs the time and the peak: a 50 MB PDF shows its first page after 4 to 5 s and reaches about 790 MB for a moment, a
+200 MB PDF after 14 to 16 s and about 3 GB. Once open the tab holds much less: about 62 MB for the 50 MB PDF, about 121 MB
+for the 200 MB one. Closing the tab gives it back. A tab *PdfPane: Open* makes itself, with no Sublime tab to take over,
+holds more: about 400 MB and 1.5 GB.
+
 ### Printing
 
 *File ▸ Print…* — or *File: Print* in the palette, or *PdfPane: Print* — in
