@@ -469,11 +469,11 @@ whatever Sublime shows for it.
 
 ### Large PDFs
 
-A PDF you open as Sublime opens any file becomes PdfPane's in that tab. Sublime reads the whole file first, which is what
-costs the time and the peak: a 50 MB PDF shows its first page after 4 to 5 s and reaches about 790 MB for a moment, a
-200 MB PDF after 14 to 16 s and about 3 GB. Once open the tab holds much less: about 62 MB for the 50 MB PDF, about 121 MB
-for the 200 MB one. Closing the tab gives it back. A tab *PdfPane: Open* makes itself, with no Sublime tab to take over,
-holds more: about 400 MB and 1.5 GB.
+With auto-open on, a PDF you open as Sublime opens any file becomes PdfPane's in that tab. Sublime reads the whole file
+first, which is what costs the time and the peak. As measured on one 4-page PDF padded to size: at 50 MB the first page
+comes after 4 to 5 s, and the peak is about 790 MB for a moment; at 200 MB, after 14 to 16 s, and about 3 GB. Once open that
+tab holds much less: about 62 MB and about 121 MB. A PDF of thousands of real pages holds more, by how much is not measured.
+Closing the tab gives it back. A tab *PdfPane: Open* makes itself holds more on the same PDF: about 400 MB and 1.5 GB.
 
 ### Printing
 
