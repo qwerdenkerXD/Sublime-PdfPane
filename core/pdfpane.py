@@ -970,28 +970,30 @@ def side_bar_entries(window, path, auto=None):
     return set()
 
 
-def why_not(window, path, auto=None):
-    """Why neither its entry can act on `path`: the line a `run` that finds
-    nothing says, never a silent click."""
+def why_not(window, path, entry):
+    """Why `entry` cannot act on `path`: the line a `run` that finds nothing says,
+    never a silent click, and true for the entry that was picked."""
     name = os.path.basename(path)
     row = side_bar_row(window, path)
     if row == "stuck":
         return "PdfPane: %s has a save that cannot finish -- see its tab" % name
+    if entry == OPEN_ENTRY:
+        if row == "no view":
+            return ("PdfPane: %s is not open -- Sublime opens it, and PdfPane "
+                    "takes it from there" % name)
+        return "PdfPane: %s has its PdfPane tab already" % name
     if row == "marked":
         return ("PdfPane: %s has a mark not yet written -- save it or undo it "
                 "first" % name)
     if row in ("shared", "locked, shared"):
         return "PdfPane: %s has another view open -- close that first" % name
     if row == "sublime":
-        return "PdfPane: %s is open as text already" % name
-    if not V.settings().get("auto_open_pdfs", True) \
-            and row in ("keyed", "no view"):
-        return ("PdfPane: auto-open is off, so %s opens as text as Sublime "
-                "opens it" % name)
+        return "PdfPane: %s is in Sublime's own view already" % name
     if row == "no view":
-        return ("PdfPane: %s is not open -- Sublime opens it, and PdfPane takes "
-                "it from there" % name)
-    return "PdfPane: %s is open in PdfPane already" % name
+        return ("PdfPane: auto-open is off, so %s opens as Sublime opens it"
+                % name)
+    return ("PdfPane: auto-open is off, and %s has its PdfPane tab -- PdfPane: "
+            "Open as Text gives it back" % name)
 
 
 class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
@@ -1017,7 +1019,8 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
             targets = [name for name in named
                        if OPEN_ENTRY in side_bar_entries(self.window, name)]
             if not targets:
-                return sublime.status_message(why_not(self.window, named[0]))
+                return sublime.status_message(
+                    why_not(self.window, named[0], OPEN_ENTRY))
         if targets:
             for name in targets:
                 if path is None:
@@ -1137,7 +1140,8 @@ class PdfPaneOpenAsTextCommand(sublime_plugin.WindowCommand):
         targets = [name for name in named
                    if TEXT_ENTRY in side_bar_entries(window, name, auto)]
         if named and not targets:
-            return sublime.status_message(why_not(window, named[0]))
+            return sublime.status_message(
+                why_not(window, named[0], TEXT_ENTRY))
         for name in targets:
             self._as_text(name)
 

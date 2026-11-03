@@ -1729,11 +1729,11 @@ def _():
     fresh()
     path = copy_of("why open.pdf")
     tab_view, viewer = open_tab(path)
-    says("Open on a tab that is open", "already",
+    says("Open on a tab that is open", "has its PdfPane tab already",
          lambda: entry(files=[path]))
     fresh()
     path, view = plain("why text.pdf")
-    says("Open as Text on Sublime's view", "as text already",
+    says("Open as Text on Sublime's view", "in Sublime's own view already",
          lambda: text_entry(files=[path]))
     fresh()
     path = copy_of("why off.pdf")
@@ -1766,7 +1766,8 @@ def _():
     fresh()
     path, view = plain("palette plain.pdf")
     WIN.active = view
-    says("the palette on Sublime's view", "as text already", lambda: text_entry())
+    says("the palette on Sublime's view", "in Sublime's own view already",
+         lambda: text_entry())
 
 
 @row(40)
@@ -1881,6 +1882,72 @@ def _():
         off = shown(path)
     check("row 41 locked with a mark: Open shown, Open as Text not, on and off",
           on == (True, False) and off == (True, False), repr((on, off)))
+
+
+@row(42)
+def _():
+    # The review of C4's 63, F1: a stale pick, each reason, each entry, each
+    # setting: its line, whole, and true for the entry picked. Reverts: each line
+    # out; the row asked without the entry.
+    STALE = (
+        ("no view", True, "open", "%s is not open -- Sublime opens it, and PdfPane "
+         "takes it from there"),
+        ("no view", False, "text", "auto-open is off, so %s opens as Sublime opens it"),
+        ("keyed", True, "open", "%s has its PdfPane tab already"),
+        ("keyed", False, "open", "%s has its PdfPane tab already"),
+        ("keyed", False, "text", "auto-open is off, and %s has its PdfPane tab -- "
+         "PdfPane: Open as Text gives it back"),
+        ("locked", False, "text", "auto-open is off, and %s has its PdfPane tab -- "
+         "PdfPane: Open as Text gives it back"),
+        ("marked", True, "open", "%s has its PdfPane tab already"),
+        ("marked", True, "text", "%s has a mark not yet written -- save it or undo "
+         "it first"),
+        ("shared", True, "open", "%s has its PdfPane tab already"),
+        ("shared", True, "text", "%s has another view open -- close that first"),
+        ("locked shared", True, "text", "%s has another view open -- close that "
+         "first"),
+        ("sublime", True, "text", "%s is in Sublime's own view already"),
+        ("stuck", True, "open", "%s has a save that cannot finish -- see its tab"),
+        ("stuck", True, "text", "%s has a save that cannot finish -- see its tab"),
+    )
+
+    def state(kind):
+        if kind == "no view":
+            return copy_of("w none.pdf")
+        if kind in ("keyed", "marked", "shared", "stuck"):
+            path = copy_of("w %s.pdf" % kind)
+            view, viewer = open_tab(path)
+            if kind == "marked":
+                mark(viewer)
+            elif kind == "shared":
+                clone(view)
+            elif kind == "stuck":
+                V.stuck = lambda other: other.id() == view.id() or REAL_STUCK(other)
+            return path
+        if kind == "locked":
+            return locked_tab("w locked")[0]
+        if kind == "locked shared":
+            path, view = locked_tab("w locked shared")
+            clone(view)
+            return path
+        return plain("w sublime.pdf")[0]
+
+    REAL_STUCK = V.stuck
+    for kind, on, picked, line in STALE:
+        fresh()
+        path = state(kind)
+        act = entry if picked == "open" else text_entry
+        with auto(on):
+            offered = shown(path)[0 if picked == "open" else 1]
+            del STATUS[:]
+            act(files=[path])
+            sublime.drain()
+        V.stuck = REAL_STUCK
+        want = "PdfPane: " + line % os.path.basename(path)
+        check("row 42 %s, auto-open %s, a stale %s: not offered, and says so"
+              % (kind, "on" if on else "off", picked),
+              not offered and STATUS[-1:] == [want], repr(STATUS[-1:]))
+        run_for(100)
 
 
 # ------------------------------------------------------------------------ run
