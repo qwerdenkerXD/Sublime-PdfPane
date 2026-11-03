@@ -1321,7 +1321,8 @@ def _():
     path, view = plain("r split.pdf")
     split = clone(view)
     V.drop_preview_clones(WIN, path)
-    check("row 28 a Split View clone: a tab, not closed", not split.closed)
+    check("row 28 a Split View clone: a tab, neither view closed",
+          not split.closed and not view.closed)
 
 
 # ------------------------------------------------------------------------ run
