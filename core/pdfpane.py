@@ -1013,7 +1013,7 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
     def run(self, path=None, files=None, paths=None, group=-1, index=-1,
             page=None):
         targets = self._targets(path, files, paths, group, index)
-        if targets and path is None and (files or paths):
+        if targets and path is None and page is None and (files or paths):
             # The side bar's: exactly those in its cell, judged again (W16).
             named = targets
             targets = [name for name in named

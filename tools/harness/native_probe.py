@@ -1950,6 +1950,23 @@ def _():
         run_for(100)
 
 
+@row(43)
+def _():
+    # The review of C4's 64: a plugin's files= with a page opens and turns, as the
+    # docstring says: the table is the menu's, and a menu passes no page. Revert:
+    # the filter read for a page too.
+    fresh()
+    path = copy_of("files and page.pdf")
+    entry(files=[path], page=2)
+    sublime.drain()
+    ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
+    run_for(500)
+    check("row 43 files= and a page, no view, auto-on: a tab, on that page", ok
+          and V.for_view(tabs_of(path)[0]).current_page() == 2
+          if ok and hasattr(V.for_view(tabs_of(path)[0]), "current_page") else ok,
+          repr(tabs_of(path)))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
