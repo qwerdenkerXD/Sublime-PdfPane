@@ -9993,7 +9993,7 @@ def _():
     reset()
     path, e1 = locked_front("c5 auto.pdf")
     PANELS.cancel()
-    binary = View(Buf(path, "%PDF-1.7 binary\n"), WIN)
+    binary = View(Buf(path, "%PDF-1.7 binary\n", scratch=False), WIN)
     L.on_load(binary)
     ticks()
     run_for(500)
