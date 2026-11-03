@@ -3989,6 +3989,11 @@ elif ROUTE == "boot-edited":
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
+    # An honest buffer, one line per page: the fake's never is, so any poll tick
+    # would repair it and put the viewport at the top, a race with this row's
+    # read of the place (review of C1, F1).
+    pages = live().viewer.VIEWERS[TAB1.id()].n_pages()
+    TAB1.text = "\n" * (pages - 1)
     TAB1.y = 3000.0
     n0 = len(TAB1.retargets)
     edit_boot("his edit")
