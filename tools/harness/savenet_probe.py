@@ -272,6 +272,8 @@ class Win:
         if self.active is view:
             return
         self.active = view
+        if view is not None:
+            self.__dict__.setdefault("group_front", {})[view.group] = view
         if L is not None and view is not None and view.valid:
             L.on_activated(view)
             L.on_activated_async(view)
@@ -293,6 +295,16 @@ class Win:
                          on_cancel):
         return self.panels().show(caption, on_done, on_cancel, initial)
     def active_group(self): return 0
+    def num_groups(self):
+        return 1 + max([view.group for view in self.views()] or [0])
+    def active_view_in_group(self, group):
+        # The view in front in that group: the last focused there, else the
+        # last opened there.
+        front = self.__dict__.get("group_front", {}).get(group)
+        if front is not None and front in self.views():
+            return front
+        views = [view for view in self.views() if view.group == group]
+        return views[-1] if views else None
     def project_data(self): return None
     def find_output_panel(self, name): return None
 
@@ -416,7 +428,14 @@ class View:
     def is_scratch(self): return self.buf.scratch
     def is_dirty(self): return self.buf.dirty()
     def erase_phantoms(self, key): erase_phantoms(self, key)
-    def window_to_layout(self, point): return (point[0], point[1] + self.y)
+    # Its pane in the window: the group it is in, and the window x where
+    # that group's pane starts. A press's window point converts by the
+    # view's own pane and viewport (Sublime's window_to_layout).
+    group = 0
+    left = 0.0
+
+    def window_to_layout(self, point):
+        return (point[0] - self.left, point[1] + self.y)
     # A file still being read in (Sublime's own); the model's are read.
     def is_loading(self): return getattr(self.buf, "loading", False)
     def set_name(self, name): self.caption = name   # 4213: keeps file_name
