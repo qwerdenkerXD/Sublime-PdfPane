@@ -546,14 +546,19 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   image ends in both views, put on the tab's `offsets` (the last page against each view's extent); a press on a title line
   taller than the tab's stays off the paper. A clone's range is read the same way (`Viewer.clone_range`). `_undo_instead` answers a clone whose tab is loaded: one history. `_zoom_instead` answers it too: one
   zoom for the buffer, and his text files left alone -- Sublime's own font-size change writes Preferences, every view's.
-  *All text on this page* copies the clone's page, and its line shows in the clone too. Split View copies none of PdfPane's view
-  settings (measured: no `context_menu`, the scheme Mariana, the gutter on). Rows 61-71 of `native_probe.py`; its side-bar helper
+  *All text on this page* copies the clone's page, and its line shows in the clone too. **A press on a page acts in the view it
+  landed in** (NO-CLONE2 on 78b53ff, F1 class 2, F2 class 3): a phantom's `subl:` command runs in the window's front view and the
+  press names no view, but its window point lies inside exactly one view's viewport, the clicked one's (rig "Phantom click across
+  views", PdfPane off, 6/6). So `pdf_pane_page_click` first asks each group's visible view by its own `window_to_layout`; in a
+  clone of the tab it focuses the clone (as a click on text would) and reads the press by the clone's own rows, and a link moves
+  the clone (`Viewer.clone_goto`, by its rows), the tab's place, back stack and status untouched. With no view found, as before.
+  Row 72. Split View copies none of PdfPane's view
+  settings (measured: no `context_menu`, the scheme Mariana, the gutter on). Rows 61-72 of `native_probe.py`; its side-bar helper
   is `side_bar()` now, which had shadowed the model's `shown()`; its views lay rows by the tab's Layout, a clone's `taller` lines
   lower (row 71). In savenet_probe's model `has()` answers for his Preferences
   too, so row 163 reads the view's own layer; `twin()` (rows 39, 41, 157, 165b) plants its second Viewer past `attach`'s new
   check, its state UNREAL since R28. **Residues:** X-CLONE-WIDTH, -ZOOM, -FIND, -NAV, -STATUS,
-  -MENU, -UNDO-LOAD, -WINDOW; -LINK only if NO-CLONE2 (e) says no (as built, a link clicked in a clone moves the tab), -PREVIEW
-  only if (f) shows it. **X-CLONE-LOCKED** (a clone of a locked tab shows blank lines and offers nothing, and activating it asks
+  -MENU, -UNDO-LOAD, -WINDOW; -PREVIEW only if NO-CLONE2 (f) shows it. (-LINK is gone: a link moves the view clicked.) **X-CLONE-LOCKED** (a clone of a locked tab shows blank lines and offers nothing, and activating it asks
   for no password: the line is on the tab). **X-HEIR-REDRAW** (on *Nein* or *Ja* with a clone open, the old Viewer's close erases
   its pages from both views, so the clone shows placeholders until the heir's Viewer renders). The menu write replaces any
   other `context_menu` the clone holds, another package's or his own (rare, declared).
