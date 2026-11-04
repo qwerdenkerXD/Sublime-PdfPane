@@ -2690,8 +2690,9 @@ def phantom_click(event):
     with the press's window point (rig "Phantom click across views",
     PdfPane off, 6/6), asked is_enabled first (the harsher reading); then
     minihtml calls the phantom's on_navigate with the href alone (PLAN,
-    CLICK_HREF: both, in that order). Off an anchor nothing runs at all
-    (minihtml takes button 1 over a phantom: X-CLONE-CLICK)."""
+    CLICK_HREF: both, in that order). A plain left click off an anchor
+    runs nothing (NO-CLONE2 on b00ccb3, arm 2), as at master: his open
+    item "Left-click focuses an unfocused pane"."""
     command = P.PdfPanePageClickCommand(WIN.active_view())
     if command.is_enabled(event):
         command.run(None, event)
@@ -2716,7 +2717,8 @@ def _():
     # clone moves the clone to its target, by its own rows, the tab's place
     # and back stack untouched, and the keyboard ends in the clone, after
     # the on_navigate that follows the command too; the same with the clone
-    # in front. (A plain click off an anchor runs nothing: X-CLONE-CLICK.)
+    # in front. (A plain left click off an anchor focuses no view, as at
+    # master: his open item "Left-click focuses an unfocused pane".)
     # Reverts: the press read in the front view; the focus given to the
     # tab; on_navigate focusing again; the link through goto (the tab moves);
     # the clone's point without its own rows (the link missed); the clone
