@@ -2709,7 +2709,7 @@ def _():
     # Reverts: the press read in the front view (focus stays on the tab);
     # the focus given to the tab; the link through goto (the tab moves);
     # the clone's point without its own rows (the link missed); the clone
-    # scrolled by the tab's Layout.
+    # scrolled by the tab's Layout; is_enabled by the front view alone.
     path, view, viewer, other = cloned("c6 click.pdf")
     WIN.groups, other.group, other.left = 2, 1, 840.0
     other.taller = {2: 18.0, 5: 18.0}
@@ -2749,6 +2749,16 @@ def _():
     check("row 72 F2: the clone's range read there",
           viewer.clone_ranges[:1] and viewer.clone_ranges[0][0] == target,
           repr(viewer.clone_ranges))
+
+    # The clone in front this time: the command runs in the clone itself,
+    # a view with no Viewer of its own.
+    other.y = other.text_to_layout(link.page)[1] - 50.0
+    WIN.focus_view(other)
+    phantom_click({"x": ex + other.left, "y": ey, "button": 1,
+                   "modifier_keys": {}})
+    check("row 72 F2: the clone in front, the same link: the clone moves",
+          abs(other.y - image_top) < 0.5 and view.y == tab_at,
+          repr((other.y, image_top, view.y)))
 
 
 # ------------------------------------------------------------------------ run
