@@ -839,6 +839,26 @@ _SHARED = {}                    # buffer key -> _SharedBuffer
 _PANELS = {}                    # buffer key -> {window id: NotePanel}
 
 
+def _line_top(view, line):
+    """The layout y where `line` starts in `view`, as that view lays it."""
+    return view.text_to_layout(view.text_point(line, 0))[1]
+
+
+def _line_at(view, n, above):
+    """The last of the first `n` lines whose row top in `view` passes
+    `above` (0 if none does): row tops grow down the buffer, so a binary
+    search, O(log n) calls -- one call per page does not survive 10,000
+    pages (layout.py)."""
+    low, high = 0, n - 1
+    while low < high:
+        middle = (low + high + 1) // 2
+        if above(_line_top(view, middle)):
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
 def _drawn_already(view):
     """Has a live Viewer of this view's buffer laid its pages already? Then a
     second must not: phantoms being the buffer's, it would lay every page
@@ -2918,6 +2938,31 @@ class Viewer:
         return [other for other in buffer_views(self.view)
                 if other.id() != self.view.id()
                 and not other.settings().get("pdf_pane_path") and live(other)]
+
+    # A clone keeps Split View's own settings (word_wrap auto, the gutter,
+    # line numbers; NO-CLONE2 (x)), so a page's line can take more rows there
+    # than in the tab: its layout is its own, taller further down (NO-CLONE2
+    # (a), 143 px over 338 pages). So a clone's position is read by the
+    # clone's own row tops, never by this tab's Layout.
+
+    def from_clone(self, clone, x, y):
+        """A layout point of `clone`, in this tab's layout. The page is the
+        clone's line whose row top is the last at or above `y`; the place in
+        it is read from the next line, where the page's image ends in both
+        views, so rows the clone's title line takes and the tab's does not
+        drop out. The last page ends at each view's own extent. A press on
+        a title line taller than the tab's stays on that line, off the paper,
+        never on the page above."""
+        n = self.layout.n_pages()
+        page = _line_at(clone, n, lambda line_top: line_top <= y)
+        offsets = self.layout.offsets()
+        if page + 1 < n:
+            end_here = _line_top(clone, page + 1)
+            end_tab = offsets[page + 1]
+        else:
+            end_here = clone.layout_extent()[1]
+            end_tab = self.layout.total_height()
+        return x, max(offsets[page], end_tab - (end_here - y))
 
     def _retitle(self):
         """Push the titles again after poll() saw the line height change.

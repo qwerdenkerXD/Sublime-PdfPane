@@ -3284,10 +3284,15 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         if viewer is None or event is None or viewer.layout is None:
             return None
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception:
             return None
         return viewer.layout.point_pt(x, y, viewer._pad)
+
+    def layout_point(self, event):
+        """The press, (x, y) in the layout of the Viewer this command reads:
+        its view's own."""
+        return self.view.window_to_layout((event["x"], event["y"]))
 
     def text_under(self, event):
         """Is there TEXT where the menu was opened? None if not yet known.
@@ -3334,8 +3339,9 @@ class _ReadsTheTab:
     is_visible, is_enabled and description alike: the hold, its line, the
     Viewer, the mirror. Only on those commands, never on PdfPaneBase, so
     nothing else reaches the tab from a clone (Discard, Back, Contents). In a
-    clone of a tab not loaded, none of them is offered. The press is read in
-    the view it came from: one buffer, one layout (measured)."""
+    clone of a tab not loaded, none of them is offered. A press in a clone
+    is mapped by the clone's own rows (layout_point): its layout is its own
+    (NO-CLONE2 (a))."""
 
     def tab(self):
         return V.live_keyed(self.view) or self.view
@@ -3347,6 +3353,16 @@ class _ReadsTheTab:
                                            or viewer.layout is None):
             return None
         return viewer
+
+    def layout_point(self, event):
+        """The press, (x, y) in the tab's layout. In a clone it is read in
+        the clone and mapped by the clone's own rows (Viewer.from_clone):
+        the two views' layouts differ where a page's line wraps in one."""
+        x, y = self.view.window_to_layout((event["x"], event["y"]))
+        tab = self.tab()
+        if tab.id() == self.view.id():
+            return x, y
+        return V.for_view(tab).from_clone(self.view, x, y)
 
     def page_read_here(self, viewer, event):
         """The page this view is reading: None in the tab (its own). In a
@@ -4121,7 +4137,7 @@ class PdfPanePageClickCommand(PdfPaneBase):
                     "placed")
             return viewer.take_focus()
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception as e:
             V.debug("page click carried no usable position (%r): %s"
                   % (event, e))
@@ -4154,7 +4170,7 @@ class PdfPaneHighlightHereCommand(_ReadsTheTab, PdfPaneBase):
         if viewer is None or event is None or viewer.layout is None:
             return viewer, None
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception:
             return viewer, None
         hit = viewer.layout.point_pt(x, y, viewer._pad)
@@ -4210,7 +4226,7 @@ class PdfPaneHighlightHereCommand(_ReadsTheTab, PdfPaneBase):
         if annot is not None:
             return viewer.remove_annotation(annot)
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception as e:
             return V.debug("highlight press carried no position: %s" % e)
         viewer.highlight_at(x, y)
@@ -4245,7 +4261,7 @@ class PdfPaneCopyCommand(_ReadsTheTab, PdfPaneBase):
         if viewer is None or event is None or viewer.layout is None:
             return viewer, None, 0.0, 0.0
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception:
             return viewer, None, 0.0, 0.0
         hit = viewer.layout.point_pt(x, y, viewer._pad)
@@ -4339,7 +4355,7 @@ class PdfPaneCopyCommand(_ReadsTheTab, PdfPaneBase):
                 "PdfPane: that menu gave no position, so there is nothing "
                 "to copy")
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception as e:
             return V.debug("copy press carried no position: %s" % e)
         viewer.copy_unit_at(x, y, unit)
@@ -4488,7 +4504,7 @@ class PdfPaneNoteHereCommand(_ReadsTheTab, PdfPaneBase):
         if viewer is None or event is None or viewer.layout is None:
             return None, None, None, None, None
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception:
             return viewer, None, None, None, None
         hit = viewer.layout.point_pt(x, y, viewer._pad)
@@ -4712,7 +4728,7 @@ class PdfPaneRemoveHereCommand(_ReadsTheTab, PdfPaneBase):
         if viewer is None or event is None or viewer.layout is None:
             return None, None
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception:
             return viewer, None
         hit = viewer.layout.point_pt(x, y, viewer._pad)
@@ -4805,7 +4821,7 @@ class PdfPaneSourceHereCommand(_ReadsTheTab, PdfPaneBase):
                 "PdfPane: that menu gave no position -- "
                 "this build cannot say which line was clicked")
         try:
-            x, y = self.view.window_to_layout((event["x"], event["y"]))
+            x, y = self.layout_point(event)
         except Exception as e:
             return V.debug("menu press carried no usable position (%r): %s"
                            % (event, e))
