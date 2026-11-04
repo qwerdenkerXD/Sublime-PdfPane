@@ -4593,6 +4593,28 @@ class TestClones(unittest.TestCase):
         self.assertIn("V.for_view(V.live_keyed(view) or view)",
                       _code(self.PANE["PdfPaneListener._zoom_instead"]))
 
+    def test_a_clones_position_is_read_by_its_own_rows(self):
+        """NO-CLONE2 (a) far: a clone's layout is its own. Every press goes
+        through layout_point, which a clone maps by its rows; its range is
+        read by its rows, never by the tab's Layout."""
+        tree = _tree("pdfpane.py")
+        converting = sorted(
+            "%s.%s" % (cls.name, fn.name) for cls in tree.body
+            if isinstance(cls, ast.ClassDef) for fn in cls.body
+            if isinstance(fn, ast.FunctionDef)
+            and "window_to_layout" in _refs(fn))
+        self.assertEqual(converting, ["PdfPaneBase.layout_point",
+                                      "_ReadsTheTab.layout_point"])
+        self.assertIn("from_clone(self.view, x, y)",
+                      _code(self.PANE["_ReadsTheTab.layout_point"]))
+        self.assertIn("viewer.clone_range(self.view)",
+                      _code(self.PANE["_ReadsTheTab.page_read_here"]))
+        for name in ("Viewer.clone_range", "Viewer.from_clone"):
+            refs = _refs(self.VIEWER[name])
+            self.assertIn("_line_at", refs, name)
+            self.assertNotIn("visible_range", refs, name)
+            self.assertNotIn("point_pt", refs, name)
+
     def test_a_clone_is_live_by_the_windows(self):
         code = _code(self.VIEWER["Viewer.clones"])
         self.assertIn("live(other)", code)

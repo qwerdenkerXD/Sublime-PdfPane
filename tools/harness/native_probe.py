@@ -2301,6 +2301,20 @@ View.text_to_layout = _text_to_layout
 View.layout_extent = _layout_extent
 
 
+def in_clone(viewer, other, page, x, y):
+    """Where the reader presses in `other` for the tab-layout point (x, y)
+    on `page`: the same place in the page's image, which ends where the
+    next line starts in each view. (x, y) for the event."""
+    n = viewer.n_pages()
+    if page + 1 < n:
+        end_tab = viewer.layout.offsets()[page + 1]
+        end_here = other.text_to_layout(page + 1)[1]
+    else:
+        end_tab = viewer.layout.total_height()
+        end_here = other.layout_extent()[1]
+    return x, end_here - (end_tab - y) - other.y
+
+
 def cloned(name="clone.pdf", marks=0, source=FIXTURE):
     """A loaded PdfPane tab and its Split View clone, read at a poll."""
     path = copy_of(name, source)
@@ -2425,6 +2439,17 @@ def _():
     check("row 63 (d) and Discard run there drops nothing", unwritten(view) == 1)
 
     fresh()
+    built = os.path.join(REPO, "tests", "fixtures", "synctex", "main.pdf")
+    path, view, viewer, other = cloned("c6 source.pdf", source=built)
+    shutil.copy(built[:-4] + ".synctex.gz", path[:-4] + ".synctex.gz")
+    viewer.find_sidecar()
+    x, y = word_point(viewer, 0)
+    check("row 63 (d) a LaTeX build: Open the source offered over a line in "
+          "the clone", viewer.sync_usable()
+          and P.PdfPaneSourceHereCommand(other).is_visible(
+              {"x": x, "y": y - other.y}), repr(viewer.sync_usable()))
+
+    fresh()
     BACKEND.gate.clear()                # the tab's geometry still to come
     try:
         path, view, at_return = opens("c6 loading.pdf")
@@ -2464,6 +2489,12 @@ def _():
           "PdfPane: c6 read back.pdf is being read back -- mark again in a "
           "moment" in STATUS and not (unwritten(view) and not view.is_dirty()),
           repr((STATUS[-1:], unwritten(view), view.is_dirty())))
+    del STATUS[:]
+    x, y = word_point(viewer, 0)
+    P.PdfPaneRemoveHereCommand(other).run(None, {"x": x, "y": y - other.y})
+    check("row 64 (e) Remove this mark from the clone mid-read: refused, the "
+          "PDF named", "PdfPane: c6 read back.pdf is being read back -- mark "
+          "again in a moment" in STATUS, repr(STATUS[-1:]))
     run_for(2500)
 
 
@@ -2617,6 +2648,57 @@ def _():
           other.settings().get("context_menu") == V.CLONE_MENU
           and now.clone_ranges and now.clone_ranges[0][0] <= far,
           repr(now.clone_ranges))
+
+
+@row(71)
+def _():
+    # NO-CLONE2 (a) far, a class 1 on the first build: the clone's layout is
+    # its own. Its title lines wrap on far pages (8 of 338, 18 px each, as
+    # the 143 px measured): a press on page 230's first word in the clone
+    # marks that word; the clone's range is read by its own rows; a press on
+    # a wrapped title line stays off the paper. Reverts: the point through the
+    # tab's Layout (the mark lands 7 rows' worth lower), the range through
+    # it, a title-line press mapped onto the page above.
+    source = os.path.join(REPO, "tests", "fixtures", "rotated-and-large.pdf")
+    page = 230
+    alone = copy_of("c6 far alone.pdf", source)
+    view, viewer = open_tab(alone)
+    x, y = word_point(viewer, page)
+    P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y - view.y})
+    wait_for(lambda: viewer.pending, 30)
+    made = viewer.pending[0].annot
+    expected = (made.page, [tuple(r) for r in made.rects])
+    viewer.undo_mark()
+    view.valid = False
+    viewer.close()
+    run_for(200)
+
+    fresh()
+    path, view, viewer, other = cloned("c6 far.pdf", source=source)
+    n = viewer.n_pages()
+    other.taller = {p: 18.0 for p in (160, 180, 200, 210, 220, 225, 228, 300)}
+    other.y = other.text_to_layout(page)[1] - 100.0
+    viewer.sync_wanted()
+    check("row 71 the plant: 338 pages, the clone 144 px taller",
+          n == 338 and other.layout_extent()[1]
+          - viewer.layout.total_height() == 144.0, repr(n))
+    check("row 71 the clone's range by its own rows: the page above, then %d"
+          % page, viewer.clone_ranges[:1] and viewer.clone_ranges[0][0]
+          == page - 1, repr(viewer.clone_ranges))
+    before = list(viewer.pending)
+    x, y = word_point(viewer, page)
+    P.PdfPaneHighlightHereCommand(other).run(
+        None, dict(zip(("x", "y"), in_clone(viewer, other, page, x, y))))
+    wait_for(lambda: len(viewer.pending) > len(before), 30)
+    marked = [m.annot for m in viewer.pending if m not in before]
+    got = (marked[0].page, [tuple(r) for r in marked[0].rects]) \
+        if marked else None
+    check("row 71 a press on page %d's first word in the clone marks that "
+          "word" % page, got == expected, repr((got, expected)))
+    title = other.text_to_layout(228)[1] + 2.0 - other.y
+    check("row 71 a press on a wrapped title line: off the paper, no note "
+          "offered on the page above",
+          not P.PdfPaneNoteHereCommand(other).is_visible({"x": x, "y": title}))
 
 
 # ------------------------------------------------------------------------ run

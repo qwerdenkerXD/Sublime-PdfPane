@@ -538,12 +538,18 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   clone's `context_menu` to `PdfPane Clone Context.sublime-menu` (highlight, note, remove, Copy, source), read with `get` --
   `has()` reads Preferences -- and written through `set_timeout`, the poll running on the async thread. Those commands, mark
   undo and redo and zoom resolve the tab per command (`_ReadsTheTab`: `run`, `is_visible`, `is_enabled` and `description`),
-  never in `PdfPaneBase`, so Discard, Back and Contents do nothing from a clone; a press is read in the clone's own view (one
-  buffer, one layout). `_undo_instead` answers a clone whose tab is loaded: one history. `_zoom_instead` answers it too: one
+  never in `PdfPaneBase`, so Discard, Back and Contents do nothing from a clone. **A clone's layout is its own** (NO-CLONE2 (a),
+  a class 1 on the first build: on rotated-and-large.pdf the clone's extent is 143 px over the tab's, line 1 the same, and a
+  mark from the clone on page 230 landed ten lines low): Split View keeps word_wrap auto, so a page's line can take more rows
+  there. So a press in a clone is mapped by the clone's own rows (`Viewer.from_clone`): the page is the clone's line whose row
+  top is the last above the press (`text_to_layout`, a binary search), the place in it read from the next line's top, where the
+  image ends in both views, put on the tab's `offsets` (the last page against each view's extent); a press on a title line
+  taller than the tab's stays off the paper. A clone's range is read the same way (`Viewer.clone_range`). `_undo_instead` answers a clone whose tab is loaded: one history. `_zoom_instead` answers it too: one
   zoom for the buffer, and his text files left alone -- Sublime's own font-size change writes Preferences, every view's.
   *All text on this page* copies the clone's page, and its line shows in the clone too. Split View copies none of PdfPane's view
-  settings (measured: no `context_menu`, the scheme Mariana, the gutter on). Rows 61-70 of `native_probe.py`; its side-bar helper
-  is `side_bar()` now, which had shadowed the model's `shown()`. In savenet_probe's model `has()` answers for his Preferences
+  settings (measured: no `context_menu`, the scheme Mariana, the gutter on). Rows 61-71 of `native_probe.py`; its side-bar helper
+  is `side_bar()` now, which had shadowed the model's `shown()`; its views lay rows by the tab's Layout, a clone's `taller` lines
+  lower (row 71). In savenet_probe's model `has()` answers for his Preferences
   too, so row 163 reads the view's own layer; `twin()` (rows 39, 41, 157, 165b) plants its second Viewer past `attach`'s new
   check, its state UNREAL since R28. **Residues:** X-CLONE-WIDTH, -ZOOM, -FIND, -NAV, -STATUS,
   -MENU, -UNDO-LOAD, -WINDOW; -LINK only if NO-CLONE2 (e) says no (as built, a link clicked in a clone moves the tab), -PREVIEW
