@@ -3372,8 +3372,7 @@ class _ReadsTheTab:
         hit = self.point_under(event)
         if hit is not None:
             return hit[0]
-        return viewer.layout.visible_range(self.view.viewport_position()[1],
-                                           self.view.viewport_extent()[1])[0]
+        return viewer.clone_range(self.view)[0]
 
 
 class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):

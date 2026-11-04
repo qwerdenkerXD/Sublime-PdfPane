@@ -2945,6 +2945,18 @@ class Viewer:
     # (a), 143 px over 338 pages). So a clone's position is read by the
     # clone's own row tops, never by this tab's Layout.
 
+    def clone_range(self, clone):
+        """(first, last) of the pages on screen in `clone`, by its own row
+        tops against its own viewport: visible_range's rule."""
+        n = self.layout.n_pages()
+        if n == 0:
+            return 0, -1
+        top = clone.viewport_position()[1]
+        bottom = top + max(0.0, clone.viewport_extent()[1])
+        first = _line_at(clone, n, lambda line_top: line_top <= top)
+        last = _line_at(clone, n, lambda line_top: line_top < bottom)
+        return first, max(first, last)
+
     def from_clone(self, clone, x, y):
         """A layout point of `clone`, in this tab's layout. The page is the
         clone's line whose row top is the last at or above `y`; the place in
@@ -3056,15 +3068,12 @@ class Viewer:
         h = self.view.viewport_extent()[1]
         first, last = self.layout.visible_range(y, h)
         self.visible = (first, last)
-        # Each clone's own range, from its own viewport (G-a, N8): the last
-        # read only. One buffer, one layout, so the tab's ranges fit it. And
-        # its menu, PdfPane's mark entries (G-b): through set_timeout,
-        # the poll running on the async thread (attack v4, F4).
+        # Each clone's own range, from its own viewport and its own rows
+        # (G-a, N8; clone_range): the last read only. And its menu,
+        # PdfPane's mark entries (G-b): through set_timeout, the poll
+        # running on the async thread (attack v4, F4).
         clones = self.clones()
-        self.clone_ranges = [
-            self.layout.visible_range(clone.viewport_position()[1],
-                                      clone.viewport_extent()[1])
-            for clone in clones]
+        self.clone_ranges = [self.clone_range(clone) for clone in clones]
         for clone in clones:
             if clone.settings().get("context_menu") != CLONE_MENU:
                 sublime.set_timeout(
