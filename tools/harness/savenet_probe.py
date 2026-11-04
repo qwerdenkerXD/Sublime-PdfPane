@@ -519,7 +519,37 @@ class View:
 
     def viewport_position(self): return (0.0, self.y)
     def viewport_extent(self): return (840.0, 900.0)
-    def layout_extent(self): return (800.0, 90000.0)
+    # Its rows as Sublime lays them: each page's line at its top in the
+    # buffer's Viewer's Layout, its image once below it -- unless this view
+    # wraps a page's line where the tab does not (Split View keeps
+    # word_wrap auto, NO-CLONE2 (x)): `taller`, page -> px, sets that
+    # line's extra rows, and every line below it lies that much lower
+    # (NO-CLONE2 (a) far: the clone 143 px taller on rotated-and-large.pdf,
+    # line 1 the same). A clone's extent is its own rows'; the tab's own
+    # reading stays the model's figure.
+    taller = {}
+
+    def _laid(self):
+        for viewer in list(V.VIEWERS.values()):
+            if viewer.view.buf is self.buf and viewer.layout is not None:
+                return viewer.layout
+        return None
+
+    def text_to_layout(self, point):
+        layout = self._laid()
+        row = int(point)                # the model's text_point is the row
+        if layout is None:
+            return (0.0, row * self.line_height())
+        offsets = layout.offsets()
+        top = offsets[row] if row < len(offsets) else layout.total_height()
+        return (0.0, top + sum(px for page, px in self.taller.items()
+                               if page < row))
+
+    def layout_extent(self):
+        layout = self._laid()
+        if layout is None or self.settings().get("pdf_pane_path"):
+            return (800.0, 90000.0)
+        return (800.0, layout.total_height() + sum(self.taller.values()))
     def set_viewport_position(self, p, animate=True): self.y = p[1]
     def line_height(self): return 18.0
     def style(self): return {"background": "#303841", "foreground": "#d8dee9"}

@@ -2254,51 +2254,8 @@ def _():
 # The model as measured (design 2.6, v4.0): phantoms are the buffer's, so a
 # clone shows the tab's pages (savenet's BufferPhantoms); Split View copies
 # none of PdfPane's view settings (savenet's clone(): fresh settings); a
-# view's settings read his Preferences where it sets none (ViewSettings).
-#
-# And a view's rows as Sublime lays them: each page's line at its top in the
-# tab Viewer's Layout, its image once below it -- unless the view wraps a
-# page's line where the tab does not (Split View keeps word_wrap auto,
-# NO-CLONE2 (x)): `taller`, page -> px, sets that line's extra rows, and
-# every line below it lies that much lower (NO-CLONE2 (a) far: the clone's
-# extent 143 px over the tab's on rotated-and-large.pdf; line 1 the same).
-
-View.taller = {}
-
-
-def _laid(view):
-    """The Layout the buffer's live Viewer laid, or None."""
-    for viewer in list(V.VIEWERS.values()):
-        if viewer.view.buf is view.buf and viewer.layout is not None \
-                and view.valid:
-            return viewer.layout
-    return None
-
-
-def _text_to_layout(self, point):
-    layout = _laid(self)
-    row = int(point)                    # the model's text_point is the row
-    if layout is None:
-        return (0.0, row * self.line_height())
-    offsets = layout.offsets()
-    top = offsets[row] if row < len(offsets) else layout.total_height()
-    return (0.0, top + sum(px for page, px in self.taller.items()
-                           if page < row))
-
-
-_model_extent = View.layout_extent
-
-
-def _layout_extent(self):
-    """A clone's: its own rows' (the tab's own reading stays the model's)."""
-    layout = _laid(self)
-    if layout is None or self.settings().get("pdf_pane_path"):
-        return _model_extent(self)
-    return (800.0, layout.total_height() + sum(self.taller.values()))
-
-
-View.text_to_layout = _text_to_layout
-View.layout_extent = _layout_extent
+# view's settings read his Preferences where it sets none (ViewSettings);
+# a view's rows are its own (View.text_to_layout, `taller`).
 
 
 def in_clone(viewer, other, page, x, y):

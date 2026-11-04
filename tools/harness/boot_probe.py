@@ -384,6 +384,9 @@ class View:
     def set_viewport_position(self, p, a=True): self.y = p[1]
     def text_point(self, r, c): return r * 12
     def rowcol(self, p): return (p // 12, 0)
+    # A line's top: one row each. This probe reads no view's geometry; a
+    # clone's range (Viewer.clone_range) only needs the call to answer.
+    def text_to_layout(self, p): return (0.0, self.rowcol(p)[0] * 18.0)
     def set_status(self, k, v): self._st[k] = v
     def erase_status(self, k): self._st.pop(k, None)
     def get_status(self, k): return self._st.get(k, "")
