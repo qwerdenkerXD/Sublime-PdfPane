@@ -359,7 +359,7 @@ v._html.clear()
 
 check("the link really does cover the note", v._link_at(0, *mid) == 0)
 followed = []
-v._follow_link = lambda page, index: followed.append(index)
+v._follow_link = lambda page, index, clone=None: followed.append(index)
 del window.shown[:]
 press_annot()
 check("a press there opens the note and does NOT follow the link",

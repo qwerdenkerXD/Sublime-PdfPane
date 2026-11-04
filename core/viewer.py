@@ -4925,10 +4925,7 @@ class Viewer:
                 label)
             print(message)
             return self._set_sync_status(message)
-        if parts[0] == "pdfpane:link":
-            self._follow_link(page, index)
-        else:
-            debug("ignored, unknown target scheme %r" % parts[0])
+        debug("ignored, unknown target scheme %r" % parts[0])
 
     def take_focus(self, clone=None):
         """Give this tab the focus, the way clicking a buffer would -- or
