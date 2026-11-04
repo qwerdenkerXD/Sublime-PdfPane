@@ -90,6 +90,9 @@ class FakeWindow:
     def open_file(self, spec, flags=0, group=-1): self.opened.append(spec)
     def views(self, include_transient=False): return []
     def focus_view(self, view): self.focused.append(view)
+    # One group, its view the probe's one.
+    def num_groups(self): return 1
+    def active_view_in_group(self, group): return view
 
 
 def press(x_layout, y_layout, modifiers=None, button=1, **kw):
@@ -127,9 +130,9 @@ seen = []
 real_click = v.click
 
 
-def spy(x, y, modifiers=None, button=1, action="auto"):
-    seen.append((x, y, dict(modifiers or {}), button))
-    return real_click(x, y, modifiers, button, action)
+def spy(x, y, modifiers=None, button=1, action="auto", clone=None):
+    seen.append((x, y, dict(modifiers or {}), button, clone))
+    return real_click(x, y, modifiers, button, action, clone)
 
 
 v.click = spy

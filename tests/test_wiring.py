@@ -4604,6 +4604,8 @@ class TestClones(unittest.TestCase):
             if isinstance(fn, ast.FunctionDef)
             and "window_to_layout" in _refs(fn))
         self.assertEqual(converting, ["PdfPaneBase.layout_point",
+                                      "PdfPanePageClickCommand.clicked",
+                                      "PdfPanePageClickCommand.run",
                                       "_ReadsTheTab.layout_point"])
         self.assertIn("from_clone(self.view, x, y)",
                       _code(self.PANE["_ReadsTheTab.layout_point"]))
@@ -4614,6 +4616,30 @@ class TestClones(unittest.TestCase):
             self.assertIn("_line_at", refs, name)
             self.assertNotIn("visible_range", refs, name)
             self.assertNotIn("point_pt", refs, name)
+
+    def test_a_page_press_acts_in_the_view_it_landed_in(self):
+        """NO-CLONE2 on 78b53ff, F1, F2: a phantom's subl: command runs in
+        the front view, so the press finds its view by its window point, in
+        each group's visible view; a clone's press is read by its own rows,
+        takes the focus there, and a link moves the clone. No timers."""
+        clicked = _code(self.PANE["PdfPanePageClickCommand.clicked"])
+        self.assertIn("window.active_view_in_group(group)", clicked)
+        self.assertIn("view.window_to_layout(", clicked)
+        self.assertIn("self.clicked(event) or self.view",
+                      _code(self.PANE["PdfPanePageClickCommand.pressed"]))
+        self.assertIn("self.pressed(event)",
+                      _code(self.PANE["PdfPanePageClickCommand.is_enabled"]))
+        run = _code(self.PANE["PdfPanePageClickCommand.run"])
+        self.assertIn("viewer.from_clone(clone", run)
+        self.assertIn("action, clone)", run)
+        self.assertIn("self.take_focus(clone)", _code(self.VIEWER["Viewer.click"]))
+        self.assertIn("self.clone_goto(clone, link.target)",
+                      _code(self.VIEWER["Viewer._follow_link"]))
+        for name in ("PdfPanePageClickCommand.clicked",
+                     "PdfPanePageClickCommand.pressed",
+                     "PdfPanePageClickCommand.run"):
+            self.assertNotIn("set_timeout", _refs(self.PANE[name]), name)
+        self.assertIn("to_clone", _refs(self.VIEWER["Viewer.clone_goto"]))
 
     def test_a_clone_is_live_by_the_windows(self):
         code = _code(self.VIEWER["Viewer.clones"])

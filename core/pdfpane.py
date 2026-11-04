@@ -4114,8 +4114,48 @@ class PdfPanePageClickCommand(PdfPaneBase):
     #: say what the gesture means and ignore them.
     ACTIONS = ("auto", "focus", "source")
 
+    def clicked(self, event):
+        """The view a press on a page landed in, or None.
+
+        A phantom's `subl:` command runs in the window's front view,
+        whichever view of the buffer was clicked, and the press names no
+        view; but its window point lies inside exactly one view's viewport,
+        the clicked one's (rig "Phantom click across views", PdfPane off,
+        6/6). So each group's visible view is asked, by its own
+        window_to_layout.
+        """
+        window = self.view.window()
+        if window is None or event is None:
+            return None
+        for group in range(window.num_groups()):
+            view = window.active_view_in_group(group)
+            if view is None:
+                continue
+            x, y = view.window_to_layout((event["x"], event["y"]))
+            left, top = view.viewport_position()
+            width, height = view.viewport_extent()
+            if left <= x < left + width and top <= y < top + height:
+                return view
+        return None
+
+    def pressed(self, event):
+        """(the Viewer, the clone of its tab pressed or None). With no view
+        found, this one's, as before. A clone of a tab not loaded: none."""
+        view = self.clicked(event) or self.view
+        viewer = V.for_view(view)
+        if viewer is not None or view.settings().get("pdf_pane_path"):
+            return viewer, None
+        tab = V.live_keyed(view)
+        viewer = V.for_view(tab) if tab is not None else None
+        if viewer is None or viewer.layout is None:
+            return None, None
+        return viewer, view
+
+    def is_enabled(self, event=None):
+        return self.pressed(event)[0] is not None
+
     def run(self, edit, event=None, action="auto"):
-        viewer = self.viewer()
+        viewer, clone = self.pressed(event)
         if viewer is None:
             return
         if action not in self.ACTIONS:
@@ -4136,13 +4176,17 @@ class PdfPanePageClickCommand(PdfPaneBase):
                     "placed")
             return viewer.take_focus()
         try:
-            x, y = self.layout_point(event)
+            if clone is None:
+                x, y = viewer.view.window_to_layout((event["x"], event["y"]))
+            else:
+                x, y = viewer.from_clone(clone, *clone.window_to_layout(
+                    (event["x"], event["y"])))
         except Exception as e:
             V.debug("page click carried no usable position (%r): %s"
                   % (event, e))
-            return viewer.take_focus()
+            return viewer.take_focus(clone)
         viewer.click(x, y, event.get("modifier_keys"),
-                     event.get("button", 1), action)
+                     event.get("button", 1), action, clone)
 
 
 class PdfPaneHighlightHereCommand(_ReadsTheTab, PdfPaneBase):

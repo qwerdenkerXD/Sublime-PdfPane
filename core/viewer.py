@@ -2976,6 +2976,29 @@ class Viewer:
             end_tab = self.layout.total_height()
         return x, max(offsets[page], end_tab - (end_here - y))
 
+    def to_clone(self, clone, y):
+        """A layout y of this tab, in `clone`'s layout: from_clone's
+        mapping turned round, by the same next-line anchor."""
+        n = self.layout.n_pages()
+        page = self.layout.visible_range(y, 0)[0]
+        if page + 1 < n:
+            end_here = _line_top(clone, page + 1)
+            end_tab = self.layout.offsets()[page + 1]
+        else:
+            end_here = clone.layout_extent()[1]
+            end_tab = self.layout.total_height()
+        return end_here - (end_tab - y)
+
+    def clone_goto(self, clone, page):
+        """A link followed in a clone (design 2.6, G-e): the clone scrolls
+        itself to the 0-based `page`, by its own rows. The tab's place, its
+        back stack and its status are not touched."""
+        page = max(0, min(int(page), self.n_pages() - 1))
+        top = self.to_clone(clone, self.layout.page_top(page))
+        clone.set_viewport_position((clone.viewport_position()[0], top),
+                                    False)
+        self.sync_wanted()
+
     def _retitle(self):
         """Push the titles again after poll() saw the line height change.
 
@@ -4703,7 +4726,8 @@ class Viewer:
         if by_page:
             self.repaint_pages(set(by_page))
 
-    def click(self, x, y, modifiers=None, button=1, action="auto"):
+    def click(self, x, y, modifiers=None, button=1, action="auto",
+              clone=None):
         """A press landed on the page, at layout point (x, y).
 
         The successor to _navigate, and the difference is the whole of M8:
@@ -4727,6 +4751,10 @@ class Viewer:
             "focus"   focus the pane and stop
             "source"  inverse search at this point, whatever is held
 
+        `clone`: the clone of this tab the press landed in, (x, y) already
+        in this tab's layout (from_clone). It takes the focus, and a link
+        moves it, not the tab (design 2.6, G-e).
+
         A mousemap is the one caller that reaches here without an anchor:
         measured 2026-08-27, button 2 over a phantom does fire a mousemap,
         with coordinates. So a gesture bound there can act on a point the
@@ -4736,8 +4764,9 @@ class Viewer:
         # Any press on the page means the reader is looking at this tab, and
         # it happens before anything can decline: with no page-sized anchor
         # left, the text is what carries click-to-focus, so a press that
-        # turns out to land on nothing must still focus the pane.
-        self.take_focus()
+        # turns out to land on nothing must still focus the pane -- or the
+        # clone it landed in.
+        self.take_focus(clone)
         if action == "focus":
             return                          # focusing was the whole point
         if self.layout is None:
@@ -4775,7 +4804,7 @@ class Viewer:
             return self._show_annot(annot)
         index = self._link_at(page, x_pt, y_pt)
         if index is not None:
-            return self._follow_link(page, index)
+            return self._follow_link(page, index, clone)
 
     def _link_at(self, page, x_pt, y_pt):
         """Index of the document's own link under a point, or None.
@@ -4901,18 +4930,22 @@ class Viewer:
         else:
             debug("ignored, unknown target scheme %r" % parts[0])
 
-    def take_focus(self):
-        """Give this tab the focus, the way clicking a buffer would."""
-        window = self.view.window() or sublime.active_window()
-        if window is not None and self.view.is_valid():
-            window.focus_view(self.view)
+    def take_focus(self, clone=None):
+        """Give this tab the focus, the way clicking a buffer would -- or
+        the clone of it a press landed in."""
+        view = clone or self.view
+        window = view.window() or sublime.active_window()
+        if window is not None and view.is_valid():
+            window.focus_view(view)
 
-    def _follow_link(self, page, index):
+    def _follow_link(self, page, index, clone=None):
         links = self.links_by_page.get(page) or []
         if not (0 <= index < len(links)):
             return
         link = links[index]
         if link.target is not None:
+            if clone is not None:
+                return self.clone_goto(clone, link.target)
             self.goto(link.target + 1)
             return
         # target is None for two very different things: a genuine external
