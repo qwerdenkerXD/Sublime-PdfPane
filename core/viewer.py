@@ -4909,7 +4909,8 @@ class Viewer:
         if len(parts) != 3:
             return debug("ignored, not a 3-part target")
         try:
-            page, index = int(parts[1]), int(parts[2])
+            int(parts[1])                   # the page: an integer too
+            index = int(parts[2])
         except ValueError:
             return debug("ignored, not a numeric target")
         # Any press on the page means the reader is looking at this tab.
