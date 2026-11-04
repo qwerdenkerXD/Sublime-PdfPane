@@ -2638,13 +2638,16 @@ def _():
     # clone marks the word under it -- page 230's first and lowest spans
     # (126 px below the tab's place there) and page 228's first, whose own
     # title wraps; a press on a wrapped title line stays off the paper.
-    # Reverts: the point through the tab's Layout; the page by it; the place
-    # from the page's own top, not the next line; the range by the tab's
-    # Layout; the title press onto the page above.
+    # The last page's, its anchor each view's extent, with page 300's line
+    # wrapped above it. Reverts: the point through the tab's Layout; the
+    # page by it; the place from the page's own top, not the next line; the
+    # last page not by the extents; the range by the tab's Layout; the title
+    # press onto the page above.
     source = os.path.join(REPO, "tests", "fixtures", "rotated-and-large.pdf")
     aims = (("page 230's first span", 230, False),
             ("page 230's lowest span", 230, True),
-            ("page 228's first span, its title wrapped", 228, False))
+            ("page 228's first span, its title wrapped", 228, False),
+            ("the last page's first span, a wrapped line above", 337, False))
     alone = copy_of("c6 far alone.pdf", source)
     view, viewer = open_tab(alone)
     expected = {}
@@ -2709,15 +2712,18 @@ def _():
     # Reverts: the press read in the front view (focus stays on the tab);
     # the focus given to the tab; the link through goto (the tab moves);
     # the clone's point without its own rows (the link missed); the clone
-    # scrolled by the tab's Layout; is_enabled by the front view alone.
+    # scrolled by the tab's Layout, or by the target's line top without the
+    # next-line anchor; is_enabled by the front view alone.
     path, view, viewer, other = cloned("c6 click.pdf")
     WIN.groups, other.group, other.left = 2, 1, 840.0
-    other.taller = {2: 18.0, 5: 18.0}
     WIN.focus_view(view)
     wait_for(lambda: viewer.links_by_page, 30)
     link = next(link for page in sorted(viewer.links_by_page)
                 for link in viewer.links_by_page[page]
                 if link.target is not None and link.target > link.page + 1)
+    # Wrapped lines above, and the target's own title wrapped: its image
+    # starts that much lower in the clone (the review of the fix rounds, F1).
+    other.taller = {2: 18.0, 5: 18.0, link.target: 18.0}
     plain = 10                          # no link, no annotation there
     x, y = span_point(viewer, plain)
     other.y = other.text_to_layout(plain)[1] - 50.0
@@ -2759,6 +2765,41 @@ def _():
     check("row 72 F2: the clone in front, the same link: the clone moves",
           abs(other.y - image_top) < 0.5 and view.y == tab_at,
           repr((other.y, image_top, view.y)))
+
+
+@row(73)
+def _():
+    # The review's row 91 (the fix rounds): from_clone and to_clone are each
+    # other's inverse on the paper, with wrapped lines on pages 0, 5, 10 and
+    # the last -- 4 points a page across pages 0, 1, 5, 6, 10, n-2, n-1;
+    # _line_at at its bounds; a press in the clone's extra title rows of
+    # page 5 is off the paper.
+    path, view, viewer, other = cloned("c6 inverse.pdf")
+    n = viewer.n_pages()
+    other.taller = {0: 31.0, 5: 40.0, 10: 17.0, n - 1: 23.0}
+    layout = viewer.layout
+    bad = []
+    for page in (0, 1, 5, 6, 10, n - 2, n - 1):
+        top = layout.offsets()[page] + layout.chrome
+        height = layout._page_heights()[page]
+        for share in (0.0, 0.25, 0.5, 0.99):
+            y = top + share * height
+            back = viewer.from_clone(other, 0.0, viewer.to_clone(other, y))[1]
+            if abs(back - y) > 1e-6:
+                bad.append((page, share, y, back))
+    check("row 73 from_clone(to_clone(y)) == y at 28 points: pages 0, wrapped "
+          "and last", not bad, repr(bad[:3]))
+    tops = [V._line_top(other, line) for line in range(n)]
+    check("row 73 _line_at at its bounds: below every row, past every row, on "
+          "a row top, just above it, one line",
+          V._line_at(other, n, lambda top: top <= -1.0) == 0
+          and V._line_at(other, n, lambda top: top <= tops[-1] + 1e9) == n - 1
+          and V._line_at(other, n, lambda top: top <= tops[3]) == 3
+          and V._line_at(other, n, lambda top: top <= tops[3] - 0.001) == 2
+          and V._line_at(other, 1, lambda top: False) == 0)
+    y = viewer.from_clone(other, 0.0, V._line_top(other, 5) + 10.0)[1]
+    check("row 73 a press in the clone's extra title rows of page 5: off the "
+          "paper", layout.point_at(300, y) is None, repr(y))
 
 
 # ------------------------------------------------------------------------ run
