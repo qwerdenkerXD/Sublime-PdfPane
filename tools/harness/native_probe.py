@@ -2650,25 +2650,51 @@ def _():
           repr(now.clone_ranges))
 
 
+def span_point(viewer, page, lowest=False):
+    """A press over `page`'s first span, or its lowest one: (x, y) in the
+    Viewer's layout (word_point's arithmetic)."""
+    wait_for(lambda: viewer.line_boxes.get(page) is not None, 30)
+    flat = viewer.line_boxes[page]
+    spans = [flat[i:i + 4] for i in range(0, len(flat), 4)]
+    box = max(spans, key=lambda s: s[3]) if lowest else spans[0]
+    layout = viewer.layout
+    scale = float(layout.page_size(page)[0]) / float(layout.boxes[page].w_pt)
+    return (viewer._pad + (box[0] + box[2]) / 2.0 * scale,
+            layout.offsets()[page] + layout.chrome
+            + (box[1] + box[3]) / 2.0 * scale)
+
+
+def marked_by(viewer, view, x, y):
+    """The highlight a press at the event (x, y) in `view` makes."""
+    before = list(viewer.pending)
+    P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+    wait_for(lambda: len(viewer.pending) > len(before), 10)
+    made = [m.annot for m in viewer.pending if m not in before]
+    return (made[0].page, [tuple(r) for r in made[0].rects]) if made else None
+
+
 @row(71)
 def _():
     # NO-CLONE2 (a) far, a class 1 on the first build: the clone's layout is
     # its own. Its title lines wrap on far pages (8 of 338, 18 px each, as
-    # the 143 px measured): a press on page 230's first word in the clone
-    # marks that word; the clone's range is read by its own rows; a press on
-    # a wrapped title line stays off the paper. Reverts: the point through the
-    # tab's Layout (the mark lands 7 rows' worth lower), the range through
-    # it, a title-line press mapped onto the page above.
+    # the 143 px measured): its range is read by its own rows; a press in the
+    # clone marks the word under it -- page 230's first and lowest spans
+    # (126 px below the tab's place there) and page 228's first, whose own
+    # title wraps; a press on a wrapped title line stays off the paper.
+    # Reverts: the point through the tab's Layout; the page by it; the place
+    # from the page's own top, not the next line; the range by the tab's
+    # Layout; the title press onto the page above.
     source = os.path.join(REPO, "tests", "fixtures", "rotated-and-large.pdf")
-    page = 230
+    aims = (("page 230's first span", 230, False),
+            ("page 230's lowest span", 230, True),
+            ("page 228's first span, its title wrapped", 228, False))
     alone = copy_of("c6 far alone.pdf", source)
     view, viewer = open_tab(alone)
-    x, y = word_point(viewer, page)
-    P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y - view.y})
-    wait_for(lambda: viewer.pending, 30)
-    made = viewer.pending[0].annot
-    expected = (made.page, [tuple(r) for r in made.rects])
-    viewer.undo_mark()
+    expected = {}
+    for label, page, lowest in aims:
+        x, y = span_point(viewer, page, lowest)
+        expected[label] = marked_by(viewer, view, x, y - view.y)
+        viewer.undo_mark()
     view.valid = False
     viewer.close()
     run_for(200)
@@ -2677,24 +2703,21 @@ def _():
     path, view, viewer, other = cloned("c6 far.pdf", source=source)
     n = viewer.n_pages()
     other.taller = {p: 18.0 for p in (160, 180, 200, 210, 220, 225, 228, 300)}
-    other.y = other.text_to_layout(page)[1] - 100.0
+    other.y = other.text_to_layout(230)[1] - 100.0
     viewer.sync_wanted()
     check("row 71 the plant: 338 pages, the clone 144 px taller",
           n == 338 and other.layout_extent()[1]
           - viewer.layout.total_height() == 144.0, repr(n))
-    check("row 71 the clone's range by its own rows: the page above, then %d"
-          % page, viewer.clone_ranges[:1] and viewer.clone_ranges[0][0]
-          == page - 1, repr(viewer.clone_ranges))
-    before = list(viewer.pending)
-    x, y = word_point(viewer, page)
-    P.PdfPaneHighlightHereCommand(other).run(
-        None, dict(zip(("x", "y"), in_clone(viewer, other, page, x, y))))
-    wait_for(lambda: len(viewer.pending) > len(before), 30)
-    marked = [m.annot for m in viewer.pending if m not in before]
-    got = (marked[0].page, [tuple(r) for r in marked[0].rects]) \
-        if marked else None
-    check("row 71 a press on page %d's first word in the clone marks that "
-          "word" % page, got == expected, repr((got, expected)))
+    check("row 71 the clone's range by its own rows: the page above, then 230",
+          viewer.clone_ranges[:1] and viewer.clone_ranges[0][0] == 229,
+          repr(viewer.clone_ranges))
+    for label, page, lowest in aims:
+        x, y = span_point(viewer, page, lowest)
+        got = marked_by(viewer, other, *in_clone(viewer, other, page, x, y))
+        check("row 71 a press on %s in the clone marks it" % label,
+              expected[label] is not None and got == expected[label],
+              repr((got, expected[label])))
+    x = span_point(viewer, 228)[0]
     title = other.text_to_layout(228)[1] + 2.0 - other.y
     check("row 71 a press on a wrapped title line: off the paper, no note "
           "offered on the page above",
