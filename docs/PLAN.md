@@ -551,8 +551,14 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   press names no view, but its window point lies inside exactly one view's viewport, the clicked one's (rig "Phantom click across
   views", PdfPane off, 6/6). So `pdf_pane_page_click` first asks each group's visible view by its own `window_to_layout`; in a
   clone of the tab it focuses the clone (as a click on text would) and reads the press by the clone's own rows, and a link moves
-  the clone (`Viewer.clone_goto`, by its rows), the tab's place, back stack and status untouched. With no view found, as before.
-  Row 72. Split View copies none of PdfPane's view
+  the clone (`Viewer.clone_goto`, by its rows), the tab's place, back stack and status untouched. The on_navigate minihtml calls
+  after the command does not focus again once the command has (it pulled the keyboard back to the tab after a link in a clone:
+  NO-CLONE2 on b00ccb3, F5). With no view found, as before. Row 72. **Fixed at master by the way:** a link in a PDF tab with
+  another file in front was not followed (the tab took the keyboard, the page stayed); now it is (NO-CLONE2 on b00ccb3, arm 4,
+  3/3 each on ac5f190 and b00ccb3). **X-CLONE-CLICK** (class 3 by his rule): a plain click on a page's paper, off an anchor,
+  runs nothing, so it does not give the clone (or the tab, with another view in front) the keyboard -- minihtml takes button 1
+  over a phantom ("Answered in the editor, 2026-08-26", row H; NO-CLONE2 on b00ccb3, arm 2). Native Sublime answers the same for
+  a phantom, and a click on the title strip or the view's tab focuses it. Split View copies none of PdfPane's view
   settings (measured: no `context_menu`, the scheme Mariana, the gutter on). Rows 61-72 of `native_probe.py`; its side-bar helper
   is `side_bar()` now, which had shadowed the model's `shown()`; its views lay rows by the tab's Layout, a clone's `taller` lines
   lower (row 71). In savenet_probe's model `has()` answers for his Preferences

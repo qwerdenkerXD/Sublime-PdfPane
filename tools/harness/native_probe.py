@@ -2685,13 +2685,19 @@ def _():
 
 
 def phantom_click(event):
-    """A press on a page image, as measured (rig "Phantom click across
-    views", PdfPane off, 6/6): the `subl:` command runs in the window's
-    front view, whichever view was clicked, with the press's window point;
-    asked is_enabled first (the harsher reading)."""
+    """A press on an anchor of a page image, as measured: the `subl:`
+    command runs in the window's front view, whichever view was clicked,
+    with the press's window point (rig "Phantom click across views",
+    PdfPane off, 6/6), asked is_enabled first (the harsher reading); then
+    minihtml calls the phantom's on_navigate with the href alone (PLAN,
+    CLICK_HREF: both, in that order). Off an anchor nothing runs at all
+    (minihtml takes button 1 over a phantom: X-CLONE-CLICK)."""
     command = P.PdfPanePageClickCommand(WIN.active_view())
     if command.is_enabled(event):
         command.run(None, event)
+    callback = next(p.on_navigate for p in shown(WIN.active_view().buf)
+                    if p.on_navigate is not None)
+    callback(V.CLICK_HREF)
     sublime.drain()
 
 
@@ -2705,12 +2711,14 @@ def pt_to_layout(viewer, page, x_pt, y_pt):
 
 @row(72)
 def _():
-    # NO-CLONE2 on 78b53ff, F1 and F2: the tab in front, the clone in the
-    # second group with rows of its own. A plain click on a page in the
-    # clone gives it the keyboard; a link clicked there moves the clone to
-    # its target, by its own rows, the tab's place and back stack untouched.
-    # Reverts: the press read in the front view (focus stays on the tab);
-    # the focus given to the tab; the link through goto (the tab moves);
+    # NO-CLONE2 on 78b53ff, F2, and on b00ccb3, F5: the tab in front, the
+    # clone in the second group with rows of its own. A link clicked in the
+    # clone moves the clone to its target, by its own rows, the tab's place
+    # and back stack untouched, and the keyboard ends in the clone, after
+    # the on_navigate that follows the command too; the same with the clone
+    # in front. (A plain click off an anchor runs nothing: X-CLONE-CLICK.)
+    # Reverts: the press read in the front view; the focus given to the
+    # tab; on_navigate focusing again; the link through goto (the tab moves);
     # the clone's point without its own rows (the link missed); the clone
     # scrolled by the tab's Layout, or by the target's line top without the
     # next-line anchor; is_enabled by the front view alone.
@@ -2724,19 +2732,7 @@ def _():
     # Wrapped lines above, and the target's own title wrapped: its image
     # starts that much lower in the clone (the review of the fix rounds, F1).
     other.taller = {2: 18.0, 5: 18.0, link.target: 18.0}
-    plain = 10                          # no link, no annotation there
-    x, y = span_point(viewer, plain)
-    other.y = other.text_to_layout(plain)[1] - 50.0
     tab_at, back = view.y, list(viewer.back)
-    ex, ey = in_clone(viewer, other, plain, x, y)
-    phantom_click({"x": ex + other.left, "y": ey, "button": 1,
-                   "modifier_keys": {}})
-    check("row 72 F1: a plain click on a page in the clone, the tab in front: "
-          "the clone has the keyboard, the tab not moved",
-          WIN.active_view() is other and view.y == tab_at,
-          repr((WIN.active_view() is view, view.y)))
-
-    WIN.focus_view(view)
     x, y = pt_to_layout(viewer, link.page, (link.box[0] + link.box[2]) / 2.0,
                         (link.box[1] + link.box[3]) / 2.0)
     other.y = other.text_to_layout(link.page)[1] - 50.0
@@ -2746,12 +2742,13 @@ def _():
     target = link.target
     image_top = other.text_to_layout(target + 1)[1] \
         - viewer.layout._page_heights()[target]
-    check("row 72 F2: a link clicked in the clone moves the clone to page %d's "
-          "image, by its own rows; the tab's place and back stack untouched"
-          % (target + 1), abs(other.y - image_top) < 0.5
-          and view.y == tab_at and viewer.back == back
-          and WIN.active_view() is other,
-          repr((other.y, image_top, view.y, viewer.back)))
+    check("row 72 F2, F5: a link clicked in the clone moves the clone to "
+          "page %d's image, by its own rows; the tab's place and back stack "
+          "untouched; the keyboard ends in the clone" % (target + 1),
+          abs(other.y - image_top) < 0.5 and view.y == tab_at
+          and viewer.back == back and WIN.active_view() is other,
+          repr((other.y, image_top, view.y, viewer.back,
+                WIN.active_view() is view)))
     check("row 72 F2: the clone's range read there",
           viewer.clone_ranges[:1] and viewer.clone_ranges[0][0] == target,
           repr(viewer.clone_ranges))
@@ -2762,9 +2759,20 @@ def _():
     WIN.focus_view(other)
     phantom_click({"x": ex + other.left, "y": ey, "button": 1,
                    "modifier_keys": {}})
-    check("row 72 F2: the clone in front, the same link: the clone moves",
-          abs(other.y - image_top) < 0.5 and view.y == tab_at,
-          repr((other.y, image_top, view.y)))
+    check("row 72 F2, F5: the clone in front, the same link: the clone "
+          "moves and keeps the keyboard",
+          abs(other.y - image_top) < 0.5 and view.y == tab_at
+          and WIN.active_view() is other,
+          repr((other.y, image_top, view.y, WIN.active_view() is view)))
+
+    # The control: the same link in the tab, the tab in front.
+    WIN.focus_view(view)
+    phantom_click({"x": x, "y": y - view.y, "button": 1, "modifier_keys": {}})
+    check("row 72 control: the link in the tab moves the tab, which keeps "
+          "the keyboard; the clone stays",
+          abs(view.y - viewer.layout.page_top(target)) < 0.5
+          and abs(other.y - image_top) < 0.5 and WIN.active_view() is view,
+          repr((view.y, viewer.layout.page_top(target), other.y)))
 
 
 @row(73)
