@@ -1368,6 +1368,9 @@ class Viewer:
         # sync_wanted only (design 2.6, G-a): the render window and eviction
         # take them too. `visible` stays the tab's own.
         self.clone_ranges = []
+        # Set by a press the page-click command placed, until the
+        # on_navigate that follows it: that callback must not focus again.
+        self._press_focused = False
         self.generation = 0         # bumped to invalidate in-flight renders
         self.anchor = None          # (page, fraction) to restore after reflow
         self.mtime = 0.0
@@ -4767,6 +4770,7 @@ class Viewer:
         # turns out to land on nothing must still focus the pane -- or the
         # clone it landed in.
         self.take_focus(clone)
+        self._press_focused = True
         if action == "focus":
             return                          # focusing was the whole point
         if self.layout is None:
@@ -4897,13 +4901,19 @@ class Viewer:
             # PdfPanePageClickCommand with the event, and is now calling the
             # callback with the href alone. Measured -- see CLICK_HREF.
             #
-            # take_focus() and nothing else, deliberately. It is idempotent
-            # and the command has already done it, so this costs nothing;
-            # it is here for the build where the command does NOT run, where
-            # it is the difference between a page that focuses and a page
-            # that is quietly dead. Anything more would happen twice.
+            # take_focus() and nothing else, deliberately, and only when the
+            # command did not run: it is here for the build where it does
+            # not, where it is the difference between a page that focuses
+            # and a page that is quietly dead. Anything more would happen
+            # twice. When the command did run, it focused the view the press
+            # landed in, the tab or a clone of it, which on_navigate cannot
+            # tell: a second take_focus() here pulled the keyboard back to
+            # the tab after a link in a clone (NO-CLONE2 on b00ccb3, F5).
             debug("...and again through on_navigate, which carries no "
                   "position -- the command above is the one that acted")
+            if self._press_focused:
+                self._press_focused = False
+                return None
             return self.take_focus()
         parts = href.split("/")
         if len(parts) != 3:
