@@ -3047,6 +3047,16 @@ def _():
           and all(abs(a[1] - b[1]) < 1e-3 for a, b in zip(after, before)),
           repr((before, after)))
 
+    # X-CLONE-FIT: Fit to width in a clone half the tab's width.
+    fresh()
+    path, view, viewer, other = cloned("c6b fit.pdf")
+    other.width_px = 420.0
+    P.PdfPaneZoomCommand(other).run(None, fit="width")
+    run_for(300)
+    check("row 78 (X-CLONE-FIT) Fit to width in a clone half as wide: the "
+          "buffer's zoom 0.5, the pages about the clone's width",
+          abs(viewer.zoom - 0.5) < 1e-6, repr(viewer.zoom))
+
     for road in ("a hand-over (Nein on the tab)", "15g's adoption"):
         fresh()
         path, view, viewer, other = cloned("c6b back %s.pdf" % road[:6])

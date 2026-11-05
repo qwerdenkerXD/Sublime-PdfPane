@@ -537,7 +537,10 @@ class View:
         self.valid = False
 
     def viewport_position(self): return (0.0, self.y)
-    def viewport_extent(self): return (840.0, 900.0)
+    # Its group's width: a narrower group, a narrower viewport.
+    width_px = 840.0
+
+    def viewport_extent(self): return (self.width_px, 900.0)
     # Its rows as Sublime lays them: each page's line at its top in the
     # buffer's Viewer's Layout, its image once below it -- unless this view
     # wraps a page's line where the tab does not (Split View keeps

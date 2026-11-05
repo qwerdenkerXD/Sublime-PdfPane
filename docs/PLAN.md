@@ -566,6 +566,39 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   for no password: the line is on the tab). **X-HEIR-REDRAW** (on *Nein* or *Ja* with a clone open, the old Viewer's close erases
   its pages from both views, so the clone shows placeholders until the heir's Viewer renders). The menu write replaces any
   other `context_menu` the clone holds, another package's or his own (rare, declared).
+- **Every view a full view (C6b, 2026-11-05; design v4.3.1 §2.6a-c; branch `clones2`; a candidate until NO-CLONE3).** His
+  decision 2026-11-05: in a clone every PdfPane feature does what it does in the tab, acting on the view he is in; the buffer's
+  things stay shared (the marks and their undo, saves, the pages, zoom and colours, the search's hits). **Places:** a `Place`
+  per view inside the buffer's one Viewer holds that view's own state -- where it is, its pending restore, its selection park,
+  its reflow anchors, its history, its status memo, its find wiring (`suffix_watcher`); the tab's is made at `__init__`, a
+  clone's at the poll or a command's first ask, pruned once no window lists it, carried to the heir's Viewer at a hand-over
+  (V7) and from the orphan at 15g's adoption (W4). `to_layout`/`from_layout` are the one road between a view's y and the
+  Layout (the clone's own rows). A reflow, a reload and a rewrite keep every place's anchor (a zoom in a far clone keeps its
+  page). **Call 40, a plain tab too:** Back and Forward hold (page, fraction), so after a zoom Back lands on the same content.
+  **His keys, tab and clone:** Home the first page's top, End the last page's top (not the bottom), PgDn the next page's top,
+  PgUp from a page's middle that page's top, from its top the page above's (Q-G); no back entry; space and the arrows keep
+  their steps. Every binding reads `setting.pdf_pane_view`, written by `y_everywhere` alone (V5) on every view of a keyed
+  buffer; `pdf_pane` keeps its meaning. **Commands:** `PdfPaneBase` reads the tab (`V.tab_of`, `V.viewer_of`) and acts on
+  `viewer.place(self.view)`; the clone's menu is the tab's whole menu (`PdfPane Clone Context` is gone); Discard is the
+  buffer's (call 34); ctrl+s in a clone is the tab's refusal or save, its read-back through the tab (V8); Extract text and
+  Export PNG read the clone's page; Fit to width in a clone sets the buffer's zoom to the clone's width over the tab's
+  (**X-CLONE-FIT**, about: the margin, W6); diagnostics say "run this in the PDF's own tab". **Find per view:** the search and
+  its hits are the buffer's; the decoys sit on `_SharedBuffer`, laid for one view (`owns_suffix(view)` at all six gates), the
+  step and its reveal are the stepping place's, a repair relays for the view it took the line from, a splice reaches every
+  place's wiring (W1) and runs through the owner's view (W3). **Dress and status (F-DRESS, F-STATUS):** `y_everywhere` puts
+  VIEW_SETTINGS on every view of the buffer, the scheme goes on every clone; each view's status line names its own page, a
+  line about the document (loading, an error, the find's count) goes to every view, a line about an act to its view.
+  **pwfocus and Q-ACT:** a clone of a locked tab is locked: in front, it is asked the tab's password in its own window; Reload
+  there asks; its activation repairs, restyles and heals a kept tab. **The pin** (`tests/test_clones_pin.py`, its scan
+  `tests/clone_scan.py`, `tests/clone_inventory.txt`): every reader of a view's state is inventoried by (file, function, kind,
+  what) with its class, and four shapes are forbidden outright (a Viewer reading its view's viewport, selection or status
+  itself; a per-view field read on a Viewer but through a place; `for_view` outside the T, B and N rows; the Viewer's view
+  aliased). Rows 61-63, 70-78 of `native_probe.py`, findui_probe's C6b section, nav_probe's call-40 check. **Residues:**
+  X-CLONE-WIDTH, X-CLONE-FIT, X-CLONE-FWD (forward search lands in the tab), X-CLONE-FONT (a `font_size` he sets on the clone
+  alone: the titles read the tab's line height), X-CLONE-FIND-INDEX (the current hit is the buffer's), X-FIND-TWO-WINDOWS;
+  X-CLONE-FIND-BUTTONS and X-CLONE-KEYS-WAIT only if NO-CLONE3 (e) and (b) show them; X-CLONE-UNDO-LOAD, X-CLONE-LOCKED,
+  X-CLONE-WINDOW, X-HEIR-REDRAW stay. X-CLONE-NAV, -MENU and -STATUS are gone. A plain left click on a page's paper still
+  focuses no view (his open item, Q-F: later).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed

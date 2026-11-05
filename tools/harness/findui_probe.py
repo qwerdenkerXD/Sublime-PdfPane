@@ -1536,10 +1536,11 @@ tab_wiring.spliced = lambda a, b, n: (spliced.append((a, b, n)),
                                       real_spliced(a, b, n))[1]
 F._lay(s.window, view_c, s.v, "ipsum", 3)
 settle()
+del spliced[:]                          # the line is the clone's now
 F._lay(s.window, view_c, s.v, "lorem", 3)
 settle()
 del tab_wiring.spliced
-check("C6b (W1): a splice laid for the clone reaches the tab's wiring",
+check("C6b (W1): a splice of the clone's line reaches the tab's wiring",
       spliced and s.v.owns_suffix(view_c), repr(spliced))
 # V1: a save's pre takes the line away; at X's end it is laid again for
 # the view it was laid for, the clone.

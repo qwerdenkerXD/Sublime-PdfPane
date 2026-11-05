@@ -3476,10 +3476,17 @@ class PdfPaneZoomCommand(PdfPaneBase):
         Fit-page is the smaller of the two, so a landscape page lands inside
         the window in both directions instead of hanging off its right edge.
         """
-        if mode == "width":
-            return 1.0
-        # The view he is in: its page, its height (F-FIT).
+        # The view he is in: its width, its page, its height (F-FIT).
         place = viewer.place(self.view)
+        if mode == "width":
+            if place.tab:
+                return 1.0
+            # X-CLONE-FIT: the pages are one set, sized to the tab's width,
+            # so in a clone the buffer's zoom becomes the clone's width over
+            # the tab's: they fill the clone -- about: target_width keeps its
+            # margin (W6) -- and are that much wider or narrower in the tab.
+            return place.viewport_extent()[0] \
+                / float(viewer.tab_place.viewport_extent()[0])
         image_height = viewer.layout.page_size(place.current_page())[1]
         room = place.viewport_extent()[1] - viewer.layout.chrome
         if image_height <= 0 or room <= 0:      # pragma: no cover
