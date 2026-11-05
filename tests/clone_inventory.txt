@@ -1,0 +1,751 @@
+# Inventory v4.3.1: every place in core/ and boot.py that assumes a Viewer is one view (master 6657836).
+# scan.py + scan2.py (AST), classify.py + classify2.py. Class: B buffer's; P per view; T the tab only, on purpose; R view->Viewer (resolve the tab); N not a Viewer's view.
+
+boot.py:197	_keyed	settings.key	pdf_pane_path	T	boot's detach and give-back act on the keyed buffer
+boot.py:260	_detach_group	settings.key	pdf_pane_path	T	boot's detach and give-back act on the keyed buffer
+boot.py:361	_give_back_group	settings.key	pdf_pane_path	T	boot's detach and give-back act on the keyed buffer
+core/findui.py:1011	_Tab.__init__	self.view(other class)	_Tab	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:1040	_Tab.active	id.keyed	_TABS.get	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:1040	_Tab.active	self.view(other class)	_Tab	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:1044	_Tab.moved	self.view(other class)	_Tab	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:1045	_Tab.moved	for_view	V.for_view(self.view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:1045	_Tab.moved	self.view(other class)	_Tab	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:1059	_Tab.restore_failed	self.view(other class)	_Tab	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:1066	_Tab.rewritten	self.view(other class)	_Tab	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:1072	_Tab.rewritten	self.view(other class)	_Tab	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:1080	_tab	id.keyed	_TABS.get	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:1082	_tab	id.keyed	_TABS[id]	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:1085	_tab	field.on.viewer	viewer.suffix_watcher	P	per-view field, read through place(view): suffix_watcher
+core/findui.py:1086	_tab	field.on.viewer	viewer.restore	P	per-view field, read through place(view): restore
+core/findui.py:1094	_target	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:1139	act	timer.any	lambda: _drain(window)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/findui.py:1198	_perform	field.on.viewer	viewer.remembered_page	P	per-view field, read through place(view): remembered_page
+core/findui.py:1235	_ensure_suffix	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:1241	_ensure_suffix	field.on.viewer	viewer.remembered_page	P	per-view field, read through place(view): remembered_page
+core/findui.py:1253	_lay	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:126	stale_mark	settings.key	pdf_pane_find_prompt	P	per view
+core/findui.py:1289	_rest	field.on.viewer	viewer.select	P	per-view field, read through place(view): select
+core/findui.py:1350	landed	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:1354	landed	id.keyed	_TABS.get	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:1375	landed	field.on.viewer	viewer.selected_by_us	P	per-view field, read through place(view): selected_by_us
+core/findui.py:1410	landed	field.on.viewer	viewer.selected_by_us	P	per-view field, read through place(view): selected_by_us
+core/findui.py:1544	landed	field.on.viewer	viewer.remembered_position	P	per-view field, read through place(view): remembered_position
+core/findui.py:1546	landed	field.on.viewer	viewer.reader_position	P	per-view field, read through place(view): reader_position
+core/findui.py:1556	landed	field.on.viewer	viewer.restore	P	per-view field, read through place(view): restore
+core/findui.py:1558	landed	field.on.viewer	viewer.remembered_position	P	per-view field, read through place(view): remembered_position
+core/findui.py:1596	landed	field.on.viewer	viewer.restore	P	per-view field, read through place(view): restore
+core/findui.py:1637	landed	field.on.viewer	viewer.host_line_y	P	per-view field, read through place(view): host_line_y
+core/findui.py:1639	landed	field.on.viewer	viewer.restore	P	per-view field, read through place(view): restore
+core/findui.py:1686	typed	id.keyed	_WIDGETS[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:1694	typed	field.on.viewer	viewer.reader_position	P	per-view field, read through place(view): reader_position
+core/findui.py:1702	typed	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:1710	typed	field.on.viewer	viewer.restore	P	per-view field, read through place(view): restore
+core/findui.py:1711	typed	timer.any	lambda: _typing_settled(window, generation)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/findui.py:1775	_opening	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:1776	_opening	field.on.viewer	viewer.remembered_page	P	per-view field, read through place(view): remembered_page
+core/findui.py:1783	_opening	field.on.viewer	viewer.select	P	per-view field, read through place(view): select
+core/findui.py:1787	_opening	timer.view	lambda: _hear(window, view)	P	a timer capturing a view: checks place.live at run (W4)
+core/findui.py:1797	_hear	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:1807	_hear	field.on.viewer	viewer.remembered_page	P	per-view field, read through place(view): remembered_page
+core/findui.py:1808	_hear	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:1903	_panel_closing	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:1906	_panel_closing	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:1931	_panel_replaced	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:1932	_panel_replaced	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:2038	_moved_caret	field.on.viewer	viewer.reader_position	P	per-view field, read through place(view): reader_position
+core/findui.py:2041	_moved_caret	field.on.viewer	viewer.destinations	P	per-view field, read through place(view): destinations
+core/findui.py:2106	_target_changed	for_view	V.for_view(old)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:2109	_target_changed	_tab	_tab(old, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
+core/findui.py:2111	_target_changed	timer.view	lambda: _reshow(window, view, keep_focus=_FOCUS.get(window.id()) == 't	P	a timer capturing a view: checks place.live at run (W4)
+core/findui.py:2112	_target_changed	id.keyed	_FOCUS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:2119	_target_changed	timer.view	lambda: _swap_panel(window, view)	P	a timer capturing a view: checks place.live at run (W4)
+core/findui.py:2148	_swap_panel	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:2151	_swap_panel	id.keyed	_FOCUS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:230	note_active	id.keyed	_WIDGETS[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:231	note_active	id.keyed	_FOCUS[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:2318	Prompt.hand_focus_back	active_view	self.window.active_view	P	the view the prompt came from
+core/findui.py:235	note_active	getattr.name	element	N	a widget's element(), read by name on any view
+core/findui.py:2394	Prompt.viewer	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:2402	Prompt.typed	timer.any	lambda: self._search(gen, text)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/findui.py:243	note_active	timer.any	lambda: _reshow(window)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/findui.py:246	note_active	id.keyed	_FOCUS[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:251	note_active	getattr.name	element	N	a widget's element(), read by name on any view
+core/findui.py:253	note_active	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:254	note_active	id.keyed	_FOCUS[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:255	note_active	id.keyed	_ACTIVE.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:256	note_active	id.keyed	_ACTIVE[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:262	note_active	id.keyed	_ACTIVE[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:275	recheck_vim	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:283	find_widget	id.keyed	_WIDGETS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:329	target_of	id.keyed	_ACTIVE.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:333	target_of	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:338	viewer_of	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:368	is_find_widget	getattr.name	element	N	a widget's element(), read by name on any view
+core/findui.py:390	is_find_family_widget	getattr.name	element	N	a widget's element(), read by name on any view
+core/findui.py:47	bar_for	id.keyed	_BARS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:49	bar_for	id.keyed	_BARS[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:497	panel_focused	id.keyed	_FOCUS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:55	close_for	id.keyed	_BARS.pop	N	a window's (or a widget's) state, not a view's
+core/findui.py:712	fallback_reason	id.keyed	_FALLBACK.get	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:717	_tell	id.keyed	in _TOLD	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:719	_tell	id.keyed	_TOLD.add	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:732	fall_back	id.keyed	in _FALLBACK	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:736	fall_back	id.keyed	_FALLBACK[id]	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:737	fall_back	id.keyed	_EVIDENCE[id]	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:738	fall_back	id.keyed	_TOLD.add	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:744	fall_back	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/findui.py:749	fall_back	timer.view	lambda: _hide_after_fallback(window, view)	P	a timer capturing a view: checks place.live at run (W4)
+core/findui.py:758	_hide_after_fallback	id.keyed	in _FALLBACK	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:771	_drop_if_fallen	id.keyed	_TABS.get	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:779	fell_back	id.keyed	in _FALLBACK	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:785	fallback_evidence	id.keyed	_EVIDENCE.get	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:794	try_native_again	id.keyed	_FALLBACK.pop	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:795	try_native_again	id.keyed	_EVIDENCE.pop	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:796	try_native_again	id.keyed	_TOLD.discard	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:803	try_native_again	id.keyed	_FOCUS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:89	forget_view	id.keyed	_TABS.pop	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:893	_Revealed.stands	field.on.viewer	viewer.destinations	P	per-view field, read through place(view): destinations
+core/findui.py:90	forget_view	id.keyed	_FALLBACK.pop	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:91	forget_view	id.keyed	_EVIDENCE.pop	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:92	forget_view	id.keyed	_TOLD.discard	P	findui's per-view state, by design (a clone has its own)
+core/findui.py:987	_Window.hold	timer.any	expire	N	not bound to a view (a window, the generation, a job, a search generation)
+core/findui.py:994	_state	id.keyed	_WINDOWS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:996	_state	id.keyed	_WINDOWS[id]	N	a window's (or a widget's) state, not a view's
+core/host.py:86	set_timeout	timer.any	_live(callback, _late_line(late_line))	N	the generation's timer wrapper: no view
+core/host.py:90	set_timeout_async	timer.any	_live(callback, _late_line(late_line))	N	the generation's timer wrapper: no view
+core/pdfpane.py:1053	PdfPaneOpenCommand.run	active_view	self.window.active_view	R	1d: from a clone, a view of a keyed buffer: say it is open here and stay (no jump to the tab)
+core/pdfpane.py:1082	PdfPaneOpenCommand._open_named	settings.key	pdf_pane_declined	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:1121	PdfPaneOpenCommand._tab_offers	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:1122	PdfPaneOpenCommand._tab_offers	for_view	V.for_view(tab)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:1153	PdfPaneOpenAsTextCommand.run	active_view	window.active_view	R	the front view, resolved per command (§2.6a)
+core/pdfpane.py:1174	PdfPaneOpenAsTextCommand._as_text	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:1177	PdfPaneOpenAsTextCommand._as_text	settings.key	pdf_pane_declined	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:1396	PdfPaneListener.on_window_command	active_view	window.active_view	R	the front view, resolved per command (§2.6a)
+core/pdfpane.py:1448	PdfPaneListener._refuse_save	for_view	V.for_view(view)	R	T-wrong-6: a save hook from a clone resolves the tab: 'nothing to save'
+core/pdfpane.py:1464	PdfPaneListener._undo_instead	for_view	V.for_view(keyed)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:1465	PdfPaneListener._undo_instead	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:1545	PdfPaneListener._seen_effect	settings.key	pdf_pane	P	gate on pdf_pane_view, not pdf_pane: fold, copy and find's trace in a clone are PdfPane's (class 2 for fold)
+core/pdfpane.py:1551	PdfPaneListener._seen_effect	settings.key	pdf_pane	P	gate on pdf_pane_view, not pdf_pane: fold, copy and find's trace in a clone are PdfPane's (class 2 for fold)
+core/pdfpane.py:1552	PdfPaneListener._seen_effect	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:1555	PdfPaneListener._seen_effect	field.on.viewer	viewer.selected_by_us	P	per-view field, read through place(view): selected_by_us
+core/pdfpane.py:1580	PdfPaneListener._find_applies	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:1647	PdfPaneListener._buffer_instead	settings.key	pdf_pane	P	gate on pdf_pane_view, not pdf_pane: fold, copy and find's trace in a clone are PdfPane's (class 2 for fold)
+core/pdfpane.py:1669	PdfPaneListener._zoom_instead	for_view	V.for_view(V.live_keyed(view) or view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:1741	PdfPaneListener.on_post_window_command	timer.any	lambda: _front(window)	N	pwfocus: window or ask
+core/pdfpane.py:1772	PdfPaneListener.on_query_context	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:1795	PdfPaneListener.on_load	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:1807	PdfPaneListener.on_load	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:1816	PdfPaneListener.on_load_project_async	timer.any	lambda: V.project_changed(window)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:1821	PdfPaneListener.on_post_save_project_async	timer.any	lambda: V.project_changed(window)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:1827	PdfPaneListener.on_post_move	for_view	V.for_view(view)	P	T-wrong-2: the moved view's window
+core/pdfpane.py:1828	PdfPaneListener.on_post_move	timer.view	lambda: V.project_changed(view.window())	P	T-wrong-2: the moved view's window
+core/pdfpane.py:1831	PdfPaneListener.on_activated_async	for_view	V.for_view(view)	P	T-wrong-3: a clone's activation restyles and retries too
+core/pdfpane.py:1840	PdfPaneListener.on_activated_async	timer.view	viewer.ensure_buffer	P	T-wrong-3: a clone's activation restyles and retries too
+core/pdfpane.py:1852	PdfPaneListener.on_activated_async	timer.view	viewer.restyle	P	T-wrong-3: a clone's activation restyles and retries too
+core/pdfpane.py:1882	PdfPaneListener._pdf_of	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:2048	PdfPaneListener._keyed_for	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:2101	PdfPaneListener._pre_save	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:2107	PdfPaneListener._pre_save	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:215	_check_password	timer.any	answer	N	pwfocus: window or ask
+core/pdfpane.py:2185	PdfPaneListener._pre_save	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:2246	PdfPaneListener._fail_closed	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:2470	PdfPaneListener._save_as_copy	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:255	open_natively	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:257	open_natively	settings.key	pdf_pane_declined	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:2600	PdfPaneListener._finish_save_as	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:2696	PdfPaneListener._finish_save_as	timer.view	lambda: self._repair(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:281	preview_made_tab	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:282	preview_made_tab	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:3018	PdfPaneListener._undivert	timer.view	lambda: self._repair(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:3031	PdfPaneListener._repair	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:3119	PdfPaneListener._attach_skipped	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:3120	PdfPaneListener._attach_skipped	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:3172	PdfPaneListener._keyed_view	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:3205	PdfPaneListener.on_reload	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:3228	PdfPaneListener.on_pre_close	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:3251	PdfPaneListener.on_close	id.keyed	V.CLOSED.add	B	closed view ids, any view
+core/pdfpane.py:3265	PdfPaneBase.viewer	for_view	V.for_view(self.view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:3351	_ReadsTheTab.viewer	for_view	V.for_view(tab)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:3365	_ReadsTheTab.layout_point	field.on.viewer	V.for_view(tab).from_clone	P	per-view field, read through place(view): from_clone
+core/pdfpane.py:3365	_ReadsTheTab.layout_point	for_view	V.for_view(tab)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:3375	_ReadsTheTab.page_read_here	field.on.viewer	viewer.clone_range	P	per-view field, read through place(view): clone_range
+core/pdfpane.py:3386	PdfPaneZoomWindowCommand.run	active_view	self.window.active_view	R	the front view, resolved per command (§2.6a)
+core/pdfpane.py:3393	PdfPaneZoomWindowCommand.is_enabled	active_view	self.window.active_view	R	the front view, resolved per command (§2.6a)
+core/pdfpane.py:3395	PdfPaneZoomWindowCommand.is_enabled	for_view	V.for_view(V.live_keyed(view) or view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:3442	PdfPaneZoomCommand._fit	field.on.viewer	viewer.current_page	P	per-view field, read through place(view): current_page
+core/pdfpane.py:3443	PdfPaneZoomCommand._fit	x.view	viewer.view	P	the view the command ran in: self.view, not viewer.view
+core/pdfpane.py:3457	PdfPaneGotoPageCommand.run	field.on.viewer	viewer.goto	P	per-view field, read through place(view): goto
+core/pdfpane.py:3461	PdfPaneGotoPageCommand.run	field.on.viewer	viewer.current_page	P	per-view field, read through place(view): current_page
+core/pdfpane.py:3466	PdfPaneGotoPageCommand._go	field.on.viewer	viewer.goto	P	per-view field, read through place(view): goto
+core/pdfpane.py:3483	PdfPaneGoBackCommand.run	field.on.viewer	viewer.go_back	P	per-view field, read through place(view): go_back
+core/pdfpane.py:3483	PdfPaneGoBackCommand.run	field.on.viewer	viewer.go_forward	P	per-view field, read through place(view): go_forward
+core/pdfpane.py:349	to_sublime	active_view	window.active_view	P	the focus recorded, any view
+core/pdfpane.py:3493	PdfPaneGoBackCommand.is_enabled	field.on.viewer	viewer.back	P	per-view field, read through place(view): back
+core/pdfpane.py:3493	PdfPaneGoBackCommand.is_enabled	field.on.viewer	viewer.forward	P	per-view field, read through place(view): forward
+core/pdfpane.py:3524	PdfPaneStepPageCommand.run	field.on.viewer	viewer.current_page	P	per-view field, read through place(view): current_page
+core/pdfpane.py:3524	PdfPaneStepPageCommand.run	field.on.viewer	viewer.goto	P	per-view field, read through place(view): goto
+core/pdfpane.py:3552	PdfPaneScrollCommand.run	field.on.viewer	viewer.scroll_to_end	P	per-view field, read through place(view): scroll_to_end
+core/pdfpane.py:3554	PdfPaneScrollCommand.run	field.on.viewer	viewer.current_page	P	per-view field, read through place(view): current_page
+core/pdfpane.py:3554	PdfPaneScrollCommand.run	field.on.viewer	viewer.goto	P	per-view field, read through place(view): goto
+core/pdfpane.py:3557	PdfPaneScrollCommand.run	field.on.viewer	viewer.scroll_by	P	per-view field, read through place(view): scroll_by
+core/pdfpane.py:3560	PdfPaneScrollCommand.run	field.on.viewer	viewer.scroll_by	P	per-view field, read through place(view): scroll_by
+core/pdfpane.py:361	to_sublime	settings.key	pdf_pane_declined	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:3729	PdfPaneNoReplaceCommand.run	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:3759	_find_first	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:3762	_find_first	for_view	V.for_view(target)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:382	turn_to	for_view	V.for_view(view)	T	the open route's page jump: the tab it opened
+core/pdfpane.py:400	turn_to	field.on.viewer	viewer.goto	P	per-view field, read through place(view): goto
+core/pdfpane.py:4041	PdfPaneForwardSearchCommand.run	settings.key	pdf_pane_pdf	N	a .tex view's setting
+core/pdfpane.py:4054	PdfPaneForwardSearchCommand.run	for_view	V.for_view(view)	T	forward search lands in the tab (X-CLONE-FWD)
+core/pdfpane.py:4145	PdfPanePageClickCommand.pressed	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:4146	PdfPanePageClickCommand.pressed	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:4149	PdfPanePageClickCommand.pressed	for_view	V.for_view(tab)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:4177	PdfPanePageClickCommand.run	field.on.viewer	viewer.take_focus	P	per-view field, read through place(view): take_focus
+core/pdfpane.py:4180	PdfPanePageClickCommand.run	x.view	viewer.view	P	the view the command ran in: self.view, not viewer.view
+core/pdfpane.py:4182	PdfPanePageClickCommand.run	field.on.viewer	viewer.from_clone	P	per-view field, read through place(view): from_clone
+core/pdfpane.py:4187	PdfPanePageClickCommand.run	field.on.viewer	viewer.take_focus	P	per-view field, read through place(view): take_focus
+core/pdfpane.py:429	open_at	timer.any	ready	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:4617	PdfPaneNoteHereCommand.run	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:4627	PdfPaneNoteHereCommand.run	id.keyed	viewer.open_panels[id]	N	note panels per window, per buffer
+core/pdfpane.py:464	_Ask.__init__	self.view(other class)	_Ask	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:4644	PdfPaneNoteHereCommand.run	for_view	V.for_view(keyed)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:4656	PdfPaneNoteHereCommand.run	timer.any	lambda: ask(keyed.window() or window, typed)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:4663	PdfPaneNoteHereCommand.run	timer.any	lambda: ask(keyed.window() or window, typed)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:4700	PdfPaneNoteHereCommand.run	timer.any	lambda: ask(keyed.window() or window, typed)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:4753	PdfPaneNoteHereCommand._keyed_now	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:4863	PdfPaneSourceHereCommand.run	field.on.viewer	viewer._set_sync_status	P	per-view field, read through place(view): _set_sync_status
+core/pdfpane.py:487	_activated	timer.any	lambda: _front(window, activation=True)	N	pwfocus: window or ask
+core/pdfpane.py:4899	PdfPaneSynctexStatusCommand.run	active_view	self.window.active_view	T	diagnostic
+core/pdfpane.py:4935	PdfPaneSynctexStatusCommand._collect	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:4960	PdfPaneSynctexStatusCommand._collect	field.on.viewer	viewer.visible	P	per-view field, read through place(view): visible
+core/pdfpane.py:5006	PdfPaneSynctexStatusCommand._collect	settings.key	pdf_pane_pdf	N	a .tex view's setting
+core/pdfpane.py:501	_explicit	id.keyed	_CHECKING.get	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:501	_explicit	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
+core/pdfpane.py:502	_explicit	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:504	_explicit	timer.view	lambda: _front(window, explicit=view)	N	pwfocus's ask
+core/pdfpane.py:5082	PdfPaneSynctexStatusCommand._collect	timer.any	lambda: self._show(text)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:5110	PdfPaneReloadCommand.is_enabled	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:5118	PdfPaneReloadCommand.run	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:516	_front_view	x.view	sheet.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:5177	PdfPaneOutlineCommand._wait	x.view	viewer.view	P	the view the command ran in: self.view, not viewer.view
+core/pdfpane.py:5184	PdfPaneOutlineCommand._wait	timer.view	lambda: self._wait(window, viewer, tries - 1)	P	a timer capturing a view: checks place.live at run (W4)
+core/pdfpane.py:5200	PdfPaneOutlineCommand._show	field.on.viewer	viewer.current_page	P	per-view field, read through place(view): current_page
+core/pdfpane.py:5208	PdfPaneOutlineCommand._show	field.on.viewer	viewer.reader_position	P	per-view field, read through place(view): reader_position
+core/pdfpane.py:5212	PdfPaneOutlineCommand._show	field.on.viewer	viewer.goto	P	per-view field, read through place(view): goto
+core/pdfpane.py:5214	PdfPaneOutlineCommand._show	x.view	viewer.view	P	the view the command ran in: self.view, not viewer.view
+core/pdfpane.py:5215	PdfPaneOutlineCommand._show	field.on.viewer	viewer.update_status	P	per-view field, read through place(view): update_status
+core/pdfpane.py:5222	PdfPaneOutlineCommand._show	field.on.viewer	viewer.goto	P	per-view field, read through place(view): goto
+core/pdfpane.py:5263	PdfPaneExtractTextCommand.run	field.on.viewer	viewer.current_page	P	per-view field, read through place(view): current_page
+core/pdfpane.py:5278	PdfPaneExtractTextCommand.run	timer.any	lambda: sublime.status_message('PdfPane: %s' % error)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:5287	PdfPaneExtractTextCommand.run	timer.view	lambda: self._show(window, viewer, body)	P	a timer capturing a view: checks place.live at run (W4)
+core/pdfpane.py:529	_our_prompt_focused	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
+core/pdfpane.py:531	_our_prompt_focused	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:5327	PdfPaneExportPngCommand.run	field.on.viewer	viewer.current_page	P	per-view field, read through place(view): current_page
+core/pdfpane.py:5361	PdfPaneExportPngCommand._export	timer.any	lambda: sublime.status_message(message)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:538	_locked_now	id.keyed	in V._locked	R	T-wrong-1: resolve the tab, so a clone of a locked tab asks and Reload there acts
+core/pdfpane.py:539	_locked_now	for_view	V.for_view(view)	R	T-wrong-1: resolve the tab
+core/pdfpane.py:5443	plugin_loaded	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:554	_front	id.keyed	in live	N	pwfocus's slot is a window's
+core/pdfpane.py:556	_front	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
+core/pdfpane.py:5581	_rest_stuck_views	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:5583	_rest_stuck_views	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:563	_front	settings.key	pdf_pane_path	R	T-wrong-1: the tab in front may be a clone: resolve its keyed view
+core/pdfpane.py:580	_front	x.view	sheet.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:581	_front	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:585	_front	id.keyed	_SLOT.pop	N	pwfocus's slot is a window's
+core/pdfpane.py:593	_front	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:597	_front	id.keyed	_SLOT.pop	N	pwfocus's slot is a window's
+core/pdfpane.py:599	_front	id.keyed	_CHECKING.get	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:600	_front	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:606	_front	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:617	_front	settings.key	pdf_pane_path	R	T-wrong-1: the tab in front may be a clone: resolve its keyed view
+core/pdfpane.py:625	_ask	id.keyed	_SLOT[id]	N	pwfocus's slot is a window's
+core/pdfpane.py:630	_ask	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
+core/pdfpane.py:631	_ask	id.keyed	_SLOT.pop	N	pwfocus's slot is a window's
+core/pdfpane.py:637	_ask	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
+core/pdfpane.py:656	_probe	timer.any	lambda: _let_go(ask)	N	pwfocus: window or ask
+core/pdfpane.py:658	_probe	timer.any	lambda: _result(ask, back, password, verdict)	N	pwfocus: window or ask
+core/pdfpane.py:675	_let_go	id.keyed	_CHECKING.get	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:675	_let_go	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:676	_let_go	id.keyed	_CHECKING.pop	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:676	_let_go	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:684	_result	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:686	_result	id.keyed	_CHECKING.get	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:690	_result	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:702	_result	id.keyed	_CHECKING.get	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:703	_result	id.keyed	_CHECKING.pop	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:711	_show	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:747	_answered	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:750	_answered	id.keyed	_CHECKING[id]	T	pwfocus's check is the locked tab's (its ask names the tab)
+core/pdfpane.py:750	_answered	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:764	_cancelled	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:790	_describe	settings.key	pdf_pane	P	gate on pdf_pane_view, not pdf_pane: fold, copy and find's trace in a clone are PdfPane's (class 2 for fold)
+core/pdfpane.py:815	_not_ready	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:861	PdfPaneRefuseSaveCommand.run	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:872	PdfPaneRefuseSaveCommand.run	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/printing.py:1032	_post	timer.any	lambda: quietly(_tell, window, line)	B	print acts on the document
+core/printing.py:234	pdf_tab	settings.key	pdf_pane_path	B	print acts on the document
+core/printing.py:257	print_subject	x.view	sheet.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/printing.py:397	_document_name	settings.key	pdf_pane_path	B	print acts on the document
+core/printing.py:423	start_print	for_view	V.for_view(subject)	B	print acts on the document: resolves the tab
+core/printing.py:458	ask_pages	timer.view	lambda: quietly(ask_pages, subject, window, invoking, viewer, text)	B	print acts on the document: resolves the tab
+core/printing.py:550	Job._progress	timer.any	self._progress	B	print acts on the document
+core/printing.py:847	Job._open	timer.any	open_it	B	print acts on the document
+core/selfcheck.py:1007	_Check._go	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:1018	_Check.step_env	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:1184	_Check.step_scale	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:1283	_Check.step_drift	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:1305	_Check.step_drift	timer.any	before	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:1310	_Check.step_drift	timer.any	after	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:1332	_Check.step_drift	timer.any	scrolled	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:1344	_Check.step_horizontal	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:1364	_Check.step_horizontal	timer.any	panned	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:1388	_Check.step_horizontal	timer.any	measured	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:1609	_Check.step_scaling	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:1734	_Check.step_hotspots	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:2034	_Check.finish	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:2035	_Check.finish	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:2094	_Check.visual_note	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:227	_Steps._next	timer.any	self._next	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:243	_Bench.__init__	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:249	_Bench.measure	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:252	_Bench.measure	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:258	_Bench.measure	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:260	_Bench.measure	timer.any	lambda: callback(w - base_w, h - base_h)	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:263	_Bench.measure	timer.any	after_add	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:265	_Bench.measure	timer.any	after_clear	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:293	_watch_settle	timer.any	poll	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:295	_watch_settle	timer.any	poll	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:377	find_ui	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:379	find_ui	settings.key	pdf_pane_path	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:428	PdfPaneProbePopupCommand.is_enabled	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:432	PdfPaneProbePopupCommand.run	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:436	PdfPaneProbePopupCommand.run	field.on.viewer	viewer.visible	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:437	PdfPaneProbePopupCommand.run	field.on.viewer	viewer.visible	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:520	PdfPaneProbeMinimapCommand.is_enabled	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:530	PdfPaneProbeMinimapCommand.run	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:683	PdfPaneProbePanelWidthCommand.run	id.keyed	_WIDTH_SETS.get	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:685	PdfPaneProbePanelWidthCommand.run	id.keyed	_WIDTH_SETS[id]	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:724	PdfPaneProbePanelWidthCommand.run	timer.any	measure	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:795	PdfPaneProbePanelGrowthCommand.run	timer.any	insert	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:827	PdfPaneContextProbeCommand.is_visible	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:861	PdfPaneContextProbeCommand.run	for_view	V.for_view(self.view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:971	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:972	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:973	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:974	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:979	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:981	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:983	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/selfcheck.py:984	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/viewer.py:1050	_discover	timer.any	lambda: _discovered(found, error)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:1120	with_backend	timer.any	callback	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:1156	for_view	id.keyed	VIEWERS.get	R	the resolution itself
+core/viewer.py:1169	reader_state	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1173	reader_state	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:1301	ensure_ticking	timer.any	_tick	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:1311	_tick	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:1317	_tick	VIEWERS.direct	not VIEWERS	B	every Viewer, by design
+core/viewer.py:1320	_tick	timer.any	_tick	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:1326	Viewer.__init__	viewer.bare.self.view	Assign	T	the Viewer's view is its keyed view, by definition
+core/viewer.py:1366	Viewer.__init__	viewer.self.field	visible	P	Place.visible
+core/viewer.py:1375	Viewer.__init__	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:1385	Viewer.__init__	viewer.self.field	last_refit	T	refit follows the tab's width, on purpose (§2.6b)
+core/viewer.py:1386	Viewer.__init__	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
+core/viewer.py:1389	Viewer.__init__	viewer.self.field	restore	P	Place.restore
+core/viewer.py:1403	Viewer.__init__	viewer.self.field	h_anchor	P	Place.h_anchor
+core/viewer.py:1434	Viewer.__init__	viewer.self.field	suffix_watcher	P	per place: the view's _Tab (W1)
+core/viewer.py:1437	Viewer.__init__	viewer.self.field	selected_by_us	P	Place.selected_by_us
+core/viewer.py:1439	Viewer.__init__	viewer.self.field	_status_line	P	Place._status_line
+core/viewer.py:1482	Viewer.__init__	viewer.self.field	last_anchor	P	Place.last_anchor
+core/viewer.py:1484	Viewer.__init__	viewer.self.field	last_position	P	Place.last_position
+core/viewer.py:1492	Viewer.__init__	viewer.self.field	destinations	P	Place.destinations
+core/viewer.py:1582	Viewer.__init__	viewer.self.field	back	P	Place.back
+core/viewer.py:1583	Viewer.__init__	viewer.self.field	forward	P	Place.forward
+core/viewer.py:1622	Viewer.start	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:1643	Viewer.start	timer.any	lambda: self._loaded(gen, boxes, warning, error, locked, on_	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:1683	Viewer._loaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:1692	Viewer._loaded	viewer.self.view	erase_status	P	each place's status (W: status per view)
+core/viewer.py:1694	Viewer._loaded	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:1710	Viewer._loaded	settings.key	pdf_pane_zoom	B	document state on the keyed view
+core/viewer.py:1710	Viewer._loaded	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
+core/viewer.py:1721	Viewer._loaded	settings.key	pdf_pane_page	P	pdf_pane_page per view
+core/viewer.py:1721	Viewer._loaded	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
+core/viewer.py:1730	Viewer._loaded	viewer.self.view	viewport_position	P	the place's view: viewport_position
+core/viewer.py:1731	Viewer._loaded	viewer.self.view	set_viewport_position	P	the place's view: set_viewport_position
+core/viewer.py:1750	Viewer._loaded	viewer.bare.self.view	arg of save_reason	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1751	Viewer._loaded	viewer.bare.self.view	arg of clear_save_status	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1752	Viewer._loaded	viewer.bare.self.view	arg of refresh_save_status	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1754	Viewer._loaded	id.keyed	_locked.discard	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1754	Viewer._loaded	viewer.self.view	id	T	the keyed view's id: the Viewer's key
+core/viewer.py:1755	Viewer._loaded	id.keyed	_failed_at.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1755	Viewer._loaded	viewer.self.view	id	T	the keyed view's id: the Viewer's key
+core/viewer.py:1794	Viewer._initial_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
+core/viewer.py:1794	Viewer._initial_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:1827	Viewer.stat	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:1828	Viewer.stat	settings.key	pdf_pane_identity	B	document state on the keyed view
+core/viewer.py:1828	Viewer.stat	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:1845	Viewer.close	VIEWERS.direct	VIEWERS.pop	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:1845	Viewer.close	id.keyed	VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1845	Viewer.close	viewer.self.view	id	T	the keyed view's id: the Viewer's key
+core/viewer.py:1854	Viewer.close	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
+core/viewer.py:1863	Viewer.close	viewer.bare.self.view	arg of live	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1870	Viewer.close	viewer.bare.self.view	arg of _unwatch_tab	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1873	Viewer.close	viewer.self.view	id	T	the keyed view's id: the Viewer's key
+core/viewer.py:1874	Viewer.close	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
+core/viewer.py:1882	Viewer.close	VIEWERS.direct	VIEWERS.values	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:1906	Viewer._erase_through_the_buffer	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
+core/viewer.py:1907	Viewer._erase_through_the_buffer	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:1910	Viewer._erase_through_the_buffer	timer.any	other.apply_phantoms	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:1925	Viewer._hand_on	viewer.bare.self.view	arg of live	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1928	Viewer._hand_on	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:1943	Viewer.target_width	viewer.self.view	viewport_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
+core/viewer.py:1962	Viewer.current_page	viewer.self.field	visible	P	Place.visible
+core/viewer.py:2018	Viewer._scroll_to	viewer.self.field	restore	P	Place.restore
+core/viewer.py:2019	Viewer._scroll_to	viewer.self.field	last_position	P	Place.last_position
+core/viewer.py:2020	Viewer._scroll_to	viewer.self.field	destinations	P	Place.destinations
+core/viewer.py:2021	Viewer._scroll_to	viewer.self.view	set_viewport_position	P	the place's view: set_viewport_position
+core/viewer.py:2030	Viewer.reader_position	viewer.self.field	restore	P	Place.restore
+core/viewer.py:2032	Viewer.reader_position	viewer.self.view	viewport_position	P	the place's view: viewport_position
+core/viewer.py:2041	Viewer.remembered_position	viewer.self.field	restore	P	Place.restore
+core/viewer.py:2044	Viewer.remembered_position	viewer.self.field	last_position	P	Place.last_position
+core/viewer.py:2045	Viewer.remembered_position	viewer.self.field	last_position	P	Place.last_position
+core/viewer.py:2046	Viewer.remembered_position	viewer.self.view	viewport_position	P	the place's view: viewport_position
+core/viewer.py:2086	Viewer.write_buffer	viewer.bare.self.view	arg of read_landed	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:2109	Viewer.write_buffer	viewer.self.view	set_read_only	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2110	Viewer.write_buffer	viewer.self.view	run_command	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2111	Viewer.write_buffer	viewer.self.view	set_read_only	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2131	Viewer.write_buffer	viewer.self.view	sel	P	the place's selection (park, collapse)
+core/viewer.py:2132	Viewer.write_buffer	viewer.self.view	sel	P	the place's selection (park, collapse)
+core/viewer.py:2145	Viewer.write_buffer	viewer.bare.self.view	arg of read_back_done	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:2173	Viewer.buffer_is_ours	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2189	Viewer.buffer_was_written	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2203	Viewer._page_lines	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2205	Viewer._page_lines	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2208	Viewer._page_lines	viewer.self.view	substr	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2229	Viewer.ensure_buffer	viewer.bare.self.view	arg of read_back_in_flight	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:2256	Viewer._rewrite_buffer	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:2256	Viewer._rewrite_buffer	viewer.self.field	last_anchor	P	Place.last_anchor
+core/viewer.py:2265	Viewer._follow_rewrite	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2277	Viewer._relay_if_mine	viewer.self.view	id	P	owner names a view, not the Viewer's (§2.6b)
+core/viewer.py:2280	Viewer._relay_if_mine	viewer.self.field	suffix_watcher	P	per place: the view's _Tab (W1)
+core/viewer.py:2282	Viewer._relay_if_mine	timer.any	watcher.rewritten	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:2302	Viewer.rebuild_buffer	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2304	Viewer.rebuild_buffer	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:2305	Viewer.rebuild_buffer	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:2305	Viewer.rebuild_buffer	viewer.self.field	last_anchor	P	Place.last_anchor
+core/viewer.py:2441	Viewer._host	viewer.self.view	id	P	owner names a view, not the Viewer's (§2.6b)
+core/viewer.py:2447	Viewer.owns_suffix	viewer.self.view	id	P	owner names a view, not the Viewer's (§2.6b)
+core/viewer.py:2459	Viewer._buffer_views	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
+core/viewer.py:2498	Viewer.select	viewer.self.field	selected_by_us	P	Place.selected_by_us
+core/viewer.py:2499	Viewer.select	viewer.self.view	sel	P	the place's selection (park, collapse)
+core/viewer.py:2500	Viewer.select	viewer.self.field	selected_by_us	P	Place.selected_by_us
+core/viewer.py:2514	Viewer.landing_waits	viewer.self.field	selected_by_us	P	Place.selected_by_us
+core/viewer.py:2515	Viewer.landing_waits	viewer.self.field	suffix_watcher	P	per place: the view's _Tab (W1)
+core/viewer.py:2521	Viewer.landing_waits	viewer.self.view	id	P	owner names a view, not the Viewer's (§2.6b)
+core/viewer.py:2523	Viewer.landing_waits	viewer.self.view	sel	P	the place's selection (park, collapse)
+core/viewer.py:2571	Viewer._splice	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2573	Viewer._splice	viewer.self.view	run_command	P	the splice through the decoys' owner view (W3)
+core/viewer.py:2576	Viewer._splice	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2587	Viewer._splice	viewer.self.field	suffix_watcher	P	per place: the view's _Tab (W1)
+core/viewer.py:2588	Viewer._splice	viewer.self.field	suffix_watcher	P	per place: the view's _Tab (W1)
+core/viewer.py:2594	Viewer._points_fresh	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2601	Viewer.line_start	viewer.self.view	text_point	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2619	Viewer._tab_style	viewer.bare.self.view	arg of hasattr	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:2619	Viewer._tab_style	viewer.self.view	style	T	the tab's scheme reads the paper colour; clones get the same scheme setting (F-SCHEME)
+core/viewer.py:2694	Viewer.restyle	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2696	Viewer.restyle	viewer.bare.self.view	arg of sync_scheme	P	F-SCHEME: the scheme on every view of the buffer (sync_scheme over buffer_views)
+core/viewer.py:2699	Viewer.restyle	viewer.bare.self.view	arg of _paper_from_tab_allowed	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:2727	Viewer._refresh_auto_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
+core/viewer.py:2727	Viewer._refresh_auto_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:2819	Viewer.centre_pad	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2827	Viewer.centre_pad	viewer.self.view	viewport_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
+core/viewer.py:2832	Viewer.apply_phantoms	viewer.bare.self.view	Assign	B	view = self.view for text_point/size: the buffer's text
+core/viewer.py:2852	Viewer.apply_phantoms	viewer.self.view	line_height	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:2934	Viewer.apply_phantoms	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
+core/viewer.py:2941	Viewer.clones	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
+core/viewer.py:2942	Viewer.clones	viewer.self.view	id	T	the keyed view's id: the Viewer's key
+core/viewer.py:2943	Viewer.clones	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:3012	Viewer._retitle	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:3044	Viewer._tighten_titles	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:3046	Viewer._tighten_titles	viewer.self.view	layout_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
+core/viewer.py:3091	Viewer.sync_wanted	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:3094	Viewer.sync_wanted	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:3096	Viewer.sync_wanted	viewer.self.field	visible	P	the render window: the union of every place's visible (today's clone_ranges)
+core/viewer.py:3105	Viewer.sync_wanted	timer.any	lambda clone=clone: clone.settings().set('context_menu', CLO	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:3166	Viewer._next_batch	viewer.self.field	visible	P	the render window: the union of every place's visible (today's clone_ranges)
+core/viewer.py:3220	Viewer._run	timer.any	lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data, e	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:3274	Viewer.deliver	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:3278	Viewer.deliver	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:3300	Viewer.deliver	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:3303	Viewer.deliver	viewer.self.view	erase_status	P	each place's status (W: status per view)
+core/viewer.py:3316	Viewer.evict	viewer.self.field	visible	P	the render window: the union of every place's visible (today's clone_ranges)
+core/viewer.py:3464	Viewer._run_text	timer.any	lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error: s	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:3512	Viewer.deliver_text	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:3631	Viewer._deliver_index	viewer.self.field	visible	P	the render window: the union of every place's visible (today's clone_ranges)
+core/viewer.py:3912	Viewer._highlight_done	viewer.bare.self.view	arg of reading_back	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:3913	Viewer._highlight_done	viewer.bare.self.view	arg of say_reading_back	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:4103	Viewer.note_annotation	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4104	Viewer.note_annotation	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4133	Viewer.remove_annotation	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4134	Viewer.remove_annotation	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4177	Viewer._push	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4178	Viewer._push	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4193	Viewer.drop_pending	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4194	Viewer.drop_pending	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4324	Viewer.flush_pending	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4325	Viewer.flush_pending	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4335	Viewer.flush_pending	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4336	Viewer.flush_pending	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:4336	Viewer.flush_pending	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:4368	Viewer.flush_pending	viewer.self.view	set_name	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4372	Viewer.flush_pending	viewer.self.view	retarget	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4465	Viewer.undo_mark	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4466	Viewer.undo_mark	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4493	Viewer.redo_mark	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4494	Viewer.redo_mark	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4514	Viewer._save_pending	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4517	Viewer._save_pending	settings.key	pdf_pane_pending	B	document state on the keyed view
+core/viewer.py:4517	Viewer._save_pending	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:4519	Viewer._save_pending	viewer.bare.self.view	arg of keep_marked_dirty	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:4520	Viewer._save_pending	viewer.bare.self.view	arg of refresh_save_status	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:4534	Viewer._load_pending	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:4536	Viewer._load_pending	settings.key	pdf_pane_pending	B	document state on the keyed view
+core/viewer.py:4536	Viewer._load_pending	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:4570	Viewer._load_pending	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4683	Viewer._show_annot	viewer.self.view	window	P	the window of the view acted in (a link's status, the source, a note panel)
+core/viewer.py:4944	Viewer.take_focus	viewer.bare.self.view	BoolOp	P	the place's view takes the focus
+core/viewer.py:4967	Viewer._follow_link	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:4977	Viewer._follow_link	viewer.self.view	window	P	the window of the view acted in (a link's status, the source, a note panel)
+core/viewer.py:4985	Viewer._follow_link	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:5031	Viewer._set_sync_status	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5034	Viewer._set_sync_status	viewer.bare.self.view	List	P	already every view: [self.view] + self.clones()
+core/viewer.py:5042	Viewer._set_sync_status	timer.any	lambda: self.clear_sync_status(gen)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:5050	Viewer.clear_sync_status	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5051	Viewer.clear_sync_status	viewer.bare.self.view	List	P	already every view: [self.view] + self.clones()
+core/viewer.py:5064	Viewer.set_find_status	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5066	Viewer.set_find_status	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:5069	Viewer.set_find_status	timer.any	lambda: self.clear_find_status(gen)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:5077	Viewer.clear_find_status	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5078	Viewer.clear_find_status	viewer.self.view	erase_status	P	each place's status (W: status per view)
+core/viewer.py:5193	Viewer._post	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5201	Viewer._post	timer.any	guarded	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:5311	Viewer.reveal_rect	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:5313	Viewer.reveal_rect	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:5317	Viewer.reveal_rect	timer.any	lambda: self._hold_reveal(target, 0)	P	a reveal held in the place's view (checks place.live)
+core/viewer.py:5326	Viewer._hold_reveal	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5330	Viewer._hold_reveal	viewer.self.view	viewport_position	P	the place's view: viewport_position
+core/viewer.py:5336	Viewer._hold_reveal	timer.any	lambda: self._hold_reveal(target, attempt + 1)	P	a reveal held in the place's view (checks place.live)
+core/viewer.py:5353	Viewer.flash_at	timer.any	lambda: self.clear_flash(gen)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:5360	Viewer.clear_flash	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5470	Viewer.visible_slice	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5472	Viewer.visible_slice	viewer.self.view	viewport_position	P	the place's view: viewport_position
+core/viewer.py:5474	Viewer.visible_slice	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:5495	Viewer._report_targets	viewer.self.field	visible	P	the render window: the union of every place's visible (today's clone_ranges)
+core/viewer.py:5549	Viewer._inverse_done	viewer.self.view	window	P	the window of the view acted in (a link's status, the source, a note panel)
+core/viewer.py:5834	Viewer._set_search_status	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5836	Viewer._set_search_status	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:5838	Viewer._set_search_status	viewer.self.view	erase_status	P	each place's status (W: status per view)
+core/viewer.py:5874	Viewer.reveal_hit	viewer.self.field	suffix_watcher	P	per place: the view's _Tab (W1)
+core/viewer.py:5875	Viewer.reveal_hit	viewer.self.field	suffix_watcher	P	per place: the view's _Tab (W1)
+core/viewer.py:5886	Viewer.reveal_hit	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:5891	Viewer.reveal_hit	viewer.self.view	layout_extent	P	the place's view: layout_extent
+core/viewer.py:5934	Viewer.repaint_pages	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:5947	Viewer.sync_text	viewer.self.field	visible	P	the render window: the union of every place's visible (today's clone_ranges)
+core/viewer.py:6159	Viewer.invalidate	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6160	Viewer.invalidate	viewer.self.field	h_anchor	P	Place.h_anchor
+core/viewer.py:6181	Viewer._on_screen_rasters	viewer.self.field	visible	P	the render window: the union of every place's visible (today's clone_ranges)
+core/viewer.py:6203	Viewer._h_anchor_from	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:6213	Viewer.restore_anchor	viewer.self.field	h_anchor	P	Place.h_anchor
+core/viewer.py:6217	Viewer.restore_anchor	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:6218	Viewer.restore_anchor	viewer.self.field	h_anchor	P	Place.h_anchor
+core/viewer.py:6220	Viewer.restore_anchor	viewer.self.field	h_anchor	P	Place.h_anchor
+core/viewer.py:6221	Viewer.restore_anchor	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6228	Viewer.restore_anchor	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6231	Viewer.restore_anchor	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6235	Viewer.set_zoom	settings.key	pdf_pane_zoom	B	document state on the keyed view
+core/viewer.py:6235	Viewer.set_zoom	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:6250	Viewer.set_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
+core/viewer.py:6250	Viewer.set_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:6284	Viewer.goto	viewer.self.field	_status_line	P	Place._status_line
+core/viewer.py:6294	Viewer.push_history	viewer.self.field	back	P	Place.back
+core/viewer.py:6295	Viewer.push_history	viewer.self.field	back	P	Place.back
+core/viewer.py:6296	Viewer.push_history	viewer.self.field	forward	P	Place.forward
+core/viewer.py:6300	Viewer.go_back	viewer.self.field	back	P	Place.back
+core/viewer.py:6303	Viewer.go_back	viewer.self.field	forward	P	Place.forward
+core/viewer.py:6304	Viewer.go_back	viewer.self.field	back	P	Place.back
+core/viewer.py:6310	Viewer.go_forward	viewer.self.field	forward	P	Place.forward
+core/viewer.py:6313	Viewer.go_forward	viewer.self.field	back	P	Place.back
+core/viewer.py:6314	Viewer.go_forward	viewer.self.field	forward	P	Place.forward
+core/viewer.py:6326	Viewer.remember_place	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:6334	Viewer.remember_place	settings.key	pdf_pane_page	P	pdf_pane_page per view
+core/viewer.py:6334	Viewer.remember_place	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
+core/viewer.py:6335	Viewer.remember_place	settings.key	pdf_pane_page	P	pdf_pane_page per view
+core/viewer.py:6335	Viewer.remember_place	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
+core/viewer.py:6368	Viewer.scroll_by	viewer.self.view	layout_extent	P	the place's view: layout_extent
+core/viewer.py:6369	Viewer.scroll_by	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:6375	Viewer.scroll_by	viewer.self.view	layout_extent	P	the place's view: layout_extent
+core/viewer.py:6376	Viewer.scroll_by	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:6385	Viewer.scroll_to_end	viewer.self.view	layout_extent	P	the place's view: layout_extent
+core/viewer.py:6386	Viewer.scroll_to_end	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
+core/viewer.py:6402	Viewer.reload	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6429	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome, boxes, warning, error, s	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:6439	Viewer._place_left	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
+core/viewer.py:6445	Viewer._place_left	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6446	Viewer._place_left	viewer.self.field	h_anchor	P	Place.h_anchor
+core/viewer.py:6476	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:6481	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:6484	Viewer._reloaded	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:6493	Viewer._reloaded	viewer.self.view	erase_status	P	each place's status (W: status per view)
+core/viewer.py:6673	Viewer.update_status	viewer.self.field	_status_line	P	Place._status_line
+core/viewer.py:6674	Viewer.update_status	viewer.self.field	_status_line	P	Place._status_line
+core/viewer.py:6675	Viewer.update_status	viewer.self.view	set_status	P	each place's status (W: status per view)
+core/viewer.py:6691	Viewer.poll	viewer.bare.self.view	Assign	T	view = self.view: refit width and calibration are the tab's (one set of pages); the retitle's line height too (titles are buffer phantoms; X-CLONE-FONT)
+core/viewer.py:6702	Viewer.poll	timer.any	self._hand_on	T	the poll's own deferred work
+core/viewer.py:6731	Viewer.poll	timer.any	self.ensure_buffer	B	the poll's own deferred work
+core/viewer.py:6739	Viewer.poll	viewer.self.field	last_anchor	P	Place.last_anchor
+core/viewer.py:6740	Viewer.poll	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6740	Viewer.poll	viewer.self.field	last_anchor	P	Place.last_anchor
+core/viewer.py:6741	Viewer.poll	timer.any	self._follow_rewrite	B	the poll's own deferred work
+core/viewer.py:6754	Viewer.poll	viewer.self.field	last_position	P	Place.last_position
+core/viewer.py:6755	Viewer.poll	viewer.self.field	last_anchor	P	Place.last_anchor
+core/viewer.py:6765	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width; the retitle's line height stays the tab's (titles are buffer phantoms): X-CLONE-FONT
+core/viewer.py:6767	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width; the retitle's line height stays the tab's (titles are buffer phantoms): X-CLONE-FONT
+core/viewer.py:6776	Viewer.poll	timer.any	self.refit	T	the poll's own deferred work
+core/viewer.py:6788	Viewer.poll	viewer.self.field	anchor	P	Place.anchor
+core/viewer.py:6789	Viewer.poll	timer.any	self.restore_anchor	P	every place's anchor
+core/viewer.py:6793	Viewer.poll	timer.any	self._tighten_titles	T	the poll's own deferred work
+core/viewer.py:6799	Viewer.poll	timer.any	self._retitle	T	the poll's own deferred work
+core/viewer.py:6820	Viewer.poll	timer.any	self.reload	B	the poll's own deferred work
+core/viewer.py:7099	sync_scheme	id.keyed	in _scheme_woken	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7160	_settle_later	timer.any	lambda: _settle(gen)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:7240	_await_listing	timer.any	lambda: look(tries - 1)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:7251	_await_listing	timer.any	lambda: look(SCHEME_LISTING_TRIES)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:7293	restyle_all	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:7294	restyle_all	x.view	viewer.view	B	the document's scheme per window; every view of the buffer (found: F-SCHEME)
+core/viewer.py:7297	restyle_all	x.view	viewer.view	B	the document's scheme per window; every view of the buffer (found: F-SCHEME)
+core/viewer.py:7308	_pdf_windows	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:7309	_pdf_windows	x.view	viewer.view	B	the document's scheme per window; every view of the buffer (found: F-SCHEME)
+core/viewer.py:7312	_pdf_windows	id.keyed	found.setdefault	B	per window
+core/viewer.py:7322	project_changed	id.keyed	_scheme_woken.add	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7326	project_changed	id.keyed	_scheme_woken.discard	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7345	_watch_tab	id.keyed	in _scheme_worn	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7349	_watch_tab	id.keyed	_scheme_worn[id]	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7355	_unwatch_tab	id.keyed	_scheme_worn.pop	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7356	_unwatch_tab	id.keyed	_scheme_foreign.pop	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7361	_unwatch_tab	timer.any	_forget_empty_windows	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:7380	_put_on_tab	id.keyed	_scheme_foreign[id]	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7382	_put_on_tab	id.keyed	_scheme_foreign.pop	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7423	_tab_scheme_changed	id.keyed	_scheme_worn.get	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7431	_tab_scheme_changed	id.keyed	_scheme_foreign.pop	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7437	_tab_scheme_changed	id.keyed	_scheme_foreign.get	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7438	_tab_scheme_changed	id.keyed	_scheme_foreign[id]	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7440	_tab_scheme_changed	id.keyed	in _scheme_read_lately	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7447	_tab_scheme_changed	timer.any	lambda: _scheme_read_lately.discard(tab)	P	T-wrong-7: per view of the buffer
+core/viewer.py:7449	_tab_scheme_changed	timer.view	lambda: _read_after_own_file(view)	P	T-wrong-7: per view
+core/viewer.py:7486	_paper_from_tab_allowed	id.keyed	_scheme_worn.get	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7493	_paper_from_tab_allowed	id.keyed	_scheme_settled.get	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
+core/viewer.py:7534	preferences_changed	timer.any	_note_readings	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:7653	find_here	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:7818	open_pdf	timer.any	lambda: _open_pdf(window, path, transient, on_ready, passwor	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:783	<module>	VIEWERS.direct	VIEWERS = {}	B	every Viewer, by design
+core/viewer.py:7879	_open_pdf	for_view	for_view(existing)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:7918	_open_pdf	VIEWERS.direct	VIEWERS[view.id()]	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:7918	_open_pdf	id.keyed	VIEWERS[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:7926	_open_pdf	id.keyed	_tried.add	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:7961	retry_wanted	for_view	for_view(view)	R	T-wrong-4: Q-ACT resolves the tab
+core/viewer.py:7963	retry_wanted	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:7964	retry_wanted	id.keyed	in _locked	R	T-wrong-4: Q-ACT at a clone's activation resolves the tab
+core/viewer.py:7964	retry_wanted	id.keyed	in _tried	R	T-wrong-4: Q-ACT at a clone's activation resolves the tab
+core/viewer.py:7967	retry_wanted	id.keyed	_failed_at.get	R	T-wrong-4: Q-ACT at a clone's activation resolves the tab
+core/viewer.py:7976	retry_on_activation	timer.view	lambda: reopen(view) if retry_wanted(view) else None	R	T-wrong-4
+core/viewer.py:7992	loaded_keyed	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:7992	loaded_keyed	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:7996	loaded_keyed	id.keyed	in _tried	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8008	_open_failed	VIEWERS.direct	VIEWERS.get	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:8008	_open_failed	id.keyed	VIEWERS.get	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8013	_open_failed	VIEWERS.direct	VIEWERS.pop	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:8013	_open_failed	id.keyed	VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8058	rebuild_views	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8062	rebuild_views	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8066	rebuild_views	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8073	rebuild_views	id.keyed	in _tried_before	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8073	rebuild_views	id.keyed	in _viewed_before	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8091	_rebuild_one	VIEWERS.direct	view.id() not in VIEWERS	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:8091	_rebuild_one	id.keyed	in VIEWERS	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8091	_rebuild_one	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8113	keep_dirty	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8115	keep_dirty	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8157	say_locked	id.keyed	_locked.add	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8166	say_missing	id.keyed	_failed_at[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8167	say_missing	id.keyed	_locked.discard	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8198	attach	id.keyed	_carried.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8201	attach	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8202	attach	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8203	attach	VIEWERS.direct	view.id() in VIEWERS	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:8203	attach	id.keyed	in VIEWERS	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8207	attach	id.keyed	_tried.add	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8232	attach	id.keyed	_carried.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8240	attach	VIEWERS.direct	VIEWERS[view.id()]	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:8240	attach	id.keyed	VIEWERS[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8254	_kept	VIEWERS.direct	VIEWERS.pop	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:8254	_kept	id.keyed	VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8258	_kept	id.keyed	_failed_at[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8266	_kept	id.keyed	_locked.discard	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8330	y_everywhere	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:8377	seen	id.keyed	_views_seen().add	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8404	judge_restored	id.keyed	in _views_seen()	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8455	keep_marked_dirty	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8517	read_back	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8538	read_back_in_flight	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:869	_drawn_already	x.view	other.view	B	the document's scheme per window; every view of the buffer (found: F-SCHEME)
+core/viewer.py:870	_drawn_already	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:8710	say_stuck	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8711	say_stuck	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8769	read_landed	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8784	say_reading_back	settings.key	pdf_pane_path	R	the name from the tab, not the view given (1c)
+core/viewer.py:8824	relay_host	for_view	for_view(other)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8843	unwritten	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8845	unwritten	settings.key	pdf_pane_pending	B	document state on the keyed view
+core/viewer.py:8850	save_reason	settings.key	pdf_pane_save_reason	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8876	refresh_save_status	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8881	_loaded_viewer	for_view	for_view(view)	R	T-wrong-5: a clone counts as the tab's view in the save line
+core/viewer.py:8905	set_save_status	settings.key	pdf_pane_path	R	T-wrong-5: a clone is a view of the tab: 'Reload here' works there
+core/viewer.py:8915	set_save_status	settings.key	pdf_pane_path	R	T-wrong-5: a clone is a view of the tab: 'Reload here' works there
+core/viewer.py:8919	set_save_status	settings.key	pdf_pane_save_reason	R	T-wrong-5: a clone is a view of the tab: 'Reload here' works there
+core/viewer.py:8928	clear_save_status	settings.key	pdf_pane_save_reason	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8947	own_name	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8950	own_name	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:8989	follow_rename	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:8994	follow_rename	settings.key	pdf_pane_identity	B	document state on the keyed view
+core/viewer.py:8995	follow_rename	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9006	follow_rename	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9011	follow_rename	settings.key	pdf_pane_identity	B	document state on the keyed view
+core/viewer.py:9039	hand_over	id.keyed	in CLOSED	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:9040	hand_over	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9045	hand_over	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:9128	live_keyed	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:9138	orphan_of	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:9139	orphan_of	x.view	viewer.view	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
+core/viewer.py:9140	orphan_of	x.view	viewer.view	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
+core/viewer.py:9186	adopt_survivor	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9204	pdfpane_buffer	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:9221	adoptable	id.keyed	in closing	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:9234	plain_view	id.keyed	in closing	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:9237	plain_view	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9238	plain_view	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:9252	preview_clone	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:9274	viewing_here	settings.key	pdf_pane_path	B	finds the buffer's keyed view
+core/viewer.py:9321	adopt	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9326	adopt	x.view	orphan.view	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
+core/viewer.py:9331	adopt	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9333	adopt	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9370	shutdown	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:9375	shutdown	VIEWERS.direct	VIEWERS.clear	B	every Viewer, by design
+core/viewer.py:9458	carry_out	VIEWERS.direct	VIEWERS.items	B	every Viewer, by design
+core/viewer.py:9467	carry_out	x.view	viewer.view	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
+core/viewer.py:9469	carry_out	field.on.viewer	viewer.reader_position	P	per-view field, read through place(view): reader_position
+core/viewer.py:9470	carry_out	settings.key	pdf_pane_anchor	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:9470	carry_out	x.view	viewer.view	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
+core/viewer.py:9493	drop_carry	id.keyed	_carried.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:9506	carry_kept	VIEWERS.direct	set(VIEWERS)	B	every Viewer, by design
