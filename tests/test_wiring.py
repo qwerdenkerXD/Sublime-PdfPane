@@ -1370,7 +1370,7 @@ class TestSchemeRoutes(unittest.TestCase):
                     if wake == "on_post_move":
                         self.assertTrue(len(statements) == 1
                                         and isinstance(statements[0], ast.If)
-                                        and "V.for_view" in ast.unparse(statements[0].test)
+                                        and "V.viewer_of" in ast.unparse(statements[0].test)
                                         and len(statements[0].body) == 1, wake)
                     else:
                         self.assertEqual(len(statements), 1, wake)
@@ -3367,9 +3367,14 @@ class TestTheRetiredGeneration(unittest.TestCase):
                  and "Password for" in _code(node)]
         self.assertEqual(sorted(shows), ["_ask_password", "_show"])
         show = _code(defs["_show"])
-        for part in ("home.id() != window.id()", "_in_front(view, window)",
-                     "_locked_now(view)", "panel.startswith('output.')"):
+        # The tab's own window or its clone's: _in_front reads either view
+        # of the buffer in front (2.6c), where "its own window" was asked.
+        for part in ("other.window().id() == window.id()",
+                     "_in_front(view, window)", "_locked_now(view)",
+                     "panel.startswith('output.')"):
             self.assertIn(part, show)
+        self.assertIn("V.tab_of(front).id() == V.tab_of(view).id()",
+                      _code(defs["_in_front"]))
         result = defs["_result"]
         tries = [n for n in ast.walk(result) if isinstance(n, ast.Try)]
         self.assertTrue(tries and tries[0].finalbody)
@@ -3389,7 +3394,7 @@ class TestTheRetiredGeneration(unittest.TestCase):
         post = _code(self.PDFPANE["PdfPaneListener.on_post_window_command"])
         self.assertIn("('hide_panel', 'show_panel')", post)
         reload = _code(self.PDFPANE["PdfPaneReloadCommand.run"])
-        self.assertLess(reload.index("_explicit(tab)"),
+        self.assertLess(reload.index("_explicit(self.view)"),
                         reload.index("opening %s again"))
         front = _code(self.PDFPANE["_front"])
         self.assertIn("findui.focused_widget(window)", front)

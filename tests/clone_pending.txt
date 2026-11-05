@@ -1,7 +1,3 @@
 # The clone pin's forbidden shapes still standing (test_clones_pin.py). It
 # shrinks with the build of section 2.6b-c and is empty at its end.
 # shape	file	function	what
-C	core/pdfpane.py	PdfPaneListener.on_activated_async	V.for_view(view)
-C	core/pdfpane.py	PdfPaneListener.on_post_move	V.for_view(view)
-C	core/pdfpane.py	_locked_now	V.for_view(view)
-C	core/viewer.py	retry_wanted	for_view(view)

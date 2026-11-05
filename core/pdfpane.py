@@ -483,7 +483,10 @@ def _activated(view):
     window = view.window()
     if kind is None or window is None:
         return
-    if kind == "tab" and _declined is not None and _declined != view.id():
+    # A clone is its tab here (2.6c): looking at it does not clear its
+    # tab's own decline.
+    if kind == "tab" and _declined is not None \
+            and _declined != V.tab_of(view).id():
         _declined = None
     sublime.set_timeout(lambda: _front(window, activation=True), 0)
 
@@ -492,15 +495,18 @@ def _explicit(view):
     """T3: his explicit act on a locked tab (PdfPane: Reload; PdfPane: Open
     on its document). Synchronously, before any tick (#1): its decline is
     cleared, and an ask for it already under way becomes his explicit one;
-    then `_front` runs, explicit, one tick later."""
+    then `_front` runs, explicit, one tick later. `view` is where he acted:
+    the tab, or a clone of it (Reload there), whose tab is asked, in the
+    clone's window (2.6c)."""
     global _declined
-    if _declined == view.id():
+    tab = V.tab_of(view)
+    if _declined == tab.id():
         _declined = None
     window = view.window()
     if window is None:
         return
-    for ask in (_SLOT.get(window.id()), _CHECKING.get(view.id())):
-        if ask is not None and ask.view.id() == view.id():
+    for ask in (_SLOT.get(window.id()), _CHECKING.get(tab.id())):
+        if ask is not None and ask.view.id() == tab.id():
             ask.explicit = True
     sublime.set_timeout(lambda: _front(window, explicit=view), 0)
 
@@ -518,8 +524,11 @@ def _front_view(window):
 
 
 def _in_front(view, window):
+    """Is a view of `view`'s tab's buffer in front of `window`: the tab, or
+    a clone of it (2.6c: the tab's prompt shows while its clone is in
+    front)?"""
     front = _front_view(window)
-    return front is not None and front.id() == view.id()
+    return front is not None and V.tab_of(front).id() == V.tab_of(view).id()
 
 
 def _our_prompt_focused(window, view):
@@ -535,9 +544,12 @@ def _our_prompt_focused(window, view):
 
 
 def _locked_now(view):
-    """Locked, all four: marked so, open, no Viewer, not stuck."""
-    return (view.id() in V._locked and V.live(view)
-            and V.for_view(view) is None and not V.stuck(view))
+    """Locked, all four: marked so, open, no Viewer, not stuck. Of the tab:
+    a clone of a locked tab is locked (2.6c), so it asks at its
+    activation and Reload in it asks."""
+    tab = V.tab_of(view)
+    return (tab.id() in V._locked and V.live(tab)
+            and V.viewer_of(tab) is None and not V.stuck(tab))
 
 
 def _front(window, explicit=None, activation=False):
@@ -556,8 +568,12 @@ def _front(window, explicit=None, activation=False):
         return
     ask = _SLOT.get(window.id())
     front = _front_view(window)
+    # A clone in front is its tab's (2.6c): the tab is what is asked, in
+    # this window.
+    if front is not None:
+        front = V.tab_of(front)
     if explicit is not None and (front is None
-                                 or front.id() != explicit.id()):
+                                 or front.id() != V.tab_of(explicit).id()):
         # #7: his act's tab is not the one in front -- it is not asked;
         # it says its own line (L).
         return V.say_own_line(explicit)
@@ -579,7 +595,7 @@ def _front(window, explicit=None, activation=False):
     if activation and ask is not None:
         sheet = window.active_sheet()
         here = sheet.view() if sheet is not None else None
-        if here is None or here.id() != ask.view.id():
+        if here is None or V.tab_of(here).id() != ask.view.id():
             # Withdraw: emptied first, so the cancel it brings is not
             # current. Local to this window: no active_window() test, so a
             # window that only lost the focus keeps its prompt (RF-4c).
@@ -711,8 +727,11 @@ def _show(ask, back, again=False):
     nothing is shown."""
     window, view = ask.window, ask.view
     name = os.path.basename(ask.path)
-    home = view.window()
-    if home is None or home.id() != window.id():
+    # In a window that holds the tab or a clone of it (2.6c): a tab dragged
+    # to another window is not asked in the one it left.
+    if not any(other.window() is not None
+               and other.window().id() == window.id()
+               for other in V.buffer_views(view)):
         return
     if not (_in_front(view, window) and _locked_now(view)):
         return
@@ -1847,11 +1866,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # A PDF tab moved to another window. The synchronous move event
         # (4213, sublime_plugin.py:918): the async one waits behind every
         # plugin's async work. A move is not measurable on the rig (M8).
-        if V.for_view(view):
+        # Any view of a keyed buffer (T-wrong-2): a clone moved to another
+        # window follows that window's scheme.
+        if V.viewer_of(view):
             sublime.set_timeout(lambda: V.project_changed(view.window()), 0)
 
     def on_activated_async(self, view):
-        viewer = V.for_view(view)
+        # A clone's activation is its tab's (T-wrong-3, 4): it repairs,
+        # restyles (an OS switch reaches it), and Q-ACT heals its kept tab.
+        viewer = V.viewer_of(view)
         if viewer:
             V.ensure_ticking()
             # Cheap invariant, at the moment the reader looks at the tab: if
@@ -1877,7 +1900,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # Q-ACT: a kept tab heals when he looks at it -- the moment
             # Sublime itself checks a tab's file. The test reads the file,
             # so it runs here, off the UI thread; the reopen is handed back.
-            V.retry_on_activation(view)
+            V.retry_on_activation(V.tab_of(view))
 
     # No belt ((C), C-8): the pre checks each of its retargets instead, so
     # Sublime's write never has the PDF as its destination. A save's
@@ -5145,8 +5168,9 @@ class PdfPaneReloadCommand(PdfPaneBase):
             tab = self.tab()
             if _locked_now(tab):
                 # T3 (pwfocus): a locked tab is asked, not reloaded (F11);
-                # its lines are the ask's own (A2-3).
-                return _explicit(tab)
+                # its lines are the ask's own (A2-3). Where he acted: a
+                # clone's window shows the tab's prompt (2.6c).
+                return _explicit(self.view)
             path = tab.settings().get("pdf_pane_path")
             if path:
                 sublime.status_message("PdfPane: opening %s again"

@@ -8266,7 +8266,8 @@ def retry_wanted(view):
     for a stuck tab (S-4)."""
     if stuck(view):
         return False
-    if not view.is_valid() or for_view(view) is not None:
+    # `view` is the tab: a clone's activation asks for its tab (T-wrong-4).
+    if not view.is_valid() or viewer_of(view) is not None:
         return False
     path = view.settings().get("pdf_pane_path")
     if not path or view.id() not in _tried or view.id() in _locked:

@@ -2986,6 +2986,44 @@ def _():
                 if other.settings().get(key) != V.VIEW_SETTINGS[key]}))
 
 
+@row(77)
+def _():
+    # C6b, 2.6c's pwfocus rows (T-wrong-1, the _in_front rule): a clone of a
+    # locked tab is locked. Its activation asks for the tab's password, in
+    # the clone's window, with the clone in front; Reload in it asks after
+    # a decline; the answer opens the tab. Reverts: _locked_now and _in_front
+    # by the view itself (the clone in front asks nothing).
+    fresh()
+    source = encrypted("c6b locked source.pdf")
+    path, view, at_return = opens("c6b locked.pdf", "a shift+click above",
+                                  source=source)
+    wait_for(lambda: view.id() in V._locked, 10)
+    wait_for(lambda: PANELS.up is not None, 10)
+    other = clone(view)
+    L.on_clone(other)
+    elsewhere = View(Buf(os.path.join(folder(), "elsewhere.txt"), "x\n"), WIN)
+    activate(elsewhere)                 # the ask is withdrawn, not declined
+    run_for(300)
+    withdrawn = PANELS.up is None
+    activate(other)                     # the clone in front
+    run_for(300)
+    asked = wait_for(lambda: PANELS.up is not None, 10)
+    check("row 77 a locked tab's clone in front: the tab's password asked "
+          "there", withdrawn and asked and WIN.active.id() == other.id(),
+          repr((withdrawn, asked)))
+    PANELS.cancel()                     # Escape: the tab declined
+    run_for(300)
+    P.PdfPaneReloadCommand(other).run(None)
+    run_for(300)
+    again = wait_for(lambda: PANELS.up is not None, 10)
+    PANELS.answer(PASSWORD)
+    opened = wait_for(lambda: loaded(view), 20)
+    run_for(500)
+    check("row 77 Reload in the clone after a decline asks again; the answer "
+          "opens the tab, which the clone shows", again and opened
+          and V.viewer_of(other) is V.for_view(view), repr((again, opened)))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
