@@ -8648,7 +8648,10 @@ def y_everywhere(view):
     line numbers, no status-bar items, no scroll past end, no word wrap --
     on each (F-DRESS): Split View copies none of it (measured at C6's
     landing), so a clone showed the pages with a gutter and line numbers,
-    and its own rows. Read before written. No scratch, no syntax, no key:
+    and its own rows. Once per view, while it lacks pdf_pane_view, which is
+    set after it: this runs at every activation, and View > Word Wrap or a
+    gutter he turns on in a PdfPane tab stays his (PT1), as at master,
+    where prepare_view dressed the tab once. No scratch, no syntax, no key:
     a clone stays a clone (S2)."""
     views = buffer_views(view)
     if not any(other.settings().get("pdf_pane_path") for other in views):
@@ -8657,10 +8660,10 @@ def y_everywhere(view):
         try:
             own = other.settings()
             if own.get("pdf_pane_view") is not True:
+                for key, value in VIEW_SETTINGS.items():
+                    if own.get(key) != value:
+                        own.set(key, value)
                 own.set("pdf_pane_view", True)
-            for key, value in VIEW_SETTINGS.items():
-                if own.get(key) != value:
-                    own.set(key, value)
         except Exception:
             pass                    # a view is a view, but not always ours
     if not on_windows():

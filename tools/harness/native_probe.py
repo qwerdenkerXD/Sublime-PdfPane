@@ -3079,6 +3079,33 @@ def _():
               repr((road, history, heir.tab_place.back if heir else None)))
 
 
+@row(79)
+def _():
+    # PT1 (the review of C6b): his own per-view toggles on a PdfPane tab --
+    # View > Word Wrap, a gutter, line numbers -- stay his across his clicks
+    # into it, as at master; a new clone is still dressed. Revert: the dress
+    # at every activation (his toggles go back).
+    path, view, viewer, other = cloned("c6b toggles.pdf")
+    for key in ("word_wrap", "gutter", "line_numbers"):
+        view.settings().set(key, True)
+    activate(other)
+    activate(view)
+    run_for(300)
+    check("row 79 (PT1) his toggles on the tab stay across activations",
+          all(view.settings().get(key) is True
+              for key in ("word_wrap", "gutter", "line_numbers")),
+          repr({key: view.settings().get(key)
+                for key in ("word_wrap", "gutter", "line_numbers")}))
+    third = clone(view)
+    L.on_activated(third)
+    L.on_clone(third)
+    check("row 79 (PT1) and a new clone is dressed",
+          third.settings().get("word_wrap") is False
+          and third.settings().get("gutter") is False
+          and third.settings().get("pdf_pane_view") is True,
+          repr(sorted(third.settings())))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

@@ -4543,6 +4543,11 @@ class TestClones(unittest.TestCase):
         dress = _code(self.VIEWER["y_everywhere"])
         self.assertIn("for key, value in VIEW_SETTINGS.items():", dress)
         self.assertIn("if own.get(key) != value:", dress)
+        # Once per view (PT1): only while it lacks pdf_pane_view, set after.
+        self.assertLess(dress.index("if own.get('pdf_pane_view') is not True:"),
+                        dress.index("for key, value in VIEW_SETTINGS.items():"))
+        self.assertLess(dress.index("for key, value in VIEW_SETTINGS.items():"),
+                        dress.index("own.set('pdf_pane_view', True)"))
         for kept_out in ("pdf_pane_path", "set_scratch", "assign_syntax"):
             self.assertNotIn(kept_out + "'", dress.replace('"', "'")
                              .replace("get('pdf_pane_path')", ""))
