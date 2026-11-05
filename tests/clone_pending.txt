@@ -1,3 +1,0 @@
-# The clone pin's forbidden shapes still standing (test_clones_pin.py). It
-# shrinks with the build of section 2.6b-c and is empty at its end.
-# shape	file	function	what

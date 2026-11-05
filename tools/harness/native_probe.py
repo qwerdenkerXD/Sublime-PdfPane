@@ -3024,6 +3024,51 @@ def _():
           and V.viewer_of(other) is V.for_view(view), repr((again, opened)))
 
 
+@row(78)
+def _():
+    # C6b, a place across what reflows or hands over: (V2) a zoom keeps each
+    # view on its own content -- the tab's page and a far clone's; (V7) the
+    # view he keeps at a hand-over keeps its Back; (W4) so does the survivor
+    # of a tab closed with no hook, adopted. Reverts: one anchor (the far
+    # clone loses its page); the place left behind at the hand-over; the
+    # survivor's place taken after the orphan closed.
+    path, view, viewer, other = cloned("c6b zoom.pdf")
+    tab, here = viewer.tab_place, viewer.place(other)
+    layout = viewer.layout
+    view.y = layout.page_top(1) + 200.0
+    other.y = here.from_layout(layout.page_top(40) + 300.0)
+    viewer.sync_wanted()
+    before = (tab.reader_anchor(), here.reader_anchor())
+    viewer.set_zoom(1.5)
+    run_for(300)
+    after = (tab.reader_anchor(), here.reader_anchor())
+    check("row 78 (V2) a zoom keeps each view on its content: the tab's page "
+          "and the far clone's", [a[0] for a in after] == [b[0] for b in before]
+          and all(abs(a[1] - b[1]) < 1e-3 for a, b in zip(after, before)),
+          repr((before, after)))
+
+    for road in ("a hand-over (Nein on the tab)", "15g's adoption"):
+        fresh()
+        path, view, viewer, other = cloned("c6b back %s.pdf" % road[:6])
+        P.PdfPaneGotoPageCommand(other).run(None, page=30)
+        sublime.drain()
+        history = list(viewer.place(other).back)
+        if road.startswith("a hand"):
+            close(view, "nein")
+        else:
+            hookless_close(view, "nein")
+            activate(other)
+        sublime.drain()
+        wait_for(lambda: V.for_view(other) is not None
+                 and V.for_view(other).layout is not None)
+        run_for(300)
+        heir = V.for_view(other)
+        check("row 78 (%s) the view he keeps keeps its Back"
+              % ("V7" if road.startswith("a hand") else "W4"),
+              history and heir is not None and heir.tab_place.back == history,
+              repr((road, history, heir.tab_place.back if heir else None)))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

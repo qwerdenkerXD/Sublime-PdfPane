@@ -1528,6 +1528,28 @@ settle()
 check("C6b: a landing in the clone is read there and steps it",
       ("step", 1) in s.v.calls and s.view.viewport_position() == tab_at,
       repr(s.v.calls))
+# W1: a splice laid for the clone moves the tab's wiring's points too.
+spliced = []
+tab_wiring = F._TABS[s.view.id()]
+real_spliced = tab_wiring.spliced
+tab_wiring.spliced = lambda a, b, n: (spliced.append((a, b, n)),
+                                      real_spliced(a, b, n))[1]
+F._lay(s.window, view_c, s.v, "ipsum", 3)
+settle()
+F._lay(s.window, view_c, s.v, "lorem", 3)
+settle()
+del tab_wiring.spliced
+check("C6b (W1): a splice laid for the clone reaches the tab's wiring",
+      spliced and s.v.owns_suffix(view_c), repr(spliced))
+# V1: a save's pre takes the line away; at X's end it is laid again for
+# the view it was laid for, the clone.
+s.v.clear_suffix(relay=True)
+gone = s.v.host_page is None
+V.relay_host(s.view)
+settle()
+check("C6b (V1): after a save's gap the line is laid again for the clone",
+      gone and s.v.host_page is not None and s.v.owns_suffix(view_c),
+      repr((gone, s.v.host_page, s.v._shared.owner)))
 listener.on_activated(s.view)           # back to the tab
 settle()
 del s.v.calls[:]

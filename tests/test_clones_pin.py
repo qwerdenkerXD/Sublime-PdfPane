@@ -17,8 +17,7 @@ Viewer. So:
 
 And every hit of the scan is inventoried by (file, function, kind, what), so
 a new reader of a view's state fails here, named, until it is classified.
-tests/clone_pending.txt lists the shapes still standing while the build
-goes on; it is empty at its end.
+On master 6657836 the four shapes stood at 110 sites; C6b took them away.
 """
 
 import os
@@ -50,16 +49,6 @@ def violations(hits, rows):
     return found
 
 
-def pending():
-    rows = set()
-    with open(os.path.join(HERE, "clone_pending.txt"), encoding="utf-8") as f:
-        for line in f:
-            if line.startswith("#") or not line.strip():
-                continue
-            rows.add(tuple(line.rstrip("\n").split("\t")))
-    return rows
-
-
 class TestTheCloneInventory(unittest.TestCase):
 
     @classmethod
@@ -81,13 +70,7 @@ class TestTheCloneInventory(unittest.TestCase):
         self.assertEqual(
             sorted({row[0] for row in self.rows.values()} - set("PTBRN")), [])
 
-    def test_the_forbidden_shapes_are_the_pending_ones(self):
-        """Each commit of the build takes its sites off the pending list; a
-        new one of these shapes fails, and so does a pending one fixed and
-        left listed."""
-        found = violations(self.hits, self.rows)
-        listed = pending()
-        self.assertEqual(sorted(found - listed), [],
-                         "new forbidden shapes")
-        self.assertEqual(sorted(listed - found), [],
-                         "gone: take them off tests/clone_pending.txt")
+    def test_no_forbidden_shape(self):
+        """A view's own state is read through its place; a view finds its
+        Viewer by viewer_of; the Viewer's view is never aliased."""
+        self.assertEqual(sorted(violations(self.hits, self.rows)), [])
