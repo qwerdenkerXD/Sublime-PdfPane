@@ -547,6 +547,10 @@ def _locked_now(view):
     """Locked, all four: marked so, open, no Viewer, not stuck. Of the tab:
     a clone of a locked tab is locked (2.6c), so it asks at its
     activation and Reload in it asks."""
+    # A belt with no road: every caller resolves to the tab first -- _front,
+    # Reload, Open's clone branch, _explicit, _show and side_bar_row -- so
+    # no view here is a clone today (the review of C6b, 6), and no row can
+    # see it go.
     tab = V.tab_of(view)
     return (tab.id() in V._locked and V.live(tab)
             and V.viewer_of(tab) is None and not V.stuck(tab))
@@ -1080,7 +1084,7 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
         # to the tab). The tab itself goes on to R7, as before.
         tab = V.live_keyed(view) if view is not None else None
         if tab is not None and tab.id() != view.id():
-            if _locked_now(view):
+            if _locked_now(tab):
                 # T3 there too (C1): Open on a locked tab's document asks,
                 # in the clone's window, as Reload in the clone does.
                 return _explicit(view)
