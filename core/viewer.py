@@ -800,10 +800,13 @@ class _SharedBuffer:
       busy        up while any Viewer of the buffer edits it or parks: an
                   edit through one view moves the selection in the other,
                   whose event must not be read as a landing (Viewer.busy)
-      owner       the id of the view whose Viewer laid the host line: only
-                  there does a landing mean anything. Clones in two windows
-                  can search the same query, so the suffix's text cannot
-                  tell whose it is (review of the clone fix)
+      owner       the id of the view the host line was laid for: only there
+                  does a landing mean anything. A clone's find is laid by
+                  the tab's Viewer for the clone (design 2.6b), and clones
+                  in two windows can search the same query, so neither the
+                  Viewer nor the suffix's text can tell whose it is
+      decoys      the decoys laid on the host line (decoys.Layout), for
+                  `owner`: one per buffer, with the line it describes
       rewrites    bumped by every rewrite of the whole buffer; a clone's
                   Viewer sees it and pushes its phantoms again, which the
                   rewrite moved with the old text (Viewer.poll)
@@ -816,7 +819,7 @@ class _SharedBuffer:
                   PdfPane last put in the buffer (VI', v3.14). The buffer's,
                   so a twin's rewrite is not taken for a read's bytes (F6)
     """
-    __slots__ = ("host", "generation", "busy", "owner", "rewrites",
+    __slots__ = ("host", "generation", "busy", "owner", "decoys", "rewrites",
                  "lost_owner", "wrote")
 
     def __init__(self):
@@ -824,6 +827,7 @@ class _SharedBuffer:
         self.generation = 0
         self.busy = 0
         self.owner = None
+        self.decoys = None
         self.rewrites = 0
         self.lost_owner = None
         self.wrote = None
@@ -1398,6 +1402,11 @@ class Place:
         self.forward = []
         # What update_status last wrote here, so poll() can stay quiet.
         self._status_line = None
+        # Told of every splice of the host line and of a move of it, by this
+        # view's find wiring (findui._Tab), which tracks its points through
+        # them and parks the selection again. None until a find panel needs
+        # it (W1: one per view).
+        self.suffix_watcher = None
 
     def live(self):
         return live(self.view)
@@ -1757,6 +1766,11 @@ class Place:
             for region in regions:
                 selection.add(region)
 
+    def splice(self, a, b, text):
+        """An edit of the host line, through this view (Viewer._splice)."""
+        self.view.run_command("pdf_pane_splice",
+                              {"a": a, "b": b, "text": text})
+
     def collapse_selection(self):
         """One empty region at the buffer's start: a rewrite leaves the
         selection over what it wrote (write_buffer)."""
@@ -1775,13 +1789,13 @@ class Place:
         either thread."""
         viewer = self.viewer
         ours, host, watcher = self.selected_by_us, viewer._host, \
-            viewer.suffix_watcher
+            self.suffix_watcher
         if ours is None or host is None or watcher is None \
                 or not watcher.active():
             return False
-        # A line a clone in another window laid: its edits moved this
+        # A line laid for another view of the buffer: its edits moved this
         # view's selection, and no handler here will ever answer that.
-        if not viewer.owns_suffix:
+        if not viewer.owns_suffix(self.view):
             return False
         return [(r.a, r.b) for r in self.view.sel()] != ours
 
@@ -1921,10 +1935,8 @@ class Viewer:
         self._shared_key = _buffer_key(view)
         self._shared = _SHARED.setdefault(self._shared_key, _SharedBuffer())
         self._seen_rewrites = self._shared.rewrites
-        # Told of every splice of the host line and of a move of it, by the
-        # find panel's wiring (findui.py), which tracks points through them
-        # and parks the selection again. None until a find panel needs it.
-        self.suffix_watcher = None
+        # The place whose find stepped last: the hit is revealed there.
+        self._stepping = None
 
         # -- search ---------------------------------------------------------
         # Everything here is owned by the UI thread except the queues below,
@@ -2525,14 +2537,15 @@ class Viewer:
             if self._host is not None or (folded is not None and folded()):
                 view.unfold(sublime.Region(0, view.size()))
         # And no line holds a suffix: what is about to be written is empty
-        # lines. So every rebuild and every repair starts clean, including
-        # the one after Edit > Undo from the menu took back a splice -- that
-        # route is unmeasured on 4213 and taken to reach no hook (see
-        # _UNDO_COMMANDS in pdfpane.py), and buffer_is_ours() is what
-        # notices it. Before the write rather than
+        # lines, and no decoys describe it. So every rebuild and every
+        # repair starts clean, including the one after Edit > Undo from the
+        # menu took back a splice -- that route is unmeasured on 4213 and
+        # taken to reach no hook (see _UNDO_COMMANDS in pdfpane.py), and
+        # buffer_is_ours() is what notices it. Before the write rather than
         # after, so the selection events the write raises find no host line
         # and no find panel reads them as a landing.
         self._host = None
+        self._shared.decoys = None
         self.view.set_read_only(False)
         self.view.run_command("pdf_pane_replace", {"text": "\n" * (n - 1)})
         self.view.set_read_only(True)
@@ -2698,15 +2711,19 @@ class Viewer:
         self._relay_if_mine()
 
     def _relay_if_mine(self):
-        """A repair took away the host line this view had laid: ask its
-        find wiring to lay it again. A tick later, never inside the repair,
-        which can run inside set_suffix() itself; the wiring asks then
-        whether the panel is still up with a query."""
-        if self._shared.lost_owner != self.view.id():
+        """A repair took away the host line laid for a view of this buffer:
+        ask that view's find wiring to lay it again -- the tab's, or a
+        clone's, so find goes on after a save in a clone (2.6b, V1). A tick
+        later, never inside the repair, which can run inside set_suffix()
+        itself; the wiring asks then whether the panel is still up with a
+        query."""
+        place = self.places.get(self._shared.lost_owner) \
+            if self._shared.lost_owner is not None else None
+        if place is None:
             return
         self._shared.lost_owner = None
-        watcher = self.suffix_watcher
-        if watcher is not None and watcher.active():
+        watcher = place.suffix_watcher
+        if watcher is not None and watcher.active() and place.live():
             sublime.set_timeout(watcher.rewritten, 0)
 
     def rebuild_buffer(self):
@@ -2751,8 +2768,11 @@ class Viewer:
     # moves a caret inside the fold to the fold's end, so whoever calls
     # these re-parks it afterwards, through select().
 
-    def set_suffix(self, page, text):
-        """Put `text` on page `page`'s line, folded. Returns its region.
+    def set_suffix(self, page, text, for_view_id=None):
+        """Put `text` on page `page`'s line, folded, for the view whose id
+        is `for_view_id` (the find's target: the tab or a clone, 2.6b); by
+        default for whom the line was laid already, else this tab. Returns
+        its region.
 
         On the line that already holds the suffix, one splice replaces it;
         on another, the old host line is emptied and " " + text inserted at
@@ -2766,9 +2786,11 @@ class Viewer:
         clear_suffix(), and lays the suffix again if it still wants one.
         """
         with self.busy():
-            return self._set_suffix(page, text)
+            owner = for_view_id if for_view_id is not None \
+                else self._shared.owner
+            return self._set_suffix(page, text, owner)
 
-    def _set_suffix(self, page, text):
+    def _set_suffix(self, page, text, owner):
         if not text:
             self.clear_suffix()
             return None
@@ -2799,6 +2821,7 @@ class Viewer:
                                  "take" % os.path.basename(self.path))
             return None
         self._host = (page, text)
+        self._shared.owner = owner if owner is not None else self.view.id()
         region = sublime.Region(start + 1, start + 1 + len(text))
         # Every time, the exact region, and never "only if lost": a fold
         # does not follow a replace of its text. Sublime's replace diffs the
@@ -2818,6 +2841,7 @@ class Viewer:
         clears it so (C1, round 3), and X's end relays."""
         if relay and self._host is not None:
             self._shared.lost_owner = self._shared.owner
+        self._shared.decoys = None
         with self.busy():
             self.ensure_buffer()
             if not self._remove_host():
@@ -2865,15 +2889,29 @@ class Viewer:
 
     @_host.setter
     def _host(self, host):
-        # Whoever lays the host line owns it (_SharedBuffer.owner).
+        # The view it is laid for owns it (_SharedBuffer.owner, set by
+        # set_suffix); no line, no owner. The decoys go where the line is
+        # taken away for good (clear_suffix, write_buffer), not when it
+        # moves to another page with the same text (reveal_hit).
         self._shared.host = host
-        self._shared.owner = self.view.id() if host is not None else None
+        if host is None:
+            self._shared.owner = None
+
+    def owns_suffix(self, view):
+        """Was the host line laid for `view`? Not for another view of the
+        buffer: the tab, a clone, a clone in another window
+        (_SharedBuffer.owner)."""
+        return self._host is not None and self._shared.owner == view.id()
 
     @property
-    def owns_suffix(self):
-        """Did this view's Viewer lay the host line? Not a clone's in
-        another window (_SharedBuffer.owner)."""
-        return self._host is not None and self._shared.owner == self.view.id()
+    def decoys(self):
+        """The decoys on the host line (decoys.Layout), or None: the
+        buffer's, laid for owns_suffix's view."""
+        return self._shared.decoys
+
+    @decoys.setter
+    def decoys(self, layout):
+        self._shared.decoys = layout
 
     def _buffer_views(self):
         """Every view on this view's buffer, for the suffix's fold.
@@ -2966,8 +3004,11 @@ class Viewer:
         """
         size = self.view.size()
         fresh = self._points_fresh(size)
-        self.view.run_command("pdf_pane_splice",
-                              {"a": a, "b": b, "text": text})
+        # Through the view the line is laid for, as the tab's own splices
+        # went through itself (W3): the buffer is one, the view the edit
+        # comes through is the one whose selection it moves.
+        place = self.places.get(self._shared.owner) or self.tab_place
+        place.splice(a, b, text)
         delta = len(text) - (b - a)
         if self.view.size() != size + delta:
             return False
@@ -2980,8 +3021,11 @@ class Viewer:
             self._points[line + 1:] = [point + delta for point in after]
             self._points_size += delta
             self._points_generation = self._shared.generation
-        if self.suffix_watcher is not None:
-            self.suffix_watcher.spliced(a, b, len(text))
+        # Every live place's wiring moves its points through it (W1): a
+        # splice laid for the clone moves the tab's origin too.
+        for any_place in self.live_places():
+            if any_place.suffix_watcher is not None:
+                any_place.suffix_watcher.spliced(a, b, len(text))
         return True
 
     def _points_fresh(self, size=None):
@@ -6028,7 +6072,10 @@ class Viewer:
             self._queue_index_chunk()
         return self.step_search(1)
 
-    def step_search(self, direction):
+    def step_search(self, direction, place=None):
+        """`place`: the view that steps, and is scrolled to the hit (2.6b);
+        the tab's by default. Kept for a step that waits for text."""
+        self._stepping = place
         self._counting = False              # a walk cancels a count
         self._ensure_text_worker()
         return self._drive_search(direction)
@@ -6257,10 +6304,14 @@ class Viewer:
         # buffer's one hidden line, with its own decoys, and a hit of this
         # search, delivered late, must not carry them off (review of the
         # clone fix).
-        if self.owns_suffix and self._host[0] != page:
+        # And only while the place that stepped is the view it was laid
+        # for (2.6b).
+        place = self._stepping if self._stepping is not None \
+            and self._stepping.live() else self.tab_place
+        if self.owns_suffix(place.view) and self._host[0] != page:
             self.set_suffix(page, self._host[1])
-            if self._host is not None and self.suffix_watcher is not None:
-                self.suffix_watcher.moved()
+            if self._host is not None and place.suffix_watcher is not None:
+                place.suffix_watcher.moved()
         y = self.layout.offsets()[page]
         rects = self.text_rects.get(page)
         if rects and hit is not None:
@@ -6271,7 +6322,6 @@ class Viewer:
                 scaled = pdftext.scale_rects(per_hit[index], width_pt, w)
                 if scaled:
                     y += self.layout.chrome + scaled[0][1]
-        place = self.tab_place
         height = place.viewport_extent()[1]
         # Clamped at the bottom as well as the top: scroll_past_end is off,
         # so the view stops at the layout's height less the viewport's. A

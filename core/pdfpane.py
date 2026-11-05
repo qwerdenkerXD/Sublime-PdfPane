@@ -790,6 +790,8 @@ def _describe(view):
             return "another widget (element=%r)" % (element,)
         if view.settings().get("pdf_pane"):
             return "the PDF tab"
+        if view.settings().get("pdf_pane_view"):
+            return "a clone of the PDF tab"
         name = view.file_name()
         return os.path.basename(name) if name else "an unnamed view"
     except Exception:
@@ -1460,7 +1462,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # Sublime's own write still does not reach the PDF: on_pre_save
         # diverts it to a throwaway file, which is the machinery the save
         # guard was built out of.
-        viewer = V.for_view(view)
+        viewer = V.viewer_of(view)
         if viewer is not None and viewer.pending:
             print("PdfPane: %s is allowed through -- %d annotation(s) to "
                   "write" % (command_name, len(viewer.pending)))
@@ -1555,14 +1557,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # them is what produced the false YES.
         if V.is_hidden_panel(view) or not (
                 findui.is_find_widget(view)
+                or view.settings().get("pdf_pane_view")
                 or view.settings().get("pdf_pane")):
             return
         # Nor our own doing in the tab: its buffer changes only by our
         # splices of the hidden line, and the selection we set there is
         # recorded. Counted, they made the button line read YES on every
         # run (review of 2026-09-13).
-        if view.settings().get("pdf_pane"):
-            viewer = V.for_view(view)
+        if view.settings().get("pdf_pane_view") \
+                or view.settings().get("pdf_pane"):
+            viewer = V.viewer_of(view)
             place = viewer.place(view) if viewer is not None else None
             if modified or place is None or viewer.is_busy \
                     or [(r.a, r.b) for r in view.sel()] \
@@ -1591,7 +1595,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         silently (2026-09-23). Reading a query stays with the narrow one.
         """
         return view is None or findui.is_find_family_widget(view) \
-            or V.for_view(view) is not None
+            or V.viewer_of(view) is not None
 
     def _find_instead(self, window, view, command_name, unsupported, first):
         """What Sublime's find panel starts over a PdfPane tab that PdfPane
@@ -3749,7 +3753,7 @@ class PdfPaneNoReplaceCommand(sublime_plugin.WindowCommand):
     def run(self, swapped=None):
         message = NOTHING_TO_REPLACE if swapped is None else SWAPPED_FOR_FIND
         view = findui.target_of(self.window)
-        viewer = V.for_view(view) if view is not None else None
+        viewer = V.viewer_of(view) if view is not None else None
         if viewer is not None and viewer.layout is not None:
             findui.open_find(view, viewer)
         if viewer is not None:
@@ -3779,10 +3783,10 @@ def _find_first(window, view=None):
     there; from the hook it is the find field, or nothing."""
     if window is None:
         return
-    if view is not None and V.for_view(view) is not None:
+    if view is not None and V.viewer_of(view) is not None:
         findui.note_active(view)
     target = findui.target_of(window)
-    viewer = V.for_view(target) if target is not None else None
+    viewer = V.viewer_of(target) if target is not None else None
     if viewer is None or viewer.layout is None:
         return
     if findui.fallback_reason(target):

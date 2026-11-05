@@ -5748,7 +5748,7 @@ def lay_host(view, viewer, query):
     page 3: the host line Sublime would write if no save cleared it."""
     import PdfPane.core.decoys as D
     region = viewer.set_suffix(3, D.layout(query).text)
-    if region is None or not viewer.owns_suffix:
+    if region is None or not viewer.owns_suffix(view):
         raise RuntimeError("no suffix region of the Viewer's own")
     return region
 
@@ -6322,7 +6322,8 @@ class Watcher:
     def lay(self):
         import PdfPane.core.findui as F
         F._ensure_suffix(WIN, self.view, self.viewer, self.query)
-        self.viewer.suffix_watcher = self    # _tab hands it findui's own
+        # _tab hands it findui's own, on the view's place (W1)
+        self.viewer.place(self.view).suffix_watcher = self
 
     def __getattr__(self, name):
         return lambda *a, **k: None
@@ -6348,7 +6349,7 @@ def _():
         watcher = Watcher(view, viewer, "Lemma")
         F._TABS.pop(view.id(), None)
         watcher.lay()
-        laid = viewer.owns_suffix
+        laid = viewer.owns_suffix(view)
         if "closed" in kind:
             watcher.up = False
         if "hex" in kind:
@@ -6371,7 +6372,7 @@ def _():
         written = [text for _at, text in TEXTS]
         run_for(4000)
         sublime.drain()
-        relaid = viewer.owns_suffix
+        relaid = viewer.owns_suffix(view)
         boxes = [p for p in PROMPTS if p[0] == "X"]
         want = page_lines_of(viewer)
         check("row 191: %s with the find's decoys laid: Sublime writes %d "

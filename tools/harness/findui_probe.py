@@ -414,12 +414,14 @@ class FakeFind:
 
     def _apply(self, regions):
         view = self.view()
-        v = V.for_view(view)
+        v = V.viewer_of(view)           # a clone's: its tab's
         view.selection[:] = [sublime.Region(a, b) for a, b in regions]
         view.unfold(sublime.Region(regions[0][0], regions[-1][1]))
         row = view.text.count("\n", 0, regions[0][0])
-        view.set_viewport_position(
-            (250.0, max(0.0, v.layout.offsets()[row] - 400.0)))
+        # Centred by the view's own rows: a clone's are its own.
+        top = view.row_tops(row) if view.row_tops is not None \
+            else v.layout.offsets()[row]
+        view.set_viewport_position((250.0, max(0.0, top - 400.0)))
         if len(regions) == 1:
             view.points["last"] = regions[0][0]
         if self.poll_first:
@@ -534,8 +536,9 @@ def tab(window, clone_of=None):
         v.search = Session(query, flags)
         return ""
 
-    def step(direction):
+    def step(direction, place=None):
         v.calls.append(("step", direction))
+        v._stepping = place                     # as step_search keeps it
         v.reveal_hit(HIT[direction], "a hit")   # text_rects, where set
         return ""
 
@@ -593,9 +596,9 @@ class Scene:
         probe and hiding every check after it."""
         region = self.v.suffix_region()
         tab = F._TABS.get(self.view.id())
-        if region is None or tab is None or tab.layout is None:
+        if region is None or tab is None or self.v.decoys is None:
             return []
-        current = tab.layout.current
+        current = self.v.decoys.current
         return [(region.begin() + current.end,
                  region.begin() + current.start)]
 
@@ -783,7 +786,7 @@ spy = Spy()
 landings = s.fake.landings
 s.fake.type("l", lands=False)
 check("a keystroke lays the decoys for the query, folded and parked",
-      v.host_page == READER and F._TABS[view.id()].layout.query == "l"
+      v.host_page == READER and v.decoys.query == "l"
       and s.selection() == s.park() and s.folded_right())
 check("and raises the typed flag, with no landing (step 0, item 6)",
       F._state(s.window).typing)
@@ -835,7 +838,7 @@ s.window.run_command("hide_panel", {"cancel": True})
 check("escape clears the highlights and keeps the suffix",
       v.search is None and v.host_page is not None)
 region = v.suffix_region()
-current_end = region.begin() + s.tab_state().layout.current.end \
+current_end = region.begin() + s.v.decoys.current.end \
     if region is not None else None
 check("and collapses the selection to the current set's end",
       s.selection() == [(current_end, current_end)], repr(s.selection()))
@@ -1138,7 +1141,7 @@ check("a suffix folded already is not folded again; the park stays",
 
 s = Scene().walking()
 real_step = s.v.step_search
-def fails_once(direction):
+def fails_once(direction, place=None):
     s.v.step_search = real_step
     raise RuntimeError("a press that fails, on purpose")
 s.v.step_search = fails_once
@@ -1265,7 +1268,7 @@ s = Scene().walking()
 view, v = s.view, s.v
 reader = view.viewport_position()
 region = v.suffix_region()
-second = [p for p in s.tab_state().layout.next.variants if p.copy == 2][0]
+second = [p for p in s.v.decoys.next.variants if p.copy == 2][0]
 s.tab_state().last_landing = None       # a start the decoder does not model
 # What a Find selects there: the match alone, not the glued copy around it.
 s.fake.land([STAND_IN.search(view.text, "lorem", region.begin() + second.start,
@@ -1367,7 +1370,7 @@ check("a re-show the hook sees calibrates exactly once",
 def park_of(view, v):
     """Where the wiring parks the selection in `view`: reversed over the
     current set of the decoys its tab laid."""
-    region, lay = v.suffix_region(), F._TABS[view.id()].layout
+    region, lay = v.suffix_region(), v.decoys
     return [(region.begin() + lay.current.end,
              region.begin() + lay.current.start)]
 
@@ -1472,16 +1475,67 @@ for late, query2 in [(late, query2) for query2 in ("ipsum", "lorem")
     F.act(s.window, "next")                 # F3 in window 1
     settle()
     check("F3 in window 1 takes the hidden line back, and searches %s" % mode,
-          s.v.owns_suffix and s.v.host_text
-          == F._TABS[s.view.id()].layout.text
+          s.v.owns_suffix(s.view) and s.v.host_text == s.v.decoys.text
           and s.v.calls[:1] and s.v.calls[0][0] == "start",
-          "owns %s, calls %r" % (s.v.owns_suffix, s.v.calls))
+          "owns %s, calls %r" % (s.v.owns_suffix(s.view), s.v.calls))
     P.PdfPaneFindCommand(view_b).run(None)  # window 2 takes it once more
     settle()
     host = b._host
     s.v.reveal_hit(1, None)                 # window 1's search, a late hit
     check("a late hit in window 1 leaves window 2's hidden line alone %s"
-          % mode, b.owns_suffix and b._host == host, repr(b._host))
+          % mode, b.owns_suffix(view_b) and b._host == host, repr(b._host))
+
+# -- C6b: find in a clone, which has no Viewer of its own (design 2.6b) ------
+#
+# One Viewer per buffer: the clone's find is laid by the tab's Viewer, for
+# the clone. The search and its hits are the buffer's; the step, the park,
+# the restore and the landing are the clone's. Reverts: the owner the
+# Viewer's own view (the clone's landing unread, its step moves the tab);
+# the step revealed in the tab.
+s = Scene()                             # tab A, the panel up over it
+s.view.settings().set("pdf_pane_path", "/tmp/x.pdf")
+view_c = s.view.clone()                 # its Split View, no Viewer
+view_c._window = s.window
+s.window._views.append(view_c)
+view_c.settings().set("pdf_pane_view", True)
+view_c.extent = s.view.extent
+view_c.bottom_margin = 3.0
+# Dressed as the tab (F-DRESS): its rows are the tab's Layout's.
+view_c.row_tops = lambda row: s.v.layout.offsets()[row] \
+    if row < N else s.v.layout.total_height()
+view_c.selection.changed = lambda: listener.on_selection_modified(view_c)
+listener.on_activated(view_c)
+settle()
+tab_at = s.view.viewport_position()
+check("C6b: the clone becomes the find panel's target, through the tab's "
+      "Viewer", F._same_view(F.target_of(s.window), view_c)
+      and V.viewer_of(view_c) is s.v, repr(F.target_of(s.window)))
+del s.v.calls[:]
+F.act(s.window, "next")                 # F3 in the clone
+settle()
+check("C6b: F3 in the clone lays the decoys for the clone and steps it; "
+      "the tab unmoved", s.v.owns_suffix(view_c)
+      and not s.v.owns_suffix(s.view)
+      and ("step", 1) in s.v.calls
+      and view_c.viewport_position()[1] >= s.v.layout.offsets()[HIT[1]] - 600.0,
+      repr((s.v._shared.owner, view_c.id(), s.v.calls,
+            view_c.viewport_position())))
+check("C6b: ... and the tab stays where it was", s.view.viewport_position()
+      == tab_at, repr((s.view.viewport_position(), tab_at)))
+del s.v.calls[:]
+s.fake.button("find_next")              # Sublime's own Find, in the clone
+settle()
+check("C6b: a landing in the clone is read there and steps it",
+      ("step", 1) in s.v.calls and s.view.viewport_position() == tab_at,
+      repr(s.v.calls))
+listener.on_activated(s.view)           # back to the tab
+settle()
+del s.v.calls[:]
+F.act(s.window, "next")
+settle()
+check("C6b: F3 back in the tab lays them for the tab again",
+      s.v.owns_suffix(s.view) and not s.v.owns_suffix(view_c)
+      and ("step", 1) in s.v.calls, repr(s.v._shared.owner))
 
 # -- step 6: the edge cases ---------------------------------------------------
 
@@ -1524,7 +1578,7 @@ for late, ticks in [(None, 1)] + LATE:
     unpin(view)
     check("a restore that loses its retry sends the tab to the prompt %s"
           % mode, F.fell_back(view) and v.host_page is None
-          and s.tab_state().layout is None, repr(FALLBACKS[-1:]))
+          and s.v.decoys is None, repr(FALLBACKS[-1:]))
     check("saying so with the build and the OS, the evidence in the console "
           "%s" % mode, any(signal_message(m) for m in STATUS)
           and "lost its retry too" in console.getvalue(), repr(STATUS[-2:]))
@@ -1586,7 +1640,7 @@ def unreproducible_landing(s, query):
     which is what a real rule-1 violation looks like: the second copy of
     the first next-set variant it matches. A Find from the park stops at
     the first copy, so this is not a Find click's landing either."""
-    region, lay = s.v.suffix_region(), s.tab_state().layout
+    region, lay = s.v.suffix_region(), s.v.decoys
     first = STAND_IN.search(s.view.text, query,
                             region.begin() + lay.next.start,
                             True, True, False, False, wrap=False)
@@ -1707,7 +1761,7 @@ for late in (None, "all"):
     mode = how(late, 1) if late else "(in the call)"
     s = Scene(options=CASE, late=late).walking()
     view, v = s.view, s.v
-    region, lay = v.suffix_region(), s.tab_state().layout
+    region, lay = v.suffix_region(), v.decoys
     stored = F.options(s.window)
     inside = STAND_IN.search(view.text, "lorem", region.begin()
                              + lay.current.start, True, True, False, False,
@@ -1725,7 +1779,7 @@ for late in (None, "all"):
           "%r %r" % (F.options(s.window), v.calls))
 s = Scene().walking()
 region = s.v.suffix_region()
-current_end = region.begin() + s.tab_state().layout.current.end
+current_end = region.begin() + s.v.decoys.current.end
 del STATUS[:]
 s.fake.land([STAND_IN.search(s.view.text, "lorem", current_end, True, True,
                              False, True, wrap=False)])
@@ -2111,8 +2165,8 @@ check("but not in the find field, nor in an ordinary tab",
 
 def laid_right(s):
     v, view = s.v, s.view
-    return (v.host_page is not None and v.owns_suffix and v.buffer_is_ours()
-            and v.host_text == s.tab_state().layout.text
+    return (v.host_page is not None and v.owns_suffix(view)
+            and v.buffer_is_ours() and v.host_text == v.decoys.text
             and s.selection() == s.park() and s.folded_right()
             and not view.hidden_phantoms())
 
@@ -2139,7 +2193,8 @@ check("with the panel closed the repair lays nothing",
       v.host_page is None and v.buffer_is_ours() and not view.hidden_phantoms())
 P.PdfPaneFindNextCommand(view).run(None, forward=True, from_key=True)
 settle()
-check("and F3 lays them again", v.host_page is not None and v.owns_suffix)
+check("and F3 lays them again",
+      v.host_page is not None and v.owns_suffix(view))
 for per_view in (False, True):
     buffer_view.Buffer.per_view_folds = per_view
     mode = "(folds per view)" if per_view else "(folds per buffer)"
@@ -2151,7 +2206,8 @@ for per_view in (False, True):
     s.v.poll()
     settle()
     check("menu undo in a clone: the searching one lays its decoys again %s"
-          % mode, laid_right(s) and not b.owns_suffix, repr(s.v.host_page))
+          % mode, laid_right(s) and not b.owns_suffix(view_b),
+          repr(s.v.host_page))
 buffer_view.Buffer.per_view_folds = False
 # Clones in two windows, each with its panel open over its own: the repair
 # in the one that does not own the line gives it back to its owner, and
@@ -2170,8 +2226,8 @@ settle()
 s.v.poll()
 settle()
 check("menu undo in a clone in another window: the line goes back to A",
-      laid_right(s) and not b.owns_suffix, repr((s.v.owns_suffix,
-                                                 b.owns_suffix)))
+      laid_right(s) and not b.owns_suffix(view_b),
+      repr((s.v.owns_suffix(s.view), b.owns_suffix(view_b))))
 
 # A restored session: a tab comes back with an old suffix in its buffer,
 # and perhaps the fold that hid it.
@@ -2408,7 +2464,7 @@ sublime.find_resources = vintage        # installed; ignored_packages as it was
 listener.on_activated(s.view)           # the reader looks at the tab
 check("vim installed while the answer was cached: seen at the next "
       "activation, and the decoys go", F.fallback_reason(s.view)
-      and s.v.host_page is None and s.tab_state().layout is None,
+      and s.v.host_page is None and s.v.decoys is None,
       repr(s.v.host_page))
 sublime.find_resources = real_find_resources
 F._vim = None
@@ -2920,14 +2976,14 @@ POSIX = "[[:alpha:]]"
 check("the probe's engine differs from Python's on a POSIX class",
       any(x.name.startswith("mutated") for x in D.variants(POSIX)))
 s.fake.type(POSIX, lands=False)
-laid = s.tab_state().layout
+laid = s.v.decoys
 check("the laid decoys have no witness Sublime's engine rejects",
       laid is not None and laid.query == POSIX
       and not any(p.name.startswith("mutated") for p in laid.prev.variants),
       repr(laid and [p.name for p in laid.prev.variants][:4]))
 s.fake.type("a.c", lands=False)
 check("and keep one it accepts", any(
-    p.name.startswith("mutated") for p in s.tab_state().layout.prev.variants))
+    p.name.startswith("mutated") for p in s.v.decoys.prev.variants))
 check("one hidden panel per window, made once",
       s.window.created.count(F.REGEX_PANEL) == 1, repr(s.window.created))
 accept = F._engine(s.window)
@@ -2959,10 +3015,11 @@ def landed_area(s):
     """Which area of the decoy line the selection is in now."""
     region = s.v.suffix_region()
     tab = F._TABS.get(s.view.id())
-    if region is None or tab is None or tab.layout is None or not s.selection():
+    if region is None or tab is None or s.v.decoys is None \
+            or not s.selection():
         return "-"
     a, b = s.selection()[0]
-    return D.classify(tab.layout,
+    return D.classify(s.v.decoys,
                       (a - region.begin(), b - region.begin())).area
 
 
@@ -2980,8 +3037,8 @@ def searches_out_loud(s):
         real_start(query, flags, page)
         return "PdfPane: no match for %r" % query
 
-    def step(direction):
-        real_step(direction)
+    def step(direction, place=None):
+        real_step(direction, place)
         return "PdfPane: match 3 of 9"
     s.v.start_search, s.v.step_search = start, step
 
@@ -3431,7 +3488,7 @@ wheeled = view.y
 # stray whose SHAPE is a match -- the Find menu's own route, which reaches
 # no command hook at all.
 region = v.suffix_region()
-second = [p for p in s.tab_state().layout.next.variants if p.copy == 2][0]
+second = [p for p in s.v.decoys.next.variants if p.copy == 2][0]
 s.tab_state().last_landing = None       # a start the decoder does not model
 s.fake.land([STAND_IN.search(view.text, "lorem",
                              region.begin() + second.start,
@@ -3584,8 +3641,8 @@ inc.text = "zz"
 listener.on_modified(inc)
 settle()
 check("typing in it lays no decoys for the incremental query",
-      getattr(s.tab_state().layout, "query", None) != "zz",
-      repr(getattr(s.tab_state().layout, "query", None)))
+      getattr(s.v.decoys, "query", None) != "zz",
+      repr(getattr(s.v.decoys, "query", None)))
 check("and starts no search for it", not any(
     c[0] == "start" and c[1] == "zz" for c in s.v.calls), repr(s.v.calls))
 listener.on_window_command(s.window, "hide_panel", {"cancel": True})
@@ -3781,7 +3838,7 @@ def fake_input(caption, initial, done, change, cancel):
 window.show_input_panel = fake_input
 
 v.start_search = fake_start
-v.step_search = lambda d: native.append(("step", d)) or ""
+v.step_search = lambda d, place=None: native.append(("step", d)) or ""
 prompt = F.bar_for(window, create=True)
 prompt.open(view, v)
 check("it opens the native input widget and nothing else",

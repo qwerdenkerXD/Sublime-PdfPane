@@ -477,6 +477,20 @@ class BufferView(Phantoms):
             self._starts = starts
         return self._starts
 
+    # A line's top in this view's layout: `row_tops(row)` where a probe says
+    # how its lines lay out (a clone's rows, the tab's Layout), else rows of
+    # line_px.
+    row_tops = None
+
+    def text_to_layout(self, point):
+        starts = self.line_starts()
+        row = 0
+        while row + 1 < len(starts) and starts[row + 1] <= point:
+            row += 1
+        if self.row_tops is not None:
+            return (0.0, self.row_tops(row))
+        return (0.0, row * self.line_px)
+
     @_fake_time
     def text_point(self, row, col):
         self._count("text_point")

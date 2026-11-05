@@ -250,7 +250,7 @@ def note_active(view):
         trace("activated: widget %r, ignored"
               % (getattr(view, "element", lambda: None)() or "unnamed"))
         return                              # some other panel; changes nothing
-    is_ours = V.for_view(view) is not None
+    is_ours = V.viewer_of(view) is not None
     _FOCUS[window.id()] = "tab"
     before = _ACTIVE.get(window.id())
     _ACTIVE[window.id()] = view.id() if is_ours else None
@@ -272,7 +272,7 @@ def recheck_vim(view):
     unseen. One find_resources() per activation. A tab that now has a
     reason to use the prompt loses its decoys at once."""
     global _vim
-    viewer = V.for_view(view)
+    viewer = V.viewer_of(view)
     if viewer is None or is_find_widget(view):
         return
     _vim = None
@@ -330,12 +330,12 @@ def target_of(window):
     if view_id is None:
         return None
     view = _view_in(window, view_id)
-    return view if view is not None and V.for_view(view) is not None else None
+    return view if view is not None and V.viewer_of(view) is not None else None
 
 
 def viewer_of(window):
     view = target_of(window)
-    return V.for_view(view) if view is not None else None
+    return V.viewer_of(view) if view is not None else None
 
 
 # TWO predicates, and the difference is the point (2026-09-23). The query
@@ -741,7 +741,7 @@ def fall_back(view, evidence):
           "%s. What led to it, oldest first:" % (reason, evidence))
     for line in TRACE[-20:]:
         print("    %s" % line)
-    _drop_if_fallen(view, V.for_view(view))
+    _drop_if_fallen(view, V.viewer_of(view))
     sublime.status_message("PdfPane: %s; this tab uses PdfPane's find prompt"
                            % reason)
     window = view.window()
@@ -766,11 +766,9 @@ def _drop_if_fallen(view, viewer):
     laid. True when it has one."""
     if not fallback_reason(view):
         return False
-    if viewer is not None and viewer.owns_suffix:
+    # Its decoys go with the line, when the line is laid for it (2.6b).
+    if viewer is not None and viewer.owns_suffix(view):
         viewer.clear_suffix()
-    tab = _TABS.get(view.id())
-    if tab is not None:
-        tab.layout = None
     return True
 
 
@@ -998,9 +996,11 @@ def _state(window):
 
 
 class _Tab:
-    """What the wiring keeps per PDF tab, and the viewer's suffix_watcher.
+    """What the wiring keeps per view of a PDF -- the tab, or a clone -- and
+    that view's place's suffix_watcher (W1).
 
-    The decoys laid on its host line, and two points Sublime keeps too,
+    The decoys are the buffer's (Viewer.decoys, laid for one view). Kept
+    here: two points Sublime keeps too,
     moved through every splice of ours: rule 1's origin, which Sublime
     records at show_panel and starts every as-you-type and toggle re-search
     from, and Sublime's last landing, which a search going on (round 9) and
@@ -1009,7 +1009,6 @@ class _Tab:
 
     def __init__(self, view):
         self.view = view
-        self.layout = None          # decoys.Layout on the host line, or None
         self.origin = None          # absolute
         self.last_landing = None    # absolute (a, b)
         # No typed landing since show_panel set rule 1's origin: the next
@@ -1042,7 +1041,7 @@ class _Tab:
     def moved(self):
         """reveal_hit took the suffix to another page: park it there."""
         window = self.view.window()
-        viewer = V.for_view(self.view)
+        viewer = V.viewer_of(self.view)
         if window is not None and viewer is not None:
             _rest(window, viewer, self)
 
@@ -1081,9 +1080,11 @@ def _tab(view, viewer):
     if tab is None:
         tab = _TABS[view.id()] = _Tab(view)
     # Every time, not once: a reload of the package or the document can
-    # hand the tab a new Viewer.
-    viewer.suffix_watcher = tab
-    viewer.place(view).restore.failed = tab.restore_failed
+    # hand the tab a new Viewer. Bound to the view's own place (W1): a
+    # splice reaches every place's wiring, a restore its own view's.
+    place = viewer.place(view)
+    place.suffix_watcher = tab
+    place.restore.failed = tab.restore_failed
     return tab
 
 
@@ -1091,7 +1092,7 @@ def _target(window):
     """(view, viewer) of the find panel's target, or (None, None) -- also
     for a tab on the prompt, which the native wiring leaves alone."""
     view = target_of(window)
-    viewer = V.for_view(view) if view is not None else None
+    viewer = V.viewer_of(view) if view is not None else None
     if viewer is None or not viewer.layout or _drop_if_fallen(view, viewer):
         return None, None
     return view, viewer
@@ -1186,7 +1187,7 @@ def _perform(window, verb, query, note=None):
         state.typed_gen += 1
         state.typing = False
         messages.append(viewer.start_search(query, flags, 0))
-        messages.append(viewer.step_search(1))
+        messages.append(viewer.step_search(1, viewer.place(view)))
     elif verb == "research" or live is None or live.query != query \
             or live.flags != flags:
         # A new question: a keystroke's coalesced search, a toggle, the
@@ -1199,9 +1200,10 @@ def _perform(window, verb, query, note=None):
         if verb in _STEP:
             # Walk to the first match rather than stopping at "searching":
             # the reader pressed enter, and enter means go there.
-            messages.append(viewer.step_search(_STEP[verb]))
+            messages.append(viewer.step_search(_STEP[verb],
+                                               viewer.place(view)))
     elif verb in _STEP:
-        messages.append(viewer.step_search(_STEP[verb]))
+        messages.append(viewer.step_search(_STEP[verb], viewer.place(view)))
     if verb == "all":
         messages.append(viewer.count_all())
     message = next((m for m in reversed(messages) if m), "")
@@ -1232,11 +1234,14 @@ def _ensure_suffix(window, view, viewer, text):
     """
     if V.reading_back(view):
         return
-    tab = _tab(view, viewer)
-    if viewer.owns_suffix and tab.layout is not None \
-            and tab.layout.query == text:
+    _tab(view, viewer)
+    # Laid again for this view when it is not the one the line was laid
+    # for, or the query differs: the same rule as "another view laid it"
+    # (2.6b).
+    laid = viewer.decoys
+    if viewer.owns_suffix(view) and laid is not None and laid.query == text:
         return
-    page = viewer.host_page if viewer.owns_suffix else None
+    page = viewer.host_page if viewer.owns_suffix(view) else None
     _lay(window, view, viewer, text,
          viewer.place(view).remembered_page() if page is None else page)
 
@@ -1254,13 +1259,14 @@ def _lay(window, view, viewer, query, page):
     # The calibration's regions describe the decoys it was sent over.
     _state(window).calibration = None
     layout = decoys.layout(query, _engine(window))
-    tab.layout = None
+    viewer.decoys = None
     if not layout.text:
         viewer.clear_suffix()
         return None
-    region = viewer.set_suffix(page, layout.text)
+    # Laid for this view (2.6b): its landings are read, another view's not.
+    region = viewer.set_suffix(page, layout.text, view.id())
     if region is not None:
-        tab.layout = layout
+        viewer.decoys = layout
         _rest(window, viewer, tab)
     return region
 
@@ -1279,11 +1285,12 @@ def _rest(window, viewer, tab, panel_open=None):
     # 2026-09-13). _lay, reveal_hit's move and every stray come through.
     _state(window).calibration = None
     region = viewer.suffix_region()
-    if region is None or tab.layout is None:
+    laid = viewer.decoys
+    if region is None or laid is None:
         return
     viewer.refold_suffix()
-    start = region.begin() + tab.layout.current.start
-    end = region.begin() + tab.layout.current.end
+    start = region.begin() + laid.current.start
+    end = region.begin() + laid.current.end
     if panel_open is None:
         panel_open = window.active_panel() == "find"
     viewer.place(tab.view).select([sublime.Region(end, start) if panel_open
@@ -1347,7 +1354,7 @@ def landed(view):
     find_next (the calibration) and one right after a keystroke read the
     options and nothing else.
     """
-    viewer = V.for_view(view)
+    viewer = V.viewer_of(view)
     if viewer is None or viewer.is_busy:
         return                          # our own edit or park
     place = viewer.place(view)
@@ -1358,13 +1365,14 @@ def landed(view):
         return
     if _drop_if_fallen(view, viewer):
         return                          # a tab on the prompt hears nothing
-    if not viewer.owns_suffix:
-        # A hidden line another view laid: a clone, in this window or in
-        # another, whose selection moved with that view's edits of their
-        # shared buffer. Its decoys are not ours to read, whatever its query
-        # (review of 2026-09-13, point 7, and of the clone fix).
+    if not viewer.owns_suffix(view):
+        # A hidden line laid for another view: the tab or a clone, in this
+        # window or in another, whose selection moved with that view's edits
+        # of their shared buffer. Its decoys are not this view's to read,
+        # whatever its query (review of 2026-09-13, point 7, of the clone
+        # fix, and design 2.6b's landing gate).
         return
-    if tab is None or tab.layout is None:
+    if tab is None or viewer.decoys is None:
         # A hidden line nobody here laid: this module was reloaded -- a
         # Package Control upgrade does that -- and forgot it. Taken away;
         # the next act or keystroke lays it again. Left, it kept the poll
@@ -1385,7 +1393,7 @@ def landed(view):
     # clicked within the typing window (review of step 6, B2).
     typed = state.typing and not calibrating and len(selection) == 1
     if typed and tab.rule1 and tab.changes <= 1 \
-            and _from_the_park(view, tab, region, selection):
+            and _from_the_park(view, viewer, region, selection):
         # Find or Find Prev clicked within the typing window, after the one
         # keystroke that never lands (step 0, item 6): a search from rule
         # 1's origin, in front of the suffix, never lands where one from the
@@ -1403,9 +1411,9 @@ def landed(view):
     # set's end is what a closed panel leaves, and only from there does
     # Find Previous land on the current set's last copy without meaning
     # In Selection (review of 2026-09-13).
-    current_end = region.begin() + tab.layout.current.end
+    current_end = region.begin() + viewer.decoys.current.end
     decoded = decoys.decide(
-        _finder(view), tab.layout, region.begin(), selection, state.options,
+        _finder(view), viewer.decoys, region.begin(), selection, state.options,
         command=None if calibrating else state.expect, typed=typed,
         origin=tab.origin, last_landing=tab.last_landing,
         caret=place.selected_by_us == [(current_end, current_end)])
@@ -1502,7 +1510,7 @@ def landed(view):
         find = _finder(view)
         found_shape = all(
             a != b and (min(a, b), max(a, b)) in decoys.landings(
-                find, tab.layout.query, [(min(a, b), False)])
+                find, viewer.decoys.query, [(min(a, b), False)])
             for a, b in selection)
         # Consumed HERE and nowhere else, so every early return above leaves
         # it armed for the rest of the tick -- `_expect` has the same shape,
@@ -1643,14 +1651,14 @@ def landed(view):
     act(window, decoded.verb)
 
 
-def _from_the_park(view, tab, region, selection):
+def _from_the_park(view, viewer, region, selection):
     """Does a search from the park -- Find, Find Prev -- land exactly
     there, under any options?"""
     if len(selection) != 1:
         return False
-    kinds = decoys.starts(tab.layout, region.begin())
+    kinds = decoys.starts(viewer.decoys, region.begin())
     return bool(decoys.reproduce(
-        _finder(view), tab.layout.query, selection[0],
+        _finder(view), viewer.decoys.query, selection[0],
         kinds["next"] + kinds["prev"] + kinds["prev end"]))
 
 
@@ -1796,7 +1804,7 @@ def _hear(window, view):
     panel up. Skipped when the field is empty: nothing to lay, nothing to
     calibrate against.
     """
-    viewer = V.for_view(view)
+    viewer = V.viewer_of(view)
     if viewer is None or not viewer.layout \
             or not _same_view(target_of(window), view):
         return
@@ -1866,8 +1874,8 @@ def _calibrate(window, view, viewer, tab):
     state.calibrations += 1
     region = viewer.suffix_region()
     state.calibration = (state.calibrations, decoys.landings(
-        _finder(view), tab.layout.query,
-        decoys.starts(tab.layout, region.begin())["next"]))
+        _finder(view), viewer.decoys.query,
+        decoys.starts(viewer.decoys, region.begin())["next"]))
     trace("calibration %d: our own find_next" % state.calibrations)
     state.ours = True
     try:
@@ -2106,7 +2114,7 @@ def _target_changed(window, before_id, view):
     2026-09-13).
     """
     old = _view_in(window, before_id) if before_id is not None else None
-    viewer = V.for_view(old) if old is not None else None
+    viewer = V.viewer_of(old) if old is not None else None
     if viewer is not None and viewer.host_page is not None:
         viewer.clear_suffix()
         _tab(old, viewer).layout = None
@@ -2148,7 +2156,7 @@ def _swap_panel(window, view):
     panel = window.active_panel()
     if panel not in FOREIGN_PANELS or not _same_view(target_of(window), view):
         return
-    viewer = V.for_view(view)
+    viewer = V.viewer_of(view)
     if viewer is None or not viewer.layout:
         return
     keep_focus = _FOCUS.get(window.id()) == "tab"
@@ -2272,7 +2280,8 @@ class Prompt:
         if viewer.search is None:
             open_find(view, viewer)
             return
-        message = viewer.step_search(1 if forward else -1)
+        message = viewer.step_search(1 if forward else -1,
+                                     viewer.place(view))
         if message:
             sublime.status_message(message)
 
@@ -2285,7 +2294,7 @@ class Prompt:
             return
         messages = [viewer.start_search(viewer.search.query,
                                         options(self.window), 0),
-                    viewer.step_search(1)]
+                    viewer.step_search(1, viewer.place(view))]
         message = next((m for m in reversed(messages) if m), "")
         if message:
             sublime.status_message(message)
@@ -2394,7 +2403,7 @@ class Prompt:
 
     def viewer(self):
         view = self.target()
-        return V.for_view(view) if view is not None else None
+        return V.viewer_of(view) if view is not None else None
 
     # -- what the widget tells us -----------------------------------------
 
@@ -2433,7 +2442,8 @@ class Prompt:
             message = viewer.start_search(text, flags)
             if message:
                 sublime.status_message(message)
-        message = viewer.step_search(1 if forward else -1)
+        message = viewer.step_search(1 if forward else -1,
+                                     viewer.place(self.target()))
         if message:
             sublime.status_message(message)
         return True
@@ -2455,7 +2465,7 @@ class Prompt:
         flags = options(self.window)
         if live is None or live.query != text or live.flags != flags:
             viewer.start_search(text, flags)
-        message = viewer.step_search(1)
+        message = viewer.step_search(1, viewer.place(self.target()))
         if message:
             sublime.status_message(message)
         self.hand_focus_back()
