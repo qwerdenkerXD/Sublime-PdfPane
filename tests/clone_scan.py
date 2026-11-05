@@ -7,8 +7,11 @@ the Viewer's view, id-keyed state, settings by key string, `active_view`,
 `getattr` by a view api's name, and `VIEWERS` outside `for_view`.
 
 The kinds and their `what` strings are native-open's scan.py and scan2.py,
-unchanged, so tests/clone_inventory.txt (made by them on master 6657836)
-matches by (file, function, kind, what). A hit is one tuple:
+so tests/clone_inventory.txt (made by them on master 6657836) matches by
+(file, function, kind, what); three blind spots closed since (the review of
+C6b, P1): `x.view` is keyed by the api it calls, a getattr naming "view"
+counts, and `vars(...)["view"]` and a `for_view` not called (an alias of
+it) are kinds of their own. A hit is one tuple:
 (file, line, function, kind, what).
 """
 
@@ -31,8 +34,9 @@ SELF_FIELDS = {
     "suffix_watcher", "anchor", "h_anchor", "last_position", "destinations",
     "last_anchor", "_status_line", "last_refit", "ps"}
 
-# View apis a getattr may name (scan2.py).
+# View apis a getattr may name (scan2.py), and the view itself (P1).
 NAMES = {
+    "view",
     "visible", "back", "forward", "restore", "select", "selected_by_us",
     "suffix_watcher", "anchor", "h_anchor", "last_position", "destinations",
     "last_anchor", "viewport_position", "set_viewport_position",
@@ -86,12 +90,22 @@ class _Scan(ast.NodeVisitor):
         if inside == "Viewer" and source == "self.view":
             self.add(node, "viewer.self.view", node.attr)
         elif node.attr == "view" and source not in ("self",):
-            self.add(node, "x.view", source + ".view")
+            # Keyed by the api it calls (P1): a new read through a
+            # `viewer.view` already inventoried in the same function is a
+            # new key.
+            parent = getattr(node, "_parent", None)
+            called = ("." + parent.attr
+                      if isinstance(parent, ast.Attribute)
+                      and parent.value is node else "")
+            self.add(node, "x.view", source + ".view" + called)
         elif node.attr == "view" and source == "self" \
                 and inside not in ("Viewer",) \
                 and not inside.endswith("Command") \
                 and inside not in ("PdfPaneBase", "_ReadsTheTab"):
             self.add(node, "self.view(other class)", inside)
+        if node.attr == "for_view" and self._not_called(node):
+            self.add(node, "for_view.bare",
+                     ast.unparse(getattr(node, "_parent", node))[:40])
         if node.attr in FIELDS and source != "self" \
                 and not source.startswith("self.view"):
             on = "viewer" if ("view" in source.lower() or source in (
@@ -155,6 +169,12 @@ class _Scan(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Subscript(self, node):
+        # vars(...)["view"] reaches a view as getattr does (P1).
+        if isinstance(node.value, ast.Call) \
+                and ast.unparse(node.value.func) == "vars" \
+                and isinstance(node.slice, ast.Constant) \
+                and node.slice.value == "view":
+            self.add(node, "vars.view", ast.unparse(node)[:40])
         if isinstance(node.slice, ast.Call) \
                 and ast.unparse(node.slice.func).endswith(".id"):
             self.add(node, "id.keyed", ast.unparse(node.value)[:30] + "[id]")
@@ -163,7 +183,14 @@ class _Scan(ast.NodeVisitor):
             self.add(node, "VIEWERS.direct", ast.unparse(node)[:40])
         self.generic_visit(node)
 
+    def _not_called(self, node):
+        parent = getattr(node, "_parent", None)
+        return not (isinstance(parent, ast.Call) and parent.func is node)
+
     def visit_Name(self, node):
+        if node.id == "for_view" and self._not_called(node):
+            self.add(node, "for_view.bare",
+                     ast.unparse(getattr(node, "_parent", node))[:40])
         if node.id == "VIEWERS" \
                 and self.where().split(".")[-1] != "for_view":
             parent = getattr(node, "_parent", None)

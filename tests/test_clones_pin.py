@@ -13,11 +13,15 @@ Viewer. So:
   C  no `for_view(` outside the T, B and N rows of the inventory: a view
      finds its Viewer by `viewer_of`;
   D  inside Viewer, `self.view` bare only as an inventoried call's argument
-     (no alias, no list, no lambda default).
+     (no alias, no list, no lambda default);
+  E  no `for_view` but called (an alias of it reads views the scan cannot
+     follow), and no `vars(...)["view"]`.
 
 And every hit of the scan is inventoried by (file, function, kind, what), so
 a new reader of a view's state fails here, named, until it is classified.
-On master 6657836 the four shapes stood at 110 sites; C6b took them away.
+On master 6657836 the first four shapes stood at 110 sites; C6b took them
+away. A getattr naming "view" and a new api read through a `viewer.view`
+are new keys (the review of C6b, P1).
 """
 
 import os
@@ -46,6 +50,8 @@ def violations(hits, rows):
         if kind == "viewer.bare.self.view" and not what.startswith("arg of") \
                 and not (function == "Viewer.__init__" and what == "Assign"):
             found.add(("D", path, function, what))
+        if kind in ("for_view.bare", "vars.view"):
+            found.add(("E", path, function, what))
     return found
 
 
