@@ -878,3 +878,9 @@ core/viewer.py:2823	Viewer._set_suffix	viewer.self.view	id	T	the tab's id when n
 core/viewer.py:3024	Viewer._splice	field.on.other	any_place.suffix_watcher	P	every live place's wiring moves its points (W1)
 core/viewer.py:6308	Viewer.reveal_hit	x.view	place.view	P	the place that stepped: its host-line move and its scroll (2.6b)
 core/viewer.py:6310	Viewer.reveal_hit	field.on.other	place.suffix_watcher	P	the place that stepped: its host-line move and its scroll (2.6b)
+core/pdfpane.py:4886	PdfPaneSourceHereCommand.run	field.on.viewer	viewer.place(self.view)._set_sync_status	P	the act's line in the view it came from (F-STATUS)
+core/viewer.py:1770	Place.set_status	self.view(other class)	Place	P	the place's own status (F-STATUS)
+core/viewer.py:1777	Place.erase_status	self.view(other class)	Place	P	the place's own status (F-STATUS)
+core/viewer.py:3373	Viewer.apply_phantoms	viewer.self.view	text_point	B	the buffer's text: its line starts and size
+core/viewer.py:3374	Viewer.apply_phantoms	viewer.self.view	size	B	the buffer's text: its line starts and size
+core/viewer.py:6923	Viewer.update_status	field.on.other	place.update_status	P	every place's own status line (F-STATUS)

@@ -1766,6 +1766,16 @@ class Place:
             for region in regions:
                 selection.add(region)
 
+    def set_status(self, key, text):
+        self.view.set_status(key, text)
+
+    def _set_sync_status(self, text, hold=False):
+        """A line about an act, on the view it came from (F-STATUS)."""
+        return self.viewer._set_sync_status(text, hold, [self])
+
+    def erase_status(self, key):
+        self.view.erase_status(key)
+
     def splice(self, a, b, text):
         """An edit of the host line, through this view (Viewer._splice)."""
         self.view.run_command("pdf_pane_splice",
@@ -1802,12 +1812,14 @@ class Place:
     # -- what it says ------------------------------------------------------
 
     def update_status(self):
-        """This view's status line: the tab's is the Viewer's own; a
-        clone's place keeps its page only, until its status is built."""
-        if self.tab:
-            self.viewer.update_status()
-        else:
-            self.remember_place()
+        """This view's place kept (pdf_pane_page), and its status line: its
+        own page, the buffer's zoom, on this view (F-STATUS). Written only
+        when it says something new."""
+        self.remember_place()
+        line = self.viewer.status_line(self.current_page())
+        if line is not None and line != self._status_line:
+            self._status_line = line
+            self.set_status("pdfpane", line)
 
     def remember_place(self):
         """This view's page, so reopening lands where it was left: its own
@@ -2105,8 +2117,8 @@ class Viewer:
         if self._start_carried(carried, on_ready, on_error):
             return
         self.stat()
-        self.view.set_status(
-            "pdfpane", "PdfPane: loading %s..." % os.path.basename(self.path))
+        self.say("pdfpane",
+                 "PdfPane: loading %s..." % os.path.basename(self.path))
         gen = self.generation
 
         def work():
@@ -2175,9 +2187,9 @@ class Viewer:
                 # say_locked): the renderer's raw text beside it read double
                 # in the status bar. Erased, not just unwritten: this key
                 # still says "loading X...".
-                self.view.erase_status("pdfpane")
+                self.unsay("pdfpane")
             else:
-                self.view.set_status("pdfpane", "PdfPane: %s" % error)
+                self.say("pdfpane", "PdfPane: %s" % error)
             print("PdfPane: %s: %s" % (self.path, error))
             if on_error:
                 on_error(error)
@@ -2476,6 +2488,17 @@ class Viewer:
                 del self.places[view_id]
         return [self.tab_place] + [place for place in self.places.values()
                                    if not place.tab]
+
+    def say(self, key, text):
+        """A line about the document -- loading, an error, the search's
+        count -- on every view of its buffer, as the save line is (K3;
+        F-STATUS): a clone shows it too."""
+        for place in self.live_places():
+            place.set_status(key, text)
+
+    def unsay(self, key):
+        for place in self.live_places():
+            place.erase_status(key)
 
     def taken_place(self, view):
         """`view`'s place, taken from this Viewer as it lets go, for the
@@ -3134,6 +3157,10 @@ class Viewer:
         if not self.view.is_valid():
             return False
         worn = sync_scheme(self.view)
+        # And every clone, each by its own window's reading (F-DRESS,
+        # F-SCHEME): the pages are the tab's, their paper the tab's pair.
+        for clone in self.clones():
+            sync_scheme(clone)
         if self.layout is None:
             return False
         if worn is None and not _paper_from_tab_allowed(self.view):
@@ -3269,7 +3296,6 @@ class Viewer:
     def apply_phantoms(self):
         if self._closed:                # a closed Viewer writes nothing (C4)
             return
-        view = self.view
         # The pad is a property of the layout and the window, not of a page,
         # but html() is memoised per page -- so computing it per page let one
         # document hold pages built with two different pads, visibly ragged
@@ -3344,8 +3370,8 @@ class Viewer:
         #    save. The titles are in the list too, or a title that changed
         #    alone -- the outline arriving -- would never be pushed.
         if not self._points_fresh():
-            self._points = [view.text_point(i, 0) for i in range(n)]
-            self._points_size = view.size()
+            self._points = [self.view.text_point(i, 0) for i in range(n)]
+            self._points_size = self.view.size()
             self._points_generation = self._shared.generation
             self._pushed = None     # the regions moved; nothing is reusable
         # Two per page, at the same point, in this order: the title, then
@@ -3522,18 +3548,11 @@ class Viewer:
             return
         # Every view's own range, from its own viewport and its own rows
         # (G-a, N8; Place.read_visible): the last read only. A clone's place
-        # is made here the first time the tab's poll reads it. And a clone's
-        # menu, PdfPane's whole menu as the tab's (2.6a): through
-        # set_timeout, the poll running on the async thread (attack v4, F4).
-        clones = self.clones()
-        for clone in clones:
+        # is made here the first time the tab's poll reads it. Its menu and
+        # the rest of its furniture are y_everywhere's (F-DRESS).
+        for clone in self.clones():
             self.place(clone)
         ranges = [place.read_visible() for place in self.live_places()]
-        for clone in clones:
-            if clone.settings().get("context_menu") != CLONE_MENU:
-                sublime.set_timeout(
-                    lambda clone=clone: clone.settings().set(
-                        "context_menu", CLONE_MENU), 0)
         # NOTHING a page's html contains depends on whether it is on screen
         # any more, so there is no memo to drop here. There was: the click
         # targets were built only for visible pages, and the memo made
@@ -3710,7 +3729,7 @@ class Viewer:
             return
 
         if error:
-            self.view.set_status("pdfpane_err", "PdfPane: %s" % error)
+            self.say("pdfpane_err", "PdfPane: %s" % error)
             print("PdfPane: render failed for pages %s: %s"
                   % ([p + 1 for p in batch], error))
         elif len(data) < len(batch):
@@ -3732,10 +3751,10 @@ class Viewer:
                 # 1-based, as the backend's were.
                 message = _could_not_render(missing)
                 console = _could_not_render(missing, reasons)
-            self.view.set_status("pdfpane_err", message)
+            self.say("pdfpane_err", message)
             print(console)
         else:
-            self.view.erase_status("pdfpane_err")
+            self.unsay("pdfpane_err")
 
         self.evict()
         self.apply_phantoms()
@@ -5392,8 +5411,10 @@ class Viewer:
         # schemes that mean something outside the document get shelled out.
         uri = link.uri or ""
         scheme = uri.split(":", 1)[0].lower() if ":" in uri else ""
+        # A line about this press: in the view it came from (F-STATUS).
+        place = place or self.tab_place
         if scheme not in ("http", "https", "mailto", "ftp", "ftps"):
-            self.view.set_status(
+            place.set_status(
                 "pdfpane_err",
                 "PdfPane: that cross-reference does not resolve (%s)"
                 % (uri[:60] or "no target"))
@@ -5411,9 +5432,8 @@ class Viewer:
         try:
             webbrowser.open(uri)
         except Exception as e:
-            self.view.set_status("pdfpane_err",
-                                 "PdfPane: could not open %s (%s)"
-                                 % (uri, e))
+            place.set_status("pdfpane_err",
+                             "PdfPane: could not open %s (%s)" % (uri, e))
 
     # -- SyncTeX -----------------------------------------------------------
 
@@ -5438,7 +5458,7 @@ class Viewer:
         self.sync_sidecar = synctex.newest_sidecar(self.path)
         return self.sync_sidecar
 
-    def _set_sync_status(self, text, hold=False):
+    def _set_sync_status(self, text, hold=False, places=None):
         """Its own status key, so it composes with the page/zoom line.
 
         AND IT GOES AWAY. Forty-one call sites write this key and exactly
@@ -5456,15 +5476,18 @@ class Viewer:
         `hold` is for the few that describe a STATE rather than an event --
         "reading the text...", a warning that is still true -- which must
         stay until something replaces them.
+
+        `places`: the views an act's line belongs to (Place._set_sync_status:
+        the one it came from); by default every view of the buffer, so a
+        command run in a clone says its line where he is.
         """
         if not self.view.is_valid():
             return text
-        # And in each clone: a command run there says its line where he is.
-        for view in [self.view] + self.clones():
+        for place in places if places is not None else self.live_places():
             if text:
-                view.set_status("pdfpane_sync", text)
+                place.set_status("pdfpane_sync", text)
             else:
-                view.erase_status("pdfpane_sync")
+                place.erase_status("pdfpane_sync")
         self.sync_status_gen += 1
         if text and not hold:
             gen = self.sync_status_gen
@@ -5477,8 +5500,7 @@ class Viewer:
         if gen is not None and gen != self.sync_status_gen:
             return
         if self.view.is_valid():
-            for view in [self.view] + self.clones():
-                view.erase_status("pdfpane_sync")
+            self.unsay("pdfpane_sync")
 
     def set_find_status(self, text):
         """What the find panel answers, on FIND_STATUS_KEY, and it goes away.
@@ -5492,7 +5514,7 @@ class Viewer:
         """
         if not self.view.is_valid():
             return text
-        self.view.set_status(FIND_STATUS_KEY, text)
+        self.say(FIND_STATUS_KEY, text)
         self.find_status_gen += 1
         gen = self.find_status_gen
         sublime.set_timeout(lambda: self.clear_find_status(gen),
@@ -5504,7 +5526,7 @@ class Viewer:
         if gen is not None and gen != self.find_status_gen:
             return
         if self.view.is_valid():
-            self.view.erase_status(FIND_STATUS_KEY)
+            self.unsay(FIND_STATUS_KEY)
 
     def prepare_sync(self):
         """Index the document for inverse search, if it can be used at all.
@@ -5901,7 +5923,7 @@ class Viewer:
         w_px, h_px = self.layout.page_size(page)
         if h_px <= 0 or not self.view.is_valid():
             return None
-        top = self.view.viewport_position()[1] - offsets[page] \
+        top = self.tab_place.viewport_position()[1] - offsets[page] \
             - self.layout.chrome
         bottom = top + self.view.viewport_extent()[1]
         scale = self.layout.boxes[page].w_pt / float(w_px)
@@ -6268,9 +6290,9 @@ class Viewer:
         # search, and it never has to ask.
         if self.view.is_valid():
             if text:
-                self.view.set_status("pdfpane_find", text)
+                self.say("pdfpane_find", text)
             else:
-                self.view.erase_status("pdfpane_find")
+                self.unsay("pdfpane_find")
         if self.status_sink is not None:
             try:
                 self.status_sink(text)
@@ -6752,7 +6774,7 @@ class Viewer:
         if not self.view.is_valid():
             return
         if error:
-            self.view.set_status("pdfpane_err", "PdfPane: %s" % error)
+            self.say("pdfpane_err", "PdfPane: %s" % error)
             print("PdfPane: reload of %s failed: %s" % (self.path, error))
             # The index stays *absent*, not merely empty. poll() has already
             # claimed the new mtime so nothing retries, and an empty index
@@ -6761,7 +6783,7 @@ class Viewer:
             # their document rather than about a failed reload.
             self.index_state = "absent"
             return
-        self.view.erase_status("pdfpane_err")
+        self.unsay("pdfpane_err")
         self.warning = warning
         self.stat()
 
@@ -6896,10 +6918,16 @@ class Viewer:
                  self._and_list(self.POPPLER_LOST)))
 
     def update_status(self):
-        self.tab_place.remember_place()
+        """Every view's status line, each with its own page (Place)."""
+        for place in self.live_places():
+            place.update_status()
+
+    def status_line(self, page):
+        """The status line of a view whose topmost page is `page`: the page,
+        the buffer's zoom, its section and the document's mode. None while
+        there is no layout."""
         if not self.layout:
-            return
-        page = self.tab_place.current_page()
+            return None
         parts = ["Page %d / %d" % (page + 1, self.n_pages()),
                  "%d%%" % round(self.zoom * 100)]
         # Beside the page it is about, because that is what it is about. A
@@ -6941,10 +6969,8 @@ class Viewer:
         # the zoom or the inversion does. status_probe.py measures it: 240
         # polls of a document being read (one page turn every 20 ticks)
         # wrote the bar 240 times and the session settings 240 times, of
-        # which 12 said anything new.
-        if line != self.tab_place._status_line:
-            self.tab_place._status_line = line
-            self.view.set_status("pdfpane", line)
+        # which 12 said anything new. Place.update_status compares.
+        return line
 
     # -- polling -----------------------------------------------------------
 
@@ -7571,8 +7597,10 @@ def restyle_all(only=None):
         if not viewer.view.is_valid():
             continue
         if only is not None:
-            window = viewer.view.window()
-            if window is None or window.id() != only:
+            # A clone in that window counts (F-SCHEME).
+            windows = [view.window() for view in buffer_views(viewer.view)]
+            if not any(window is not None and window.id() == only
+                       for window in windows):
                 continue
         viewer.restyle()
         if viewer.layout is not None:
@@ -7580,13 +7608,16 @@ def restyle_all(only=None):
 
 
 def _pdf_windows():
-    """{window id: window} for every window holding a live PDF tab."""
+    """{window id: window} for every window holding a live PDF tab, or a
+    clone of one (F-SCHEME)."""
     found = {}
     for viewer in list(VIEWERS.values()):
-        view = viewer.view
-        window = view.window() if view.is_valid() else None
-        if window is not None:
-            found.setdefault(window.id(), window)
+        if not viewer.view.is_valid():
+            continue
+        for view in buffer_views(viewer.view):
+            window = view.window()
+            if window is not None:
+                found.setdefault(window.id(), window)
     return found
 
 
@@ -8610,14 +8641,25 @@ def y_everywhere(view):
     prepare_view, at a clone's activation and on_clone, at the y_sweep of
     plugin_loaded and at an heir's attach, so a restored clone and a clone
     of a kept or locked tab carry it too; with no loaded tab their commands
-    say the tab's own line."""
+    say the tab's own line.
+
+    And PdfPane's view furniture, VIEW_SETTINGS -- the menu, no gutter, no
+    line numbers, no status-bar items, no scroll past end, no word wrap --
+    on each (F-DRESS): Split View copies none of it (measured at C6's
+    landing), so a clone showed the pages with a gutter and line numbers,
+    and its own rows. Read before written. No scratch, no syntax, no key:
+    a clone stays a clone (S2)."""
     views = buffer_views(view)
     if not any(other.settings().get("pdf_pane_path") for other in views):
         return False
     for other in views:
         try:
-            if other.settings().get("pdf_pane_view") is not True:
-                other.settings().set("pdf_pane_view", True)
+            own = other.settings()
+            if own.get("pdf_pane_view") is not True:
+                own.set("pdf_pane_view", True)
+            for key, value in VIEW_SETTINGS.items():
+                if own.get(key) != value:
+                    own.set(key, value)
         except Exception:
             pass                    # a view is a view, but not always ours
     if not on_windows():
@@ -9601,7 +9643,6 @@ def drop_preview_clones(window, name):
     return closed
 
 
-CLONE_MENU = VIEW_SETTINGS["context_menu"]
 
 
 def blank(view):

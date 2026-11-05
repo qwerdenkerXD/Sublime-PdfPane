@@ -4883,7 +4883,7 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
         if viewer is None:
             return
         if event is None:
-            return viewer._set_sync_status(
+            return viewer.place(self.view)._set_sync_status(
                 "PdfPane: that menu gave no position -- "
                 "this build cannot say which line was clicked")
         try:

@@ -2273,12 +2273,17 @@ def in_clone(viewer, other, page, x, y):
 
 
 def cloned(name="clone.pdf", marks=0, source=FIXTURE):
-    """A loaded PdfPane tab and its Split View clone, read at a poll."""
+    """A loaded PdfPane tab and its Split View clone, read at a poll. Split
+    View's own events reach the clone: its activation, then on_clone
+    (rigcheck-1017)."""
     path = copy_of(name, source)
     view, viewer = open_tab(path)
     for _ in range(marks):
         mark(viewer)
     other = clone(view)
+    L.on_activated(other)
+    L.on_clone(other)
+    WIN.focus_view(view)
     run_for(500)                        # the poll
     return path, view, viewer, other
 
@@ -2302,9 +2307,14 @@ def _():
     check("row 61 (a) one set: the buffer's pages laid once, the tab's",
           len(shown(view.buf)) == 2 * n and sets == [viewer.ps],
           "laid=%d sets=%d" % (len(shown(view.buf)), len(sets)))
-    check("row 61 (c) the clone: its menu, and nothing else set on it",
-          other.settings().get("context_menu") == V.CLONE_MENU
-          and own_settings(other) == {"context_menu"},
+    # F-DRESS: the clone wears the tab's furniture, the whole menu among it,
+    # the keys' context and its own page; nothing else: no key, no scratch
+    # (Y on Windows).
+    check("row 61 (c) the clone: the tab's furniture, the keys' context, its "
+          "own page, nothing else", other.settings().get("context_menu")
+          == V.VIEW_SETTINGS["context_menu"]
+          and own_settings(other) - {"atomic_save"}
+          == set(V.VIEW_SETTINGS) | {"pdf_pane_view", "pdf_pane_page"},
           repr(sorted(own_settings(other))))
     check("row 61 (c) master's unkeyed clone: no Viewer, no key, the buffer as it "
           "was, the tab dirty over its mark", V.for_view(other) is None
@@ -2597,7 +2607,8 @@ def _():
     run_for(600)
     now = V.for_view(view)
     check("row 70 (j) after a reload: the menu kept, the range read again",
-          other.settings().get("context_menu") == V.CLONE_MENU
+          other.settings().get("context_menu")
+          == V.VIEW_SETTINGS["context_menu"]
           and now.place(other).visible[0] <= far,
           repr(now.place(other).visible))
 
@@ -2943,6 +2954,36 @@ def _():
         BACKEND.gate.set()
     wait_for(lambda: loaded(view))
     run_for(300)
+
+
+@row(76)
+def _():
+    # C6b, F-STATUS and F-DRESS: each view's status line names its own page
+    # with the buffer's zoom; a line about the document (the find's count)
+    # is on every view; the clone wears the tab's furniture. Reverts: the
+    # status the tab's only; the dress left out of y_everywhere.
+    path, view, viewer, other = cloned("c6b status.pdf")
+    far = viewer.n_pages() - 1
+    other.y = viewer.place(other).from_layout(viewer.layout.page_top(far))
+    viewer.sync_wanted()
+    viewer.update_status()
+    tab_line = view.get_status("pdfpane")
+    clone_line = other.get_status("pdfpane")
+    check("row 76 F-STATUS: each view's line names its own page",
+          tab_line.startswith("Page 1 / %d" % viewer.n_pages())
+          and clone_line.startswith("Page %d / %d" % (far + 1,
+                                                      viewer.n_pages()))
+          and "100%" in clone_line, repr((tab_line, clone_line)))
+    viewer.set_find_status("PdfPane: 3 of 9")
+    check("row 76 F-STATUS: the find's line on every view of the buffer",
+          view.get_status(V.FIND_STATUS_KEY) == "PdfPane: 3 of 9"
+          == other.get_status(V.FIND_STATUS_KEY),
+          repr(other.get_status(V.FIND_STATUS_KEY)))
+    check("row 76 F-DRESS: the clone wears the tab's furniture",
+          all(other.settings().get(key) == value
+              for key, value in V.VIEW_SETTINGS.items()),
+          repr({key: other.settings().get(key) for key in V.VIEW_SETTINGS
+                if other.settings().get(key) != V.VIEW_SETTINGS[key]}))
 
 
 # ------------------------------------------------------------------------ run

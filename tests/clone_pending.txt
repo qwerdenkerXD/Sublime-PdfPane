@@ -1,25 +1,7 @@
 # The clone pin's forbidden shapes still standing (test_clones_pin.py). It
 # shrinks with the build of section 2.6b-c and is empty at its end.
 # shape	file	function	what
-A	core/viewer.py	Viewer._follow_link	set_status
-A	core/viewer.py	Viewer._loaded	erase_status
-A	core/viewer.py	Viewer._loaded	set_status
-A	core/viewer.py	Viewer._reloaded	erase_status
-A	core/viewer.py	Viewer._reloaded	set_status
-A	core/viewer.py	Viewer._set_search_status	erase_status
-A	core/viewer.py	Viewer._set_search_status	set_status
-A	core/viewer.py	Viewer.clear_find_status	erase_status
-A	core/viewer.py	Viewer.deliver	erase_status
-A	core/viewer.py	Viewer.deliver	set_status
-A	core/viewer.py	Viewer.set_find_status	set_status
-A	core/viewer.py	Viewer.start	set_status
-A	core/viewer.py	Viewer.update_status	set_status
-A	core/viewer.py	Viewer.visible_slice	viewport_position
-B	core/pdfpane.py	PdfPaneSourceHereCommand.run	viewer._set_sync_status
 C	core/pdfpane.py	PdfPaneListener.on_activated_async	V.for_view(view)
 C	core/pdfpane.py	PdfPaneListener.on_post_move	V.for_view(view)
 C	core/pdfpane.py	_locked_now	V.for_view(view)
 C	core/viewer.py	retry_wanted	for_view(view)
-D	core/viewer.py	Viewer._set_sync_status	List
-D	core/viewer.py	Viewer.apply_phantoms	Assign
-D	core/viewer.py	Viewer.clear_sync_status	List

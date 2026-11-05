@@ -1617,7 +1617,8 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
-                        and name in ("prepare_view", "_give_keys"):
+                        and name in ("prepare_view", "_give_keys",
+                                     "y_everywhere"):
                     continue                # VIEW_SETTINGS and _HANDED, below
                 self.assertIn(name, ("_put_on_tab", "_follow_project", "reader_colours"),
                               "%s sets %s" % (name, ast.unparse(key)))
@@ -4529,24 +4530,21 @@ class TestClones(unittest.TestCase):
         self.assertIn("other._shared_key == key and live(other.view)",
                       _code(self.VIEWER["_drawn_already"]))
 
-    def test_the_poll_gives_a_clone_its_menu_on_the_ui_thread(self):
-        """`get`, not `has`: has() reads Preferences. The write goes through
-        set_timeout: the poll runs on Sublime's async thread, and everything
-        it does to a view goes through set_timeout (attack v4, F4)."""
+    def test_every_view_wears_the_tabs_furniture(self):
+        """F-DRESS: y_everywhere, the one writer of the keys' context, puts
+        VIEW_SETTINGS -- the whole menu among them -- on every view of a
+        keyed buffer, read before written; no key, no scratch. The poll
+        writes no setting (F4's thread rule needs no timer then)."""
+        dress = _code(self.VIEWER["y_everywhere"])
+        self.assertIn("for key, value in VIEW_SETTINGS.items():", dress)
+        self.assertIn("if own.get(key) != value:", dress)
+        for kept_out in ("pdf_pane_path", "set_scratch", "assign_syntax"):
+            self.assertNotIn(kept_out + "'", dress.replace('"', "'")
+                             .replace("get('pdf_pane_path')", ""))
         sync = self.VIEWER["Viewer.sync_wanted"]
-        code = _code(sync)
-        self.assertIn("clone.settings().get('context_menu') != CLONE_MENU", code)
-        self.assertNotIn(".has(", code)
-        writes = [call for call in ast.walk(sync) if isinstance(call, ast.Call)
-                  and ast.unparse(call.func).endswith("settings().set")]
-        self.assertEqual(len(writes), 1)
-        deferred = [call for call in ast.walk(sync) if isinstance(call, ast.Call)
-                    and ast.unparse(call.func) == "sublime.set_timeout"
-                    and writes[0] in ast.walk(call.args[0])]
-        self.assertEqual(len(deferred), 1)
-        # The tab's whole menu (2.6a): the clone's own file is gone.
-        self.assertIn('CLONE_MENU = VIEW_SETTINGS["context_menu"]',
-                      _read("viewer.py"))
+        self.assertFalse([call for call in ast.walk(sync)
+                          if isinstance(call, ast.Call)
+                          and ast.unparse(call.func).endswith("settings().set")])
         self.assertFalse(os.path.exists(os.path.join(
             ROOT, "PdfPane Clone Context.sublime-menu")))
 
