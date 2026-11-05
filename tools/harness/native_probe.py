@@ -3035,6 +3035,30 @@ def _():
           "opens the tab, which the clone shows", again and opened
           and V.viewer_of(other) is V.for_view(view), repr((again, opened)))
 
+    # C1: Open PDF from the palette in a locked tab's clone asks too: the
+    # tab declined (Escape with it in front), its clone looked at (asks
+    # nothing: the decline is the tab's), then Open there.
+    fresh()
+    path, view = locked_front("c6b locked open.pdf")
+    activate(view)
+    PANELS.cancel()
+    answered()
+    other = clone(view)
+    L.on_clone(other)
+    activate(other)
+    answered()
+    run_for(300)
+    asked_before = PANELS.up is not None
+    P.PdfPaneOpenCommand(WIN).run()
+    answered()
+    run_for(300)
+    check("row 77 (C1) Open PDF from the palette in the clone asks for the "
+          "tab's password", not asked_before
+          and wait_for(lambda: PANELS.up is not None, 10),
+          repr((asked_before, STATUS[-2:], P._declined, view.id())))
+    PANELS.cancel()
+    run_for(300)
+
 
 @row(78)
 def _():

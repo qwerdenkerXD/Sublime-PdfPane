@@ -1080,6 +1080,10 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
         # to the tab). The tab itself goes on to R7, as before.
         tab = V.live_keyed(view) if view is not None else None
         if tab is not None and tab.id() != view.id():
+            if _locked_now(view):
+                # T3 there too (C1): Open on a locked tab's document asks,
+                # in the clone's window, as Reload in the clone does.
+                return _explicit(view)
             return sublime.status_message(
                 "PdfPane: %s is open here" % os.path.basename(
                     tab.settings().get("pdf_pane_path") or ""))
