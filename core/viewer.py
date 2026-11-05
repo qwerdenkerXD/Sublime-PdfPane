@@ -1579,6 +1579,23 @@ class Place:
         else:
             self._status_line = None    # so the next real tick rewrites it
 
+    def step_page(self, amount):
+        """PgDn and PgUp (his key spec, 2026-11-05): a page's top. PgDn the
+        next page's; PgUp, from the middle of a page, that page's own top,
+        and from its top the page above's (his Q-G answer). The topmost page
+        in this view counts, read now: a wheel since the last poll moved it.
+        No back entry: they move as scrolling does (call 36)."""
+        viewer = self.viewer
+        if not viewer.layout:
+            return
+        current = self.read_visible()[0]
+        target = current + int(amount)
+        if amount < 0:
+            top = self.from_layout(viewer.layout.page_top(current))
+            if self.reader_position()[1] > top + 1.0:
+                target += 1             # this page's top first
+        self.goto(target + 1, remember=False)
+
     def push_history(self):
         if not self.viewer.layout:
             return
@@ -1650,16 +1667,6 @@ class Place:
         limit = max(0.0, self.view.layout_extent()[1] -
                     self.view.viewport_extent()[1])
         self._scroll_to((x, min(max(0.0, y + delta), limit)))
-        self.viewer.sync_wanted()
-        self.update_status()
-
-    def scroll_to_end(self, start=False):
-        if not self.viewer.layout:
-            return
-        x = self.reader_position()[0]
-        y = 0.0 if start else max(0.0, self.view.layout_extent()[1] -
-                                  self.view.viewport_extent()[1])
-        self._scroll_to((x, y))
         self.viewer.sync_wanted()
         self.update_status()
 
@@ -8528,10 +8535,24 @@ def y_everywhere(view):
     late for that save (R5 (ii)). The buffer is asked, not the view: a
     restored Split View clone carries no pdf_pane_path (R28, 14.23.17.3).
     Windows only (14.23.17.14): elsewhere IX does not exist, and Y would
-    bring only a hard link's write-through. True if the buffer is keyed."""
+    bring only a hard link's write-through. True if the buffer is keyed.
+
+    And `pdf_pane_view` on each of them, on every platform: the context
+    every PdfPane key binding reads, so a Split View clone takes the keys as
+    the tab does (design 2.6b, V5: its one writer). It runs at
+    prepare_view, at a clone's activation and on_clone, at the y_sweep of
+    plugin_loaded and at an heir's attach, so a restored clone and a clone
+    of a kept or locked tab carry it too; with no loaded tab their commands
+    say the tab's own line."""
     views = buffer_views(view)
     if not any(other.settings().get("pdf_pane_path") for other in views):
         return False
+    for other in views:
+        try:
+            if other.settings().get("pdf_pane_view") is not True:
+                other.settings().set("pdf_pane_view", True)
+        except Exception:
+            pass                    # a view is a view, but not always ours
     if not on_windows():
         return True
     for other in views:

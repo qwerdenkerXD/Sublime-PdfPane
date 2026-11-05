@@ -61,7 +61,7 @@
 		"press_command": "pdf_pane_page_click",
 		"press_args": {"action": "source"},
 		"context": [
-			{"key": "setting.pdf_pane", "operand": true}
+			{"key": "setting.pdf_pane_view", "operand": true}
 		]
 	}
 ]

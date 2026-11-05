@@ -2816,6 +2816,69 @@ def _():
           "paper", layout.point_at(300, y) is None, repr(y))
 
 
+def key(view, **args):
+    """A PdfPane key in `view`, as its binding runs it: pdf_pane_scroll."""
+    P.PdfPaneScrollCommand(view).run(None, **args)
+    sublime.drain()
+
+
+@row(74)
+def _():
+    # His key spec (2026-11-05) in a plain tab, against master's: Home the
+    # first page's top (master's y 0, the same); End the LAST PAGE'S TOP
+    # (master: the document's bottom); PgDn the next page's top, PgUp from
+    # a page's middle that page's top, from its top the page above's
+    # (master: 0.92 of a viewport); space and the arrows unchanged; none of
+    # them a back entry; pdf_pane_view on the tab. Reverts: PgUp without
+    # Q-G's middle rule; End to the bottom; the bindings by viewport.
+    path, view, viewer, other = cloned("c6b keys.pdf")
+    tab = viewer.tab_place
+    tops = [viewer.layout.page_top(i) for i in range(viewer.n_pages())]
+    height = view.viewport_extent()[1]
+    view.y = tops[3] + 300.0
+    key(view, by="page", amount=1)
+    down = view.y
+    view.y = tops[4] + 300.0
+    key(view, by="page", amount=-1)
+    up_middle = view.y
+    key(view, by="page", amount=-1)
+    up_top = view.y
+    key(view, to="end")
+    end = view.y
+    key(view, to="start")
+    home = view.y
+    view.y = 1000.0
+    key(view, by="viewport", amount=0.92)
+    space = view.y
+    view.y = 1000.0
+    key(view, by="viewport", amount=-0.15)
+    arrow = view.y
+    check("row 74 PgDn: the next page's top; PgUp from a page's middle: its "
+          "top, then the page above's", (down, up_middle, up_top)
+          == (tops[4], tops[4], tops[3]),
+          repr(((down, up_middle, up_top), (tops[4], tops[3]))))
+    check("row 74 End: the last page's top, not the bottom; Home: page 1",
+          end == tops[-1] and home == 0.0, repr((end, tops[-1], home)))
+    check("row 74 space and up as before: 0.92 and 0.15 of a viewport",
+          abs(space - (1000.0 + 0.92 * height)) < 0.5
+          and abs(arrow - (1000.0 - 0.15 * height)) < 0.5, repr((space, arrow)))
+    check("row 74 no back entry from any of them; the keys' context on the "
+          "tab", tab.back == [] and view.settings().get("pdf_pane_view") is True,
+          repr((tab.back, view.settings().get("pdf_pane_view"))))
+    bindings = []
+    import json
+    import re as regex
+    with open(os.path.join(REPO, "Default (Linux).sublime-keymap")) as fh:
+        for binding in json.loads(regex.sub(r"//.*", "", fh.read())):
+            if binding.get("keys") in (["pageup"], ["pagedown"], ["end"]):
+                bindings.append((binding["keys"][0], binding.get("args")))
+    check("row 74 the bindings: PgUp and PgDn by page, End to the end",
+          sorted(bindings) == [("end", {"to": "end"}),
+                               ("pagedown", {"by": "page", "amount": 1}),
+                               ("pageup", {"by": "page", "amount": -1})],
+          repr(bindings))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

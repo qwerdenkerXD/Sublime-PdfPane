@@ -178,8 +178,9 @@ Inside a PdfPane tab:
 | `ctrl+g` | Go to page |
 | `up` / `down` | Scroll |
 | `left` / `right` | Scroll sideways, when the page is wider than the window |
-| `pageup` / `pagedown`, `space` / `shift+space` | Scroll a screen |
-| `home` / `end` | Start / end of document |
+| `pageup` / `pagedown` | The page above / the next page, at its top; from the middle of a page, `pageup` goes to that page's top first |
+| `space` / `shift+space` | Scroll a screen |
+| `home` / `end` | The first page / the last page, at its top |
 | `ctrl+f`, `ctrl+i`, `ctrl+shift+i` | Open the find panel |
 | `enter` / `shift+enter` | Next / previous match, with the focus in the find field |
 | `alt+r` / `alt+c` / `alt+w` | Regex, case sensitivity, whole word, with the focus in the find field — the panel's own toggles |
@@ -195,8 +196,11 @@ panel's toggles are Sublime's own keys there, `super+alt+r` / `c` / `w`,
 and so are the prompt's (below). `cmd+g`, Sublime's Find Next on a Mac, is
 Go to page in a PDF tab; `f3` and `shift+f3` walk the matches there too.
 Every binding is gated on being
-inside a PdfPane tab, so `ctrl+0` still focuses the side bar, and `ctrl+s`
-still saves, everywhere else.
+inside a PdfPane tab, or a Split View of one (the `setting.pdf_pane_view`
+context), so `ctrl+0` still focuses the side bar, and `ctrl+s` still saves,
+everywhere else. A binding of your own written for `setting.pdf_pane`, as
+they were before November 2026, keeps working in the tabs; change it to
+`setting.pdf_pane_view` to have it in their Split Views too.
 
 Fitting a whole page or the height is in the palette — **PdfPane: Fit whole
 page**, **PdfPane: Fit to height** — and bound to no key: `ctrl+1` and
@@ -630,8 +634,8 @@ there. The ones worth knowing:
   palette.** Your own key bindings win: Sublime loads `Packages/User` last,
   and a binding there with no context beats a package's binding that has
   one. `alt+left` and `alt+right` are the usual pair. Either rebind yours or
-  add `"context": [{"key": "setting.pdf_pane", "operand": false}]` to it, so
-  it stays out of PdfPane tabs.
+  add `"context": [{"key": "setting.pdf_pane_view", "operand": false}]` to
+  it, so it stays out of PdfPane tabs and their Split Views.
 - **A tab says it uses PdfPane's find prompt.** Sublime's find panel over
   that tab did something it was not measured doing, and the console has
   the evidence. *PdfPane: Try the native find panel again* brings the panel

@@ -3543,8 +3543,10 @@ class PdfPaneScrollCommand(PdfPaneBase):
     directly also keeps the caret out of it, so nothing selects.
 
       {"by": "viewport", "amount": f}  f viewport heights, signed
-      {"by": "page", "amount": n}      n whole pages, signed
-      {"to": "start"} / {"to": "end"}
+      {"by": "page", "amount": n}      n pages, to a page's top, signed;
+                                       -1 from a page's middle is that
+                                       page's own top (Q-G)
+      {"to": "start"} / {"to": "end"}  the first / the last page's top
       "across": true                   f viewport WIDTHS instead, sideways
 
     `across` is left and right (his call, 2026-09-23: *"We could even bind
@@ -3561,10 +3563,12 @@ class PdfPaneScrollCommand(PdfPaneBase):
             return
         place = viewer.place(self.view)
         if to in ("start", "end"):
-            place.scroll_to_end(start=(to == "start"))
-        elif by == "page":
-            place.goto(place.current_page() + 1 + int(amount),
+            # His key spec: Home the first page's top, End the last page's
+            # top, not the document's bottom. No back entry (call 36).
+            place.goto(1 if to == "start" else viewer.n_pages(),
                        remember=False)
+        elif by == "page":
+            place.step_page(int(amount))
         elif across:
             place.scroll_by(float(amount) * self.view.viewport_extent()[0],
                             across=True)

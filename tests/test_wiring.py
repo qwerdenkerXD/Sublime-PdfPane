@@ -199,7 +199,7 @@ class TestEscapeClearsTheSearch(unittest.TestCase):
                            for c in found[0].get("context", []))
             # Both gates. Without the second, escape is swallowed in every
             # PdfPane tab whether or not anything is highlighted.
-            self.assertIs(context.get("setting.pdf_pane"), True, name)
+            self.assertIs(context.get("setting.pdf_pane_view"), True, name)
             self.assertIs(context.get("pdfpane_searching"), True, name)
 
     def test_every_context_key_we_answer_is_bound_on_every_os(self):
@@ -256,8 +256,9 @@ class TestNoKeyInAPdfTabMovesACaret(unittest.TestCase):
         "up": {"by": "viewport", "amount": -0.15},
         "right": {"by": "viewport", "amount": 0.15, "across": True},
         "left": {"by": "viewport", "amount": -0.15, "across": True},
-        "pagedown": {"by": "viewport", "amount": 0.92},
-        "pageup": {"by": "viewport", "amount": -0.92},
+        # His key spec (2026-11-05): a page's top, not 0.92 of a screen.
+        "pagedown": {"by": "page", "amount": 1},
+        "pageup": {"by": "page", "amount": -1},
         "home": {"to": "start"},
         "end": {"to": "end"},
     }
@@ -294,7 +295,7 @@ class TestNoKeyInAPdfTabMovesACaret(unittest.TestCase):
                 self.assertEqual(len(found), 1, "%s: %s" % (name, key))
                 self.assertEqual(
                     found[0].get("context"),
-                    [{"key": "setting.pdf_pane", "operand": True}],
+                    [{"key": "setting.pdf_pane_view", "operand": True}],
                     "%s: %s" % (name, key))
 
     def test_the_scroll_command_takes_across(self):
@@ -344,7 +345,7 @@ class TestF3WalksInAPdfTab(unittest.TestCase):
                                  {"forward": forward, "from_key": True},
                                  "%s: %s" % (name, key))
                 self.assertEqual(found[0].get("context"),
-                                 [{"key": "setting.pdf_pane", "operand": True}],
+                                 [{"key": "setting.pdf_pane_view", "operand": True}],
                                  "%s: %s" % (name, key))
 
     def test_run_and_is_enabled_both_accept_every_argument_the_keys_pass(self):
@@ -981,7 +982,7 @@ class TestIncrementalFindOpensTheFindPanel(unittest.TestCase):
 
     def bound(self, entries, key):
         return [e for e in entries if e.get("keys") == [key]
-                and {"key": "setting.pdf_pane", "operand": True}
+                and {"key": "setting.pdf_pane_view", "operand": True}
                 in e.get("context", [])]
 
     def test_every_os_keymap_binds_them_to_what_its_find_key_runs(self):
@@ -1023,7 +1024,7 @@ class TestFindAllUnderSearchesFromTheFirstPage(unittest.TestCase):
         for os_name, key in self.KEYS.items():
             entries = keymap("Default (%s).sublime-keymap" % os_name)
             found = [e for e in entries if e.get("keys") == [key]
-                     and {"key": "setting.pdf_pane", "operand": True}
+                     and {"key": "setting.pdf_pane_view", "operand": True}
                      in e.get("context", [])]
             self.assertEqual(len(found), 1, "%s %s" % (os_name, key))
             self.assertEqual(found[0]["command"], "pdf_pane_find_first",
@@ -1083,7 +1084,7 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
         binding gated on `setting.pdf_pane`; a row that says "with the
         focus in the find field" needs one gated on `panel_has_focus`, or
         is one of Sublime's own toggles there."""
-        tab = {"key": "setting.pdf_pane", "operand": True}
+        tab = {"key": "setting.pdf_pane_view", "operand": True}
         for os_name in ("Windows", "Linux"):
             entries = keymap("Default (%s).sublime-keymap" % os_name)
             for keys, action in self.rows_of_the_table():

@@ -860,3 +860,4 @@ core/viewer.py:6955	Viewer.poll	field.on.other	place.last_position	P	the place o
 core/viewer.py:6962	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
 core/viewer.py:6984	Viewer.poll	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
 core/viewer.py:7001	Viewer.poll	viewer.self.view	line_height	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
+core/viewer.py:8552	y_everywhere	settings.key	pdf_pane_view	B	the keys' context on every view of a keyed buffer: its one writer (V5)

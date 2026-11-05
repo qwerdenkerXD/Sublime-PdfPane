@@ -1,6 +1,8 @@
 [
-    // Every binding here is gated on "setting.pdf_pane", the view setting the
-    // package puts on its own tabs, and is inert everywhere else. Nothing is
+    // Every binding here is gated on "setting.pdf_pane_view", the view setting
+    // the package puts on its own tabs and on every other view of a PDF's
+    // buffer -- a Split View clone takes PdfPane's keys as the tab does -- and
+    // is inert everywhere else. Nothing is
     // bound globally: the Package Control review checklist rules out taking
     // bare keys from the user, and the palette covers the rest.
     //
@@ -9,8 +11,9 @@
     //
     // pdf_pane_scroll args:
     //   {"by": "viewport", "amount": f}  -- move by f viewport heights, signed
-    //   {"by": "page", "amount": n}      -- move by n whole pages, signed
-    //   {"to": "start"} / {"to": "end"}  -- jump to the document ends
+    //   {"by": "page", "amount": n}      -- n pages, to a page's top, signed
+    //                                       (-1 from a page's middle: its top)
+    //   {"to": "start"} / {"to": "end"}  -- the first / the last page's top
     //   "across": true                   -- f viewport WIDTHS instead, sideways
     // Scrolling has to be a command of ours because the buffer holds one line
     // per page: Sublime's own "move" by lines would jump a whole page at a
@@ -37,7 +40,7 @@
     // again, which is the point.
     {
         "keys": ["super+s"], "command": "pdf_pane_refuse_save",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
 
     // -- back and forward, after a jump -------------------------------------
@@ -45,12 +48,12 @@
     // you somewhere you did not scroll to. Scrolling itself does not stack.
     {
         "keys": ["ctrl+super+left"], "command": "pdf_pane_go_back",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["ctrl+super+right"], "command": "pdf_pane_go_back",
         "args": {"forward": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
 
     // -- zoom ---------------------------------------------------------------
@@ -67,37 +70,37 @@
     {
         "keys": ["super+equals"], "command": "pdf_pane_zoom",
         "args": {"factor": 1.25},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+plus"], "command": "pdf_pane_zoom",
         "args": {"factor": 1.25},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+keypad_plus"], "command": "pdf_pane_zoom",
         "args": {"factor": 1.25},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+minus"], "command": "pdf_pane_zoom",
         "args": {"factor": 0.8},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+keypad_minus"], "command": "pdf_pane_zoom",
         "args": {"factor": 0.8},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+0"], "command": "pdf_pane_zoom",
         "args": {"fit": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+keypad0"], "command": "pdf_pane_zoom",
         "args": {"fit": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
 
     // -- navigation ---------------------------------------------------------
@@ -108,23 +111,23 @@
     // everywhere else.
     {
         "keys": ["super+r"], "command": "pdf_pane_outline",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+g"], "command": "pdf_pane_goto_page",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
 
     // -- scrolling ----------------------------------------------------------
     {
         "keys": ["down"], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": 0.15},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["up"], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": -0.15},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     // Sideways, in the same step and by the same command -- and these two
     // keys are the only ones in a PDF tab that used to reach a command of
@@ -142,60 +145,62 @@
     {
         "keys": ["right"], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": 0.15, "across": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["left"], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": -0.15, "across": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+    {
+        // A page down: the next page's top. Space keeps the screen's step.
+        "keys": ["pagedown"], "command": "pdf_pane_scroll",
+        "args": {"by": "page", "amount": 1},
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+    {
+        // A page up: this page's top from its middle, else the page above's.
+        "keys": ["pageup"], "command": "pdf_pane_scroll",
+        "args": {"by": "page", "amount": -1},
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         // Just under a full screen, so a line of context carries over.
-        "keys": ["pagedown"], "command": "pdf_pane_scroll",
-        "args": {"by": "viewport", "amount": 0.92},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
-    },
-    {
-        "keys": ["pageup"], "command": "pdf_pane_scroll",
-        "args": {"by": "viewport", "amount": -0.92},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
-    },
-    {
         "keys": ["space"], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": 0.92},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["shift+space"], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": -0.92},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["home"], "command": "pdf_pane_scroll",
         "args": {"to": "start"},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["end"], "command": "pdf_pane_scroll",
         "args": {"to": "end"},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
 
     // -- search -------------------------------------------------------------
     {
         "keys": ["super+f"], "command": "pdf_pane_find",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         // Incremental find, forward and reverse: the same panel as super+f
         // in a PDF tab, so there is one panel to support, not two
         // (docs/PLAN.md, item 1, step 6).
         "keys": ["super+i"], "command": "pdf_pane_find",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["super+shift+i"], "command": "pdf_pane_find",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         // Take the highlights off. Gated on a search actually running: a
@@ -208,7 +213,7 @@
         // cleared the highlights only while the prompt was open.
         "keys": ["escape"], "command": "pdf_pane_find_clear",
         "context": [
-            {"key": "setting.pdf_pane", "operand": true},
+            {"key": "setting.pdf_pane_view", "operand": true},
             {"key": "pdfpane_searching", "operand": true}
         ]
     },
@@ -221,12 +226,12 @@
         // the PDF.
         "keys": ["f3"], "command": "pdf_pane_find_next",
         "args": {"forward": true, "from_key": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["shift+f3"], "command": "pdf_pane_find_next",
         "args": {"forward": false, "from_key": true},
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         // Find All Under in a PDF tab: the find field's query searched
@@ -234,7 +239,7 @@
         // item 1, step 6). With the focus in the find field the key is
         // Sublime's, and PdfPane's command hook answers it the same way.
         "keys": ["ctrl+super+g"], "command": "pdf_pane_find_first",
-        "context": [{"key": "setting.pdf_pane", "operand": true}]
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
 
     // -- Sublime's find panel, over a PdfPane tab --------------------------
