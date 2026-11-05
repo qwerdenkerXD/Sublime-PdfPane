@@ -531,7 +531,7 @@ def tab(window, clone_of=None):
     # match on HIT's page and reveals it with the real reveal_hit.
     v.calls = []
 
-    def start(query, flags=None, page=None):
+    def start(query, flags=None, page=None, place=None):
         v.calls.append(("start", query, flags, page))
         v.search = Session(query, flags)
         return ""
@@ -1551,6 +1551,19 @@ settle()
 check("C6b (V1): after a save's gap the line is laid again for the clone",
       gone and s.v.host_page is not None and s.v.owns_suffix(view_c),
       repr((gone, s.v.host_page, s.v._shared.owner)))
+# C2: a search that names no page -- the fallback prompt's -- starts from
+# the clone's own page, not the tab's.
+view_c.set_viewport_position((0.0, s.v.layout.offsets()[7] + 100.0))
+s.v.poll()
+prompt = F.Prompt(s.window)
+prompt.target_id = view_c.id()
+del s.v.calls[:]
+prompt.search_for(s.v, "lorem")
+settle()
+starts = [call for call in s.v.calls if call[0] == "start"]
+check("C6b (C2): the prompt's search in the clone starts from the clone's "
+      "page", starts[:1] and starts[0][3] == 7
+      and s.v.tab_place.remembered_page() != 7, repr(starts))
 listener.on_activated(s.view)           # back to the tab
 settle()
 del s.v.calls[:]
@@ -3056,8 +3069,8 @@ def searches_out_loud(s):
     """
     real_start, real_step = s.v.start_search, s.v.step_search
 
-    def start(query, flags=None, page=None):
-        real_start(query, flags, page)
+    def start(query, flags=None, page=None, place=None):
+        real_start(query, flags, page, place)
         return "PdfPane: no match for %r" % query
 
     def step(direction, place=None):
@@ -3833,7 +3846,7 @@ check("the document is open", v.layout is not None and v.n_pages() > 0,
 native = []
 
 
-def fake_start(query, flags=None, page=None):
+def fake_start(query, flags=None, page=None, place=None):
     native.append(("search", query, flags))
     v.search = Session(query, flags)
     return ""

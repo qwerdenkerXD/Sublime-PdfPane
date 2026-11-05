@@ -1186,7 +1186,8 @@ def _perform(window, verb, query, note=None):
         # walked to its first match (his decision (b), 2026-09-13).
         state.typed_gen += 1
         state.typing = False
-        messages.append(viewer.start_search(query, flags, 0))
+        messages.append(viewer.start_search(query, flags, 0,
+                                            viewer.place(view)))
         messages.append(viewer.step_search(1, viewer.place(view)))
     elif verb == "research" or live is None or live.query != query \
             or live.flags != flags:
@@ -1195,8 +1196,9 @@ def _perform(window, verb, query, note=None):
         # typing, before the coalescing timer -- which is moot now.
         state.typed_gen += 1
         state.typing = False
+        place = viewer.place(view)
         messages.append(viewer.start_search(
-            query, flags, viewer.place(view).remembered_page()))
+            query, flags, place.remembered_page(), place))
         if verb in _STEP:
             # Walk to the first match rather than stopping at "searching":
             # the reader pressed enter, and enter means go there.
@@ -2273,8 +2275,10 @@ class Prompt:
             # The search a reload carried (C-7), started again from the page
             # he is on: no hit was shown since, and nothing scrolls before
             # this press.
-            message = viewer.start_search(viewer.last_query,
-                                          viewer.last_flags)
+            place = viewer.place(view)
+            message = viewer.start_search(
+                viewer.last_query, viewer.last_flags,
+                place.remembered_page(), place)
             if message:
                 sublime.status_message(message)
         if viewer.search is None:
@@ -2293,7 +2297,8 @@ class Prompt:
             open_find(view, viewer)
             return
         messages = [viewer.start_search(viewer.search.query,
-                                        options(self.window), 0),
+                                        options(self.window), 0,
+                                        viewer.place(view)),
                     viewer.step_search(1, viewer.place(view))]
         message = next((m for m in reversed(messages) if m), "")
         if message:
@@ -2301,7 +2306,9 @@ class Prompt:
 
     def search_for(self, viewer, query):
         """pdf_pane_find with a `query`, over a tab on the fallback."""
-        message = viewer.start_search(query, options(self.window))
+        message = viewer.start_search(
+            query, options(self.window),
+            *self._from_here(viewer))
         if message:
             sublime.status_message(message)
 
@@ -2389,7 +2396,9 @@ class Prompt:
         # And the search itself: a mode change is a different question
         # about the same words.
         self.gen += 1
-        message = viewer.start_search(text, options(self.window))
+        message = viewer.start_search(
+            text, options(self.window),
+            *self._from_here(viewer))
         if message:
             sublime.status_message(message)
 
@@ -2405,6 +2414,12 @@ class Prompt:
         view = self.target()
         return V.viewer_of(view) if view is not None else None
 
+    def _from_here(self, viewer):
+        """(page, place) a search of this prompt starts from: the target
+        view's own page and place -- a clone's, not its tab's (C2)."""
+        place = viewer.place(self.target())
+        return place.remembered_page(), place
+
     # -- what the widget tells us -----------------------------------------
 
     def typed(self, text):
@@ -2419,7 +2434,9 @@ class Prompt:
         viewer = self.viewer()
         if viewer is None:
             return
-        message = viewer.start_search(text, options(self.window))
+        message = viewer.start_search(
+            text, options(self.window),
+            *self._from_here(viewer))
         if message:
             sublime.status_message(message)
 
@@ -2439,7 +2456,9 @@ class Prompt:
         live = viewer.search
         if live is None or live.query != text or live.flags != flags:
             self.gen += 1                   # any coalesced search is moot
-            message = viewer.start_search(text, flags)
+            message = viewer.start_search(
+                text, flags,
+                *self._from_here(viewer))
             if message:
                 sublime.status_message(message)
         message = viewer.step_search(1 if forward else -1,
@@ -2464,7 +2483,9 @@ class Prompt:
         live = viewer.search
         flags = options(self.window)
         if live is None or live.query != text or live.flags != flags:
-            viewer.start_search(text, flags)
+            viewer.start_search(
+                text, flags,
+                *self._from_here(viewer))
         message = viewer.step_search(1, viewer.place(self.target()))
         if message:
             sublime.status_message(message)

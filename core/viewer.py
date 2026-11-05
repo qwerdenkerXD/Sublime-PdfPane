@@ -6038,12 +6038,14 @@ class Viewer:
             self._text_wake = True
             self.text_cond.notify()
 
-    def start_search(self, query, flags=None, page=None):
-        """Begin a new search from `page`, current_page() when None. Returns
-        a message for the status line.
+    def start_search(self, query, flags=None, page=None, place=None):
+        """Begin a new search from `page`, the place's current page when
+        None. Returns a message for the status line.
 
         The find panel passes the page the reader was on before Sublime's
-        own find scrolled the view away (Viewer.remembered_page).
+        own find scrolled the view away (Place.remembered_page), and the
+        place of the view it searches from: its first step is revealed
+        there (2.6b), the tab's when None.
         """
         if not self.layout:
             return "PdfPane: nothing loaded"
@@ -6072,7 +6074,8 @@ class Viewer:
         self._counting = False              # a new query is a new question
         session = pdftext.SearchSession(
             query, self.n_pages(),
-            self.tab_place.current_page() if page is None else page, flags)
+            (place or self.tab_place).current_page() if page is None
+            else page, flags)
         # Whatever has been indexed so far belongs to the document, so the
         # new query starts from it rather than from nothing. This is a
         # substring scan over strings already in memory.
@@ -6105,7 +6108,7 @@ class Viewer:
             # A chunk may already be in flight; the queue was cleared above
             # only of XML, so the index carries on from where it was.
             self._queue_index_chunk()
-        return self.step_search(1)
+        return self.step_search(1, place)
 
     def step_search(self, direction, place=None):
         """`place`: the view that steps, and is scrolled to the hit (2.6b);
