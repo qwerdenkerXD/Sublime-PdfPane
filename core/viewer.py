@@ -1607,8 +1607,9 @@ class Place:
 
     def step_page(self, amount):
         """PgDn and PgUp (his key spec, 2026-11-05): a page's top. PgDn the
-        next page's; PgUp, from the middle of a page, that page's own top,
-        and from its top the page above's (his Q-G answer). The topmost page
+        next page's, and on the last page the document's bottom; PgUp, from
+        the middle of a page, that page's own top, and from its top the page
+        above's (his Q-G answer). The topmost page
         in this view counts, read now: a wheel since the last poll moved it.
         No back entry: they move as scrolling does (call 36)."""
         viewer = self.viewer
@@ -1616,6 +1617,18 @@ class Place:
             return
         current = self.read_visible()[0]
         target = current + int(amount)
+        if amount > 0 and target >= viewer.n_pages():
+            # Past the last page (his answer, 2026-11-05): the document's
+            # bottom; pressed again there, nothing. Never back up to the
+            # last page's top from below it.
+            x, y = self.reader_position()
+            bottom = max(0.0, self.view.layout_extent()[1]
+                         - self.view.viewport_extent()[1])
+            if y < bottom - 0.5:
+                self._scroll_to((x, bottom))
+                viewer.sync_wanted()
+                self.update_status()
+            return
         if amount < 0:
             top = self.from_layout(viewer.layout.page_top(current))
             if self.reader_position()[1] > top + 1.0:

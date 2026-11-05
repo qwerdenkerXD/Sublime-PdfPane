@@ -2833,9 +2833,10 @@ def _():
     # first page's top (master's y 0, the same); End the LAST PAGE'S TOP
     # (master: the document's bottom); PgDn the next page's top, PgUp from
     # a page's middle that page's top, from its top the page above's
-    # (master: 0.92 of a viewport); space and the arrows unchanged; none of
-    # them a back entry; pdf_pane_view on the tab. Reverts: PgUp without
-    # Q-G's middle rule; End to the bottom; the bindings by viewport.
+    # (master: 0.92 of a viewport), and PgDn on the last page the document's
+    # bottom (PT2); space and the arrows unchanged; none of them a back
+    # entry; pdf_pane_view on the tab. Reverts: PgUp without Q-G's middle
+    # rule; End to the bottom; PgDn on the last page to its top.
     path, view, viewer, other = cloned("c6b keys.pdf")
     tab = viewer.tab_place
     tops = [viewer.layout.page_top(i) for i in range(viewer.n_pages())]
@@ -2848,6 +2849,14 @@ def _():
     up_middle = view.y
     key(view, by="page", amount=-1)
     up_top = view.y
+    # PT2, his answer: PgDn on the last page goes to the document's
+    # bottom, and pressed again there does nothing.
+    bottom = max(0.0, view.layout_extent()[1] - height)
+    view.y = tops[-1] + 50.0
+    key(view, by="page", amount=1)
+    last_down = view.y
+    key(view, by="page", amount=1)
+    last_again = view.y
     key(view, to="end")
     end = view.y
     key(view, to="start")
@@ -2864,6 +2873,9 @@ def _():
           repr(((down, up_middle, up_top), (tops[4], tops[3]))))
     check("row 74 End: the last page's top, not the bottom; Home: page 1",
           end == tops[-1] and home == 0.0, repr((end, tops[-1], home)))
+    check("row 74 (PT2) PgDn on the last page: the document's bottom; again "
+          "there, nothing", last_down == bottom == last_again
+          and bottom > tops[-1] + 50.0, repr((last_down, last_again, bottom)))
     check("row 74 space and up as before: 0.92 and 0.15 of a viewport",
           abs(space - (1000.0 + 0.92 * height)) < 0.5
           and abs(arrow - (1000.0 - 0.15 * height)) < 0.5, repr((space, arrow)))

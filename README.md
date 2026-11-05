@@ -178,7 +178,7 @@ Inside a PdfPane tab:
 | `ctrl+g` | Go to page |
 | `up` / `down` | Scroll |
 | `left` / `right` | Scroll sideways, when the page is wider than the window |
-| `pageup` / `pagedown` | The page above / the next page, at its top; from the middle of a page, `pageup` goes to that page's top first |
+| `pageup` / `pagedown` | The page above / the next page, at its top; from the middle of a page, `pageup` goes to that page's top first, and on the last page `pagedown` goes to the bottom |
 | `space` / `shift+space` | Scroll a screen |
 | `home` / `end` | The first page / the last page, at its top |
 | `ctrl+f`, `ctrl+i`, `ctrl+shift+i` | Open the find panel |
