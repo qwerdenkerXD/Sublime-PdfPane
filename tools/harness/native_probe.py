@@ -1968,19 +1968,19 @@ def _():
     fresh()
     path = copy_of("files and page.pdf")
     turned = []
-    real_goto = V.Viewer.goto
+    real_goto = V.Place.goto
 
     def noted_goto(self, page, *args, **kwargs):
         turned.append(page)
         return real_goto(self, page, *args, **kwargs)
-    V.Viewer.goto = noted_goto
+    V.Place.goto = noted_goto
     try:
         entry(files=[path], page=2)
         sublime.drain()
         ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]))
         run_for(500)
     finally:
-        V.Viewer.goto = real_goto
+        V.Place.goto = real_goto
     check("row 43 files= and a page, no view, auto-on: a tab, turned to that page",
           ok and 2 in turned, repr((tabs_of(path), turned)))
 
@@ -2335,22 +2335,23 @@ def _():
     viewer.sync_wanted()
     with viewer.cond:
         wanted = list(viewer.wanted)
-    after_tab = viewer.visible[1] + 1
+    tab = viewer.tab_place
+    after_tab = tab.visible[1] + 1
     check("row 62 (b) the clone's pages wanted, before the tab's prefetch",
           far in wanted and after_tab in wanted
           and wanted.index(far) < wanted.index(after_tab),
           repr(wanted[:8]))
     check("row 62 (b) `visible` and the page the status names: the tab's",
-          viewer.visible[0] == 0 and viewer.visible[1] < far
-          and viewer.current_page() == 0,
-          repr((viewer.visible, viewer.current_page())))
+          tab.visible[0] == 0 and tab.visible[1] < far
+          and tab.current_page() == 0,
+          repr((tab.visible, tab.current_page())))
     import types
     state = types.SimpleNamespace(
         wanted=wanted, cache={}, failed=set(), inflight=set(), cap=len(wanted),
-        visible=viewer.visible, clone_ranges=list(viewer.clone_ranges))
+        _ranges=[tab.visible, viewer.place(other).visible])
     batch = V.Viewer._next_batch(state)
     check("row 62 (b) the first batch: the pages on screen in either view alone",
-          batch == sorted(set(range(viewer.visible[0], viewer.visible[1] + 1))
+          batch == sorted(set(range(tab.visible[0], tab.visible[1] + 1))
                           | {far}), repr(batch))
     wait_for(lambda: far in viewer.cache and 0 in viewer.cache, 30)
     real = V._int_setting
@@ -2603,8 +2604,8 @@ def _():
     now = V.for_view(view)
     check("row 70 (j) after a reload: the menu kept, the range read again",
           other.settings().get("context_menu") == V.CLONE_MENU
-          and now.clone_ranges and now.clone_ranges[0][0] <= far,
-          repr(now.clone_ranges))
+          and now.place(other).visible[0] <= far,
+          repr(now.place(other).visible))
 
 
 def span_point(viewer, page, lowest=False):
@@ -2669,8 +2670,8 @@ def _():
           n == 338 and other.layout_extent()[1]
           - viewer.layout.total_height() == 144.0, repr(n))
     check("row 71 the clone's range by its own rows: the page above, then 230",
-          viewer.clone_ranges[:1] and viewer.clone_ranges[0][0] == 229,
-          repr(viewer.clone_ranges))
+          viewer.place(other).visible[0] == 229,
+          repr(viewer.place(other).visible))
     for label, page, lowest in aims:
         x, y = span_point(viewer, page, lowest)
         got = marked_by(viewer, other, *in_clone(viewer, other, page, x, y))
@@ -2734,7 +2735,7 @@ def _():
     # Wrapped lines above, and the target's own title wrapped: its image
     # starts that much lower in the clone (the review of the fix rounds, F1).
     other.taller = {2: 18.0, 5: 18.0, link.target: 18.0}
-    tab_at, back = view.y, list(viewer.back)
+    tab_at, back = view.y, list(viewer.tab_place.back)
     x, y = pt_to_layout(viewer, link.page, (link.box[0] + link.box[2]) / 2.0,
                         (link.box[1] + link.box[3]) / 2.0)
     other.y = other.text_to_layout(link.page)[1] - 50.0
@@ -2748,12 +2749,15 @@ def _():
           "page %d's image, by its own rows; the tab's place and back stack "
           "untouched; the keyboard ends in the clone" % (target + 1),
           abs(other.y - image_top) < 0.5 and view.y == tab_at
-          and viewer.back == back and WIN.active_view() is other,
-          repr((other.y, image_top, view.y, viewer.back,
-                WIN.active_view() is view)))
+          and viewer.tab_place.back == back and WIN.active_view().id() == other.id(),
+          repr((other.y, image_top, view.y, viewer.tab_place.back,
+                WIN.active_view().id() == view.id())))
     check("row 72 F2: the clone's range read there",
-          viewer.clone_ranges[:1] and viewer.clone_ranges[0][0] == target,
-          repr(viewer.clone_ranges))
+          viewer.place(other).visible[0] == target,
+          repr(viewer.place(other).visible))
+    check("row 72 (2.6a) the link's jump on the clone's own back stack",
+          len(viewer.place(other).back) == 1,
+          repr(viewer.place(other).back))
 
     # The clone in front this time: the command runs in the clone itself,
     # a view with no Viewer of its own.
@@ -2764,8 +2768,8 @@ def _():
     check("row 72 F2, F5: the clone in front, the same link: the clone "
           "moves and keeps the keyboard",
           abs(other.y - image_top) < 0.5 and view.y == tab_at
-          and WIN.active_view() is other,
-          repr((other.y, image_top, view.y, WIN.active_view() is view)))
+          and WIN.active_view().id() == other.id(),
+          repr((other.y, image_top, view.y, WIN.active_view().id() == view.id())))
 
     # The control: the same link in the tab, the tab in front.
     WIN.focus_view(view)
@@ -2773,7 +2777,7 @@ def _():
     check("row 72 control: the link in the tab moves the tab, which keeps "
           "the keyboard; the clone stays",
           abs(view.y - viewer.layout.page_top(target)) < 0.5
-          and abs(other.y - image_top) < 0.5 and WIN.active_view() is view,
+          and abs(other.y - image_top) < 0.5 and WIN.active_view().id() == view.id(),
           repr((view.y, viewer.layout.page_top(target), other.y)))
 
 

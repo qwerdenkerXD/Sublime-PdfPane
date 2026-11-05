@@ -3006,7 +3006,7 @@ elif ROUTE == "c4-closed-writes":
     TAB1.settings().set = lambda k, v: (wrote.append(("setting", k)),
                                         real_set(k, v))
     viewer.ps.update = lambda phantoms: wrote.append("phantoms")
-    viewer.anchor = (0, 0.5)
+    viewer.tab_place.anchor = (0, 0.5)
     viewer.buffer_is_ours = lambda: False   # as if Sublime replaced it
     # A worker started for it: reload's geometry subprocess.
     V0 = live().viewer
@@ -3658,8 +3658,8 @@ elif ROUTE == "search-carried":
     bar.walk(TAB2, new)
     check("find-next starts it again from the page he is on",
           new.search is not None and new.search.query == "the"
-          and new.search.start_page == new.current_page(),
-          new.search and (new.search.start_page, new.current_page()))
+          and new.search.start_page == new.tab_place.current_page(),
+          new.search and (new.search.start_page, new.tab_place.current_page()))
 
 elif ROUTE == "flags-plain":
     # C-11': pdftext.Flags is a namedtuple -- a tuple of a generation's own

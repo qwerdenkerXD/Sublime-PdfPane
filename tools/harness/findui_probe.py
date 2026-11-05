@@ -509,7 +509,8 @@ def tab(window, clone_of=None):
     # would; the view's real bottom a few px above the estimate from it.
     view.extent = (800.0, v.layout.total_height())
     view.bottom_margin = 3.0
-    v.visible = (0, 3)                  # current_page() is 0: not the reader's
+    v.tab_place.visible = (0, 3)                  # current_page() is 0: not the reader's
+    v._ranges = [v.tab_place.visible]
     # No reload from poll(), whatever lies at the path: it reloads on ANY
     # mtime change, so no claimed mtime can stop it, but it never reloads a
     # file it does not see whole.
@@ -709,7 +710,7 @@ check("the fold and the park are laid again in the frame",
       s.folded_right() and s.selection() == s.park())
 v.poll()
 check("a poll while the restore is pending reads its target (item 4)",
-      v.last_position == s.reader, repr(v.last_position))
+      v.tab_place.last_position == s.reader, repr(v.tab_place.last_position))
 settle()
 check("act ran at +0: a new search from the REMEMBERED page, then a step",
       v.calls == [("start", "lorem", T.PLAIN, READER), ("step", 1)],
@@ -842,7 +843,7 @@ opened = s.window.commands.count("show_panel")
 P.PdfPaneFindNextCommand(view).run(None, forward=True, from_key=True)
 settle()
 check("F3 after escape re-finds the field's query",
-      v.calls[:1] == [("start", "lorem", T.PLAIN, v.remembered_page())]
+      v.calls[:1] == [("start", "lorem", T.PLAIN, v.tab_place.remembered_page())]
       and v.calls[1:] == [("step", 1)]
       and s.window.commands.count("show_panel") == opened, repr(v.calls))
 s.widget.text = ""
@@ -1050,12 +1051,12 @@ settle()
 HIT[1] = 9
 bottom = view.extent[1] - view.viewport_extent()[1] - view.bottom_margin
 check("a match low on the last page: the view ends at the document's end",
-      view.y == bottom and v.restore.target is None
+      view.y == bottom and v.tab_place.restore.target is None
       and sum("lost its retry" in t for t in F.TRACE) == lost,
       "y %r, bottom %r" % (view.y, bottom))
 check("and the position remembered is one the view can take",
-      v.last_position[1] <= view.extent[1] - view.viewport_extent()[1],
-      repr(v.last_position))
+      v.tab_place.last_position[1] <= view.extent[1] - view.viewport_extent()[1],
+      repr(v.tab_place.last_position))
 HIT[-1] = 0
 s.fake.button("find_prev")
 settle()
@@ -1218,7 +1219,7 @@ for dy in (1000.0, 2000.0, 3000.0):
     view.set_viewport_position((0.0, dy))
     v.poll()
 check("after a reload of findui the poll still follows the reader",
-      v.last_position == (0.0, 3000.0), repr(v.last_position))
+      v.tab_place.last_position == (0.0, 3000.0), repr(v.tab_place.last_position))
 view.selection.tell()                   # its event: a click nobody laid for
 settle()
 check("and the orphaned hidden line is taken away at the next event",
@@ -1424,7 +1425,7 @@ for late, per_view in [(late, per_view) for per_view in (False, True)
     s.view.set_viewport_position((0.0, 2000.0))
     s.v.poll()
     check("and clone A's poll still follows its reader %s" % mode,
-          s.v.last_position == (0.0, 2000.0), repr(s.v.last_position))
+          s.v.tab_place.last_position == (0.0, 2000.0), repr(s.v.tab_place.last_position))
     listener.on_pre_close(s.view)       # clone A closes
     s.view.close()
     s.window._views.remove(s.view)
@@ -1466,7 +1467,7 @@ for late, query2 in [(late, query2) for query2 in ("ipsum", "lorem")
     s.view.set_viewport_position(where)     # the reader scrolls A
     s.v.poll()
     check("clone A in window 1 still follows its reader %s" % mode,
-          s.v.last_position == where, repr(s.v.last_position))
+          s.v.tab_place.last_position == where, repr(s.v.tab_place.last_position))
     del s.v.calls[:]
     F.act(s.window, "next")                 # F3 in window 1
     settle()
@@ -1620,7 +1621,7 @@ view = s.view
 s.fake.type("lorem", lands=False)
 sublime.drain()                         # the keystroke's restore: set...
 sublime.drain_delayed(limit=1)          # ...and held at +16
-held = s.v.restore.target is None
+held = s.v.tab_place.restore.target is None
 with contextlib.redirect_stdout(io.StringIO()):
     s.fake.land([unreproducible_landing(s,"lorem")])
     settle()
@@ -2240,10 +2241,10 @@ def reload_(s):
     Only that half: the rest of _reloaded starts the link, annotation,
     outline and text workers, which the fake backend cannot run."""
     v = s.v
-    v.anchor = v.layout.anchor_from(s.view.viewport_position()[1])
+    v.tab_place.anchor = v.layout.anchor_from(s.view.viewport_position()[1])
     v.apply_width()
     v.apply_phantoms()
-    v.restore_anchor()
+    v.tab_place.restore_anchor()
 
 
 def stays_native(label, s, press, between):
@@ -2802,12 +2803,12 @@ s, reader, anchor = displaced_then(reload_same)
 ok, detail = at_reader(s, anchor)
 check("a reload inside the restore, its +0 set lost: ends at the reader",
       ok, detail)
-s, reader, anchor = displaced_then(lambda s: s.v.scroll_by(120.0))
+s, reader, anchor = displaced_then(lambda s: s.v.tab_place.scroll_by(120.0))
 check("scroll_by inside the restore, its +0 set lost: 120 px below the "
       "reader", s.view.viewport_position()[1] == reader[1] + 120.0,
       "%r, reader %r" % (s.view.viewport_position(), reader))
-s, reader, anchor = displaced_then(lambda s: s.v.goto(8))
-s.v.go_back()
+s, reader, anchor = displaced_then(lambda s: s.v.tab_place.goto(8))
+s.v.tab_place.go_back()
 settle()
 check("back after a jump inside the restore, its +0 set lost: at the reader",
       s.view.viewport_position()[1] == reader[1],
@@ -3168,8 +3169,8 @@ for panel_open in (True, False):
               % (s.view.y, reader_y, match_y))
         check("and it makes no fallback signal (%s)" % where,
               not FALLBACKS and not F.fell_back(s.view)
-              and s.v.restore.displaced is None,
-              "%r displaced=%r" % (FALLBACKS, s.v.restore.displaced))
+              and s.v.tab_place.restore.displaced is None,
+              "%r displaced=%r" % (FALLBACKS, s.v.tab_place.restore.displaced))
 
 # The click itself is untouched by that: it reveals nothing, so the view it
 # arrives with IS the reader's -- including the 125 ms in which the poll has
@@ -3348,7 +3349,7 @@ park = s.park()[0]
 host_y = max(0.0, v.layout.offsets()[v.host_page] - 400.0)
 F._state(s.window).hold("revealed",
                         F._Revealed("move", view2.id(), (0.0, 0.0),
-                                    v.destinations))
+                                    v.tab_place.destinations))
 view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
 view.set_viewport_position((0.0, host_y))
 view.selection.tell()
@@ -3375,7 +3376,7 @@ v.poll()
 settle()
 polled = view.y
 listener.on_text_command(view, "move", {"by": "characters", "forward": True})
-before = v.destinations
+before = v.tab_place.destinations
 v._shared.busy += 1                     # our own edit swallows the landing
 park = s.park()[0]
 view.selection[:] = [sublime.Region(min(park), min(park) + 1)]
@@ -3384,9 +3385,9 @@ v._shared.busy -= 1
 P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15)
 destination = view.y
 check("a scroll key of ours counts itself, so a frozen reading can tell",
-      v.destinations > before and abs(destination - polled) > 1.0,
+      v.tab_place.destinations > before and abs(destination - polled) > 1.0,
       "destinations %d -> %d, y %.1f -> %.1f"
-      % (before, v.destinations, polled, destination))
+      % (before, v.tab_place.destinations, polled, destination))
 view.selection[:] = [sublime.Region(v.line_start(2))]   # ... then a click
 view.selection.tell()
 settle()
@@ -3460,9 +3461,9 @@ P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15)
 settle()
 after_key = view.y
 check("our own scroll key is where the reader is, before any poll",
-      v.remembered_position()[1] == after_key and after_key != polled,
+      v.tab_place.remembered_position()[1] == after_key and after_key != polled,
       "remembered %r, the key left him at %r, the poll had %r"
-      % (v.remembered_position()[1], after_key, polled))
+      % (v.tab_place.remembered_position()[1], after_key, polled))
 park = s.park()[0]
 listener.on_text_command(view, "move", {"by": "lines", "forward": True,
                                         "extend": True})
@@ -3486,9 +3487,9 @@ P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15,
 settle()
 after_key = (view.x, view.y)
 check("and the sideways key is remembered too",
-      v.remembered_position() == after_key and view.x > 0.0,
+      v.tab_place.remembered_position() == after_key and view.x > 0.0,
       "remembered %r, the key left him at %r"
-      % (v.remembered_position(), after_key))
+      % (v.tab_place.remembered_position(), after_key))
 
 # ctrl+a and ctrl+l, the two selection commands Sublime's own keymap binds
 # in a PDF tab and PdfPane refuses neither. The rig measured them on 4213

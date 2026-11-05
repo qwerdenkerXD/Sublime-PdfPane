@@ -433,8 +433,8 @@ class PdfPaneProbePopupCommand(sublime_plugin.TextCommand):
         width, height = view.viewport_extent()
         top = view.viewport_position()[1]
         if anchor == "page" and viewer is not None:
-            point = view.text_point(viewer.visible[0], 0)
-            where = "text_point(page %d)" % (viewer.visible[0] + 1)
+            point = view.text_point(viewer.tab_place.visible[0], 0)
+            where = "text_point(page %d)" % (viewer.tab_place.visible[0] + 1)
         elif anchor == "caret":
             point = -1
             where = "the caret (-1)"

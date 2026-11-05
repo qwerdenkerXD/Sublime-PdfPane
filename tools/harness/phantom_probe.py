@@ -111,7 +111,8 @@ def make(n):
     v.layout = Layout([Box() for _ in range(n)], chrome=24.0)
     v.layout.set_width(800)
     v.width = 800
-    v.visible = (0, 3)
+    v.tab_place.visible = (0, 3)
+    v._ranges = [v.tab_place.visible]
     v.view._size = n - 1                # what write_buffer writes
     # What a 64 MB budget holds: the rest of the document shows placeholders.
     for p in range(min(n, 320)):

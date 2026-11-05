@@ -397,7 +397,8 @@ def turn_to(window, path, page):
         # of a 20-page document.
         sublime.status_message("PdfPane: %s has %d page(s)"
                                % (os.path.basename(path), viewer.n_pages()))
-    viewer.goto(number)
+    # The tab it opened (the open route's own jump).
+    viewer.tab_place.goto(number)
 
 
 def open_at(window, path, page=None, on_ready=None):
@@ -1550,9 +1551,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # run (review of 2026-09-13).
         if view.settings().get("pdf_pane"):
             viewer = V.for_view(view)
-            if modified or viewer is None or viewer.is_busy \
+            place = viewer.place(view) if viewer is not None else None
+            if modified or place is None or viewer.is_busy \
                     or [(r.a, r.b) for r in view.sel()] \
-                    == viewer.selected_by_us:
+                    == place.selected_by_us:
                 return
         findui.trace("%s%s: %s%s"
                      % ("while the panel had focus: "
@@ -2056,7 +2058,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             adopted = V.adopt(view, attach_now=False)
             if adopted is None:
                 return None
-            gap.adopted = (view.id(), adopted[0])
+            gap.adopted = (view.id(),) + adopted
             return view
         except Exception:
             traceback.print_exc()
@@ -3134,7 +3136,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if gap.adopted is None or gap.adopted[0] != view.id():
             return
         try:
-            V.finish_hand_over(view, gap.adopted[1])
+            V.finish_hand_over(view, *gap.adopted[1:])
         except Exception:
             traceback.print_exc()
 
@@ -3228,6 +3230,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         viewer = V.for_view(view)
         password = viewer.password if viewer is not None else None
         heir = V.hand_over(view)
+        # The heir's own place in this Viewer, before it closes (V7).
+        place = viewer.taken_place(heir) \
+            if viewer is not None and heir is not None else None
         # Each step guarded: a raise here would skip the heir's attach. (4213's
         # sublime_plugin traps a listener's raise, prints it and runs the next
         # listener -- measured -- but the rest of this hook is lost.)
@@ -3239,7 +3244,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     traceback.print_exc()
         if heir is not None:
             try:
-                V.finish_hand_over(heir, password)
+                V.finish_hand_over(heir, password, place)
             except Exception:
                 traceback.print_exc()
 
@@ -3439,8 +3444,10 @@ class PdfPaneZoomCommand(_ReadsTheTab, PdfPaneBase):
         """
         if mode == "width":
             return 1.0
-        image_height = viewer.layout.page_size(viewer.current_page())[1]
-        room = viewer.view.viewport_extent()[1] - viewer.layout.chrome
+        # The view he is in: its page, its height (F-FIT).
+        place = viewer.place(self.view)
+        image_height = viewer.layout.page_size(place.current_page())[1]
+        room = place.viewport_extent()[1] - viewer.layout.chrome
         if image_height <= 0 or room <= 0:      # pragma: no cover
             return 1.0
         zoom = viewer.zoom * room / image_height
@@ -3453,17 +3460,18 @@ class PdfPaneGotoPageCommand(PdfPaneBase):
         viewer = self.loaded()
         if not viewer:
             return
+        place = viewer.place(self.view)
         if page is not None:
-            viewer.goto(int(page))
+            place.goto(int(page))
             return
         sublime.show_input_panel(
             self.view.window(), "Go to page (1-%d):" % viewer.n_pages(),
-            str(viewer.current_page() + 1),
-            lambda text: self._go(viewer, text), None, None)
+            str(place.current_page() + 1),
+            lambda text: self._go(place, text), None, None)
 
-    def _go(self, viewer, text):
+    def _go(self, place, text):
         try:
-            viewer.goto(int(text.strip()))
+            place.goto(int(text.strip()))
         except ValueError:
             sublime.status_message("PdfPane: not a page number")
 
@@ -3480,7 +3488,8 @@ class PdfPaneGoBackCommand(PdfPaneBase):
         viewer = self.loaded()
         if not viewer:
             return
-        moved = viewer.go_forward() if forward else viewer.go_back()
+        place = viewer.place(self.view)
+        moved = place.go_forward() if forward else place.go_back()
         if not moved:
             sublime.status_message(
                 "PdfPane: nothing to go %s to" % ("forward" if forward
@@ -3488,9 +3497,10 @@ class PdfPaneGoBackCommand(PdfPaneBase):
 
     def is_enabled(self, forward=False, in_menu=False):
         viewer = self.viewer()
-        if viewer is None:
+        place = viewer.place(self.view) if viewer is not None else None
+        if place is None:
             return False
-        return bool(viewer.forward if forward else viewer.back)
+        return bool(place.forward if forward else place.back)
 
     def is_visible(self, forward=False, in_menu=False):
         """Shown always in the palette, only when useful in the MENU.
@@ -3521,7 +3531,8 @@ class PdfPaneStepPageCommand(PdfPaneBase):
     def run(self, edit, by=1):
         viewer = self.loaded()
         if viewer:
-            viewer.goto(viewer.current_page() + 1 + int(by), remember=False)
+            place = viewer.place(self.view)
+            place.goto(place.current_page() + 1 + int(by), remember=False)
 
 
 class PdfPaneScrollCommand(PdfPaneBase):
@@ -3548,16 +3559,17 @@ class PdfPaneScrollCommand(PdfPaneBase):
         viewer = self.loaded()
         if not viewer:
             return
+        place = viewer.place(self.view)
         if to in ("start", "end"):
-            viewer.scroll_to_end(start=(to == "start"))
+            place.scroll_to_end(start=(to == "start"))
         elif by == "page":
-            viewer.goto(viewer.current_page() + 1 + int(amount),
-                        remember=False)
+            place.goto(place.current_page() + 1 + int(amount),
+                       remember=False)
         elif across:
-            viewer.scroll_by(float(amount) * self.view.viewport_extent()[0],
-                             across=True)
+            place.scroll_by(float(amount) * self.view.viewport_extent()[0],
+                            across=True)
         else:
-            viewer.scroll_by(float(amount) * self.view.viewport_extent()[1])
+            place.scroll_by(float(amount) * self.view.viewport_extent()[1])
 
 
 class PdfPaneFindCommand(PdfPaneBase):
@@ -4158,6 +4170,8 @@ class PdfPanePageClickCommand(PdfPaneBase):
         viewer, clone = self.pressed(event)
         if viewer is None:
             return
+        place = viewer.place(clone) if clone is not None else None
+        place = place or viewer.tab_place
         if action not in self.ACTIONS:
             # A typo in someone's mousemap, which is otherwise silent: the
             # gesture would quietly do the default thing forever.
@@ -4174,19 +4188,15 @@ class PdfPanePageClickCommand(PdfPaneBase):
             V.debug("page click arrived with NO event -- want_event() is not "
                     "being honoured on this build; the press cannot be "
                     "placed")
-            return viewer.take_focus()
+            return place.take_focus()
         try:
-            if clone is None:
-                x, y = viewer.view.window_to_layout((event["x"], event["y"]))
-            else:
-                x, y = viewer.from_clone(clone, *clone.window_to_layout(
-                    (event["x"], event["y"])))
+            x, y = place.window_to_layout((event["x"], event["y"]))
         except Exception as e:
             V.debug("page click carried no usable position (%r): %s"
                   % (event, e))
-            return viewer.take_focus(clone)
+            return place.take_focus()
         viewer.click(x, y, event.get("modifier_keys"),
-                     event.get("button", 1), action, clone)
+                     event.get("button", 1), action, place)
 
 
 class PdfPaneHighlightHereCommand(_ReadsTheTab, PdfPaneBase):
@@ -4957,7 +4967,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             # the code thinks it would build. The two came apart once
             # already: a page memoised before the index arrived kept a
             # target-free phantom, and every click on it did nothing.
-            first, last = viewer.visible
+            first, last = viewer.tab_place.visible
             for page in range(first, last + 1):
                 html = viewer._html.get(page)
                 if html is None:
@@ -5174,7 +5184,8 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         self._wait(window, viewer, tries=40)
 
     def _wait(self, window, viewer, tries):
-        if not viewer.view.is_valid():
+        place = viewer.place(self.view)
+        if place is None or not place.live():
             return
         if viewer.outline_state == "ready":
             return self._show(window, viewer)
@@ -5197,7 +5208,9 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         # four-level outline look flat.
         items = [_outline_item(depth, title, page)
                  for depth, title, page in entries]
-        here = viewer.current_page()
+        # The view he is in (F-OUTLINE): its page, and it jumps.
+        place = viewer.place(self.view)
+        here = place.current_page()
         start = min(range(len(entries)),
                     key=lambda i: abs(entries[i][2] - 1 - here))
 
@@ -5205,22 +5218,22 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         # not undo a plugin's scrolling, so the preview below has to.
         # The reader's position: a restore of Sublime's find may be pending,
         # the view still where the find put it (review of step 6, round 3).
-        was = viewer.reader_position()
+        was = place.reader_position()
 
         def chosen(index):
             if index >= 0:
-                return viewer.goto(entries[index][2])
+                return place.goto(entries[index][2])
             # Cancelled: put the reader back, exactly.
-            viewer.view.set_viewport_position(was, False)
-            viewer.update_status()
+            place.put_back(was)
+            place.update_status()
 
         def previewed(index):
             if 0 <= index < len(entries):
                 # keep_place=False, or arrowing through forty entries
                 # records the last one as where the reader left off --
                 # across restarts, having navigated nowhere. See goto().
-                viewer.goto(entries[index][2], remember=False,
-                            keep_place=False)
+                place.goto(entries[index][2], remember=False,
+                           keep_place=False)
 
         sublime.show_quick_panel(window, items, chosen, 0, start, previewed)
 
@@ -5260,7 +5273,7 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
         if not viewer:
             return
         pages = (list(range(1, viewer.n_pages() + 1)) if whole
-                 else [viewer.current_page() + 1])
+                 else [viewer.place(self.view).current_page() + 1])
         window = self.view.window()
         sublime.status_message("PdfPane: extracting text...")
 
@@ -5324,7 +5337,7 @@ class PdfPaneExportPngCommand(PdfPaneBase):
         viewer = self.loaded()
         if not viewer:
             return
-        page = viewer.current_page() + 1
+        page = viewer.place(self.view).current_page() + 1
         if path:
             self._export(viewer, page, path)
             return

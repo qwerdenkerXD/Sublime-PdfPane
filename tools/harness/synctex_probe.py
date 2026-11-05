@@ -102,7 +102,8 @@ v.layout = Layout(backend.geometry(PDF), chrome=24.0)
 v.layout.set_width(WIDTH)
 v.write_buffer()                        # as the load does
 v.width = WIDTH
-v.visible = (0, 2)
+v.tab_place.visible = (0, 2)
+v._ranges = [v.tab_place.visible]
 
 check("synctex binary found", V.synctex_tool() is not None,
       str(V.synctex_tool()))

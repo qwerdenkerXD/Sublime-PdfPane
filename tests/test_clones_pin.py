@@ -9,7 +9,7 @@ Viewer. So:
   A  inside Viewer, no `self.view.<viewport_position, set_viewport_position,
      sel, set_status, erase_status>`: a view's place does that;
   B  anywhere, no per-view field or method read on a Viewer but through
-     `place(...)`;
+     its place (`viewer.place(view)`, `viewer.tab_place`, a `place`);
   C  no `for_view(` outside the T, B and N rows of the inventory: a view
      finds its Viewer by `viewer_of`;
   D  inside Viewer, `self.view` bare only as an inventoried call's argument
@@ -38,7 +38,7 @@ def violations(hits, rows):
     for path, _line, function, kind, what in hits:
         if kind == "viewer.self.view" and what in PLACE_APIS:
             found.add(("A", path, function, what))
-        if kind.startswith("field.on") and "place(" not in what:
+        if kind.startswith("field.on") and "place" not in what:
             found.add(("B", path, function, what))
         if kind == "for_view":
             klass = rows.get((path, function, kind, what), ("?",))[0]

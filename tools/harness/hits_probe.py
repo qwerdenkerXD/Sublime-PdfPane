@@ -139,7 +139,8 @@ for p in range(v.n_pages()):
         dense, hits_here = p, n
 width_pt, _hits, rects = v._read_hits([dense], "e")[dense]
 v.cache[dense] = v.placeholder
-v.visible = (dense, dense)
+v.tab_place.visible = (dense, dense)
+v._ranges = [v.tab_place.visible]
 
 print("%s, page %d: the densest page for 'e' in the fixture corpus"
       % (os.path.basename(PDF), dense + 1))

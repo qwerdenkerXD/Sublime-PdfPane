@@ -114,7 +114,8 @@ def run_batch(v, pages, timeout=30.0):
     with v.cond:
         v.wanted = list(pages)
         v.cap = len(pages)
-        v.visible = (min(pages), max(pages))
+        v.tab_place.visible = (min(pages), max(pages))
+        v._ranges = [v.tab_place.visible]
         v._wake = True
         v.cond.notify()
     v._ensure_worker()

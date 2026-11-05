@@ -1320,6 +1320,484 @@ def _tick():
     sublime.set_timeout_async(_tick, max(20, _int_setting("poll_ms", 120)))
 
 
+class Place:
+    """What belongs to one view of a PDF's buffer, inside its one Viewer
+    (design 2.6b): where that view is, its history, its selection, its
+    pending restore. The tab's own view is one place among them, with no
+    special road; a clone's place is made when the tab's poll first reads
+    it, or a command first asks for it, and pruned once no window lists
+    the clone. What belongs to the buffer stays on the Viewer: the pages,
+    the zoom, the marks, the search.
+
+    A view's y is its own layout's. The tab's layout IS the Viewer's
+    Layout; a clone's is its own, taller wherever Split View wraps a
+    page's line (NO-CLONE2 (a)), so to_layout and from_layout are the one
+    road between a view's y and the Layout: the identity for the tab, the
+    clone's own rows for a clone (Viewer.from_clone, Viewer.to_clone).
+    """
+
+    # Where the reader was before a jump, and where they were before going
+    # back. Bounded because a session can be long and a place is cheap but
+    # not free.
+    HISTORY = 64
+
+    def __init__(self, viewer, view, tab):
+        self.viewer = viewer
+        self.view = view
+        self.tab = tab
+        # The view put back after Sublime's own find moved it (docs/PLAN.md,
+        # item 1, step 0, items 1-4). See viewport.py. One per view: a
+        # landing in a clone is put back in the clone.
+        self.restore = viewport.ViewportRestore(
+            view.viewport_position,
+            lambda position: view.set_viewport_position(position, False),
+            sublime.set_timeout,
+            bottom=lambda: view.layout_extent()[1] - view.viewport_extent()[1],
+            current_line=self.host_line_y)
+        # The pages this view shows, read at the last sync_wanted.
+        self.visible = (0, -1)
+        # Where the reader was, while the buffer still described the pages,
+        # and the viewport it was read from (poll).
+        self.last_anchor = None
+        self.last_position = None
+        # How many destinations this place has set with _scroll_to(), ever.
+        # A number somebody else's frozen reading can be compared against to
+        # ask "is that reading still current?", which the POSITION cannot
+        # answer: poll() writes last_position from the async thread eight
+        # times a second, so a position that changed says nothing about
+        # whether a key of ours moved the view. Only _scroll_to bumps this.
+        # See findui._Revealed, its only reader.
+        self.destinations = 0
+        # The selection select() put there last, as (a, b) pairs: an event
+        # finding the selection still there is ours, however late it comes.
+        self.selected_by_us = None
+        # (page, fraction) to restore after a reflow, and where the viewport
+        # sat ACROSS the page: each view keeps its content.
+        self.anchor = None
+        self.h_anchor = None
+        # The view's jump history, as anchors (page, fraction): a zoom or a
+        # reload moves every y, and Back lands on the same content (call 40).
+        self.back = []
+        self.forward = []
+        # What update_status last wrote here, so poll() can stay quiet.
+        self._status_line = None
+
+    def live(self):
+        return live(self.view)
+
+    def take(self, old_place):
+        """The history of this view's place in the Viewer before this one: a
+        hand-over or an adoption keeps the view he is left with on its
+        place, and its Back with it (V7, W4). As anchors, so the new
+        Viewer's layout reads them as the old one's did."""
+        self.back = list(old_place.back)
+        self.forward = list(old_place.forward)
+
+    def viewport_position(self):
+        """The view's own viewport, whatever a restore holds."""
+        return self.view.viewport_position()
+
+    def viewport_extent(self):
+        return self.view.viewport_extent()
+
+    def window_to_layout(self, point):
+        """A window point of a press in this view, in the Viewer's Layout:
+        the clone's own rows for a clone (from_clone)."""
+        x, y = self.view.window_to_layout(point)
+        if self.tab:
+            return x, y
+        return self.viewer.from_clone(self.view, x, y)
+
+    def put_back(self, position):
+        """The view exactly where it was, no destination of ours: a
+        cancelled preview."""
+        self.view.set_viewport_position(position, False)
+
+    def set_viewport_y(self, y):
+        """Put the view at `y`, its x kept: a place restored at a load,
+        before the first paint, not a destination of the reader's."""
+        self.view.set_viewport_position(
+            (self.view.viewport_position()[0], y), False)
+
+    def layout_extent(self):
+        return self.view.layout_extent()
+
+    # -- mapping -----------------------------------------------------------
+
+    def to_layout(self, y):
+        """This view's y, in the Viewer's Layout."""
+        if self.tab:
+            return y
+        return self.viewer.from_clone(self.view, 0.0, y)[1]
+
+    def from_layout(self, y):
+        """A y of the Viewer's Layout, in this view."""
+        if self.tab:
+            return y
+        return self.viewer.to_clone(self.view, y)
+
+    def host_line_y(self):
+        """The y of the host line in this view, where the find panel's
+        landings and our parks are, or None while no line holds one."""
+        y = self.viewer.host_line_y()
+        return None if y is None else self.from_layout(y)
+
+    # -- where the reader is -----------------------------------------------
+    #
+    # Sublime's own find scrolls to the line it found, and under the native
+    # find panel that is the host line, usually a page away (docs/PLAN.md,
+    # item 1, step 0, item 1). Until the view is put back, the viewport is
+    # not where the reader is, and nothing may read it as that (item 4).
+
+    def reader_position(self):
+        """The viewport, or a pending restore's target instead of it.
+
+        What the poll and every keystroke read. Read once, the target first:
+        poll() asks from the async thread, and a restore resolving between
+        two reads would pair its target with the displaced view.
+        """
+        target = self.restore.target
+        return target if target is not None else \
+            self.view.viewport_position()
+
+    def remembered_position(self):
+        """The viewport from BEFORE an event of Sublime's find.
+
+        A pending restore's target, else the last poll's reading: a landing
+        has scrolled the view by the time its handler runs, so the view
+        cannot say, and the poll is at most one tick old (step 5).
+        """
+        target = self.restore.target
+        if target is not None:
+            return target
+        if self.last_position is not None:
+            return self.last_position
+        return self.view.viewport_position()
+
+    def remembered_page(self):
+        """The page of remembered_position(). Where a search from the find
+        panel starts -- not current_page(), which a landing has just
+        scrolled away -- and where the host line goes when the panel opens."""
+        return self.viewer.layout.anchor_from(
+            self.to_layout(self.remembered_position()[1]))[0]
+
+    def reader_anchor(self):
+        """(page, fraction) of where the reader is, in the Layout."""
+        return self.viewer.layout.anchor_from(
+            self.to_layout(self.reader_position()[1]))
+
+    def current_page(self):
+        """0-based index of the topmost page in this view."""
+        return self.visible[0]
+
+    def read_visible(self):
+        """The pages this view shows now, by its own rows."""
+        layout = self.viewer.layout
+        if self.tab:
+            self.visible = layout.visible_range(
+                self.reader_position()[1], self.view.viewport_extent()[1])
+        else:
+            self.visible = self.viewer.clone_range(self.view)
+        return self.visible
+
+    def _scroll_to(self, position):
+        """The viewer moving this view itself: a zoom, a refit, a reload, a
+        jump, a key. A restore still pending from an event of Sublime's find
+        puts back THIS from now on, rather than writing back the position
+        from before and fighting it (review of step 6, B3) -- a zoom inside
+        its 32 ms used to end on the pre-zoom position. What it watches for
+        as Sublime's undoing is unchanged.
+
+        AND THIS IS WHERE THE READER IS, from this moment (2026-09-23).
+        `last_position` is what remembered_position() answers when no
+        restore is pending, and only poll() wrote it -- eight times a
+        second -- so for up to `poll_ms` after any destination this package
+        set, "where the reader was" meant "where he was before the key he
+        just pressed". A landing inside that window then put the key's own
+        scroll back: measured in review as `down`, then shift+down in the
+        same window, snapping back.
+
+        Here rather than in each caller, because this method IS the
+        definition of PdfPane moving the view on purpose -- that is why
+        restore.follow() lives here too -- and every one of its callers is
+        a destination of the reader's: a scroll key, goto, back, forward,
+        the end keys, a forward search's reveal, and restore_anchor putting
+        the same content back at a new width. A second line each caller had
+        to remember is a line a caller eventually forgets, which is exactly
+        what happened: reveal_hit() remembered it, and scroll_by(), added
+        later, did not. reveal_hit() now calls this and keeps nothing of
+        its own.
+
+        AND IT COUNTS ITSELF (`destinations`), for the same reason and in
+        the same one place. `last_position` self-refreshes: a reader who
+        holds a stale position can at least read the current one again.
+        A reading somebody FROZE cannot -- findui's pre-hook takes one at
+        on_text_command and restores to it a frame later -- so it needs to
+        ask "has this package set a destination since I read?" and only a
+        counter answers that. Not the position: poll() writes that from
+        the async thread eight times a second, so "it changed" would fire
+        on the reader sitting still, and a fallback armed by the poll
+        would undo the very fix the pre-hook is.
+        """
+        self.restore.follow(position)
+        self.last_position = position
+        self.destinations += 1
+        self.view.set_viewport_position(position, False)
+
+    # -- moving it ---------------------------------------------------------
+
+    def goto(self, page, remember=True, keep_place=True):
+        """Scroll this view to a 1-based page number.
+
+        `remember` pushes where the reader was onto the back stack. It is on
+        for the jumps that come out of nowhere -- a link, an outline entry, a
+        forward search, "go to page" -- and off for the ones that are just
+        scrolling, because a back button that undoes a keypress is noise.
+
+        `keep_place` is for a PREVIEW, and False is the whole of what makes
+        one safe. Arrowing through an outline scrolls the page behind the
+        panel; every one of those is a `goto`, and a goto ends in
+        update_status(), whose first line is remember_place() -- which
+        writes `pdf_pane_page` AND calls remember_page(), the one that
+        persists to places.json OUTSIDE the session. So a reader who opened
+        the outline, arrowed past forty entries and pressed escape would
+        have the last previewed page recorded as where they left off, across
+        restarts, having navigated nowhere. `remember=False` does not cover
+        it: that is the back stack, a different thing.
+        """
+        viewer = self.viewer
+        if not viewer.layout:
+            return
+        if remember:
+            self.push_history()
+        i = max(0, min(int(page) - 1, viewer.n_pages() - 1))
+        x = self.reader_position()[0]
+        self._scroll_to((x, self.from_layout(viewer.layout.page_top(i))))
+        viewer.sync_wanted()
+        if keep_place:
+            self.update_status()
+        else:
+            self._status_line = None    # so the next real tick rewrites it
+
+    def push_history(self):
+        if not self.viewer.layout:
+            return
+        self.back.append(self.reader_anchor())
+        del self.back[:-self.HISTORY]
+        del self.forward[:]
+
+    def _jump_to_anchor(self, anchor):
+        """Back and Forward: the anchor's content, through _scroll_to --
+        never restore_anchor, whose anchor is a reflow's alone."""
+        x = self.reader_position()[0]
+        y = self.viewer.layout.position_from_anchor(*anchor)
+        self._scroll_to((x, max(0.0, self.from_layout(y))))
+        self.viewer.sync_wanted()
+        self.update_status()
+
+    def go_back(self):
+        """Undo the last jump. Returns False if there is nothing to undo."""
+        if not self.back or not self.viewer.layout:
+            return False
+        self.forward.append(self.reader_anchor())
+        self._jump_to_anchor(self.back.pop())
+        return True
+
+    def go_forward(self):
+        if not self.forward or not self.viewer.layout:
+            return False
+        self.back.append(self.reader_anchor())
+        self._jump_to_anchor(self.forward.pop())
+        return True
+
+    def scroll_by(self, delta, across=False):
+        """Move this view by `delta` layout units, clamped to the document.
+
+        `across` is the same key sideways -- left and right, bound since
+        2026-09-23. One method and one clamp rather than a second path,
+        because every viewport move in here goes through _scroll_to() and a
+        second one would be a second thing to keep following a pending
+        restore. What differs is the limit, and both are measured in a
+        running 4213 (../PdfPane-Rig, ANSWERS.md items 11 and 12):
+
+          y stops at `layout_extent - viewport_extent`, to 0.0 px, and
+            Sublime clamps it there itself;
+          x stops SIDE_SLACK px past that -- and Sublime does NOT clamp x,
+            so this has to. Asked for an x nothing can scroll to, the view
+            takes it and the page leaves the window.
+
+        At fit-width the layout is narrower than the viewport and the whole
+        sideways travel is those few pixels. The key moves the view to the
+        clamp once and then does nothing more -- which is exactly what
+        `down` already does at the end of the document, and the reason
+        there is no bounce, no beep and no line on the console: a key that
+        answered back at one zoom and not at another would be reporting the
+        zoom, not the press.
+
+        The view's own extents: a clone's layout is its own.
+        """
+        if not self.viewer.layout:
+            return
+        x, y = self.reader_position()
+        if across:
+            limit = max(0.0, self.view.layout_extent()[0] -
+                        self.view.viewport_extent()[0] + SIDE_SLACK)
+            self._scroll_to((min(max(0.0, x + delta), limit), y))
+            # No sync_wanted and no update_status: which pages are visible is
+            # read off y alone (sync_wanted), and so is the page the status
+            # line names. Nothing sideways changes either.
+            return
+        limit = max(0.0, self.view.layout_extent()[1] -
+                    self.view.viewport_extent()[1])
+        self._scroll_to((x, min(max(0.0, y + delta), limit)))
+        self.viewer.sync_wanted()
+        self.update_status()
+
+    def scroll_to_end(self, start=False):
+        if not self.viewer.layout:
+            return
+        x = self.reader_position()[0]
+        y = 0.0 if start else max(0.0, self.view.layout_extent()[1] -
+                                  self.view.viewport_extent()[1])
+        self._scroll_to((x, y))
+        self.viewer.sync_wanted()
+        self.update_status()
+
+    def keep_anchor(self):
+        """Before a reflow: where this view's reader is, to be put back
+        after it (restore_anchor). The reader's position, never the view:
+        while a restore is pending the view is where Sublime's find put it,
+        and _scroll_to would then defend THAT (review of step 6, round 3)."""
+        if self.viewer.layout:
+            self.anchor = self.reader_anchor()
+            self.h_anchor = self._h_anchor_from()
+
+    def _h_anchor_from(self):
+        """Where the middle of the viewport sits ACROSS the page, 0..1.
+
+        The vertical anchor has always been a page and a fraction of it;
+        this is the same idea sideways, and without it a zoom kept `x`
+        verbatim -- so magnifying past fit-width grew the page rightwards
+        from x=0 and pushed the body text off the right of the window.
+        Measured against the page rather than the layout because the page
+        is what changes width.
+        """
+        viewer = self.viewer
+        if not viewer.width:
+            return None
+        x = self.reader_position()[0]
+        vw = self.view.viewport_extent()[0]
+        return (x + vw / 2.0 - viewer._pad) / float(viewer.width)
+
+    def restore_anchor(self):
+        viewer = self.viewer
+        if viewer._closed or not viewer.layout:  # a closed Viewer writes
+            return                               # nothing (C4)
+        here = self.reader_position()
+        x = here[0]
+        if self.h_anchor is not None and viewer.width:
+            # The same point across the page, at the new width. Clamped,
+            # because at or below fit-width there is nowhere to scroll and
+            # a negative x is not a position.
+            vw = self.view.viewport_extent()[0]
+            want = self.h_anchor * float(viewer.width) + viewer._pad - vw / 2.0
+            x = max(0.0, min(want, max(0.0, viewer.width + viewer._pad - vw)))
+            self.h_anchor = None
+        if not self.anchor:
+            # Single-use, and separately: a horizontal restore alone is
+            # still worth making, and rebuild_buffer's repair path depends
+            # on the vertical anchor having been consumed exactly once.
+            if x != here[0]:
+                self._scroll_to((x, here[1]))
+            return
+        page, fraction = self.anchor
+        y = viewer.layout.position_from_anchor(page, fraction)
+        self._scroll_to((x, max(0.0, self.from_layout(y))))
+        self.anchor = None
+
+    # -- the selection -----------------------------------------------------
+
+    def select(self, regions):
+        """Put this view's selection at `regions`, as an edit of our own
+        (busy()).
+
+        Nothing at all when it is there already: a park that changes nothing
+        raises no event, so none can come back to be parked again.
+        """
+        self.selected_by_us = [(r.a, r.b) for r in regions]
+        selection = self.view.sel()
+        if [(r.a, r.b) for r in selection] == self.selected_by_us:
+            return
+        with self.viewer.busy():
+            selection.clear()
+            for region in regions:
+                selection.add(region)
+
+    def collapse_selection(self):
+        """One empty region at the buffer's start: a rewrite leaves the
+        selection over what it wrote (write_buffer)."""
+        try:
+            self.view.sel().clear()
+            self.view.sel().add(sublime.Region(0))
+        except Exception:
+            pass                    # a view is a view, but not always ours
+
+    def landing_waits(self):
+        """Has the selection left where select() put it, on a tab holding
+        the suffix, with a find wiring there to handle it? Then Sublime's
+        find has landed -- and scrolled -- and the handler has not run yet.
+        Without a live watcher nobody will: after a reload of findui.py the
+        poll stayed gated for good (review of 2026-09-13). Read once, from
+        either thread."""
+        viewer = self.viewer
+        ours, host, watcher = self.selected_by_us, viewer._host, \
+            viewer.suffix_watcher
+        if ours is None or host is None or watcher is None \
+                or not watcher.active():
+            return False
+        # A line a clone in another window laid: its edits moved this
+        # view's selection, and no handler here will ever answer that.
+        if not viewer.owns_suffix:
+            return False
+        return [(r.a, r.b) for r in self.view.sel()] != ours
+
+    # -- what it says ------------------------------------------------------
+
+    def update_status(self):
+        """This view's status line: the tab's is the Viewer's own; a
+        clone's place keeps its page only, until its status is built."""
+        if self.tab:
+            self.viewer.update_status()
+        else:
+            self.remember_place()
+
+    def remember_place(self):
+        """This view's page, so reopening lands where it was left: its own
+        pdf_pane_page. The tab's also goes outside the session, as the
+        document's last place (remember_page)."""
+        viewer = self.viewer
+        if not viewer.layout or not self.view.is_valid():
+            return
+        page = self.current_page() + 1
+        # Read before writing, on the same eight-times-a-second path as the
+        # status line and for the same reason: this is a settings write that
+        # Sublime persists with the session, and the value is unchanged on
+        # all but the tick that turns the page. status_probe.py counts it --
+        # 240 writes over 240 polls, 12 of which changed anything.
+        if self.view.settings().get("pdf_pane_page") != page:
+            self.view.settings().set("pdf_pane_page", page)
+        if self.tab:
+            # And outside the session, so closing the tab does not forget
+            # it. remember_page() is a dict lookup on the unchanged tick.
+            remember_page(viewer.path, page)
+
+    def take_focus(self):
+        """Give this view the focus, the way clicking a buffer would."""
+        window = self.view.window() or sublime.active_window()
+        if window is not None and self.view.is_valid():
+            window.focus_view(self.view)
+
+
 class Viewer:
 
     def __init__(self, view, path, back, password=None):
@@ -1363,16 +1841,11 @@ class Viewer:
         self.inflight = set()       # pages the worker is rendering right now
         self.wanted = []            # page snapshot for the worker, best first
         self.cap = 1                # pages per batch, alongside self.wanted
-        self.visible = (0, -1)
-        # Each clone of this buffer's on-screen pages, read at the last
-        # sync_wanted only (design 2.6, G-a): the render window and eviction
-        # take them too. `visible` stays the tab's own.
-        self.clone_ranges = []
+        self._ranges = []           # every view's pages on screen, with it
         # Set by a press the page-click command placed, until the
         # on_navigate that follows it: that callback must not focus again.
         self._press_focused = False
         self.generation = 0         # bumped to invalidate in-flight renders
-        self.anchor = None          # (page, fraction) to restore after reflow
         self.mtime = 0.0
         # What the file is -- savenet.identity() -- so a rename under the
         # tab can be followed: recorded by stat(), from the first one in
@@ -1384,14 +1857,11 @@ class Viewer:
         self.last_stat = 0.0
         self.last_refit = 0.0
         self.ps = sublime.PhantomSet(view, "pdfpane")
-        # The view put back after Sublime's own find moved it (docs/PLAN.md,
-        # item 1, step 0, items 1-4). See viewport.py.
-        self.restore = viewport.ViewportRestore(
-            view.viewport_position,
-            lambda position: view.set_viewport_position(position, False),
-            sublime.set_timeout,
-            bottom=lambda: view.layout_extent()[1] - view.viewport_extent()[1],
-            current_line=lambda: self.host_line_y())
+        # Each view's own: where it is, its history, its selection, its
+        # pending restore (Place). The tab's is made here; a clone's when it
+        # is first read or asked for.
+        self.tab_place = Place(self, view, True)
+        self.places = {view.id(): self.tab_place}
         # Paper until refresh_placeholder has read the scheme, which is one
         # tick away. It was a hardcoded Mariana grey, which meant the very
         # first paint of a document was the one colour it would never be.
@@ -1400,7 +1870,6 @@ class Viewer:
         self.bands = LIGHT_PAPER_BANDS
         self.edge = None            # the page's own hairline, or None
         self.tint = None            # (ink, paper) for scheme-matched dark mode
-        self.h_anchor = None        # where the viewport sat ACROSS the page
         self.sync_status_gen = 0    # stamps a transient message's expiry
         self.find_status_gen = 0    # the same, for the find panel's key
         self.cond = threading.Condition()
@@ -1432,11 +1901,6 @@ class Viewer:
         # find panel's wiring (findui.py), which tracks points through them
         # and parks the selection again. None until a find panel needs it.
         self.suffix_watcher = None
-        # The selection select() put there last, as (a, b) pairs: an event
-        # finding the selection still there is ours, however late it comes.
-        self.selected_by_us = None
-        # What update_status last wrote, so poll() can stay quiet.
-        self._status_line = None
 
         # -- search ---------------------------------------------------------
         # Everything here is owned by the UI thread except the queues below,
@@ -1479,17 +1943,6 @@ class Viewer:
         self._outline_want = False  # and one for the outline
         self._repairing = False     # a buffer repair is queued on the UI thread
         self._handing = False       # its hand-over is queued (_hand_on)
-        self.last_anchor = None     # where the reader was, while the buffer
-                                    # still described the pages
-        self.last_position = None   # and the viewport it was read from
-        # How many destinations this package has set with _scroll_to(), ever.
-        # A number somebody else's frozen reading can be compared against to
-        # ask "is that reading still current?", which the POSITION cannot
-        # answer: poll() writes last_position from the async thread eight
-        # times a second, so a position that changed says nothing about
-        # whether a key of ours moved the view. Only _scroll_to bumps this.
-        # See findui._Revealed, its only reader.
-        self.destinations = 0
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         # Pages split out of a batch that came back unreadable as a batch,
@@ -1578,9 +2031,6 @@ class Viewer:
         # survives a zoom, like every other band.
         self.flash = None
         self.flash_gen = 0
-        # Viewport positions, for going back after a jump.
-        self.back = []
-        self.forward = []
         # [(rect, label), ...] on `probe_page` for the click test, or None.
         self.probe = None
         # Set once the tool has been looked for and not found. Without it a
@@ -1727,9 +2177,19 @@ class Viewer:
             # the only thing that knows where this document was left.
             remembered = remembered_page(self.path)
         if not placed and 1 < remembered <= self.n_pages():
-            x = self.view.viewport_position()[0]
-            self.view.set_viewport_position(
-                (x, self.layout.page_top(remembered - 1)), False)
+            self.tab_place.set_viewport_y(self.layout.page_top(remembered - 1))
+        # And each clone on its own page, before its first paint (v4.1): a
+        # clone's pdf_pane_page is its own (R28: its settings survive a
+        # restart).
+        for clone in self.clones():
+            place = self.place(clone)
+            try:
+                page = int(clone.settings().get("pdf_pane_page"))
+            except (TypeError, ValueError):
+                continue
+            if place is not None and 1 < page <= self.n_pages():
+                place.set_viewport_y(
+                    place.from_layout(self.layout.page_top(page - 1)))
         self._ensure_worker()
         self.sync_wanted()
         # Links are read now, not on the first search: a reader who clicks a
@@ -1957,16 +2417,34 @@ class Viewer:
         # the memo is stale by definition once the width moves.
         self._html.clear()
 
-    def current_page(self):
-        """0-based index of the topmost page in the viewport."""
-        return self.visible[0]
+    # -- the views' places --------------------------------------------------
 
-    # -- where the reader is -----------------------------------------------
-    #
-    # Sublime's own find scrolls to the line it found, and under the native
-    # find panel that is the host line, usually a page away (docs/PLAN.md,
-    # item 1, step 0, item 1). Until the view is put back, the viewport is
-    # not where the reader is, and nothing may read it as that (item 4).
+    def place(self, view):
+        """The place of `view`: the tab's own, or a clone's, made the first
+        time it is asked for. None for a view this Viewer does not draw
+        into: another buffer's, a keyed twin's, one no window lists."""
+        place = self.places.get(view.id())
+        if place is not None:
+            return place
+        if _buffer_key(view) != self._shared_key \
+                or view.settings().get("pdf_pane_path") or not live(view):
+            return None
+        place = self.places[view.id()] = Place(self, view, False)
+        return place
+
+    def live_places(self):
+        """Every place whose view a window still lists, the tab's first. A
+        clone's place goes once no window lists it (V.live)."""
+        for view_id, place in list(self.places.items()):
+            if not place.tab and not place.live():
+                del self.places[view_id]
+        return [self.tab_place] + [place for place in self.places.values()
+                                   if not place.tab]
+
+    def taken_place(self, view):
+        """`view`'s place, taken from this Viewer as it lets go, for the
+        Viewer `view` gets next (finish_hand_over): None if it had none."""
+        return self.places.pop(view.id(), None)
 
     def host_line_y(self):
         """The layout y of the host line, where the find panel's landings
@@ -1975,81 +2453,6 @@ class Viewer:
         if not self.layout or page is None:
             return None
         return self.layout.offsets()[page]
-
-    def _scroll_to(self, position):
-        """The viewer moving the view itself: a zoom, a refit, a reload, a
-        jump, a key. A restore still pending from an event of Sublime's find
-        puts back THIS from now on, rather than writing back the position
-        from before and fighting it (review of step 6, B3) -- a zoom inside
-        its 32 ms used to end on the pre-zoom position. What it watches for
-        as Sublime's undoing is unchanged.
-
-        AND THIS IS WHERE THE READER IS, from this moment (2026-09-23).
-        `last_position` is what remembered_position() answers when no
-        restore is pending, and only poll() wrote it -- eight times a
-        second -- so for up to `poll_ms` after any destination this package
-        set, "where the reader was" meant "where he was before the key he
-        just pressed". A landing inside that window then put the key's own
-        scroll back: measured in review as `down`, then shift+down in the
-        same window, snapping back.
-
-        Here rather than in each caller, because this method IS the
-        definition of PdfPane moving the view on purpose -- that is why
-        restore.follow() lives here too -- and every one of its callers is
-        a destination of the reader's: a scroll key, goto, back, forward,
-        the end keys, a forward search's reveal, and restore_anchor putting
-        the same content back at a new width. A second line each caller had
-        to remember is a line a caller eventually forgets, which is exactly
-        what happened: reveal_hit() remembered it, and scroll_by(), added
-        later, did not. reveal_hit() now calls this and keeps nothing of
-        its own.
-
-        AND IT COUNTS ITSELF (`destinations`), for the same reason and in
-        the same one place. `last_position` self-refreshes: a reader who
-        holds a stale position can at least read the current one again.
-        A reading somebody FROZE cannot -- findui's pre-hook takes one at
-        on_text_command and restores to it a frame later -- so it needs to
-        ask "has this package set a destination since I read?" and only a
-        counter answers that. Not the position: poll() writes that from
-        the async thread eight times a second, so "it changed" would fire
-        on the reader sitting still, and a fallback armed by the poll
-        would undo the very fix the pre-hook is.
-        """
-        self.restore.follow(position)
-        self.last_position = position
-        self.destinations += 1
-        self.view.set_viewport_position(position, False)
-
-    def reader_position(self):
-        """The viewport, or a pending restore's target instead of it.
-
-        What the poll and every keystroke read. Read once, the target first:
-        poll() asks from the async thread, and a restore resolving between
-        two reads would pair its target with the displaced view.
-        """
-        target = self.restore.target
-        return target if target is not None else \
-            self.view.viewport_position()
-
-    def remembered_position(self):
-        """The viewport from BEFORE an event of Sublime's find.
-
-        A pending restore's target, else the last poll's reading: a landing
-        has scrolled the view by the time its handler runs, so the view
-        cannot say, and the poll is at most one tick old (step 5).
-        """
-        target = self.restore.target
-        if target is not None:
-            return target
-        if self.last_position is not None:
-            return self.last_position
-        return self.view.viewport_position()
-
-    def remembered_page(self):
-        """The page of remembered_position(). Where a search from the find
-        panel starts -- not current_page(), which a landing has just
-        scrolled away -- and where the host line goes when the panel opens."""
-        return self.layout.anchor_from(self.remembered_position()[1])[0]
 
     def write_buffer(self):
         """One EMPTY line per page: scaffolding, and no longer a label.
@@ -2127,11 +2530,11 @@ class Viewer:
         # show_line_column="disabled" governs the line and column but
         # neither of those. One empty region reports the line and column,
         # which it does govern -- so the bar says nothing.
-        try:
-            self.view.sel().clear()
-            self.view.sel().add(sublime.Region(0))
-        except Exception:
-            pass                    # a view is a view, but not always ours
+        #
+        # In every view of the buffer (F-SEL): a clone's selection lies over
+        # the same rewritten text, and no view keeps a stale park.
+        for place in self.live_places():
+            place.collapse_selection()
         # Every text point apply_phantoms cached describes the buffer that
         # was just replaced, and the phantoms already up have to be
         # re-established against the new one whatever their content says.
@@ -2246,14 +2649,15 @@ class Viewer:
         if relay and self._host is not None:
             self._shared.lost_owner = self._shared.owner
         # Where the reader was on the last tick at which the buffer still
-        # described pages. Overriding whatever self.anchor holds is the
+        # described pages. Overriding whatever each anchor holds is the
         # point: between the clobber and this repair, anything that takes
         # an anchor -- a refit, a calibration -- computes it from a viewport
         # sitting over somebody else's lines, and gets (0, 0.0). That is
         # how a repaired tab ended up on page one while "PdfPane: Reload",
         # which captures its anchor before it drops anything, came back
         # exactly where it was.
-        self.anchor = self.last_anchor
+        for place in self.live_places():
+            place.anchor = place.last_anchor
         self.rebuild_buffer()
         self._relay_if_mine()
 
@@ -2301,8 +2705,9 @@ class Viewer:
             return
         if not self.layout or not self.view.is_valid():
             return
-        if self.anchor is None:
-            self.anchor = self.last_anchor
+        for place in self.live_places():
+            if place.anchor is None:
+                place.anchor = place.last_anchor
         self.write_buffer()
         self._html.clear()
         self.apply_phantoms()
@@ -2488,39 +2893,6 @@ class Viewer:
                            and fold.end() == region.end()
                            for fold in view.folded_regions()):
                     view.fold(region)
-
-    def select(self, regions):
-        """Put the selection at `regions`, as an edit of our own (busy()).
-
-        Nothing at all when it is there already: a park that changes nothing
-        raises no event, so none can come back to be parked again.
-        """
-        self.selected_by_us = [(r.a, r.b) for r in regions]
-        selection = self.view.sel()
-        if [(r.a, r.b) for r in selection] == self.selected_by_us:
-            return
-        with self.busy():
-            selection.clear()
-            for region in regions:
-                selection.add(region)
-
-    def landing_waits(self):
-        """Has the selection left where select() put it, on a tab holding
-        the suffix, with a find wiring there to handle it? Then Sublime's
-        find has landed -- and scrolled -- and the handler has not run yet.
-        Without a live watcher nobody will: after a reload of findui.py the
-        poll stayed gated for good (review of 2026-09-13). Read once, from
-        either thread."""
-        ours, host, watcher = self.selected_by_us, self._host, \
-            self.suffix_watcher
-        if ours is None or host is None or watcher is None \
-                or not watcher.active():
-            return False
-        # A line a clone in another window laid: its edits moved this
-        # view's selection, and no handler here will ever answer that.
-        if self._shared.owner != self.view.id():
-            return False
-        return [(r.a, r.b) for r in self.view.sel()] != ours
 
     @contextlib.contextmanager
     def busy(self):
@@ -2992,16 +3364,6 @@ class Viewer:
             end_tab = self.layout.total_height()
         return end_here - (end_tab - y)
 
-    def clone_goto(self, clone, page):
-        """A link followed in a clone (design 2.6, G-e): the clone scrolls
-        itself to the 0-based `page`, by its own rows. The tab's place, its
-        back stack and its status are not touched."""
-        page = max(0, min(int(page), self.n_pages() - 1))
-        top = self.to_clone(clone, self.layout.page_top(page))
-        clone.set_viewport_position((clone.viewport_position()[0], top),
-                                    False)
-        self.sync_wanted()
-
     def _retitle(self):
         """Push the titles again after poll() saw the line height change.
 
@@ -3090,16 +3452,15 @@ class Viewer:
         """
         if not self.layout or not self.view.is_valid():
             return
-        y = self.reader_position()[1]
-        h = self.view.viewport_extent()[1]
-        first, last = self.layout.visible_range(y, h)
-        self.visible = (first, last)
-        # Each clone's own range, from its own viewport and its own rows
-        # (G-a, N8; clone_range): the last read only. And its menu,
-        # PdfPane's mark entries (G-b): through set_timeout, the poll
+        # Every view's own range, from its own viewport and its own rows
+        # (G-a, N8; Place.read_visible): the last read only. A clone's place
+        # is made here the first time the tab's poll reads it. And a clone's
+        # menu, PdfPane's mark entries (G-b): through set_timeout, the poll
         # running on the async thread (attack v4, F4).
         clones = self.clones()
-        self.clone_ranges = [self.clone_range(clone) for clone in clones]
+        for clone in clones:
+            self.place(clone)
+        ranges = [place.read_visible() for place in self.live_places()]
         for clone in clones:
             if clone.settings().get("context_menu") != CLONE_MENU:
                 sublime.set_timeout(
@@ -3118,7 +3479,6 @@ class Viewer:
         # If a band is ever gated on the visible range again, that probe
         # fails and says so.
         prefetch = self.prefetch()
-        ranges = [(first, last)] + list(self.clone_ranges)
         window = sorted(set().union(*(self.layout.window(f, l, prefetch)
                                       for f, l in ranges)))
 
@@ -3135,9 +3495,16 @@ class Viewer:
         cap = self.batch_cap()
         with self.cond:
             self.wanted = order
+            self._ranges = ranges   # every view's on-screen pages
             self.cap = cap          # read here so the worker never touches
             self._wake = True       # the settings API
             self.cond.notify()
+
+    def _on_screen(self):
+        """Every page on screen in any view of the buffer, at the last
+        sync_wanted."""
+        return {page for first, last in self._ranges
+                for page in range(first, last + 1)}
 
     def _ensure_worker(self):
         if self._closed:
@@ -3163,7 +3530,7 @@ class Viewer:
             return []
         on_screen = [p for p in missing
                      if any(first <= p <= last for first, last
-                            in [self.visible] + list(self.clone_ranges))]
+                            in self._ranges)]
         if on_screen and len(on_screen) < len(missing):
             missing = on_screen
         batch = sorted(missing[:self.cap])
@@ -3313,7 +3680,7 @@ class Viewer:
         # `or 64` would be wrong here: 0 is a legitimate value meaning "keep
         # only what is visible", and falsiness cannot tell it from unset.
         budget = max(0, _int_setting("cache_budget_mb", 64)) * 1024 * 1024
-        ranges = [self.visible] + list(self.clone_ranges)
+        ranges = list(self._ranges)
         # Snapshot under the lock: the worker and _drop_rasters both mutate
         # self.cache, and a clear() landing mid-iteration would raise
         # "dictionary changed size during iteration" straight out of a
@@ -3628,8 +3995,8 @@ class Viewer:
             touched = [p for p in range(lo, hi + 1) if p in self.line_boxes]
             for page in touched:
                 self._html.pop(page, None)
-            first, last = self.visible
-            if any(first <= p <= last for p in touched):
+            if any(first <= p <= last for p in touched
+                   for first, last in self._ranges):
                 self.apply_phantoms()
         if self.search is not None:
             self.search.absorb(chunk)
@@ -3991,7 +4358,7 @@ class Viewer:
         child that is always right is a better answer than a placeholder.
         `page`: a clone's, which reads elsewhere (design 2.6).
         """
-        page = self.current_page() if page is None else page
+        page = self.tab_place.current_page() if page is None else page
         self._set_sync_status("PdfPane: reading page %d..." % (page + 1), hold=True)
         gen = self.doc_gen
 
@@ -4730,7 +5097,7 @@ class Viewer:
             self.repaint_pages(set(by_page))
 
     def click(self, x, y, modifiers=None, button=1, action="auto",
-              clone=None):
+              place=None):
         """A press landed on the page, at layout point (x, y).
 
         The successor to _navigate, and the difference is the whole of M8:
@@ -4754,8 +5121,9 @@ class Viewer:
             "focus"   focus the pane and stop
             "source"  inverse search at this point, whatever is held
 
-        `clone`: the clone of this tab the press landed in, (x, y) already
-        in this tab's layout (from_clone). It takes the focus, and a link
+        `place`: the place of the view the press landed in, (x, y) already
+        in this tab's layout (Place.window_to_layout); the tab's when None.
+        It takes the focus, and a link
         moves it, not the tab (design 2.6, G-e).
 
         A mousemap is the one caller that reaches here without an anchor:
@@ -4769,7 +5137,8 @@ class Viewer:
         # left, the text is what carries click-to-focus, so a press that
         # turns out to land on nothing must still focus the pane -- or the
         # clone it landed in.
-        self.take_focus(clone)
+        place = place or self.tab_place
+        place.take_focus()
         self._press_focused = True
         if action == "focus":
             return                          # focusing was the whole point
@@ -4808,7 +5177,7 @@ class Viewer:
             return self._show_annot(annot)
         index = self._link_at(page, x_pt, y_pt)
         if index is not None:
-            return self._follow_link(page, index, clone)
+            return self._follow_link(page, index, place)
 
     def _link_at(self, page, x_pt, y_pt):
         """Index of the document's own link under a point, or None.
@@ -4914,7 +5283,7 @@ class Viewer:
             if self._press_focused:
                 self._press_focused = False
                 return None
-            return self.take_focus()
+            return self.tab_place.take_focus()
         parts = href.split("/")
         if len(parts) != 3:
             return debug("ignored, not a 3-part target")
@@ -4924,7 +5293,7 @@ class Viewer:
         except ValueError:
             return debug("ignored, not a numeric target")
         # Any press on the page means the reader is looking at this tab.
-        self.take_focus()
+        self.tab_place.take_focus()
         if parts[0] == "pdfpane:focus":
             return                          # focusing was the whole point
         if parts[0] == "pdfpane:probe":
@@ -4938,23 +5307,15 @@ class Viewer:
             return self._set_sync_status(message)
         debug("ignored, unknown target scheme %r" % parts[0])
 
-    def take_focus(self, clone=None):
-        """Give this tab the focus, the way clicking a buffer would -- or
-        the clone of it a press landed in."""
-        view = clone or self.view
-        window = view.window() or sublime.active_window()
-        if window is not None and view.is_valid():
-            window.focus_view(view)
-
-    def _follow_link(self, page, index, clone=None):
+    def _follow_link(self, page, index, place=None):
         links = self.links_by_page.get(page) or []
         if not (0 <= index < len(links)):
             return
         link = links[index]
         if link.target is not None:
-            if clone is not None:
-                return self.clone_goto(clone, link.target)
-            self.goto(link.target + 1)
+            # The view the press landed in moves, with a back entry there
+            # (design 2.6a).
+            (place or self.tab_place).goto(link.target + 1)
             return
         # target is None for two very different things: a genuine external
         # URI, and a named destination that resolveLink could not place --
@@ -5276,7 +5637,7 @@ class Viewer:
         record = records[0]
         page = max(0, min(record.page - 1, self.n_pages() - 1))
         rect = synctex.record_box(record, self.layout.boxes[page])
-        self.push_history()
+        self.tab_place.push_history()
         self.reveal_rect(page, rect)
         if rect is not None:
             self.flash_at(page, rect)
@@ -5308,11 +5669,13 @@ class Viewer:
             w, _h = self.layout.page_size(page)
             scale = float(w) / self.layout.boxes[page].w_pt
             y += self.layout.chrome + rect[1] * scale
+        # In the tab: a forward search lands there (X-CLONE-FWD).
+        place = self.tab_place
         height = self.view.viewport_extent()[1]
         target = max(0.0, y - height / 3.0)
-        self.anchor = self.layout.anchor_from(target)
-        x = self.reader_position()[0]
-        self._scroll_to((x, target))
+        place.anchor = self.layout.anchor_from(target)
+        x = place.reader_position()[0]
+        place._scroll_to((x, target))
         if target > 1.0:
             sublime.set_timeout(lambda: self._hold_reveal(target, 0), 60)
         self.sync_wanted()
@@ -5327,12 +5690,13 @@ class Viewer:
             return
         # The view itself: did the reveal take? Only the x it sets again is
         # a destination, and that is the reader's (review of step 6, round 3).
-        y = self.view.viewport_position()[1]
+        place = self.tab_place
+        y = place.viewport_position()[1]
         if abs(y - target) < 2.0:
             return                          # it took
         if y > 1.0:
             return                          # somewhere else on purpose
-        self._scroll_to((self.reader_position()[0], target))
+        place._scroll_to((place.reader_position()[0], target))
         sublime.set_timeout(
             lambda: self._hold_reveal(target, attempt + 1), 60)
 
@@ -5381,7 +5745,7 @@ class Viewer:
         """
         if not self.layout:
             return
-        page = self.current_page()
+        page = self.tab_place.current_page()
         box = self.layout.boxes[page]
         note = "in the middle of the page"
         rect = (box.w_pt * 0.25, box.h_pt * 0.35,
@@ -5492,7 +5856,7 @@ class Viewer:
         """
         if not settings().get("debug", False):
             return
-        first, last = self.visible
+        first, last = self.tab_place.visible
         debug("%s -- pages %d-%d" % (what, first + 1, last + 1))
         for page in range(first, last + 1):
             html = self._html.get(page)
@@ -5605,7 +5969,7 @@ class Viewer:
         self._counting = False              # a new query is a new question
         session = pdftext.SearchSession(
             query, self.n_pages(),
-            self.current_page() if page is None else page, flags)
+            self.tab_place.current_page() if page is None else page, flags)
         # Whatever has been indexed so far belongs to the document, so the
         # new query starts from it rather than from nothing. This is a
         # substring scan over strings already in memory.
@@ -5883,14 +6247,16 @@ class Viewer:
                 scaled = pdftext.scale_rects(per_hit[index], width_pt, w)
                 if scaled:
                     y += self.layout.chrome + scaled[0][1]
-        height = self.view.viewport_extent()[1]
+        place = self.tab_place
+        height = place.viewport_extent()[1]
         # Clamped at the bottom as well as the top: scroll_past_end is off,
         # so the view stops at the layout's height less the viewport's. A
         # target past that is one Sublime never reaches, and a pending
         # restore's check would read it as lost (review of 2026-09-13).
-        bottom = max(0.0, self.view.layout_extent()[1] - height)
-        position = (self.reader_position()[0],
-                    min(max(0.0, y - height / 3.0), bottom))
+        bottom = max(0.0, place.layout_extent()[1] - height)
+        position = (place.reader_position()[0],
+                    min(max(0.0, place.from_layout(y) - height / 3.0),
+                        bottom))
         # A pending restore puts back the hit, not the view from before the
         # landing: the reveal is where the reader is now (step 0, item 4).
         # And with none pending the hit is the remembered viewport from now
@@ -5899,7 +6265,7 @@ class Viewer:
         # findui_probe's key-against-landing check). Both are _scroll_to's
         # now -- this was the one caller that did it by hand, and its two
         # lines were the precedent the rest of them were missing.
-        self._scroll_to(position)
+        place._scroll_to(position)
 
     def clear_search(self):
         pages = set(self.text_rects)
@@ -5944,8 +6310,7 @@ class Viewer:
         session = self.search
         if session is None or not self.layout:
             return
-        first, last = self.visible
-        pages = [p for p in range(first, last + 1)
+        pages = [p for p in sorted(self._on_screen())
                  if p in session.candidates and p not in session.resolved
                  and p not in session.failed]
         if not pages:
@@ -6152,12 +6517,7 @@ class Viewer:
         if not self.layout:
             return
         if keep_anchor:
-            # The reader's position, never the view: while a restore of
-            # Sublime's find is pending the view is where the find put it,
-            # and _scroll_to would then defend THAT (review of step 6, round
-            # 3). The same for every destination computed below.
-            self.anchor = self.layout.anchor_from(self.reader_position()[1])
-            self.h_anchor = self._h_anchor_from()
+            self.keep_anchors()
         kept = self._on_screen_rasters() if stretch else {}
         self._drop_rasters()
         self.stale = kept
@@ -6178,57 +6538,29 @@ class Viewer:
         page the reader is looking at; a stretched copy of every resident
         page would double the memory for pages nobody can see.
         """
-        first, last = self.visible
         kept = {}
+        near = {near for page in self._on_screen()
+                for near in (page - 1, page, page + 1) if near >= 0}
         with self.cond:
-            for page in range(max(0, first - 1), last + 2):
+            for page in sorted(near):
                 url = self.cache.get(page) or self.stale.get(page)
                 if url:
                     kept[page] = url
         return kept
 
-    def _h_anchor_from(self):
-        """Where the middle of the viewport sits ACROSS the page, 0..1.
-
-        The vertical anchor has always been a page and a fraction of it;
-        this is the same idea sideways, and without it a zoom kept `x`
-        verbatim -- so magnifying past fit-width grew the page rightwards
-        from x=0 and pushed the body text off the right of the window.
-        Measured against the page rather than the layout because the page
-        is what changes width.
-        """
-        if not self.width:
-            return None
-        x = self.reader_position()[0]
-        vw = self.view.viewport_extent()[0]
-        return (x + vw / 2.0 - self._pad) / float(self.width)
+    def keep_anchors(self):
+        """Before a reflow: where each view's reader is (Place.keep_anchor),
+        so each keeps its content -- a zoom in a far clone keeps the clone's
+        page, and the tab's (V2)."""
+        for place in self.live_places():
+            place.keep_anchor()
 
     def restore_anchor(self):
+        """After a reflow: every view put back on its content."""
         if self._closed:                # a closed Viewer writes nothing (C4)
             return
-        if not self.layout:
-            return
-        here = self.reader_position()
-        x = here[0]
-        if self.h_anchor is not None and self.width:
-            # The same point across the page, at the new width. Clamped,
-            # because at or below fit-width there is nowhere to scroll and
-            # a negative x is not a position.
-            vw = self.view.viewport_extent()[0]
-            want = self.h_anchor * float(self.width) + self._pad - vw / 2.0
-            x = max(0.0, min(want, max(0.0, self.width + self._pad - vw)))
-            self.h_anchor = None
-        if not self.anchor:
-            # Single-use, and separately: a horizontal restore alone is
-            # still worth making, and rebuild_buffer's repair path depends
-            # on the vertical anchor having been consumed exactly once.
-            if x != here[0]:
-                self._scroll_to((x, here[1]))
-            return
-        page, fraction = self.anchor
-        y = self.layout.position_from_anchor(page, fraction)
-        self._scroll_to((x, max(0.0, y)))
-        self.anchor = None
+        for place in self.live_places():
+            place.restore_anchor()
 
     def set_zoom(self, zoom):
         self.zoom = max(0.1, min(float(zoom), 8.0))
@@ -6251,143 +6583,6 @@ class Viewer:
         self.refresh_placeholder()
         self.invalidate()
 
-    def goto(self, page, remember=True, keep_place=True):
-        """Scroll to a 1-based page number.
-
-        `remember` pushes where the reader was onto the back stack. It is on
-        for the jumps that come out of nowhere -- a link, an outline entry, a
-        forward search, "go to page" -- and off for the ones that are just
-        scrolling, because a back button that undoes a keypress is noise.
-
-        `keep_place` is for a PREVIEW, and False is the whole of what makes
-        one safe. Arrowing through an outline scrolls the page behind the
-        panel; every one of those is a `goto`, and a goto ends in
-        update_status(), whose first line is remember_place() -- which
-        writes `pdf_pane_page` AND calls remember_page(), the one that
-        persists to places.json OUTSIDE the session. So a reader who opened
-        the outline, arrowed past forty entries and pressed escape would
-        have the last previewed page recorded as where they left off, across
-        restarts, having navigated nowhere. `remember=False` does not cover
-        it: that is the back stack, a different thing.
-        """
-        if not self.layout:
-            return
-        if remember:
-            self.push_history()
-        i = max(0, min(int(page) - 1, self.n_pages() - 1))
-        x = self.reader_position()[0]
-        self._scroll_to((x, self.layout.page_top(i)))
-        self.sync_wanted()
-        if keep_place:
-            self.update_status()
-        else:
-            self._status_line = None    # so the next real tick rewrites it
-
-    # Where the reader was before a jump, and where they were before going
-    # back. Bounded because a session can be long and a page position is
-    # cheap but not free.
-    HISTORY = 64
-
-    def push_history(self):
-        if not self.layout:
-            return
-        self.back.append(self.reader_position()[1])
-        del self.back[:-self.HISTORY]
-        del self.forward[:]
-
-    def go_back(self):
-        """Undo the last jump. Returns False if there is nothing to undo."""
-        if not self.back or not self.layout:
-            return False
-        x, y = self.reader_position()
-        self.forward.append(y)
-        self._scroll_to((x, self.back.pop()))
-        self.sync_wanted()
-        self.update_status()
-        return True
-
-    def go_forward(self):
-        if not self.forward or not self.layout:
-            return False
-        x, y = self.reader_position()
-        self.back.append(y)
-        self._scroll_to((x, self.forward.pop()))
-        self.sync_wanted()
-        self.update_status()
-        return True
-
-    def remember_place(self):
-        """Store the reading position, so reopening lands where you left off.
-
-        In the view's settings, beside the zoom that is already kept there,
-        which is what makes it survive a restart: Sublime persists them with
-        the session and rebuild_views() gets them back.
-        """
-        if not self.layout or not self.view.is_valid():
-            return
-        page = self.current_page() + 1
-        # Read before writing, on the same eight-times-a-second path as the
-        # status line and for the same reason: this is a settings write that
-        # Sublime persists with the session, and the value is unchanged on
-        # all but the tick that turns the page. status_probe.py counts it --
-        # 240 writes over 240 polls, 12 of which changed anything.
-        if self.view.settings().get("pdf_pane_page") != page:
-            self.view.settings().set("pdf_pane_page", page)
-        # And outside the session, so closing the tab does not forget it.
-        # remember_page() is a dict lookup on the unchanged tick.
-        remember_page(self.path, page)
-
-    def scroll_by(self, delta, across=False):
-        """Move the viewport by `delta` layout units, clamped to the document.
-
-        `across` is the same key sideways -- left and right, bound since
-        2026-09-23. One method and one clamp rather than a second path,
-        because every viewport move in here goes through _scroll_to() and a
-        second one would be a second thing to keep following a pending
-        restore. What differs is the limit, and both are measured in a
-        running 4213 (../PdfPane-Rig, ANSWERS.md items 11 and 12):
-
-          y stops at `layout_extent - viewport_extent`, to 0.0 px, and
-            Sublime clamps it there itself;
-          x stops SIDE_SLACK px past that -- and Sublime does NOT clamp x,
-            so this has to. Asked for an x nothing can scroll to, the view
-            takes it and the page leaves the window.
-
-        At fit-width the layout is narrower than the viewport and the whole
-        sideways travel is those few pixels. The key moves the view to the
-        clamp once and then does nothing more -- which is exactly what
-        `down` already does at the end of the document, and the reason
-        there is no bounce, no beep and no line on the console: a key that
-        answered back at one zoom and not at another would be reporting the
-        zoom, not the press.
-        """
-        if not self.layout:
-            return
-        x, y = self.reader_position()
-        if across:
-            limit = max(0.0, self.view.layout_extent()[0] -
-                        self.view.viewport_extent()[0] + SIDE_SLACK)
-            self._scroll_to((min(max(0.0, x + delta), limit), y))
-            # No sync_wanted and no update_status: which pages are visible is
-            # read off y alone (sync_wanted), and so is the page the status
-            # line names. Nothing sideways changes either.
-            return
-        limit = max(0.0, self.view.layout_extent()[1] -
-                    self.view.viewport_extent()[1])
-        self._scroll_to((x, min(max(0.0, y + delta), limit)))
-        self.sync_wanted()
-        self.update_status()
-
-    def scroll_to_end(self, start=False):
-        if not self.layout:
-            return
-        x = self.reader_position()[0]
-        y = 0.0 if start else max(0.0, self.view.layout_extent()[1] -
-                                  self.view.viewport_extent()[1])
-        self._scroll_to((x, y))
-        self.sync_wanted()
-        self.update_status()
-
     def reload(self):
         """Re-read the file after it changed on disk, holding position.
 
@@ -6399,7 +6594,8 @@ class Viewer:
             return
         if not self.layout:
             return
-        self.anchor = self.layout.anchor_from(self.reader_position()[1])
+        for place in self.live_places():
+            place.anchor = place.reader_anchor()
         self._drop_rasters()
         self._drop_text()
         # doc_gen, NOT generation. `generation` is the RASTER stamp, bumped by
@@ -6441,12 +6637,13 @@ class Viewer:
         if not left:
             return False
         settings.erase("pdf_pane_anchor")
+        place = self.tab_place
         try:
-            self.anchor = (int(left[0]), float(left[1]))
-            self.h_anchor = left[2] if len(left) > 2 else None
+            place.anchor = (int(left[0]), float(left[1]))
+            place.h_anchor = left[2] if len(left) > 2 else None
         except (TypeError, ValueError, IndexError):
             return False
-        self.restore_anchor()
+        place.restore_anchor()
         return True
 
     def take_carry(self, carry):
@@ -6625,10 +6822,11 @@ class Viewer:
                  self._and_list(self.POPPLER_LOST)))
 
     def update_status(self):
-        self.remember_place()
+        self.tab_place.remember_place()
         if not self.layout:
             return
-        parts = ["Page %d / %d" % (self.current_page() + 1, self.n_pages()),
+        page = self.tab_place.current_page()
+        parts = ["Page %d / %d" % (page + 1, self.n_pages()),
                  "%d%%" % round(self.zoom * 100)]
         # Beside the page it is about, because that is what it is about. A
         # failed page draws a different sheet now, which says SOMETHING is
@@ -6640,7 +6838,7 @@ class Viewer:
         # Moves only when the topmost page does, like everything else here
         # -- status_probe.py holds this line to writing the bar only when
         # it has something new to say.
-        if self.current_page() in self.failed:
+        if page in self.failed:
             parts.append("this page could not be drawn")
         # WHERE the reader is comes first, then what MODE the tab is in.
         # They were interleaved, and "100%  inverted  Selection-Method" reads
@@ -6654,7 +6852,7 @@ class Viewer:
         # structurally cannot say: it is modal and one-shot, and this has to
         # be true while they read. A bisect over a list already in document
         # order, on a line that only gets written when it changes.
-        section = self.section_at(self.current_page())
+        section = self.section_at(page)
         if section is not None and section[1].strip():
             parts.append(u"\u00a7 "
                          + overlay.shorten(section[1].strip(), SECTION_COLS))
@@ -6670,8 +6868,8 @@ class Viewer:
         # polls of a document being read (one page turn every 20 ticks)
         # wrote the bar 240 times and the session settings 240 times, of
         # which 12 said anything new.
-        if line != self._status_line:
-            self._status_line = line
+        if line != self.tab_place._status_line:
+            self.tab_place._status_line = line
             self.view.set_status("pdfpane", line)
 
     # -- polling -----------------------------------------------------------
@@ -6688,7 +6886,6 @@ class Viewer:
         return complete_on_disk(self.path)
 
     def poll(self):
-        view = self.view
         # FIRST, before the is_valid() test below (15g, I2; the attack's F1):
         # a tab closed without a hook (Close Selected Tabs) answers
         # is_valid() False within 100 ms, and that test would close this
@@ -6697,11 +6894,11 @@ class Viewer:
         # its buffer, on the UI thread (C-59). Its id alone is asked.
         if self._handing:
             return
-        if not live(view):
+        if not live(self.view):
             self._handing = True
             sublime.set_timeout(self._hand_on, 0)
             return
-        if not view.is_valid():
+        if not self.view.is_valid():
             self.close()
             return
         if not self.layout:
@@ -6736,8 +6933,9 @@ class Viewer:
         # them (review of the clone fix).
         if self._seen_rewrites != self._shared.rewrites:
             self._seen_rewrites = self._shared.rewrites
-            if self.last_anchor is not None:
-                self.anchor = self.last_anchor
+            for place in self.live_places():
+                if place.last_anchor is not None:
+                    place.anchor = place.last_anchor
             sublime.set_timeout(self._follow_rewrite, 0)
             return
         # And where the reader is, while the buffer still means something.
@@ -6745,19 +6943,23 @@ class Viewer:
         # an eighth of a second old, and it is the last moment at which the
         # viewport describes pages rather than somebody else's lines. And
         # while a restore is pending, its target is where the reader is, not
-        # the host line Sublime's find scrolled to (step 0, item 4).
-        position = self.reader_position()
-        # But not while a landing waits for its handler: Sublime's find has
-        # scrolled the view away, and a reading taken now is what the
-        # landing's restore would put back (review of 2026-09-13).
-        if not self.landing_waits():
-            self.last_position = position
-            self.last_anchor = self.layout.anchor_from(position[1])
+        # the host line Sublime's find scrolled to (step 0, item 4). Each
+        # view's own, in its own layout.
+        places = self.live_places()
+        for place in places:
+            position = place.reader_position()
+            # But not while a landing waits for its handler: Sublime's find
+            # has scrolled the view away, and a reading taken now is what
+            # the landing's restore would put back (review of 2026-09-13).
+            if not place.landing_waits():
+                place.last_position = position
+                place.last_anchor = self.layout.anchor_from(
+                    place.to_layout(position[1]))
 
         # A width change means a refit. The threshold and the cooldown both
         # matter: an appearing scrollbar moves the width by a few pixels, and
         # re-rasterising on every such twitch can oscillate into a loop.
-        extent = view.viewport_extent()
+        extent = self.view.viewport_extent()
         now = time.time()
         if self.last_extent is None:
             self.last_extent = extent
@@ -6779,13 +6981,14 @@ class Viewer:
         # Layout settled or shifted: correct the per-page chrome from the real
         # reading rather than trusting the measured ~24. Placeholders hold the
         # height constant, so this converges immediately and stays put.
-        measured = view.layout_extent()
+        measured = self.view.layout_extent()
         if measured != self.last_layout:
             self.last_layout = measured
             before = self.layout.chrome
-            anchor = self.layout.anchor_from(position[1])
+            anchors = [(place, place.reader_anchor()) for place in places]
             if self.layout.calibrate(measured[1]) != before:
-                self.anchor = anchor
+                for place, anchor in anchors:
+                    place.anchor = anchor
                 sublime.set_timeout(self.restore_anchor, 0)
             # And across: a title cut by an estimate that proved short.
             # _tighten_titles reads the width again when it runs.
@@ -6795,7 +6998,7 @@ class Viewer:
         # A change of the editor's font moves the line the titles are sized
         # to, and no event of a view's says so. apply_phantoms reads it again
         # and drops the title memo; it writes to the view, so it is scheduled.
-        if view.line_height() != self._title_line_height:
+        if self.view.line_height() != self._title_line_height:
             sublime.set_timeout(self._retitle, 0)
 
         if settings().get("reload_on_change", True) and now - self.last_stat > 0.7:
@@ -9059,9 +9262,12 @@ def _give_keys(heir, path, settings, viewer):
     keys.set("pdf_pane", True)
     keys.set("pdf_pane_path", path)
     # A save open across a reload marks every view of its buffer (S-1); an
-    # heir made since takes the mark, and the buffer stays stuck.
+    # heir made since takes the mark, and the buffer stays stuck. Its own
+    # page it keeps: the view he is left with stays where it was (v4.1).
     for key in _HANDED + (SAVE_OPEN,):
         value = settings.get(key) if settings is not None else None
+        if key == "pdf_pane_page" and keys.get(key) is not None:
+            continue
         if value is not None:
             keys.set(key, value)
     if viewer is not None and viewer.layout is not None:
@@ -9072,14 +9278,18 @@ def _give_keys(heir, path, settings, viewer):
              else None) or []))
 
 
-def finish_hand_over(heir, password):
+def finish_hand_over(heir, password, place=None):
     """The hand-over's end, inside the original's on_pre_close after its
     Viewer let go (15f; design 14.23.17.19 H): the heir's Viewer, and its
     line. No tick and no "the original stayed" branch -- on_pre_close fires
     only for a close that goes ahead. A window close that takes both views
     attaches the heir, and the heir's own on_pre_close in the same close
-    closes that Viewer again (declared: F6)."""
-    attach(heir, password, on_error=_kept)
+    closes that Viewer again (declared: F6). `place`: the heir's own place
+    in the Viewer that let go (taken_place), so the view he keeps keeps its
+    history (V7)."""
+    viewer = attach(heir, password, on_error=_kept)
+    if viewer is not None and place is not None:
+        viewer.tab_place.take(place)
     # The heir's line was written while it was a clone ("its other tab");
     # it is the tab now (kept-attack-v36 4).
     refresh_save_status(heir)
@@ -9321,8 +9531,12 @@ def adopt(view, orphan=None, attach_now=True):
     if view.settings().get("pdf_pane_path") or live_keyed(view) is not None:
         return None
     orphan = orphan or orphan_of(view)
+    place = None
     if orphan is not None:
         path, password = orphan.path, orphan.password
+        # The survivor's own place, before the orphan closes (W4): it keeps
+        # its Back.
+        place = orphan.taken_place(view)
         _give_keys(view, path, orphan.view.settings(), orphan)
     else:
         password = None
@@ -9341,8 +9555,8 @@ def adopt(view, orphan=None, attach_now=True):
         orphan.close()
     print("PdfPane: %s is open in this tab now" % os.path.basename(path))
     if attach_now:
-        finish_hand_over(view, password)
-    return (password,)
+        finish_hand_over(view, password, place)
+    return (password, place)
 
 
 def made_late(path):
@@ -9465,10 +9679,9 @@ def carry_out(vouched=False):
                       % (field, viewer.path, e))
         try:
             if viewer.layout is not None and viewer.view.is_valid():
-                page, fraction = viewer.layout.anchor_from(
-                    viewer.reader_position()[1])
+                page, fraction = viewer.tab_place.reader_anchor()
                 viewer.view.settings().set("pdf_pane_anchor", _require_plain(
-                    [page, fraction, viewer._h_anchor_from()], "the place"))
+                    [page, fraction, viewer.tab_place._h_anchor_from()], "the place"))
         except Exception as e:
             print("PdfPane: the reload could not keep the place of %s (%s)"
                   % (viewer.path, e))

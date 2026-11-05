@@ -81,21 +81,44 @@ v.layout = Layout(backend.geometry(PDF), chrome=24.0)
 v.layout.set_width(900)
 v.width = 900
 
-v.goto(5)
+v.tab_place.goto(5)
 at5 = view.y
-v.goto(12)
+v.tab_place.goto(12)
 at12 = view.y
-check("a jump remembers where it came from", v.back and abs(v.back[-1] - at5) < 1)
-check("back returns there", v.go_back() and abs(view.y - at5) < 1, "y=%.0f" % view.y)
-check("forward returns again", v.go_forward() and abs(view.y - at12) < 1)
+# Kept as an anchor, the page and a fraction of it (call 40): a zoom or a
+# reload moves every y, and Back lands on the same content.
+check("a jump remembers where it came from",
+      v.tab_place.back and v.tab_place.back[-1] == v.layout.anchor_from(at5),
+      repr(v.tab_place.back[-1:]))
+check("back returns there", v.tab_place.go_back() and abs(view.y - at5) < 1, "y=%.0f" % view.y)
+check("forward returns again", v.tab_place.go_forward() and abs(view.y - at12) < 1)
 check("back is empty at the start of a session", not V.Viewer(
-    FakeView(), PDF, backend).back)
-v.scroll_by(200)
-depth = len(v.back)
-v.scroll_by(200)
-check("scrolling does not stack up", len(v.back) == depth, "%d entries" % len(v.back))
+    FakeView(), PDF, backend).tab_place.back)
+v.tab_place.scroll_by(200)
+depth = len(v.tab_place.back)
+v.tab_place.scroll_by(200)
+check("scrolling does not stack up", len(v.tab_place.back) == depth, "%d entries" % len(v.tab_place.back))
 check("nothing to go forward to after a new jump",
-      (v.goto(3) or True) and not v.forward)
+      (v.tab_place.goto(3) or True) and not v.tab_place.forward)
+
+# Call 40, a plain tab's Back after a zoom: the same content, not the same y.
+# The jump is from page 3's top; at twice the width every y below the first
+# page moves, and Back lands on the same place of page 3 -- its anchor, the
+# page and the same fraction of it -- where the old y is pages away.
+v.tab_place.goto(3)
+left = v.layout.anchor_from(view.y)
+old_y = view.y
+v.tab_place.goto(12)
+v.layout.set_width(1800)
+v.width = 1800
+v.tab_place.go_back()
+back_at = v.layout.anchor_from(view.y)
+check("Back after a zoom lands on the same content, not the same y",
+      back_at[0] == left[0] == 2 and abs(back_at[1] - left[1]) < 1e-6
+      and v.layout.anchor_from(old_y)[0] != 2,
+      "left %r, back at %r" % (left, back_at))
+v.layout.set_width(900)
+v.width = 900
 
 # -- left and right: scrolling ACROSS the page (2026-09-23) -----------------
 #
@@ -110,17 +133,17 @@ from PdfPane.core.viewer import SIDE_SLACK
 view.x = 0.0
 view.width = 2000.0                     # zoomed in: a page wider than the
 limit = 2000.0 - 900.0 + SIDE_SLACK     # window, so there is travel
-v.scroll_by(135.0, across=True)
+v.tab_place.scroll_by(135.0, across=True)
 check("right scrolls across the page", abs(view.x - 135.0) < 0.5,
       "x=%.1f" % view.x)
 before = view.y
-v.scroll_by(-135.0, across=True)
+v.tab_place.scroll_by(-135.0, across=True)
 check("left comes back, and neither touches y",
       abs(view.x) < 0.5 and view.y == before, "x=%.1f y=%.1f" % (view.x, view.y))
-v.scroll_by(-135.0, across=True)
+v.tab_place.scroll_by(-135.0, across=True)
 check("and left at the left edge stays there", view.x == 0.0, "x=%.1f" % view.x)
 for _ in range(40):                     # bounded: 40 * 135 px > the layout
-    v.scroll_by(135.0, across=True)
+    v.tab_place.scroll_by(135.0, across=True)
 check("right stops at the last x the view can take",
       abs(view.x - limit) < 0.5, "x=%.1f, the limit %.1f" % (view.x, limit))
 
@@ -135,7 +158,7 @@ view.x = 0.0
 view.width = 887.0                      # 13 px narrower, as the rig
                                         # measured at fit-width: 4 px left
 for _ in range(5):
-    v.scroll_by(135.0, across=True)
+    v.tab_place.scroll_by(135.0, across=True)
 check("at fit-width right stops at the few px there are",
       abs(view.x - 4.0) < 0.5, "x=%.1f, the rig measured 4.0" % view.x)
 # And the case NOBODY has measured, which is OURS and not Sublime's: a
@@ -146,7 +169,7 @@ check("at fit-width right stops at the few px there are",
 # the page is never pushed off to the left.
 view.x = 0.0
 view.width = 700.0                      # 200 px narrower: the limit is < 0
-v.scroll_by(135.0, across=True)
+v.tab_place.scroll_by(135.0, across=True)
 check("and a negative limit is OUR choice: x stays at 0",
       view.x == 0.0, "x=%.1f" % view.x)
 view.width = 900.0
@@ -180,8 +203,8 @@ del V.VIEWERS[view.id()]
 
 v.update_status()
 check("the reading position is remembered",
-      view._s.get("pdf_pane_page") == v.current_page() + 1,
-      "setting=%s page=%d" % (view._s.get("pdf_pane_page"), v.current_page() + 1))
+      view._s.get("pdf_pane_page") == v.tab_place.current_page() + 1,
+      "setting=%s page=%d" % (view._s.get("pdf_pane_page"), v.tab_place.current_page() + 1))
 
 # A fresh tab on the same document, with the setting the session restored.
 view2 = FakeView()
@@ -193,8 +216,8 @@ for _ in range(40):
     if v2.layout: break
     import time; time.sleep(0.02)
 sublime.drain()
-check("and restored when the document is reopened", v2.current_page() + 1 == 9,
-      "landed on page %s" % (v2.current_page() + 1))
+check("and restored when the document is reopened", v2.tab_place.current_page() + 1 == 9,
+      "landed on page %s" % (v2.tab_place.current_page() + 1))
 # Opening a document starts its text index, whatever kind of document it
 # is. It used to start only where synctex data existed, and everything
 # that reads the index -- the right-click gate above all -- then behaved
@@ -222,8 +245,8 @@ for _ in range(40):
     if v3.layout: break
     import time; time.sleep(0.02)
 sublime.drain()
-check("a reopened document lands where it was left", v3.current_page() + 1 == 7,
-      "landed on page %s" % (v3.current_page() + 1))
+check("a reopened document lands where it was left", v3.tab_place.current_page() + 1 == 7,
+      "landed on page %s" % (v3.tab_place.current_page() + 1))
 
 V.remember_page(PDF, 2)
 check("and the session value still wins over it",
@@ -255,7 +278,7 @@ for _ in range(40):
 sublime.drain()
 v4.layout.calibrate(v4.layout.total_height() + 0.6 * v4.n_pages())
 v4.sync_wanted()
-v4.remember_place()
+v4.tab_place.remember_place()
 check("and a reopen does not walk the page backwards",
       V.remembered_page(PDF) == 3, "came back as %s" % V.remembered_page(PDF))
 
@@ -335,7 +358,7 @@ check("and the queued repair puts the pages back",
 # used to be 0 -- page one -- because restore_anchor()'s anchor had been
 # consumed the last time it ran, and one taken here would describe the
 # clobbered buffer.
-v.goto(9)
+v.tab_place.goto(9)
 at9 = view.y
 v.poll()                                    # records the anchor
 with open(PDF, "rb") as handle:
@@ -364,21 +387,21 @@ check("and the reader is where they were, not on page one",
 import PdfPane.core.pdfpane as P
 V.VIEWERS[view.id()] = v
 nav = P.PdfPaneGoBackCommand(view)
-v.back = []
-v.forward = []
+v.tab_place.back = []
+v.tab_place.forward = []
 check("neither is in the menu with nowhere to go",
       not nav.is_visible(in_menu=True)
       and not nav.is_visible(forward=True, in_menu=True))
 check("but both stay in the palette, where a missing name reads as a "
       "missing feature",
       nav.is_visible() and nav.is_visible(forward=True))
-v.back = [123.0]
+v.tab_place.back = [(1, 0.5)]
 check("Back appears once there is somewhere to go back to",
       nav.is_visible(in_menu=True))
 check("and Forward still does not -- each gates on ITS OWN stack, which "
       "is the fault the palette had",
       not nav.is_visible(forward=True, in_menu=True))
-v.forward = [456.0]
+v.tab_place.forward = [(4, 0.5)]
 check("and Forward once there is somewhere forward",
       nav.is_visible(forward=True, in_menu=True))
 

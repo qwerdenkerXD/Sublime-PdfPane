@@ -149,7 +149,7 @@ def read(v, guarded):
         if not guarded:
             # What the shipped code did before: no memory of the last line,
             # and a settings write with no read in front of it.
-            v._status_line = None
+            v.tab_place._status_line = None
             v.view.settings().erase("pdf_pane_page")
         v.poll()
         sublime.drain()
@@ -177,10 +177,10 @@ check("and it was not before", before[0] >= POLLS - 1,
       "%d writes" % before[0])
 check("the line the reader sees is still right",
       v.view._st.get("pdfpane") ==
-      "Page %d / 338  100%%" % (v.current_page() + 1),
+      "Page %d / 338  100%%" % (v.tab_place.current_page() + 1),
       repr(v.view._st.get("pdfpane")))
 check("and so is the remembered page",
-      v.view.settings().get("pdf_pane_page") == v.current_page() + 1)
+      v.view.settings().get("pdf_pane_page") == v.tab_place.current_page() + 1)
 
 # The zoom moves the line without the page moving: the guard must not hold a
 # stale string just because the page number is unchanged.
@@ -242,7 +242,8 @@ themed = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
 themed.layout = Layout([Box() for _ in range(4)], chrome=24.0)
 themed.layout.set_width(800)
 themed.width = 800
-themed.visible = (0, 2)
+themed.tab_place.visible = (0, 2)
+themed._ranges = [themed.tab_place.visible]
 PUSHED = []
 themed.apply_phantoms = lambda: PUSHED.append("phantoms")
 themed.invalidate = lambda: PUSHED.append("invalidate")
@@ -386,7 +387,8 @@ edged = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
 edged.layout = Layout([Box() for _ in range(4)], chrome=24.0)
 edged.layout.set_width(800)
 edged.width = 800
-edged.visible = (0, 2)
+edged.tab_place.visible = (0, 2)
+edged._ranges = [edged.tab_place.visible]
 
 # White paper against a dark editor: the page shows for itself.
 edged.view.style = lambda: {"background": "#303841"}
@@ -460,13 +462,13 @@ check("so the bar says which section the reader is in",
 check("marked as a section, so it does not read as another mode flag",
       "\u00a7 Convergence" in line, repr(line))
 toc.invert = True
-toc._status_line = None
+toc.tab_place._status_line = None
 toc.update_status()
 both = toc.view._st.get("pdfpane", "")
 check("and where-you-are comes before what-mode-it-is-in",
       both.index("\u00a7") < both.index("inverted"), repr(both))
 toc.invert = False
-toc._status_line = None
+toc.tab_place._status_line = None
 toc.update_status()
 check("and cuts a long title rather than filling the bar",
       len(line) < 90 and line.rstrip().endswith("\u2026"), repr(line))
@@ -491,14 +493,14 @@ toc.poll()
 sublime.drain()
 toc.update_status()
 was = toc.view.settings().get("pdf_pane_page")
-toc.goto(9, remember=False, keep_place=False)
+toc.tab_place.goto(9, remember=False, keep_place=False)
 check("a preview scrolls the page",
       abs(toc.view.y - toc.layout.page_top(8)) < 1,
       "y=%.0f" % toc.view.y)
 check("but does NOT record where the reader left off",
       toc.view.settings().get("pdf_pane_page") == was,
       "was %r, now %r" % (was, toc.view.settings().get("pdf_pane_page")))
-toc.goto(9)
+toc.tab_place.goto(9)
 check("while a real jump does",
       toc.view.settings().get("pdf_pane_page") == 9,
       repr(toc.view.settings().get("pdf_pane_page")))
@@ -538,11 +540,20 @@ _clears = [n for n in _ast.walk(_prep[0])
            if isinstance(n, _ast.Attribute) and n.attr == "clear"] if _prep else []
 _wb = [n for n in _ast.walk(_ast.parse(_src))
        if isinstance(n, _ast.FunctionDef) and n.name == "write_buffer"]
-_wb_sel = [n for n in _ast.walk(_wb[0])
+# In every view of the buffer (F-SEL): write_buffer asks each place, and
+# the place clears and adds.
+_collapse = [n for n in _ast.walk(_ast.parse(_src))
+             if isinstance(n, _ast.FunctionDef)
+             and n.name == "collapse_selection"]
+_wb_sel = [n for n in _ast.walk(_collapse[0])
            if isinstance(n, _ast.Attribute) and n.attr in ("clear", "add")] \
-    if _wb else []
+    if _collapse else []
+_wb_asks = [n for n in _ast.walk(_wb[0])
+            if isinstance(n, _ast.Attribute)
+            and n.attr == "collapse_selection"] if _wb else []
 check("write_buffer collapses the selection its own replace created",
-      len(_wb_sel) >= 2, "%d sel call(s)" % len(_wb_sel))
+      len(_wb_sel) >= 2 and _wb_asks, "%d sel call(s), %d ask(s)"
+      % (len(_wb_sel), len(_wb_asks)))
 check("prepare_view sets one too, for a tab that has not been written yet",
       bool(_prep and _clears), "%d clear() call(s)" % len(_clears))
 
@@ -560,7 +571,8 @@ check("prepare_view sets one too, for a tab that has not been written yet",
 broke = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
 broke.layout = v.layout
 broke.width = 800
-broke.visible = (0, 1)
+broke.tab_place.visible = (0, 1)
+broke._ranges = [broke.tab_place.visible]
 broke.update_status()
 clean = broke.view._st.get("pdfpane", "")
 check("a page that is merely not resident yet says nothing",
@@ -594,7 +606,8 @@ check("and it does not defeat the change-guard", COUNT["status"] == 0,
 
 # Scrolling off it takes the message with it -- the one thing a status key
 # with no expiry cannot do for itself.
-broke.visible = (1, 2)
+broke.tab_place.visible = (1, 2)
+broke._ranges = [broke.tab_place.visible]
 broke.update_status()
 check("scrolling to a page that drew fine clears it",
       "could not be drawn" not in broke.view._st.get("pdfpane", ""),

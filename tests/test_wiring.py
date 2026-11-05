@@ -2305,8 +2305,8 @@ class TestTheSaveNet(unittest.TestCase):
         window membership, never is_valid(); every adoption re-tests on the
         UI thread (F9)."""
         poll = _code(self.VIEWER["Viewer.poll"])
-        self.assertLess(poll.index("if not live(view):"),
-                        poll.index("if not view.is_valid():"))
+        self.assertLess(poll.index("if not live(self.view):"),
+                        poll.index("if not self.view.is_valid():"))
         self.assertIn("sublime.set_timeout(self._hand_on, 0)", poll)
         hand = _code(self.VIEWER["Viewer._hand_on"])
         self.assertIn("live_views(self._shared_key)", hand)
@@ -4485,7 +4485,7 @@ class TestAnHeirsPagesOnce(unittest.TestCase):
     def test_every_road_to_an_heir_closes_the_old_viewer_first(self):
         adopt = _code(self.VIEWER["adopt"])
         self.assertLess(adopt.index("orphan.close()"),
-                        adopt.index("finish_hand_over(view, password)"))
+                        adopt.index("finish_hand_over(view, password, place)"))
         self.assertIn("viewer.close()", _code(self.VIEWER["shutdown"]))
 
 
@@ -4550,21 +4550,21 @@ class TestClones(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(ROOT, _constant(
             "viewer.py", "CLONE_MENU"))))
 
-    def test_the_clones_ranges_feed_the_window_and_eviction(self):
-        """G-a: `wanted`, its priority, the batch, eviction and the stale
-        sweep take every clone's range; `visible` stays the tab's own."""
+    def test_every_views_range_feeds_the_window_and_eviction(self):
+        """G-a, 2.6b: `wanted`, its priority, the batch, eviction and the
+        stale sweep take every live place's range, each read by its own
+        rows; each place keeps its own `visible`."""
         sync = _code(self.VIEWER["Viewer.sync_wanted"])
-        self.assertIn("self.visible = (first, last)", sync)
-        self.assertIn("ranges = [(first, last)] + list(self.clone_ranges)", sync)
+        self.assertIn("ranges = [place.read_visible() for place in "
+                      "self.live_places()]", sync)
         self.assertIn("nearest_range(page, ranges)", sync)
-        self.assertIn("self.clone_ranges", _code(self.VIEWER["Viewer._next_batch"]))
+        self.assertIn("self._ranges = ranges", sync)
+        self.assertIn("self._ranges", _code(self.VIEWER["Viewer._next_batch"]))
         evict = _code(self.VIEWER["Viewer.evict"])
-        self.assertIn("ranges = [self.visible] + list(self.clone_ranges)", evict)
+        self.assertIn("ranges = list(self._ranges)", evict)
         self.assertIn("self.layout.evict(resident, ranges, budget)", evict)
-        self.assertNotIn("clone_ranges", "".join(
-            _code(node) for name, node in self.VIEWER.items()
-            if name not in ("Viewer.__init__", "Viewer.sync_wanted",
-                            "Viewer._next_batch", "Viewer.evict")))
+        read = _code(self.VIEWER["Place.read_visible"])
+        self.assertIn("self.viewer.clone_range(self.view)", read)
 
     def test_the_resolution_is_per_command_never_in_the_base(self):
         """N1, N6: only these commands read the tab from a clone; Discard,
@@ -4630,16 +4630,17 @@ class TestClones(unittest.TestCase):
         self.assertIn("self.pressed(event)",
                       _code(self.PANE["PdfPanePageClickCommand.is_enabled"]))
         run = _code(self.PANE["PdfPanePageClickCommand.run"])
-        self.assertIn("viewer.from_clone(clone", run)
-        self.assertIn("action, clone)", run)
-        self.assertIn("self.take_focus(clone)", _code(self.VIEWER["Viewer.click"]))
-        self.assertIn("self.clone_goto(clone, link.target)",
+        self.assertIn("place.window_to_layout((event['x'], event['y']))", run)
+        self.assertIn("action, place)", run)
+        self.assertIn("from_clone", _refs(self.VIEWER["Place.window_to_layout"]))
+        self.assertIn("place.take_focus()", _code(self.VIEWER["Viewer.click"]))
+        self.assertIn("(place or self.tab_place).goto(link.target + 1)",
                       _code(self.VIEWER["Viewer._follow_link"]))
         for name in ("PdfPanePageClickCommand.clicked",
                      "PdfPanePageClickCommand.pressed",
                      "PdfPanePageClickCommand.run"):
             self.assertNotIn("set_timeout", _refs(self.PANE[name]), name)
-        self.assertIn("to_clone", _refs(self.VIEWER["Viewer.clone_goto"]))
+        self.assertIn("to_clone", _refs(self.VIEWER["Place.from_layout"]))
 
     def test_a_clone_is_live_by_the_windows(self):
         code = _code(self.VIEWER["Viewer.clones"])

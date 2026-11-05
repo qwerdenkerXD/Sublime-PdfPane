@@ -190,7 +190,8 @@ v = V.Viewer(view, pdf, backend)
 v.layout = Layout(backend.geometry(pdf), chrome=24.0)
 v.layout.set_width(WIDTH)
 v.width = WIDTH
-v.visible = (0, 2)
+v.tab_place.visible = (0, 2)
+v._ranges = [v.tab_place.visible]
 
 # ----------------------------------------------------------------------
 # 1. the pass

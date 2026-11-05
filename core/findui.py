@@ -853,7 +853,7 @@ class _Revealed:
                    tab's viewport and nobody else's, so a landing in a
                    SECOND PDF tab of the same window must not spend it
                    (it falls back instead).
-      `position` -- what viewer.reader_position() answered AT HOOK ENTRY,
+      `position` -- what the place's reader_position() answered AT HOOK ENTRY,
                    before Sublime scrolled to show the caret. This is the
                    whole point of the pre-hook: measured on 4213 (rig run
                    `20260923-095654`), the viewport at `on_text_command`
@@ -862,7 +862,7 @@ class _Revealed:
                    document. reader_position() and not the raw viewport,
                    so a pending restore's target still wins -- the rule
                    everywhere else in this package.
-      `destinations` -- viewer.destinations when that reading was taken.
+      `destinations` -- the place's destinations when that reading was taken.
                    A FROZEN NUMBER CANNOT REFRESH ITSELF, which is the one
                    thing remembered_position() had over it: if this package
                    sets a destination of its own between the hook and the
@@ -890,7 +890,7 @@ class _Revealed:
         answer rather than inventing one.
         """
         return self.view_id == view.id() \
-            and self.destinations == viewer.destinations
+            and self.destinations == viewer.place(view).destinations
 
     def __repr__(self):
         return "<revealed %s in view %r at %r after %d destinations>" \
@@ -1083,7 +1083,7 @@ def _tab(view, viewer):
     # Every time, not once: a reload of the package or the document can
     # hand the tab a new Viewer.
     viewer.suffix_watcher = tab
-    viewer.restore.failed = tab.restore_failed
+    viewer.place(view).restore.failed = tab.restore_failed
     return tab
 
 
@@ -1194,8 +1194,8 @@ def _perform(window, verb, query, note=None):
         # typing, before the coalescing timer -- which is moot now.
         state.typed_gen += 1
         state.typing = False
-        messages.append(viewer.start_search(query, flags,
-                                            viewer.remembered_page()))
+        messages.append(viewer.start_search(
+            query, flags, viewer.place(view).remembered_page()))
         if verb in _STEP:
             # Walk to the first match rather than stopping at "searching":
             # the reader pressed enter, and enter means go there.
@@ -1238,7 +1238,7 @@ def _ensure_suffix(window, view, viewer, text):
         return
     page = viewer.host_page if viewer.owns_suffix else None
     _lay(window, view, viewer, text,
-         viewer.remembered_page() if page is None else page)
+         viewer.place(view).remembered_page() if page is None else page)
 
 
 def _lay(window, view, viewer, query, page):
@@ -1286,8 +1286,8 @@ def _rest(window, viewer, tab, panel_open=None):
     end = region.begin() + tab.layout.current.end
     if panel_open is None:
         panel_open = window.active_panel() == "find"
-    viewer.select([sublime.Region(end, start) if panel_open
-                   else sublime.Region(end)])
+    viewer.place(tab.view).select([sublime.Region(end, start) if panel_open
+                                   else sublime.Region(end)])
 
 
 def _engine(window):
@@ -1350,6 +1350,7 @@ def landed(view):
     viewer = V.for_view(view)
     if viewer is None or viewer.is_busy:
         return                          # our own edit or park
+    place = viewer.place(view)
     region = viewer.suffix_region()
     tab = _TABS.get(view.id())
     window = view.window()
@@ -1372,7 +1373,7 @@ def landed(view):
         viewer.clear_suffix()
         return
     selection = [(r.a, r.b) for r in view.sel()]
-    if selection == viewer.selected_by_us:
+    if selection == place.selected_by_us:
         # Where we put it: our own park or collapse, its event arriving
         # after our call returned, where the busy flag no longer covers it
         # (review of 2026-09-13). Sublime's find always selects a match,
@@ -1407,7 +1408,7 @@ def landed(view):
         _finder(view), tab.layout, region.begin(), selection, state.options,
         command=None if calibrating else state.expect, typed=typed,
         origin=tab.origin, last_landing=tab.last_landing,
-        caret=viewer.selected_by_us == [(current_end, current_end)])
+        caret=place.selected_by_us == [(current_end, current_end)])
     trace("landing %s: %s -- %s (anomaly=%s predicted=%s continued=%s)%s"
           % (selection[:2], decoded.verb or "stray", decoded.reason,
              decoded.anomaly, decoded.predicted, decoded.continued,
@@ -1536,14 +1537,14 @@ def landed(view):
             #
             #   a reveal whose reading has been OVERTAKEN: this package
             #   sent the view somewhere between the hook and the landing
-            #   (viewer.destinations). The frozen number is then of a view
+            #   (the place's destinations). The frozen number is then of a view
             #   nobody is looking at, while remembered_position() follows
             #   _scroll_to and is right again -- which is the one thing
             #   the remembered answer has over a read one, and the reason
             #   it is still the fallback rather than an older reading.
-            here = viewer.remembered_position()
+            here = place.remembered_position()
         else:
-            here = viewer.reader_position()
+            here = place.reader_position()
         _rest(window, viewer, tab)
         # WITH THE PANEL CLOSED TOO (2026-09-23). Rule 10 re-parks after
         # every stray, and the park is on the search's page line, which
@@ -1553,9 +1554,9 @@ def landed(view):
         # needs the panel: `displaced` stays None, so ViewportRestore's
         # _undone answers False whatever happens and this restore can never
         # fire the fallback's "lost its retry too" signal.
-        viewer.restore.begin(here)
+        place.restore.begin(here)
         return
-    before = viewer.remembered_position()
+    before = place.remembered_position()
     if not typed:
         # A find of Sublime's own came between show_panel and the first
         # keystroke -- our calibration, a button. Whether the keystroke's
@@ -1593,7 +1594,7 @@ def landed(view):
                                        False)
             fall_back(view, "a typed landing at %r, which rule 1's origin "
                             "%r does not predict" % (selection[0], tab.origin))
-            viewer.restore.begin(before)
+            place.restore.begin(before)
             return
     # Consumed -- or a landing of the reader's came first, which ends a
     # calibration whose own landing never arrived.
@@ -1634,9 +1635,9 @@ def landed(view):
     # and clamps back only later. Across only: a vertical scroll of ours in
     # this frame is pulled back when Sublime re-shows the selection (rule 3).
     view.set_viewport_position((0.0, view.viewport_position()[1]), False)
-    line = viewer.host_line_y()
+    line = place.host_line_y()
     _rest(window, viewer, tab)
-    viewer.restore.begin(before, displaced, line)
+    place.restore.begin(before, displaced, line)
     if calibrating or typed:
         return
     act(window, decoded.verb)
@@ -1691,10 +1692,11 @@ def typed(widget):
     state.calibration = None            # an event of the reader's
     state.note = None                   # ... and so is its note
     # While a restore is pending its target, not the view (step 0, item 4).
-    position = viewer.reader_position()
+    place = viewer.place(view)
+    position = place.reader_position()
     page = viewer.host_page
     if page is None:
-        page = viewer.layout.anchor_from(position[1])[0]
+        page = place.reader_anchor()[0]
     # An emptied field starts the count over: the next keystroke is a first
     # one into an empty field again, which never lands (step 0, item 6) --
     # the reader typing, deleting and retyping, or a replacement Sublime
@@ -1707,7 +1709,7 @@ def typed(widget):
     state.typing = True
     # Every event of ours restores, clearing the query included (step 0,
     # item 2): Sublime moves the view for it without any landing.
-    viewer.restore.begin(position)
+    place.restore.begin(position)
     sublime.set_timeout(lambda: _typing_settled(window, generation), TYPE_MS)
 
 
@@ -1773,14 +1775,14 @@ def _opening(window, view, viewer, arm=True):
     later. What a show_panel for find needs, whoever shows it. `arm`: rule
     1 predicts the first keystroke's landing."""
     tab = _tab(view, viewer)
-    page = viewer.remembered_page()
+    page = viewer.place(view).remembered_page()
     region = viewer.suffix_region()
     # Where the suffix will start: on the reader's page, which is where the
     # tick after this lays it. A line start is before its space, so the
     # origin is before the prev set either way.
     point = region.begin() if region is not None \
         and viewer.host_page == page else viewer.line_start(page)
-    viewer.select([sublime.Region(point)])
+    viewer.place(view).select([sublime.Region(point)])
     tab.origin = point
     tab.rule1 = arm
     tab.changes = 0
@@ -1804,7 +1806,7 @@ def _hear(window, view):
     if window.active_panel() != "find":
         return
     if _lay(window, view, viewer, field_text(window),
-            viewer.remembered_page()) is not None:
+            viewer.place(view).remembered_page()) is not None:
         _calibrate(window, view, viewer, _tab(view, viewer))
 
 
@@ -2035,10 +2037,11 @@ def _moved_caret(window, view, command_name):
     viewer = viewer_of(window)
     if viewer is None or not _same_view(target_of(window), view):
         return
-    reading = viewer.reader_position()
+    place = viewer.place(view)
+    reading = place.reader_position()
     _state(window).hold("revealed",
                         _Revealed(command_name, view.id(), reading,
-                                  viewer.destinations))
+                                  place.destinations))
     trace("pre %s: the next landing is a caret Sublime has shown already, "
           "and the reader is at %r" % (command_name, reading))
 

@@ -64,7 +64,8 @@ def make(n, clone_of=None):
     v.layout = Layout([Box() for _ in range(n)], chrome=24.0)
     v.layout.set_width(800)
     v.width = 800
-    v.visible = (0, 3)
+    v.tab_place.visible = (0, 3)
+    v._ranges = [v.tab_place.visible]
     # poll() is driven below for its buffer check alone: no reload (it never
     # reloads a file it does not see whole, whatever its mtime), no render
     # scheduling, no status bar.

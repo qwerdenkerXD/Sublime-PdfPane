@@ -138,7 +138,7 @@ check("pdf_pane_open lands on the page it was given",
 check("and reads back as that page, not the one before",
       v.layout.visible_range(view.y, 700.0)[0] == 11,
       "reads back as page %d" % (v.layout.visible_range(view.y, 700.0)[0] + 1))
-check("and the jump is on the back stack", len(v.back) == 1)
+check("and the jump is on the back stack", len(v.tab_place.back) == 1)
 
 P.PdfPaneOpenCommand(window).run(path=PDF, page="7")
 sublime.drain()
@@ -230,7 +230,8 @@ V.open_pdf = real_open
 def fits(boxes, mode, page=0, zoom=1.0):
     view, v = viewer_on(PDF, ident=7, boxes=boxes, zoom=zoom)
     view.y = v.layout.offsets()[page]
-    v.visible = (page, page)
+    v.tab_place.visible = (page, page)
+    v._ranges = [v.tab_place.visible]
     P.PdfPaneZoomCommand(view).run(None, fit=mode)
     sublime.drain()
     w, h = v.layout.page_size(page)
@@ -292,22 +293,22 @@ check("a page wider than the window gets no pad at all",
 # rightwards from x=0.
 v._pad = pad
 v.view.x = 0.0
-here = v._h_anchor_from()
+here = v.tab_place._h_anchor_from()
 check("the anchor is the middle of the page at fit-width",
       abs(here - 0.5) < 0.01, repr(here))
 
 wide = v.width * 2
-v.h_anchor = here
+v.tab_place.h_anchor = here
 v.width = wide
 v._pad = 0                      # no room to centre once it is that wide
-v.anchor = None
-v.restore_anchor()
+v.tab_place.anchor = None
+v.tab_place.restore_anchor()
 want = 0.5 * wide - VW / 2.0
 check("and after a magnify it still is",
       abs(v.view.viewport_position()[0] - want) < 1.0,
       "x %.1f, wanted %.1f" % (v.view.viewport_position()[0], want))
 check("the anchor is spent, like the vertical one",
-      v.h_anchor is None)
+      v.tab_place.h_anchor is None)
 
 print()
 # -- a zoom keeps the picture ----------------------------------------------
@@ -318,7 +319,8 @@ print()
 # re-render lands. At the END: these build their own viewers.
 
 zview, zv = viewer_on(PDF, ident=77)
-zv.visible = (0, 1)
+zv.tab_place.visible = (0, 1)
+zv._ranges = [zv.tab_place.visible]
 for p in range(6):
     zv.cache[p] = "data:image/png;base64,OLD%d" % p
 zv.set_zoom(1.5)
@@ -348,10 +350,12 @@ check("a colour change does NOT -- the old pixels are the wrong ones",
       "OLD1" not in zv.html(1) and "NEW0" not in zv.html(0))
 
 eview, ev = viewer_on(PDF, ident=78)
-ev.visible = (0, 1)
+ev.tab_place.visible = (0, 1)
+ev._ranges = [ev.tab_place.visible]
 ev.cache[1] = "data:image/png;base64,OLDB1"
 ev.set_zoom(1.25)
-ev.visible = (10, 11)
+ev.tab_place.visible = (10, 11)
+ev._ranges = [ev.tab_place.visible]
 ev.evict()
 check("a stretched copy scrolled out of view is let go", 1 not in ev.stale)
 ev.stale = {3: "data:image/png;base64,OLDR3"}
