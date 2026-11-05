@@ -582,10 +582,13 @@ class View:
     def assign_syntax(self, syntax): pass
 
     def sel(self):
+        # The view's own selection, kept (per view, as Sublime's is).
+        selection = self.__dict__.setdefault("selection", [])
+
         class Selection(list):
-            def clear(self): del self[:]
-            def add(self, region): self.append(region)
-        return Selection()
+            def clear(self): del selection[:]
+            def add(self, region): selection.append(region)
+        return Selection(selection)
 
     def __getattr__(self, attr):
         if attr.startswith("__"):

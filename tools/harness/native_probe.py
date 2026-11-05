@@ -2907,6 +2907,9 @@ def _():
     # loading, nothing. Reverts: the commands by self.view's own Viewer (the
     # clone gets nothing); goto through the tab's place (the tab moves).
     path, view, viewer, other = cloned("c6b commands.pdf")
+    # The clone's rows its own above the pages it jumps between (P2): its
+    # Back is mapped through them.
+    other.taller = {2: 18.0, 10: 18.0}
     here = viewer.place(other)
     tops = [viewer.layout.page_top(i) for i in range(viewer.n_pages())]
     tab_at = view.y
@@ -3140,6 +3143,34 @@ def _():
           and third.settings().get("gutter") is False
           and third.settings().get("pdf_pane_view") is True,
           repr(sorted(third.settings())))
+
+
+@row(80)
+def _():
+    # P2 (the review of C6b): a clone's page is its own pdf_pane_page and
+    # never the places file's, which keeps the document's last place, the
+    # tab's; a rewrite of the buffer collapses every view's selection
+    # (F-SEL). Reverts: the clone's page written to the places file; the
+    # tab's selection collapsed alone.
+    path, view, viewer, other = cloned("c6b places.pdf")
+    view.y = viewer.layout.page_top(4)
+    other.y = viewer.place(other).from_layout(viewer.layout.page_top(40))
+    for _ in range(3):
+        viewer.sync_wanted()
+        viewer.update_status()
+    check("row 80 (P2) the places file keeps the tab's page; the clone's is "
+          "its own pdf_pane_page", V.remembered_page(path) == 5
+          and other.settings().get("pdf_pane_page") == 41
+          and view.settings().get("pdf_pane_page") == 5,
+          repr((V.remembered_page(path), other.settings().get("pdf_pane_page"),
+                view.settings().get("pdf_pane_page"))))
+    other.sel().clear()
+    other.sel().add(sublime.Region(3, 9))
+    viewer.write_buffer()
+    run_for(200)
+    check("row 80 (P2, F-SEL) a rewrite collapses the clone's selection too",
+          [(r.a, r.b) for r in other.sel()] == [(0, 0)],
+          repr([(r.a, r.b) for r in other.sel()]))
 
 
 # ------------------------------------------------------------------------ run
