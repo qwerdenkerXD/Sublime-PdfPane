@@ -17,8 +17,6 @@ A	core/viewer.py	Viewer.update_status	set_status
 A	core/viewer.py	Viewer.visible_slice	viewport_position
 B	core/findui.py	_tab	viewer.suffix_watcher
 B	core/pdfpane.py	PdfPaneSourceHereCommand.run	viewer._set_sync_status
-B	core/pdfpane.py	_ReadsTheTab.layout_point	V.for_view(tab).from_clone
-B	core/pdfpane.py	_ReadsTheTab.page_read_here	viewer.clone_range
 B	core/viewer.py	Place.landing_waits	viewer.suffix_watcher
 C	core/findui.py	Prompt.viewer	V.for_view(view)
 C	core/findui.py	_Tab.moved	V.for_view(self.view)
@@ -32,27 +30,15 @@ C	core/findui.py	note_active	V.for_view(view)
 C	core/findui.py	recheck_vim	V.for_view(view)
 C	core/findui.py	target_of	V.for_view(view)
 C	core/findui.py	viewer_of	V.for_view(view)
-C	core/pdfpane.py	PdfPaneBase.viewer	V.for_view(self.view)
 C	core/pdfpane.py	PdfPaneListener._find_applies	V.for_view(view)
 C	core/pdfpane.py	PdfPaneListener._refuse_save	V.for_view(view)
 C	core/pdfpane.py	PdfPaneListener._seen_effect	V.for_view(view)
-C	core/pdfpane.py	PdfPaneListener._undo_instead	V.for_view(keyed)
-C	core/pdfpane.py	PdfPaneListener._zoom_instead	V.for_view(V.live_keyed(view) or view)
 C	core/pdfpane.py	PdfPaneListener.on_activated_async	V.for_view(view)
 C	core/pdfpane.py	PdfPaneListener.on_post_move	V.for_view(view)
-C	core/pdfpane.py	PdfPaneListener.on_query_context	V.for_view(view)
 C	core/pdfpane.py	PdfPaneNoReplaceCommand.run	V.for_view(view)
-C	core/pdfpane.py	PdfPaneNoteHereCommand.run	V.for_view(keyed)
-C	core/pdfpane.py	PdfPanePageClickCommand.pressed	V.for_view(tab)
-C	core/pdfpane.py	PdfPanePageClickCommand.pressed	V.for_view(view)
-C	core/pdfpane.py	PdfPaneSynctexStatusCommand._collect	V.for_view(view)
-C	core/pdfpane.py	PdfPaneZoomWindowCommand.is_enabled	V.for_view(V.live_keyed(view) or view)
-C	core/pdfpane.py	_ReadsTheTab.layout_point	V.for_view(tab)
-C	core/pdfpane.py	_ReadsTheTab.viewer	V.for_view(tab)
 C	core/pdfpane.py	_find_first	V.for_view(target)
 C	core/pdfpane.py	_find_first	V.for_view(view)
 C	core/pdfpane.py	_locked_now	V.for_view(view)
-C	core/viewer.py	_loaded_viewer	for_view(view)
 C	core/viewer.py	retry_wanted	for_view(view)
 D	core/viewer.py	Viewer._set_sync_status	List
 D	core/viewer.py	Viewer.apply_phantoms	Assign

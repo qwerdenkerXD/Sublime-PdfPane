@@ -2050,8 +2050,8 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertNotIn("async", run)
         post = _code(self.PDFPANE["PdfPaneListener.on_post_text_command"])
         self.assertIn("command_name == 'pdf_pane_refuse_save'", post)
-        self.assertLess(post.index("V.read_back_in_flight(view)"),
-                        post.index("view.run_command('revert')"))
+        self.assertLess(post.index("V.read_back_in_flight(tab)"),
+                        post.index("tab.run_command('revert')"))
 
     # -- save net v3.14, G': one record of a buffer's open saves
 
@@ -2946,11 +2946,9 @@ class TestTheKeptTab(unittest.TestCase):
             body = self.PDFPANE[name + ".run"].body
             first = [n for n in body if not (isinstance(n, ast.Expr)
                      and isinstance(getattr(n, "value", None), ast.Constant))][0]
-            # In a clone the hold is the tab's (design 2.6, N1).
-            held = "V.reading_back(self.view)" \
-                if name == "PdfPaneDropPendingCommand" \
-                else "V.reading_back(self.tab())"
-            self.assertIn(held, ast.unparse(first), name)
+            # In a clone the hold is the tab's (design 2.6a: Discard too).
+            self.assertIn("V.reading_back(self.tab())", ast.unparse(first),
+                          name)
 
     def test_the_tasks_after_a_command_ask_the_hold_too(self):
         """14.23.4 (step 10): the note's commit, found in its own task,
@@ -3390,7 +3388,7 @@ class TestTheRetiredGeneration(unittest.TestCase):
         post = _code(self.PDFPANE["PdfPaneListener.on_post_window_command"])
         self.assertIn("('hide_panel', 'show_panel')", post)
         reload = _code(self.PDFPANE["PdfPaneReloadCommand.run"])
-        self.assertLess(reload.index("_explicit(self.view)"),
+        self.assertLess(reload.index("_explicit(tab)"),
                         reload.index("opening %s again"))
         front = _code(self.PDFPANE["_front"])
         self.assertIn("findui.focused_widget(window)", front)
@@ -4546,10 +4544,11 @@ class TestClones(unittest.TestCase):
                     and ast.unparse(call.func) == "sublime.set_timeout"
                     and writes[0] in ast.walk(call.args[0])]
         self.assertEqual(len(deferred), 1)
-        self.assertEqual(_constant("viewer.py", "CLONE_MENU"),
-                         "PdfPane Clone Context.sublime-menu")
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, _constant(
-            "viewer.py", "CLONE_MENU"))))
+        # The tab's whole menu (2.6a): the clone's own file is gone.
+        self.assertIn('CLONE_MENU = VIEW_SETTINGS["context_menu"]',
+                      _read("viewer.py"))
+        self.assertFalse(os.path.exists(os.path.join(
+            ROOT, "PdfPane Clone Context.sublime-menu")))
 
     def test_every_views_range_feeds_the_window_and_eviction(self):
         """G-a, 2.6b: `wanted`, its priority, the batch, eviction and the
@@ -4567,37 +4566,41 @@ class TestClones(unittest.TestCase):
         read = _code(self.VIEWER["Place.read_visible"])
         self.assertIn("self.viewer.clone_range(self.view)", read)
 
-    def test_the_resolution_is_per_command_never_in_the_base(self):
-        """N1, N6: only these commands read the tab from a clone; Discard,
-        Back and Contents, and every other PdfPaneBase command, cannot."""
-        self.assertNotIn("live_keyed", _refs(self.PANE["PdfPaneBase.viewer"]))
+    def test_every_command_reads_the_tab_from_a_clone(self):
+        """2.6a (reversing v4.0's N1 and N6, his decision 2026-11-05): in a
+        clone every PdfPane command does what it does in the tab -- the
+        buffer's state through the tab, the view's own through its place;
+        in PdfPaneBase, so no command is left out. A clone of a tab not
+        loaded offers nothing. A diagnostic says where to run it."""
+        self.assertIn("V.viewer_of(self.view)",
+                      _code(self.PANE["PdfPaneBase.viewer"]))
+        self.assertIn("V.tab_of(self.view)",
+                      _code(self.PANE["PdfPaneBase.tab"]))
         tree = _tree("pdfpane.py")
-        base = [node for node in tree.body if isinstance(node, ast.ClassDef)
-                and node.name == "PdfPaneBase"][0]
-        self.assertNotIn("live_keyed", _refs(base))
-        reading = sorted(node.name for node in tree.body
-                         if isinstance(node, ast.ClassDef)
-                         and "_ReadsTheTab" in [ast.unparse(b) for b in node.bases])
-        self.assertEqual(reading, sorted([
-            "PdfPaneZoomCommand", "PdfPaneHighlightHereCommand",
-            "PdfPaneCopyCommand", "PdfPaneUndoMarkCommand",
-            "PdfPaneRedoMarkCommand", "PdfPaneNoteHereCommand",
-            "PdfPaneRemoveHereCommand", "PdfPaneSourceHereCommand"]))
-        self.assertIn("V.live_keyed(self.view) or self.view",
-                      _code(self.PANE["_ReadsTheTab.tab"]))
+        self.assertFalse([node.name for node in tree.body
+                          if isinstance(node, ast.ClassDef)
+                          and node.name == "_ReadsTheTab"])
+        viewer_of = _code(self.VIEWER["viewer_of"])
+        self.assertIn("live_keyed(view)", viewer_of)
+        self.assertIn("viewer.layout is None", viewer_of)
+        self.assertIn("self.only_in_the_tab()",
+                      _code(self.PANE["PdfPaneClickTestCommand.run"]))
+        drop = _code(self.PANE["PdfPaneDropPendingCommand.run"])
+        self.assertIn("V.reading_back(self.tab())", drop)
+        self.assertIn("V.tab_of(self.view)",
+                      _code(self.PANE["PdfPaneRefuseSaveCommand.run"]))
 
     def test_undo_and_zoom_in_a_clone_are_the_tabs(self):
         """G-c, G-d: one history, one zoom for the buffer."""
-        undo = _code(self.PANE["PdfPaneListener._undo_instead"])
-        self.assertIn("V.live_keyed(view)", undo)
-        self.assertIn("viewer.layout is None", undo)
-        self.assertIn("V.for_view(V.live_keyed(view) or view)",
+        self.assertIn("V.viewer_of(view)",
+                      _code(self.PANE["PdfPaneListener._undo_instead"]))
+        self.assertIn("V.viewer_of(view)",
                       _code(self.PANE["PdfPaneListener._zoom_instead"]))
 
     def test_a_clones_position_is_read_by_its_own_rows(self):
         """NO-CLONE2 (a) far: a clone's layout is its own. Every press goes
-        through layout_point, which a clone maps by its rows; its range is
-        read by its rows, never by the tab's Layout."""
+        through its view's place, which maps a clone's by its rows; its
+        range is read by its rows, never by the tab's Layout."""
         tree = _tree("pdfpane.py")
         converting = sorted(
             "%s.%s" % (cls.name, fn.name) for cls in tree.body
@@ -4606,12 +4609,10 @@ class TestClones(unittest.TestCase):
             and "window_to_layout" in _refs(fn))
         self.assertEqual(converting, ["PdfPaneBase.layout_point",
                                       "PdfPanePageClickCommand.clicked",
-                                      "PdfPanePageClickCommand.run",
-                                      "_ReadsTheTab.layout_point"])
-        self.assertIn("from_clone(self.view, x, y)",
-                      _code(self.PANE["_ReadsTheTab.layout_point"]))
-        self.assertIn("viewer.clone_range(self.view)",
-                      _code(self.PANE["_ReadsTheTab.page_read_here"]))
+                                      "PdfPanePageClickCommand.run"])
+        self.assertIn("place(self.view).window_to_layout(",
+                      _code(self.PANE["PdfPaneBase.layout_point"]))
+        self.assertIn("from_clone", _refs(self.VIEWER["Place.window_to_layout"]))
         for name in ("Viewer.clone_range", "Viewer.from_clone"):
             refs = _refs(self.VIEWER[name])
             self.assertIn("_line_at", refs, name)

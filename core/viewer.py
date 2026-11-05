@@ -1156,6 +1156,23 @@ def for_view(view):
     return VIEWERS.get(view.id()) if view else None
 
 
+def viewer_of(view):
+    """The Viewer that draws `view` (design 2.6b): its own, or for a view of
+    a keyed buffer that carries no key -- a Split View clone -- its keyed
+    view's, once loaded. None for a clone of a tab with no Viewer or not
+    loaded yet (kept, locked, loading): its commands then say the tab's own
+    line. Then `viewer.place(view)` is that view's own state."""
+    viewer = for_view(view)
+    if viewer is not None or view is None \
+            or view.settings().get("pdf_pane_path"):
+        return viewer
+    keyed = live_keyed(view)
+    viewer = for_view(keyed) if keyed is not None else None
+    if viewer is None or viewer.layout is None:
+        return None
+    return viewer
+
+
 def reader_state(view):
     """Can this PdfPane tab's document be printed now? From what is held here.
 
@@ -3462,8 +3479,8 @@ class Viewer:
         # Every view's own range, from its own viewport and its own rows
         # (G-a, N8; Place.read_visible): the last read only. A clone's place
         # is made here the first time the tab's poll reads it. And a clone's
-        # menu, PdfPane's mark entries (G-b): through set_timeout, the poll
-        # running on the async thread (attack v4, F4).
+        # menu, PdfPane's whole menu as the tab's (2.6a): through
+        # set_timeout, the poll running on the async thread (attack v4, F4).
         clones = self.clones()
         for clone in clones:
             self.place(clone)
@@ -9002,11 +9019,13 @@ def say_reading_back(view, again="mark again"):
     over the decoy's state; during the read, it would make the buffer dirty
     over a state that is not the PDF's yet, or leave it clean over a mark.
     The line names the phase, and `again` what to do then: a note's commit
-    is "press Enter again" in its reopened panel (14.23.4)."""
+    is "press Enter again" in its reopened panel (14.23.4). The PDF named
+    from the tab: a clone carries no pdf_pane_path (2.6c)."""
+    tab = tab_of(view)
     sublime.status_message(
         "PdfPane: %s is being %s -- %s in a moment"
-        % (os.path.basename(view.settings().get("pdf_pane_path") or ""),
-           "saved" if saving(view) else "read back", again))
+        % (os.path.basename(tab.settings().get("pdf_pane_path") or ""),
+           "saved" if saving(tab) else "read back", again))
 
 
 def read_back_done(view):
@@ -9102,7 +9121,9 @@ def refresh_save_status(view):
 
 
 def _loaded_viewer(view):
-    viewer = for_view(view)
+    """Is `view` drawn by a loaded Viewer: its own, or a clone's tab's
+    (T-wrong-5: a clone is a view of the tab, and Reload works there)."""
+    viewer = viewer_of(view)
     return viewer is not None and viewer.layout is not None
 
 
@@ -9353,6 +9374,14 @@ def live_views(key):
             if _buffer_key(other) == key]
 
 
+def tab_of(view):
+    """The tab of `view`'s buffer: `view` itself when it carries the key,
+    else the live keyed view of its buffer (a clone's tab), else `view`."""
+    if view.settings().get("pdf_pane_path"):
+        return view
+    return live_keyed(view) or view
+
+
 def live_keyed(view):
     """A live view of `view`'s buffer carrying `pdf_pane_path`, or None."""
     for other in live_views(_buffer_key(view)):
@@ -9522,7 +9551,7 @@ def drop_preview_clones(window, name):
     return closed
 
 
-CLONE_MENU = "PdfPane Clone Context.sublime-menu"
+CLONE_MENU = VIEW_SETTINGS["context_menu"]
 
 
 def blank(view):

@@ -216,7 +216,7 @@ core/pdfpane.py:4753	PdfPaneNoteHereCommand._keyed_now	settings.key	pdf_pane_pat
 core/pdfpane.py:4863	PdfPaneSourceHereCommand.run	field.on.viewer	viewer._set_sync_status	P	per-view field, read through place(view): _set_sync_status
 core/pdfpane.py:487	_activated	timer.any	lambda: _front(window, activation=True)	N	pwfocus: window or ask
 core/pdfpane.py:4899	PdfPaneSynctexStatusCommand.run	active_view	self.window.active_view	T	diagnostic
-core/pdfpane.py:4935	PdfPaneSynctexStatusCommand._collect	for_view	V.for_view(view)	R	view → Viewer: becomes V.viewer_of(view) (a clone resolves to its tab's Viewer), then place(view)
+core/pdfpane.py:4935	PdfPaneSynctexStatusCommand._collect	for_view	V.for_view(view)	T	diagnostic of the tab's own Viewer: run refuses a clone (2.6a)
 core/pdfpane.py:4960	PdfPaneSynctexStatusCommand._collect	field.on.viewer	viewer.visible	P	per-view field, read through place(view): visible
 core/pdfpane.py:5006	PdfPaneSynctexStatusCommand._collect	settings.key	pdf_pane_pdf	N	a .tex view's setting
 core/pdfpane.py:501	_explicit	id.keyed	_CHECKING.get	T	pwfocus's check is the locked tab's (its ask names the tab)
@@ -861,3 +861,10 @@ core/viewer.py:6962	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's ow
 core/viewer.py:6984	Viewer.poll	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
 core/viewer.py:7001	Viewer.poll	viewer.self.view	line_height	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
 core/viewer.py:8552	y_everywhere	settings.key	pdf_pane_view	B	the keys' context on every view of a keyed buffer: its one writer (V5)
+core/pdfpane.py:1064	PdfPaneOpenCommand.run	settings.key	pdf_pane_path	R	1d: a clone's tab names the PDF open here
+core/pdfpane.py:1663	PdfPaneListener._buffer_instead	settings.key	pdf_pane_view	P	gate on pdf_pane_view: fold and copy in a clone are PdfPane's (2.6c)
+core/pdfpane.py:3351	PdfPaneBase.page_read_here	field.on.viewer	viewer.place(self.view).current_page	P	the page the view pressed reads
+core/viewer.py:1165	viewer_of	for_view	for_view(view)	B	the resolution itself: a view to its buffer's Viewer (2.6b)
+core/viewer.py:1167	viewer_of	settings.key	pdf_pane_path	B	a keyed view is its own Viewer's, never a clone
+core/viewer.py:1170	viewer_of	for_view	for_view(keyed)	B	the resolution itself: a view to its buffer's Viewer (2.6b)
+core/viewer.py:9380	tab_of	settings.key	pdf_pane_path	B	the resolution: a keyed view is its own tab, a clone its buffer keyed view

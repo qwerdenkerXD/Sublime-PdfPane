@@ -1391,9 +1391,10 @@ def menu_save(view, **kwargs):
 
 
 def ctrl_s(view):
-    """ctrl+s. In a keyed view, PdfPane's binding: it reaches
-    on_text_command, and its own save reaches no hook."""
-    if view.settings().get("pdf_pane"):
+    """ctrl+s. In a view carrying pdf_pane_view (a keyed tab, or a Split View
+    clone of one), PdfPane's binding: it reaches on_text_command, and its
+    own save reaches no hook."""
+    if view.settings().get("pdf_pane_view"):
         L.on_text_command(view, "pdf_pane_refuse_save", {})
         in_command(P.PdfPaneRefuseSaveCommand(view).run, None)
         L.on_post_text_command(view, "pdf_pane_refuse_save", {})
@@ -2608,6 +2609,7 @@ def twin(view):
     other = clone(view)
     other.settings().set("pdf_pane", True)
     other.settings().set("pdf_pane_path", view.settings().get("pdf_pane_path"))
+    other.settings().set("pdf_pane_view", True)     # restored with the keys
     drawn_already = V._drawn_already
     V._drawn_already = lambda view: False
     try:

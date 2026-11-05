@@ -851,7 +851,9 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
     """
 
     def run(self, edit, **kwargs):
-        view = self.view
+        # In a clone, the tab's: the buffer's marks, through the tab's own
+        # save (design 2.6a).
+        view = V.tab_of(self.view)
         # A stuck tab (S-4, S-6): no Viewer, and its save is refused by
         # every route; the key starts none and says what to do instead.
         if V.stuck(view):
@@ -1052,6 +1054,14 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
             return
 
         view = self.window.active_view()
+        # A Split View clone of a PdfPane tab is the PDF open here already:
+        # said, and the focus stays where he is (2.6c: R7 used to jump it
+        # to the tab). The tab itself goes on to R7, as before.
+        tab = V.live_keyed(view) if view is not None else None
+        if tab is not None and tab.id() != view.id():
+            return sublime.status_message(
+                "PdfPane: %s is open here" % os.path.basename(
+                    tab.settings().get("pdf_pane_path") or ""))
         current = view.file_name() if view else None
         if current and current.lower().endswith(".pdf"):
             self._open_named(current, page)
@@ -1434,6 +1444,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         if view is None or command_name not in _SAVE_COMMANDS:
             return None
+        # From a clone, the tab's (T-wrong-6): a save with nothing to write
+        # is refused with the tab's "nothing to save", not diverted and read
+        # back; with marks it goes through, master's measured clone save.
+        view = V.tab_of(view)
         if self._pdf_of(view) is None:
             return None
         # A plain save, UNLESS there is something to save. Since phase 3 a
@@ -1460,12 +1474,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         a clone of one whose Viewer is loaded: one history (design 2.6, G-c)."""
         if view is None:
             return None
-        if self._pdf_of(view) is None:
-            keyed = V.live_keyed(view)
-            viewer = V.for_view(keyed) if keyed is not None else None
-            if view.settings().get("pdf_pane_path") or viewer is None \
-                    or viewer.layout is None:
-                return None
+        if self._pdf_of(view) is None and (
+                view.settings().get("pdf_pane_path")
+                or V.viewer_of(view) is None):
+            return None
         if command_name in _UNDO_COMMANDS:
             return ("pdf_pane_undo_mark", {})
         if command_name in _REDO_COMMANDS:
@@ -1642,11 +1654,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
         return ("pdf_pane_no_replace", {})
 
     def _buffer_instead(self, view, command_name):
-        """The fold commands, and copy and cut, in a PdfPane tab (see
-        _FOLD_COMMANDS). The setting, not the Viewer, for the reason in
-        _refuse_save; and never in the find field, whose own text a reader
-        may well copy."""
-        if view is None or not view.settings().get("pdf_pane"):
+        """The fold commands, and copy and cut, in a PdfPane tab and its
+        clones (see _FOLD_COMMANDS): in a clone they folded the page lines,
+        and its rows moved under from_clone (2.6c). The setting, not the
+        Viewer, for the reason in _refuse_save -- pdf_pane_view, or on a tab
+        no sweep has reached yet pdf_pane; and never in the find field,
+        whose own text a reader may well copy."""
+        if view is None or not (view.settings().get("pdf_pane_view")
+                                or view.settings().get("pdf_pane")):
             return None
         if command_name in _FOLD_COMMANDS:
             return ("pdf_pane_ignore", {})
@@ -1668,7 +1683,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # In a clone the tab's Viewer zooms (G-d): one zoom for the buffer,
         # drawn in both, and his text files left alone -- Sublime's own
         # font-size change writes Preferences, every view's (attack v4, F5).
-        if V.for_view(V.live_keyed(view) or view) is None:
+        if V.viewer_of(view) is None:
             return None
         return (replacement, _FONT_COMMANDS[command_name])
 
@@ -1721,14 +1736,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_post_text_command", command_name)
-        if command_name == "pdf_pane_refuse_save" and view is not None \
-                and V.read_back_in_flight(view):
+        tab = V.tab_of(view) if view is not None else None
+        if command_name == "pdf_pane_refuse_save" and tab is not None \
+                and V.read_back_in_flight(tab):
             # ctrl+s's read-back, issued again: its Revert ran inside the
             # command, where a Revert reads nothing, and the bytes would wait
             # 1.50-1.64 s for Sublime's own re-read (diag312). Here it is not
             # inside it. The read-back still ends where the bytes are taken
-            # out (VI), whichever read brings them.
-            view.run_command("revert")
+            # out (VI), whichever read brings them. Through the tab: ctrl+s
+            # in a clone saves there, and reads back in the same ~20 ms (V8).
+            tab.run_command("revert")
 
     def on_deactivated(self, view):
         """F's second clear (pwfocus #6): the widget it names, if any, holds
@@ -1771,7 +1788,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         if key != "pdfpane_searching":
             return None
-        viewer = V.for_view(view)
+        viewer = V.viewer_of(view)
         value = viewer is not None and viewer.search is not None
         if operator == sublime.OP_EQUAL:
             return value == bool(operand)
@@ -3260,14 +3277,36 @@ class PdfPaneListener(sublime_plugin.EventListener):
 # --------------------------------------------------------- viewer commands
 
 class PdfPaneBase(sublime_plugin.TextCommand):
-    """Base for commands that only make sense inside a PdfPane tab.
+    """Base for commands that only make sense in a view of a PDF: a PdfPane
+    tab, or a Split View clone of one, which does what the tab does, acting
+    on the view he is in (design 2.6a, his decision 2026-11-05).
+
+    The buffer's state is read through the tab -- the keyed view of the
+    buffer: the hold, its line, the Viewer, the mirror, the marks, the zoom
+    -- in run, is_visible, is_enabled and description alike. The view's own
+    state is its place, `viewer.place(self.view)`: where it is, its history,
+    its page. A press in a clone is mapped by the clone's own rows
+    (layout_point). In a clone of a tab not loaded nothing is offered
+    (V.viewer_of). A diagnostic measures the tab's own Viewer and view, so
+    in a clone it says where to run it instead (only_in_the_tab).
 
     Deliberately not named *Command: Sublime registers every class whose name
     ends in Command, and this one has no run() to offer.
     """
 
+    def tab(self):
+        return V.tab_of(self.view)
+
     def viewer(self):
-        return V.for_view(self.view)
+        return V.viewer_of(self.view)
+
+    def only_in_the_tab(self):
+        """True, having said so, when this runs in a clone: a diagnostic
+        measures the tab's own Viewer and view (design 2.6a)."""
+        if self.tab().id() == self.view.id():
+            return False
+        sublime.status_message("PdfPane: run this in the PDF's own tab")
+        return True
 
     def is_enabled(self):
         return self.viewer() is not None
@@ -3295,9 +3334,21 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         return viewer.layout.point_pt(x, y, viewer._pad)
 
     def layout_point(self, event):
-        """The press, (x, y) in the layout of the Viewer this command reads:
-        its view's own."""
-        return self.view.window_to_layout((event["x"], event["y"]))
+        """The press, (x, y) in the Viewer's layout: read in this view and,
+        in a clone, mapped by the clone's own rows (Place.window_to_layout):
+        the two views' layouts differ where a page's line wraps in one."""
+        return self.viewer().place(self.view).window_to_layout(
+            (event["x"], event["y"]))
+
+    def page_read_here(self, viewer, event):
+        """The page this view is reading: None in the tab (its own). In a
+        clone, the page pressed, else the clone's first page on screen."""
+        if self.tab().id() == self.view.id() or viewer.layout is None:
+            return None
+        hit = self.point_under(event)
+        if hit is not None:
+            return hit[0]
+        return viewer.place(self.view).current_page()
 
     def text_under(self, event):
         """Is there TEXT where the menu was opened? None if not yet known.
@@ -3337,49 +3388,6 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         return viewer
 
 
-class _ReadsTheTab:
-    """The commands that can run in a clone of a PdfPane tab (design 2.6,
-    N1): the clone's menu, mark undo and redo, zoom. Each acts on the tab --
-    the keyed view of its buffer -- and reads every state through it, in run,
-    is_visible, is_enabled and description alike: the hold, its line, the
-    Viewer, the mirror. Only on those commands, never on PdfPaneBase, so
-    nothing else reaches the tab from a clone (Discard, Back, Contents). In a
-    clone of a tab not loaded, none of them is offered. A press in a clone
-    is mapped by the clone's own rows (layout_point): its layout is its own
-    (NO-CLONE2 (a))."""
-
-    def tab(self):
-        return V.live_keyed(self.view) or self.view
-
-    def viewer(self):
-        tab = self.tab()
-        viewer = V.for_view(tab)
-        if tab.id() != self.view.id() and (viewer is None
-                                           or viewer.layout is None):
-            return None
-        return viewer
-
-    def layout_point(self, event):
-        """The press, (x, y) in the tab's layout. In a clone it is read in
-        the clone and mapped by the clone's own rows (Viewer.from_clone):
-        the two views' layouts differ where a page's line wraps in one."""
-        x, y = self.view.window_to_layout((event["x"], event["y"]))
-        tab = self.tab()
-        if tab.id() == self.view.id():
-            return x, y
-        return V.for_view(tab).from_clone(self.view, x, y)
-
-    def page_read_here(self, viewer, event):
-        """The page this view is reading: None in the tab (its own). In a
-        clone, the page pressed, else the clone's first page on screen."""
-        if self.tab().id() == self.view.id() or viewer.layout is None:
-            return None
-        hit = self.point_under(event)
-        if hit is not None:
-            return hit[0]
-        return viewer.clone_range(self.view)[0]
-
-
 class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
     """Window-command face of pdf_pane_zoom.
 
@@ -3396,11 +3404,10 @@ class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
 
     def is_enabled(self):
         view = self.window.active_view()
-        return view is not None \
-            and V.for_view(V.live_keyed(view) or view) is not None
+        return view is not None and V.viewer_of(view) is not None
 
 
-class PdfPaneZoomCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneZoomCommand(PdfPaneBase):
     """Zoom by a factor, to an absolute scale, or to a fit.
 
     `fit` takes "width", "page" or "height"; `true` still means width, which
@@ -4158,14 +4165,10 @@ class PdfPanePageClickCommand(PdfPaneBase):
         """(the Viewer, the clone of its tab pressed or None). With no view
         found, this one's, as before. A clone of a tab not loaded: none."""
         view = self.clicked(event) or self.view
-        viewer = V.for_view(view)
-        if viewer is not None or view.settings().get("pdf_pane_path"):
-            return viewer, None
-        tab = V.live_keyed(view)
-        viewer = V.for_view(tab) if tab is not None else None
-        if viewer is None or viewer.layout is None:
+        viewer = V.viewer_of(view)
+        if viewer is None:
             return None, None
-        return viewer, view
+        return viewer, None if viewer.place(view).tab else view
 
     def is_enabled(self, event=None):
         return self.pressed(event)[0] is not None
@@ -4203,7 +4206,7 @@ class PdfPanePageClickCommand(PdfPaneBase):
                      event.get("button", 1), action, place)
 
 
-class PdfPaneHighlightHereCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneHighlightHereCommand(PdfPaneBase):
     """Right-click a word, choose this, and it is highlighted.
 
     Nothing is written to the document here. The mark is PENDING: the tab
@@ -4289,7 +4292,7 @@ class PdfPaneHighlightHereCommand(_ReadsTheTab, PdfPaneBase):
         viewer.highlight_at(x, y)
 
 
-class PdfPaneCopyCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneCopyCommand(PdfPaneBase):
     """Copy what is under the pointer: a word, a sentence, a link, a page.
 
     The page image cannot be selected -- it is an image, and minihtml
@@ -4418,7 +4421,7 @@ class PdfPaneCopyCommand(_ReadsTheTab, PdfPaneBase):
         viewer.copy_unit_at(x, y, unit)
 
 
-class PdfPaneUndoMarkCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneUndoMarkCommand(PdfPaneBase):
     """ctrl+z in a PdfPane tab: take back the last unsaved mark.
 
     Only the unsaved ones. A mark that has been written is in the document,
@@ -4454,7 +4457,7 @@ class PdfPaneUndoMarkCommand(_ReadsTheTab, PdfPaneBase):
                                    "put it back" % mark.annot.kind.lower())
 
 
-class PdfPaneRedoMarkCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneRedoMarkCommand(PdfPaneBase):
     """ctrl+y: put back what undo took."""
 
     def run(self, edit):
@@ -4490,8 +4493,10 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
                 % (n, "" if n == 1 else "s"))
 
     def run(self, edit):
-        if V.reading_back(self.view):
-            return V.say_reading_back(self.view)   # none mid-save, mid-read
+        # The buffer's marks, from a clone too, as Revert in a text clone
+        # reverts the buffer (call 34).
+        if V.reading_back(self.tab()):
+            return V.say_reading_back(self.tab())   # none mid-save, mid-read
         viewer = self.viewer()
         if viewer is None or not viewer.pending:
             return
@@ -4536,7 +4541,7 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
 _MENU_TARGET = {}
 
 
-class PdfPaneNoteHereCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneNoteHereCommand(PdfPaneBase):
     """Right-click: write a note here, or edit the one that is here.
 
     One command for both, because from the reader's side they are one
@@ -4655,7 +4660,7 @@ class PdfPaneNoteHereCommand(_ReadsTheTab, PdfPaneBase):
             # on_done is still running. One that cannot -- no tab, the mark
             # gone -- reopens nothing, and the text goes to the console.
             keyed = self._keyed_now(buffer)
-            now = V.for_view(keyed) if keyed is not None else None
+            now = V.viewer_of(keyed) if keyed is not None else None
             if keyed is None:
                 # No tab of the document is left (part B, C8's none case):
                 # a panel reopened here could never land.
@@ -4769,7 +4774,7 @@ class PdfPaneNoteHereCommand(_ReadsTheTab, PdfPaneBase):
         return None
 
 
-class PdfPaneRemoveHereCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneRemoveHereCommand(PdfPaneBase):
     """Right-click an annotation, choose this, and it goes on the next save.
 
     Only annotations already in the file: an unsaved one is taken back with
@@ -4826,7 +4831,7 @@ class PdfPaneRemoveHereCommand(_ReadsTheTab, PdfPaneBase):
         viewer.remove_annotation(annot)
 
 
-class PdfPaneSourceHereCommand(_ReadsTheTab, PdfPaneBase):
+class PdfPaneSourceHereCommand(PdfPaneBase):
     """Right-click a line, choose this, and its source opens.
 
     The discoverable half of inverse search, and the reason the arming
@@ -4893,6 +4898,8 @@ class PdfPaneClickTestCommand(PdfPaneBase):
     """
 
     def run(self, edit, on_a_line=False, crowd=False):
+        if self.only_in_the_tab():
+            return
         viewer = self.loaded()
         if viewer:
             viewer.click_test(on_a_line=on_a_line, crowd=crowd)
@@ -4913,6 +4920,11 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         view = self.window.active_view()
         if view is None:
             return
+        # A diagnostic of the tab's own Viewer and view (design 2.6a).
+        tab = V.live_keyed(view)
+        if tab is not None and tab.id() != view.id():
+            return sublime.status_message(
+                "PdfPane: run this in the PDF's own tab")
         threading.Thread(target=self._collect, args=(view,),
                          daemon=True).start()
 
@@ -5117,23 +5129,25 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
 
 class PdfPaneReloadCommand(PdfPaneBase):
     """Also on a keyed tab with no Viewer -- a load that failed and kept
-    the tab: there it attaches again."""
+    the tab: there it attaches again. From a clone, the tab's: the buffer's
+    document."""
 
     def is_enabled(self):
         return (self.viewer() is not None
-                or bool(self.view.settings().get("pdf_pane_path")))
+                or bool(self.tab().settings().get("pdf_pane_path")))
 
     def run(self, edit):
         if self.viewer() is None:
-            if _locked_now(self.view):
+            tab = self.tab()
+            if _locked_now(tab):
                 # T3 (pwfocus): a locked tab is asked, not reloaded (F11);
                 # its lines are the ask's own (A2-3).
-                return _explicit(self.view)
-            path = self.view.settings().get("pdf_pane_path")
+                return _explicit(tab)
+            path = tab.settings().get("pdf_pane_path")
             if path:
                 sublime.status_message("PdfPane: opening %s again"
                                        % os.path.basename(path))
-                V.reopen(self.view)
+                V.reopen(tab)
             return
         viewer = self.loaded()
         if viewer:

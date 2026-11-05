@@ -2367,34 +2367,28 @@ def _():
 
 @row(63)
 def _():
-    # C6 d: the clone's menu, exactly 2.6's; Discard, Back and Contents act on
-    # nothing from the clone; a clone of a tab not loaded, or locked, offers
-    # nothing (attack v4, F6). Revert: live_keyed in PdfPaneBase.
-    import json
-    import re as regex
-    with open(os.path.join(REPO, V.CLONE_MENU)) as fh:
-        menu = json.loads(regex.sub(r"//.*", "", fh.read()))
-
-    def commands(items):
-        for item in items:
-            if "command" in item:
-                yield item["command"], (item.get("args") or {}).get("unit")
-            yield from commands(item.get("children", []))
-    found = sorted(commands(menu), key=repr)
-    want = sorted([("pdf_pane_highlight_here", None), ("pdf_pane_note_here", None),
-                   ("pdf_pane_remove_here", None), ("pdf_pane_source_here", None)]
-                  + [("pdf_pane_copy", unit) for unit in (
-                      "word", "line", "sentence", "paragraph", "note", "link",
-                      "page")], key=repr)
-    check("row 63 (d) the clone's menu: exactly 2.6's entries", found == want,
-          repr(found))
+    # C6b (2.6a, reversing C6 d): the clone's menu is the tab's whole menu;
+    # Discard drops the buffer's marks from the clone, as Revert in a text
+    # clone reverts the buffer (call 34); Back and Contents act there; a
+    # clone of a tab not loaded, or locked, offers nothing (attack v4, F6).
+    # Reverts: the resolution out of PdfPaneBase (nothing offered in the
+    # clone); the clone's own menu again.
     path, view, viewer, other = cloned("c6 menu.pdf", marks=1)
-    check("row 63 (d) Discard, Back, Contents act on nothing from the clone",
-          not P.PdfPaneDropPendingCommand(other).is_visible()
-          and not P.PdfPaneGoBackCommand(other).is_enabled()
-          and not P.PdfPaneOutlineCommand(other).is_enabled())
-    P.PdfPaneDropPendingCommand(other).run(None)
-    check("row 63 (d) and Discard run there drops nothing", unwritten(view) == 1)
+    check("row 63 (2.6a) the clone's menu: the tab's whole menu",
+          other.settings().get("context_menu")
+          == V.VIEW_SETTINGS["context_menu"],
+          repr(other.settings().get("context_menu")))
+    check("row 63 (2.6a) Discard, Contents offered in the clone",
+          P.PdfPaneDropPendingCommand(other).is_visible()
+          and P.PdfPaneOutlineCommand(other).is_enabled())
+    real = sublime.ok_cancel_dialog
+    sublime.ok_cancel_dialog = lambda *args: True
+    try:
+        P.PdfPaneDropPendingCommand(other).run(None)
+    finally:
+        sublime.ok_cancel_dialog = real
+    check("row 63 (2.6a, call 34) and Discard there drops the buffer's mark",
+          unwritten(view) == 0 and not viewer.pending, repr(unwritten(view)))
 
     fresh()
     built = os.path.join(REPO, "tests", "fixtures", "synctex", "main.pdf")
@@ -2877,6 +2871,78 @@ def _():
                                ("pagedown", {"by": "page", "amount": 1}),
                                ("pageup", {"by": "page", "amount": -1})],
           repr(bindings))
+
+
+@row(75)
+def _():
+    # C6b (2.6a): in a clone every command does what it does in the tab,
+    # acting on the view he is in: his keys move the clone alone; Go to page
+    # jumps the clone with a back entry there, and Back takes it back, the
+    # tab's own history untouched; ctrl+s there with nothing to write is the
+    # tab's "nothing to save", no save started; Extract text reads the
+    # clone's page; a diagnostic says where to run it; with the tab still
+    # loading, nothing. Reverts: the commands by self.view's own Viewer (the
+    # clone gets nothing); goto through the tab's place (the tab moves).
+    path, view, viewer, other = cloned("c6b commands.pdf")
+    here = viewer.place(other)
+    tops = [viewer.layout.page_top(i) for i in range(viewer.n_pages())]
+    tab_at = view.y
+    other.y = here.from_layout(tops[3]) + 300.0
+    key(other, by="page", amount=1)
+    check("row 75 PgDn in the clone: the clone's next page's top, the tab "
+          "unmoved", abs(other.y - here.from_layout(tops[4])) < 0.5
+          and view.y == tab_at, repr((other.y, view.y)))
+    P.PdfPaneGotoPageCommand(other).run(None, page=20)
+    sublime.drain()
+    jumped = other.y
+    P.PdfPaneGoBackCommand(other).run(None)
+    sublime.drain()
+    check("row 75 Go to page and Back in the clone: the clone jumps and comes "
+          "back; the tab and its history untouched",
+          abs(jumped - here.from_layout(tops[19])) < 0.5
+          and abs(other.y - here.from_layout(tops[4])) < 0.5
+          and view.y == tab_at and viewer.tab_place.back == []
+          and here.forward, repr((jumped, other.y, viewer.tab_place.back)))
+    del STATUS[:]
+    saved_before = annots(path)
+    ctrl_s(other)
+    run_for(500)
+    check("row 75 ctrl+s in the clone with nothing to write: the tab's "
+          "nothing to save, no save", any("nothing to save" in line
+                                          for line in STATUS)
+          and annots(path) == saved_before and not other.is_dirty(),
+          repr(STATUS[-2:]))
+    asked = []
+    real = BACKEND.text
+    BACKEND.text = lambda pdf, pages, **kw: (asked.append(list(pages)),
+                                             real(pdf, pages, **kw))[1]
+    try:
+        P.PdfPaneExtractTextCommand(other).run(None)
+        wait_for(lambda: asked, 10)
+        run_for(300)
+    finally:
+        del BACKEND.text
+    check("row 75 Extract text in the clone: the clone's page",
+          asked[:1] == [[5]], repr(asked))
+    del STATUS[:]
+    P.PdfPaneClickTestCommand(other).run(None)
+    check("row 75 a diagnostic in the clone: the line, nothing run",
+          "PdfPane: run this in the PDF's own tab" in STATUS
+          and viewer.probe is None, repr(STATUS[-1:]))
+
+    fresh()
+    BACKEND.gate.clear()                # the tab's geometry still to come
+    try:
+        path, view, at_return = opens("c6b loading.pdf")
+        sublime.drain()
+        other = clone(view)
+        check("row 75 a clone of a tab still loading: its commands offer "
+              "nothing", not P.PdfPaneGotoPageCommand(other).is_enabled()
+              and not P.PdfPaneScrollCommand(other).is_enabled())
+    finally:
+        BACKEND.gate.set()
+    wait_for(lambda: loaded(view))
+    run_for(300)
 
 
 # ------------------------------------------------------------------------ run
