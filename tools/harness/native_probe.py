@@ -3068,9 +3068,10 @@ def _():
     # C6b, a place across what reflows or hands over: (V2) a zoom keeps each
     # view on its own content -- the tab's page and a far clone's; (V7) the
     # view he keeps at a hand-over keeps its Back; (W4) so does the survivor
-    # of a tab closed with no hook, adopted. Reverts: one anchor (the far
-    # clone loses its page); the place left behind at the hand-over; the
-    # survivor's place taken after the orphan closed.
+    # of a tab closed with no hook, adopted; (FINDING 6) on both roads the
+    # heir keeps its point on the page. Reverts: one anchor (the far clone
+    # loses its page); the place left behind at the hand-over; the survivor's
+    # place taken after the orphan closed; the page only (the heir at its top).
     path, view, viewer, other = cloned("c6b zoom.pdf")
     tab, here = viewer.tab_place, viewer.place(other)
     layout = viewer.layout
@@ -3101,7 +3102,10 @@ def _():
         path, view, viewer, other = cloned("c6b back %s.pdf" % road[:6])
         P.PdfPaneGotoPageCommand(other).run(None, page=30)
         sublime.drain()
-        history = list(viewer.place(other).back)
+        place = viewer.place(other)
+        other.y = place.from_layout(viewer.layout.position_from_anchor(29, 0.5))
+        run_for(300)
+        history, left = list(place.back), place.reader_anchor()
         if road.startswith("a hand"):
             close(view, "nein")
         else:
@@ -3116,6 +3120,10 @@ def _():
               % ("V7" if road.startswith("a hand") else "W4"),
               history and heir is not None and heir.tab_place.back == history,
               repr((road, history, heir.tab_place.back if heir else None)))
+        kept = heir.tab_place.reader_anchor() if heir else None
+        check("row 78 (FINDING 6, %s) the heir keeps its place, not only its "
+              "page" % road, left[0] == 29 and kept and kept[0] == 29
+              and abs(kept[1] - left[1]) < 1e-3, repr((left, kept)))
 
 
 @row(79)

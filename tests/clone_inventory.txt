@@ -697,3 +697,4 @@ core/findui.py:2421	Prompt._from_here	field.on.other	place.remembered_page	P	a s
 core/viewer.py:6077	Viewer.start_search	field.on.other	place or self.tab_place.current_page	P	a search starts from its place's page (C2)
 core/viewer.py:1524	Place.rows_laid	self.view(other class)	Place	P	the place's own rows, asked after a reading of them (FINDING 2)
 core/pdfpane.py:5290	PdfPaneOutlineCommand._show	field.on.other	place.push_history	P	the view he is in: its Back holds where it was before the preview (FINDING 4)
+core/viewer.py:2552	Viewer.taken_place	settings.key	pdf_pane_anchor	P	the heir's own point, on the heir: _place_left reads it as the new tab (FINDING 6)

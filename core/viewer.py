@@ -1757,6 +1757,13 @@ class Place:
         vw = self.view.viewport_extent()[0]
         return (x + vw / 2.0 - viewer._pad) / float(viewer.width)
 
+    def point_left(self):
+        """Where this view stands, as pdf_pane_anchor holds it for the Viewer
+        it gets next (_place_left): the page, the fraction down it, the
+        point across it."""
+        page, fraction = self.reader_anchor()
+        return [page, fraction, self._h_anchor_from()]
+
     def restore_anchor(self):
         viewer = self.viewer
         if viewer._closed or not viewer.layout:  # a closed Viewer writes
@@ -2537,8 +2544,13 @@ class Viewer:
 
     def taken_place(self, view):
         """`view`'s place, taken from this Viewer as it lets go, for the
-        Viewer `view` gets next (finish_hand_over): None if it had none."""
-        return self.places.pop(view.id(), None)
+        Viewer `view` gets next (finish_hand_over): None if it had none. Its
+        exact point goes on the view, as a reload's does (C-6): the page
+        alone would land the heir at that page's top (FINDING 6)."""
+        place = self.places.pop(view.id(), None)
+        if place is not None and self.layout is not None:
+            view.settings().set("pdf_pane_anchor", place.point_left())
+        return place
 
     def host_line_y(self):
         """The layout y of the host line, where the find panel's landings
@@ -9861,9 +9873,8 @@ def carry_out(vouched=False):
                       % (field, viewer.path, e))
         try:
             if viewer.layout is not None and viewer.view.is_valid():
-                page, fraction = viewer.tab_place.reader_anchor()
                 viewer.view.settings().set("pdf_pane_anchor", _require_plain(
-                    [page, fraction, viewer.tab_place._h_anchor_from()], "the place"))
+                    viewer.tab_place.point_left(), "the place"))
         except Exception as e:
             print("PdfPane: the reload could not keep the place of %s (%s)"
                   % (viewer.path, e))
