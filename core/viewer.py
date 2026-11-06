@@ -1507,10 +1507,28 @@ class Place:
         return self.viewer.layout.anchor_from(
             self.to_layout(self.remembered_position()[1]))[0]
 
+    def rows_laid(self):
+        """Do this view's rows describe the pages, as of now? Asked AFTER a
+        reading of them, so a read that lands under it is seen: a clone's
+        rows are read off the view, and from the async thread a poll can
+        read them over a read-back's bytes, or before write_buffer's push,
+        when every line lies above a far clone's y and it reads as the last
+        page -- which the repair then put it on (NO-CLONE3, FINDING 2, 1 of
+        23 saves). The tab's place reads no rows. Half the Layout's last
+        line: a clone's rows are its own, never that far from the tab's."""
+        if self.tab:
+            return True
+        viewer = self.viewer
+        last = viewer.n_pages() - 1
+        return viewer.buffer_is_ours() and last >= 0 and _line_top(
+            self.view, last) >= viewer.layout.offsets()[last] / 2.0
+
     def reader_anchor(self):
-        """(page, fraction) of where the reader is, in the Layout."""
-        return self.viewer.layout.anchor_from(
+        """(page, fraction) of where the reader is, in the Layout; the last
+        good one while this view's rows are no pages (rows_laid)."""
+        anchor = self.viewer.layout.anchor_from(
             self.to_layout(self.reader_position()[1]))
+        return anchor if self.rows_laid() else self.last_anchor or anchor
 
     def current_page(self):
         """0-based index of the topmost page in this view."""
@@ -1523,7 +1541,9 @@ class Place:
             self.visible = layout.visible_range(
                 self.reader_position()[1], self.view.viewport_extent()[1])
         else:
-            self.visible = self.viewer.clone_range(self.view)
+            visible = self.viewer.clone_range(self.view)
+            if self.rows_laid():
+                self.visible = visible
         return self.visible
 
     def _scroll_to(self, position):
@@ -7069,8 +7089,7 @@ class Viewer:
             # the landing's restore would put back (review of 2026-09-13).
             if not place.landing_waits():
                 place.last_position = position
-                place.last_anchor = self.layout.anchor_from(
-                    place.to_layout(position[1]))
+                place.last_anchor = place.reader_anchor()
 
         # A width change means a refit. The threshold and the cooldown both
         # matter: an appearing scrollbar moves the width by a few pixels, and

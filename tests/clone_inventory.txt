@@ -695,3 +695,4 @@ core/findui.py:1201	_perform	field.on.other	place.remembered_page	P	a search sta
 core/findui.py:2281	Prompt.walk	field.on.other	place.remembered_page	P	a search starts from the place it is made in (C2)
 core/findui.py:2421	Prompt._from_here	field.on.other	place.remembered_page	P	a search starts from the place it is made in (C2)
 core/viewer.py:6077	Viewer.start_search	field.on.other	place or self.tab_place.current_page	P	a search starts from its place's page (C2)
+core/viewer.py:1524	Place.rows_laid	self.view(other class)	Place	P	the place's own rows, asked after a reading of them (FINDING 2)

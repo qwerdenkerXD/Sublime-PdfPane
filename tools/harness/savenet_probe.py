@@ -552,8 +552,16 @@ class View:
     taller = {}
 
     def _laid(self):
+        """The Layout this view's lines lay out by, or None. None too while
+        they are no page lines -- a read-back's bytes stand in the buffer --
+        or their images are not up (write_buffer's replace before its push):
+        then a line is one row, the phantoms all at one point past them, and
+        a far view's y lies below every line (FINDING 2's reading)."""
         for viewer in list(V.VIEWERS.values()):
             if viewer.view.buf is self.buf and viewer.layout is not None:
+                if viewer._pushed is None or self.buf.text.count(
+                        "\n") != viewer.n_pages() - 1:
+                    return None
                 return viewer.layout
         return None
 

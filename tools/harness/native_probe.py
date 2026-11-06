@@ -3173,6 +3173,70 @@ def _():
           repr([(r.a, r.b) for r in other.sel()]))
 
 
+@row(81)
+def _():
+    # NO-CLONE3 on f6499ec, FINDING 2: ctrl+s in a far clone jumped it to the
+    # document's end, once in 23 saves. The road, forced: Sublime's read-back
+    # lands between the poll's size check and its read of the clone's rows
+    # (the poll is on the async thread). Those rows are the bytes' lines,
+    # all above the clone's y, so the clone reads as the last page, poll
+    # keeps that as its last_anchor, and the repair puts the clone there.
+    # The tab reads no rows, so it cannot do this. Revert: the reading kept.
+    path, view, viewer, other = cloned("c6b far save.pdf", marks=1)
+    far = viewer.place(other)
+    page = 40
+    other.y = far.from_layout(viewer.layout.page_top(page))
+    run_for(300)
+    before = other.y
+    real_ours = viewer.buffer_is_ours
+    read_model = globals()["read_into"]
+    standing = []
+
+    def read_under_a_poll(*args, **kwargs):
+        read_model(*args, **kwargs)
+        if standing or real_ours():
+            return                      # one read, its bytes in the buffer
+        standing.append(True)
+        asked = []
+
+        def size_read_before_the_bytes():
+            asked.append(1)
+            return True if len(asked) == 1 else real_ours()
+        viewer.buffer_is_ours = size_read_before_the_bytes
+        viewer.poll()
+        del viewer.buffer_is_ours
+    globals()["read_into"] = read_under_a_poll
+    try:
+        ctrl_s(other)
+        run_for(2500)                   # the repair, then the read-back's end
+    finally:
+        globals()["read_into"] = read_model
+    check("row 81 (FINDING 2) a poll under the read-back's landing: the far "
+          "clone stays on its page", standing and viewer.buffer_is_ours()
+          and abs(other.y - before) < 1.0 and far.current_page() == page,
+          repr((standing, other.y, before, far.current_page())))
+
+    # The same read in write_buffer's other window: its lines written, the
+    # images not pushed. No jump by itself, but a wrong last_anchor stands
+    # for the next rewrite, and a clone's page is not written from it.
+    readings = []
+    real_push = viewer.apply_phantoms
+
+    def poll_before_the_push():
+        viewer.apply_phantoms = real_push
+        viewer.poll()
+        readings.append((far.last_anchor[0], far.current_page(),
+                         other.settings().get("pdf_pane_page")))
+        real_push()
+    viewer.apply_phantoms = poll_before_the_push
+    viewer.rebuild_buffer()
+    run_for(300)
+    del viewer.apply_phantoms
+    check("row 81 a poll between write_buffer's lines and its images: the "
+          "clone's reading not taken", readings == [(page, page, page + 1)],
+          repr(readings))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
