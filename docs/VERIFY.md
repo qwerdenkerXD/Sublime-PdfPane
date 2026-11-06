@@ -98,6 +98,10 @@ save refusal. Two consequences reach ordinary reading:
       press ctrl+g and type 150. **Working:** the number shows selected when
       the panel opens, the field reads 150, and enter lands on page 150.
       **Log:** none.
+- [ ] **Find's prompt, where you meet it.** The prompt is the fallback when
+      Sublime's own find panel is not usable, so the rig forced it. If you
+      ever see it: **Working:** ctrl+f shows the old query selected and typing
+      replaces it; alt+r keeps what stands there. **Log:** none.
 - [ ] **Does right-click-to-focus become reflex?** Live with it a few days.
       A left click reaches us only through an anchor, so the alternatives
       are the margin strip (one block to put back) or a wider page gap —

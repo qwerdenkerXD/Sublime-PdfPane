@@ -3936,7 +3936,7 @@ class PdfPaneFindRefocusCommand(sublime_plugin.TextCommand):
     """ctrl+f while PdfPane's find prompt is already open.
 
     Without it, ctrl+f there opens SUBLIME's find panel: our binding for
-    ctrl+f is gated on setting.pdf_pane, which is a setting of the PDF TAB,
+    ctrl+f is gated on setting.pdf_pane_view, a setting of the PDF's views,
     and the focused view is the prompt widget. So the binding does not
     match, Sublime's does, and you get a second search UI on top of the
     first.

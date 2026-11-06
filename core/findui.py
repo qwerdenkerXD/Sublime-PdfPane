@@ -2254,8 +2254,8 @@ class Prompt:
     def open(self, view, viewer, text=None, typing=False):
         """The prompt up on `text`, or the search there is. Selected, so that
         what he types next asks a new question, unless he is `typing`: a mode
-        key reopens the prompt under his hands, and his next letter goes on
-        his query."""
+        key reopens the prompt under his hands and keeps what stands there,
+        a selection or a caret (rig, 2026-11-06)."""
         self.target_id = view.id()
         self.open_panel = True
         if text is None:
@@ -2383,8 +2383,9 @@ class Prompt:
         """A mode key -- alt+r, alt+c, alt+w -- inside the prompt.
 
         Reopens rather than mutates, because the caption is fixed when the
-        widget is made and the caption is the only place the mode is
-        visible. The query survives; the reader sees the label change.
+        widget is made. The query survives. A re-show keeps the old caption
+        on screen (rig, 2026-11-06), so the label does not change while the
+        prompt stays up.
         """
         state = _state(self.window)
         state.options = state.options._replace(
