@@ -2548,7 +2548,7 @@ class Viewer:
         exact point goes on the view, as a reload's does (C-6): the page
         alone would land the heir at that page's top (FINDING 6)."""
         place = self.places.pop(view.id(), None)
-        if place is not None and self.layout is not None:
+        if place is not None and self.n_pages():
             view.settings().set("pdf_pane_anchor", place.point_left())
         return place
 
