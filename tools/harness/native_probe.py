@@ -3237,6 +3237,44 @@ def _():
           repr(readings))
 
 
+@row(82)
+def _():
+    # NO-CLONE3, FINDING 4 (master too): Back after a Contents entry goes to
+    # where he was before the panel, not nowhere: the preview has already
+    # moved the view when the entry is chosen. In a tab and in a clone.
+    # Revert: goto's own push, from the previewed page.
+    path, view, viewer, other = cloned("c6b outline.pdf")
+    wait_for(lambda: viewer.outline_state == "ready", 30)
+    panels = []
+    real_panel = Win.show_quick_panel
+    Win.show_quick_panel = lambda self, items, on_select, flags=0, selected=-1, \
+        on_highlight=None: panels.append((on_select, on_highlight))
+    try:
+        for name, here in (("the tab", view), ("the clone", other)):
+            place = viewer.place(here)
+            here.y = place.from_layout(viewer.layout.page_top(3)) + 40.0
+            run_for(200)
+            before = here.y
+            P.PdfPaneOutlineCommand(here).run(None)
+            sublime.drain()
+            on_select, on_highlight = panels[-1]
+            last = len(viewer.outline) - 1
+            on_highlight(last)
+            sublime.drain()
+            previewed = here.y
+            on_select(last)
+            sublime.drain()
+            chosen = here.y
+            P.PdfPaneGoBackCommand(here).run(None)
+            sublime.drain()
+            check("row 82 (FINDING 4) Back after a Contents entry in %s: where "
+                  "he was before the panel" % name, previewed != before
+                  and chosen == previewed and abs(here.y - before) < 1.0,
+                  repr((before, previewed, here.y)))
+    finally:
+        Win.show_quick_panel = real_panel
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

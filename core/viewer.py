@@ -1655,10 +1655,12 @@ class Place:
                 target += 1             # this page's top first
         self.goto(target + 1, remember=False)
 
-    def push_history(self):
+    def push_history(self, anchor=None):
+        """Where the reader is goes on the back stack -- or `anchor`, where
+        he was before a preview moved the view (the outline)."""
         if not self.viewer.layout:
             return
-        self.back.append(self.reader_anchor())
+        self.back.append(anchor or self.reader_anchor())
         del self.back[:-self.HISTORY]
         del self.forward[:]
 

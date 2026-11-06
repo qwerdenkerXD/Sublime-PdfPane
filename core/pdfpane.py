@@ -5280,10 +5280,15 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         # The reader's position: a restore of Sublime's find may be pending,
         # the view still where the find put it (review of step 6, round 3).
         was = place.reader_position()
+        left = place.reader_anchor()
 
         def chosen(index):
             if index >= 0:
-                return place.goto(entries[index][2])
+                # Back returns to where he was before the panel: the preview
+                # has already moved the view, so goto's own push would keep
+                # the entry itself (NO-CLONE3, FINDING 4; master too).
+                place.push_history(left)
+                return place.goto(entries[index][2], remember=False)
             # Cancelled: put the reader back, exactly.
             place.put_back(was)
             place.update_status()
