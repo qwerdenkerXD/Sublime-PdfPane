@@ -863,6 +863,18 @@ def _line_at(view, n, above):
     return low
 
 
+def select_panel_text(widget):
+    """An input panel's text selected, so what he types next replaces it. A
+    panel opens with its caret at the end and nothing selected (the rig's
+    input panels, 4215, 2026-11-06), so a typed character is added to the
+    text: page 10 and 150 read "10150" (NO-CLONE3, FINDING 5)."""
+    try:
+        widget.sel().clear()
+        widget.sel().add(sublime.Region(0, widget.size()))
+    except Exception:
+        pass                    # a widget is a view, but not our view
+
+
 def _drawn_already(view):
     """Has a live Viewer of this view's buffer laid its pages already? Then a
     second must not: phantoms being the buffer's, it would lay every page

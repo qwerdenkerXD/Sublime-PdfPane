@@ -3519,15 +3519,7 @@ class PdfPaneGotoPageCommand(PdfPaneBase):
             self.view.window(), "Go to page (1-%d):" % viewer.n_pages(),
             str(place.current_page() + 1),
             lambda text: self._go(place, text), None, None)
-        # Selected, so a typed number replaces it: the rig saw the panel open
-        # with it unselected, and 150 read as "10150" (NO-CLONE3, FINDING 5;
-        # master too). The note prompt's caret is the same handling, the
-        # other way (PdfPaneNoteHereCommand).
-        try:
-            widget.sel().clear()
-            widget.sel().add(sublime.Region(0, widget.size()))
-        except Exception:
-            pass                    # a widget is a view, but not our view
+        V.select_panel_text(widget)
 
     def _go(self, place, text):
         try:
@@ -4796,16 +4788,14 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             widget = sublime.show_input_panel(
                 window, caption, initial, done, None, None, keep_text=True,
                 baseline=panel.contents or "")
-            # Sublime hands back an input panel with its initial text
-            # SELECTED. For the find query that is right, and findui.py
-            # relies on it: the next thing typed replaces the query, which
-            # is what re-opening a search is for. For a note it is a trap --
-            # the reader right-clicks meaning to add a sentence, types one
-            # character, and the body the README advertises as multi-line is
-            # gone, with enter committing it. So the caret goes to the end
-            # instead, which is what every other note editor does. Reported
-            # from the editor 2026-08-28. The same for the text a refused
-            # commit gives back.
+            # The caret at the end of the text, nothing selected, as every
+            # other note editor does: a selected body is a trap -- the reader
+            # right-clicks meaning to add a sentence, types one character,
+            # and the body the README advertises as multi-line is gone, with
+            # enter committing it. The panel opens that way by itself on 4215
+            # (V.select_panel_text); this holds it wherever it does not, as
+            # was reported from the editor 2026-08-28. The same for the text
+            # a refused commit gives back.
             if initial:
                 try:
                     widget.sel().clear()

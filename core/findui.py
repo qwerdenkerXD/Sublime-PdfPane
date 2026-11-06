@@ -2251,7 +2251,11 @@ class Prompt:
         return "Find in PDF%s  (alt+r/c/w):" % (
             (" [%s]" % ", ".join(on)) if on else "")
 
-    def open(self, view, viewer, text=None):
+    def open(self, view, viewer, text=None, typing=False):
+        """The prompt up on `text`, or the search there is. Selected, so that
+        what he types next asks a new question, unless he is `typing`: a mode
+        key reopens the prompt under his hands, and his next letter goes on
+        his query."""
         self.target_id = view.id()
         self.open_panel = True
         if text is None:
@@ -2265,6 +2269,8 @@ class Prompt:
             settings = self.widget.settings()
             for key, value in self.SETTINGS.items():
                 settings.set(key, value)
+            if not typing:
+                V.select_panel_text(self.widget)
 
     def walk(self, view, viewer, forward=True):
         """F3 in a tab on the fallback, the prompt closed or open: what F3
@@ -2392,7 +2398,7 @@ class Prompt:
         text = self.text()
         if viewer is None or view is None:
             return
-        self.open(view, viewer, text)
+        self.open(view, viewer, text, typing=True)
         # And the search itself: a mode change is a different question
         # about the same words.
         self.gen += 1

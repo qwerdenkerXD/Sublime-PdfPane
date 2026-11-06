@@ -741,11 +741,12 @@ def in_command(fn, *args):
 
 class Widget:
     """The input panel's view: its text, and its selection as the plugin
-    left it -- the initial text all selected, as Sublime hands it back."""
+    left it -- the caret at the end, nothing selected, as the rig read it
+    (4215, a bare panel, Export's path, Print's range, Find's prompt)."""
 
     def __init__(self, text):
         self.text = text
-        self.selection = [sublime.Region(0, len(text))]
+        self.selection = [sublime.Region(len(text))]
 
     def size(self): return len(self.text)
 

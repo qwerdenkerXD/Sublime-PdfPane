@@ -3862,6 +3862,9 @@ asked = []
 the_widget = FakeView(window)
 def fake_input(caption, initial, done, change, cancel):
     the_widget._text = initial
+    # As the rig read one on 4215: the caret at the end, nothing selected.
+    the_widget.sel().clear()
+    the_widget.sel().add(sublime.Region(len(initial)))
     asked.append((caption, initial, done, change, cancel, the_widget))
     # Sublime focuses the input panel when it opens, so window.active_view()
     # is the WIDGET while the prompt is up -- which is the state
@@ -3917,6 +3920,20 @@ P.PdfPaneFindToggleCommand(widget).run(None, flag="regex")
 caption = asked[-1][0] if asked else ""
 check("alt+r turns regex on and the label says so",
       caption == "Find in PDF [regex]  (alt+r/c/w):", "%r" % (caption,))
+check("and his query keeps its caret at the end: his next letter goes on it",
+      [(r.a, r.b) for r in widget.sel()] == [(5, 5)],
+      repr([(r.a, r.b) for r in widget.sel()]))
+# Sublime's panel opens with the query unselected, and a character typed went
+# on the end of it (the rig, 4215). The prompt selects it itself.
+prompt.reopen()
+check("ctrl+f in the prompt selects the query, so typing asks anew",
+      [(r.a, r.b) for r in widget.sel()] == [(0, 5)],
+      repr([(r.a, r.b) for r in widget.sel()]))
+prompt.open(view, v)
+check("and so does opening the prompt on the search there is",
+      the_widget._text == "Größe"
+      and [(r.a, r.b) for r in widget.sel()] == [(0, 5)],
+      repr((the_widget._text, [(r.a, r.b) for r in widget.sel()])))
 # A newline in a show_input_panel caption is NOT honoured -- measured in
 # the editor: the label is one line whatever the string holds, so a
 # laid-out legend rendered as "Find in PDF:" and a great deal of padding.
