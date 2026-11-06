@@ -3513,10 +3513,19 @@ class PdfPaneGotoPageCommand(PdfPaneBase):
         if page is not None:
             place.goto(int(page))
             return
-        sublime.show_input_panel(
+        widget = sublime.show_input_panel(
             self.view.window(), "Go to page (1-%d):" % viewer.n_pages(),
             str(place.current_page() + 1),
             lambda text: self._go(place, text), None, None)
+        # Selected, so a typed number replaces it: the rig saw the panel open
+        # with it unselected, and 150 read as "10150" (NO-CLONE3, FINDING 5;
+        # master too). The note prompt's caret is the same handling, the
+        # other way (PdfPaneNoteHereCommand).
+        try:
+            widget.sel().clear()
+            widget.sel().add(sublime.Region(0, widget.size()))
+        except Exception:
+            pass                    # a widget is a view, but not our view
 
     def _go(self, place, text):
         try:

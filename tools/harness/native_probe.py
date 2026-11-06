@@ -3275,6 +3275,33 @@ def _():
         Win.show_quick_panel = real_panel
 
 
+@row(83)
+def _():
+    # NO-CLONE3, FINDING 5 (master too): ctrl+g opens with the page number
+    # selected, so typing replaces it. The panel as the rig saw it: the text
+    # there, the caret at its end. Revert: no selection.
+    path, view, viewer, other = cloned("c6b goto.pdf")
+    real_show = PANELS.show
+
+    def caret_at_the_end(*args, **kwargs):
+        widget = real_show(*args, **kwargs)
+        del widget.selection[:]
+        widget.selection.append(sublime.Region(widget.size()))
+        return widget
+    PANELS.show = caret_at_the_end
+    try:
+        P.PdfPaneGotoPageCommand(view).run(None)
+    finally:
+        del PANELS.show
+    widget = PANELS.widgets[-1]
+    check("row 83 (FINDING 5) Go to page: the number selected, so what he "
+          "types replaces it", widget.text == "1"
+          and [(r.a, r.b) for r in widget.sel()] == [(0, len(widget.text))],
+          repr((widget.text, [(r.a, r.b) for r in widget.sel()])))
+    PANELS.cancel()
+    sublime.drain()
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
