@@ -3493,6 +3493,8 @@ class PdfPaneZoomCommand(PdfPaneBase):
             # so in a clone the buffer's zoom becomes the clone's width over
             # the tab's: they fill the clone -- about: target_width keeps its
             # margin (W6) -- and are that much wider or narrower in the tab.
+            # The pad stays the tab's, so a narrower clone shows them shifted
+            # and cut off at the right (PLAN, the numbers).
             return place.viewport_extent()[0] \
                 / float(viewer.tab_place.viewport_extent()[0])
         image_height = viewer.layout.page_size(place.current_page())[1]

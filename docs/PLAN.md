@@ -582,7 +582,10 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   `viewer.place(self.view)`; the clone's menu is the tab's whole menu (`PdfPane Clone Context` is gone); Discard is the
   buffer's (call 34); ctrl+s in a clone is the tab's refusal or save, its read-back through the tab (V8); Extract text and
   Export PNG read the clone's page; Fit to width in a clone sets the buffer's zoom to the clone's width over the tab's
-  (**X-CLONE-FIT**, about: the margin, W6); diagnostics say "run this in the PDF's own tab". **Find per view:** the search and
+  (**X-CLONE-FIT**: the number fits, within target_width's margin, W6; the eye does not. The centring pad is one value for the
+  buffer's one phantom set, and it stays the tab's, so no pad suits a narrower clone: NO-CLONE3 (m+), clone 463 px, tab 845 px,
+  zoom 0.548, the page 447 px, pad 199: the page starts 114 px into the clone and 348 of its 447 px show, over a sideways
+  scrollbar. The tab keeps its centring; the pad taken from the narrowest view would give that up); diagnostics say "run this in the PDF's own tab". **Find per view:** the search and
   its hits are the buffer's; the decoys sit on `_SharedBuffer`, laid for one view (`owns_suffix(view)` at all six gates), the
   step and its reveal are the stepping place's, a repair relays for the view it took the line from, a splice reaches every
   place's wiring (W1) and runs through the owner's view (W3). **Dress and status (F-DRESS, F-STATUS):** `y_everywhere` puts
