@@ -5215,8 +5215,7 @@ class Viewer:
         panel.run_command("pdf_pane_replace", {"text": body})
         panel.set_read_only(True)
         # `replace` leaves the selection over what it wrote, so the note
-        # arrived looking highlighted -- reported 2026-08-28, and the same
-        # shape as the note prompt arriving fully selected. This is a
+        # arrived looking highlighted -- reported 2026-08-28. This is a
         # reading surface: nothing is selected until the reader selects it.
         panel.sel().clear()
         panel.settings().set("word_wrap", True)

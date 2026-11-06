@@ -2516,8 +2516,8 @@ class Prompt:
         """ctrl+f while the prompt is already up.
 
         Without this, ctrl+f in the prompt opens SUBLIME's find panel: our
-        binding for it is gated on setting.pdf_pane, which is a setting of
-        the PDF TAB, and the focused view is the widget. Re-showing selects
+        binding for it is gated on setting.pdf_pane_view, which is a setting of
+        the PDF's views, and the focused view is the widget. `open` selects
         the query, which is what ctrl+f does everywhere else in the editor.
         """
         viewer = self.viewer()

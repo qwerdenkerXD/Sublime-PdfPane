@@ -614,9 +614,10 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   saves, each with `buffer_is_ours` False, so the size question answered and the half-line question never had to, though it
   holds row 81's other window. Why this loop jumped at 9 of 120 against NO-CLONE3's 1 of 23 is not measured.
   **Input panels (the rig, 4215, 2026-11-06).** A panel opens with its caret at the end and nothing selected: a bare panel,
-  Export's path, Print's range, Find's fallback prompt (forced there, not typed into). So a typed character was added to a page
-  number or a query. `V.select_panel_text` selects Go to page's number and the prompt's query, at an open and at ctrl+f; a mode
-  key reopens the prompt with the caret kept, because his next letter goes on his query. Export's path and Print's range stay as
+  Export's path, Print's range, Find's fallback prompt. So a typed character was added to a page number or a query.
+  `V.select_panel_text` selects Go to page's number and the prompt's query, at an open and at ctrl+f; a mode key reopens the
+  prompt keeping whatever stands there, a selection or a caret (rig on 0648453, 4215 and 4213, 3/3: "the" open, alt+r, x gives
+  "x"; a typed "the", alt+r, x gives "thex"). A re-shown panel keeps its old caption, so `[regex]` and `[case]` are not seen. Export's path and Print's range stay as
   they are. A note keeps its caret at the end whatever the panel gives (the report of 2026-08-28).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
