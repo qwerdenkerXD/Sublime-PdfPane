@@ -3189,36 +3189,73 @@ def _():
     # (the poll is on the async thread). Those rows are the bytes' lines,
     # all above the clone's y, so the clone reads as the last page, poll
     # keeps that as its last_anchor, and the repair puts the clone there.
-    # The tab reads no rows, so it cannot do this. Revert: the reading kept.
-    path, view, viewer, other = cloned("c6b far save.pdf", marks=1)
-    far = viewer.place(other)
-    page = 40
-    other.y = far.from_layout(viewer.layout.page_top(page))
-    run_for(300)
-    before = other.y
-    real_ours = viewer.buffer_is_ours
-    read_model = globals()["read_into"]
-    standing = []
+    # The tab reads no rows, so it cannot do this. The second pass plants what
+    # the rig read a moment after that (113952, save 0): the last row back at
+    # its page's y, the bytes still in the buffer, so only the size question
+    # tells. Reverts: the reading kept; rows_laid without the size question.
+    def far_clone_saved(name, last_row_laid_after_the_read):
+        path, view, viewer, other = cloned(name, marks=1)
+        far = viewer.place(other)
+        page = 40
+        other.y = far.from_layout(viewer.layout.page_top(page))
+        run_for(300)
+        before = other.y
+        real_ours = viewer.buffer_is_ours
+        real_read = far.to_layout
+        real_line_top = V._line_top
+        read_model = globals()["read_into"]
+        standing = []
+        read = []
 
-    def read_under_a_poll(*args, **kwargs):
-        read_model(*args, **kwargs)
-        if standing or real_ours():
-            return                      # one read, its bytes in the buffer
-        standing.append(True)
-        asked = []
+        def rows_read(y):
+            answer = real_read(y)
+            read.append(answer)
+            return answer
 
-        def size_read_before_the_bytes():
-            asked.append(1)
-            return True if len(asked) == 1 else real_ours()
-        viewer.buffer_is_ours = size_read_before_the_bytes
-        viewer.poll()
-        del viewer.buffer_is_ours
-    globals()["read_into"] = read_under_a_poll
-    try:
-        ctrl_s(other)
-        run_for(2500)                   # the repair, then the read-back's end
-    finally:
-        globals()["read_into"] = read_model
+        def line_top(of_view, line):
+            if read and of_view.id() == other.id() \
+                    and line == viewer.n_pages() - 1:
+                return viewer.layout.offsets()[line]
+            return real_line_top(of_view, line)
+
+        def read_under_a_poll(*args, **kwargs):
+            read_model(*args, **kwargs)
+            if standing or real_ours():
+                return                  # one read, its bytes in the buffer
+            standing.append(True)
+            asked = []
+
+            def size_read_before_the_bytes():
+                asked.append(1)
+                return True if len(asked) == 1 else real_ours()
+            viewer.buffer_is_ours = size_read_before_the_bytes
+            if last_row_laid_after_the_read:
+                far.to_layout, V._line_top = rows_read, line_top
+            try:
+                viewer.poll()
+            finally:
+                del viewer.buffer_is_ours
+                V._line_top = real_line_top
+                far.__dict__.pop("to_layout", None)
+        globals()["read_into"] = read_under_a_poll
+        try:
+            ctrl_s(other)
+            run_for(2500)               # the repair, then the read-back's end
+        finally:
+            globals()["read_into"] = read_model
+        return (viewer, other, far, page, standing, before,
+                not last_row_laid_after_the_read or read)
+
+    viewer, other, far, page, standing, before, planted = far_clone_saved(
+        "c6b far save laid.pdf", True)
+    check("row 81 (FINDING 2) the last row laid again over the bytes: only "
+          "the size tells, and the far clone stays on its page",
+          standing and planted and viewer.buffer_is_ours()
+          and abs(other.y - before) < 1.0 and far.current_page() == page,
+          repr((standing, len(planted), other.y, before, far.current_page())))
+    fresh()
+    viewer, other, far, page, standing, before, planted = far_clone_saved(
+        "c6b far save.pdf", False)
     check("row 81 (FINDING 2) a poll under the read-back's landing: the far "
           "clone stays on its page", standing and viewer.buffer_is_ours()
           and abs(other.y - before) < 1.0 and far.current_page() == page,
@@ -3323,6 +3360,30 @@ def _():
           repr([(r.a, r.b) for r in PANELS.widgets[-1].sel()]))
     PANELS.cancel()
     sublime.drain()
+
+
+@row(84)
+def _():
+    # 842b6c1's guard: a hand-over takes the heir's point only from pages
+    # there are: reading a clone's rows in an empty layout raises, inside the
+    # on_pre_close that has the heir still to attach. The place comes back
+    # either way (its Back). Reverts: the layout alone; no question.
+    path, view, viewer, other = cloned("c6b heir guard.pdf")
+    laid, place = viewer.layout, viewer.place(other)
+    viewer.layout = type(laid)([])
+    other.settings().erase("pdf_pane_anchor")
+    taken = viewer.taken_place(other)
+    check("row 84 an empty layout: the place back, no point left",
+          taken is place and other.settings().get("pdf_pane_anchor") is None,
+          repr(other.settings().get("pdf_pane_anchor")))
+    viewer.places[other.id()] = place
+    viewer.layout = None
+    taken = viewer.taken_place(other)
+    check("row 84 no layout: the place back, no point left",
+          taken is place and other.settings().get("pdf_pane_anchor") is None,
+          repr(other.settings().get("pdf_pane_anchor")))
+    viewer.places[other.id()] = place
+    viewer.layout = laid
 
 
 # ------------------------------------------------------------------------ run

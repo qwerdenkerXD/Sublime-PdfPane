@@ -1525,9 +1525,11 @@ class Place:
         rows are read off the view, and from the async thread a poll can
         read them over a read-back's bytes, or before write_buffer's push,
         when every line lies above a far clone's y and it reads as the last
-        page -- which the repair then put it on (NO-CLONE3, FINDING 2, 1 of
-        23 saves). The tab's place reads no rows. Half the Layout's last
-        line: a clone's rows are its own, never that far from the tab's."""
+        page -- which the repair then put it on (NO-CLONE3, FINDING 2; the
+        road and its numbers: PLAN). The size first: the rig saw the last
+        row back at its page's y with the bytes still in the buffer. The
+        tab's place reads no rows. Half the Layout's last line: a clone's
+        rows are its own, never that far from the tab's."""
         if self.tab:
             return True
         viewer = self.viewer
