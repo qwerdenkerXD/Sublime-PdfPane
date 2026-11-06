@@ -89,6 +89,15 @@ save refusal. Two consequences reach ordinary reading:
       nothing of ours. With the find panel open and the focus in the tab,
       the first escape clears the highlights and leaves the panel open, and
       a second closes it; with the focus in the panel, one escape does both.
+- [ ] **Space, on your own keyboard.** The rig sends the key through
+      AutoHotkey; only your keyboard says it holds there. In a PDF tab press
+      space, then shift+space, then type a space in the find panel. **Working:**
+      space scrolls a screen down, shift+space comes back, and the find panel
+      takes the blank as text. **Log:** none.
+- [ ] **ctrl+g, on your own keyboard.** On a page with two digits or more,
+      press ctrl+g and type 150. **Working:** the number shows selected when
+      the panel opens, the field reads 150, and enter lands on page 150.
+      **Log:** none.
 - [ ] **Does right-click-to-focus become reflex?** Live with it a few days.
       A left click reaches us only through an anchor, so the alternatives
       are the margin strip (one block to put back) or a wider page gap —

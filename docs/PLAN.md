@@ -566,7 +566,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   for no password: the line is on the tab). **X-HEIR-REDRAW** (on *Nein* or *Ja* with a clone open, the old Viewer's close erases
   its pages from both views, so the clone shows placeholders until the heir's Viewer renders). The menu write replaces any
   other `context_menu` the clone holds, another package's or his own (rare, declared).
-- **Every view a full view (C6b, 2026-11-05; design v4.3.1 §2.6a-c; branch `clones2`; NO-CLONE3 passed on f6499ec).** His
+- **Every view a full view (C6b, 2026-11-05; design v4.3.1 §2.6a-c; branch `clones2`; NO-CLONE3 passed on f6499ec; fixes on 842b6c1).** His
   decision 2026-11-05: in a clone every PdfPane feature does what it does in the tab, acting on the view he is in; the buffer's
   things stay shared (the marks and their undo, saves, the pages, zoom and colours, the search's hits). **Places:** a `Place`
   per view inside the buffer's one Viewer holds that view's own state -- where it is, its pending restore, its selection park,
@@ -596,13 +596,28 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   `tests/clone_scan.py`, `tests/clone_inventory.txt`): every reader of a view's state is inventoried by (file, function, kind,
   what) with its class, and four shapes are forbidden outright (a Viewer reading its view's viewport, selection or status
   itself; a per-view field read on a Viewer but through a place; `for_view` outside the T, B and N rows; the Viewer's view
-  aliased). Rows 61-63, 70-78 of `native_probe.py`, findui_probe's C6b section, nav_probe's call-40 check. **Residues:**
+  aliased). Rows 61-63, 70-84 of `native_probe.py`, findui_probe's C6b section, nav_probe's call-40 check. **Residues:**
   X-CLONE-WIDTH, X-CLONE-FIT, X-CLONE-FWD (forward search lands in the tab), X-CLONE-FONT (a `font_size` he sets on the clone
   alone: the titles read the tab's line height), X-CLONE-FIND-INDEX (the current hit is the buffer's), X-FIND-TWO-WINDOWS;
   X-CLONE-KEYS-WAIT, taken: a kept tab's clone is blank and its keys do nothing, live and restored (NO-CLONE3 (b)); X-CLONE-UNDO-LOAD,
   X-CLONE-LOCKED, X-CLONE-WINDOW, X-HEIR-REDRAW stay. X-CLONE-NAV, -MENU and -STATUS are gone, and X-CLONE-FIND-BUTTONS, which
   NO-CLONE3 (e) did not show: the panel's Find and Find Prev step a far clone. A plain left click on a page's paper still
   focuses no view (his open item, Q-F: later).
+  **A far clone's jump at a save (NO-CLONE3, FINDING 2).** ctrl+s in a far clone could put it elsewhere: 9 of 120 saves at
+  f6499ec (3 of 60 on 4213, 6 of 60 on 4215), 0 of 210 at 842b6c1 (90 on 4213, 120 on 4215), y 217285 after each and the same
+  pixels in all 210 shots. Its road, read on the rig's 5 ms track: with the read-back's bytes in the buffer (5.37-5.40 MB,
+  55955-57005 rows, the last page's row at 6066 or 363197, y still 217285) the async thread's poll reads the clone's rows, far
+  from the Layout; `last_anchor` takes that page; the buffer goes back to 337 lines; only then the repair moves the clone,
+  130-650 ms later, to where the read pointed (363198 lands there, 272562 on 272561; 440731 read past the end, then 363198,
+  landed on the exact bottom, 363288, which is the clamp by inference). `Place.rows_laid`, asked after the read, keeps the last good
+  reading while the rows are no pages: at 842b6c1 33 such reads still came and moved nothing, `rows_laid` False 260 times over 90
+  saves, each with `buffer_is_ours` False, so the size question answered and the half-line question never had to, though it
+  holds row 81's other window. Why this loop jumped at 9 of 120 against NO-CLONE3's 1 of 23 is not measured.
+  **Input panels (the rig, 4215, 2026-11-06).** A panel opens with its caret at the end and nothing selected: a bare panel,
+  Export's path, Print's range, Find's fallback prompt (forced there, not typed into). So a typed character was added to a page
+  number or a query. `V.select_panel_text` selects Go to page's number and the prompt's query, at an open and at ctrl+f; a mode
+  key reopens the prompt with the caret kept, because his next letter goes on his query. Export's path and Print's range stay as
+  they are. A note keeps its caret at the end whatever the panel gives (the report of 2026-08-28).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed
