@@ -263,6 +263,21 @@ class TestNoKeyInAPdfTabMovesACaret(unittest.TestCase):
         "end": {"to": "end"},
     }
 
+    def test_the_space_bar_is_bound_as_a_blank(self):
+        """NO-CLONE3, FINDING 3: "space" never fires for the key, on 4213
+        and 4215, while a binding on " " does, and shift+space does."""
+        for name in OS_KEYMAPS:
+            self.assertFalse([b for b in keymap(name)
+                              if b.get("keys") == ["space"]], name)
+            found = [b for b in keymap(name) if b.get("keys") == [" "]]
+            self.assertEqual(len(found), 1, name)
+            self.assertEqual(found[0].get("command"), "pdf_pane_scroll", name)
+            self.assertEqual(found[0].get("args"),
+                             {"by": "viewport", "amount": 0.92}, name)
+            self.assertEqual(found[0].get("context"),
+                             [{"key": "setting.pdf_pane_view",
+                               "operand": True}], name)
+
     def test_every_os_keymap_scrolls_with_all_eight(self):
         for name in OS_KEYMAPS:
             for key, args in self.NAVIGATION.items():
@@ -1081,7 +1096,7 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
     def test_every_key_in_the_table_is_bound_where_its_row_says(self):
         """On Windows and Linux, whose keys the table names; macOS has a
         sentence of its own under it. A row about the PDF tab needs a
-        binding gated on `setting.pdf_pane`; a row that says "with the
+        binding gated on `setting.pdf_pane_view`; a row that says "with the
         focus in the find field" needs one gated on `panel_has_focus`, or
         is one of Sublime's own toggles there."""
         tab = {"key": "setting.pdf_pane_view", "operand": True}
@@ -1090,8 +1105,11 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
             for keys, action in self.rows_of_the_table():
                 in_field = self.IN_THE_FIELD in action
                 for key in keys:
+                    # The table names the space bar; its binding is " "
+                    # (NO-CLONE3, FINDING 3).
+                    bound = " " if key == "space" else key
                     contexts = [e.get("context", []) for e in entries
-                                if e.get("keys") == [key]]
+                                if e.get("keys") == [bound]]
                     if in_field and key in self.SUBLIMES_OWN_IN_THE_FIELD:
                         continue
                     if in_field:

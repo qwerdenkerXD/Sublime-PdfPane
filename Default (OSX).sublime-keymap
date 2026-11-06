@@ -165,8 +165,11 @@
         "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
-        // Just under a full screen, so a line of context carries over.
-        "keys": ["space"], "command": "pdf_pane_scroll",
+        // Just under a full screen, so a line of context carries over. " ",
+        // not "space": a binding on "space" never fires for the key, on 4213
+        // and 4215 alike (NO-CLONE3, FINDING 3; master too), while shift+space
+        // does, and one on " " fires on both.
+        "keys": [" "], "command": "pdf_pane_scroll",
         "args": {"by": "viewport", "amount": 0.92},
         "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
