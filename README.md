@@ -169,6 +169,11 @@ gives back Sublime's own text view of the PDF. Do not save that view: a save,
 even with no edit, rewrites the PDF from the text and can break it, which is
 what Sublime does to any binary file it shows as text, with or without PdfPane.
 
+A PDF you open from the side bar (a click, a right click, or one file of a shift
+or ctrl selection) opens as a tab: Sublime cannot keep a PDF as a preview,
+because showing its pages changes the tab. A file named `.pdf` that PdfPane
+cannot open stays Sublime's own view, in the same place.
+
 Inside a PdfPane tab:
 
 | Key | Action |

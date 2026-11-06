@@ -787,6 +787,30 @@ between are your hands.
       pages and its mark through every route, and the PDF's sha moves only
       at the save that writes the mark.
 
+## 11. Native opening — new, 2026-11-07
+
+Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
+beside a `.tex`, *Open as Text* and back, an encrypted PDF by a click with
+Escape, and Split View with marks.
+
+- [ ] **A preview stays a tab.** Click a PDF in the side bar, then a `.txt`.
+      **Working:** the PDF stays as a tab, as the README says.
+- [ ] **A file that is not a PDF.** Click `not-a-pdf.pdf`. **Working:** Sublime's
+      own view at that place, with a blank moment first and no error box. With
+      a shift+click beside a `.tex`, both stay side by side.
+- [ ] **A right click on an encrypted PDF.** **Working:** the prompt comes under
+      the menu; Escape closes the menu, Escape again the prompt.
+- [ ] **Two groups.** With the `.tex` in one group and the PDF in the other, right
+      click the PDF in the side bar. **Working:** *Open as Text* is there and
+      opens in the PDF's group.
+- [ ] **Auto-open off.** A 5 MB PDF by a click. **Working:** it stays Sublime's
+      view, with no pages and no refused save.
+- [ ] **An encrypted PDF open as bytes.** *Open in PdfPane* asks first. **Working:**
+      Escape leaves the text as it was.
+- [ ] **Forward search while a build writes the PDF.** **Working:** no second tab
+      left behind, and your cursor stays in the `.tex`.
+- [ ] **Report:** any frame of text before pages, on any route.
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI
