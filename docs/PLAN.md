@@ -566,7 +566,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   for no password: the line is on the tab). **X-HEIR-REDRAW** (on *Nein* or *Ja* with a clone open, the old Viewer's close erases
   its pages from both views, so the clone shows placeholders until the heir's Viewer renders). The menu write replaces any
   other `context_menu` the clone holds, another package's or his own (rare, declared).
-- **Every view a full view (C6b, 2026-11-05; design v4.3.1 §2.6a-c; branch `clones2`; a candidate until NO-CLONE3).** His
+- **Every view a full view (C6b, 2026-11-05; design v4.3.1 §2.6a-c; branch `clones2`; NO-CLONE3 passed on f6499ec).** His
   decision 2026-11-05: in a clone every PdfPane feature does what it does in the tab, acting on the view he is in; the buffer's
   things stay shared (the marks and their undo, saves, the pages, zoom and colours, the search's hits). **Places:** a `Place`
   per view inside the buffer's one Viewer holds that view's own state -- where it is, its pending restore, its selection park,
@@ -599,8 +599,9 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   aliased). Rows 61-63, 70-78 of `native_probe.py`, findui_probe's C6b section, nav_probe's call-40 check. **Residues:**
   X-CLONE-WIDTH, X-CLONE-FIT, X-CLONE-FWD (forward search lands in the tab), X-CLONE-FONT (a `font_size` he sets on the clone
   alone: the titles read the tab's line height), X-CLONE-FIND-INDEX (the current hit is the buffer's), X-FIND-TWO-WINDOWS;
-  X-CLONE-FIND-BUTTONS and X-CLONE-KEYS-WAIT only if NO-CLONE3 (e) and (b) show them; X-CLONE-UNDO-LOAD, X-CLONE-LOCKED,
-  X-CLONE-WINDOW, X-HEIR-REDRAW stay. X-CLONE-NAV, -MENU and -STATUS are gone. A plain left click on a page's paper still
+  X-CLONE-KEYS-WAIT, taken: a kept tab's clone is blank and its keys do nothing, live and restored (NO-CLONE3 (b)); X-CLONE-UNDO-LOAD,
+  X-CLONE-LOCKED, X-CLONE-WINDOW, X-HEIR-REDRAW stay. X-CLONE-NAV, -MENU and -STATUS are gone, and X-CLONE-FIND-BUTTONS, which
+  NO-CLONE3 (e) did not show: the panel's Find and Find Prev step a far clone. A plain left click on a page's paper still
   focuses no view (his open item, Q-F: later).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside

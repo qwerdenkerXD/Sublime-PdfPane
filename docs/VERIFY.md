@@ -558,6 +558,12 @@ build 4200 called it New View into File).
       last owns the hidden line; in the other, F3, enter or a keystroke in
       its field takes it back, and only its buttons do nothing until then.
       Tell me whether that ever matters to you. **Log:** none.
+- [ ] **A clone in a second window: find and Back.** The rig cannot drive this
+      one. Drag a clone to a second window and scroll it far from the tab.
+      There, search with ctrl+f, press enter and F3, then follow a link and
+      press alt+left. **Working:** each step moves the view in the second
+      window, its status bar names its own page, the tab stays where it was,
+      and Back returns to the page the link left. **Log:** no traceback.
 
 ### 8j. The generated scheme files, deleted
 
