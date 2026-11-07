@@ -904,6 +904,14 @@ class TestFixturesArePresent(unittest.TestCase):
         for pdf in list(PAGE_COUNTS) + [TRUNCATED]:
             self.assertTrue(os.path.isfile(pdf), pdf)
 
+    def test_and_copy_image_s(self):
+        """Row 1.2: Copy > Image's, built by build-picture-fixtures.py, and
+        the one input it does not make."""
+        for name in ("pictures.pdf", "slow.pdf", "deeparr.pdf",
+                     "pictures-alpha.jp2"):
+            self.assertTrue(os.path.isfile(os.path.join(FIXTURES, name)),
+                            name)
+
     def test_truncated_is_a_prefix_of_slides(self):
         with open(TRUNCATED, "rb") as f:
             head = f.read()
