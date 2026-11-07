@@ -2134,8 +2134,9 @@ class Viewer:
         # screen (sync_wanted), the render worker's failed pages, the
         # pages in flight, a stopped job's pages to ask one by one, the
         # time a page waits until after the machine's stop, the running
-        # job's runner, whether the index is building, and whether a reload
-        # is reading the document again (from _drop_text to _reloaded).
+        # job's runner, whether the index is building, whether a reload is
+        # reading the document again (from _drop_text to _reloaded), and
+        # how many text jobs are done and not yet delivered.
         self.pictures = {}
         self._scan_order = []
         self._scan_on_screen = set()
@@ -2146,6 +2147,7 @@ class Viewer:
         self._scan_runner = None
         self._index_busy = False
         self._scan_reading = False
+        self._deliveries_owed = 0     # text jobs done, not yet delivered
         # The query the worker should use, published with search_gen under
         # text_cond as one unit. Reading it off self.search would be two
         # separate loads of an attribute the UI thread rebinds, which can
@@ -4386,7 +4388,7 @@ class Viewer:
         # Last, and only when the index is not building: Copy > Image's
         # scan is idle work that most readers never use (C30). Any text job
         # queued while it runs kills it (_preempt_scan).
-        if self._index_busy or self._scan_reading:
+        if self._index_busy or self._scan_reading or self._deliveries_owed:
             return None
         pages = self._scan_solo[:1] or self._scan_pages()
         if not pages:
@@ -4468,12 +4470,31 @@ class Viewer:
                 error = str(e) or e.__class__.__name__
             after = file_state(self.path)   # one stat after the read (0.2)
 
+            if job[0] != "pictures":
+                with self.text_cond:
+                    self._deliveries_owed += 1
             sublime.set_timeout(
                 lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error,
                 v=version, a=after:
-                    self.deliver_text(g, s, j, p, e, v, a), 0)
+                    self._delivered(g, s, j, p, e, v, a), 0)
             with self.text_cond:
                 self._text_wake = True
+
+    def _delivered(self, doc_gen, search_gen, job, payload, error,
+                   version=None, after=None):
+        """deliver_text, and then the scan may run: a text job's delivery
+        often queues the next one (a chunk the next chunk, a failed batch
+        its pages one by one), and a scan job taken before it lands would be
+        killed by it -- the gap before a delivery is not idle (C30)."""
+        try:
+            self.deliver_text(doc_gen, search_gen, job, payload, error,
+                              version, after)
+        finally:
+            if job[0] != "pictures":
+                with self.text_cond:
+                    self._deliveries_owed -= 1
+                    self._text_wake = True
+                    self.text_cond.notify()
 
     def _read_pictures(self, pages, runner):
         """One scan job: (the file's identity before the run, what the

@@ -15,7 +15,7 @@ through the job's own KillableRunner, killable as mutool is.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 picture_scan_probe.py [ROW ...]
 
-ROW is 1-15, for rows 4.1-4.15.
+ROW is 1-16, for rows 4.1-4.16 (4.16 added by the build, see its row).
 """
 import contextlib
 import os
@@ -37,6 +37,9 @@ import PdfPane.core.pictures as pictures        # noqa: E402
 
 PICTURES = os.path.join(REPO, "tests", "fixtures", "pictures.pdf")
 SLOW = os.path.join(REPO, "tests", "fixtures", "slow.pdf")
+# What another program writes over the tab's file in rows 4.5 and 4.14:
+# three pages of text, no image, quick to scan.
+PLAIN = os.path.join(REPO, "tests", "fixtures", "outline.pdf")
 SETTINGS = sublime.load_settings("PdfPane.sublime-settings")
 
 
@@ -268,7 +271,7 @@ def _():
             path, view, viewer = opened("a swap.pdf")
             check("row 4.5 the first job is in flight",
                   wait_for(lambda: first, 20), repr(calls.jobs))
-            replace_file(path, SLOW)
+            replace_file(path, PLAIN)
             gate.set()
             wait_for(lambda: not viewer._scan_inflight.intersection(
                 [p - 1 for p in first[0]]), 20)
@@ -554,7 +557,7 @@ def _():
         with scanning(held) as calls:
             path, view, viewer = opened("no reload.pdf")
             wait_for(lambda: first, 20)
-            replace_file(path, SLOW)
+            replace_file(path, PLAIN)
             gate.set()
             page = first[0][0] - 1
             deadline = time.time() + 20
@@ -603,6 +606,40 @@ def _():
                   repr(states))
     finally:
         SETTINGS.erase("prefetch_pages")
+
+
+@row(16)
+def _():
+    # 4.16 (added) the moment between a text job and its delivery is not
+    # idle either: a find's batch that fails is asked again one page at a
+    # time by its delivery, and a scan job taken before it lands would be
+    # killed by it. The stand-in for stext fails any XML batch of several
+    # pages, as a page mutool cannot parse makes it fail (hits_probe's).
+    real_stext = REAL.stext
+
+    def one_by_one(path, pages, form="json", **kwargs):
+        if form == "xml" and len(pages) > 1:
+            raise R.RendererError("mutool: cannot parse page %d" % pages[0])
+        return real_stext(path, pages, form, **kwargs)
+    BACKEND.stext = one_by_one
+    try:
+        with scanning() as calls:
+            path, view, viewer = opened("a failed batch.pdf")
+            settled(viewer)
+            jobs = Jobs(viewer)
+            with viewer.text_cond:
+                viewer.pictures.pop(0, None)
+                viewer.pictures.pop(1, None)
+                viewer.start_search("Body")
+            wait_for(lambda: jobs.kinds().count("xml") >= 2
+                     and 0 in viewer.pictures, 30)
+            settled(viewer)
+            check("row 4.16 the batch failed and was asked page by page",
+                  jobs.kinds().count("xml") >= 3, repr(jobs.kinds()))
+            check("row 4.16 no scan job killed by the delivery's own work",
+                  not calls.cancelled(), repr(calls.answers))
+    finally:
+        del BACKEND.stext
 
 
 # ------------------------------------------------------------------------ run
