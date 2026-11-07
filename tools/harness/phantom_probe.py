@@ -97,6 +97,7 @@ class FakeView(Phantoms):
 class FakeBackend:
     name = "mupdf"
     supports_invert = supports_tint = supports_links = supports_stext = True
+    supports_pictures = False    # no scan: Copy > Image is not this probe's
     speed_factor = 1.0
 
 

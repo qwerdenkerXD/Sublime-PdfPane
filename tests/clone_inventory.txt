@@ -453,6 +453,7 @@ core/viewer.py:3500	Viewer._tighten_titles	viewer.self.view	is_valid	T	the Viewe
 core/viewer.py:3502	Viewer._tighten_titles	viewer.self.view	layout_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
 core/viewer.py:3547	Viewer.sync_wanted	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3674	Viewer._run	timer.any	lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data, e	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:3721	Viewer._offer_scan	timer.any	self._wake_scan	N	the buffer's scan job: wakes the text worker, bound to no view (design v4 3.8)
 core/viewer.py:3728	Viewer.deliver	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3918	Viewer._run_text	timer.any	lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error: s	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:3966	Viewer.deliver_text	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's

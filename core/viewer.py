@@ -55,6 +55,7 @@ from . import host as sublime
 from . import overlay
 from . import declined
 from . import pdftext
+from . import pictures
 from .layout import Layout, next_index_chunk, page_priority
 from . import savenet
 from . import scheme
@@ -104,6 +105,15 @@ INDEX_CHUNK = 64
 # proposed 204 pages of which 183 had no real hits, 45 of them consecutive --
 # one request each would be five seconds of silence on a single keypress.
 XML_BATCH = 8
+
+# Copy > Image's scan (design v4.1 on v4, 2.1): pages per job, on screen
+# first, as a render batch is; and how long a page waits after a stop that
+# was the machine's -- a tool that did not start, a kill -- before it is
+# asked again (M1, C31). A job is one process start, about 0.45 s on a large
+# document (M3), so it runs only when the text worker has nothing else to
+# do and the index is not building (C30).
+SCAN_BATCH = 8
+SCAN_RETRY = 5.0
 
 # Every hit, and the one under the cursor. Alpha is what makes these usable:
 # an opaque band would hide the word it marks.
@@ -2064,7 +2074,9 @@ class Viewer:
         self.search = None          # pdftext.SearchSession, or None
         self.search_gen = 0         # stamps text requests; bumped per query
         self.doc_gen = 0            # bumped by reload/close
-        self.index_state = "absent"  # absent | building | complete | failed
+        # absent | building | complete | failed; through index_state, which
+        # publishes it to the text worker (_index_busy, the scan, C30)
+        self._index_state = "absent"
         # The chunks delivered (chunk numbers), in whatever order the pick
         # chose: the index is complete when every chunk is in it. Its own
         # set, not derived from index_probes, because C-11 sets "absent"
@@ -2113,6 +2125,27 @@ class Viewer:
         # asked for alongside.
         self._xml_solo = []
         self._xml_inflight = set()
+        # Copy > Image's scan (design v4.1 on v4, 2.1, C30): where each
+        # page's pictures are, 0-based page -> pictures.Scanned or
+        # pictures.Failed (absent: not scanned yet). The buffer's, so one
+        # scan serves every view. Written on the UI thread under text_cond,
+        # which the worker reads it under. The rest is the scan's queue,
+        # also under text_cond: the wanted pages best first and the ones on
+        # screen (sync_wanted), the render worker's failed pages, the
+        # pages in flight, a stopped job's pages to ask one by one, the
+        # time a page waits until after the machine's stop, the running
+        # job's runner, whether the index is building, and whether a reload
+        # is reading the document again (from _drop_text to _reloaded).
+        self.pictures = {}
+        self._scan_order = []
+        self._scan_on_screen = set()
+        self._scan_render_failed = set()
+        self._scan_inflight = set()
+        self._scan_solo = []
+        self._scan_retry = {}
+        self._scan_runner = None
+        self._index_busy = False
+        self._scan_reading = False
         # The query the worker should use, published with search_gen under
         # text_cond as one unit. Reading it off self.search would be two
         # separate loads of an attribute the UI thread rebinds, which can
@@ -2754,6 +2787,7 @@ class Viewer:
             self.cond.notify_all()
         with self.text_cond:
             self._text_stopped = True
+            self._preempt_scan()        # its mutool too (M6)
             self.text_cond.notify_all()
 
     def _erase_through_the_buffer(self):
@@ -2797,6 +2831,24 @@ class Viewer:
             self.close()
 
     # -- geometry ----------------------------------------------------------
+
+    @property
+    def index_state(self):
+        return self._index_state
+
+    @index_state.setter
+    def index_state(self, state):
+        """Every move of the index's state, wherever it is made, and whether
+        it is "building" told to the text worker: a scan job is never taken
+        while the index builds, a gap between two chunks included (C30)."""
+        self._index_state = state
+        with self.text_cond:
+            busy = state == "building"
+            if self._index_busy and not busy:
+                # Idle now, as far as the index goes: the scan may start.
+                self._text_wake = True
+                self.text_cond.notify()
+            self._index_busy = busy
 
     def n_pages(self):
         return self.layout.n_pages() if self.layout else 0
@@ -3990,6 +4042,34 @@ class Viewer:
             self.cap = cap          # read here so the worker never touches
             self._wake = True       # the settings API
             self.cond.notify()
+            render_failed = set(self.failed)
+        # The scan's order is the render's, every view's pages on screen
+        # first: a far clone's pages are scanned as soon as it shows them.
+        # Published after self.cond is let go (text_cond comes first).
+        if self.backend.supports_pictures:
+            self._offer_scan(order, ranges, render_failed)
+
+    def _offer_scan(self, order, ranges, render_failed):
+        """The scan's queue from sync_wanted's order. The worker is woken
+        for it on the UI thread's next turn, not now: a load and a reload
+        call sync_wanted before they queue the links, the annotations, the
+        outline and the index, and a scan job taken in between would be
+        killed by the first of them -- a process started for nothing at
+        every open and every recompile (C30)."""
+        with self.text_cond:
+            self._scan_order = order
+            self._scan_on_screen = {page for first, last in ranges
+                                    for page in range(first, last + 1)}
+            self._scan_render_failed = render_failed
+            waiting = bool(self._scan_solo or self._scan_pages())
+        if waiting:
+            sublime.set_timeout(self._wake_scan, 0)
+
+    def _wake_scan(self):
+        with self.text_cond:
+            if self._scan_solo or self._scan_pages():
+                self._text_wake = True
+                self.text_cond.notify()
 
     def _on_screen(self):
         """Every page on screen in any view of the buffer, at the last
@@ -4303,7 +4383,46 @@ class Viewer:
             del self._xml_want[:len(pages)]
             self._xml_inflight.update(pages)
             return ("xml", pages, "want")
-        return None
+        # Last, and only when the index is not building: Copy > Image's
+        # scan is idle work that most readers never use (C30). Any text job
+        # queued while it runs kills it (_preempt_scan).
+        if self._index_busy or self._scan_reading:
+            return None
+        pages = self._scan_solo[:1] or self._scan_pages()
+        if not pages:
+            return None
+        del self._scan_solo[:len(pages) if self._scan_solo else 0]
+        self._scan_inflight.update(pages)
+        self._scan_runner = R.KillableRunner()
+        return ("pictures", pages, self._scan_runner)
+
+    def _scan_pages(self):
+        """Called with text_cond held. The pages of the next scan job: up to
+        SCAN_BATCH wanted pages not scanned, not failed, not in flight, not
+        the render's failed ones and not waiting -- the ones on screen on
+        their own, as _next_batch batches a render."""
+        now = time.monotonic()
+        pages = [page for page in self._scan_order
+                 if page not in self.pictures
+                 and page not in self._scan_inflight
+                 and page not in self._scan_render_failed
+                 and page not in self._scan_solo
+                 and self._scan_retry.get(page, 0.0) <= now]
+        on_screen = [page for page in pages if page in self._scan_on_screen]
+        if on_screen and len(on_screen) < len(pages):
+            pages = on_screen
+        return pages[:SCAN_BATCH]
+
+    def _preempt_scan(self):
+        """Called with text_cond held, where a text job is queued, and by
+        _drop_text and close(): the running scan job is killed, so no text
+        job waits for it longer than a kill (C30). Its pages go back
+        (_deliver_pictures); kill_all(0) waits for nothing, here on the
+        thread that queued."""
+        runner = self._scan_runner
+        if runner is not None:
+            runner.cancel()
+            runner.kill_all(wait=0)
 
     def _run_text(self):
         """The text thread. Never touches self.cond, never touches the view.
@@ -4341,6 +4460,8 @@ class Viewer:
                 elif job[0] == "outline":
                     payload = self.backend.outline(
                         self.path, password=self.password)
+                elif job[0] == "pictures":
+                    payload = self._read_pictures(job[1], job[2])
                 else:
                     payload = self._read_hits(job[1], query, flags)
             except Exception as e:
@@ -4353,6 +4474,20 @@ class Viewer:
                     self.deliver_text(g, s, j, p, e, v, a), 0)
             with self.text_cond:
                 self._text_wake = True
+
+    def _read_pictures(self, pages, runner):
+        """One scan job: (the file's identity before the run, what the
+        backend answered -- {page: state} or pictures.Stopped). The stat
+        comes first, as the render worker's does, so a file rewritten
+        during the run is caught at the delivery (V10)."""
+        try:
+            identity = savenet.identity(os.stat(self.path))
+        except OSError:
+            identity = None
+        found = self.backend.pictures(
+            self.path, [page + 1 for page in pages], page_count=self.n_pages(),
+            password=self.password, runner=runner)
+        return identity, found
 
     def _read_index(self, lo, hi):
         """One chunk of the cheap index. Parsed here, off the UI thread."""
@@ -4411,6 +4546,9 @@ class Viewer:
                 self.annots_state = "absent"
             elif job[0] == "outline":
                 self.outline_state = "absent"
+            elif job[0] == "pictures":
+                with self.text_cond:
+                    self._release_scan(job)
             return
 
         # Links carry no query, so the search stamp must not gate them.
@@ -4439,6 +4577,11 @@ class Viewer:
         if job[0] == "outline":
             if self._text_kept(job, version, after):
                 self._deliver_outline(payload, error)
+            return
+
+        # And the pictures.
+        if job[0] == "pictures":
+            self._deliver_pictures(job, payload, error)
             return
 
         # Neither does an index chunk: it describes the DOCUMENT, which is
@@ -4597,6 +4740,73 @@ class Viewer:
             self._queue_index_chunk()
         self._resume_step()
 
+    def _release_scan(self, job):
+        """Called with text_cond held: a scan job's pages are out of
+        flight, on every road its delivery takes (M2)."""
+        self._scan_inflight.difference_update(job[1])
+        if self._scan_runner is job[2]:
+            self._scan_runner = None
+
+    def _deliver_pictures(self, job, payload, error):
+        """A scan job's answer, on the UI thread (design v4.1 2.1):
+
+        * the document's own stop -- a password, an error the backend
+          raised -- fails the job's pages for this doc_gen (W3);
+        * a cancel puts them back as they were;
+        * the machine's stop makes them wait SCAN_RETRY (M1);
+        * any other stop of a job of several pages asks them again one per
+          job (_scan_solo, as _deliver_hits splits a walk), and of a
+          one-page job fails that page: it is the one (C33);
+        * an answer is kept only if the file is still the one the job's
+          stat found (savenet.same_file, V10), each page stamped with it.
+        """
+        pages = job[1]
+        identity, found = payload if payload is not None else (None, None)
+        current = None
+        if error is None and not isinstance(found, pictures.Stopped):
+            try:
+                current = os.stat(self.path)
+            except OSError:
+                pass
+        with self.text_cond:
+            self._release_scan(job)
+            if error is not None:
+                self._scan_failed(pages, error)
+            elif isinstance(found, pictures.Stopped):
+                if found.kind == pictures.Stopped.CANCEL:
+                    pass
+                elif found.machine_s:
+                    later = time.monotonic() + SCAN_RETRY
+                    for page in pages:
+                        self._scan_retry[page] = later
+                elif len(pages) > 1:
+                    self._scan_solo.extend(page for page in pages
+                                           if page not in self._scan_solo)
+                else:
+                    self._scan_failed(pages, found.reason)
+            elif current is not None and savenet.same_file(identity,
+                                                           current):
+                for page, state in found.items():
+                    state.identity = identity
+                    self.pictures[page - 1] = state
+                    if isinstance(state, pictures.Failed):
+                        self._scan_said(page - 1, state.reason)
+            self._text_wake = True
+            self.text_cond.notify()
+
+    def _scan_failed(self, pages, reason):
+        """Called with text_cond held: these pages are not scanned again
+        until the document changes (W3)."""
+        for page in pages:
+            failed = pictures.Failed(reason)
+            self.pictures[page] = failed
+            self._scan_said(page, reason)
+
+    def _scan_said(self, page, reason):
+        """Once per page per doc_gen: a failed page is never asked again."""
+        print("PdfPane: page %d of %s could not be scanned for pictures "
+              "(%s)" % (page + 1, os.path.basename(self.path), reason))
+
     def _deliver_hits(self, pages, payload, error):
         with self.text_cond:
             self._xml_inflight.difference_update(pages)
@@ -4620,6 +4830,7 @@ class Viewer:
                     for page in pages:
                         if page not in self._xml_solo:
                             self._xml_solo.append(page)
+                    self._preempt_scan()
                     self._text_wake = True
                     self.text_cond.notify()
                 # No _resume_step: the walk stays parked on the retries,
@@ -4678,6 +4889,7 @@ class Viewer:
         self._ensure_text_worker()
         with self.text_cond:
             self._outline_want = True
+            self._preempt_scan()
             self._text_wake = True
             self.text_cond.notify()
 
@@ -4689,6 +4901,7 @@ class Viewer:
         self._ensure_text_worker()
         with self.text_cond:
             self._links_want = True
+            self._preempt_scan()
             self._text_wake = True
             self.text_cond.notify()
 
@@ -4712,6 +4925,7 @@ class Viewer:
         with self.text_cond:
             self._annots_gen += 1
             self._annots_want = True
+            self._preempt_scan()
             self._text_wake = True
             self.text_cond.notify()
 
@@ -6731,6 +6945,7 @@ class Viewer:
             if self._index_taken is not None:
                 return
             self._index_want = (lo, hi)
+            self._preempt_scan()
             self._text_wake = True
             self.text_cond.notify()
 
@@ -6868,6 +7083,7 @@ class Viewer:
                     if (page not in self._xml_urgent
                             and page not in self._xml_inflight):
                         self._xml_urgent.append(page)
+                self._preempt_scan()
                 self._text_wake = True
                 self.text_cond.notify()
             read = len(session.candidates) - len(wanted)
@@ -6944,6 +7160,7 @@ class Viewer:
                     if (page not in self._xml_urgent
                             and page not in self._xml_inflight):
                         self._xml_urgent.append(page)
+                self._preempt_scan()
                 self._text_wake = True
                 self.text_cond.notify()
             # The step is outstanding: the index reads the walk's next
@@ -7164,6 +7381,7 @@ class Viewer:
                 if (page not in self._xml_want
                         and page not in self._xml_inflight):
                     self._xml_want.append(page)
+            self._preempt_scan()
             self._text_wake = True
             self.text_cond.notify()
 
@@ -7579,6 +7797,7 @@ class Viewer:
             # and says the failed line, which is true.
             self.index_state = "failed"
             self._resume_step()
+            self._scan_read()
             return
         self.unsay("pdfpane_err")
         self.warning = warning
@@ -7657,6 +7876,16 @@ class Viewer:
         # and the menu are built from. Rebuild rather than paint stale
         # rectangles.
         self._begin_index()
+        self._scan_read()
+
+    def _scan_read(self):
+        """The reload has queued what it reads of the document again: the
+        scan may follow them. Held from _drop_text to here, because a poll
+        in between would offer it before them (C30)."""
+        with self.text_cond:
+            self._scan_reading = False
+            self._text_wake = True
+            self.text_cond.notify()
 
     def _drop_text(self):
         """Forget everything derived from the document's text.
@@ -7695,6 +7924,16 @@ class Viewer:
             del self._xml_want[:]
             del self._xml_solo[:]
             self._xml_inflight.clear()
+            # And the pictures, all of the scan's queue, and its job: the
+            # delivery in flight lands on the old doc_gen and is dropped,
+            # so the in-flight set is cleared here (M2).
+            self._preempt_scan()
+            self._scan_reading = True       # until _reloaded has queued
+            self.pictures = {}
+            del self._scan_order[:]
+            del self._scan_solo[:]
+            self._scan_inflight.clear()
+            self._scan_retry.clear()
         for page in pages:
             self._html.pop(page, None)
 

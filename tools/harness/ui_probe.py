@@ -87,6 +87,7 @@ class StubBackend:
     name = "stub"
     supports_outline = supports_invert = supports_stext = True
     supports_tint = supports_links = True
+    supports_pictures = False    # no scan: Copy > Image is not this probe's
     speed_factor = 1.0
     def __init__(self, password=None):
         self.password = password; self.asked = []

@@ -91,6 +91,7 @@ class StubBackend:
     plain dict, as every backend did before Rendered existed."""
     name = "mupdf"
     supports_invert = supports_tint = supports_links = supports_stext = True
+    supports_pictures = False    # no scan: Copy > Image is not this probe's
     speed_factor = 1.0
 
     def __init__(self, fail, plain=False):
