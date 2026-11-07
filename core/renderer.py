@@ -46,10 +46,12 @@ import time
 import zlib
 
 try:
-    from . import printout          # inside the package
+    from . import pictures          # inside the package
+    from . import printout
     from . import savenet
 except ImportError:
-    import printout                 # the headless suite imports us bare
+    import pictures                 # the headless suite imports us bare
+    import printout
     import savenet
 
 CREATE_NO_WINDOW = 0x08000000
@@ -308,6 +310,8 @@ SCRATCH_PREFIX = "pdfpane-mutool-"
 SCRATCH_LOCK = "owner.lock"
 SCRIPT_PREFIX = "script-"
 TINT_PREFIX = "tint-"
+# One folder per fetch of the picture scan, its pages' records in it (W5).
+SCAN_PREFIX = "scan-"
 # tempfile's names: a prefix, eight of its characters, a suffix.
 _RANDOM = r"[a-z0-9_]{8}"
 _SCRATCH_NAME = re.compile(r"^%s%s$" % (re.escape(SCRATCH_PREFIX), _RANDOM))
@@ -315,6 +319,10 @@ _SCRIPT_NAME = re.compile(r"^%s%s\.(js|sh)$" % (re.escape(SCRIPT_PREFIX),
                                                  _RANDOM))
 _TINT_NAME = re.compile(r"^%s%s$" % (re.escape(TINT_PREFIX), _RANDOM))
 _TINT_PAGE = re.compile(r"^p\d+\.png$")          # _TINT_JS's saveAsPNG
+_SCAN_NAME = re.compile(r"^%s%s$" % (re.escape(SCAN_PREFIX), _RANDOM))
+_SCAN_PAGE = re.compile(r"^p\d+%s$" % re.escape(pictures.RECORD_SUFFIX))
+# A folder of ours, by its name, and the only files it may hold.
+_PAGE_FOLDERS = ((_TINT_NAME, _TINT_PAGE), (_SCAN_NAME, _SCAN_PAGE))
 
 _scratch_guard = threading.Lock()       # over the two below
 _scratch = None         # (folder, its held lock file) once made
@@ -480,21 +488,23 @@ def _sweep_one(folder):
 
 
 def _ours(path, entry):
-    """(path, None) for a script of ours, (path, [its pages]) for a tint
-    folder of ours holding only its pages, None for anything else -- a link,
-    a name we never write, a folder with a stranger in it."""
+    """(path, None) for a script of ours, (path, [its pages]) for a tint or
+    scan folder of ours holding only its pages, None for anything else -- a
+    link, a name we never write, a folder with a stranger in it."""
     try:
         st = os.lstat(path)
     except OSError:
         return None
     if _SCRIPT_NAME.match(entry) and stat.S_ISREG(st.st_mode):
         return path, None
-    if not (_TINT_NAME.match(entry) and printout.real_dir(st)):
+    kinds = [page_name for folder_name, page_name in _PAGE_FOLDERS
+             if folder_name.match(entry)]
+    if not (kinds and printout.real_dir(st)):
         return None
     try:
         pages = os.listdir(path)
         for page in pages:
-            if not (_TINT_PAGE.match(page) and stat.S_ISREG(
+            if not (kinds[0].match(page) and stat.S_ISREG(
                     os.lstat(os.path.join(path, page)).st_mode)):
                 return None
     except OSError:

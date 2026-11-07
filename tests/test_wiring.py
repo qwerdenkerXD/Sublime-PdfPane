@@ -620,7 +620,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
     """
 
     OURS = ("renderer", "layout", "pdftext", "overlay", "synctex", "viewer",
-            "findui", "pdfpane")
+            "findui", "pdfpane", "pictures")
 
     def _imported_names(self, tree):
         """{name: module} for `from .x import name` at any depth."""
@@ -651,7 +651,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
     def test_no_module_catches_another_module_s_class_by_name(self):
         for name in ("pdfpane.py", "viewer.py", "findui.py", "selfcheck.py",
                      "renderer.py", "pdftext.py", "layout.py", "overlay.py",
-                     "synctex.py", "decoys.py"):
+                     "synctex.py", "decoys.py", "pictures.py"):
             path = src(name)
             with open(path, encoding="utf-8") as handle:
                 tree = ast.parse(handle.read())
@@ -1938,6 +1938,13 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
         ]
         for name, sentence in stale:
             self.assertNotIn(sentence, _read(name), name)
+
+    def test_pictures_is_pure(self):
+        """Copy > Image's records and point test (design v4 2): headless,
+        so every rule of the gate is tested without Sublime."""
+        import run
+        self.assertIn("core/pictures.py", run.PURE_MODULES)
+        self.assertEqual(run.sublime_imports(src("pictures.py")), [])
 
     def test_printout_is_pure(self):
         import run

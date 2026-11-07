@@ -1,0 +1,304 @@
+"""Where the pictures on a page are: the scan's records, read, and the point
+test Copy > Image is gated on (design v4.1 on v4, sections 4.1-4.3).
+
+Pure: no Sublime, so every rule here is tested headless (tests/run.py's
+PURE_MODULES). The records are written by renderer.py's _PICTURES_JS, one
+file per page per fetch, and this module is the only reader of them.
+
+A page's file, p<n>.rec, in page space (top-left origin, y down, the
+display list's space under the identity matrix, which is stext's):
+
+    P <n> <x0> <y0> <x1> <y1>          the page and its bounds
+    I <z> <w> <h> <a b c d e f> <alpha> <group alpha> <box>
+                                       a raster placement: z is the ordinal
+                                       of fillImage calls, its pixel size,
+                                       its matrix, whether it can have
+                                       alpha without a decode (1/0), the
+                                       alpha of the groups around it, and
+                                       its box: its parallelogram's, cut to
+                                       the page and to every clip's box
+    C <z> <k> <rule> <half> <x y ...>  one ring of the k-th clip in force on
+                                       image z; rule n (non-zero), e
+                                       (even-odd) or s (a stroke: the band
+                                       `half` either side of the line)
+    R <z> <x0> <y0> <x1> <y1>          a run of visible glyphs on image z
+    L <x y x y x y x y> <box>          a layer (a stencil drawn on an
+                                       earlier image, or a masked image
+                                       coinciding with one): its corners,
+                                       and its box
+    .                                  the page is complete
+
+or, for a page the script threw on:
+
+    E <n> <what was thrown>
+
+A file without its last line, an empty one, or one that names another page
+is not an answer (W5): the page is then unanswered, as if mutool had
+stopped before it.
+"""
+
+import os
+
+try:
+    from . import pdftext           # inside the package
+except ImportError:
+    import pdftext                  # the headless suite imports us bare
+
+
+RECORD_SUFFIX = ".rec"
+
+
+def record_name(page):
+    """The file the scan writes page `page` (1-based) to."""
+    return "p%d%s" % (page, RECORD_SUFFIX)
+
+
+class Clip:
+    """One clip in force on a placement: its rings, and how they count."""
+
+    __slots__ = ("rule", "half_width", "rings")
+
+    NONZERO, EVENODD, STROKE = "n", "e", "s"
+
+    def __init__(self, rule, half_width=0.0):
+        self.rule = rule
+        self.half_width = half_width
+        self.rings = []             # each a flat [x, y, x, y, ...]
+
+    def holds(self, x, y):
+        if self.rule == Clip.STROKE:
+            return any(_near_line(ring, x, y, self.half_width)
+                       for ring in self.rings)
+        winding = sum(_winding(ring, x, y) for ring in self.rings)
+        if self.rule == Clip.EVENODD:
+            return winding % 2 != 0
+        return winding != 0
+
+
+class Placement:
+    """One image as the page paints it."""
+
+    __slots__ = ("z", "size", "matrix", "alpha_cheap", "group_alpha", "box",
+                 "clips", "runs")
+
+    def __init__(self, z, size, matrix, alpha_cheap, group_alpha, box):
+        self.z = z
+        self.size = size            # (width, height) in pixels
+        self.matrix = matrix        # (a, b, c, d, e, f): unit square -> page
+        self.alpha_cheap = alpha_cheap
+        self.group_alpha = group_alpha
+        self.box = box              # (x0, y0, x1, y1)
+        self.clips = []
+        self.runs = []              # flat x0, y0, x1, y1 per run (span_at's)
+
+    def shows(self, x, y):
+        """Is (x, y) a point of this image as the page shows it: in its box,
+        in its parallelogram and inside every clip (W9: each clip's winding
+        summed over all its rings)?"""
+        return (_in_box(self.box, x, y) and _in_unit(self.matrix, x, y)
+                and all(clip.holds(x, y) for clip in self.clips))
+
+    def __repr__(self):
+        return "Placement(z=%d, %dx%d, box=%r)" % ((self.z,) + self.size
+                                                   + (self.box,))
+
+
+class Layer:
+    """A layer over an image (design v4 4.1, C19): Image is hidden at every
+    point it covers."""
+
+    __slots__ = ("corners", "box")
+
+    def __init__(self, corners, box):
+        self.corners = corners      # flat x, y of its four corners
+        self.box = box
+
+    def covers(self, x, y):
+        return _in_box(self.box, x, y) and _winding(self.corners, x, y) != 0
+
+
+class Scanned:
+    """A page the scan answered: its placements in z order and its layers.
+    `identity` is the file's (savenet.identity) as the scan's run found it,
+    set by whoever stats the file before the run."""
+
+    __slots__ = ("page", "bounds", "placements", "layers", "identity")
+
+    def __init__(self, page, bounds, placements, layers):
+        self.page = page            # 1-based, as the record names it
+        self.bounds = bounds
+        self.placements = tuple(placements)
+        self.layers = tuple(layers)
+        self.identity = None
+
+    def __repr__(self):
+        return "Scanned(page %d, %d placement(s), %d layer(s))" % (
+            self.page, len(self.placements), len(self.layers))
+
+
+class Failed:
+    """A page the scan could not read, and why: the script's own error, a
+    page that stopped mutool, a page that timed out alone. Not retried until
+    the document changes (design v4 4.2, W3)."""
+
+    __slots__ = ("reason", "identity")
+
+    def __init__(self, reason):
+        self.reason = reason
+        self.identity = None
+
+    def __repr__(self):
+        return "Failed(%r)" % self.reason
+
+
+# ------------------------------------------------------------ the records
+
+def parse(text, page):
+    """The state the record `text` gives page `page`: Scanned, Failed, or
+    None when it is no answer for that page -- empty, cut short, naming
+    another page, or not in the form above."""
+    if not text or not text.endswith("\n"):
+        return None
+    lines = text[:-1].split("\n")
+    head = lines[0].split(" ", 2)
+    try:
+        if head[0] == "E" and len(lines) == 1 and int(head[1]) == page:
+            reason = head[2].strip() if len(head) > 2 else ""
+            if reason.startswith("Error: "):
+                reason = reason[len("Error: "):]
+            return Failed(reason or "the scan stopped on this page")
+        if head[0] != "P" or lines[-1] != ".":
+            return None
+        fields = lines[0].split()
+        if int(fields[1]) != page:
+            return None
+        bounds = tuple(float(v) for v in fields[2:6])
+        placements, layers = {}, []
+        for line in lines[1:-1]:
+            fields = line.split(" ")
+            kind = fields[0]
+            if kind == "I":
+                z = int(fields[1])
+                placements[z] = Placement(
+                    z, (int(fields[2]), int(fields[3])),
+                    tuple(float(v) for v in fields[4:10]),
+                    fields[10] == "1", float(fields[11]),
+                    tuple(float(v) for v in fields[12:16]))
+            elif kind == "C":
+                placement = placements[int(fields[1])]
+                k = int(fields[2])
+                while len(placement.clips) <= k:
+                    placement.clips.append(None)
+                if placement.clips[k] is None:
+                    placement.clips[k] = Clip(fields[3], float(fields[4]))
+                placement.clips[k].rings.append(
+                    [float(v) for v in fields[5:]])
+            elif kind == "R":
+                placements[int(fields[1])].runs.extend(
+                    float(v) for v in fields[2:6])
+            elif kind == "L":
+                layers.append(Layer([float(v) for v in fields[1:9]],
+                                    tuple(float(v) for v in fields[9:13])))
+            else:
+                return None
+        if any(clip is None for p in placements.values() for clip in p.clips):
+            return None
+        return Scanned(page, bounds, [placements[z] for z in
+                                      sorted(placements)], layers)
+    except (ValueError, IndexError, KeyError):
+        return None
+
+
+def read_answers(folder, todo):
+    """The states of `todo`'s pages, in order, up to the first page whose
+    record in `folder` is no answer (W5): one fetch's folder, read as
+    _resume_short counts it."""
+    states = []
+    for page in todo:
+        try:
+            with open(os.path.join(folder, record_name(page)),
+                      encoding="utf-8", errors="replace", newline="") as f:
+                text = f.read()
+        except OSError:
+            break
+        state = parse(text, page)
+        if state is None:
+            break
+        states.append(state)
+    return states
+
+
+# --------------------------------------------------------- the point test
+
+def picture_at(state, x, y):
+    """The placement a press at (x, y) means on a scanned page, or None:
+    the topmost image the page shows there, whatever its alpha there (C25,
+    the browser's rule) -- unless a layer covers the point (C19)."""
+    if not isinstance(state, Scanned):
+        return None
+    if any(layer.covers(x, y) for layer in state.layers):
+        return None
+    for placement in reversed(state.placements):
+        if placement.shows(x, y):
+            return placement
+    return None
+
+
+def image_at(state, x, y):
+    """picture_at, off visible text (Q11 (b)): None as well where the point
+    is within the text gate's own snap (pdftext.span_at, SNAP) of a run of
+    visible glyphs recorded on that image (C16)."""
+    placement = picture_at(state, x, y)
+    if placement is None or pdftext.span_at(placement.runs, x, y) is not None:
+        return None
+    return placement
+
+
+def _in_box(box, x, y):
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def _in_unit(m, x, y):
+    """Is (x, y) inside the image of the unit square under m?"""
+    a, b, c, d, e, f = m
+    det = a * d - b * c
+    if det == 0:
+        return False
+    x, y = x - e, y - f
+    u = (x * d - y * c) / det
+    v = (y * a - x * b) / det
+    return 0.0 <= u <= 1.0 and 0.0 <= v <= 1.0
+
+
+def _winding(ring, x, y):
+    """The winding number of the closed ring (flat x, y, ...) about (x, y)."""
+    count = len(ring) // 2
+    winding = 0
+    for i in range(count):
+        x0, y0 = ring[2 * i], ring[2 * i + 1]
+        j = (i + 1) % count
+        x1, y1 = ring[2 * j], ring[2 * j + 1]
+        side = (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0)
+        if y0 <= y:
+            if y1 > y and side > 0:
+                winding += 1
+        elif y1 <= y and side < 0:
+            winding -= 1
+    return winding
+
+
+def _near_line(ring, x, y, half):
+    """Is (x, y) within `half` of the polyline (flat x, y, ...)?"""
+    points = len(ring) // 2
+    if points == 1:
+        return (ring[0] - x) ** 2 + (ring[1] - y) ** 2 <= half * half
+    for i in range(points - 1):
+        x0, y0, x1, y1 = ring[2 * i:2 * i + 4]
+        dx, dy = x1 - x0, y1 - y0
+        length = dx * dx + dy * dy
+        t = 0.0 if not length else max(0.0, min(1.0, (
+            (x - x0) * dx + (y - y0) * dy) / length))
+        px, py = x0 + t * dx - x, y0 + t * dy - y
+        if px * px + py * py <= half * half:
+            return True
+    return False
