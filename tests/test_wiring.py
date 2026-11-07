@@ -5215,3 +5215,46 @@ class TestProbeRowsAreUnique(unittest.TestCase):
             space["row"](1)(lambda: None)
             with self.assertRaises(ValueError, msg=name):
                 space["row"](1)(lambda: None)
+
+
+class TestThePictureScan(unittest.TestCase):
+    """Copy > Image's scan (design v4.1 on v4, rows 3.17 and 3.18): what its
+    script must never hold, and the resume loop it must leave alone."""
+
+    def scan_script(self):
+        """Every string literal of renderer.py's _PICTURE_DEVICE_JS and
+        _PICTURES_JS (the second is _OPEN_JS + the first + its own)."""
+        texts = []
+        for node in _tree("renderer.py").body:
+            if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id in (
+                        "_PICTURE_DEVICE_JS", "_PICTURES_JS")
+                    for t in node.targets):
+                texts += [n.value for n in ast.walk(node.value)
+                          if isinstance(n, ast.Constant)
+                          and isinstance(n.value, str)]
+        self.assertEqual(len(texts), 2)
+        return "\n".join(texts)
+
+    def test_no_handler_that_breaks_mutool_and_no_decode(self):
+        """beginTile and op_Do_form crash 1.23.10 (A1); toPixmap decodes,
+        and a scan that decodes grows without bound (V3)."""
+        script = self.scan_script()
+        for name in ("beginTile", "op_Do_form", "toPixmap", "getSample"):
+            self.assertNotIn(name, script)
+
+    def test_the_page_is_read_from_its_display_list_without_its_marks(self):
+        """Page.run draws nothing on 1.23.10, and the marks are not the
+        page's content (U1, C32)."""
+        script = self.scan_script()
+        self.assertIn("page.toDisplayList(false)", script)
+        self.assertNotIn("page.run(", script)
+        self.assertEqual(script.count("toDisplayList("), 1)
+
+    def test_resume_short_is_untouched_and_the_scan_does_not_use_it(self):
+        """One record file per job (C33): a stopped job is split by the
+        viewer, not resumed (row 3.17)."""
+        defs = _defs(_tree("renderer.py"))
+        self.assertEqual([a.arg for a in defs["_resume_short"].args.args],
+                         ["wanted", "fetch", "count", "opens"])
+        self.assertNotIn("_resume_short", _code(defs["MuPdfBackend.pictures"]))

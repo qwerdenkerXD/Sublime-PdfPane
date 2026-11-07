@@ -147,6 +147,30 @@ class Failed:
         return "Failed(%r)" % self.reason
 
 
+class Stopped:
+    """A job that ended without its D: no page of it is answered. `kind`
+    says how (design v4.1 2.1): the machine's (LAUNCH, KILLED) is tried
+    again later; a CRASH or a TIMEOUT of a job of several pages is split
+    into one-page jobs, and of a one-page job fails that page; a CANCEL
+    puts its pages back."""
+
+    __slots__ = ("kind", "reason")
+
+    CRASH, TIMEOUT, LAUNCH, KILLED, CANCEL = (
+        "crash", "timeout", "launch", "killed", "cancel")
+
+    def __init__(self, kind, reason):
+        self.kind = kind
+        self.reason = reason
+
+    @property
+    def machine_s(self):
+        return self.kind in (Stopped.LAUNCH, Stopped.KILLED)
+
+    def __repr__(self):
+        return "Stopped(%s: %r)" % (self.kind, self.reason)
+
+
 # ------------------------------------------------------------ the records
 
 def parse_job(text, todo):
