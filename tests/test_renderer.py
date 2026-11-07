@@ -1992,20 +1992,20 @@ print(waited, len(made), os.listdir(os.environ["TMPDIR"]), flush=True)
         self.assertEqual(self.left(), {})
 
     def test_a_dead_scan_folder_goes_whole(self):
-        """The picture scan's fetch folders (W5), with their records."""
-        self.dead_folder(entries=["scan-abcd1234/p1.rec",
-                                  "scan-abcd1234/p12.rec", "scan-x_yz0987/p3.rec"])
+        """The picture scan's job folders (W5), with their records."""
+        self.dead_folder(entries=["scan-abcd1234/job.rec",
+                                  "scan-x_yz0987/job.rec"])
         renderer.sweep_scratch(self.tmp)
         self.assertEqual(self.left(), {})
 
     def test_but_never_a_scan_folder_holding_anything_else(self):
-        for stranger in ("p1.png", "notes.txt"):
+        for k, stranger in enumerate(("p1.png", "p1.rec", "notes.txt")):
             folder = self.dead_folder(
-                "pdfpane-mutool-inscan%02d" % len(stranger), entries=[
-                    "scan-abcd1234/p1.rec", "scan-abcd1234/" + stranger])
+                "pdfpane-mutool-inscan%02d" % k, entries=[
+                    "scan-abcd1234/job.rec", "scan-abcd1234/" + stranger])
             renderer.sweep_scratch(self.tmp)
             self.assertTrue(os.path.exists(os.path.join(
-                folder, "scan-abcd1234", "p1.rec")), stranger)
+                folder, "scan-abcd1234", "job.rec")), stranger)
 
     def test_only_our_own_names_go_and_never_through_a_link(self):
         outside = os.path.join(self.tmp, "outside")

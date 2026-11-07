@@ -157,13 +157,19 @@ def record(page, images=(), layers=(), bounds=(0, 0, 612, 792)):
     for quad in layers:
         lines.append("L %s %s" % (fmt([v for p in quad for v in p]),
                                   fmt(bbox(quad))))
-    return "\n".join(lines + ["."]) + "\n"
+    return "\n".join(lines) + "\n"
+
+
+def job(*blocks):
+    """A job's file: its pages' blocks, in order, then D."""
+    return "".join(blocks) + "D\n"
 
 
 def state_of(text, page):
-    state = pictures.parse(text, page)
-    assert isinstance(state, pictures.Scanned), state
-    return state
+    """The state a one-page job of `text`, page `page`'s block, gives it."""
+    states = pictures.parse_job(job(text), [page])
+    assert states and isinstance(states[0], pictures.Scanned), states
+    return states[0]
 
 
 def shown(text, page, x, y):
@@ -173,76 +179,60 @@ def shown(text, page, x, y):
 
 
 class TestRecordParser(unittest.TestCase):
-    """Row 2.1: only a complete record answers for its page (W5, W12)."""
+    """Row 2.1: a job's file answers only when it is complete: it ends with
+    D. A cut file, an empty one, one without D answer for no page of the
+    job (C33)."""
 
-    TEXT = record(1, [(placed(256, 0, 0, 192, 100, 500), [], [])])
+    PAGES = [1, 2, 3]
+    TEXT = job(record(1, [(placed(256, 0, 0, 192, 100, 500), [], [])]),
+               "E 2 Error: exception stack overflow!\n", record(3))
 
-    def test_a_complete_record_answers(self):
-        state = pictures.parse(self.TEXT, 1)
-        self.assertIsInstance(state, pictures.Scanned)
-        self.assertEqual(len(state.placements), 1)
-        self.assertEqual(state.placements[0].size, (64, 48))
+    def test_a_complete_job_answers_for_each_page(self):
+        first, second, third = pictures.parse_job(self.TEXT, self.PAGES)
+        self.assertEqual(first.placements[0].size, (64, 48))
+        self.assertIsInstance(second, pictures.Failed)
+        self.assertEqual(second.reason, "exception stack overflow!")
+        self.assertEqual((third.page, third.placements), (3, ()))
 
-    def test_a_cut_tail_is_no_answer(self):
-        for cut in (1, 2, len(self.TEXT) // 2):
-            self.assertIsNone(pictures.parse(self.TEXT[:-cut], 1), cut)
+    def test_a_cut_file_is_no_answer(self):
+        for cut in range(1, len(self.TEXT)):
+            self.assertIsNone(pictures.parse_job(self.TEXT[:-cut],
+                                                 self.PAGES), cut)
 
     def test_an_empty_file_is_no_answer(self):
-        self.assertIsNone(pictures.parse("", 1))
+        self.assertIsNone(pictures.parse_job("", self.PAGES))
 
-    def test_a_record_naming_another_page_is_no_answer(self):
-        self.assertIsNone(pictures.parse(self.TEXT, 2))
-        self.assertIsNone(pictures.parse("E 1 boom\n", 2))
-
-    def test_an_error_line_is_a_failed_page(self):
-        state = pictures.parse("E 3 Error: exception stack overflow!\n", 3)
-        self.assertIsInstance(state, pictures.Failed)
-        self.assertEqual(state.reason, "exception stack overflow!")
-        self.assertIsNone(pictures.parse("E 3 Error: exception", 3))
-
-    def test_a_page_with_no_image_is_scanned_and_empty(self):
-        state = pictures.parse("P 4 0 0 612 792\n.\n", 4)
-        self.assertEqual(state.placements, ())
+    def test_without_its_d_it_is_no_answer(self):
+        self.assertIsNone(pictures.parse_job(self.TEXT[:-len("D\n")]
+                                             + "\n", self.PAGES))
 
 
-class TestTheTodoPrefix(unittest.TestCase):
-    """Row 2.2: a fetch's answers are its pages in order, up to the first
-    without a complete record in that fetch's own folder."""
+class TestTheJobsPages(unittest.TestCase):
+    """Row 2.2: the file's pages are exactly the job's, in order; anything
+    else answers for none of them (W5)."""
 
-    def setUp(self):
-        self.folder = tempfile.mkdtemp(prefix="records ")
-        self.addCleanup(shutil.rmtree, self.folder, True)
+    def test_another_job_s_file_is_no_answer(self):
+        text = job(record(1), record(2))
+        self.assertIsNone(pictures.parse_job(text, [2, 1]))
+        self.assertIsNone(pictures.parse_job(text, [1]))
+        self.assertIsNone(pictures.parse_job(text, [1, 2, 3]))
+        self.assertIsNone(pictures.parse_job(text, [1, 3]))
+        self.assertEqual([s.page for s in pictures.parse_job(text, [1, 2])],
+                         [1, 2])
 
-    def write(self, page, text):
-        with open(os.path.join(self.folder, pictures.record_name(page)),
-                  "w", newline="") as f:
-            f.write(text)
+    def test_lines_before_any_page_are_no_answer(self):
+        self.assertIsNone(pictures.parse_job("R 0 1 2 3 4\n" + job(record(1)),
+                                             [1]))
 
-    def test_the_answers_stop_at_the_first_unanswered_page(self):
-        self.write(1, record(1))
-        self.write(3, record(3))
-        states = pictures.read_answers(self.folder, [1, 2, 3])
-        self.assertEqual([s.page for s in states], [1])
-
-    def test_in_the_order_asked(self):
-        self.write(5, record(5))
-        self.write(2, record(2))
-        self.assertEqual([s.page for s in pictures.read_answers(
-            self.folder, [5, 2])], [5, 2])
-        self.assertEqual(pictures.read_answers(self.folder, [4, 5]), [])
-
-    def test_a_file_under_the_wrong_name_answers_nothing(self):
-        # Page 1's record under page 2's name: the fetch for [2] reads it,
-        # and must not take it (W5's trap).
-        self.write(2, record(1))
-        self.assertEqual(pictures.read_answers(self.folder, [2]), [])
-
-    def test_an_error_page_counts_and_the_next_is_read(self):
-        self.write(1, "E 1 boom\n")
-        self.write(2, record(2))
-        states = pictures.read_answers(self.folder, [1, 2])
-        self.assertIsInstance(states[0], pictures.Failed)
-        self.assertEqual(states[1].page, 2)
+    def test_it_is_read_from_the_job_s_own_folder(self):
+        folder = tempfile.mkdtemp(prefix="records ")
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.assertIsNone(pictures.read_job(folder, [1]))
+        with open(os.path.join(folder, pictures.JOB_RECORD), "w",
+                  newline="") as f:
+            f.write(job(record(1)))
+        self.assertEqual([s.page for s in pictures.read_job(folder, [1])],
+                         [1])
 
 
 class TestThePointTest(unittest.TestCase):

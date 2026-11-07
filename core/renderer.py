@@ -310,7 +310,7 @@ SCRATCH_PREFIX = "pdfpane-mutool-"
 SCRATCH_LOCK = "owner.lock"
 SCRIPT_PREFIX = "script-"
 TINT_PREFIX = "tint-"
-# One folder per fetch of the picture scan, its pages' records in it (W5).
+# One folder per job of the picture scan, its one record file in it (W5).
 SCAN_PREFIX = "scan-"
 # tempfile's names: a prefix, eight of its characters, a suffix.
 _RANDOM = r"[a-z0-9_]{8}"
@@ -320,9 +320,9 @@ _SCRIPT_NAME = re.compile(r"^%s%s\.(js|sh)$" % (re.escape(SCRIPT_PREFIX),
 _TINT_NAME = re.compile(r"^%s%s$" % (re.escape(TINT_PREFIX), _RANDOM))
 _TINT_PAGE = re.compile(r"^p\d+\.png$")          # _TINT_JS's saveAsPNG
 _SCAN_NAME = re.compile(r"^%s%s$" % (re.escape(SCAN_PREFIX), _RANDOM))
-_SCAN_PAGE = re.compile(r"^p\d+%s$" % re.escape(pictures.RECORD_SUFFIX))
+_SCAN_FILE = re.compile(r"^%s$" % re.escape(pictures.JOB_RECORD))
 # A folder of ours, by its name, and the only files it may hold.
-_PAGE_FOLDERS = ((_TINT_NAME, _TINT_PAGE), (_SCAN_NAME, _SCAN_PAGE))
+_PAGE_FOLDERS = ((_TINT_NAME, _TINT_PAGE), (_SCAN_NAME, _SCAN_FILE))
 
 _scratch_guard = threading.Lock()       # over the two below
 _scratch = None         # (folder, its held lock file) once made

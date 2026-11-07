@@ -5,10 +5,11 @@ Pure: no Sublime, so every rule here is tested headless (tests/run.py's
 PURE_MODULES). The records are written by renderer.py's _PICTURES_JS, one
 file per page per fetch, and this module is the only reader of them.
 
-A page's file, p<n>.rec, in page space (top-left origin, y down, the
-display list's space under the identity matrix, which is stext's):
+A job's file, in page space (top-left origin, y down, the display list's
+space under the identity matrix, which is stext's), its pages one after
+the other in the order the job asked for them:
 
-    P <n> <x0> <y0> <x1> <y1>          the page and its bounds
+    P <n> <x0> <y0> <x1> <y1>          a page and its bounds, then its lines:
     I <z> <w> <h> <a b c d e f> <alpha> <group alpha> <box>
                                        a raster placement: z is the ordinal
                                        of fillImage calls, its pixel size,
@@ -26,15 +27,14 @@ display list's space under the identity matrix, which is stext's):
                                        earlier image, or a masked image
                                        coinciding with one): its corners,
                                        and its box
-    .                                  the page is complete
+    E <n> <what was thrown>            in place of a page the script threw on
+    ...
+    D                                  the job is complete
 
-or, for a page the script threw on:
-
-    E <n> <what was thrown>
-
-A file without its last line, an empty one, or one that names another page
-is not an answer (W5): the page is then unanswered, as if mutool had
-stopped before it.
+The file is saved once, at the job's end (C33: a save over 9p costs per
+file, not per byte). One without its D, an empty one, or one whose pages
+are not exactly the job's, in order, answers for none of them: the whole
+job is unanswered, as if mutool had stopped before its first page.
 """
 
 import os
@@ -45,12 +45,8 @@ except ImportError:
     import pdftext                  # the headless suite imports us bare
 
 
-RECORD_SUFFIX = ".rec"
-
-
-def record_name(page):
-    """The file the scan writes page `page` (1-based) to."""
-    return "p%d%s" % (page, RECORD_SUFFIX)
+# The one file a job writes, in the job's own folder (W5).
+JOB_RECORD = "job.rec"
 
 
 class Clip:
@@ -153,79 +149,97 @@ class Failed:
 
 # ------------------------------------------------------------ the records
 
-def parse(text, page):
-    """The state the record `text` gives page `page`: Scanned, Failed, or
-    None when it is no answer for that page -- empty, cut short, naming
-    another page, or not in the form above."""
-    if not text or not text.endswith("\n"):
+def parse_job(text, todo):
+    """The states the job's file `text` gives the pages `todo`, in order --
+    Scanned or Failed each -- or None when it is no answer for the job."""
+    if not text or not text.endswith("\nD\n"):
         return None
-    lines = text[:-1].split("\n")
-    head = lines[0].split(" ", 2)
+    lines = text[:-len("D\n")].split("\n")[:-1]
+    states, current = [], None
     try:
-        if head[0] == "E" and len(lines) == 1 and int(head[1]) == page:
-            reason = head[2].strip() if len(head) > 2 else ""
-            if reason.startswith("Error: "):
-                reason = reason[len("Error: "):]
-            return Failed(reason or "the scan stopped on this page")
-        if head[0] != "P" or lines[-1] != ".":
-            return None
-        fields = lines[0].split()
-        if int(fields[1]) != page:
-            return None
-        bounds = tuple(float(v) for v in fields[2:6])
-        placements, layers = {}, []
-        for line in lines[1:-1]:
-            fields = line.split(" ")
-            kind = fields[0]
-            if kind == "I":
-                z = int(fields[1])
-                placements[z] = Placement(
-                    z, (int(fields[2]), int(fields[3])),
-                    tuple(float(v) for v in fields[4:10]),
-                    fields[10] == "1", float(fields[11]),
-                    tuple(float(v) for v in fields[12:16]))
-            elif kind == "C":
-                placement = placements[int(fields[1])]
-                k = int(fields[2])
-                while len(placement.clips) <= k:
-                    placement.clips.append(None)
-                if placement.clips[k] is None:
-                    placement.clips[k] = Clip(fields[3], float(fields[4]))
-                placement.clips[k].rings.append(
-                    [float(v) for v in fields[5:]])
-            elif kind == "R":
-                placements[int(fields[1])].runs.extend(
-                    float(v) for v in fields[2:6])
-            elif kind == "L":
-                layers.append(Layer([float(v) for v in fields[1:9]],
-                                    tuple(float(v) for v in fields[9:13])))
-            else:
+        for line in lines:
+            kind = line[:1]
+            if kind in ("P", "E"):
+                if len(states) == len(todo):
+                    return None
+                page = todo[len(states)]
+                if int(line.split(" ", 2)[1]) != page:
+                    return None
+                if kind == "E":
+                    reason = (line.split(" ", 2) + [""])[2].strip()
+                    if reason.startswith("Error: "):
+                        reason = reason[len("Error: "):]
+                    states.append(Failed(reason or
+                                         "the scan stopped on this page"))
+                    current = None
+                else:
+                    fields = line.split()
+                    current = _Reading(page, [float(v) for v in fields[2:6]])
+                    states.append(current)
+            elif current is None:
                 return None
-        if any(clip is None for p in placements.values() for clip in p.clips):
+            else:
+                current.add(line)
+        if len(states) != len(todo):
             return None
-        return Scanned(page, bounds, [placements[z] for z in
-                                      sorted(placements)], layers)
+        return [state.done() if isinstance(state, _Reading) else state
+                for state in states]
     except (ValueError, IndexError, KeyError):
         return None
 
 
-def read_answers(folder, todo):
-    """The states of `todo`'s pages, in order, up to the first page whose
-    record in `folder` is no answer (W5): one fetch's folder, read as
-    _resume_short counts it."""
-    states = []
-    for page in todo:
-        try:
-            with open(os.path.join(folder, record_name(page)),
-                      encoding="utf-8", errors="replace", newline="") as f:
-                text = f.read()
-        except OSError:
-            break
-        state = parse(text, page)
-        if state is None:
-            break
-        states.append(state)
-    return states
+class _Reading:
+    """A page's lines as they are read, made a Scanned at the end."""
+
+    def __init__(self, page, bounds):
+        self.page = page
+        self.bounds = tuple(bounds)
+        self.placements = {}
+        self.layers = []
+
+    def add(self, line):
+        fields = line.split(" ")
+        kind = fields[0]
+        if kind == "I":
+            z = int(fields[1])
+            self.placements[z] = Placement(
+                z, (int(fields[2]), int(fields[3])),
+                tuple(float(v) for v in fields[4:10]),
+                fields[10] == "1", float(fields[11]),
+                tuple(float(v) for v in fields[12:16]))
+        elif kind == "C":
+            placement = self.placements[int(fields[1])]
+            k = int(fields[2])
+            while len(placement.clips) <= k:
+                placement.clips.append(None)
+            if placement.clips[k] is None:
+                placement.clips[k] = Clip(fields[3], float(fields[4]))
+            placement.clips[k].rings.append([float(v) for v in fields[5:]])
+        elif kind == "R":
+            self.placements[int(fields[1])].runs.extend(
+                float(v) for v in fields[2:6])
+        elif kind == "L":
+            self.layers.append(Layer([float(v) for v in fields[1:9]],
+                                     tuple(float(v) for v in fields[9:13])))
+        else:
+            raise ValueError(line)
+
+    def done(self):
+        placements = [self.placements[z] for z in sorted(self.placements)]
+        if any(clip is None for p in placements for clip in p.clips):
+            raise ValueError("a clip with no ring")
+        return Scanned(self.page, self.bounds, placements, self.layers)
+
+
+def read_job(folder, todo):
+    """parse_job of the job's file in `folder`, its own folder (W5)."""
+    try:
+        with open(os.path.join(folder, JOB_RECORD), encoding="utf-8",
+                  errors="replace", newline="") as f:
+            text = f.read()
+    except OSError:
+        return None
+    return parse_job(text, todo)
 
 
 # --------------------------------------------------------- the point test
