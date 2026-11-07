@@ -68,6 +68,34 @@ class TestPictureFixtures(unittest.TestCase):
         self.assertEqual(pages, list(range(1, len(pages) + 1)))
 
 
+class TestTheMarkedPage(unittest.TestCase):
+    """Row 1.3: page 1's image under saved marks -- a highlight, a note and
+    a FreeText -- each drawn from its own appearance, as mutool reads them:
+    in the page's display list with its annotations and nowhere else."""
+
+    def test_its_marks_are_drawn_with_the_annotations_only(self):
+        from test_renderer import MUPDF
+        if MUPDF is None:
+            self.skipTest("mutool not available")
+        import renderer
+        script = renderer._OPEN_JS + r"""
+var page = doc.loadPage(%d);
+function count(list) {
+	var c = { image: 0, path: 0, text: 0 };
+	list.run({ fillImage: function () { c.image++; },
+	           fillPath: function () { c.path++; },
+	           fillText: function () { c.text++; } }, Matrix.identity);
+	return c.image + " " + c.path + " " + c.text;
+}
+print(page.getAnnotations().map(function (a) { return a.getType(); }).join(" "));
+print("without " + count(page.toDisplayList(false)));
+print("with " + count(page.toDisplayList(true)));
+""" % (PAGE["marked"] - 1)
+        rc, out, err = MUPDF._run_js(script, PICTURES)
+        self.assertEqual(out.split("\n")[:3], [
+            "Highlight Text FreeText", "without 1 0 0", "with 1 2 1"], err)
+
+
 # ------------------------------------------------- records, written as the
 # scan writes them, from the fixture's own geometry: PDF space (y up) into
 # page space (y down) is y -> 792 - y.
