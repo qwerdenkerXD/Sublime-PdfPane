@@ -771,7 +771,8 @@ class _JobApi:
         return None
 
     def terminate(self, job):
-        self.kernel32.TerminateJobObject(job, 1)
+        """Did Windows end every process in `job`?"""
+        return bool(self.kernel32.TerminateJobObject(job, 1))
 
     def close(self, job):
         self.kernel32.CloseHandle(job)
@@ -871,7 +872,10 @@ class _Started:
             return
         try:
             if self.job is not None:
-                self.jobs.terminate(self.job)
+                if not self.jobs.terminate(self.job):
+                    # Then at least wsl.exe itself dies (its kill as
+                    # before; nothing once it is reaped).
+                    self.p.kill()
             elif self.p.returncode is not None:
                 return
             elif self.session:

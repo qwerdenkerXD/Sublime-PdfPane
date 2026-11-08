@@ -628,6 +628,27 @@ class TestTheFailedPipesAreClosed(_Windows):
         self.assertTrue(made[0].stdout.closed and made[0].stderr.closed)
 
 
+class TestAFailedTerminate(_Windows):
+    """F3: a TerminateJobObject that fails still kills wsl.exe itself, as
+    every run was killed before the job."""
+
+    def test_the_started_process_is_killed(self):
+        self.jobs(TerminateJobObject=0)
+        started, _said = self.started()
+        started.stop()
+        self.assertEqual(self.calls.names()[4:],
+                         ["TerminateJobObject", "p.kill"])
+        self.eof.set()
+        self.assertEqual(started.collect(5)[3], "stopped")
+
+    def test_a_terminate_that_works_kills_nothing_else(self):
+        started, _said = self.started()
+        started.stop()
+        self.assertEqual(self.calls.names()[4:], ["TerminateJobObject"])
+        self.finish()
+        started.collect(5)
+
+
 class TestStopAfterCloseIsANoOp(_Windows):
     """H6: once collect() has closed the job, its handle value may be
     another object's: a later stop() calls nothing. The fake reaps the
