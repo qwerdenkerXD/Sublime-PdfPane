@@ -1,0 +1,914 @@
+"""Killable runs: no wait without a bound, and a kill of wsl.exe ends its tree.
+
+The bug (J10): a kill of wsl.exe inside its start-up left a helper alive
+with a dead parent, holding our inherited pipes, and the run then waited for
+that pipe with no bound -- for good, on copy-image's text worker. Here the
+holder is a `python3 -c` child's grandchild that keeps stdout and stderr;
+each writes its pid to a file, and every test ends it by that pid.
+
+The Windows half -- CREATE_SUSPENDED, the job, TerminateJobObject -- cannot
+run here. Its order and its failures are checked against the real _JobApi
+over a fake kernel32 and ntdll and a fake Popen; whether wsl.exe's tree
+really lands in the job is the rig's (killable/design.md, R0 and R1).
+
+Rows H1-H13 of killable/design.md section 8; H10 and H12 are in
+test_wiring.py.
+"""
+
+import contextlib
+import ctypes
+import io
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+
+CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
+    __file__))), "core")
+sys.path.insert(0, CORE)
+
+import renderer as R  # noqa: E402
+
+#: The grace the tests run with, so that a bounded give-up is quick to see.
+GRACE = 0.5
+#: What a loaded machine may add to any bound measured here.
+SLACK = 1.5
+
+# A tool that starts a holder of its output and then sleeps. argv: the
+# folder for the pid files, "setsid" (the holder leaves the group: nothing
+# a kill of ours reaches), "group" (it stays in it) or "none" (no holder),
+# and how long the holder holds.
+HOLDING = r'''
+import os, sys, time
+folder, mode, hold = sys.argv[1], sys.argv[2], float(sys.argv[3])
+
+def mark(name):
+    path = os.path.join(folder, name)
+    with open(path + ".tmp", "w") as f:
+        f.write(str(os.getpid()))
+    os.rename(path + ".tmp", path)
+
+mark("parent.pid")
+if mode != "none" and os.fork() == 0:
+    if mode == "setsid":
+        os.setsid()
+    mark("holder.pid")
+    time.sleep(hold)
+    os._exit(0)
+time.sleep(60)
+'''
+
+# A wrapper whose grandchild appends to a file past the run's timeout: 20
+# writes of 1000 bytes, 0.1 s apart, then "END" (design 4.5, A11).
+APPENDING = r'''
+import os, sys, time
+folder, target = sys.argv[1], sys.argv[2]
+with open(os.path.join(folder, "parent.pid"), "w") as f:
+    f.write(str(os.getpid()))
+if os.fork() == 0:
+    with open(os.path.join(folder, "holder.pid"), "w") as f:
+        f.write(str(os.getpid()))
+    out = open(target, "ab")
+    for i in range(20):
+        out.write(b"x" * 1000)
+        out.flush()
+        time.sleep(0.1)
+    out.write(b"END")
+    out.close()
+    os._exit(0)
+time.sleep(60)
+'''
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:                        # a zombie is not alive
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+def bounded(fn, deadline):
+    """fn() on a daemon thread, joined for `deadline` s: (returned, what it
+    returned or raised, seconds taken)."""
+    box = {}
+
+    def go():
+        start = time.monotonic()
+        try:
+            box["value"] = fn()
+        except BaseException as e:
+            box["value"] = e
+        box["took"] = time.monotonic() - start
+    thread = threading.Thread(target=go, daemon=True)
+    thread.start()
+    thread.join(deadline)
+    return (not thread.is_alive(), box.get("value"),
+            box.get("took", float("inf")))
+
+
+class _Processes(unittest.TestCase):
+    """Real children: each writes its pids into self.dir, and every one is
+    killed by pid at the end of the test."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="killable-test-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(self.end_children)
+        grace = R.STOP_GRACE
+        R.STOP_GRACE = GRACE
+        self.addCleanup(setattr, R, "STOP_GRACE", grace)
+
+    def pid(self, name, wait=5.0):
+        path = os.path.join(self.dir, name)
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            try:
+                with open(path) as f:
+                    return int(f.read())
+            except (OSError, ValueError):
+                time.sleep(0.01)
+        self.fail("no %s within %g s" % (name, wait))
+
+    def end_children(self):
+        for name in ("holder.pid", "parent.pid"):
+            try:
+                with open(os.path.join(self.dir, name)) as f:
+                    os.kill(int(f.read()), signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
+
+    def holding(self, mode, hold=30.0):
+        return [sys.executable, "-c", HOLDING, self.dir, mode, str(hold)]
+
+    def said(self, fn):
+        """fn() with its console lines: (value, printed text)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = fn()
+        return value, out.getvalue()
+
+
+class TestABoundedTimeout(_Processes):
+    """H1: a holder that left the group outlives the kill; the run still
+    gives up within its timeout plus the grace, and says which tool."""
+
+    def check(self, call):
+        timeout = 1.5
+        done, value, took = bounded(lambda: self.said(
+            lambda: call(self.holding("setsid"), timeout)),
+            timeout + GRACE + SLACK + 5)
+        self.assertTrue(done, "the run never returned")
+        (rc, out, err), printed = value
+        self.assertLess(took, timeout + GRACE + SLACK, took)
+        self.assertGreaterEqual(took, timeout)
+        self.assertEqual(rc, -1)
+        self.assertFalse(out)
+        self.assertTrue(R.timed_out(err), err)
+        self.assertTrue(alive(self.pid("holder.pid")),
+                        "the test needs a holder that outlived the kill")
+        self.assertIn("(pid %d) was stopped, but something it started still "
+                      "holds its output" % self.pid("parent.pid"), printed)
+        self.assertEqual(printed.count("PdfPane:"), 1, printed)
+
+    def test_run_bytes(self):
+        self.check(lambda argv, timeout: R.run_bytes(argv, timeout))
+
+    def test_run(self):
+        self.check(lambda argv, timeout: R.run(argv, timeout))
+
+    def test_a_killable_runner(self):
+        self.check(lambda argv, timeout: R.KillableRunner().run(argv,
+                                                                timeout))
+
+
+class TestOnlyTheStartedProcessIsKilled(_Processes):
+    """H2: natively the kill is what it was, the process PdfPane started: a
+    wrapper's grandchild in its group outlives it, and the run returns
+    within the grace, saying so."""
+
+    def test_the_grandchild_survives_and_the_wait_is_bounded(self):
+        timeout = 1.0
+        done, value, took = bounded(lambda: self.said(
+            lambda: R.run_bytes(self.holding("group"), timeout)),
+            timeout + GRACE + SLACK + 5)
+        self.assertTrue(done, "the run never returned")
+        (rc, _out, err), printed = value
+        self.assertTrue(R.timed_out(err), err)
+        self.assertLess(took, timeout + GRACE + SLACK, took)
+        self.assertFalse(alive(self.pid("parent.pid")))
+        self.assertTrue(alive(self.pid("holder.pid")),
+                        "a grandchild was killed: the kill reached the group")
+        self.assertIn("still holds its output", printed)
+
+
+class TestACancelWakesTheWaiter(_Processes):
+    """H3: kill_all() ends a run at once -- PrintCancelled within the grace
+    of the kill, not at the 120 s timeout -- even while a holder that left
+    the group keeps the output open."""
+
+    def test_a_cancel_with_an_escaped_holder(self):
+        runner = R.KillableRunner()
+        argv = self.holding("setsid")
+        result = {}
+
+        def go():
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result["value"] = runner.run(argv, timeout=120)
+            except BaseException as e:
+                result["value"] = e
+            result["at"] = time.monotonic()
+        thread = threading.Thread(target=go, daemon=True)
+        thread.start()
+        self.pid("holder.pid")
+        runner.cancel()
+        start = time.monotonic()
+        runner.kill_all(wait=0)
+        self.assertLess(time.monotonic() - start, 0.5,
+                        "kill_all(0) waited")
+        thread.join(GRACE + SLACK + 5)
+        self.assertFalse(thread.is_alive(), "the cancel never ended the run")
+        self.assertIsInstance(result["value"], R.PrintCancelled)
+        self.assertLess(result["at"] - start, GRACE + SLACK)
+
+    def test_kill_all_waits_for_the_run_to_return(self):
+        """kill_all(wait) returns once the run has returned (its `finished`),
+        not when the process is reaped on the canceller's thread."""
+        runner = R.KillableRunner()
+        argv = self.holding("none")
+        result = {}
+
+        def go():
+            try:
+                result["value"] = runner.run(argv, timeout=120)
+            except BaseException as e:
+                result["value"] = e
+        thread = threading.Thread(target=go, daemon=True)
+        thread.start()
+        parent = self.pid("parent.pid")
+        runner.cancel()
+        start = time.monotonic()
+        runner.kill_all(wait=5)
+        self.assertLess(time.monotonic() - start, GRACE + SLACK)
+        self.assertFalse(alive(parent), "kill_all returned before the run")
+        thread.join(5)
+        self.assertIsInstance(result.get("value"), R.PrintCancelled)
+        self.assertEqual(runner.procs, [])
+
+
+class TestTheNormalPath(_Processes):
+    """H4: what a run gives back is unchanged -- 5 MB of stdout and 1 MB of
+    stderr, exact, and the exit status."""
+
+    def test_big_output_both_pipes(self):
+        argv = [sys.executable, "-c",
+                "import sys\n"
+                "sys.stdout.buffer.write(b'a' * 5000000)\n"
+                "sys.stdout.flush()\n"
+                "sys.stderr.buffer.write(b'e' * 1000000)\n"
+                "sys.exit(3)\n"]
+        done, value, _took = bounded(lambda: R.run_bytes(argv, timeout=20),
+                                     30)
+        self.assertTrue(done)
+        rc, out, err = value
+        self.assertEqual(rc, 3)
+        self.assertTrue(out == b"a" * 5000000, len(out))
+        self.assertTrue(err == "e" * 1000000, len(err))
+
+    def test_a_quick_tool(self):
+        self.assertEqual(R.run([sys.executable, "-c", "print('hi')"]),
+                         (0, "hi\n", ""))
+
+    def test_a_tool_that_will_not_start(self):
+        rc, out, err = R.run_bytes(["/nonexistent/pdfpane-no-such-tool"])
+        self.assertEqual((rc, out), (-1, b""))
+        self.assertTrue(err.startswith("FileNotFoundError: "), err)
+
+
+class TestATimeoutIsNeverNone(_Processes):
+    """H5: a plain sleeper times out at its timeout, dead and reaped, rc -1;
+    and one that closed its output but outlived its timeout is a timeout
+    too, never an rc of None (A8)."""
+
+    def test_a_sleeper(self):
+        started = R._Started(["sleep", "5"])
+        start = time.monotonic()
+        rc, out, err, how, stuck = started.collect(0.3)
+        took = time.monotonic() - start
+        self.assertEqual((rc, out, err, how, stuck),
+                         (-1, b"", b"", "timeout", False))
+        self.assertLess(took, 0.3 + SLACK)
+        self.assertIsNotNone(started.p.returncode, "not reaped")
+        self.assertFalse(alive(started.p.pid))
+
+    def test_output_closed_but_still_running(self):
+        started = R._Started([sys.executable, "-c",
+                              "import os, time\nos.close(1)\nos.close(2)\n"
+                              "time.sleep(30)\n"])
+        start = time.monotonic()
+        rc, _out, _err, how, stuck = started.collect(0.5)
+        self.assertEqual((rc, how, stuck), (-1, "timeout", False))
+        self.assertLess(time.monotonic() - start, 0.5 + GRACE + SLACK)
+        self.assertIsNotNone(started.p.returncode, "not reaped")
+
+    def test_through_run_bytes(self):
+        rc, out, err = R.run_bytes(["sleep", "5"], timeout=0.3)
+        self.assertEqual((rc, out), (-1, b""))
+        self.assertEqual(err, "TIMED OUT after 0.3s: sleep")
+
+
+# ------------------------------------------------- Windows, faked headless
+
+class _Calls(list):
+    def names(self):
+        return [call[0] for call in self]
+
+
+class FakeFunction:
+    """A ctypes function: records its calls; argtypes and restype are only
+    what the code under test sets."""
+
+    def __init__(self, name, calls, answer):
+        self.name, self.calls, self.answer = name, calls, answer
+
+    def __call__(self, *args):
+        self.calls.append((self.name,) + args)
+        return self.answer(*args) if callable(self.answer) else self.answer
+
+
+class FakeDLL:
+    def __init__(self, calls, answers):
+        self._calls = calls
+        self._answers = answers
+        self._made = {}
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name not in self._made:
+            if name not in self._answers:
+                raise AttributeError("function %r not found" % name)
+            self._made[name] = FakeFunction(name, self._calls,
+                                            self._answers[name])
+        return self._made[name]
+
+
+JOB = 0x7FF0_0000_0777          # a handle that does not fit in 32 bits
+
+
+def job_api(calls, **answers):
+    """The real _JobApi over a fake kernel32 and ntdll."""
+    kernel = {"CreateJobObjectW": JOB, "AssignProcessToJobObject": 1,
+              "TerminateJobObject": 1, "CloseHandle": 1}
+    nt = {"NtResumeProcess": 0}
+    for name, answer in answers.items():
+        (kernel if name in kernel else nt)[name] = answer
+    return R._JobApi(ctypes, FakeDLL(calls, kernel), FakeDLL(calls, nt))
+
+
+class FakePipe:
+    """A pipe whose read() blocks until `eof` is set."""
+
+    def __init__(self, eof, data=b""):
+        self.eof, self.data, self.closed = eof, data, False
+
+    def read(self):
+        self.eof.wait()
+        return self.data
+
+    def close(self):
+        self.closed = True
+
+
+class FakePopen:
+    """Popen as _Started uses it. `exits` decides when wait() sees the exit,
+    `eof` when the pipes end; `reaped` starts it with its returncode set,
+    as a root reaped before its tree let go (A2)."""
+
+    def __init__(self, calls, argv, creationflags=0, eof=None, exits=None,
+                 code=0, reaped=False, **kw):
+        calls.append(("Popen", list(argv), creationflags))
+        self.calls = calls
+        self.pid = 4242
+        self._handle = 0x7FF0_0000_0123
+        self.eof = eof if eof is not None else threading.Event()
+        self.exits = exits if exits is not None else threading.Event()
+        self.code = code
+        self.returncode = code if reaped else None
+        self.stdout = FakePipe(self.eof, b"out")
+        self.stderr = FakePipe(self.eof)
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            if not self.exits.wait(timeout):
+                raise subprocess.TimeoutExpired("fake", timeout)
+            self.returncode = self.code
+        return self.returncode
+
+    def kill(self):
+        self.calls.append(("p.kill",))
+        self.exits.set()
+
+
+class _Windows(unittest.TestCase):
+    """_Started as on Windows: _ON_WINDOWS, a _JobApi over fake DLLs, and a
+    fake Popen, all in one call log."""
+
+    def setUp(self):
+        self.calls = _Calls()
+        self.eof = threading.Event()
+        self.exits = threading.Event()
+        self.addCleanup(self.eof.set)
+        self.addCleanup(self.exits.set)
+        self.popen = {}
+        for name, value in (("_ON_WINDOWS", True), ("STOP_GRACE", GRACE)):
+            self.addCleanup(setattr, R, name, getattr(R, name))
+            setattr(R, name, value)
+        self.addCleanup(setattr, R, "_JOBS", R._JOBS)
+        R._JOBS = job_api(self.calls)
+        fake = types.SimpleNamespace(
+            Popen=self.make_popen, PIPE=subprocess.PIPE,
+            TimeoutExpired=subprocess.TimeoutExpired)
+        self.addCleanup(setattr, R, "subprocess", R.subprocess)
+        R.subprocess = fake
+
+    def make_popen(self, argv, **kw):
+        options = dict(eof=self.eof, exits=self.exits)
+        options.update(self.popen)
+        options.update(kw)
+        return FakePopen(self.calls, argv, **options)
+
+    def jobs(self, **answers):
+        R._JOBS = job_api(self.calls, **answers)
+
+    def started(self, argv=("wsl.exe", "-e", "mutool")):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            started = R._Started(list(argv))
+        return started, out.getvalue()
+
+    def finish(self):
+        self.exits.set()
+        self.eof.set()
+
+
+class TestTheWindowsSequence(_Windows):
+    """H7: wsl.exe is created suspended, put in its job and only then let
+    run; nothing else gets a job; every failure of the job API leaves the
+    launch honest and the run bounded."""
+
+    def test_wsl_exe_is_suspended_assigned_then_resumed(self):
+        started, said = self.started()
+        self.assertEqual(said, "")
+        popen = self.calls[1]
+        self.assertEqual(self.calls.names(),
+                         ["CreateJobObjectW", "Popen",
+                          "AssignProcessToJobObject", "NtResumeProcess"])
+        self.assertTrue(popen[2] & R.CREATE_SUSPENDED, popen)
+        self.assertEqual(self.calls[2][1:], (JOB, started.p._handle))
+        self.assertEqual(self.calls[3][1:], (started.p._handle,))
+        self.assertEqual(started.job, JOB)
+        self.finish()
+        rc, out, _err, how, stuck = started.collect(5)
+        self.assertEqual((rc, out, how, stuck), (0, b"out", None, False))
+        # A normal end: the job is closed, its members left to end alone.
+        self.assertEqual(self.calls.names()[4:], ["CloseHandle"])
+
+    def test_only_the_basename_decides(self):
+        for argv0 in (r"C:\Windows\System32\wsl.exe",
+                      r"C:\Program Files\WSL\wsl.exe",
+                      r"C:\Users\x\AppData\Local\Microsoft\WindowsApps"
+                      r"\WSL.EXE", "/mnt/c/Windows/System32/wsl.exe"):
+            del self.calls[:]
+            started, _said = self.started([argv0, "-e", "true"])
+            self.assertEqual(started.job, JOB, argv0)
+            self.assertTrue(self.calls[1][2] & R.CREATE_SUSPENDED, argv0)
+            started.closed = True
+
+    def test_a_native_tool_has_no_job(self):
+        for argv0 in ("mutool", r"C:\Program Files\MuPDF\mutool.exe",
+                      r"C:\tools\wsl.exe.cmd", "pdftoppm.exe",
+                      r"C:\wsl.exe\mutool.exe"):
+            del self.calls[:]
+            started, said = self.started([argv0, "draw"])
+            self.assertEqual(self.calls.names(), ["Popen"], argv0)
+            self.assertFalse(self.calls[0][2] & R.CREATE_SUSPENDED, argv0)
+            self.assertIsNone(started.job)
+            self.assertEqual(said, "")
+            started.closed = True
+
+    def test_no_job_off_windows(self):
+        R._ON_WINDOWS = False
+        started, _said = self.started()
+        self.assertEqual(self.calls.names(), ["Popen"])
+        self.assertIsNone(started.job)
+
+    def test_a_kill_is_the_jobs(self):
+        started, _said = self.started()
+        started.stop()
+        self.assertEqual(self.calls.names()[4:], ["TerminateJobObject"])
+        self.assertEqual(self.calls[4][1:], (JOB, 1))
+        self.assertNotIn("p.kill", self.calls.names())
+        self.finish()
+        started.collect(5)
+
+    def test_a_job_that_cannot_be_made(self):
+        self.jobs(CreateJobObjectW=None)
+        started, said = self.started()
+        self.assertIn("cannot put wsl.exe in a Windows job here "
+                      "(CreateJobObjectW: WinError", said)
+        self.assertEqual(self.calls.names(), ["CreateJobObjectW", "Popen"])
+        self.assertFalse(self.calls[1][2] & R.CREATE_SUSPENDED)
+        self.assertIsNone(started.job)
+        self.check_unjobbed_and_bounded(started)
+
+    def test_an_assign_that_fails(self):
+        self.jobs(AssignProcessToJobObject=0)
+        started, said = self.started()
+        self.assertIn("(AssignProcessToJobObject: WinError", said)
+        self.assertEqual(said.count("\n"), 1, said)
+        self.assertEqual(self.calls.names(),
+                         ["CreateJobObjectW", "Popen",
+                          "AssignProcessToJobObject", "NtResumeProcess",
+                          "CloseHandle"])
+        self.assertIsNone(started.job)
+        self.check_unjobbed_and_bounded(started)
+
+    def check_unjobbed_and_bounded(self, started):
+        """Killed as before (the process itself), and bounded."""
+        mark = len(self.calls)
+        self.exits.set()        # it dies at the kill; its holder does not
+        start = time.monotonic()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc, _out, _err, how, stuck = started.collect(0.2)
+        self.assertEqual((rc, how, stuck), (-1, "timeout", True))
+        self.assertLess(time.monotonic() - start, 0.2 + GRACE + SLACK)
+        self.assertEqual(set(self.calls.names()[mark:]), {"p.kill"})
+        self.assertIn("still holds its output", out.getvalue())
+
+    def test_an_assign_and_a_resume_that_fail(self):
+        """Nothing would ever let it run: killed, and a launch failure."""
+        self.jobs(AssignProcessToJobObject=0, NtResumeProcess=-1073741823)
+        with self.assertRaises(OSError) as caught:
+            self.started()
+        self.assertIn("could not be resumed", str(caught.exception))
+        self.assertEqual(self.calls.names()[-1], "p.kill")
+
+    def test_a_resume_that_fails(self):
+        self.jobs(NtResumeProcess=-1073741823)          # 0xC0000001
+        with self.assertRaises(OSError) as caught:
+            self.started()
+        self.assertIn("NTSTATUS 0xC0000001", str(caught.exception))
+        self.assertEqual(self.calls.names(),
+                         ["CreateJobObjectW", "Popen",
+                          "AssignProcessToJobObject", "NtResumeProcess",
+                          "TerminateJobObject", "CloseHandle"])
+
+    def test_a_resume_that_fails_is_a_launch_failure_to_callers(self):
+        self.jobs(NtResumeProcess=-1073741823)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc, out, err = R.run_bytes(["wsl.exe", "-e", "mutool"],
+                                       timeout=1)
+        self.assertEqual((rc, out), (-1, b""))
+        self.assertTrue(R._LAUNCH_FAILED_RE.match(err), err)
+        self.assertEqual(R.run_ending(rc, err, wsl=True),
+                         err.splitlines()[0])
+        with self.assertRaises(R.PrintFailed) as caught, \
+                contextlib.redirect_stdout(io.StringIO()):
+            R.KillableRunner().run(["wsl.exe", "-e", "mutool"], timeout=1)
+        self.assertEqual(caught.exception.words, "wsl.exe would not start")
+        self.assertIn("OSError: wsl.exe could not be resumed",
+                      caught.exception.detail)
+
+    def test_a_popen_that_fails_closes_the_job(self):
+        def refuse(argv, **kw):
+            self.calls.append(("Popen", list(argv), kw["creationflags"]))
+            raise FileNotFoundError(2, "No such file", argv[0])
+        R.subprocess.Popen = refuse
+        rc, _out, err = R.run_bytes(["wsl.exe", "-e", "mutool"])
+        self.assertEqual(rc, -1)
+        self.assertTrue(err.startswith("FileNotFoundError: "), err)
+        self.assertEqual(self.calls.names(),
+                         ["CreateJobObjectW", "Popen", "CloseHandle"])
+
+    def test_no_job_api(self):
+        R._JOBS = None
+        started, said = self.started()
+        self.assertEqual(said, "")
+        self.assertEqual(self.calls.names(), ["Popen"])
+        self.assertFalse(self.calls[0][2] & R.CREATE_SUSPENDED)
+        self.check_unjobbed_and_bounded(started)
+
+
+class TestTheFailedPipesAreClosed(_Windows):
+    """A launch that fails after Popen leaves no pipe of ours open."""
+
+    def test_resume_failure(self):
+        made = []
+        real = self.make_popen
+
+        def keep(argv, **kw):
+            made.append(real(argv, **kw))
+            return made[-1]
+        R.subprocess.Popen = keep
+        self.jobs(NtResumeProcess=-1)
+        with self.assertRaises(OSError):
+            self.started()
+        self.assertTrue(made[0].stdout.closed and made[0].stderr.closed)
+
+
+class TestStopAfterCloseIsANoOp(_Windows):
+    """H6: once collect() has closed the job, its handle value may be
+    another object's: a later stop() calls nothing. The fake reaps the
+    process before the close, as collect does (A2)."""
+
+    def test_after_a_normal_end(self):
+        started, _said = self.started()
+        self.finish()
+        started.collect(5)
+        self.assertIsNotNone(started.p.returncode)
+        self.assertEqual(self.calls.names()[-1], "CloseHandle")
+        mark = len(self.calls)
+        started.stop()
+        self.assertEqual(self.calls[mark:], [])
+
+    def test_after_a_timeout(self):
+        # Here the job's kill ends the tree, as R0 measured.
+        self.jobs(TerminateJobObject=lambda *a: self.finish() or 1)
+        started, _said = self.started()
+        self.assertEqual(started.collect(0.2)[3], "timeout")
+        self.assertIn("TerminateJobObject", self.calls.names())
+        mark = len(self.calls)
+        started.stop()
+        started.stop()
+        self.assertEqual(self.calls[mark:], [])
+
+
+class TestTheSecondTerminate(_Windows):
+    """H11: a root already reaped, its tree still holding the output: the
+    job is terminated again when the grace runs out, and once more before
+    its close -- no "reaped" gate on Windows (A2)."""
+
+    def test_on_a_reaped_root(self):
+        self.popen = {"reaped": True}
+        started, _said = self.started()
+        self.assertIsNotNone(started.p.returncode)
+        start = time.monotonic()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc, _out, _err, how, stuck = started.collect(0.2)
+        self.assertLess(time.monotonic() - start, 0.2 + GRACE + SLACK)
+        self.assertEqual((rc, how, stuck), (-1, "timeout", True))
+        names = self.calls.names()[4:]
+        self.assertEqual(names, ["TerminateJobObject", "TerminateJobObject",
+                                 "TerminateJobObject", "CloseHandle"])
+        self.assertIn("wsl.exe (pid 4242) was stopped", out.getvalue())
+
+    def test_a_stop_on_a_reaped_root(self):
+        self.popen = {"reaped": True}
+        started, _said = self.started()
+        started.stop()
+        self.assertEqual(self.calls.names()[4:], ["TerminateJobObject"])
+        self.eof.set()
+        rc, _out, _err, how, _stuck = started.collect(5)
+        self.assertEqual((rc, how), (-1, "stopped"))
+        self.assertEqual(self.calls.names()[-2:],
+                         ["TerminateJobObject", "CloseHandle"])
+
+
+class TestTheSaveThroughWslIsBounded(_Windows):
+    """H13's other half: `until_eof` waits without a bound only natively.
+    Through wsl.exe the save is killed and bounded like any wsl run (WSL
+    itself cuts its VM-side writer at the kill, design 4.5)."""
+
+    def test_until_eof_through_wsl(self):
+        started, _said = self.started()
+        start = time.monotonic()
+        with contextlib.redirect_stdout(io.StringIO()):
+            done, value, _took = bounded(
+                lambda: started.collect(0.2, until_eof=True),
+                0.2 + GRACE + SLACK + 5)
+        self.assertTrue(done, "a wsl.exe save waited without a bound")
+        self.assertEqual(value[3:], ("timeout", True))
+        self.assertLess(time.monotonic() - start, 0.2 + GRACE + SLACK)
+
+
+class TestTheDeclarations(unittest.TestCase):
+    """H8: every HANDLE is a c_void_p in and out, so a 64-bit handle is
+    never cut to an int's 32 bits; the flags a c_uint32."""
+
+    def test_argtypes_and_restypes(self):
+        calls = _Calls()
+        api = job_api(calls)
+        k, nt = api.kernel32, api.ntdll
+        handle = ctypes.c_void_p
+        expected = {
+            k.CreateJobObjectW: ([handle, ctypes.c_wchar_p], handle),
+            k.AssignProcessToJobObject: ([handle, handle], ctypes.c_int),
+            k.TerminateJobObject: ([handle, ctypes.c_uint32], ctypes.c_int),
+            k.CloseHandle: ([handle], ctypes.c_int),
+            nt.NtResumeProcess: ([handle], ctypes.c_int32),
+        }
+        for function, (argtypes, restype) in expected.items():
+            self.assertEqual(getattr(function, "argtypes", None), argtypes,
+                             function.name)
+            self.assertIs(getattr(function, "restype", None), restype,
+                          function.name)
+        self.assertEqual(calls, [])
+
+    def test_a_missing_function_fails_the_load(self):
+        """ntdll without NtResumeProcess: _JobApi refuses, so the load says
+        its line and no run gets a job."""
+        calls = _Calls()
+        with self.assertRaises(AttributeError):
+            R._JobApi(ctypes, FakeDLL(calls, {
+                "CreateJobObjectW": 1, "AssignProcessToJobObject": 1,
+                "TerminateJobObject": 1, "CloseHandle": 1}),
+                FakeDLL(calls, {}))
+
+
+class TestTheLoad(unittest.TestCase):
+    """The job API loads once at import, on Windows only; a load that fails
+    says one line and leaves _JOBS None (tried in a child, with Windows
+    stood in for)."""
+
+    def child(self, before):
+        code = ("import sys, subprocess, threading, tempfile, json, zlib, "
+                "struct, hashlib, base64, atexit, signal, stat, ntpath\n"
+                + before +
+                "sys.path.insert(0, %r)\n"
+                "import renderer\n"
+                "print('JOBS', renderer._JOBS)\n" % CORE)
+        done = subprocess.run([sys.executable, "-c", code],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=60)
+        return done.returncode, done.stdout.decode(), done.stderr.decode()
+
+    def test_off_windows_ctypes_is_never_touched(self):
+        rc, out, err = self.child("sys.modules['ctypes'] = None\n"
+                                  "sys.modules['msvcrt'] = None\n"
+                                  "sys.modules['_winapi'] = None\n")
+        self.assertEqual((rc, out), (0, "JOBS None\n"), err)
+
+    def test_on_windows_without_ctypes(self):
+        rc, out, err = self.child("sys.modules['ctypes'] = None\n"
+                                  "sys.platform = 'win32'\n")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.splitlines()[-1], "JOBS None")
+        self.assertIn("PdfPane: cannot put wsl.exe in a Windows job here "
+                      "(ModuleNotFoundError", out)
+        self.assertEqual(out.count("PdfPane:"), 1, out)
+
+    def test_on_windows_without_windll(self):
+        """Linux's ctypes has no WinDLL: a load that cannot find kernel32."""
+        rc, out, err = self.child("sys.platform = 'win32'\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("cannot put wsl.exe in a Windows job here "
+                      "(AttributeError", out)
+        self.assertEqual(out.splitlines()[-1], "JOBS None")
+
+
+class TestTheLoginShell(_Processes):
+    """H9: _run_login_shell's session: a holder that left it does not hold
+    discovery past its 5 s and the grace; one in the group dies with it;
+    and the group is never signalled once its leader is reaped (its id may
+    be another group's by then)."""
+
+    def shell(self, mode):
+        path = os.path.join(self.dir, "fake shell")
+        with open(path, "w") as f:
+            f.write("#!%s\nimport sys\nsys.argv[1:] = [%r, %r, '30']\n%s"
+                    % (sys.executable, self.dir, mode, HOLDING))
+        os.chmod(path, 0o755)
+        environ = os.environ.get("SHELL")
+        os.environ["SHELL"] = path
+        if environ is None:
+            self.addCleanup(os.environ.pop, "SHELL", None)
+        else:
+            self.addCleanup(os.environ.__setitem__, "SHELL", environ)
+
+    def test_an_escaped_holder(self):
+        self.shell("setsid")
+        done, value, took = bounded(lambda: self.said(
+            lambda: R._run_login_shell("command -v mutool", timeout=1.0)),
+            1.0 + GRACE + SLACK + 5)
+        self.assertTrue(done, "the login shell's run never returned")
+        self.assertEqual(value[0], "")
+        self.assertLess(took, 1.0 + GRACE + SLACK)
+        self.assertTrue(alive(self.pid("holder.pid")))
+
+    def test_a_holder_in_the_group_dies_with_it(self):
+        self.shell("group")
+        start = time.monotonic()
+        self.assertEqual(R._run_login_shell("command -v mutool",
+                                            timeout=1.0), "")
+        self.assertLess(time.monotonic() - start, 1.0 + GRACE)
+        holder = self.pid("holder.pid")
+        end = time.monotonic() + 2
+        while alive(holder) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertFalse(alive(holder), "killpg did not take the group")
+
+    def test_no_killpg_once_reaped(self):
+        started = R._Started([sys.executable, "-c", "pass"], session=True)
+        started.p.wait(10)
+        sent = []
+        real = R.os.killpg
+        R.os.killpg = lambda *a: sent.append(a)
+        try:
+            with started.lock:
+                started._kill()
+        finally:
+            R.os.killpg = real
+        self.assertEqual(sent, [])
+        started.collect(5)
+
+
+class TestTheInPlaceSave(_Processes):
+    """H13 (A11): an in-place save whose wrapper's grandchild still appends
+    past the timeout. The save answers only once it is done -- the file
+    whole, and not written after the answer; a run that is not the save,
+    with the same child, gives up within the grace."""
+
+    def target(self):
+        path = os.path.join(self.dir, "a document.pdf")
+        open(path, "wb").close()
+        return path
+
+    def test_the_save_waits_for_its_writer(self):
+        path = self.target()
+        argv = [sys.executable, "-c", APPENDING, self.dir, path]
+        done, value, took = bounded(lambda: R.run_bytes(
+            argv, timeout=0.5, until_eof=True), 30)
+        self.assertTrue(done)
+        size = os.path.getsize(path)
+        self.assertTrue(R.timed_out(value[2]), value)
+        self.assertGreater(took, 1.5)
+        with open(path, "rb") as f:
+            self.assertTrue(f.read().endswith(b"END"))
+        self.assertEqual(size, 20003)
+        time.sleep(0.5)
+        self.assertEqual(os.path.getsize(path), size,
+                         "the file was written after the answer")
+
+    def test_a_run_that_is_not_the_save(self):
+        path = self.target()
+        argv = [sys.executable, "-c", APPENDING, self.dir, path]
+        with contextlib.redirect_stdout(io.StringIO()):
+            done, value, took = bounded(lambda: R.run_bytes(
+                argv, timeout=0.5), 30)
+        self.assertTrue(done)
+        self.assertLess(took, 0.5 + GRACE + SLACK)
+        self.assertLess(os.path.getsize(path), 20003)
+
+
+
+class TestTheSaveIsTheOneThatWaits(unittest.TestCase):
+    """until_eof reaches run_bytes from apply_annotations' in-place write
+    and from nothing else: not another script, not a print job's runner
+    (which writes the job's copy). The tool is never run here."""
+
+    def setUp(self):
+        self.seen = []
+        real = R.run_bytes
+
+        def spy(argv, timeout=120, until_eof=False):
+            self.seen.append(until_eof)
+            return 0, b"SAVED\n", ""
+        R.run_bytes = spy
+        self.addCleanup(setattr, R, "run_bytes", real)
+        self.backend = R.MuPdfBackend({"mutool": R.ToolSpec(
+            "mutool", ["mutool"], "native", "mutool 1.23.10")})
+        self.mark = R.PageAnnotation(0, "Text", [(1.0, 1.0, 2.0, 2.0)], "x")
+
+    def test_the_in_place_save(self):
+        self.backend.apply_annotations("/nonexistent/a.pdf",
+                                       additions=[self.mark])
+        self.assertEqual(self.seen, [True])
+
+    def test_another_script(self):
+        self.backend._run_js("/* not a save */", None)
+        self.assertEqual(self.seen, [False])
+
+    def test_a_print_jobs_copy(self):
+        class Runner(R.KillableRunner):
+            def run(self, argv, timeout=120):
+                return 0, b"SAVED\n", ""
+        self.backend.apply_annotations("/nonexistent/a.pdf",
+                                       additions=[self.mark],
+                                       runner=Runner(), w1=False)
+        self.assertEqual(self.seen, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
