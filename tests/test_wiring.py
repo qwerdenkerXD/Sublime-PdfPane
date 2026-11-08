@@ -4675,3 +4675,223 @@ class TestClones(unittest.TestCase):
         self.assertIn("live(other)", code)
         self.assertNotIn("is_valid", code)
 
+
+
+def _scoped(tree):
+    """(node, the names of the classes and functions around it), for every
+    node of `tree`."""
+    stack = [(tree, ())]
+    while stack:
+        node, scope = stack.pop()
+        yield node, scope
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            scope = scope + (node.name,)
+        for child in ast.iter_child_nodes(node):
+            stack.append((child, scope))
+
+
+def _core_trees():
+    """{module: its ast} for boot.py and every module of core/."""
+    import run
+    trees = {}
+    for name in run.ALL_MODULES:
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            trees[name] = ast.parse(f.read(), name)
+    return trees
+
+
+def _receiver(call):
+    """The name a method call is made on: `p` in p.wait(), `cond` in
+    self.cond.wait()."""
+    value = call.func.value
+    if isinstance(value, ast.Name):
+        return value.id
+    if isinstance(value, ast.Attribute):
+        return value.attr
+    return ""
+
+
+class TestEveryToolRunIsBounded(unittest.TestCase):
+    """killable/design.md H10: every tool PdfPane waits for is started,
+    waited for and killed by renderer._Started and nowhere else, so that no
+    wait lacks a bound (J10: a second communicate() with none stalled a
+    tab's text worker for good). The two exceptions are what never waits:
+    the open / xdg-open hand-off of "Open in the default app" (row 5)."""
+
+    STARTED = "_Started"
+    HANDOFFS = ("open", "xdg-open")
+
+    def outside(self, scope, name):
+        return not (name == "core/renderer.py" and self.STARTED in scope)
+
+    def handoff(self, call):
+        args = call.args
+        return (args and isinstance(args[0], ast.List) and args[0].elts
+                and isinstance(args[0].elts[0], ast.Constant)
+                and args[0].elts[0].value in self.HANDOFFS)
+
+    def test_no_wait_but_the_cores(self):
+        found = []
+        for name, tree in _core_trees().items():
+            handoffs = set()
+            for node, scope in _scoped(tree):
+                if isinstance(node, ast.Call) and self.handoff(node):
+                    handoffs.add(id(node.func))
+            for node, scope in _scoped(tree):
+                where = "%s:%d" % (name, getattr(node, "lineno", 0))
+                if isinstance(node, ast.Attribute):
+                    if node.attr == "communicate":
+                        found.append((where, "communicate"))
+                    if (node.attr == "run"
+                            and isinstance(node.value, ast.Name)
+                            and node.value.id == "subprocess"):
+                        found.append((where, "subprocess.run"))
+                popen = ((isinstance(node, ast.Attribute)
+                          and node.attr == "Popen")
+                         or (isinstance(node, ast.Name)
+                             and node.id == "Popen"))
+                if (popen and self.outside(scope, name)
+                        and id(node) not in handoffs):
+                    found.append((where, "Popen"))
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr in ("wait", "poll")
+                        and self.outside(scope, name)):
+                    receiver = _receiver(node)
+                    if receiver in ("p", "proc", "process", "popen"):
+                        found.append((where, "%s.%s" % (receiver,
+                                                        node.func.attr)))
+                    elif (node.func.attr == "wait" and not node.args
+                          and not node.keywords
+                          and not receiver.endswith("cond")):
+                        found.append((where, "%s.wait()" % receiver))
+        self.assertEqual(found, [])
+
+    def test_the_in_place_save_alone_waits_for_its_writer(self):
+        """until_eof (rule 5) is set at one call: apply_annotations' in-place
+        _run_js. Everywhere else it is only passed through."""
+        set_at = []
+        for name, tree in _core_trees().items():
+            for node, scope in _scoped(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                for keyword in node.keywords:
+                    if keyword.arg != "until_eof":
+                        continue
+                    if (isinstance(keyword.value, ast.Name)
+                            and keyword.value.id == "until_eof"):
+                        continue
+                    set_at.append((name, scope[-1:], ast.unparse(node.func),
+                                   ast.unparse(keyword.value)))
+        self.assertEqual(set_at, [("core/renderer.py",
+                                   ("apply_annotations",), "self._run_js",
+                                   "True")])
+
+
+# Modules only Windows has; a module-level import of one breaks the import
+# everywhere else.
+_WINDOWS_ONLY = {"ctypes", "msvcrt", "_winapi", "winreg", "_overlapped",
+                 "winsound", "nt"}
+
+
+class TestThePackageImportsOnPython38(unittest.TestCase):
+    """killable/design.md H12. Builds 4107-4200 load the package in their
+    3.8 host to print its "too old" line, and boot.py imports all of core/
+    there: every module must import on 3.8 -- off Windows too. No 3.8
+    interpreter is at hand, so this is static: 3.8's grammar, no annotation
+    that 3.8 cannot evaluate, and no Windows-only import that runs at
+    import time (test_killable.TestTheLoad imports renderer with them
+    unimportable)."""
+
+    def test_the_grammar_is_38s(self):
+        import run
+        for name in run.ALL_MODULES:
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                source = f.read()
+            try:
+                ast.parse(source, name, feature_version=(3, 8))
+            except SyntaxError as e:
+                self.fail("%s is not 3.8's: %s" % (name, e))
+
+    def test_no_annotation_38_cannot_evaluate(self):
+        """`X | Y` and `list[int]` parse on 3.8 and raise when a def is
+        run, unless annotations are postponed."""
+        found = []
+        for name, tree in _core_trees().items():
+            if any(isinstance(node, ast.ImportFrom)
+                   and node.module == "__future__"
+                   and any(a.name == "annotations" for a in node.names)
+                   for node in tree.body):
+                continue
+            annotations = []
+            for node in ast.walk(tree):
+                if isinstance(node, ast.arg) and node.annotation:
+                    annotations.append(node.annotation)
+                elif isinstance(node, (ast.FunctionDef,
+                                       ast.AsyncFunctionDef)) and node.returns:
+                    annotations.append(node.returns)
+                elif isinstance(node, ast.AnnAssign):
+                    annotations.append(node.annotation)
+            for annotation in annotations:
+                for part in ast.walk(annotation):
+                    if (isinstance(part, ast.BinOp)
+                            and isinstance(part.op, ast.BitOr)):
+                        found.append((name, part.lineno, "X | Y"))
+                    if (isinstance(part, ast.Subscript)
+                            and isinstance(part.value, ast.Name)
+                            and part.value.id in ("list", "dict", "tuple",
+                                                  "set", "frozenset",
+                                                  "type")):
+                        found.append((name, part.lineno, part.value.id))
+        self.assertEqual(found, [])
+
+    def test_no_windows_only_import_at_import_time(self):
+        """Inside a function it runs only when called; at module or class
+        level it runs at import."""
+        found = []
+        for name, tree in _core_trees().items():
+            stack = [(tree, False)]
+            while stack:
+                node, in_function = stack.pop()
+                stack.extend(
+                    (child, in_function or isinstance(
+                        node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                               ast.Lambda)))
+                    for child in ast.iter_child_nodes(node))
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module] + [node.module + "." + a.name
+                                             for a in node.names]
+                else:
+                    if (isinstance(node, ast.Attribute)
+                            and node.attr == "wintypes"):
+                        found.append((name, node.lineno, "wintypes"))
+                    continue
+                for module in names:
+                    if "wintypes" in module.split("."):
+                        found.append((name, node.lineno, module))
+                    elif (module.split(".")[0] in _WINDOWS_ONLY
+                          and not in_function):
+                        found.append((name, node.lineno, module))
+        self.assertEqual(found, [])
+
+    def test_the_job_api_is_behind_the_platform(self):
+        """renderer imports ctypes in _load_job_api only, and only after
+        its first statement has returned off Windows."""
+        tree = _core_trees()["core/renderer.py"]
+        imports = [scope for node, scope in _scoped(tree)
+                   if isinstance(node, (ast.Import, ast.ImportFrom))
+                   and any((a.name if isinstance(node, ast.Import)
+                            else node.module or "").split(".")[0] == "ctypes"
+                           for a in node.names)]
+        self.assertEqual(imports, [("_load_job_api",)])
+        load = [node for node in tree.body
+                if isinstance(node, ast.FunctionDef)
+                and node.name == "_load_job_api"][0]
+        body = [s for s in load.body
+                if not (isinstance(s, ast.Expr)
+                        and isinstance(s.value, ast.Constant))]
+        self.assertEqual(ast.unparse(body[0]),
+                         "if sys.platform != 'win32':\n    return None")
