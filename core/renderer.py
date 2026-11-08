@@ -965,13 +965,20 @@ def run_bytes(argv, timeout=120, until_eof=False):
     in this file.
 
     `until_eof`: the in-place save's run, whose writer is never answered
-    early (_Started._after_kill).
+    early (_Started._after_kill). When its timeout came but its output was
+    read to the end, that output is returned beside the TIMED OUT line.
     """
     try:
         started = _Started(argv)
     except OSError as e:
         return -1, b"", "%s: %s" % (type(e).__name__, e)
-    rc, out, err, how, _stuck = started.collect(timeout, until_eof)
+    rc, out, err, how, stuck = started.collect(timeout, until_eof)
+    if how is not None and until_eof and not stuck:
+        # The save's run read its writer's output to the end, so what that
+        # said stands beside the timeout: a SAVED in it is a save made, and
+        # answering "not saved" would leave the marks pending and write
+        # them twice at the next save.
+        return -1, out, _timeout_said(timeout, argv) + "\n" + _decode(err)
     if how is not None:
         # TIMED OUT is a prefix callers test for. A batch that timed out will
         # not render faster one page at a time, and retrying each page cost

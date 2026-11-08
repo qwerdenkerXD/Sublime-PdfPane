@@ -397,7 +397,7 @@ class FakePopen:
     as a root reaped before its tree let go (A2)."""
 
     def __init__(self, calls, argv, creationflags=0, eof=None, exits=None,
-                 code=0, reaped=False, **kw):
+                 code=0, reaped=False, out_eof=None, out=b"out", **kw):
         calls.append(("Popen", list(argv), creationflags))
         self.calls = calls
         self.pid = 4242
@@ -406,7 +406,7 @@ class FakePopen:
         self.exits = exits if exits is not None else threading.Event()
         self.code = code
         self.returncode = code if reaped else None
-        self.stdout = FakePipe(self.eof, b"out")
+        self.stdout = FakePipe(out_eof or self.eof, out)
         self.stderr = FakePipe(self.eof)
 
     def wait(self, timeout=None):
@@ -703,6 +703,23 @@ class TestTheSaveThroughWslIsBounded(_Windows):
         self.assertLess(time.monotonic() - start, 0.2 + GRACE + SLACK)
 
 
+class TestAStuckSaveSaysNothing(_Windows):
+    """F1's other half: a save through wsl.exe whose output was not read to
+    the end -- stdout whole, stderr still held when the grace ran out --
+    gives a timeout's nothing, as before: what it said is not all of it."""
+
+    def test_stdout_whole_stderr_held(self):
+        out_eof = threading.Event()
+        out_eof.set()
+        self.popen = {"out_eof": out_eof, "out": b"SAVED\n"}
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rc, out, err = R.run_bytes(["wsl.exe", "-e", "mutool"],
+                                       timeout=0.2, until_eof=True)
+        self.assertIn("still holds its output", said.getvalue())
+        self.assertEqual((rc, out), (-1, b""))
+        self.assertEqual(err, "TIMED OUT after 0.2s: wsl.exe")
+
+
 class TestTheDeclarations(unittest.TestCase):
     """H8: every HANDLE is a c_void_p in and out, so a 64-bit handle is
     never cut to an int's 32 bits; the flags a c_uint32."""
@@ -871,6 +888,82 @@ class TestTheInPlaceSave(_Processes):
         self.assertLess(took, 0.5 + GRACE + SLACK)
         self.assertLess(os.path.getsize(path), 20003)
 
+
+
+# A wrapper whose grandchild says SAVED, `after` s in, and ends.
+SAYING_LATE = r'''
+import os, sys, time
+folder, after = sys.argv[1], float(sys.argv[2])
+with open(os.path.join(folder, "parent.pid"), "w") as f:
+    f.write(str(os.getpid()))
+if os.fork() == 0:
+    with open(os.path.join(folder, "holder.pid"), "w") as f:
+        f.write(str(os.getpid()))
+    time.sleep(after)
+    sys.stdout.write("SAVED\n")
+    sys.stdout.flush()
+    sys.stderr.write("warning: late\n")
+    os._exit(0)
+time.sleep(60)
+'''
+
+
+class TestALateSaveIsBelieved(_Processes):
+    """F1 (the review of killable): a save whose writer finishes after the
+    timeout has written the marks. Its run read the writer's output to the
+    end, so that output comes back beside the TIMED OUT line, and a SAVED
+    in it is believed: "not saved" would be a lying message, and the marks
+    left pending would be written twice by the next save."""
+
+    def test_the_output_read_to_the_end_comes_back(self):
+        argv = [sys.executable, "-c", SAYING_LATE, self.dir, "1.5"]
+        rc, out, err = R.run_bytes(argv, timeout=0.5, until_eof=True)
+        self.assertEqual((rc, out), (-1, b"SAVED\n"))
+        self.assertTrue(R.timed_out(err), err)
+        self.assertEqual(err.splitlines()[1:], ["warning: late"])
+
+    def test_not_for_a_run_that_is_not_the_save(self):
+        """Its output ends inside the grace, read whole: still a timeout's
+        nothing, as every run but the save."""
+        argv = [sys.executable, "-c", SAYING_LATE, self.dir, "0.75"]
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rc, out, err = R.run_bytes(argv, timeout=0.5)
+        self.assertEqual(said.getvalue(), "", "the test needs its EOF")
+        self.assertEqual((rc, out), (-1, b""))
+        self.assertEqual(err, R._timeout_said(0.5, argv))
+
+    @unittest.skipUnless(shutil.which("mutool"), "needs mutool")
+    def test_the_save_through_a_late_wrapper(self):
+        """The real apply_annotations and mutool, through a wrapper whose
+        mutool starts after the timeout: the save is answered as made, and
+        the file holds the note once."""
+        mutool = shutil.which("mutool")
+        wrapper = os.path.join(self.dir, "slow mutool.sh")
+        with open(wrapper, "w") as f:
+            f.write('#!/bin/sh\necho $$ > "%s/parent.pid"\n'
+                    '( echo $$ > "%s/holder.pid"; sleep 1.5; exec %s "$@" ) &'
+                    '\nwait\n' % (self.dir, self.dir, mutool))
+        os.chmod(wrapper, 0o755)
+        pdf = os.path.join(self.dir, "a document.pdf")
+        shutil.copy2(os.path.join(os.path.dirname(CORE), "tests", "fixtures",
+                                  "verify.pdf"), pdf)
+        spec = R.ToolSpec("mutool", [wrapper], "native", "mutool 1.23.10")
+        late = R.MuPdfBackend({"mutool": spec})
+        real = R.run
+        R.run = lambda argv, timeout=120, until_eof=False: real(
+            argv, 0.5, until_eof)
+        self.addCleanup(setattr, R, "run", real)
+        note = R.PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                                "a late note")
+        start = time.monotonic()
+        written = late.write_annotations(pdf, [note])
+        self.assertGreater(time.monotonic() - start, 1.0)
+        R.run = real
+        clean = R.MuPdfBackend({"mutool": R.ToolSpec(
+            "mutool", [mutool], "native", "mutool 1.23.10")})
+        notes = [a for a in clean.annotations(pdf)
+                 if a.contents == "a late note"]
+        self.assertEqual((written, len(notes)), (1, 1))
 
 
 class TestTheSaveIsTheOneThatWaits(unittest.TestCase):
