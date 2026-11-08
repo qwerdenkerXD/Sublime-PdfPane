@@ -724,21 +724,92 @@ class TestTheSaveThroughWslIsBounded(_Windows):
         self.assertLess(time.monotonic() - start, 0.2 + GRACE + SLACK)
 
 
-class TestAStuckSaveSaysNothing(_Windows):
-    """F1's other half: a save through wsl.exe whose output was not read to
-    the end -- stdout whole, stderr still held when the grace ran out --
-    gives a timeout's nothing, as before: what it said is not all of it."""
+class TestAStuckSaveSaysWhatItSaid(_Windows):
+    """F1 through wsl.exe, where the save is bounded: what the save's stdout
+    said stands once stdout was read to its end, even while something still
+    holds its stderr past the grace (the stuck line says that). A stdout not
+    read to its end says nothing, as before."""
+
+    def held(self, held_pipe):
+        whole = threading.Event()
+        whole.set()
+        if held_pipe == "stderr":
+            self.popen = {"out_eof": whole, "out": b"SAVED\n"}
+        else:                                   # stdout held, stderr whole
+            self.popen = {"eof": whole, "out_eof": self.eof,
+                          "out": b"SAVED\n"}
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            value = R.run_bytes(["wsl.exe", "-e", "mutool"], timeout=0.2,
+                                until_eof=True)
+        return value, said.getvalue()
 
     def test_stdout_whole_stderr_held(self):
-        out_eof = threading.Event()
-        out_eof.set()
-        self.popen = {"out_eof": out_eof, "out": b"SAVED\n"}
-        with contextlib.redirect_stdout(io.StringIO()) as said:
-            rc, out, err = R.run_bytes(["wsl.exe", "-e", "mutool"],
-                                       timeout=0.2, until_eof=True)
-        self.assertIn("still holds its output", said.getvalue())
+        (rc, out, err), said = self.held("stderr")
+        self.assertIn("still holds its output", said)
+        self.assertEqual((rc, out), (-1, b"SAVED\n"))
+        self.assertTrue(R.timed_out(err), err)
+
+    def test_stdout_held(self):
+        (rc, out, err), said = self.held("stdout")
+        self.assertIn("still holds its output", said)
         self.assertEqual((rc, out), (-1, b""))
         self.assertEqual(err, "TIMED OUT after 0.2s: wsl.exe")
+
+
+# A stand-in wsl.exe (a relay that hangs after mutool said SAVED): an orphan
+# of it, out of its group and in no job, holds only stderr.
+RELAY = r'''#!%(python)s
+import os, sys, time
+folder = %(folder)r
+with open(os.path.join(folder, "parent.pid"), "w") as f:
+    f.write(str(os.getpid()))
+if os.fork() == 0:
+    os.setsid()
+    os.close(1)
+    with open(os.path.join(folder, "holder.pid"), "w") as f:
+        f.write(str(os.getpid()))
+    time.sleep(30)
+    os._exit(0)
+time.sleep(0.2)
+sys.stdout.write("SAVED\n")
+sys.stdout.close()
+time.sleep(60)
+'''
+
+
+class TestAWslSaveWithAnOrphanOnStderr(_Processes):
+    """F1, the no-job case: a wsl-mode in-place save whose mutool said SAVED
+    while an orphan of wsl.exe keeps only its stderr. The save is answered
+    as made, and the stuck line is still said. Real processes; only the
+    platform is Windows' by the switch, with no job API."""
+
+    def test_saved_is_believed(self):
+        for name, value in (("_ON_WINDOWS", True), ("_JOBS", None)):
+            self.addCleanup(setattr, R, name, getattr(R, name))
+            setattr(R, name, value)
+        folder = os.path.join(self.dir, "stand in")
+        os.mkdir(folder)
+        relay = os.path.join(folder, "wsl.exe")
+        with open(relay, "w") as f:
+            f.write(RELAY % {"python": sys.executable, "folder": self.dir})
+        os.chmod(relay, 0o755)
+        backend = R.MuPdfBackend({"mutool": R.ToolSpec(
+            "mutool", [relay, "-e", "mutool"], "wsl", "mutool 1.23.10")})
+        real = R.run
+        R.run = lambda argv, timeout=120, until_eof=False: real(
+            argv, 0.5, until_eof)
+        self.addCleanup(setattr, R, "run", real)
+        pdf = os.path.join(self.dir, "a document.pdf")
+        note = R.PageAnnotation(0, "Text", [(1.0, 1.0, 2.0, 2.0)], "x")
+        start = time.monotonic()
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            done = backend.apply_annotations(pdf, additions=[note])
+        self.assertIsInstance(done, R.Flushed)
+        self.assertLess(time.monotonic() - start, 0.5 + GRACE + SLACK)
+        self.assertIn("wsl.exe (pid %d) was stopped" % self.pid("parent.pid"),
+                      said.getvalue())
+        self.assertTrue(alive(self.pid("holder.pid")),
+                        "the test needs the orphan still holding stderr")
 
 
 class TestTheDeclarations(unittest.TestCase):

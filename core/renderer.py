@@ -864,6 +864,10 @@ class _Started:
                 self.eof.set()
                 self.wake.set()
 
+    def stdout_whole(self):
+        """Was stdout read to its end? Its reader appends only then."""
+        return bool(self.output[0])
+
     def _kill(self):
         """The run's kill, under self.lock: its job, whose handle is good
         until it is closed, reaped or not; else the process PdfPane started
@@ -969,19 +973,21 @@ def run_bytes(argv, timeout=120, until_eof=False):
     in this file.
 
     `until_eof`: the in-place save's run, whose writer is never answered
-    early (_Started._after_kill). When its timeout came but its output was
+    early (_Started._after_kill). When its timeout came but its stdout was
     read to the end, that output is returned beside the TIMED OUT line.
     """
     try:
         started = _Started(argv)
     except OSError as e:
         return -1, b"", "%s: %s" % (type(e).__name__, e)
-    rc, out, err, how, stuck = started.collect(timeout, until_eof)
-    if how is not None and until_eof and not stuck:
-        # The save's run read its writer's output to the end, so what that
+    rc, out, err, how, _stuck = started.collect(timeout, until_eof)
+    if how is not None and until_eof and started.stdout_whole():
+        # The save's run read its writer's stdout to the end, so what that
         # said stands beside the timeout: a SAVED in it is a save made, and
         # answering "not saved" would leave the marks pending and write
-        # them twice at the next save.
+        # them twice at the next save. Whether something still held its
+        # stderr past the grace does not change what stdout said; the stuck
+        # line has said that.
         return -1, out, _timeout_said(timeout, argv) + "\n" + _decode(err)
     if how is not None:
         # TIMED OUT is a prefix callers test for. A batch that timed out will
