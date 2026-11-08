@@ -32,6 +32,7 @@ import base64
 import hashlib
 import json
 import math
+import ntpath
 import os
 import re
 import signal
@@ -41,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zlib
 
 try:
@@ -680,34 +682,309 @@ class Rendered(dict):
         self.reasons = {}
 
 
-def run_bytes(argv, timeout=120):
+# ------------------------------------------------------------ running tools
+#
+# Every tool PdfPane waits for is started, waited for and killed by
+# _Started, and by nothing else (killable/design.md, rule 6). Its rules:
+#   1. No wait without a bound: a run returns within its timeout plus
+#      STOP_GRACE, and within STOP_GRACE of a stop(). The one exception is
+#      the in-place save (`until_eof`, rule 5).
+#   2. A kill of wsl.exe ends its whole tree. wsl.exe is started suspended,
+#      put in a Windows job of its own and only then let run, and its kill is
+#      TerminateJobObject: the job holds every process it starts, the ones
+#      born while it is being killed included, which a kill of wsl.exe alone
+#      left alive and holding our pipes -- a wait on them never ended (J10).
+#      Every other tool is killed as it always was: the process PdfPane
+#      started, and nothing it started.
+#   3. A stop() wakes the thread that waits for the run.
+
+#: How long a killed run's tree has to let go of its output (s).
+STOP_GRACE = 5.0
+
+CREATE_SUSPENDED = 0x00000004
+
+
+def _no_job(why):
+    """The one line for a wsl.exe run that cannot have a job: it runs and
+    is killed as before, its waits still bounded."""
+    print("PdfPane: cannot put wsl.exe in a Windows job here (%s); a run "
+          "stopped while wsl.exe starts may leave its helpers running" % why)
+
+
+class _JobApi:
+    """The Windows job calls a wsl.exe run needs, through ctypes.
+
+    Every HANDLE is a c_void_p, in and out, so that none is cut to 32 bits;
+    no ctypes.wintypes, which does not import everywhere the package must
+    (3.8 off Windows). No limit is set on a job: no KILL_ON_JOB_CLOSE (a
+    tool lives on when the plugin host dies, as it always did) and never a
+    breakaway, which would let wslhost.exe out of it again. `ctypes`,
+    `kernel32` and `ntdll` are injectable, so the declarations are checked
+    headless."""
+
+    def __init__(self, ctypes, kernel32, ntdll):
+        handle = ctypes.c_void_p
+        for function, argtypes, restype in (
+                (kernel32.CreateJobObjectW, [handle, ctypes.c_wchar_p],
+                 handle),
+                (kernel32.AssignProcessToJobObject, [handle, handle],
+                 ctypes.c_int),
+                (kernel32.TerminateJobObject, [handle, ctypes.c_uint32],
+                 ctypes.c_int),
+                (kernel32.CloseHandle, [handle], ctypes.c_int),
+                (ntdll.NtResumeProcess, [handle], ctypes.c_int32)):
+            function.argtypes = argtypes
+            function.restype = restype
+        self.kernel32 = kernel32
+        self.ntdll = ntdll
+        self.last_error = getattr(ctypes, "get_last_error", lambda: 0)
+
+    def create(self):
+        """A new job, or None (said) when Windows will not make one."""
+        job = self.kernel32.CreateJobObjectW(None, None)
+        if not job:
+            _no_job("CreateJobObjectW: WinError %d" % self.last_error())
+            return None
+        return job
+
+    def adopt(self, job, p):
+        """Put `p`, started suspended, in `job`, then let it run. The job;
+        None when it could not be put there (said): it runs unjobbed and the
+        job is closed. OSError when it cannot be let run, killed first."""
+        process = int(p._handle)
+        if self.kernel32.AssignProcessToJobObject(job, process):
+            status = self.ntdll.NtResumeProcess(process)
+            if status >= 0:
+                return job
+            self.kernel32.TerminateJobObject(job, 1)
+            self.kernel32.CloseHandle(job)
+            raise OSError("wsl.exe could not be resumed in its job "
+                          "(NTSTATUS 0x%08X)" % (status & 0xFFFFFFFF))
+        why = "AssignProcessToJobObject: WinError %d" % self.last_error()
+        status = self.ntdll.NtResumeProcess(process)
+        self.kernel32.CloseHandle(job)
+        _no_job(why)
+        if status < 0:
+            p.kill()
+            raise OSError("wsl.exe could not be resumed (NTSTATUS 0x%08X)"
+                          % (status & 0xFFFFFFFF))
+        return None
+
+    def terminate(self, job):
+        self.kernel32.TerminateJobObject(job, 1)
+
+    def close(self, job):
+        self.kernel32.CloseHandle(job)
+
+
+def _load_job_api():
+    """The job API, loaded once at import, outside every lock; None off
+    Windows, and None (said once) where ctypes, kernel32 or ntdll's
+    NtResumeProcess cannot be had: then no wsl.exe run of this generation
+    has a job. Every Windows-only import stays in here, behind the
+    platform."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        return _JobApi(ctypes, ctypes.WinDLL("kernel32", use_last_error=True),
+                       ctypes.WinDLL("ntdll"))
+    except Exception as e:
+        _no_job("%s: %s" % (type(e).__name__, e))
+        return None
+
+
+#: The job API (None: no jobs), and whether the runs are Windows'. Both are
+#: read at each start, so a test can stand in for Windows.
+_JOBS = _load_job_api()
+_ON_WINDOWS = sys.platform == "win32"
+
+
+class _Started:
+    """One tool PdfPane started: its output read to the end by two threads
+    of its own, its kill, and the one wait for it (collect).
+
+    `session` starts it in a session of its own, killed as a group
+    (_run_login_shell). Raises OSError when it cannot start, as Popen."""
+
+    def __init__(self, argv, session=False):
+        si, flags = _hidden()
+        self.argv = argv
+        self.session = session
+        # Only the name decides, never where wsl.exe is installed.
+        self.wsl = (_ON_WINDOWS
+                    and ntpath.basename(argv[0]).lower() == "wsl.exe")
+        self.jobs = _JOBS if self.wsl else None
+        job = self.jobs.create() if self.jobs else None
+        if job:
+            flags |= CREATE_SUSPENDED
+        extra = {"start_new_session": True} if session else {}
+        try:
+            self.p = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, startupinfo=si,
+                                      creationflags=flags, **extra)
+        except BaseException:
+            if job:
+                self.jobs.close(job)
+            raise
+        try:
+            self.job = self.jobs.adopt(job, self.p) if job else None
+        except OSError:
+            self.p.stdout.close()
+            self.p.stderr.close()
+            raise
+        self.lock = threading.Lock()
+        self.closed = False         # the job's handle is closed: never again
+        self.stopped = False
+        self.eof = threading.Event()        # both pipes at their end
+        self.wake = threading.Event()       # eof, or a stop()
+        self.finished = threading.Event()   # collect() has returned
+        self.output = ([], [])
+        self._open = 2
+        for pipe, chunks in ((self.p.stdout, self.output[0]),
+                             (self.p.stderr, self.output[1])):
+            threading.Thread(target=self._read, args=(pipe, chunks),
+                             name="PdfPane tool output", daemon=True).start()
+
+    def _read(self, pipe, chunks):
+        try:
+            chunks.append(pipe.read())
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                pipe.close()
+            except OSError:
+                pass
+            with self.lock:
+                self._open -= 1
+                last = self._open == 0
+            if last:
+                self.eof.set()
+                self.wake.set()
+
+    def _kill(self):
+        """The run's kill, under self.lock: its job, whose handle is good
+        until it is closed, reaped or not; else the process PdfPane started
+        (its group, for a session) while it is not reaped."""
+        if self.closed:
+            return
+        try:
+            if self.job is not None:
+                self.jobs.terminate(self.job)
+            elif self.p.returncode is not None:
+                return
+            elif self.session:
+                try:
+                    # An unreaped leader keeps the group's id its own.
+                    os.killpg(self.p.pid, signal.SIGKILL)
+                except OSError:
+                    self.p.kill()
+            else:
+                self.p.kill()
+        except OSError:
+            pass
+
+    def stop(self):
+        """Kill the run and wake its collect(). Never blocks: a preempting
+        caller holds its own lock around it."""
+        with self.lock:
+            self.stopped = True
+            self._kill()
+        self.wake.set()
+
+    def _exited(self, end):
+        """Has the process exited by monotonic `end`? Reaps it."""
+        try:
+            self.p.wait(max(0.0, end - time.monotonic()))
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+
+    def _after_kill(self, until_eof):
+        """The kill, then the wait for the tree to let go: one deadline,
+        STOP_GRACE, for its output and its exit together, with the kill
+        again when the grace runs out. `until_eof` -- the in-place save,
+        unless through wsl.exe -- waits for the output's end without a
+        bound: whatever still holds it may still be writing the file."""
+        with self.lock:
+            self._kill()
+        if until_eof and not self.wsl:
+            self.eof.wait()
+            self._exited(time.monotonic() + STOP_GRACE)
+            return
+        end = time.monotonic() + STOP_GRACE
+        if not self.eof.wait(STOP_GRACE):
+            with self.lock:
+                self._kill()
+        self._exited(end)
+
+    def collect(self, timeout, until_eof=False):
+        """(rc, stdout bytes, stderr bytes, how, stuck), once, on the one
+        thread that waits for this run; only this thread reaps it.
+
+        `how` is None for a run that ended, its rc its exit status; else
+        "stopped" (a stop() came) or "timeout", and rc is -1. `stuck`: its
+        output was still held when the grace ran out, which is said."""
+        try:
+            end = time.monotonic() + timeout
+            self.wake.wait(timeout)
+            how = None
+            if self.stopped:
+                how = "stopped"
+            elif not self.eof.is_set() or not self._exited(end):
+                how = "timeout"
+            if how is not None:
+                self._after_kill(until_eof)
+            stuck = not self.eof.is_set()
+            with self.lock:
+                if self.job is not None:
+                    if how is not None:
+                        self.jobs.terminate(self.job)   # a late-born child
+                    self.jobs.close(self.job)
+                self.closed = True
+            if stuck:
+                print("PdfPane: %s (pid %d) was stopped, but something it "
+                      "started still holds its output; PdfPane stopped "
+                      "waiting after %g s"
+                      % (ntpath.basename(self.argv[0]), self.p.pid,
+                         STOP_GRACE))
+            rc = self.p.returncode if how is None else -1
+            return (rc, b"".join(self.output[0]), b"".join(self.output[1]),
+                    how, stuck)
+        finally:
+            self.finished.set()
+
+
+def run_bytes(argv, timeout=120, until_eof=False):
     """Run a command silently. Returns (rc, stdout bytes, stderr str).
 
     stdout stays binary because render() reads PNG from it. stderr is kept
     separate and decoded because both tools write warnings there ("ICC
     support is not available") that would otherwise corrupt every parser
     in this file.
+
+    `until_eof`: the in-place save's run, whose writer is never answered
+    early (_Started._after_kill).
     """
-    si, flags = _hidden()
     try:
-        p = subprocess.run(argv, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, startupinfo=si,
-                           creationflags=flags, timeout=timeout)
-        return p.returncode, p.stdout, _decode(p.stderr)
-    except subprocess.TimeoutExpired:
+        started = _Started(argv)
+    except OSError as e:
+        return -1, b"", "%s: %s" % (type(e).__name__, e)
+    rc, out, err, how, _stuck = started.collect(timeout, until_eof)
+    if how is not None:
         # TIMED OUT is a prefix callers test for. A batch that timed out will
         # not render faster one page at a time, and retrying each page cost
         # (N+1) x the timeout of the single render thread -- thirteen minutes
         # of a dead tab for a batch of six, with the reader watching blank
         # pages the whole time.
         return -1, b"", _timeout_said(timeout, argv)
-    except OSError as e:
-        return -1, b"", "%s: %s" % (type(e).__name__, e)
+    return rc, out, _decode(err)
 
 
-def run(argv, timeout=120):
+def run(argv, timeout=120, until_eof=False):
     """run_bytes() with stdout decoded."""
-    rc, out, err = run_bytes(argv, timeout)
+    rc, out, err = run_bytes(argv, timeout, until_eof)
     return rc, _decode(out), err
 
 
@@ -716,33 +993,21 @@ def _run_login_shell(command, timeout=5.0):
 
     Sublime on macOS does not inherit the login shell's PATH, so a Homebrew
     mutool is invisible to a plain exec -- ST's own exec.py works around it
-    the same way. subprocess's timeout only kills the direct child (bash),
-    leaving whatever it spawned alive, so we start a new session and kill the
-    whole process group.
+    the same way. A kill of the shell alone would leave whatever it spawned
+    alive, so it runs in a session of its own and the whole process group
+    is killed; whatever left the group is waited for STOP_GRACE at most.
     """
-    si, flags = _hidden()
     # The user's own login shell, not bash. macOS has defaulted to zsh since
     # Catalina, and this exists to read the PATH they set in their login
     # profile -- which for a zsh user is ~/.zprofile, a file bash does not
     # read. Falling back to bash keeps it working where SHELL is unset.
     shell = os.environ.get("SHELL") or "/bin/bash"
     try:
-        p = subprocess.Popen([shell, "-l", "-c", command],
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             startupinfo=si, creationflags=flags,
-                             start_new_session=True)
+        started = _Started([shell, "-l", "-c", command], session=True)
     except OSError:
         return ""
-    try:
-        out, _ = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(os.getpgid(p.pid), signal.SIGKILL)
-        except OSError:
-            p.kill()
-        p.communicate()
-        return ""
-    if p.returncode != 0:
+    rc, out, _err, how, _stuck = started.collect(timeout)
+    if how is not None or rc != 0:
         return ""
     return _decode(out).strip()
 
@@ -1386,10 +1651,10 @@ def _write_error(text):
 
 
 class KillableRunner:
-    """Runs a print job's tools, one Popen per call, all of them killable.
+    """Runs a print job's tools, one _Started per call, all of them killable.
 
     The job owns this and its one lock. A worker checks the flag and
-    registers its Popen under the lock, and cancel() sets the flag under
+    registers its run under the lock, and cancel() sets the flag under
     it -- so after a cancel no new process starts, and every one that had
     started is in `procs` for kill_all(). kill_all() waits, so it belongs on
     the job's own thread, never the UI thread.
@@ -1404,54 +1669,44 @@ class KillableRunner:
         """(rc, stdout bytes, stderr str), as run_bytes; or PrintCancelled.
 
         A tool that cannot start is a job failure: every page would meet
-        it. A timeout kills the process and reads as run_bytes says it.
+        it. A timeout kills the process and reads as run_bytes says it. A
+        kill_all() ends the wait at once: PrintCancelled.
         """
-        si, flags = _hidden()
         with self.lock:
             if self.cancelled:
                 raise PrintCancelled("printing was cancelled")
             try:
-                p = subprocess.Popen(argv, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE, startupinfo=si,
-                                     creationflags=flags)
+                started = _Started(argv)
             except OSError as e:
                 raise PrintFailed("%s would not start"
                                   % os.path.basename(argv[0]),
                                   "%s: %s" % (type(e).__name__, e))
-            self.procs.append(p)
+            self.procs.append(started)
         try:
-            try:
-                out, err = p.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                p.communicate()
-                return -1, b"", _timeout_said(timeout, argv)
+            rc, out, err, how, _stuck = started.collect(timeout)
         finally:
             with self.lock:
-                if p in self.procs:
-                    self.procs.remove(p)
-        if self.cancelled:
+                if started in self.procs:
+                    self.procs.remove(started)
+        if how == "timeout":
+            return -1, b"", _timeout_said(timeout, argv)
+        if how == "stopped" or self.cancelled:
             raise PrintCancelled("printing was cancelled")
-        return p.returncode, out, _decode(err)
+        return rc, out, _decode(err)
 
     def cancel(self):
         with self.lock:
             self.cancelled = True
 
     def kill_all(self, wait=5.0):
-        """Kill every registered process, then wait up to `wait` s each."""
+        """Kill every registered run, then wait up to `wait` s each for it
+        to return; 0 waits for none. The runs' own threads reap them."""
         with self.lock:
-            procs = list(self.procs)
-        for p in procs:
-            try:
-                p.kill()
-            except OSError:
-                pass
-        for p in procs:
-            try:
-                p.wait(wait)
-            except Exception:
-                pass
+            runs = list(self.procs)
+        for started in runs:
+            started.stop()
+        for started in runs:
+            started.finished.wait(wait)
 
 
 def _print_run(runner, argv, timeout, wsl):
@@ -2743,7 +2998,7 @@ class MuPdfBackend(Backend):
         return False
 
     def _run_js(self, script, pdf, args=(), timeout=120, password=None,
-                runner=None):
+                runner=None, until_eof=False):
         """`mutool run <script> [pdf] [password] [args...]`.
 
         The script is written out rather than read from the package because
@@ -2756,7 +3011,9 @@ class MuPdfBackend(Backend):
         indices whether or not the document is encrypted.
 
         `runner` is a print job's KillableRunner, which runs it on a Popen
-        the job can kill; without one it is run().
+        the job can kill; without one it is run(), and `until_eof` is
+        run()'s: the in-place save's (apply_annotations). A runner's run is
+        never one: it writes the print job's copy.
         """
         fd, js_path = _in_scratch(lambda folder: tempfile.mkstemp(
             suffix=".js", prefix=SCRIPT_PREFIX, dir=folder))
@@ -2772,7 +3029,8 @@ class MuPdfBackend(Backend):
                 rc, out, err = runner.run(self.argv("mutool", *argv),
                                           timeout=timeout)
                 return rc, _decode(out), err
-            return run(self.argv("mutool", *argv), timeout=timeout)
+            return run(self.argv("mutool", *argv), timeout=timeout,
+                       until_eof=until_eof)
         finally:
             try:
                 os.unlink(js_path)
@@ -3165,8 +3423,11 @@ class MuPdfBackend(Backend):
             if done is not None:
                 return done
             fallback = True
+        # until_eof: a writer this run started is never cut by more than
+        # the kill of the process PdfPane started, and never answered while
+        # it may still append (killable/design.md, rule 5).
         rc, out, err = self._run_js(script, pdf, password=password,
-                                    runner=runner)
+                                    runner=runner, until_eof=True)
         done = self._flushed(rc, out, err, pdf, password)
         done.in_place_fallback = fallback
         return done
