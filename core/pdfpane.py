@@ -4264,9 +4264,10 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
     this build that is the source lookup alone, whose click says "that page
     is not indexed yet". Naming nothing, it says only the page.
 
-    What the editor draws for a disabled context-menu row is not measured
-    here (rig job J-I): `is_enabled` is the one place its answer changes,
-    and `WORDING` the one place the ellipsis is written.
+    The editor draws a disabled context-menu row greyed, with its
+    `description()` re-read at every open and handed the press's event
+    (rig job J-I, 4215 and 4213, 2026-11-09). `WORDING` is the one place
+    the ellipsis is written.
     """
 
     #: The row's first words. The pressed page follows them, 1-based.
@@ -4292,8 +4293,8 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         return shown
 
     def is_enabled(self, event=None):
-        # Never: there is nothing to do. Drawn greyed, as a row that
-        # informs, if the editor greys a disabled row (J-I).
+        # Never: there is nothing to do. The editor draws it greyed, as a
+        # row that informs (rig job J-I, measured on 4215 and 4213).
         return False
 
     def description(self, event=None):
