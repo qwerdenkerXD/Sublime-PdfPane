@@ -952,6 +952,7 @@ def find_all_then_a_reload():
         reload_to(v, doc, VERIFY, geometry)
         settle(v, lambda: v.index_state == "complete")
         settle(v, lambda: False, timeout=0.5)
+        v.sync_wanted()                     # the poll reads where it is
         check("I18 then a reload: the view stays on p. 30, the count's line "
               "shown", v.tab_place.current_page() == 29
               and find_line(v) == counted,
