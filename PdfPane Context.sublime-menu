@@ -32,6 +32,10 @@
 // which is a different view and still gets Sublime's own menu -- so they
 // stay in Context.sublime-menu, gated by is_visible() as before.
 [
+	// First, and only while the pressed page waits for the text index:
+	// "Indexing ... page N", naming what waits for it. A row that informs
+	// and does nothing, so it is never enabled (design v4.1 10.10).
+	{ "command": "pdf_pane_index_note" },
 	{ "command": "pdf_pane_highlight_here" },
 	{ "command": "pdf_pane_note_here" },
 	{ "command": "pdf_pane_remove_here" },

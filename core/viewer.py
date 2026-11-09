@@ -5370,6 +5370,23 @@ class Viewer:
         # answer is most certainly no.
         return pdftext.span_at(boxes, x_pt, y_pt) is not None
 
+    def indexing(self, page):
+        """Is `page` waiting for an index that is being built right now?
+
+        The truth behind the menu's "Indexing ..." row (design v4.1 10.10),
+        which must be said only while it holds. A page is indexed once it is
+        a KEY of line_boxes: a page indexed with no text on it holds an
+        empty array, and a falsy test (`inverse_search_at`'s `if boxes`)
+        would call every blank or scanned page of a delivered chunk
+        "indexing" for as long as the later chunks build. And nothing is
+        waited for after a failed index, before one starts, or on a backend
+        that reads no structured text, whose index can only fail. (When the
+        changed-on-disk rule lands, only in its `claimed` state too.)
+        """
+        return (self.backend.supports_stext
+                and self.index_state == "building"
+                and page not in self.line_boxes)
+
     def inverse_search_at(self, page, x_pt, y_pt):
         """A press at a point in stext units: open the .tex that made it.
 

@@ -4251,6 +4251,72 @@ class PdfPanePageClickCommand(PdfPaneBase):
                      event.get("button", 1), action, place)
 
 
+class PdfPaneIndexNoteCommand(PdfPaneBase):
+    """The menu's first row while the pressed page waits for the index:
+    "Indexing ... page 900: source lookup follows" (design v4.1 10.10, his
+    choice of "one at the top").
+
+    Information, not an action, and said only while it is true -- see
+    `Viewer.indexing`. The entries below it keep their own gating: while a
+    page is unindexed `text_near` answers None, so Highlight and the Copy
+    units are shown, and rightly, because their clicks read the page
+    themselves. So the row names only what WAITS for the index, and on
+    this build that is the source lookup alone, whose click says "that page
+    is not indexed yet". Naming nothing, it says only the page.
+
+    What the editor draws for a disabled context-menu row is not measured
+    here (rig job J-I): `is_enabled` is the one place its answer changes,
+    and `WORDING` the one place the ellipsis is written.
+    """
+
+    #: The row's first words. The pressed page follows them, 1-based.
+    WORDING = "Indexing …"
+
+    def want_event(self):
+        return True
+
+    def _pressed_page(self, event):
+        hit = self.point_under(event)
+        return None if hit is None else hit[0]
+
+    def is_visible(self, event=None):
+        viewer = self.viewer()
+        page = self._pressed_page(event)
+        shown = (viewer is not None and page is not None
+                 and viewer.indexing(page))
+        # For description(), which may be handed no event -- see
+        # _MENU_TARGET. Only a call that HAS one says what was pressed.
+        if event is not None:
+            _MENU_TARGET[("index_note", self.view.id())] = \
+                page if shown else None
+        return shown
+
+    def is_enabled(self, event=None):
+        # Never: there is nothing to do. Drawn greyed, as a row that
+        # informs, if the editor greys a disabled row (J-I).
+        return False
+
+    def description(self, event=None):
+        page = self._pressed_page(event)
+        if page is None:
+            page = _MENU_TARGET.get(("index_note", self.view.id()))
+        row = (self.WORDING if page is None
+               else "%s page %d" % (self.WORDING, page + 1))
+        viewer = self.viewer()
+        waiting = []
+        if viewer is not None and viewer.sync_usable():
+            waiting.append("source lookup")
+        if not waiting:
+            return row
+        return "%s: %s %s" % (row, V.Viewer._and_list(waiting),
+                              "follows" if len(waiting) == 1 else "follow")
+
+    def run(self, edit, event=None):
+        # Disabled, so never reached; if an editor calls it anyway, the row
+        # still does nothing.
+        return
+
+
 class PdfPaneHighlightHereCommand(PdfPaneBase):
     """Right-click a word, choose this, and it is highlighted.
 

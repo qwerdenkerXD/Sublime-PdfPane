@@ -1,6 +1,6 @@
-"""The text index across a reload.
+"""The text index across a reload, and the menu row that says it is building.
 
-His Q-R answer (2026-11-09, design v4.1 10.7), rows M-R1 and M-R2.
+Design v4.1 10.10 and his Q-R answer (2026-11-09), rows M-R1, M-R2, M-I1.
 
   * M-R1: a reload re-reads the index as the open does, for every document
     -- here verify.pdf, which has no SyncTeX data, with no search open --
@@ -13,6 +13,13 @@ His Q-R answer (2026-11-09, design v4.1 10.7), rows M-R1 and M-R2.
     once -- whether the old read comes back before the reload's geometry
     lands or after it. (A find step during the geometry read can read it
     twice: master's own race, W8, declared, and not driven here.)
+  * M-I1: `pdf_pane_index_note`, the menu's first row, through the real
+    command over synthetic presses, while verify.pdf's second chunk is held
+    in flight: shown on an unindexed page and naming it, NOT shown on the
+    blank pages 12 and 13 of the delivered first chunk (they hold an empty
+    array: indexed, with no text), nor on an indexed page, off the paper,
+    after a failed index, before one starts, once complete, or on a backend
+    with no structured text. Never enabled, and its run does nothing.
 
 Everything is the shipped code with the real MuPDF backend (and Poppler for
 its arm); only `sublime` and the views are fakes, and the backend's stext
@@ -32,6 +39,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 from buffer_view import BufferView, RealPhantom
 import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import detect_backend
 
 sublime.Phantom = RealPhantom
@@ -295,6 +304,161 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
+
+# ----------------------------------------------------------------------
+# M-I1: the indexing row, through the real command
+# ----------------------------------------------------------------------
+WIDTH = 800
+HEADER = 30.0
+
+
+class FakeWindow:
+    def id(self): return 7
+    def views(self, include_transient=False): return []
+    def focus_view(self, view): pass
+    def num_groups(self): return 1
+    def active_view_in_group(self, group): return view
+
+
+class FakeView:
+    def __init__(self):
+        self._status = {}
+        self._settings = sublime._Settings()
+        self.window_ = FakeWindow()
+        self.scroll = 0.0
+
+    def line_height(self): return 18.0
+    def id(self): return 77
+    def is_valid(self): return True
+    def window(self): return self.window_
+    def viewport_position(self): return (0.0, self.scroll)
+    def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
+    def set_viewport_position(self, pos, animate=True): self.scroll = pos[1]
+    def text_point(self, row, col): return row
+    def set_status(self, k, val): self._status[k] = val
+    def erase_status(self, k): self._status.pop(k, None)
+    def settings(self): return self._settings
+    def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
+    def size(self): return 0
+
+    def window_to_layout(self, point):
+        x, y = point
+        return (float(x), float(y) - HEADER + self.scroll)
+
+
+backend = detect_backend("mupdf")
+box = [None]
+reads = Reads(backend, box)
+reads.hold_from = V.INDEX_CHUNK + 1         # chunk 1: pages 65-70
+view = FakeView()
+view.settings().set("pdf_pane", True)
+v = V.Viewer(view, VERIFY, backend)
+box[0] = v
+V.VIEWERS[view.id()] = v
+v.layout = Layout(backend.geometry(VERIFY), chrome=24.0)
+v.layout.set_width(WIDTH)
+v.width = WIDTH
+v.tab_place.visible = (0, 2)
+v._ranges = [v.tab_place.visible]
+note = P.PdfPaneIndexNoteCommand(view)
+
+
+def event_on(page, x_pt=None, y_pt=None):
+    """A menu press at a point of `page` in stext units (its middle by
+    default), in window coordinates."""
+    w_pt = v.layout.boxes[page].w_pt
+    scale = v.layout.page_size(page)[0] / w_pt
+    x_pt = w_pt / 2.0 if x_pt is None else x_pt
+    y_pt = 100.0 if y_pt is None else y_pt
+    top = v.layout.offsets()[page] + v.layout.chrome
+    return {"button": 2, "modifier_keys": {},
+            "x": x_pt * scale + v._pad,
+            "y": top + y_pt * scale + HEADER - view.scroll}
+
+
+def row(event):
+    """(shown, enabled, text) as the menu would ask them, in that order."""
+    shown = note.is_visible(event=event)
+    return shown, note.is_enabled(event=event), note.description(event=event)
+
+
+v.start_index()
+check("M-I1 chunk 0 delivered, chunk 1 held in flight",
+      settle(v, reads.entered.is_set)
+      and 0 in v.line_boxes and v.index_state == "building",
+      "%s, %d pages indexed" % (v.index_state, len(v.line_boxes)))
+check("M-I1 the fixture: pages 12 and 13 are indexed with no text ([])",
+      11 in v.line_boxes and 12 in v.line_boxes
+      and len(v.line_boxes[11]) == 0 and len(v.line_boxes[12]) == 0,
+      repr((v.line_boxes.get(11), v.line_boxes.get(12))))
+check("M-I1 and the document has no SyncTeX", not v.sync_usable())
+
+shown, enabled, text = row(event_on(65))
+check("M-I1 an unindexed page while building: the row is shown", shown)
+check("M-I1 naming the pressed page, 1-based, and nothing waiting",
+      text == "Indexing … page 66", repr(text))
+check("M-I1 never enabled", enabled is False, repr(enabled))
+status_before = dict(view._status)
+check("M-I1 its run does nothing",
+      note.run(None, event=event_on(65)) is None
+      and view._status == status_before and v.index_state == "building")
+check("M-I1 with no event, the page the press cached",
+      note.description() == "Indexing … page 66",
+      repr(note.description()))
+check("M-I1 and no event alone shows nothing", note.is_visible() is False)
+check("M-I1 the last page too", row(event_on(N_VERIFY - 1))[:1] == (True,)
+      and row(event_on(N_VERIFY - 1))[2] == "Indexing … page %d"
+      % N_VERIFY, repr(row(event_on(N_VERIFY - 1))))
+
+real_sync = v.sync_usable
+v.sync_usable = lambda: True
+check("M-I1 with SyncTeX usable it names the source lookup",
+      row(event_on(65))[2]
+      == "Indexing … page 66: source lookup follows",
+      repr(row(event_on(65))[2]))
+v.sync_usable = real_sync
+
+check("M-I1 W2: not on blank page 12, indexed with no text",
+      row(event_on(11))[0] is False, repr(row(event_on(11))))
+check("M-I1 W2: nor on blank page 13", row(event_on(12))[0] is False)
+check("M-I1 nor on an indexed page with text", row(event_on(0))[0] is False)
+top_of_2 = v.layout.offsets()[1]
+off = {"button": 2, "modifier_keys": {}, "x": 120.0,
+       "y": top_of_2 + 1.0 + HEADER - view.scroll}
+check("M-I1 the off-paper press is off the paper (the fixture)",
+      note.point_under(off) is None)
+check("M-I1 nor off the paper", note.is_visible(event=off) is False)
+check("M-I1 the enabled answer is False there too",
+      note.is_enabled(event=off) is False)
+
+real_backend = v.backend
+v.backend = detect_backend("poppler")
+check("M-I1 nor on a backend that reads no structured text",
+      v.backend.supports_stext is False
+      and note.is_visible(event=event_on(65)) is False)
+v.backend = real_backend
+
+# The held chunk fails: "failed", and nothing more will come.
+reads.fail_held = True
+reads.release.set()
+check("M-I1 the held chunk fails the index",
+      settle(v, lambda: v.index_state == "failed"), v.index_state)
+check("M-I1 not after a failed index", row(event_on(65))[0] is False)
+
+v._drop_text()
+check("M-I1 not before an index starts (absent)",
+      v.index_state == "absent" and row(event_on(65))[0] is False,
+      v.index_state)
+
+v.start_index()
+check("M-I1 the index runs to complete",
+      settle(v, lambda: v.index_state == "complete"), v.index_state)
+check("M-I1 not once complete", row(event_on(65))[0] is False)
+v.index_state = "complete"
+del v.line_boxes[65]
+check("M-I1 not when complete, even on a page missing from the boxes",
+      row(event_on(65))[0] is False)
+v.close()
 
 print()
 print("FAILED: %s" % FAIL if FAIL else "all passed")

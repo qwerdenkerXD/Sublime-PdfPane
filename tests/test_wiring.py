@@ -406,7 +406,8 @@ class TestMenuCaptions(unittest.TestCase):
 
     #: Commands whose caption depends on what was right-clicked.
     DYNAMIC = ("pdf_pane_note_here", "pdf_pane_remove_here",
-               "pdf_pane_drop_pending", "pdf_pane_highlight_here")
+               "pdf_pane_drop_pending", "pdf_pane_highlight_here",
+               "pdf_pane_index_note")
 
     #: Both right-click menus. A PdfPane tab names the second through the
     #: `context_menu` view setting and gets it INSTEAD of the first, so the
@@ -503,6 +504,39 @@ class TestMenuCaptions(unittest.TestCase):
         self.assertTrue(fixed)
         for entry in fixed:
             self.assertIn("caption", entry, entry["command"])
+
+
+class TestTheIndexingRow(unittest.TestCase):
+    """M-I2 (design v4.1 10.10): the "Indexing ... page N" row is the page
+    menu's first entry, named by its description() (TestMenuCaptions holds
+    that), and never enabled: it informs, and a click on it would do
+    nothing while being drawn as if it acted. What it shows, and when, is
+    the harness's indexing_probe.py."""
+
+    def test_it_is_the_first_entry_with_no_caption(self):
+        with open(src("PdfPane Context.sublime-menu"),
+                  encoding="utf-8") as fh:
+            menu = json.loads(strip_comments(fh.read()))
+        self.assertEqual(menu[0], {"command": "pdf_pane_index_note"})
+
+    def test_it_is_never_enabled(self):
+        with open(src("pdfpane.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "pdfpane.py")
+        command = [node for node in ast.walk(tree)
+                   if isinstance(node, ast.ClassDef)
+                   and command_name(node.name) == "pdf_pane_index_note"]
+        self.assertEqual(len(command), 1)
+        enabled = [node for node in command[0].body
+                   if isinstance(node, ast.FunctionDef)
+                   and node.name == "is_enabled"]
+        self.assertEqual(len(enabled), 1, "it inherits PdfPaneBase's")
+        body = [node for node in enabled[0].body
+                if not (isinstance(node, ast.Expr)
+                        and isinstance(node.value, ast.Constant))]
+        self.assertEqual(len(body), 1)
+        self.assertIsInstance(body[0], ast.Return)
+        self.assertIsInstance(body[0].value, ast.Constant)
+        self.assertIs(body[0].value.value, False)
 
 
 class TestNoteBreaks(unittest.TestCase):
