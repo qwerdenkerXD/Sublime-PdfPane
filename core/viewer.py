@@ -54,7 +54,7 @@ import sublime_plugin
 from . import host as sublime
 from . import overlay
 from . import pdftext
-from .layout import Layout, nearest_range
+from .layout import Layout, next_index_chunk, page_priority
 from . import savenet
 from . import scheme
 from . import synctex
@@ -2018,7 +2018,18 @@ class Viewer:
         self.search_gen = 0         # stamps text requests; bumped per query
         self.doc_gen = 0            # bumped by reload/close
         self.index_state = "absent"  # absent | building | complete | failed
-        self.index_next = 0         # next page to feed to the index
+        # The chunks delivered (chunk numbers), in whatever order the pick
+        # chose: the index is complete when every chunk is in it. Its own
+        # set, not derived from index_probes, because C-11 sets "absent"
+        # and keeps the probes, and the next start must read them again.
+        self._index_read = set()
+        # The chunk the text worker has taken and not delivered yet: while
+        # it is set nothing else is queued, so each chunk is read once (F2).
+        self._index_taken = None
+        # A reload's hold on the index: ("reading", doc_gen) while its
+        # geometry is read, "failed" after it failed, None otherwise. No
+        # chunk is read under the old page count (A1, A5, F3).
+        self._reload_hold = None
         # The index belongs to the document, not to a query. Keeping it only
         # inside the SearchSession meant a second search started from
         # nothing and parked forever waiting for an index that was already
@@ -3630,17 +3641,20 @@ class Viewer:
         window = sorted(set().union(*(self.layout.window(f, l, prefetch)
                                       for f, l in ranges)))
 
-        def priority(page):
-            # By the nearest range, the tab's or a clone's (attack v4, F3): a
-            # page on screen in either view first, then below a viewport
-            # before above it -- scrolling forward is the common case.
-            distance, below = nearest_range(page, ranges)
-            if distance == 0:
-                return (0, page)
-            return (1 if below else 2, distance)
-
-        order = sorted(window, key=priority)
+        # By the nearest range, the tab's or a clone's (attack v4, F3): a
+        # page on screen in either view first, then below a viewport before
+        # above it -- scrolling forward is the common case. The text index
+        # picks its chunks by the same priority.
+        order = sorted(window, key=lambda page: page_priority(page, ranges))
         cap = self.batch_cap()
+        if ranges != self._ranges and self.index_state == "building":
+            # The screen moved while the index builds: a chunk asked for
+            # and not taken yet follows it at once, rather than after the
+            # open's passes or a find's XML ahead of it (A4). Posted,
+            # because this runs on both threads and the pick reads the
+            # search; quiet, because it answers nothing he pressed.
+            self._post(self.doc_gen, self._queue_index_chunk,
+                       late_line=False)
         with self.cond:
             self.wanted = order
             self._ranges = ranges   # every view's on-screen pages
@@ -3891,10 +3905,18 @@ class Viewer:
         # it, and `is None` would never notice, leaving every later search
         # waiting forever with no status line.
         if self.text_worker is None or not self.text_worker.is_alive():
+            died = self.text_worker is not None
             self._text_stopped = False
             self.text_worker = threading.Thread(target=self._run_text,
                                                 daemon=True)
             self.text_worker.start()
+            if died:
+                # An index chunk it had taken died with it, and while
+                # _index_taken says one is in flight nothing queues the
+                # next: the index would build for good (A6).
+                with self.text_cond:
+                    self._index_taken = None
+                self._queue_index_chunk()
 
     def _next_text_job(self):
         """Called with text_cond held. Interactive first, then the index.
@@ -3928,6 +3950,7 @@ class Viewer:
         if self._index_want is not None:
             lo, hi = self._index_want
             self._index_want = None
+            self._index_taken = (lo, hi)
             return ("index", lo, hi)
         if self._xml_want:
             pages = self._xml_want[:XML_BATCH]
@@ -4084,6 +4107,8 @@ class Viewer:
         self._deliver_hits(job[1], payload, error)
 
     def _deliver_index(self, lo, hi, pages, error):
+        with self.text_cond:
+            self._index_taken = None
         if error or pages is None:
             # "failed", not "absent". Absent means "rebuild on the next
             # search", and a chunk that fails will fail the same way, so
@@ -4148,8 +4173,9 @@ class Viewer:
                 self.apply_phantoms()
         if self.search is not None:
             self.search.absorb(chunk)
-        self.index_next = hi + 1
-        if self.index_next >= self.n_pages():
+        self._index_read.add(lo // INDEX_CHUNK)
+        if (len(self._index_read)
+                >= (self.n_pages() + INDEX_CHUNK - 1) // INDEX_CHUNK):
             self.index_state = "complete"
             if hotspots and self.has_text:
                 # Nothing about the window says this became available, so
@@ -5400,12 +5426,24 @@ class Viewer:
             return self._set_sync_status(
                 "PdfPane: SyncTeX is not available for this document")
         boxes = self.line_boxes.get(page)
+        if boxes is None:
+            # Not indexed: "yet" only while an index is coming (F5, B1).
+            if self.indexing(page) or isinstance(self._reload_hold, tuple):
+                return self._set_sync_status(
+                    "PdfPane: that page is not indexed yet")
+            if self.index_state == "failed" or self._reload_hold == "failed":
+                return self._set_sync_status(
+                    "PdfPane: the text of this document could not be read, "
+                    "so inverse search is unavailable -- reload to try "
+                    "again")
+            return self._set_sync_status(
+                "PdfPane: that page is not indexed -- a search starts the "
+                "index")
+        # An empty array is a page indexed with no text on it (F5).
         index = pdftext.span_at(boxes, x_pt, y_pt) if boxes else None
         if index is None:
             return self._set_sync_status(
-                "PdfPane: no text there -- inverse search needs a line"
-                if boxes else
-                "PdfPane: that page is not indexed yet")
+                "PdfPane: no text there -- inverse search needs a line")
         rect = boxes[index * 4:index * 4 + 4]
         box = self.layout.boxes[page]
         sx, sy = synctex.probe_point_at(box, rect, x_pt, y_pt)
@@ -5648,10 +5686,7 @@ class Viewer:
         """
         if self.index_state != "absent" or not self.layout:
             return
-        self.index_state = "building"
-        self.index_next = 0
-        self._ensure_text_worker()
-        self._queue_index_chunk()
+        self._begin_index()
         with self.text_cond:
             self._text_wake = True
             self.text_cond.notify()
@@ -5709,13 +5744,16 @@ class Viewer:
             tex_path, line, records, untagged, error, stale, behind),
             on_stale=again)
 
-    def _post(self, gen, callback, on_stale=None):
+    def _post(self, gen, callback, on_stale=None, late_line=True):
         """Run `callback` on the UI thread if the document has not moved on.
 
         `on_stale` is for the one case where "the document reloaded while we
         were asking" is not a reason to drop the answer: a forward search is
         usually pressed *because* the file was just rebuilt, and losing it to
         that race produces nothing at all -- no jump, no error, no status.
+
+        `late_line` False for work that answers nothing he pressed (the
+        index's re-pick): K-8's late line would be false for it.
         """
         def guarded():
             if not self.view.is_valid():
@@ -5726,7 +5764,7 @@ class Viewer:
                 on_stale()
         # The answer to something he pressed: it says so if it comes after
         # this generation stopped (round-2 F2 (b)).
-        sublime.set_timeout(guarded, 0, late_line=True)
+        sublime.set_timeout(guarded, 0, late_line=late_line)
 
     # Reported once per tab per reason. A command the user pressed that
     # cannot work deserves more than a status line -- the whole of the first
@@ -6091,13 +6129,62 @@ class Viewer:
         self._set_sync_status("PdfPane: %s:%d%s"
                               % (os.path.basename(path), hit.line, note))
 
+    def _begin_index(self):
+        """Start the text index from nothing: every start goes through
+        here, so its gates hold for all of them.
+
+        Not on a backend without structured text: there the first chunk
+        can only fail, and "could not index the text" on every Poppler open
+        would be a limit of the backend worded as if it were the file's
+        (F4, W7). Not during a reload's geometry read: the page count is
+        the old one, and a chunk read now gives pages that are gone text
+        and "could not be read" notes (F3); `_reloaded` starts it. And not
+        after a failed reload: the layout is the old document's, so the
+        index stays failed until a reload succeeds (A5).
+        """
+        if not self.backend.supports_stext:
+            return
+        if isinstance(self._reload_hold, tuple):        # ("reading", gen)
+            return
+        if self._reload_hold == "failed":
+            self.index_state = "failed"
+            return
+        self.index_state = "building"
+        self._index_read = set()
+        self._ensure_text_worker()
+        self._queue_index_chunk()
+
     def _queue_index_chunk(self):
-        lo = self.index_next
-        hi = min(self.n_pages() - 1, lo + INDEX_CHUNK - 1)
-        if lo > hi:
-            self.index_state = "complete"
+        """Ask the text worker for the next chunk, picked now: the chunk
+        a find step waits on, else the chunk on screen, else the nearest
+        (layout.next_index_chunk). Nothing while a chunk is taken -- each
+        chunk is read once (F2) -- and a request not taken yet is replaced,
+        because the newer pick is the better one (A4).
+
+        UI thread: it reads the search and one snapshot of _ranges.
+        """
+        if self.index_state != "building":
             return
         with self.text_cond:
+            if self._index_taken is not None:
+                return
+        waiting = None
+        if (self._pending_step is not None and self.search is not None
+                and not self._counting):
+            # Computed from the live session, never stored: after a reload
+            # its numbering is the new document's (A1), and a step parked
+            # on a candidate's XML still waits here (A3).
+            waiting = self.search.first_unread(self._pending_step)
+        chunk = next_index_chunk(self.n_pages(), INDEX_CHUNK,
+                                 self._index_read, self._ranges, waiting)
+        if chunk is None:
+            self.index_state = "complete"
+            return
+        lo = chunk * INDEX_CHUNK
+        hi = min(self.n_pages() - 1, lo + INDEX_CHUNK - 1)
+        with self.text_cond:
+            if self._index_taken is not None:
+                return
             self._index_want = (lo, hi)
             self._text_wake = True
             self.text_cond.notify()
@@ -6165,12 +6252,11 @@ class Viewer:
             self.repaint_pages(previous)
         self._ensure_text_worker()
         if self.index_state in ("absent", "failed"):
-            self.index_state = "building"
-            self.index_next = 0
-            self._queue_index_chunk()
+            self._begin_index()
         elif self.index_state == "building":
-            # A chunk may already be in flight; the queue was cleared above
-            # only of XML, so the index carries on from where it was.
+            # The queue was cleared above only of XML, so the index carries
+            # on from where it was. A chunk in flight is not asked for
+            # again: _queue_index_chunk declines while one is taken.
             self._queue_index_chunk()
         return self.step_search(1, place)
 
@@ -6206,7 +6292,13 @@ class Viewer:
         session = self.search
         if session is None or not self._counting:
             return ""
-        if self.index_state in ("absent", "failed"):
+        if self.index_state == "absent":
+            # Started, as a find step starts it (F6). During a reload's
+            # geometry read it declines and the count waits, truthfully:
+            # _reloaded starts the index, and its first delivery resumes
+            # the count (A2).
+            self._begin_index()
+        if self.index_state == "failed":
             self._counting = False
             return self._set_search_status(
                 "PdfPane: the text of this document could not be read")
@@ -6274,17 +6366,17 @@ class Viewer:
         session = self.search
         if session is None:
             return ""
+        if self.index_state == "absent":
+            # Rebuilt rather than answered from nothing: "no matches" from
+            # an empty index would be a lie. During a reload's geometry
+            # read it declines and the step waits for _reloaded's start;
+            # after a failed reload it says "failed", tested next (B2).
+            self._begin_index()
         if self.index_state == "failed":
             self._pending_step = None
             return self._set_search_status(
                 "PdfPane: the text of this document could not be read, so "
                 "search is unavailable -- reload to try again")
-        if self.index_state == "absent":
-            # Rebuilt rather than answered from nothing: a failed reload
-            # leaves the index empty, and "no matches" would be a lie.
-            self.index_state = "building"
-            self.index_next = 0
-            self._queue_index_chunk()
         outcome = session.advance(direction)
         kind = outcome[0]
         if kind == pdftext.HIT:
@@ -6303,10 +6395,14 @@ class Viewer:
                         self._xml_urgent.append(page)
                 self._text_wake = True
                 self.text_cond.notify()
+            # The step is outstanding: the index reads the walk's next
+            # unread page first, also while this XML is read (A3, A4).
+            self._queue_index_chunk()
             return self._set_search_status("PdfPane: searching page %d..."
                                            % (outcome[1] + 1))
         if kind == pdftext.PENDING:
             self._pending_step = direction
+            self._queue_index_chunk()
             return self._set_search_status(
                 "PdfPane: searching, %d/%d pages indexed"
                 % (outcome[1], outcome[2]))
@@ -6360,6 +6456,15 @@ class Viewer:
             # reader who counts the yellow bands would otherwise conclude it
             # had not.
             text += "  (%d of them marked)" % capped[0]
+        if session.unread_passed:
+            # A hit beats an incomplete index, but the reader is told it is
+            # not the next match in reading order for certain: pages
+            # between were not indexed. Past tense, so the line stays true
+            # once the index completes (his Q1, (b)).
+            text += ("  (skipped 1 page that was not indexed yet)"
+                     if session.unread_passed == 1 else
+                     "  (skipped %d pages that were not indexed yet)"
+                     % session.unread_passed)
         return self._set_search_status(text)
 
     def _set_search_status(self, text):
@@ -6774,6 +6879,13 @@ class Viewer:
             place.anchor = place.reader_anchor()
         self._drop_rasters()
         self._drop_text()
+        # No index work until the new geometry: _begin_index declines, and
+        # _reloaded starts it on the new layout (F3, A1).
+        self._reload_hold = ("reading", self.doc_gen)
+        # A find or a count parked before the reload says its window line
+        # now, not the old document's count, and is re-driven at the first
+        # delivery after it (B3).
+        self._resume_step()
         # doc_gen, NOT generation. `generation` is the RASTER stamp, bumped by
         # every zoom, invert, resize refit and restyle -- so a keypress while
         # geometry() was in flight threw the reload away, and poll() had
@@ -6853,15 +6965,21 @@ class Viewer:
             return
         if not self.view.is_valid():
             return
+        # The hold ends here, before anything below can raise: a `reading`
+        # left behind would park every later find for good (B10).
+        self._reload_hold = "failed" if error else None
         if error:
             self.say("pdfpane_err", "PdfPane: %s" % error)
             print("PdfPane: reload of %s failed: %s" % (self.path, error))
-            # The index stays *absent*, not merely empty. poll() has already
-            # claimed the new mtime so nothing retries, and an empty index
-            # would answer "no match" for every search for the rest of the
-            # session -- which the reader would take for an answer about
-            # their document rather than about a failed reload.
-            self.index_state = "absent"
+            # The index is *failed*, not merely empty, and stays so until a
+            # reload succeeds (A5). An empty index would answer "no match"
+            # for every search -- which the reader would take for an answer
+            # about their document rather than about a failed reload -- and
+            # rebuilding it would read the old layout's page count from the
+            # new file. A find or count parked in the window is re-driven
+            # and says the failed line, which is true.
+            self.index_state = "failed"
+            self._resume_step()
             return
         self.unsay("pdfpane_err")
         self.warning = warning
@@ -6915,15 +7033,13 @@ class Viewer:
         # on its first chunk, and starting it here would say "could not
         # index the text" after every reload, a limit of the backend worded
         # as if it were the file's. A search cannot start there either.
-        if self.backend.supports_stext:
-            # The document changed, so the old hits describe text that may
-            # not be there any more -- and so do the line boxes the click
-            # targets and the menu are built from. Rebuild rather than
-            # paint stale rectangles.
-            self.index_state = "building"
-            self.index_next = 0
-            self._ensure_text_worker()
-            self._queue_index_chunk()
+        # _begin_index declines there, as it does for every start.
+        #
+        # The document changed, so the old hits describe text that may not
+        # be there any more -- and so do the line boxes the click targets
+        # and the menu are built from. Rebuild rather than paint stale
+        # rectangles.
+        self._begin_index()
 
     def _drop_text(self):
         """Forget everything derived from the document's text.
@@ -6934,7 +7050,7 @@ class Viewer:
         """
         self.doc_gen += 1
         self.index_state = "absent"
-        self.index_next = 0
+        self._index_read = set()
         self.index_probes = {}
         self.unreadable_pages = set()
         self.has_text = False
@@ -6950,11 +7066,14 @@ class Viewer:
         pages = set(self.text_rects)
         self.text_rects = {}
         self._hits_capped = {}
-        self._pending_step = None
+        # _pending_step is KEPT, as _counting is: a step parked before a
+        # reload is re-driven at the first delivery after it (B3). Clearing
+        # it left its "searching" line up with nothing outstanding.
         if self.search is not None:
             self.search.forget()
         with self.text_cond:
             self._index_want = None
+            self._index_taken = None
             del self._xml_urgent[:]
             del self._xml_want[:]
             del self._xml_solo[:]

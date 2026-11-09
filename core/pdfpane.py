@@ -5128,9 +5128,14 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 say("  paper, margins and figures do nothing.")
                 say("  (Example.sublime-mousemap has ctrl+right-click for")
                 say("  the same thing in one step.)")
-            elif viewer.index_state in ("building", "absent"):
-                say("    the text index is %s -- inverse search can answer "
-                    "once it finishes" % viewer.index_state)
+            elif viewer.index_state in ("building", "absent", "failed"):
+                # It answers per page, on the pages with line boxes, which
+                # is what N counts: after a Save As (C-11) all of them, after
+                # a failed reload none, while building the chunks read (A10).
+                say("    the text index is %s -- inverse search answers on "
+                    "%d of %d pages now" % (viewer.index_state,
+                                            len(viewer.line_boxes),
+                                            viewer.n_pages()))
         elif path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
                                     ".dtx")):
             say("This tab is a LaTeX source file")

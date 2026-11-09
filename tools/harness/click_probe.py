@@ -408,7 +408,6 @@ was_usable = v.sync_usable
 v.sync_usable = lambda: False
 v.line_boxes = {}
 v.index_state = "absent"
-v.index_next = 0
 # start() calls this for every document now, which is the point: a PDF
 # with no sidecar could not gate its own menu, because the boxes the gate
 # reads were only ever built where inverse search could run.

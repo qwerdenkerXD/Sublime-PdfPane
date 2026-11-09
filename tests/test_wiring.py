@@ -3378,8 +3378,21 @@ class TestTheRetiredGeneration(unittest.TestCase):
 
     def test_the_late_line_is_said_only_for_a_users_action(self):
         """F2 (b): the K-8 line at _post's deliveries and at a command's
-        wait for discovery; no other timer passes late_line."""
-        self.assertIn("late_line=True", _code(self.VIEWER["Viewer._post"]))
+        wait for discovery; no other timer passes late_line. _post says it
+        by default, and the one caller that opts out is the index's
+        re-pick, which answers nothing he pressed (index-order v2, B7)."""
+        post = self.VIEWER["Viewer._post"]
+        self.assertIn("late_line=late_line", _code(post))
+        self.assertEqual(post.args.args[-1].arg, "late_line")
+        self.assertIs(post.args.defaults[-1].value, True)
+        quiet = [node for module in _package_modules()
+                 for node in ast.walk(_tree(module))
+                 if isinstance(node, ast.Call)
+                 and ast.unparse(node.func) == "self._post"
+                 and any(k.arg == "late_line" for k in node.keywords)]
+        self.assertEqual([ast.unparse(node) for node in quiet], [
+            "self._post(self.doc_gen, self._queue_index_chunk, "
+            "late_line=False)"])
         self.assertIn("late_line=late_line",
                       _code(self.VIEWER["with_backend"]))
         self.assertIn("late_line=_a_command_waits",
@@ -3398,6 +3411,7 @@ class TestTheRetiredGeneration(unittest.TestCase):
             ("pdfpane.py", "sublime.set_timeout"),   # Copy as text's _show
             ("pdfpane.py", "sublime.set_timeout"),   # export: its own line
             ("selfcheck.py", "V.with_backend"),
+            ("viewer.py", "self._post"),             # the index's re-pick
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout")])
@@ -4617,7 +4631,7 @@ class TestClones(unittest.TestCase):
         sync = _code(self.VIEWER["Viewer.sync_wanted"])
         self.assertIn("ranges = [place.read_visible() for place in "
                       "self.live_places()]", sync)
-        self.assertIn("nearest_range(page, ranges)", sync)
+        self.assertIn("page_priority(page, ranges)", sync)
         self.assertIn("self._ranges = ranges", sync)
         self.assertIn("self._ranges", _code(self.VIEWER["Viewer._next_batch"]))
         evict = _code(self.VIEWER["Viewer.evict"])

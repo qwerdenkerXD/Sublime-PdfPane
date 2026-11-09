@@ -11,8 +11,8 @@ Design v4.1 10.10 and his Q-R answer (2026-11-09), rows M-R1, M-R2, M-I1.
   * M-R2: a reload while the index is reading a chunk. The old chunk's
     delivery is dropped (doc_gen), and the new document's chunk 0 is read
     once -- whether the old read comes back before the reload's geometry
-    lands or after it. (A find step during the geometry read can read it
-    twice: master's own race, W8, declared, and not driven here.)
+    lands or after it. (A find step during the geometry read reads nothing
+    since index-order v2: index_order_probe.py, row I8.)
   * M-I1: `pdf_pane_index_note`, the menu's first row, through the real
     command over synthetic presses, while verify.pdf's second chunk is held
     in flight: shown on an unindexed page and naming it, NOT shown on the
