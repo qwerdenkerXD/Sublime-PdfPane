@@ -23,6 +23,8 @@ his decision to Q-E, 2026-11-09; rows I1-I17).
     As's "absent" (C-11) every chunk is read once more. I13: Poppler starts
     no index, at an open or a reload (F4). I14: the SyncTeX status line
     (A10). I15: inverse search's line on a page with no index (F5, B1).
+    I18: Find All leaves no find step parked, so a reload after it does
+    not scroll the view to a hit.
 
 The rows with "real" run the shipped Viewer on the real MuPDF backend (and
 Poppler for I13) and real files in folders whose names have spaces: I7 on a
@@ -650,13 +652,12 @@ def a_failed_reload():
                   % arm, reads.calls == [] and v.index_state == "failed",
                   "%r, %s" % (reads.calls, v.index_state))
             line = find_line(v)
-            # The count arm is findui's Find All: the step start_search
-            # took stays parked behind the count, as on master (the count
-            # is driven first); only the count is this arm's.
-            check("I10 the %s says the failed line" % arm,
-                  line == SEARCH_FAILED and v._pending_step is None
-                  if arm == "find" else
-                  line == COUNT_FAILED and not v._counting,
+            # The count arm is findui's Find All: the count supersedes the
+            # step start_search took, so no step is left behind it (I18).
+            check("I10 the %s says the failed line, nothing left parked"
+                  % arm, line == (SEARCH_FAILED if arm == "find"
+                                  else COUNT_FAILED)
+                  and v._pending_step is None and not v._counting,
                   "%r pending=%s counting=%s"
                   % (line, v._pending_step, v._counting))
             v.start_search("page", page=0)
@@ -923,6 +924,38 @@ def failed_then_save_as():
               "%r counting=%s" % (find_line(v), v._counting))
         check("I17 and nothing was read", reads.calls == [],
               repr(reads.calls))
+    finally:
+        v.close()
+
+
+@row("I18")
+def find_all_then_a_reload():
+    """Find All leaves no step parked behind its count: on master the
+    reload's _drop_text hid such a step, and since B3 keeps a parked step
+    for the reload to re-drive, it scrolled the view to a hit."""
+    v, doc, backend = real_tab(VERIFY, "find all doc.pdf")
+    geometry = Geometry(backend)
+    try:
+        settle(v, lambda: v.index_state == "complete")
+        v.tab_place.goto(30, remember=False)
+        v.sync_wanted()
+        v.start_search("the", page=29)      # findui's Find All: both
+        v.count_all()
+        settle(v, lambda: not v._counting)
+        counted = find_line(v) or ""
+        check("I18 real: Find All on p. 30 counts, and leaves no step",
+              re.match(r"PdfPane: 'the' -- \d+ matches on \d+ pages",
+                       counted) is not None and v._pending_step is None
+              and v.tab_place.current_page() == 29,
+              "%r pending=%s p. %d" % (counted, v._pending_step,
+                                       v.tab_place.current_page() + 1))
+        reload_to(v, doc, VERIFY, geometry)
+        settle(v, lambda: v.index_state == "complete")
+        settle(v, lambda: False, timeout=0.5)
+        check("I18 then a reload: the view stays on p. 30, the count's line "
+              "shown", v.tab_place.current_page() == 29
+              and find_line(v) == counted,
+              "p. %d, %r" % (v.tab_place.current_page() + 1, find_line(v)))
     finally:
         v.close()
 

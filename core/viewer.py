@@ -6284,6 +6284,11 @@ class Viewer:
         """
         if self.search is None:
             return "PdfPane: search first, then Find All counts them"
+        # A count supersedes a walk still parked, as a walk cancels a count.
+        # Find All is start_search and then this, and the step the search
+        # took could stay parked behind the count for good: a reload, which
+        # re-drives a parked step (B3), then scrolled the view to a hit.
+        self._pending_step = None
         self._counting = True
         self._ensure_text_worker()
         return self._drive_count()
