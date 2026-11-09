@@ -360,7 +360,7 @@ job in flight — that is how the links race above was reproduced.
 
 - `index_order_probe.py` — **the text index reads the chunk on screen
   first** (index-order design v2, his decision to Q-E 2026-11-09; rows
-  I1-I17, `index_order_probe.py I7 I8` runs those only). The first read is
+  I1-I18, `index_order_probe.py I7 I8` runs those only). The first read is
   the screen's chunk; a jump is followed at the next chunk, and a request
   still queued behind the open's passes follows it at once; a clone on
   screen is read with the tab; every chunk is read once, finds typed
@@ -372,7 +372,9 @@ job in flight — that is how the links race above was reproduced.
   holds the index at failed until a good one, a find parked before a
   reload is re-driven; on Poppler no index starts. And the SyncTeX status
   line and inverse search's line for a page with no index, in each state.
-  The 1,300-page PDF it needs is written in its own temp folder.
+  I18: a Find All supersedes a parked find step, so a reload after it
+  leaves the view where it was. The 1,300-page PDF it needs is written in
+  its own temp folder.
 
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an
