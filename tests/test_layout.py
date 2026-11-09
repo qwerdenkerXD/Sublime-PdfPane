@@ -13,7 +13,8 @@ import unittest
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core"))
 
-from layout import Layout, MAX_CHROME
+from layout import (Layout, MAX_CHROME, chunk_key, nearest_range,
+                    next_index_chunk, page_priority)
 
 
 class PageBox(object):
@@ -619,6 +620,130 @@ class TestPointPt(unittest.TestCase):
         self.assertAlmostEqual(
             lay.point_pt(500.0, top + 10.0, pad_left=100.0)[1],
             200.0, places=4)
+
+
+
+def index_order(n_pages, ranges, size=64, read=()):
+    """Every chunk in the order the index would read it, with nothing else
+    changing on screen."""
+    read, order = set(read), []
+    while True:
+        chunk = next_index_chunk(n_pages, size, read, ranges)
+        if chunk is None:
+            return order
+        order.append(chunk)
+        read.add(chunk)
+
+
+class TestIndexOrder(unittest.TestCase):
+    """The text index reads the chunk on screen first (index-order design
+    v2, rows L1-L8): his decision to Q-E, 2026-11-09. On pgfmanual opened at
+    p. 900 the page's line boxes then come after one chunk, not fifteen.
+    Pages are 0-based here: p. 900 is 899, its chunk 897-960 is 14."""
+
+    def test_L1_the_chunk_on_screen_first(self):
+        self.assertEqual(next_index_chunk(1300, 64, set(), [(899, 900)]), 14)
+
+    def test_L2_then_below_nearest_first_then_above(self):
+        self.assertEqual(index_order(1300, [(899, 900)]),
+                         [14, 15, 16, 17, 18, 19, 20,
+                          13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+
+    def test_L3_every_view_on_screen_comes_first_the_lower_page_first(self):
+        """A clone at p. 100 beside the tab at p. 900."""
+        order = index_order(1300, [(899, 900), (99, 99)])
+        self.assertEqual(order[:2], [1, 14])
+
+    def test_L4_a_waiting_find_is_served_first(self):
+        # A backward walk parked on p. 896 once 897-960 is read.
+        self.assertEqual(next_index_chunk(1300, 64, {14}, [(899, 900)],
+                                          waiting=895), 13)
+        # A page whose chunk is already read gives way to the screen.
+        self.assertEqual(next_index_chunk(1300, 64, {14}, [(899, 900)],
+                                          waiting=899), 15)
+
+    def test_L4_a_waiting_page_outside_the_document_is_ignored(self):
+        """A1: a page from before a reload that shortened the document."""
+        self.assertEqual(next_index_chunk(21, 64, set(), [(20, 20)],
+                                          waiting=64), 0)
+        self.assertEqual(next_index_chunk(21, 64, set(), [(20, 20)],
+                                          waiting=-1), 0)
+
+    def test_L5_no_ranges_yet_is_page_one_upward(self):
+        self.assertEqual(index_order(300, []), [0, 1, 2, 3, 4])
+        self.assertEqual(index_order(300, None), [0, 1, 2, 3, 4])
+
+    def test_L5_every_chunk_read_is_none(self):
+        self.assertIsNone(next_index_chunk(130, 64, {0, 1, 2}, [(0, 1)]))
+        self.assertIsNone(next_index_chunk(0, 64, set(), [(0, 0)]))
+
+    def test_L6_page_priority_is_the_renders_own(self):
+        """sync_wanted's nested `priority`, as it stood before the move."""
+        def old_priority(page, ranges):
+            distance, below = nearest_range(page, ranges)
+            if distance == 0:
+                return (0, page)
+            return (1 if below else 2, distance)
+
+        range_sets = ([(10, 12)], [(10, 12), (30, 31)], [(5, 20), (15, 25)],
+                      [(0, 0)], [(39, 39), (0, 3)], [(17, 17), (21, 21)])
+        for ranges in range_sets:
+            for page in range(40):
+                self.assertEqual(page_priority(page, ranges),
+                                 old_priority(page, ranges),
+                                 (page, ranges))
+        # And what it says, so a swap of below and above cannot hide
+        # behind a reference that swapped with it.
+        self.assertEqual(page_priority(11, [(10, 12)]), (0, 11))
+        self.assertEqual(page_priority(14, [(10, 12)]), (1, 2))
+        self.assertEqual(page_priority(7, [(10, 12)]), (2, 3))
+
+    def test_L8_chunk_key_is_the_best_page_in_closed_form(self):
+        """B9: the minimum over the chunk's pages, without visiting them."""
+        range_sets = (
+            [(10, 12)],                         # one view
+            [(3, 4), (40, 41)],                 # two
+            [(5, 20), (15, 25)],                # overlapping
+            [(9, 9), (21, 21)],                 # a gap with an exact midpoint
+            [(0, 0)], [(47, 47)], [(23, 24), (2, 2), (44, 46)])
+        for size in (4, 5, 8):
+            for ranges in range_sets:
+                for lo in range(0, 48, size):
+                    hi = min(lo + size, 48) - 1
+                    brute = min(page_priority(p, ranges)
+                                for p in range(lo, hi + 1))
+                    self.assertEqual(chunk_key(lo, hi, ranges), brute,
+                                     (lo, hi, ranges))
+
+    def test_L8_the_midpoint_tie_counts_as_above(self):
+        """Pages 13-17 between views ending at 9 and starting at 21: p. 15
+        is 6 from either, and nearest_range calls that above, so the chunk
+        13-17's best page is 13 (below, 4) -- and 15-17 is above by 4."""
+        self.assertEqual(chunk_key(13, 17, [(9, 9), (21, 21)]), (1, 4))
+        self.assertEqual(chunk_key(15, 17, [(9, 9), (21, 21)]), (2, 4))
+
+    def test_L8_random_documents_agree_with_the_brute_force(self):
+        rng = random.Random(20261109)
+        for _ in range(1500):
+            n_pages = rng.randint(1, 120)
+            ranges = []
+            for _ in range(rng.randint(1, 3)):
+                first = rng.randint(0, n_pages - 1)
+                ranges.append((first, min(n_pages - 1,
+                                          first + rng.randint(0, 3))))
+            size = rng.choice((4, 8, 64))
+            lo = rng.randrange(0, n_pages, size)
+            hi = min(lo + size, n_pages) - 1
+            self.assertEqual(chunk_key(lo, hi, ranges),
+                             min(page_priority(p, ranges)
+                                 for p in range(lo, hi + 1)),
+                             (lo, hi, ranges))
+
+    def test_L7_a_view_not_laid_yet_says_nothing_about_the_screen(self):
+        """A7: an unlaid clone's place answers (0, -1)."""
+        self.assertEqual(index_order(1300, [(899, 900), (0, -1)]),
+                         index_order(1300, [(899, 900)]))
+        self.assertEqual(index_order(300, [(0, -1)]), [0, 1, 2, 3, 4])
 
 
 if __name__ == "__main__":

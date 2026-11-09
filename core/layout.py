@@ -38,6 +38,73 @@ def nearest_range(page, ranges):
                for first, last in ranges)
 
 
+def page_priority(page, ranges):
+    """The render's order for `page`, smallest first: `(0, page)` on screen
+    in any of `ranges`, `(1, d)` d pages below a view, `(2, d)` d pages above
+    one -- scrolling forward is the common case. Shared by the render's
+    wanted list and the text index's pick (`chunk_key`), so the two follow
+    the same screen."""
+    distance, below = nearest_range(page, ranges)
+    if distance == 0:
+        return (0, page)
+    return (1 if below else 2, distance)
+
+
+def chunk_key(lo, hi, ranges):
+    """The best `page_priority` over the pages `lo..hi`, in closed form:
+    O(ranges), not O(pages x ranges), because the index's pick runs on the
+    UI thread at every delivery and at every scroll tick while it builds.
+
+    A chunk a range overlaps is on screen, keyed by its first page on
+    screen. Otherwise every range lies wholly before `lo` or wholly after
+    `hi`, and a page in the gap counts as below the nearest end before it
+    only while that end is STRICTLY nearer than the next start
+    (`nearest_range` breaks a tie toward above). As the page grows it
+    switches from below to above at most once, so the chunk's best page is
+    `lo` when `lo` is below, and `hi` otherwise."""
+    on_screen = [max(lo, first) for first, last in ranges
+                 if first <= hi and last >= lo]
+    if on_screen:
+        return (0, min(on_screen))
+    ends_before = [last for first, last in ranges if last < lo]
+    starts_after = [first for first, last in ranges if first > hi]
+    if ends_before:
+        below = lo - max(ends_before)
+        if not starts_after or below < min(starts_after) - lo:
+            return (1, below)
+    return (2, min(starts_after) - hi)
+
+
+def next_index_chunk(n_pages, size, read, ranges, waiting=None):
+    """The text index's next chunk: a chunk number not in `read`, or None
+    when every chunk of `n_pages` (in chunks of `size`, aligned) is read.
+
+    1. `waiting`, the first page a find step still waits on, if it lies in
+       the document and its chunk is unread: the walk is served first.
+    2./3. Else the unread chunk with the best `chunk_key`: the chunks on
+       screen in any view (the lower page first), then those below a view,
+       nearest first, then those above, nearest first.
+
+    A range with `last < first` is a view not laid yet (a clone's
+    `(0, -1)`) and says nothing about the screen, so it is dropped; with
+    none left the order is page 1 upward, as before there was a screen."""
+    ranges = [(first, last) for first, last in (ranges or [])
+              if last >= first] or [(0, 0)]
+    n_chunks = (n_pages + size - 1) // size
+    if waiting is not None and 0 <= waiting < n_pages \
+            and waiting // size not in read:
+        return waiting // size
+    best = None
+    for chunk in range(n_chunks):
+        if chunk in read:
+            continue
+        key = chunk_key(chunk * size, min(chunk * size + size, n_pages) - 1,
+                        ranges)
+        if best is None or key < best[0]:
+            best = (key, chunk)
+    return None if best is None else best[1]
+
+
 class Layout:
 
     def __init__(self, boxes, chrome=24.0):
