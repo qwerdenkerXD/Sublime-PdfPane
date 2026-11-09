@@ -220,10 +220,6 @@ def at(v, page, view=None):
     v.sync_wanted()
 
 
-def chunks(firsts):
-    return [first // CHUNK for first in firsts]
-
-
 # ----------------------------------------------------------------------
 # The real backend
 # ----------------------------------------------------------------------
@@ -612,7 +608,6 @@ def the_window():
 def find_all_in_the_window():
     for arm in ("a new query", "the same query"):
         v, doc, backend = real_tab(VERIFY, "count %s.pdf" % arm)
-        reads = RealReads(backend)
         geometry = Geometry(backend)
         try:
             settle(v, lambda: v.index_state == "complete")
