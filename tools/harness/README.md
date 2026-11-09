@@ -343,6 +343,15 @@ job in flight — that is how the links race above was reproduced.
   again. poll() asked for a newer mtime until 2026-10-19 and kept the old
   document on every older copy.
 
+- `indexing_probe.py` — **the text index across a reload** (his Q-R; rows
+  M-R1, M-R2). Through the real reload, index worker and MuPDF backend: a
+  reload of a PDF with no SyncTeX and no search re-reads the index to
+  complete (it did not until 2026-11-09, and the text entries showed over
+  every margin), and on Poppler starts none and says no index line; a
+  reload while a chunk is in flight drops the old delivery and reads the
+  new chunk 0 once, the old read coming back before the geometry lands and
+  after.
+
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an
   aes-128 copy of it on a tab opened with its password: the locked copy's

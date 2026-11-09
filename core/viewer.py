@@ -6886,14 +6886,23 @@ class Viewer:
         self.find_sidecar()
         self.sync_absent = False        # a rebuild can install the tool too
         # _drop_text has just emptied line_boxes, which is what a press
-        # is resolved against, so without this inverse search does nothing
-        # at all until the tab is reopened -- and a LaTeX rebuild is
-        # precisely when a reader reaches for it.
-        if self.search is not None or self.sync_usable():
-            # The document changed underneath the search, so the old hits
-            # describe text that may not be there any more -- and so do the
-            # line boxes the click targets are built from. Rebuild rather
-            # than paint stale rectangles.
+        # is resolved against and what `text_near` gates the right-click
+        # menu on. So a reload re-reads the text as the open does, for
+        # every document (his Q-R, 2026-11-09: "the naive but correct
+        # approach to reload"). It ran only with a search open or SyncTeX
+        # usable, and every other PDF came back from a recompile with no
+        # index at all, and the text entries were shown over every margin
+        # until a search or a reopen read the text again.
+        #
+        # Not on a backend without structured text: there the index fails
+        # on its first chunk, and starting it here would say "could not
+        # index the text" after every reload, a limit of the backend worded
+        # as if it were the file's. A search cannot start there either.
+        if self.backend.supports_stext:
+            # The document changed, so the old hits describe text that may
+            # not be there any more -- and so do the line boxes the click
+            # targets and the menu are built from. Rebuild rather than
+            # paint stale rectangles.
             self.index_state = "building"
             self.index_next = 0
             self._ensure_text_worker()
