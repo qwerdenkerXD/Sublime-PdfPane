@@ -358,6 +358,22 @@ job in flight — that is how the links race above was reproduced.
   failed index, before one starts, once complete or on Poppler; never
   enabled.
 
+- `index_order_probe.py` — **the text index reads the chunk on screen
+  first** (index-order design v2, his decision to Q-E 2026-11-09; rows
+  I1-I17, `index_order_probe.py I7 I8` runs those only). The first read is
+  the screen's chunk; a jump is followed at the next chunk, and a request
+  still queued behind the open's passes follows it at once; a clone on
+  screen is read with the tab; every chunk is read once, finds typed
+  during a read included; a find step outstanding is served first, also
+  while it waits on a candidate's XML. A hit beyond pages not indexed yet
+  says how many it passed. Through the real MuPDF backend: nothing is read
+  during a reload's geometry read and the first pick after it uses the new
+  numbering, a Find All there counts on the new document, a failed reload
+  holds the index at failed until a good one, a find parked before a
+  reload is re-driven; on Poppler no index starts. And the SyncTeX status
+  line and inverse search's line for a page with no index, in each state.
+  The 1,300-page PDF it needs is written in its own temp folder.
+
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an
   aes-128 copy of it on a tab opened with its password: the locked copy's
