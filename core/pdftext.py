@@ -1494,6 +1494,10 @@ class SearchSession:
         self.resolved = {}          # page -> [Hit], empty meaning "looked, none"
         self.failed = set()         # pages whose text could not be read
         self.cursor = None          # (page, index into resolved[page])
+        # How many pages not indexed yet the last HIT passed on its way, so
+        # the status line can say the answer came from beyond them. 0 after
+        # any other outcome. Not `skipped`: that name is D-4's skipped views.
+        self.unread_passed = 0
 
     # -- feeding it ------------------------------------------------------
 
@@ -1581,7 +1585,12 @@ class SearchSession:
                 for step in range(self.n_pages)]
 
     def advance(self, direction=1):
-        """Move the cursor to the next hit, or say what is needed first."""
+        """Move the cursor to the next hit, or say what is needed first.
+
+        A hit beats an incomplete index: the walk passes pages not indexed
+        yet and answers from an indexed page beyond them, counting them in
+        `unread_passed`."""
+        self.unread_passed = 0
         if self.n_pages <= 0 or not squash(self.query):
             return (NONE,)
 
@@ -1599,6 +1608,7 @@ class SearchSession:
             order = self._page_order(direction, self.start_page)
 
         waiting = False
+        unread_passed = 0
         for page in order:
             if page in self.failed:
                 continue
@@ -1607,6 +1617,7 @@ class SearchSession:
                 # candidate, so it cannot be dismissed -- only deferred.
                 if page not in self.indexed:
                     waiting = True
+                    unread_passed += 1
                 continue
             hits = self.resolved.get(page)
             if hits is None:
@@ -1615,11 +1626,26 @@ class SearchSession:
                 continue                # over-inclusive candidate, looked, none
             i = 0 if direction > 0 else len(hits) - 1
             self.cursor = (page, i)
+            self.unread_passed = unread_passed
             return (HIT, page, i)
 
         if waiting or not self.index_complete():
             return (PENDING, len(self.indexed), self.n_pages)
         return (NONE,)
+
+    def first_unread(self, direction=1):
+        """The first page not indexed yet in walk order -- from the cursor's
+        next page, or from start_page with no cursor, wrapping -- or None
+        when every page is. What a step left outstanding waits on, so the
+        index can read it next."""
+        if self.cursor is not None:
+            first = (self.cursor[0] + direction) % max(1, self.n_pages)
+        else:
+            first = self.start_page
+        for page in self._page_order(direction, first):
+            if page not in self.indexed:
+                return page
+        return None
 
     def unresolved_candidates(self, direction, first, limit):
         """The next few candidate pages with no answer yet, in walk order.

@@ -1015,6 +1015,99 @@ class TestSearchSession(unittest.TestCase):
         self.assertEqual(s.indexed, {6, 7})
 
 
+class TestTheWalkAndTheIndexOrder(unittest.TestCase):
+    """The index reads the chunk on screen first (index-order design v2,
+    rows P1-P3), and the walk stays master's: a hit beats an incomplete
+    index (his decision to Q1, 2026-11-09: (b)). What changes is that the
+    walk counts the pages not indexed yet that it passed, so the status line
+    can say so, and says which page it waits on, so the index reads it
+    next."""
+
+    def hit(self, page, n=1):
+        return [Hit(page, 0, i, i + 1) for i in range(n)]
+
+    def test_P1_a_hit_beyond_unread_pages_counts_them(self):
+        """Reader on p. 101 of 256, pages 1-64 indexed, a match on p. 4:
+        the walk passes the 156 unread pages 101-256 to answer it."""
+        s = pdftext.SearchSession("x", 256, 100)
+        s.indexed = set(range(64))
+        s.candidates = {3}
+        s.record_page(3, self.hit(3))
+        self.assertEqual(s.advance(), (pdftext.HIT, 3, 0))
+        self.assertEqual(s.unread_passed, 156)
+
+    def test_P2_none_passed_inside_the_indexed_run(self):
+        """test_a_hit_beats_an_incomplete_index's own case: page 0 is
+        passed, but it is indexed."""
+        s = pdftext.SearchSession("x", 5, 0)
+        s.indexed = {0, 1}
+        s.candidates = {1}
+        s.record_page(1, self.hit(1))
+        self.assertEqual(s.advance(), (pdftext.HIT, 1, 0))
+        self.assertEqual(s.unread_passed, 0)
+
+    def test_P2_the_next_hit_on_the_cursors_page_passes_none(self):
+        s = pdftext.SearchSession("x", 10, 6)
+        s.indexed = {0, 1, 2}
+        s.candidates = {1}
+        s.record_page(1, self.hit(1, 2))
+        self.assertEqual(s.advance(), (pdftext.HIT, 1, 0))
+        self.assertEqual(s.unread_passed, 4)        # pages 7-10 passed
+        self.assertEqual(s.advance(), (pdftext.HIT, 1, 1))
+        self.assertEqual(s.unread_passed, 0)
+
+    def test_P2_any_other_outcome_passes_none(self):
+        s = pdftext.SearchSession("x", 10, 6)
+        s.indexed = {0, 1, 2}
+        s.candidates = {1}
+        s.record_page(1, self.hit(1))
+        s.advance()
+        s.record_page(1, [])
+        s.cursor = None
+        self.assertEqual(s.advance()[0], pdftext.PENDING)
+        self.assertEqual(s.unread_passed, 0)
+
+    def test_P3_first_unread_from_start_page_and_wrapping(self):
+        s = pdftext.SearchSession("x", 10, 6)
+        s.indexed = {6, 7}
+        self.assertEqual(s.first_unread(1), 8)
+        self.assertEqual(s.first_unread(-1), 5)
+        s.indexed = {6, 7, 8, 9}
+        self.assertEqual(s.first_unread(1), 0)      # wraps past the end
+        s.indexed = {0, 1, 2, 3, 4, 5, 6}
+        self.assertEqual(s.first_unread(-1), 9)     # and past the start
+        s.indexed = set(range(10))
+        self.assertIsNone(s.first_unread(1))
+        self.assertIsNone(s.first_unread(-1))
+
+    def test_P3_first_unread_from_the_cursors_next_page(self):
+        s = pdftext.SearchSession("x", 10, 0)
+        s.indexed = {2, 3, 4}
+        s.candidates = {3}
+        s.record_page(3, self.hit(3))
+        s.cursor = (3, 0)
+        self.assertEqual(s.first_unread(1), 5)
+        self.assertEqual(s.first_unread(-1), 1)
+        s.indexed = set(range(10)) - {3}
+        self.assertEqual(s.first_unread(1), 3)      # its own page, last
+
+    def test_P3_first_unread_follows_a_reload_that_shortened_the_file(self):
+        """A1: a step taken in the reload's geometry read, on verify.pdf
+        (70 pages) at p. 66; the file is now 21 pages. _reloaded sets
+        n_pages and clamps start_page, and the walk's first unread page is
+        the new document's, computed then, not stored at the step."""
+        s = pdftext.SearchSession("the", 70, 65)
+        s.forget()
+        self.assertEqual(s.advance(), (pdftext.PENDING, 0, 70))
+        s.n_pages = 21
+        s.start_page = min(s.start_page, s.n_pages - 1)
+        s.forget()
+        self.assertEqual(s.first_unread(1), 20)
+
+    def test_P3_an_empty_document_waits_on_nothing(self):
+        self.assertIsNone(pdftext.SearchSession("x", 0).first_unread(1))
+
+
 class TestAbsorbRetainedIndex(unittest.TestCase):
     """The index belongs to the document, not to a query.
 
