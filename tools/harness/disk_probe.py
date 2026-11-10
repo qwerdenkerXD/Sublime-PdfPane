@@ -836,6 +836,9 @@ def _():
     posted = len(sublime._pending)
     n = warnings_in(lambda: v.flush_pending())
     sublime.drain()                     # the stale decide runs now
+    check("D18 the stale decide changed nothing",
+          v.disk[0] == declined.CLAIMED and said(view) is None,
+          repr((v.disk, said(view))))
     for _ in range(4):
         tick(v)
         pump(0.1)
