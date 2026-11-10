@@ -1300,6 +1300,47 @@ def _():
         close(v)
 
 
+# ------------------------------------------------ the README's routes (N5)
+
+@row("Z1")
+def _():
+    """The review's Z1: Sublime's reload_file_on_change off (Sublime
+    neither reloads nor asks), a tab WITH unsaved marks: PdfPane reloads
+    it, the marks warned about -- Sublime would not ask."""
+    with setting("reload_on_change", True):
+        path = copy_of("z1.pdf")
+        view, v, backend = open_tab(path)
+        view.settings().set("reload_file_on_change", False)
+        mark(v)
+        replaced(path)
+        tick(v)
+        settle(lambda: v.disk[0] != declined.RELOADING, 20)
+        pump(0.3)
+        check("Z1 marks, reload_file_on_change off: reloaded in place",
+              v.disk[0] == declined.CLAIMED
+              and v.claim == V.file_state(path) and said(view) is None,
+              repr((v.disk[0], v.claim == V.file_state(path), said(view))))
+        close(v)
+
+
+@row("Z2")
+def _():
+    """The review's Z2: PdfPane's reload_on_change off, a clean tab,
+    Sublime on: not reloaded -- the declined state, its line."""
+    with setting("reload_on_change", False):
+        path = copy_of("z2.pdf")
+        view, v, backend = open_tab(path)
+        replaced(path)
+        tick(v)
+        settle(lambda: v.disk[0] != declined.RELOADING, 20)
+        pump(0.3)
+        check("Z2 clean, reload_on_change off: changed, its line",
+              v.disk[0] == declined.CHANGED
+              and said(view) == declined.disk_line(path),
+              repr((v.disk[0], said(view))))
+        close(v)
+
+
 # ------------------------------------------------------------------- run
 
 wanted = [a for a in sys.argv[1:] if a in ROWS]
