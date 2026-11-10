@@ -27,13 +27,21 @@ the other in the order the job asked for them:
                                        coinciding with one): its corners,
                                        and its box
     E <n> <what was thrown>            in place of a page the script threw on
+                                       (`E <n> crowded`: past the placement
+                                       guard, T1)
     ...
+    Y <n> <why>                        the job yielded before page n: its
+                                       slice ran out, or a reopen failed
+                                       (design v4.1 10.1); n and the pages
+                                       after it are not answered
     D                                  the job is complete
 
 The file is saved once, at the job's end (C33: a save over 9p costs per
 file, not per byte). One without its D, an empty one, or one whose pages
-are not exactly the job's, in order, answers for none of them: the whole
-job is unanswered, as if mutool had stopped before its first page.
+are not exactly the job's, in order -- or, before a Y, exactly the job's
+pages before n -- answers for none of them: the whole job is unanswered, as
+if mutool had stopped before its first page. Any other line (the R line of
+the text runs, gone with 10.11, included) makes the file malformed.
 """
 
 import os
@@ -142,15 +150,16 @@ class Failed:
 
 class Stopped:
     """A job that ended without its D: no page of it is answered. `kind`
-    says how (design v4.1 2.1): the machine's (LAUNCH, KILLED) is tried
-    again later; a CRASH or a TIMEOUT of a job of several pages is split
-    into one-page jobs, and of a one-page job fails that page; a CANCEL
-    puts its pages back."""
+    says how (design v4.1 10.1, 10.2): a LAUNCH -- the tool did not start,
+    wsl.exe could not start it, no scratch folder -- is the machine's, and
+    the job is tried again later; a CRASH (a kill reported as 9 or 15
+    included: R15) or a TIMEOUT of a job of several pages is split into
+    one-page jobs, and of a one-page job fails that page; a CANCEL puts
+    its pages back."""
 
     __slots__ = ("kind", "reason")
 
-    CRASH, TIMEOUT, LAUNCH, KILLED, CANCEL = (
-        "crash", "timeout", "launch", "killed", "cancel")
+    CRASH, TIMEOUT, LAUNCH, CANCEL = "crash", "timeout", "launch", "cancel"
 
     def __init__(self, kind, reason):
         self.kind = kind
@@ -158,7 +167,7 @@ class Stopped:
 
     @property
     def machine_s(self):
-        return self.kind in (Stopped.LAUNCH, Stopped.KILLED)
+        return self.kind == Stopped.LAUNCH
 
     def __repr__(self):
         return "Stopped(%s: %r)" % (self.kind, self.reason)
@@ -168,14 +177,26 @@ class Stopped:
 
 def parse_job(text, todo):
     """The states the job's file `text` gives the pages `todo`, in order --
-    Scanned or Failed each -- or None when it is no answer for the job."""
+    Scanned or Failed each -- or None when it is no answer for the job.
+
+    A job that yielded (`Y n`) answers for the pages before n only, so the
+    list is shorter than `todo`: n must be the job's next page, and at
+    least one page must come before it -- the script scans its first page
+    whatever its clock says, so a yield with none is no answer (row 2.3)."""
     if not text or not text.endswith("\nD\n"):
         return None
     lines = text[:-len("D\n")].split("\n")[:-1]
-    states, current = [], None
+    states, current, yielded = [], None, False
     try:
-        for line in lines:
+        for k, line in enumerate(lines):
             kind = line[:1]
+            if kind == "Y":
+                if (k != len(lines) - 1 or not states
+                        or len(states) == len(todo)
+                        or int(line.split(" ", 2)[1]) != todo[len(states)]):
+                    return None
+                yielded = True
+                break
             if kind in ("P", "E"):
                 if len(states) == len(todo):
                     return None
@@ -197,7 +218,7 @@ def parse_job(text, todo):
                 return None
             else:
                 current.add(line)
-        if len(states) != len(todo):
+        if len(states) != len(todo) and not yielded:
             return None
         return [state.done() if isinstance(state, _Reading) else state
                 for state in states]

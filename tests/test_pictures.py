@@ -235,6 +235,52 @@ class TestTheJobsPages(unittest.TestCase):
                          [1])
 
 
+class TestAYield(unittest.TestCase):
+    """Row 2.3 (design v4.1 10.6): a job that yielded before page n -- its
+    slice ran out, or a reopen failed -- is taken only if its P and E lines
+    answer exactly the job's pages before n, in order, and n is the job's
+    next page. Anything else answers for no page of the job."""
+
+    PAGES = [4, 5, 6, 7]
+
+    def test_the_pages_before_n_are_answered(self):
+        text = job(record(4), "E 5 Error: exception stack overflow!\n",
+                   "Y 6 slice\n")
+        states = pictures.parse_job(text, self.PAGES)
+        self.assertEqual(len(states), 2)
+        self.assertEqual(states[0].page, 4)
+        self.assertIsInstance(states[1], pictures.Failed)
+
+    def test_a_failed_reopen_is_a_yield_too(self):
+        text = job(record(4), "Y 5 reopen Error: cannot open document\n")
+        self.assertEqual([s.page for s in pictures.parse_job(text,
+                                                             self.PAGES)],
+                         [4])
+
+    def test_n_must_be_the_job_s_next_page(self):
+        for n in (4, 6, 7, 8, 3):
+            text = job(record(4), "Y %d slice\n" % n)
+            self.assertIsNone(pictures.parse_job(text, self.PAGES), n)
+
+    def test_a_yield_with_no_page_before_it_is_no_answer(self):
+        self.assertIsNone(pictures.parse_job(job("Y 4 slice\n"),
+                                             self.PAGES))
+
+    def test_nothing_but_d_after_it(self):
+        text = job(record(4), "Y 5 slice\n", record(5))
+        self.assertIsNone(pictures.parse_job(text, self.PAGES))
+
+    def test_no_yield_after_the_last_page(self):
+        text = job(record(4), record(5), record(6), record(7), "Y 8 slice\n")
+        self.assertIsNone(pictures.parse_job(text, self.PAGES))
+
+    def test_a_cut_yield_is_no_answer(self):
+        text = job(record(4), "Y 5 slice\n")
+        for cut in range(1, len(text)):
+            self.assertIsNone(pictures.parse_job(text[:-cut], self.PAGES),
+                              cut)
+
+
 class TestThePointTest(unittest.TestCase):
     """Row 2.3: exact, per fixture case. Each case's numbers are the
     builder's (build-picture-fixtures.py)."""

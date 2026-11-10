@@ -1442,17 +1442,25 @@ def _resume_short(wanted, fetch, count, opens):
     return parts, unreadable
 
 
+# wsl.exe's own words when it could not start the tool in the VM, with rc 1:
+# "<3>WSL (2710715 - ) ERROR: UtilAcceptVsock:281: accept4 failed 110"
+# (attack-v41s10-mechanism A5). The tool never ran.
+_WSL_LAUNCH_RE = re.compile(r"^<\d+>WSL \(.*?\) ERROR: ", re.M)
+
+
 def _stop_kind(rc, err):
-    """How a run that left no answer ended, as pictures.Stopped names it:
-    the machine's (it did not start, or it was killed as the system kills,
-    with 9 or 15 -- an OOM kill through wsl.exe comes back as 9; M1), out
-    of clock, or a crash."""
+    """How a run that left no answer ended, as pictures.Stopped names it
+    (design v4.1 10.2): the machine's when the tool did not start -- the
+    OSError run_bytes reports, or wsl.exe's own ERROR line with rc 1 --
+    out of clock, or a crash. A kill is a crash, whoever killed it: an OOM
+    kill through wsl.exe comes back as 9, and it would come back at every
+    retry (R15), so it is split and its one-page job fails."""
     if rc == -1 and err and _LAUNCH_FAILED_RE.match(err):
+        return pictures.Stopped.LAUNCH
+    if rc == 1 and err and _WSL_LAUNCH_RE.search(err):
         return pictures.Stopped.LAUNCH
     if timed_out(err):
         return pictures.Stopped.TIMEOUT
-    if rc in (9, 15):
-        return pictures.Stopped.KILLED
     return pictures.Stopped.CRASH
 
 
@@ -2818,18 +2826,40 @@ function pictureDevice(on) {
 }
 """
 
-# The picture scan (design v4.1 on v4, 4.1-4.2): every raster placement of
-# each page asked, in one record file for the job (pictures.py says the
-# form), saved once at its end with D (C33: a save over 9p costs ~12 ms a
-# file, measured by the rig's M5b). A job that stops before it has no
-# answer at all, and the caller splits it. Nothing is decoded: whether an
-# image can have alpha is read from its mask, its colour key and the
-# alphas (V3).
+# The picture scan (design v4.1 on v4, 4.1-4.2, and 10.1): every raster
+# placement of each page asked, in one record file for the job (pictures.py
+# says the form), saved once at its end with D (C33: a save over 9p costs
+# ~12 ms a file, measured by the rig's M5b). A job that stops before it has
+# no answer at all, and the caller splits it. Nothing is decoded: whether an
+# image can have alpha is read from its mask, its colour key and the alphas
+# (V3). No text is walked (10.11).
+#
+# A job is up to an index chunk's pages, and three things bound it (10.1):
+#   * the slice: at the first page boundary past SLICE_MS from the script's
+#     start it writes `Y <n> slice` and ends, so a job holds the text worker
+#     3 s plus one page at most. The first page is always scanned.
+#   * the reopen: JPX is the one filter 1.23.10 decodes when an image loads,
+#     and the document's store keeps what it decoded. So each page's JPX
+#     pixels are counted from its resources -- forms, tiling patterns, soft
+#     mask groups and an image's own /SMask followed, every object once per
+#     open (`seen`) -- and past HELD_MAX the next page is preceded by a fresh
+#     open: dropping the last reference empties the store (pdf-xref.c:2037).
+#     A reopen that fails ends the job as a yield (`Y <n> reopen ...`),
+#     never as page n's error. The count has its own try: a failure counts 0.
+#   * the guard: a page's PLACEMENTS_MAX + 1st placement sets `crowded` and
+#     throws, and the page is `E <n> crowded` (T1: ~3.5 KB of records each).
+# gc() after every page lets go of its display list.
 #
 # scriptArgs: the PDF, its password, the job's folder, then the pages.
 _PICTURES_JS = _OPEN_JS + _PICTURE_DEVICE_JS + r"""
 var LAZY = true;                // A4; the test of laziness turns it off
+var SLICE_MS = 3000;            // the tests set these three, as LAZY
+var HELD_MAX = 64 * 1048576;
+var PLACEMENTS_MAX = 5000;
+var REOPEN = scriptArgs[0];     // what a reopen opens: the tests point it away
+var TRACE = false;              // the tests' counters: reopens, resource visits
 var folder = scriptArgs[2];
+var t0 = Date.now(), held = 0, seen = {}, crowded = false, visits = 0;
 function f2(v) { return String(Math.round(v * 100) / 100); }
 function f4(v) { return String(Math.round(v * 10000) / 10000); }
 function points(ps) {
@@ -2838,7 +2868,8 @@ function points(ps) {
 	return out.join(" ");
 }
 function same(a, b) { return Math.abs(a[0] - b[0]) <= 0.5 && Math.abs(a[1] - b[1]) <= 0.5; }
-// Within 0.5 pt corner for corner, in any order (W1).
+// Within 0.5 pt corner for corner, in any order (W1): every corner of the
+// earlier `a` near some corner of `b`, one way.
 function coincide(a, b) {
 	for (var i = 0; i < 4; i++) {
 		var found = false;
@@ -2847,17 +2878,94 @@ function coincide(a, b) {
 	}
 	return true;
 }
+// The decoded JPX pixels a page's resources name, each object once per open.
+function isJpx(v) {
+	var f = v.get("Filter");
+	if (f && f.isName()) return f.asName() == "JPXDecode";
+	if (f && f.isArray())
+		for (var i = 0; i < f.length; i++) if (f.get(i).asName() == "JPXDecode") return true;
+	return false;
+}
+function jpxPixels(page) {
+	var total = 0;
+	function once(v) {
+		if (!v.isIndirect()) return true;
+		var num = v.asIndirect();
+		if (seen[num]) return false;
+		seen[num] = true;
+		return true;
+	}
+	function image(v) {
+		visits++;
+		if (!once(v)) return;
+		if (isJpx(v)) total += v.get("Width").valueOf() * v.get("Height").valueOf() * 4;
+		var mask = v.get("SMask");
+		if (mask && mask.isStream()) image(mask);
+	}
+	function walk(res, depth) {
+		if (!res || !res.isDictionary() || depth > 8) return;
+		var xobjects = res.get("XObject");
+		if (xobjects && xobjects.isDictionary()) xobjects.forEach(function (v) {
+			var type = v.get("Subtype");
+			if (type && type.isName() && type.asName() == "Form") {
+				visits++;
+				if (once(v)) walk(v.get("Resources"), depth + 1);
+			} else image(v);
+		});
+		var patterns = res.get("Pattern");
+		if (patterns && patterns.isDictionary()) patterns.forEach(function (v) {
+			visits++;
+			var type = v.get("PatternType");
+			if (type && type.valueOf() == 1 && once(v)) walk(v.get("Resources"), depth + 1);
+		});
+		var states = res.get("ExtGState");
+		if (states && states.isDictionary()) states.forEach(function (v) {
+			visits++;
+			if (!v.isDictionary()) return;
+			var mask = v.get("SMask");
+			if (!mask || !mask.isDictionary()) return;
+			var group = mask.get("G");
+			if (group && group.isStream()) {
+				visits++;
+				if (once(group)) walk(group.get("Resources"), depth + 1);
+			}
+		});
+	}
+	try { walk(page.getObject().getInheritable("Resources"), 0); }
+	catch (e) { return 0; }
+	return total;
+}
 function scanPage(n) {
 	var page = doc.loadPage(n - 1);
+	visits = 0;
+	held += jpxPixels(page);
+	if (TRACE) print("VISITS " + n + " " + visits);
 	var bounds = page.getBounds();
 	var list = page.toDisplayList(false);
 	var lines = ["P " + n + " " + [bounds[0], bounds[1], bounds[2], bounds[3]].map(f2).join(" ")];
 	var images = [];
+	// Every placement under its first corner, rounded to whole points: a
+	// masked placement looks only under the 3 x 3 keys around each of its
+	// four corners, which hold every earlier quad coincide() can accept --
+	// its first corner is within 0.5 pt of one of them (Y3).
+	var keyed = {};
 	var layers = [];
 	function layer(quad, box) { layers.push([quad, box]); }
+	function layered(quad) {
+		for (var c = 0; c < 4; c++) {
+			var kx = Math.round(quad[c][0]), ky = Math.round(quad[c][1]);
+			for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) {
+				var bucket = keyed[(kx + dx) + "," + (ky + dy)];
+				if (bucket) for (var q = 0; q < bucket.length; q++)
+					if (coincide(bucket[q], quad)) return true;
+			}
+		}
+		return false;
+	}
 	var first = pictureDevice({ clips: true, armed: !LAZY,
 		image: function (z, image, ctm, alpha) {
 			if (first.depth > 0) return false;  // a soft mask's own content (A5)
+			if (images.length >= PLACEMENTS_MAX) { crowded = true; throw new Error("crowded"); }
 			var quad = corners(ctm), box = meet(boxOf(quad), bounds), clips = [];
 			for (var i = 0; i < first.clips.length; i++) {
 				var clip = first.clips[i];
@@ -2872,9 +2980,9 @@ function scanPage(n) {
 				      + ctm.map(f4).join(" ") + " " + (masked || alpha < 1 || group < 1 ? 1 : 0)
 				      + " " + f4(group) + " " + box.map(f2).join(" "),
 				clips: clips };
-			for (var j = 0; j < images.length && masked; j++) {
-				if (coincide(images[j].quad, quad)) { layer(quad, box); break; }
-			}
+			if (masked && layered(quad)) layer(quad, box);
+			var key = Math.round(quad[0][0]) + "," + Math.round(quad[0][1]);
+			(keyed[key] = keyed[key] || []).push(quad);
 			images.push(record);
 		},
 		stencil: function (image, ctm) {
@@ -2907,17 +3015,31 @@ if (locked) {
 	var out = new Buffer();
 	for (var a = 3; a < scriptArgs.length; a++) {
 		var n = parseInt(scriptArgs[a]);
+		if (a > 3 && Date.now() - t0 > SLICE_MS) { out.writeLine("Y " + n + " slice"); break; }
+		if (a > 3 && held > HELD_MAX) {     // before the page's try, never in it
+			held = 0; seen = {};
+			try {
+				doc = null; if (typeof gc == "function") gc();
+				doc = Document.openDocument(REOPEN);
+				if (doc.needsPassword() && !doc.authenticatePassword(pw))
+					throw new Error("password refused");
+				if (TRACE) print("REOPEN " + n);
+			} catch (e) { out.writeLine("Y " + n + " reopen " + String(e).split("\n")[0]); break; }
+		}
+		var lines = null;
 		try {
-			var lines = scanPage(n);
+			lines = scanPage(n);
 			for (var i = 0; i < lines.length; i++) out.writeLine(lines[i]);
 		} catch (e) {
-			out.writeLine("E " + n + " " + String(e).split("\n")[0]);
+			out.writeLine("E " + n + " " + (crowded ? "crowded" : String(e).split("\n")[0]));
 		}
+		crowded = false;
+		lines = null; if (typeof gc == "function") gc();
 	}
 	out.writeLine("D");
-	out.save(folder + "/job.rec");
+	out.save(folder + "/@JOB_RECORD@");
 }
-"""
+""".replace("@JOB_RECORD@", pictures.JOB_RECORD)
 
 _OUTLINE_JS = _OPEN_JS + r"""
 function walk(items, depth) {
@@ -3621,22 +3743,29 @@ class MuPdfBackend(Backend):
 
     def pictures(self, pdf, pages, page_count=None, password=None,
                  runner=None, timeout=120):
-        """One job of the picture scan (design v4.1 2.1, 8; see
+        """One job of the picture scan (design v4.1 2.1, 8, 10.1; see
         _PICTURES_JS): {page: pictures.Scanned or pictures.Failed} for every
-        page asked when the job ran to its end, or pictures.Stopped -- how
-        it stopped -- when it did not, with no page answered.
+        page the job answered -- all of them when it ran to its end, the
+        pages before its yield when it yielded (its slice ran out, a reopen
+        failed) -- or pictures.Stopped, how it stopped, when it left no
+        answer.
 
         The job's folder is its own, made in scratch_folder() and removed
         after it, as render_tinted's is: a record of an earlier job can
-        never answer for this one (W5). `runner` is the caller's
-        KillableRunner, whose cancel is a stop of its own. A locked
-        document raises, as every call does.
+        never answer for this one (W5); one that cannot be made is the
+        machine's stop (10.2). `runner` is the caller's KillableRunner,
+        whose cancel is a stop of its own. A locked document raises, as
+        every call does.
         """
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
-        folder = _in_scratch(lambda parent: tempfile.mkdtemp(
-            prefix=SCAN_PREFIX, dir=parent))
+        try:
+            folder = _in_scratch(lambda parent: tempfile.mkdtemp(
+                prefix=SCAN_PREFIX, dir=parent))
+        except OSError as e:
+            return pictures.Stopped(pictures.Stopped.LAUNCH,
+                                    "%s: %s" % (type(e).__name__, e))
         try:
             try:
                 rc, out, err = self._run_js(
@@ -3647,6 +3776,9 @@ class MuPdfBackend(Backend):
                                         "the scan was cancelled")
             except PrintFailed as e:    # the runner could not start it
                 return pictures.Stopped(pictures.Stopped.LAUNCH, e.detail)
+            except OSError as e:        # nor write its script
+                return pictures.Stopped(pictures.Stopped.LAUNCH,
+                                        "%s: %s" % (type(e).__name__, e))
             _raise_for_stderr(err, os.path.basename(pdf), password)
             self._raise_for_lock(out, pdf, password)
             states = pictures.read_job(folder, wanted)

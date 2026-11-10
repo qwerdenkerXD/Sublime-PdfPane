@@ -5232,9 +5232,31 @@ class TestThePictureScan(unittest.TestCase):
                     for t in node.targets):
                 texts += [n.value for n in ast.walk(node.value)
                           if isinstance(n, ast.Constant)
-                          and isinstance(n.value, str)]
+                          and isinstance(n.value, str) and "\n" in n.value]
         self.assertEqual(len(texts), 2)
         return "\n".join(texts)
+
+    def scan_own(self):
+        """_PICTURES_JS's own part: what follows _PICTURE_DEVICE_JS."""
+        for node in _tree("renderer.py").body:
+            if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == "_PICTURES_JS"
+                    for t in node.targets):
+                texts = [n.value for n in ast.walk(node.value)
+                         if isinstance(n, ast.Constant)
+                         and isinstance(n.value, str) and "\n" in n.value]
+                self.assertEqual(len(texts), 1)
+                return texts[0]
+        self.fail("no _PICTURES_JS")
+
+    def test_the_scan_walks_no_text(self):
+        """Row 3.33's wiring half (design v4.1 10.11): the scan's one pass
+        hands the device no text handler, and there is no second pass."""
+        own = self.scan_own()
+        self.assertNotIn("text:", own)
+        self.assertNotIn("glyphBoxes", own)
+        self.assertEqual(own.count("pictureDevice("), 1)
+        self.assertEqual(own.count(".run("), 1)
 
     def test_no_handler_that_breaks_mutool_and_no_decode(self):
         """beginTile and op_Do_form crash 1.23.10 (A1); toPixmap decodes,

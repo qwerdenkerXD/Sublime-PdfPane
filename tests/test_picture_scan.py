@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 
 import pictures
 import renderer
+import picture_stand_ins as S
 from test_pictures import PAGE, PICTURES, SLOW, DEEPARR, BUILDER
 from test_renderer import MUPDF, decode_rgb_png, needs_mupdf
 
@@ -44,10 +45,12 @@ def encrypted(src, folder, user, owner):
 
 def raw_records(pdf, pages, script=None, password=None):
     """(rc, stdout, stderr, the job's file or None) of one run of the scan
-    script -- the product's, or a variant of it -- into a folder of ours."""
+    script -- the product's with no slice, or a variant of it -- into a
+    folder of ours."""
     folder = scratch()
     try:
-        rc, out, err = MUPDF._run_js(script or renderer._PICTURES_JS, pdf,
+        rc, out, err = MUPDF._run_js(script or S.unsliced(
+            renderer._PICTURES_JS), pdf,
                                      [MUPDF.path(folder)] + list(pages),
                                      password=password)
         path = os.path.join(folder, pictures.JOB_RECORD)
@@ -68,8 +71,9 @@ def states_of(pdf, pages, script=None):
 
 
 def variant(old, new):
-    """_PICTURES_JS with one line changed; the line must be there once."""
-    script = renderer._PICTURES_JS
+    """_PICTURES_JS, with no slice, with one line changed; the line must be
+    there once."""
+    script = S.unsliced(renderer._PICTURES_JS)
     assert script.count(old) == 1, old
     return script.replace(old, new)
 
@@ -79,7 +83,7 @@ class _Scanned(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.states = MUPDF.pictures(PICTURES, ALL_PAGES) if MUPDF else {}
+        cls.states = S.scan_all(MUPDF, PICTURES, ALL_PAGES) if MUPDF else {}
 
     def state(self, name):
         state = self.states[PAGE[name]]
@@ -243,8 +247,8 @@ class TestLayers(_Scanned):
 class KillsOnStart:
     """A runner that SIGKILLs the real scan as soon as it has started -- no
     clock decides anything (W7) -- and reports the run as `report`: the
-    process's own return code (None), a timeout, or an rc of its choosing.
-    Every call's pages are kept."""
+    process's own return code (None), a timeout, an rc of its choosing, or
+    an (rc, stderr) pair. Every call's pages are kept."""
 
     def __init__(self, report=None):
         self.report = report
@@ -260,6 +264,8 @@ class KillsOnStart:
         out, err = process.communicate()
         if self.report == "timeout":
             return -1, b"", renderer._timeout_said(timeout, argv)
+        if isinstance(self.report, tuple):
+            return self.report[0], b"", self.report[1]
         if self.report is not None:
             return self.report, b"", ""
         return process.returncode, out, renderer._decode(err)
@@ -303,13 +309,40 @@ class TestStops(unittest.TestCase):
             self.assertEqual(found.kind, pictures.Stopped.LAUNCH, runner)
             self.assertTrue(found.machine_s)
 
-    def test_a_kill_reported_as_9_or_15_is_the_machine_s(self):
-        # M1: wsl.exe reports SIGKILL as 9 and SIGTERM as 15
-        for rc in (9, 15):
+    def test_a_kill_reported_as_9_or_15_is_a_crash(self):
+        # 3.23, the backend's half (design v4.1 10.2, R15): wsl.exe reports
+        # SIGKILL as 9 and SIGTERM as 15 -- an OOM kill comes back as 9, and
+        # would come back at every retry, so it is no machine's stop.
+        for rc in (9, 15, 137):
             found = self.stopped([1], KillsOnStart(rc))
-            self.assertEqual(found.kind, pictures.Stopped.KILLED, rc)
-            self.assertTrue(found.machine_s)
-        self.assertFalse(self.stopped([1], KillsOnStart(137)).machine_s)
+            self.assertEqual(found.kind, pictures.Stopped.CRASH, rc)
+            self.assertFalse(found.machine_s)
+
+    def test_wsl_exe_s_own_error_line_is_a_launch_failure(self):
+        # 3.24 (attack-v41s10-mechanism A5): rc 1 and wsl.exe's own line
+        said = ("<3>WSL (2710715 - ) ERROR: UtilAcceptVsock:281: accept4 "
+                "failed 110\n")
+        found = self.stopped([1, 2], KillsOnStart((1, said)))
+        self.assertEqual(found.kind, pictures.Stopped.LAUNCH)
+        self.assertTrue(found.machine_s)
+        # mutool's own rc 1, with its own words, stays a crash
+        found = self.stopped([1, 2], KillsOnStart(
+            (1, "error: cannot open document\n")))
+        self.assertEqual(found.kind, pictures.Stopped.CRASH)
+
+    def test_no_scratch_folder_is_a_launch_failure(self):
+        # 10.2: the job's folder cannot be made
+        real = renderer._in_scratch
+
+        def full(make):
+            raise OSError(28, "No space left on device")
+        renderer._in_scratch = full
+        try:
+            found = self.stopped([1])
+        finally:
+            renderer._in_scratch = real
+        self.assertEqual(found.kind, pictures.Stopped.LAUNCH)
+        self.assertIn("No space left", found.reason)
 
     def test_a_cancel_is_a_stop_of_its_own(self):
         runner = renderer.KillableRunner()
@@ -361,7 +394,10 @@ import resource, sys
 sys.path.insert(0, %(core)r)
 import renderer
 backend = renderer.detect_backend("mupdf")
-found = backend.pictures(%(pdf)r, list(range(1, 31)))
+found, todo = {}, list(range(1, 31))
+while todo:                     # a slice is not a stop: ask the rest again
+    found.update(backend.pictures(%(pdf)r, todo))
+    todo = [page for page in todo if page not in found]
 assert len(found) == 30 and all(len(s.placements) == 1
                                 for s in found.values()), found
 print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
