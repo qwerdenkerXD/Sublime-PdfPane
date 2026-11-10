@@ -456,6 +456,7 @@ core/viewer.py:3674	Viewer._run	timer.any	lambda g=gen, w=width, iv=invert, t=ti
 core/viewer.py:3721	Viewer._offer_scan	timer.any	self._wake_scan	N	the buffer's scan job: wakes the text worker, bound to no view (design v4 3.8)
 core/viewer.py:3728	Viewer.deliver	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3918	Viewer._run_text	timer.any	lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error: s	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:4150	Viewer._run_text	timer.any	lambda g=doc_gen, s=said: self._say_scan(g, s)	N	the buffer's scan job's console lines, bound to its doc_gen, no view (design v4.1 10.1)
 core/viewer.py:3966	Viewer.deliver_text	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:4366	Viewer._highlight_done	viewer.bare.self.view	arg of reading_back	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:4367	Viewer._highlight_done	viewer.bare.self.view	arg of say_reading_back	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)

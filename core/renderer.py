@@ -3757,7 +3757,10 @@ class MuPdfBackend(Backend):
         whose cancel is a stop of its own. A locked document raises, as
         every call does.
         """
-        wanted = clamp_pages(pages, page_count)
+        # In the job's own order, not clamp_pages' sorted one: a rest job
+        # asks the pages on screen first, so its first slice holds them.
+        wanted = [page for page in dict.fromkeys(pages) if page >= 1 and (
+            page_count is None or page <= page_count)]
         if not wanted:
             return {}
         try:

@@ -15,7 +15,12 @@ through the job's own KillableRunner, killable as mutool is.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 picture_scan_probe.py [ROW ...]
 
-ROW is 1-16, for rows 4.1-4.16 (4.16 added by the build, see its row).
+ROW is a row of S4, 4.ROW: 1-16 (4.16 added by the build, see its row),
+the S4 follow-up's 20, 22-24, 26 and 28 (design v4.1 10.6), and 31: the
+scan's start condition until the master rule lands (_scan_claimed). Rows
+4.15, 4.17, 4.18, 4.25, 4.26 and 4.29 have their take rule's half
+headless, in tests/test_scan_queue.py; here is what only the real viewer
+can show.
 """
 import contextlib
 import os
@@ -34,6 +39,7 @@ exec(compile(_SOURCE, _MODEL, "exec"))
 ROWS.clear()
 
 import PdfPane.core.pictures as pictures        # noqa: E402
+import subprocess                               # noqa: E402
 
 PICTURES = os.path.join(REPO, "tests", "fixtures", "pictures.pdf")
 SLOW = os.path.join(REPO, "tests", "fixtures", "slow.pdf")
@@ -132,38 +138,86 @@ def records_of(pdf, pages, **kwargs):
 
 class Jobs:
     """_next_text_job, instrumented on one viewer: every job it hands out,
-    with what was queued and whether the index was building then."""
+    with what was queued and whether the index was building then. A scan
+    job's entry also keeps its pictures.Job (kind, chunk, pages)."""
 
     def __init__(self, viewer):
         self.viewer = viewer
         self.seen = []
+        self.scans = []
         real = viewer._next_text_job
 
         def noted():
-            queued = bool(viewer._xml_solo or viewer._xml_urgent
-                          or viewer._links_want or viewer._annots_want
-                          or viewer._outline_want
+            interactive = bool(viewer._xml_solo or viewer._xml_urgent)
+            opening = bool(viewer._links_want or viewer._annots_want
+                           or viewer._outline_want)
+            queued = bool(interactive or opening
                           or viewer._index_want is not None
                           or viewer._xml_want)
             busy = viewer._index_busy
             job = real()
             if job is not None:
                 self.seen.append((job[0], busy, queued, time.monotonic()))
+                if job[0] == "pictures":
+                    self.scans.append((job[1], busy, interactive, opening,
+                                       time.monotonic()))
             return job
         viewer._next_text_job = noted
 
     def kinds(self):
         return [kind for kind, _busy, _queued, _at in self.seen]
 
+    def labels(self):
+        """Each job as a short word: index, links, ..., and a scan job as
+        screen/rest/solo with its kind."""
+        out, scans = [], iter(self.scans)
+        for kind, _b, _q, _at in self.seen:
+            if kind != "pictures":
+                out.append(kind)
+                continue
+            job = next(scans)[0]
+            out.append("%s-%s" % ("solo" if job.chunk is None else
+                                  "screen" if job.screen else "rest",
+                                  job.kind))
+        return out
+
 
 def settled(viewer, seconds=30):
     """Until the text worker has nothing in flight or wanted for the scan."""
     def idle():
         with viewer.text_cond:
-            return not viewer._scan_inflight and not viewer._scan_solo \
-                and not viewer._scan_pages() and viewer._index_want is None \
+            return viewer._scan.running is None \
+                and not viewer._scan.waiting(time.monotonic()) \
+                and viewer._index_want is None \
                 and viewer.index_state != "building"
     return wait_for(idle, seconds)
+
+
+def made(name, *argv):
+    """A document made at probe time with mutool, in a folder of its own
+    (spaces in its name)."""
+    path = os.path.join(folder(), name)
+    subprocess.run(["mutool"] + [a.replace("{out}", path) for a in argv],
+                   check=True, capture_output=True)
+    return path
+
+
+def pages_of(source, count, name):
+    """`count` pages of pictures.pdf over and over (mutool merge)."""
+    copies = []
+    while len(copies) * 33 < count:
+        copies.append(source)
+    path = made(name, "merge", "-o", "{out}", *copies)
+    if len(copies) * 33 > count:
+        cut = made("cut " + name, "merge", "-o", "{out}", path,
+                   "1-%d" % count)
+        shutil.move(cut, path)
+    return path
+
+
+def scroll_to(viewer, view, page):
+    view.y = viewer.layout.offsets()[page]
+    poll_tick(viewer)
 
 
 # -------------------------------------------------------------------- rows
@@ -273,8 +327,9 @@ def _():
                   wait_for(lambda: first, 20), repr(calls.jobs))
             replace_file(path, PLAIN)
             gate.set()
-            wait_for(lambda: not viewer._scan_inflight.intersection(
-                [p - 1 for p in first[0]]), 20)
+            wait_for(lambda: viewer._scan.running is None
+                     or not set(viewer._scan.running.pages).intersection(
+                         [p - 1 for p in first[0]]), 20)
             # Its pages may be scanned again from the new file at once
             # (row 4.14); none from the old one stays.
             stale = [p - 1 for p in first[0]
@@ -318,17 +373,27 @@ def _():
 
 @row(7)
 def _():
-    # 4.7 a page the render could not draw is not scanned.
+    # 4.7 (and 4.25 on the real viewer) a page the render could not draw
+    # is left out of its chunk's jobs. The open's own read-back can clear
+    # the render's failed set (a rebuild), so it is set again before every
+    # tick, and the row checks it held.
     with scanning() as calls:
         path, view, viewer = opened("a render failure.pdf")
         settled(viewer)
-        with viewer.cond:
-            viewer.failed.add(1)
-        viewer.pictures.pop(1, None)
-        poll_tick(viewer)
+        run_for(500)
+        settled(viewer)
+        with viewer.text_cond:
+            viewer.pictures.pop(1, None)
+        held = True
+        for _ in range(8):
+            with viewer.cond:
+                viewer.failed.add(1)
+            poll_tick(viewer)
+            held = held and 1 in viewer.failed
         settled(viewer)
         check("row 4.7 page 2 failed to render: not scanned",
-              1 not in viewer.pictures, repr(viewer.pictures.get(1)))
+              1 not in viewer.pictures and held,
+              repr((viewer.pictures.get(1), held)))
 
 
 @row(8)
@@ -375,9 +440,11 @@ def _():
 
 @row(9)
 def _():
-    # 4.9 a scan job is never taken while the index builds, nor while any
-    # other text job is queued: at the open, and over a recompile (with a
-    # search on, so the index is built again).
+    # 4.9, as 10.1 has it: an idle scan job is never taken while the index
+    # builds, nor while any other text job is queued; an on-screen one goes
+    # ahead of index chunks only, never ahead of a find or the open's
+    # reads. At the open and over two recompiles (a reload re-reads the
+    # index for every document, master's M-R1).
     with scanning() as calls:
         path, view, viewer = opened("a recompile.pdf")
         jobs = Jobs(viewer)
@@ -391,13 +458,15 @@ def _():
         # reads: a job taken then is killed by them, a process for nothing.
         check("row 4.9 no scan job killed by the open's or a reload's own "
               "jobs", not calls.cancelled(), repr(calls.answers))
-        wrong = [(kind, busy, queued) for kind, busy, queued, _at in jobs.seen
-                 if kind == "pictures" and (busy or queued)]
+        wrong = [(job, busy, interactive, opening)
+                 for job, busy, interactive, opening, _at in jobs.scans
+                 if interactive or opening
+                 or (job.kind == pictures.IDLE and busy)]
         check("row 4.9 the index was built and the pages scanned",
               "index" in jobs.kinds() and "pictures" in jobs.kinds(),
-              repr(jobs.kinds()))
-        check("row 4.9 no scan job with the index building or a job queued",
-              not wrong, repr(wrong))
+              repr(jobs.labels()))
+        check("row 4.9 no idle scan job with the index building, none ahead "
+              "of a find or the open's reads", not wrong, repr(wrong))
 
 
 @row(10)
@@ -440,9 +509,9 @@ def mutool_running(viewer, page, seconds=30):
     while time.time() < deadline:
         sublime.drain()
         with viewer.text_cond:
-            runner = viewer._scan_runner
+            runner, job = viewer._scan_runner, viewer._scan.running
             procs = list(runner.procs) if runner is not None \
-                and page in viewer._scan_inflight else []
+                and job is not None and page in job.pages else []
         if procs:
             return procs[0]
         time.sleep(0.01)
@@ -542,9 +611,11 @@ def _():
 
 @row(14)
 def _():
-    # 4.14 reload_on_change false, the file replaced during a job: the
-    # delivery's same_file drops it, its pages go back and are scanned
-    # again -- from the file as it is now.
+    # 4.14, the put-back variant (round 3; attack v2 V5): reload_on_change
+    # false, the file replaced during a job, then the original put back --
+    # same inode, size and mtime_ns -- with no Reload. The delivery's
+    # bracket drops the job, its pages go back, and they are scanned again
+    # from the original. Revert: no release on that road -> never again.
     gate = threading.Event()
     first = []
 
@@ -559,55 +630,67 @@ def _():
         with scanning(held) as calls:
             path, view, viewer = opened("no reload.pdf")
             wait_for(lambda: first, 20)
+            st0 = os.stat(path)
+            with open(path, "rb") as fh:
+                original = fh.read()
             replace_file(path, PLAIN)
             gate.set()
             page = first[0][0] - 1
+            wait_for(lambda: viewer._scan.running is None
+                     or page not in viewer._scan.running.pages, 20)
+            run_for(200)
+            dropped = page not in viewer.pictures
+            with open(path, "wb") as fh:        # the same inode
+                fh.write(original)
+            os.utime(path, ns=(st0.st_atime_ns, st0.st_mtime_ns))
             deadline = time.time() + 20
             while time.time() < deadline and not (
                     isinstance(viewer.pictures.get(page), pictures.Scanned)):
                 poll_tick(viewer)
             state = viewer.pictures.get(page)
+            check("row 4.14 the job over the swap was dropped", dropped,
+                  repr(viewer.pictures.get(page)))
             check("row 4.14 its pages released and scanned again",
                   calls.asked(page + 1) >= 2 and isinstance(
                       state, pictures.Scanned), repr(calls.jobs))
-            check("row 4.14 from the file as it is now",
+            check("row 4.14 from the file as it is now, the original",
                   isinstance(state, pictures.Scanned)
-                  and not state.placements and R.savenet.same_file(
-                      state.identity, os.stat(path)), repr(state))
+                  and R.savenet.same_file(state.identity, os.stat(path)),
+                  repr(state))
     finally:
         SETTINGS.set("reload_on_change", True)
 
 
 @row(15)
 def _():
-    # 4.15 a job of eight pages that stops on page 5, every time: eight
-    # one-page jobs, seven pages scanned, page 5 failed, none batched again.
+    # 4.15 on the real viewer: an 8-page document whose chunk job stops
+    # whenever page 5 is in it -- the job that held it, then each of its
+    # pages alone, once; every other page scanned, page 5 failed, said once;
+    # none batched again. (No page off screen while an index builds: the
+    # headless half, test_scan_queue.)
     def stops_on_5(pdf, pages, **kwargs):
         if 5 in pages:
             return pictures.Stopped(pictures.Stopped.CRASH,
                                     "killed by signal 11")
         return records_of(pdf, pages, **kwargs)
-    SETTINGS.set("prefetch_pages", 8)
-    try:
-        with scanning(stops_on_5) as calls:
-            path, view, viewer = opened("stops on 5.pdf")
-            settled(viewer, 40)
-            batch = [job for job in calls.jobs if 5 in job]
-            first = batch[0] if batch else []
-            check("row 4.15 the first job held eight pages, page 5 among them",
-                  len(first) == 8, repr(calls.jobs))
-            after = calls.jobs[calls.jobs.index(first) + 1:] if first else []
-            singles = [job for job in after if set(job) & set(first)]
-            check("row 4.15 then each of them alone, once",
-                  sorted(singles) == sorted([p] for p in first),
-                  repr(calls.jobs))
-            states = [viewer.pictures.get(p - 1) for p in first]
-            check("row 4.15 seven scanned, page 5 failed",
-                  [type(s).__name__ for s in states].count("Scanned") == 7
-                  and isinstance(viewer.pictures.get(4), pictures.Failed),
-                  repr(states))
-    finally:
-        SETTINGS.erase("prefetch_pages")
+    eight = made("eight pages.pdf", "merge", "-o", "{out}", PICTURES, "1-8")
+    with scanning(stops_on_5) as calls:
+        path, view, viewer = opened("stops on 5.pdf", eight)
+        settled(viewer, 40)
+        batch = [job for job in calls.jobs if 5 in job]
+        first = batch[0] if batch else []
+        check("row 4.15 a job of several pages held page 5",
+              len(first) > 1, repr(calls.jobs))
+        after = calls.jobs[calls.jobs.index(first) + 1:] if first else []
+        singles = [job for job in after if set(job) & set(first)]
+        check("row 4.15 then each of them alone, once",
+              sorted(singles) == sorted([p] for p in first),
+              repr(calls.jobs))
+        states = [viewer.pictures.get(p) for p in range(8)]
+        check("row 4.15 seven scanned, page 5 failed",
+              [type(s).__name__ for s in states].count("Scanned") == 7
+              and isinstance(viewer.pictures.get(4), pictures.Failed),
+              repr(states))
 
 
 @row(16)
@@ -642,6 +725,424 @@ def _():
                   not calls.cancelled(), repr(calls.answers))
     finally:
         del BACKEND.stext
+
+
+sys.path.insert(0, os.path.join(REPO, "tests"))
+
+
+def header_doc(name, pages=20):
+    """picture_stand_ins' header pages: a logo in the top band and body
+    text below on every page (rows 4.23 and 4.28)."""
+    import picture_stand_ins as S
+    return S.header_pages(folder(), pages)
+
+
+def holding(seconds, started=None):
+    """A stand-in whose job is a real process of `seconds`, run through the
+    job's own runner, then the real records (row 4.10's): killable as
+    mutool is. `started` gets each job's runner."""
+    def stand_in(pdf, pages, runner=None, **kwargs):
+        if started is not None:
+            started.append(runner)
+        try:
+            runner.run(["sleep", str(seconds)])
+        except R.PrintCancelled:
+            return pictures.Stopped(pictures.Stopped.CANCEL, "cancelled")
+        return records_of(pdf, pages, runner=runner, **kwargs)
+    return stand_in
+
+
+@row(20)
+def _():
+    # 4.20 a stop on a file swapped during the job: its pages are asked
+    # again, neither FAILED nor split (the review's F4). Revert: the stop
+    # booked -> FAILED, or the job split into solos.
+    gate = threading.Event()
+    first = []
+
+    def stops_over_the_swap(pdf, pages, **kwargs):
+        if not first:
+            first.append(pages)
+            gate.wait(20)
+            return pictures.Stopped(pictures.Stopped.CRASH,
+                                    "exited with status 1")
+        return records_of(pdf, pages, **kwargs)
+    SETTINGS.set("reload_on_change", False)
+    try:
+        with scanning(stops_over_the_swap) as calls:
+            path, view, viewer = opened("swapped mid stop.pdf")
+            wait_for(lambda: first, 20)
+            replace_file(path, PLAIN)
+            gate.set()
+            pages = [p - 1 for p in first[0]]
+            wait_for(lambda: viewer._scan.running is None
+                     or not set(pages) & set(viewer._scan.running.pages), 20)
+            run_for(200)
+            check("row 4.20 not FAILED, not split",
+                  not any(isinstance(viewer.pictures.get(p), pictures.Failed)
+                          for p in pages)
+                  and not set(pages) & viewer._scan.solo,
+                  repr(([viewer.pictures.get(p) for p in pages],
+                        viewer._scan.solo)))
+            deadline = time.time() + 20
+            while time.time() < deadline and not isinstance(
+                    viewer.pictures.get(pages[0]), pictures.Scanned):
+                poll_tick(viewer)
+            check("row 4.20 asked again, and scanned",
+                  calls.asked(pages[0] + 1) >= 2
+                  and isinstance(viewer.pictures.get(pages[0]),
+                                 pictures.Scanned), repr(calls.jobs))
+    finally:
+        SETTINGS.set("reload_on_change", True)
+
+
+@row(22)
+def _():
+    # 4.22 during an index build (a recompile), the chunk holding the page
+    # on screen is scanned right after its own index chunk -- its screen
+    # job, then its rest job -- and before the next index chunk; a wanted
+    # chunk with no page on screen only after the index. 165 pages, the
+    # view at the end of chunk 1, its prefetch reaching into chunk 2.
+    big = pages_of(PICTURES, 165, "chunks.pdf")
+    with scanning() as calls:
+        path, view, viewer = opened("chunks 4.22.pdf", big)
+        settled(viewer, 60)
+        scroll_to(viewer, view, 125)
+        first, last = viewer.tab_place.visible
+        SETTINGS.set("prefetch_pages", max(1, 128 - last))
+        try:
+            poll_tick(viewer)
+            settled(viewer, 60)
+            check("row 4.22 the view in chunk 1, its window into chunk 2",
+                  first >= 64 and last < 128, repr((first, last)))
+            jobs = Jobs(viewer)
+            gen = viewer.doc_gen
+            touch(path)
+            reloaded(viewer, gen)
+            settled(viewer, 60)
+            seen = [(kind, job) for kind, job in zip(
+                jobs.kinds(), _scan_jobs(jobs))]
+            order = jobs.labels()
+            index_at = [k for k, kind in enumerate(order) if kind == "index"]
+            scans = [(k, job) for k, (kind, job) in enumerate(seen)
+                     if kind == "pictures"]
+            on_chunk_1 = [(k, job) for k, job in scans if job.chunk == 1
+                          or (job.chunk is None and 64 <= job.pages[0] < 128)]
+            check("row 4.22 chunk 1's screen job, then its rest job, right "
+                  "after its own index chunk and before the next",
+                  len(index_at) >= 2 and len(on_chunk_1) >= 2
+                  and on_chunk_1[0][1].screen
+                  and not on_chunk_1[1][1].screen
+                  and index_at[0] < on_chunk_1[0][0] < on_chunk_1[1][0]
+                  < index_at[1], repr(order))
+            later = [(k, job) for k, job in scans if job.chunk == 2]
+            check("row 4.22 chunk 2 (no page on screen) only after the index",
+                  later and later[0][1].kind == pictures.IDLE
+                  and later[0][0] > index_at[-1], repr(order))
+        finally:
+            SETTINGS.erase("prefetch_pages")
+
+
+def _scan_jobs(jobs):
+    """jobs.seen, with each scan job's pictures.Job (None for the rest)."""
+    scans = iter(jobs.scans)
+    return [next(scans)[0] if kind == "pictures" else None
+            for kind, _b, _q, _at in jobs.seen]
+
+
+@row(23)
+def _():
+    # 4.23 (uV6, uV12) the on-screen job survives the index, start_annots
+    # after a save, the links, the outline and _xml_want; it is killed by
+    # an interactive find, _drop_text and close(); an idle one by any of
+    # them. During a Find All of ~40 batches a waiting on-screen job starts
+    # once at most (it waits for every owed delivery).
+    def queue_each(viewer, view):
+        yield "the index", viewer._begin_index
+        def annots():
+            viewer.annots_state = "absent"
+            viewer.start_annots()
+        yield "start_annots after a save", annots
+        def links():
+            viewer.links_state = "absent"
+            viewer.start_links()
+        yield "the links", links
+        def outline():
+            viewer.outline_state = "absent"
+            viewer.start_outline()
+        yield "the outline", outline
+        def want():
+            with viewer.text_cond:
+                viewer._xml_want.append(0)
+                viewer._preempt_scan()
+                viewer._text_wake = True
+                viewer.text_cond.notify()
+        yield "_xml_want", want
+
+    def running_job(viewer, started, count):
+        wait_for(lambda: len(started) > count
+                 and viewer._scan.running is not None, 20)
+        return started[-1] if len(started) > count else None
+
+    def why(viewer):
+        """What the take saw, when no job started."""
+        with viewer.text_cond:
+            q = viewer._scan
+            return ("running %r waiting %r reading %r owed %r offered %r "
+                    "claimed %r index %r busy %r states0 %r"
+                    % (q.running, q.waiting(time.monotonic()),
+                       viewer._scan_reading, viewer._deliveries_owed,
+                       viewer._scan_offered, viewer._scan_claimed(),
+                       viewer.index_state, viewer._index_busy,
+                       q.states.get(0)))
+
+    started = []
+    with scanning(holding(3, started)):
+        path, view, viewer = opened("kill table.pdf")
+        for what, fn in queue_each(viewer, view):
+            settled(viewer, 40)
+            count = len(started)
+            with viewer.text_cond:
+                viewer.pictures.pop(0, None)
+            poll_tick(viewer)
+            runner = running_job(viewer, started, count)
+            kind = viewer._scan.running.kind if runner else None
+            fn()
+            time.sleep(0.1)
+            check("row 4.23 an on-screen job survives %s" % what,
+                  runner is not None and kind == pictures.ON_SCREEN
+                  and not runner.cancelled, repr((kind, runner))
+                  if runner else why(viewer))
+        for what in ("an interactive find", "_drop_text", "close()"):
+            settled(viewer, 40)
+            count = len(started)
+            with viewer.text_cond:
+                viewer.pictures.pop(0, None)
+            poll_tick(viewer)
+            runner = running_job(viewer, started, count)
+            if what == "an interactive find":
+                viewer.start_search("Body")
+            elif what == "_drop_text":
+                viewer._drop_text()
+            else:
+                viewer.close()
+            check("row 4.23 an on-screen job is killed by %s" % what,
+                  runner is not None and runner.cancelled, repr(runner))
+            if what == "_drop_text":
+                gen = viewer.doc_gen
+                touch(path)
+                reloaded(viewer, gen)
+    # idle: a page of chunk 1 with no page of it on screen
+    big = pages_of(PICTURES, 100, "idle kills.pdf")
+    started = []
+    with scanning(holding(3, started)):
+        path, view, viewer = opened("idle kill table.pdf", big)
+        SETTINGS.set("prefetch_pages", 70)
+        try:
+            for what, fn in queue_each(viewer, view):
+                settled(viewer, 60)
+                count = len(started)
+                with viewer.text_cond:
+                    viewer.pictures.pop(70, None)
+                poll_tick(viewer)
+                runner = running_job(viewer, started, count)
+                kind = viewer._scan.running.kind if runner else None
+                fn()
+                time.sleep(0.1)
+                check("row 4.23 an idle job is killed by %s" % what,
+                      runner is not None and kind == pictures.IDLE
+                      and runner.cancelled, repr((kind, runner))
+                      if runner else why(viewer))
+        finally:
+            SETTINGS.erase("prefetch_pages")
+    # Find All over 320 pages with the word on every page.
+    many = made("many.pdf", "merge", "-o", "{out}",
+                *([header_doc("header.pdf")] * 16))
+    started = []
+    with scanning(holding(0.5, started)):
+        path, view, viewer = opened("find all.pdf", many)
+        settled(viewer, 90)
+        jobs = Jobs(viewer)
+        viewer.start_search("fox")
+        with viewer.text_cond:
+            viewer.pictures.pop(0, None)
+            viewer.pictures.pop(1, None)
+        before = len(started)
+        viewer.count_all()
+        deadline = time.time() + 120
+        while time.time() < deadline and viewer._counting:
+            sublime.drain()
+            time.sleep(0.01)
+        batches = jobs.kinds().count("xml")
+        check("row 4.23 Find All read its batches", batches >= 30,
+              "%d batches" % batches)
+        check("row 4.23 during them the on-screen job started once at most",
+              len(started) - before <= 1, "%d starts in %d batches"
+              % (len(started) - before, batches))
+
+
+@row(24)
+def _():
+    # 4.24 (rewritten, Q-R, 10.11): a reload of a PDF with neither SyncTeX
+    # nor a search: the index runs (master's M-R1), and the page on screen
+    # is scanned right after its index chunk, never before it. After a
+    # failed index chunk, its pages and the later ones are scanned as idle
+    # work.
+    with scanning() as calls:
+        path, view, viewer = opened("plain reload.pdf")
+        settled(viewer)
+        jobs = Jobs(viewer)
+        gen = viewer.doc_gen
+        touch(path)
+        reloaded(viewer, gen)
+        settled(viewer)
+        order = jobs.kinds()
+        check("row 4.24 the reload re-read the index, then scanned",
+              "index" in order and "pictures" in order
+              and order.index("index") < order.index("pictures")
+              and viewer.index_state == "complete", repr(jobs.labels()))
+    # A failed index chunk: chunk 1 of 165 pages cannot be read.
+    real_stext = REAL.stext
+
+    def chunk_1_fails(path, pages, form="json", **kwargs):
+        if form == "json" and 65 in pages:
+            raise R.RendererError("mutool: cannot read page 65")
+        return real_stext(path, pages, form, **kwargs)
+    big = pages_of(PICTURES, 165, "failed chunk.pdf")
+    BACKEND.stext = chunk_1_fails
+    try:
+        with scanning() as calls:
+            path, view, viewer = opened("failed chunk 4.24.pdf", big)
+            settled(viewer, 60)
+            scroll_to(viewer, view, 100)
+            settled(viewer, 60)
+            check("row 4.24 the index failed at chunk 1",
+                  viewer.index_state == "failed", viewer.index_state)
+            check("row 4.24 and the pages past it are scanned",
+                  wait_for(lambda: isinstance(viewer.pictures.get(100),
+                                              pictures.Scanned), 30),
+                  repr(viewer.pictures.get(100)))
+    finally:
+        del BACKEND.stext
+
+
+@row(26)
+def _():
+    # 4.26 the viewer's half: a rest job that yields while the index builds
+    # (a stand-in answering its first two pages) is not taken again until
+    # the next index chunk's delivery, and that index chunk starts within
+    # 50 ms of the yield's delivery (its booking, on the worker).
+    yields, armed = [], []
+
+    def yields_while_building(pdf, pages, **kwargs):
+        found = records_of(pdf, pages, **kwargs)
+        if armed and len(pages) > 2 and not yields:
+            yields.append(pages)
+            return {p: found[p] for p in pages[:2]}
+        return found
+    big = pages_of(PICTURES, 165, "yields.pdf")
+    with scanning(yields_while_building) as calls:
+        path, view, viewer = opened("yields 4.26.pdf", big)
+        settled(viewer, 60)
+        jobs = Jobs(viewer)
+        delivered = []
+        real = viewer._book_scan
+
+        def noted(job, payload, error):
+            said = real(job, payload, error)
+            delivered.append((time.monotonic(), job[1]))
+            return said
+        viewer._book_scan = noted
+        armed.append(True)
+        gen = viewer.doc_gen
+        touch(path)
+        reloaded(viewer, gen)
+        settled(viewer, 60)
+        if not yields:
+            check("row 4.26 a rest job yielded while the index built", False,
+                  repr(jobs.labels()))
+        else:
+            at = [t for t, job in delivered if job.pages == [
+                p - 1 for p in yields[0]]][0]
+            after = [(kind, t) for kind, _b, _q, t in jobs.seen if t > at]
+            check("row 4.26 the next job after the yield is an index chunk",
+                  after and after[0][0] == "index", repr(jobs.labels()))
+            check("row 4.26 within 50 ms of the yield's delivery",
+                  after and after[0][1] - at < 0.05,
+                  "%r s" % (after[0][1] - at if after else None))
+
+
+@row(28)
+def _():
+    # 4.28 (Z6) the header-picture pages, a recompile at p. 10 (the real
+    # backend answers in order): p. 10's records land before the rest
+    # job's D -- in the screen job of its own. Revert: one job for the
+    # chunk -> p. 10 only with the rest's D.
+    doc = header_doc("header 4.28.pdf")
+    with scanning() as calls:
+        path, view, viewer = opened("recompile at 10.pdf", doc)
+        settled(viewer)
+        scroll_to(viewer, view, 9)
+        settled(viewer)
+        landed = []
+        real = viewer._book_scan
+
+        def noted(job, payload, error):
+            said = real(job, payload, error)
+            landed.append((list(job[1].pages), 9 in viewer.pictures))
+            return said
+        viewer._book_scan = noted
+        gen = viewer.doc_gen
+        touch(path)
+        reloaded(viewer, gen)
+        settled(viewer)
+        rest = [k for k, (pages, _has) in enumerate(landed) if len(pages) > 4]
+        has_10 = [k for k, (_pages, has) in enumerate(landed) if has]
+        check("row 4.28 p. 10's records before the rest job's D",
+              rest and has_10 and has_10[0] < rest[0], repr(landed))
+
+
+@row(31)
+def _():
+    # The scan's start condition until the master rule's `claimed` lands
+    # (viewer._scan_claimed, design v4.1 10.3; rows 4.19 and 4.21 wait for
+    # that rule): master's equivalent, "the file unchanged as far as the
+    # existing poll can tell". A build writing the tab's file -- a new
+    # mtime, no %%EOF yet, so poll neither claims nor reloads -- starts no
+    # scan process and books nothing; once complete, poll's claim and
+    # reload, and the pages are scanned. Revert: the condition always true
+    # -> a scan process on the half-written file.
+    with scanning() as calls:
+        path, view, viewer = opened("being written.pdf")
+        settled(viewer)
+        with open(path, "rb") as fh:
+            whole = fh.read()
+        gen = viewer.doc_gen
+        with open(path, "wb") as fh:            # the writer's first pass
+            fh.write(whole[:len(whole) // 2])
+        touch(path)
+        poll_tick(viewer)
+        asked = len(calls.jobs)
+        with viewer.text_cond:
+            viewer.pictures.pop(0, None)
+            viewer.pictures.pop(1, None)
+        for _ in range(10):
+            poll_tick(viewer)
+            time.sleep(0.05)
+        check("row 4.31 no scan job while the file is being written",
+              len(calls.jobs) == asked and viewer.doc_gen == gen
+              and not viewer._scan_claimed(),
+              repr((calls.jobs[asked:], viewer.doc_gen - gen)))
+        check("row 4.31 and nothing booked",
+              0 not in viewer.pictures and 1 not in viewer.pictures,
+              repr((viewer.pictures.get(0), viewer.pictures.get(1))))
+        with open(path, "wb") as fh:            # the build ends
+            fh.write(whole)
+        touch(path, 20)
+        check("row 4.31 complete: claimed, reloaded", reloaded(viewer, gen))
+        check("row 4.31 and scanned", scanned(viewer, 0)
+              and isinstance(viewer.pictures[0], pictures.Scanned),
+              repr(viewer.pictures.get(0)))
 
 
 # ------------------------------------------------------------------------ run

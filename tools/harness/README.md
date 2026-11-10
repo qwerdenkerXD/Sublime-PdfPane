@@ -401,6 +401,23 @@ job in flight — that is how the links race above was reproduced.
   a clone made in the state (D23), the re-asks and rearm (D30). Its save
   path's rows are savenet_probe's 306-340 (row 300 + N is DN).
 
+
+- `picture_scan_probe.py` — **Copy ▸ Image's scan, scheduled on the text
+  worker** (copy-image design v4.1, S4 and its follow-up in 10.1; rows
+  4.1-4.16, 4.20, 4.22-4.24, 4.26, 4.28 and 31, `picture_scan_probe.py
+  22 23` runs those only). Through the real viewer and MuPDF backend on
+  copies of pictures.pdf: a zoom is no rescan, a reload is; a far clone's
+  pages are scanned; the scan never goes ahead of a find or the open's
+  reads, and an idle job never runs beside the index; the chunk on screen
+  is scanned right after its own index chunk, its screen job first; an
+  on-screen job survives the index, the links, the annotations, the
+  outline and a find's background XML, and an interactive find, a reload
+  and close() kill it (its mutool gone); a stop or an answer on a file
+  that changed during the job is asked again, not booked; a file being
+  written starts no scan. Where a row needs a backend that cannot be made
+  to fail on demand, a stand-in answers with the real scan's records or a
+  real stop. The take rule itself is headless, in tests/test_scan_queue.py.
+
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an
   aes-128 copy of it on a tab opened with its password: the locked copy's

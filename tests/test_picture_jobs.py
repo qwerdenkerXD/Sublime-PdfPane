@@ -220,10 +220,12 @@ class TestWhatTheReopenCounts(_Folder):
 @needs_mupdf
 class TestTheSlice(_Folder):
     """Row 3.29: with SLICE_MS 0 a 3-page job scans its first page anyway,
-    then yields: page 1's records, `Y 2 slice`, D."""
+    then yields: page 1's records, `Y 2 slice`, D. (-1, not 0: a first page
+    read within the clock's own millisecond is not past 0 ms, and the row
+    would hang on the machine's speed.)"""
 
     def test_the_first_page_is_always_scanned(self):
-        text = self.job(product(SLICE_MS="0"), PICTURES, [1, 2, 3])[4]
+        text = self.job(product(SLICE_MS="-1"), PICTURES, [1, 2, 3])[4]
         got = lines(text)
         self.assertTrue(got[0].startswith("P 1 "), text)
         self.assertEqual(got[-2:], ["Y 2 slice", "D"])

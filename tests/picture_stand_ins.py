@@ -370,6 +370,8 @@ def peak(argv, timeout=600):
     p.wait()
     for reader in readers:
         reader.join(10)
+    p.stdout.close()
+    p.stderr.close()
     return (best, b"".join(out).decode("utf-8", "replace"),
             b"".join(err).decode("utf-8", "replace"), p.returncode)
 

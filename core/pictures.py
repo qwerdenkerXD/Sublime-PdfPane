@@ -343,3 +343,207 @@ def _near_line(ring, x, y, half):
         if px * px + py * py <= half * half:
             return True
     return False
+
+
+# -------------------------------------------------------------- the queue
+#
+# Which scan job the text worker takes next, and what its end does (design
+# v4.1 10.1). Pure, as the rest of this module: the Viewer owns one queue,
+# reads and writes it only with its text_cond held, and tells it what
+# changed -- the wanted pages, the index's deliveries, the render's failed
+# pages. So the take rule is tested headless, and row 4.29 drives the real
+# one through the attack's model of a paging reader.
+
+#: How long the pages of a job the machine stopped -- a tool that did not
+#: start -- wait before they are asked again (M1, C31).
+SCAN_RETRY = 5.0
+
+#: A job's kind, decided when it is taken: ON_SCREEN when its chunk holds a
+#: page on screen in some view (a fallback solo: when its own page is on
+#: screen), else IDLE. An on-screen job goes ahead of further index chunks
+#: and is killed only by an interactive find, a reload and close(); an idle
+#: job runs only when nothing else is queued and is killed by anything.
+ON_SCREEN, IDLE = "on-screen", "idle"
+
+
+class Job:
+    """One scan job as the queue handed it out: its pages (0-based, in the
+    order asked: those on screen first), its kind, its index chunk (None
+    for a fallback solo) and whether it is the chunk's screen job."""
+
+    __slots__ = ("pages", "kind", "chunk", "screen")
+
+    def __init__(self, pages, kind, chunk, screen=False):
+        self.pages = pages
+        self.kind = kind
+        self.chunk = chunk
+        self.screen = screen
+
+    def __repr__(self):
+        return "Job(%s%s, chunk %s, pages %s)" % (
+            self.kind, " screen" if self.screen else "", self.chunk,
+            [p + 1 for p in self.pages])
+
+
+class ScanQueue:
+    """The scan's state for one document and its take rule (10.1).
+
+    The grain is the index's: a job holds pages of one INDEX_CHUNK range.
+    A chunk is wanted when it holds a page of some view's window (the pages
+    on screen and the prefetch, `order`). Its eligible pages are those its
+    index chunk has delivered -- or every page, once the index failed --
+    that the render did not fail, that are not scanned, FAILED or in flight,
+    whose retry time has passed, and that are not the fallback's solos.
+
+    * The screen job: the eligible pages on screen, taken first, at most
+      once per chunk per index delivery while the index builds, and once
+      per chunk for the rest of the doc_gen after it.
+    * The rest job: every other eligible page of the chunk -- and after the
+      screen job in that interval, all of them -- never split again, its
+      pages on screen first at each take, then in page order. All or none
+      on screen: one job.
+    * A job of a chunk that yielded while the index builds waits for the
+      next index delivery, so the index waits at most one screen job and one
+      slice per index chunk.
+    * The fallback's solos (a job that stopped with no answer) are one page
+      each, before their chunk's jobs, each of its own page's kind.
+    """
+
+    def __init__(self, chunk):
+        self.chunk = chunk
+        self.n_pages = 0
+        self.order = []                 # the wanted pages, best first
+        self.on_screen = frozenset()    # in any view
+        self.render_failed = frozenset()
+        self.index = "absent"           # the Viewer's index_state
+        self.forget()
+
+    def forget(self):
+        """A new doc_gen: nothing the old document's scan knew is kept."""
+        self.states = {}                # page -> Scanned | Failed
+        self.indexed = set()            # pages their index chunk delivered
+        self.deliveries = 0             # index chunks delivered
+        self.solo = set()               # sticky: one page per job
+        self.retry = {}                 # page -> monotonic time
+        self.screen_at = {}             # chunk -> interval of its screen job
+        self.yield_at = {}              # chunk -> deliveries at its yield
+        self.running = None             # the Job taken, not ended yet
+
+    # -- the take ----------------------------------------------------------
+
+    def interval(self):
+        """What "once per" counts in for the screen job: each index
+        delivery while the index builds, the doc_gen's rest after it."""
+        return self.deliveries if self.index == "building" else "done"
+
+    def eligible(self, page, now):
+        return ((page in self.indexed or self.index == "failed")
+                and page not in self.render_failed
+                and page not in self.states
+                and (self.running is None or page not in self.running.pages)
+                and self.retry.get(page, 0.0) <= now)
+
+    def wanted_chunks(self):
+        chunks = []
+        for page in self.order:
+            chunk = page // self.chunk
+            if chunk not in chunks:
+                chunks.append(chunk)
+        return chunks
+
+    def take(self, now, idle, peek=False):
+        """The next job, or None; taken (in flight) unless `peek`.
+
+        `idle`: the text worker has nothing else to do and the index is not
+        building (C30), so a job of either kind may be taken. Otherwise
+        only an on-screen one, which the worker takes ahead of the next
+        index chunk (QC). One job at a time: none while one runs."""
+        if self.running is not None:
+            return None
+        building = self.index == "building"
+        for chunk in self.wanted_chunks():
+            pages = range(chunk * self.chunk,
+                          min(self.n_pages, (chunk + 1) * self.chunk))
+            shown = [p for p in pages if p in self.on_screen]
+            ordered = shown + [p for p in pages if p not in self.on_screen]
+            for page in ordered:
+                if page in self.solo and self.eligible(page, now):
+                    kind = ON_SCREEN if page in self.on_screen else IDLE
+                    if kind == ON_SCREEN or idle:
+                        return self._hand(Job([page], kind, None), peek)
+            if not (shown or idle):
+                continue
+            if building and self.yield_at.get(chunk) == self.deliveries:
+                continue
+            rest = [p for p in ordered
+                    if p not in self.solo and self.eligible(p, now)]
+            if not rest:
+                continue
+            kind = ON_SCREEN if shown else IDLE
+            screen = [p for p in rest if p in self.on_screen]
+            if (screen and len(screen) < len(rest)
+                    and self.screen_at.get(chunk) != self.interval()):
+                if not peek:
+                    self.screen_at[chunk] = self.interval()
+                return self._hand(Job(screen, kind, chunk, True), peek)
+            return self._hand(Job(rest, kind, chunk), peek)
+        return None
+
+    def waiting(self, now, idle=True):
+        """Would take() hand out a job now?"""
+        return self.take(now, idle, peek=True) is not None
+
+    def _hand(self, job, peek):
+        if not peek:
+            self.running = job
+        return job
+
+    # -- what a job's end does ---------------------------------------------
+
+    def release(self, job):
+        """The job is out of flight, whatever it answered (M2). A job of an
+        earlier doc_gen releases nothing of this one's (the review's F6)."""
+        if self.running is job:
+            self.running = None
+
+    def answered(self, job, states):
+        """The job's answer, {page: Scanned or Failed}: every page of it,
+        or those before its yield. Returns [(page, reason)] for the pages
+        that failed by their own E, to be said once."""
+        self.release(job)
+        failed = []
+        for page, state in states.items():
+            self.states[page] = state
+            if isinstance(state, Failed):
+                failed.append((page, state.reason))
+        if (len(states) < len(job.pages) and job.chunk is not None
+                and self.index == "building"):
+            self.yield_at[job.chunk] = self.deliveries
+        return failed
+
+    def stopped(self, job, kind, reason, now):
+        """A job that left no answer (Stopped's kinds). Returns the pages
+        made FAILED, as answered() does."""
+        self.release(job)
+        if kind == Stopped.CANCEL:
+            return []
+        if kind == Stopped.LAUNCH:
+            for page in job.pages:
+                self.retry[page] = now + SCAN_RETRY
+            return []
+        if len(job.pages) > 1:
+            self.solo.update(job.pages)
+            return []
+        return self.fail(job.pages, reason)
+
+    def fail(self, pages, reason):
+        """`pages` FAILED for the doc_gen: the document's own stop (W3), or
+        a one-page job's."""
+        for page in pages:
+            self.states[page] = Failed(reason)
+        return [(page, reason) for page in pages]
+
+    def index_delivered(self, pages):
+        """An index chunk landed with these pages' line boxes."""
+        self.indexed.update(pages)
+        self.deliveries += 1
