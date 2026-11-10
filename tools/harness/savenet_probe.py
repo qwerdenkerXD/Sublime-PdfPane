@@ -13625,8 +13625,13 @@ def _(route, order):
     try:
         reloaded(311, route, order)
         wait_for(lambda: V.for_view(view) is not None
-                 and V.for_view(view).layout is not None)
+                 and V.for_view(view).layout is not None, 10)
         new = V.for_view(view)
+        check("row 311 (D11): the carried build laid out, nothing read",
+              new is not None and new.layout is not None and not calls,
+              repr((new, calls)))
+        if new is None:
+            return
         for _ in range(3):
             tick(new)
         check("row 311 (D11): while the build writes, nothing read, writing",
