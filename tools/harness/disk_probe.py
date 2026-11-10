@@ -1,0 +1,999 @@
+"""The declined-reload rule's readers, decider and declined state: the rows
+of changed-on-disk/design.md (v9 amended; v5 and v4 where it says "as v5")
+that do not run through a save -- D1-D5, D9, D10, D12, D13, D15-D18, D20,
+D21, D23, D30. The save path's rows are in savenet_probe.py (rows 300 + N
+are DN there), on the save net's model.
+
+Against the real viewer.py, its real render and text workers and the real
+MuPDF backend, wrapped to count each call and to hold one in flight; a
+buffer that is really the tab's (buffer_view.py); copies of the fixtures in
+a folder whose name has a space. Poll's tick is driven by hand (`tick`),
+and set_timeout's queue is drained by hand, so every interleaving a row
+names is the one that runs. Each label begins with its row; each row says
+the revert that must fail it, and the run's own revert table is in the
+build report.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 disk_probe.py [D1 D9 ...]
+"""
+import collections
+import io
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import types
+import contextlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+from buffer_view import BufferView, RealPhantom
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+import PdfPane.core.printing as PR
+import PdfPane.core.renderer as R
+from PdfPane.core import declined
+
+sublime.Phantom = RealPhantom
+FIX = os.path.join(os.path.realpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests",
+    "fixtures")
+VERIFY = os.path.join(FIX, "verify.pdf")
+SLIDES = os.path.join(FIX, "slides.pdf")
+OUTLINE = os.path.join(FIX, "outline.pdf")
+FAIL = []
+ROOT = tempfile.mkdtemp(prefix="disk probe ")
+
+
+def check(label, ok, detail=""):
+    print("%-72s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+# ------------------------------------------------------------- the backend
+
+class Counting:
+    """The real MuPDF backend: every read counted by kind, one call of a
+    kind held in flight on request (`hold`), and a step run inside a call,
+    before its read (`during`)."""
+
+    KINDS = ("render", "stext", "text", "links", "annotations", "outline",
+             "geometry")
+
+    def __init__(self, real):
+        self.real = real
+        self.calls = collections.Counter()
+        self.holds = {}
+        self.during = {}
+
+    def hold(self, kind):
+        entered, release = threading.Event(), threading.Event()
+        self.holds[kind] = (entered, release)
+        return entered, release
+
+    def _gate(self, kind):
+        self.calls[kind] += 1
+        held = self.holds.pop(kind, None)
+        if held is not None:
+            held[0].set()
+            held[1].wait(30)
+        step = self.during.pop(kind, None)
+        if step is not None:
+            step()
+
+    def render(self, *a, **k):
+        self._gate("render")
+        return self.real.render(*a, **k)
+
+    def render_tinted(self, *a, **k):
+        self._gate("render")
+        return self.real.render_tinted(*a, **k)
+
+    def stext(self, *a, **k):
+        self._gate("stext")
+        return self.real.stext(*a, **k)
+
+    def text(self, *a, **k):
+        self._gate("text")
+        return self.real.text(*a, **k)
+
+    def links(self, *a, **k):
+        self._gate("links")
+        return self.real.links(*a, **k)
+
+    def annotations(self, *a, **k):
+        self._gate("annotations")
+        return self.real.annotations(*a, **k)
+
+    def outline(self, *a, **k):
+        self._gate("outline")
+        return self.real.outline(*a, **k)
+
+    def geometry(self, *a, **k):
+        self._gate("geometry")
+        return self.real.geometry(*a, **k)
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def reads(self):
+        return sum(self.calls[k] for k in self.KINDS if k != "geometry")
+
+
+REAL = R.detect_backend("mupdf")
+
+
+# ------------------------------------------------------------- the editor
+
+def settle(until, timeout=30.0):
+    """Drain until `until()` holds: workers and threads run meanwhile."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        sublime.drain()
+        if until():
+            return True
+        time.sleep(0.01)
+    sublime.drain()
+    return until()
+
+
+def pump(seconds=0.3):
+    """The editor idle for a moment: deliveries land."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        sublime.drain()
+        time.sleep(0.01)
+
+
+def tick(v):
+    """Poll's tick, due now (every 0.7 s), and the decide it posts."""
+    v.last_stat = 0.0
+    v.poll()
+    sublime.drain()
+
+
+def copy_of(name, source=VERIFY):
+    folder = tempfile.mkdtemp(prefix="a case ", dir=ROOT)
+    path = os.path.join(folder, name)
+    shutil.copy(source, path)
+    return path
+
+
+def replaced(path, source=OUTLINE):
+    """Another program writes the PDF (a build): another file, a later
+    mtime."""
+    stamp = os.path.getmtime(path) + 30
+    temp = path + ".new"
+    shutil.copyfile(source, temp)
+    os.utime(temp, (stamp, stamp))
+    os.replace(temp, path)
+
+
+def put_back(path, source, claim):
+    """The claimed file put back, its (mtime_ns, size) as claimed."""
+    shutil.copyfile(source, path)
+    os.utime(path, ns=(claim[0], claim[0]))
+
+
+class Tab(BufferView):
+    """A PdfPane tab: a BufferView that names its file and has Sublime's
+    scratch flag; dirty when not scratch (a mark made it so) or when a row
+    says so."""
+
+    def __init__(self, path=None, buffer=None):
+        BufferView.__init__(self, buffer)
+        self.path = path
+        self.scratch = True
+
+    def file_name(self): return self.path
+    def retarget(self, name): self.path = name
+    def set_name(self, name): pass
+    def name(self): return os.path.basename(self.path or "")
+    def set_scratch(self, flag): self.scratch = flag
+    def is_scratch(self): return self.scratch
+    def is_dirty(self): return self.dirty or not self.scratch
+
+    def clone(self):
+        return Tab(None, self.store)
+
+    def erase_phantoms(self, key): pass
+    def assign_syntax(self, syntax): pass
+
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_touch":
+            return None             # a change Sublime counts: dirty already
+        return BufferView.run_command(self, name, args)
+
+
+def open_tab(path, backend=None, dirty=False):
+    """A PdfPane tab on `path`, opened by the real start(), laid out and its
+    first pages drawn. (view, viewer, backend)."""
+    backend = backend or Counting(REAL)
+    view = Tab(path)
+    view.extent = (900.0, 60000.0)
+    view.dirty = dirty
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    view.settings().set("pdf_pane_view", True)
+    v = V.Viewer(view, path, backend)
+    V.VIEWERS[view.id()] = v
+    v.start()
+    if not settle(lambda: v.layout is not None):
+        raise RuntimeError("load: %s" % path)
+    settle(lambda: 0 in v.cache and v.links_state != "reading"
+           and v.annots_state != "reading" and v.outline_state != "reading",
+           10)
+    pump(0.2)
+    return view, v, backend
+
+
+def rasters(v):
+    """Every page drawn, finished or stretched, and its data."""
+    with v.cond:
+        kept = dict(v.stale)
+        kept.update(v.cache)
+    return kept
+
+
+def mark(v, page=0):
+    v.add_pending(R.PageAnnotation(
+        page, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "",
+        V.HIGHLIGHT_COLOUR))
+
+
+@contextlib.contextmanager
+def setting(key, value):
+    s = V.settings()
+    had, old = key in s, s.get(key)
+    s.set(key, value)
+    try:
+        yield
+    finally:
+        if had:
+            s.set(key, old)
+        else:
+            s.erase(key)
+
+
+@contextlib.contextmanager
+def dialogs(answers=()):
+    """sublime.ok_cancel_dialog recorded: (text,) per call, answered from
+    `answers` in order (True: Reload), else Cancel."""
+    shown = []
+    queue = list(answers)
+    real = sublime.ok_cancel_dialog
+
+    def dialog(text, ok_title="", title=""):
+        shown.append(text)
+        return queue.pop(0) if queue else False
+    sublime.ok_cancel_dialog = dialog
+    try:
+        yield shown
+    finally:
+        sublime.ok_cancel_dialog = real
+
+
+def said(view):
+    return view._st.get("pdfpane_disk")
+
+
+def warnings_in(fn):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        fn()
+    text = out.getvalue()
+    sys.stdout.write(text)
+    return text.count("your marks may have moved or gone")
+
+
+ROWS = collections.OrderedDict()
+
+
+def row(name):
+    def register(fn):
+        ROWS[name] = fn
+        return fn
+    return register
+
+
+def close(*viewers):
+    for v in viewers:
+        try:
+            v.close()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------ rows
+
+@row("D1")
+def _():
+    """reload off; the file replaced; scroll and zoom for 3 s: changed,
+    the line on the tab and on a clone, 0 render or stext calls, the drawn
+    pages kept. Revert: the state test removed from _next_batch."""
+    with setting("reload_on_change", False):
+        path = copy_of("d1.pdf")
+        view, v, backend = open_tab(path)
+        clone = view.clone()
+        v.place(clone)
+        drawn = rasters(v)
+        replaced(path)
+        tick(v)
+        check("D1 changed", v.disk[0] == declined.CHANGED, repr(v.disk))
+        check("D1 the line on the tab and on the clone",
+              said(view) == declined.disk_line(path)
+              and said(clone) == declined.disk_line(path),
+              repr((said(view), said(clone))))
+        check("D1 the setting on both",
+              view.settings().get("pdf_pane_disk_changed") is True
+              and clone.settings().get("pdf_pane_disk_changed") is True)
+        before = backend.reads()
+        deadline = time.time() + 3.0
+        zoom = 1.0
+        while time.time() < deadline:
+            zoom = 1.5 if zoom == 1.0 else 1.0
+            v.set_zoom(zoom)
+            view.set_viewport_position((0.0, view.y + 900.0))
+            tick(v)
+            pump(0.1)
+        check("D1 no read in 3 s of scrolling and zooming",
+              backend.reads() == before,
+              repr(dict(backend.calls)))
+        check("D1 every drawn page kept, stretched",
+              set(rasters(v)) == set(drawn)
+              and all(rasters(v)[p] == drawn[p] for p in drawn),
+              repr((sorted(drawn), sorted(rasters(v)))))
+        close(v)
+
+
+@row("D2")
+def _():
+    """The file replaced while a batch renders: the batch thrown away,
+    `paused` set, one tick decides; no raster of the new file cached.
+    Revert: deliver's state compare removed."""
+    with setting("reload_on_change", False):
+        path = copy_of("d2.pdf")
+        view, v, backend = open_tab(path)
+        entered, release = backend.hold("render")
+        backend.during["render"] = lambda: replaced(path, SLIDES)
+        with v.cond:
+            v.cache.pop(0, None)
+            v._html.pop(0, None)
+        v.sync_wanted()
+        check("D2 a batch in flight", entered.wait(10))
+        release.set()
+        settle(lambda: 0 not in v.inflight)
+        pump(0.3)
+        check("D2 thrown away: page 1 not cached, reads paused",
+              0 not in v.cache and v.paused and not v.reads_open,
+              repr((0 in v.cache, v.paused)))
+        check("D2 no state change until the tick",
+              v.disk[0] == declined.CLAIMED, repr(v.disk))
+        tick(v)
+        check("D2 one tick decides: changed, unpaused",
+              v.disk[0] == declined.CHANGED and not v.paused, repr(v.disk))
+        close(v)
+
+
+@row("D3")
+def _():
+    """A render in flight at ctrl+s (vF5): thrown away by claim_gen, asked
+    again, and the next raster carries the saved mark. Revert: claim_gen
+    not compared in deliver."""
+    path = copy_of("d3.pdf")
+    view, v, backend = open_tab(path)
+    before = v.cache.get(0)
+    mark(v)
+    entered, release = backend.hold("render")
+    with v.cond:
+        v.cache.pop(0, None)
+        v._html.pop(0, None)
+    v.sync_wanted()
+    check("D3 a render in flight", entered.wait(10))
+    renders = backend.calls["render"]
+    # ctrl+s's flush, synchronous on the UI thread, while it renders.
+    written = v.flush_pending()
+    release.set()
+    settle(lambda: 0 in v.cache and backend.calls["render"] > renders, 20)
+    fresh = V.encode_png(REAL.render(path, [1], v.width,
+                                     page_count=v.n_pages())[1])
+    check("D3 the mark written", written == 1)
+    check("D3 asked again: the next raster is the saved file's, with the "
+          "mark", v.cache.get(0) == fresh and v.cache.get(0) != before,
+          "same as the saved file: %s" % (v.cache.get(0) == fresh))
+    close(v)
+
+
+@row("D4")
+def _():
+    """V2 made real: a links pass and an outline pass in flight, ctrl+s
+    runs flush_pending synchronously, the deliveries run after it: links
+    and outline arrive within one delivery after the save. Revert: the
+    immediate re-ask removed (links_state stays absent)."""
+    path = copy_of("d4.pdf")
+    view, v, backend = open_tab(path)
+    mark(v)
+    links_in, links_go = backend.hold("links")
+    v.links_state = "absent"
+    v.start_links()
+    check("D4 the links pass in flight", links_in.wait(10))
+    # The worker holds the links job; the outline queued behind it.
+    v.outline_state = "absent"
+    v.start_outline()
+    v.flush_pending()
+    links_go.set()
+    settle(lambda: v.links_state == "ready" and v.outline_state == "ready",
+           20)
+    check("D4 links and outline arrive after the save",
+          v.links_state == "ready" and v.outline_state == "ready",
+          repr((v.links_state, v.outline_state)))
+    close(v)
+
+
+@row("D5")
+def _():
+    """tF6: a render's mismatch while the file is being written changes no
+    state; only the tick decides, and an incomplete file is writing, never
+    changed. Revert: a reader calling decide."""
+    path = copy_of("d5.pdf")
+    view, v, backend = open_tab(path)
+    with open(VERIFY, "rb") as fh:
+        whole = fh.read()
+
+    def half():
+        with open(path, "wb") as fh:
+            fh.write(whole[:len(whole) // 2])
+    entered, release = backend.hold("render")
+    backend.during["render"] = half
+    with v.cond:
+        v.cache.pop(0, None)
+    v.sync_wanted()
+    entered.wait(10)
+    release.set()
+    settle(lambda: 0 not in v.inflight)
+    pump(0.3)
+    check("D5 the reader paused and decided nothing",
+          v.paused and v.disk[0] == declined.CLAIMED, repr(v.disk))
+    tick(v)
+    check("D5 the tick: writing, no line", v.disk[0] == declined.WRITING
+          and said(view) is None, repr((v.disk, said(view))))
+    close(v)
+
+
+@row("D9")
+def _():
+    """vF7, mF2 b: reload off, A -> X -> A -> X, and a delete and restore
+    twice: each change enters its state, each A is claimed again and draws.
+    Revert: `seen` not set on a put-back."""
+    with setting("reload_on_change", False):
+        path = copy_of("d9.pdf")
+        view, v, backend = open_tab(path)
+        claim = v.claim
+        states = []
+        for step in ("X", "A", "X", "A", "gone", "A", "gone", "A"):
+            if step == "X":
+                replaced(path)
+            elif step == "A":
+                put_back(path, VERIFY, claim)
+            else:
+                os.remove(path)
+            tick(v)
+            states.append(v.disk[0])
+        check("D9 every change its state, every put-back claimed",
+              states == ["changed", "claimed", "changed", "claimed", "gone",
+                         "claimed", "gone", "claimed"], repr(states))
+        renders = backend.calls["render"]
+        with v.cond:
+            v.cache.clear()
+            v._html.clear()
+        v.sync_wanted()
+        settle(lambda: 0 in v.cache, 10)
+        check("D9 the put-back draws", backend.calls["render"] > renders)
+        close(v)
+
+
+@row("D10")
+def _():
+    """mF2 a: a reload whose read takes long, and a second build during
+    it: one more reload after it, and it ends claimed on the second build.
+    Revert: a reload started during `reloading`."""
+    path = copy_of("d10.pdf")
+    view, v, backend = open_tab(path)
+    reloads = []
+    real = v.reload
+    v.reload = lambda: (reloads.append(v.disk[0]), real())
+    entered, release = backend.hold("geometry")
+    replaced(path, OUTLINE)
+    tick(v)
+    check("D10 the first reload reads", entered.wait(10))
+    replaced(path, SLIDES)              # the second build, during it
+    tick(v)
+    tick(v)
+    release.set()
+    settle(lambda: v.disk[0] == declined.CLAIMED)
+    tick(v)
+    settle(lambda: v.disk[0] == declined.CLAIMED
+           and v.claim == V.file_state(path))
+    tick(v)
+    check("D10 two reloads, the second for the second build; claimed",
+          len(reloads) == 2 and v.claim == V.file_state(path)
+          and v.disk[0] == declined.CLAIMED,
+          repr((reloads, v.disk)))
+    close(v)
+
+
+@row("D12")
+def _():
+    """R1: a finished PDF without %%EOF near its end replaces the claim:
+    writing, no line, nothing read; PdfPane: Reload reads it as it is."""
+    path = copy_of("d12.pdf")
+    view, v, backend = open_tab(path)
+    with open(SLIDES, "rb") as fh:
+        data = fh.read()
+    cut = data[:-4096] + data[-4096:].replace(b"%%EOF", b"% EOF")
+    with open(path, "wb") as fh:
+        fh.write(cut)
+    os.utime(path, (time.time() + 60, time.time() + 60))
+    before = backend.reads()
+    tick(v)
+    tick(v)
+    pump(0.2)
+    check("D12 writing, no line, nothing read",
+          v.disk[0] == declined.WRITING and said(view) is None
+          and backend.reads() == before, repr((v.disk, said(view))))
+    v.reload()
+    settle(lambda: v.disk[0] == declined.CLAIMED)
+    check("D12 PdfPane: Reload reads it as it is",
+          v.claim == V.file_state(path) and v.n_pages() == 4,
+          repr((v.disk, v.n_pages())))
+    close(v)
+
+
+@row("D13")
+def _():
+    """Explicit actions in changed, writing and reloading (the dialog
+    stubbed): the dialog in changed only, its marks sentence with marks;
+    Cancel reads nothing; Reload runs reload() once and not the action.
+    Revert: the dialog skipped."""
+    with setting("reload_on_change", False):
+        path = copy_of("d13.pdf")
+        view, v, backend = open_tab(path)
+        replaced(path)
+        tick(v)
+        reloads = []
+        real = v.reload
+        v.reload = lambda: (reloads.append(1), real())
+        before = backend.reads()
+        with dialogs() as shown:
+            for verb in ("copy text", "highlight text", "extract text",
+                         "export a page", "print", "show this line",
+                         "look up the source"):
+                check("D13 %s in changed: not run" % verb,
+                      not v.disk_allows(verb))
+            v.copy_page_text(0)
+        check("D13 the dialog each time, no marks sentence",
+              len(shown) == 7 and all(declined.MARKS_SENTENCE not in t
+                                      for t in shown), repr(len(shown)))
+        pump(0.3)
+        check("D13 Cancel reads nothing, reloads nothing",
+              backend.reads() == before and not reloads,
+              repr(dict(backend.calls)))
+        mark(v)
+        with dialogs([True]) as shown:
+            v.disk_allows("copy text")
+        check("D13 with marks, the marks sentence; Reload: one reload",
+              shown and declined.MARKS_SENTENCE in shown[0]
+              and len(reloads) == 1, repr(reloads))
+        settle(lambda: v.disk[0] == declined.CLAIMED)
+        # writing and reloading: their lines, no dialog.
+        with open(VERIFY, "rb") as fh:
+            whole = fh.read()
+        with open(path, "wb") as fh:
+            fh.write(whole[:len(whole) // 2])
+        tick(v)
+        with dialogs() as shown:
+            allowed = v.disk_allows("copy text")
+        line = view._st.get("pdfpane_sync")
+        check("D13 writing: its line, no dialog",
+              not allowed and not shown
+              and line == declined.writing_line(path), repr(line))
+        entered, release = backend.hold("geometry")
+        shutil.copy(VERIFY, path)
+        real()
+        entered.wait(10)
+        with dialogs() as shown:
+            allowed = v.disk_allows("copy text")
+        line = view._st.get("pdfpane_sync")
+        release.set()
+        check("D13 reloading: its line, no dialog",
+              not allowed and not shown
+              and line == declined.reloading_line(path), repr(line))
+        settle(lambda: v.disk[0] == declined.CLAIMED)
+        close(v)
+
+
+@row("D15")
+def _():
+    """The one warning (0.5, A7, V1): (a) a reload of a changed file with
+    pending marks; (b) with written marks only; (c) no marks; (d) a reload
+    of the unchanged file; (e) a restart whose stored identity is not the
+    file; (f) three passes with the same marks; (g) a mark added between
+    builds; (h) a hand-over in changed with pending marks; (i) a rebuild
+    that wiped the written marks, then a second; (j) a restart, a
+    hand-over, an adoption over an unchanged file with pending marks; (k)
+    the renderer arm's reload with pending marks."""
+    path = copy_of("d15.pdf")
+    view, v, backend = open_tab(path)
+
+    def build(source=OUTLINE):
+        """A rebuild, read: a marked tab is declined (B), and Reload --
+        Sublime's box's, or ours -- reads it."""
+        replaced(path, source)
+        tick(v)
+        if v.disk[0] == declined.CHANGED:
+            v.reload()
+        settle(lambda: v.disk[0] == declined.CLAIMED
+               and v.claim == V.file_state(path))
+        pump(0.2)
+
+    mark(v)
+    check("D15 (a) a changed file, pending marks: once",
+          warnings_in(build) == 1)
+    check("D15 (f) the next passes with the same marks: none",
+          warnings_in(build) == 0 and warnings_in(
+              lambda: build(VERIFY)) == 0)
+    mark(v, 1)
+    check("D15 (g) a mark added between builds: again",
+          warnings_in(build) == 1)
+    check("D15 (d) a reload of the unchanged file: none",
+          warnings_in(lambda: (v.reload(), settle(
+              lambda: v.disk[0] == declined.CLAIMED), pump(0.2))) == 0)
+    v.drop_pending()
+    check("D15 (c) no marks: none", warnings_in(build) == 0)
+    # (b): marks written, none pending.
+    mark(v)
+    v.flush_pending()
+    settle(lambda: v.annots_state == "ready")
+    view.settings().erase("pdf_pane_warned")
+    check("D15 (b) written marks only: once",
+          not v.pending and v.made and warnings_in(build) == 1)
+    # (i): that rebuild wiped them (another file); a second rebuild.
+    settle(lambda: v.annots_state == "ready")
+    pump(0.3)
+    check("D15 (i) the written marks gone: none at the next rebuild",
+          warnings_in(lambda: build(VERIFY)) == 0,
+          repr((len(v.made), len(v.unfit))))
+    # (k): the renderer arm over the unchanged file, with marks pending.
+    mark(v)
+    view.settings().erase("pdf_pane_warned")
+    v._renderer_stale = True
+    check("D15 (k) the renderer arm's reload: none",
+          warnings_in(lambda: (tick(v), settle(
+              lambda: not v._renderer_stale
+              and v.disk[0] == declined.CLAIMED), pump(0.2))) == 0)
+    close(v)
+
+    # (e), (j): a new Viewer of the tab, its stored identity and mirror.
+    def restart(change):
+        view2 = Tab(path)
+        view2.extent = (900.0, 60000.0)
+        for key in ("pdf_pane", "pdf_pane_path", "pdf_pane_view",
+                    "pdf_pane_identity", "pdf_pane_pending"):
+            view2.settings().set(key, view.settings().get(key))
+        if change:
+            replaced(path)
+        v2 = V.Viewer(view2, path, Counting(REAL))
+        V.VIEWERS[view2.id()] = v2
+
+        def go():
+            v2.start()
+            settle(lambda: v2.layout is not None)
+            pump(0.2)
+        n = warnings_in(go)
+        close(v2)
+        return n
+    check("D15 (j) a restart over the unchanged file, pending marks: none",
+          restart(False) == 0)
+    check("D15 (e) a restart, the stored identity not the file: once",
+          restart(True) == 1)
+    # (h) a hand-over in changed with pending marks.
+    path_h = copy_of("d15h.pdf")
+    with setting("reload_on_change", False):
+        view_h, v_h, _b = open_tab(path_h)
+        mark(v_h)
+        replaced(path_h)
+        tick(v_h)
+        heir = view_h.clone()
+        sublime.made(heir)
+
+        def hand():
+            V._backend = Counting(REAL)     # what attach builds the heir with
+            P.PdfPaneListener().on_pre_close(view_h)
+            view_h.close()
+            new = V.for_view(heir)
+            settle(lambda: new is not None and new.layout is not None)
+            pump(0.2)
+            close(new)
+        check("D15 (h) a hand-over in changed, pending marks: once",
+              warnings_in(hand) == 1)
+        close(v_h)
+
+
+@row("D16")
+def _():
+    """Export and Print in the race, and with his own save during the job:
+    each refused with its own true line, nothing written; Print's compare
+    passes on an unchanged file. Revert: Print's float _stamp kept."""
+    path = copy_of("d16.pdf")
+    view, v, backend = open_tab(path)
+    out = os.path.join(os.path.dirname(path), "page.png")
+    command = P.PdfPaneExportPngCommand(view)
+    lines = []
+    real_message = sublime.status_message
+    sublime.status_message = lambda m: lines.append(m)
+    try:
+        backend.during["render"] = lambda: replaced(path)
+        command._export(v, 1, out)
+        settle(lambda: lines and "export" not in lines[-1].lower()
+               or len(lines) > 1, 20)
+        check("D16 Export in the race: not written, its line",
+              not os.path.exists(out)
+              and declined.job_moved_line(path, "exported") in lines,
+              repr(lines))
+    finally:
+        sublime.status_message = real_message
+    close(v)
+    # Print's copy, through the job's own _copy.
+    path = copy_of("d16p.pdf")
+    view, v, backend = open_tab(path)
+
+    def job():
+        folder = tempfile.mkdtemp(prefix="a print ", dir=ROOT)
+        j = PR.Job(name="d16p.pdf", path=path, password=None,
+                   backend=REAL, pages=[1], marks=[], author="",
+                   edit_mode="keep", browser=None, window=None, pixels=1,
+                   viewer=v)
+        j.folder = folder
+        return j
+
+    def refused(j):
+        try:
+            j._copy()
+        except PR._Refused as e:
+            return str(e)
+        return None
+    check("D16 Print, the file unchanged: its compare passes",
+          refused(job()) is None)
+    j = job()
+    replaced(path)
+    check("D16 Print in the race: refused with its line",
+          refused(j) == declined.job_moved_line(path, "printed"),
+          repr(refused(j)))
+    put_back(path, VERIFY, v.claim)
+    j = job()
+    mark(v)
+    v.flush_pending()
+    check("D16 Print, his save during the job: its own line",
+          refused(j) == declined.job_saved_line(path, "printed", "print"),
+          repr(refused(j)))
+    close(v)
+
+
+@row("D17")
+def _():
+    """Control: a clean tab, reload on, an ordinary build: one reload, as
+    today; no line."""
+    path = copy_of("d17.pdf")
+    view, v, backend = open_tab(path)
+    reloads = []
+    real = v.reload
+    v.reload = lambda: (reloads.append(1), real())
+    replaced(path)
+    tick(v)
+    settle(lambda: v.disk[0] == declined.CLAIMED
+           and v.claim == V.file_state(path))
+    tick(v)
+    check("D17 one reload, claimed, no line",
+          len(reloads) == 1 and v.disk[0] == declined.CLAIMED
+          and said(view) is None, repr((reloads, v.disk, said(view))))
+    close(v)
+
+
+@row("D18")
+def _():
+    """A3: poll and readers during and after our own save: no state
+    change, no line, no warning. A tick posted before the save runs after
+    it. Revert: claim_gen ignored by decide."""
+    path = copy_of("d18.pdf")
+    view, v, backend = open_tab(path)
+    mark(v)
+    v._pause()                          # a reader's pause: the tick posts
+    v.last_stat = 0.0
+    v.poll()                            # decide(now, ..., old claim_gen)
+    n = warnings_in(lambda: v.flush_pending())
+    sublime.drain()                     # the stale decide runs now
+    for _ in range(4):
+        tick(v)
+        pump(0.1)
+    check("D18 after our own save: claimed, no line, no warning",
+          v.disk[0] == declined.CLAIMED and said(view) is None and n == 0
+          and v.claim == V.file_state(path), repr(v.disk))
+    close(v)
+
+
+@row("D20")
+def _():
+    """A5: a one-shot of each kind thrown away by an outside change says
+    its "nothing was ..." line and leaves no held line; forward search
+    during a build repeats once after the reload. Revert: the drop without
+    an end."""
+    with setting("reload_on_change", False):
+        for kind, run, word in (
+                ("copy", lambda v: v.copy_page_text(0), "copied"),
+                ("highlight", lambda v: v.highlight_at(
+                    300.0, v.layout.offsets()[0] + v.layout.chrome + 100.0),
+                 "highlighted")):
+            path = copy_of("d20%s.pdf" % kind)
+            view, v, backend = open_tab(path)
+            backend.during["text" if kind == "copy" else "stext"] = \
+                lambda: replaced(path)
+            run(v)
+            settle(lambda: view._st.get("pdfpane_sync")
+                   == declined.oneshot_line(path, word), 10)
+            check("D20 %s: its line, no held line" % kind,
+                  view._st.get("pdfpane_sync")
+                  == declined.oneshot_line(path, word) and v.paused,
+                  repr(view._st.get("pdfpane_sync")))
+            close(v)
+    # Forward search during a build: master's on_stale, kept.
+    path = copy_of("d20f.pdf")
+    view, v, backend = open_tab(path)
+    runs = []
+    go = threading.Event()
+    real_tool, real_run = V.synctex_tool, V.run_synctex
+    V.synctex_tool = lambda: types.SimpleNamespace(
+        mode="native", argv=["synctex"])
+    V.run_synctex = lambda spec, args, timeout=20: (
+        runs.append(1), go.wait(10), ("", None))[2]
+    real_sidecar = V.synctex.newest_sidecar
+    V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
+    real_stale = V.synctex.staleness
+    V.synctex.staleness = lambda pdf, sidecar: (False, 0.0)
+    try:
+        v.forward_search(os.path.join(ROOT, "main.tex"), 3)
+        settle(lambda: runs, 5)
+        replaced(path)
+        tick(v)                         # reload on: the build reloads
+        go.set()
+        settle(lambda: v.disk[0] == declined.CLAIMED
+               and v.claim == V.file_state(path))
+        settle(lambda: len(runs) >= 2, 5)
+        pump(0.3)
+        check("D20 forward search during a build: once more after it",
+              len(runs) == 2, repr(runs))
+    finally:
+        V.synctex_tool, V.run_synctex = real_tool, real_run
+        V.synctex.newest_sidecar = real_sidecar
+        V.synctex.staleness = real_stale
+    close(v)
+
+
+@row("D21")
+def _():
+    """A6: Find in changed: "search stopped at page k" where it would read;
+    the hits it holds still step; after a put-back the walk finishes.
+    Revert: no line (the walk parks silently)."""
+    with setting("reload_on_change", False):
+        path = copy_of("d21.pdf")
+        view, v, backend = open_tab(path)
+        settle(lambda: v.index_state == "complete", 30)
+        claim = v.claim
+        replaced(path)
+        tick(v)
+        text = v.start_search("the", page=0)
+        check("D21 changed: the stopped line",
+              "search stopped at page" in (text or ""), repr(text))
+        put_back(path, VERIFY, claim)
+        tick(v)
+        settle(lambda: v._pending_step is None, 20)
+        found = view._st.get("pdfpane_find") or ""
+        check("D21 after the put-back the walk finishes",
+              v._pending_step is None and "match" in found, repr(found))
+        close(v)
+
+
+@row("D23")
+def _():
+    """A clone made during the state has the line and the setting.
+    Revert: written only at state changes."""
+    with setting("reload_on_change", False):
+        path = copy_of("d23.pdf")
+        view, v, backend = open_tab(path)
+        replaced(path)
+        tick(v)
+        clone = view.clone()
+        v.sync_wanted()                 # its Place, as the tab's poll makes
+        check("D23 the clone's line and setting",
+              said(clone) == declined.disk_line(path)
+              and clone.settings().get("pdf_pane_disk_changed") is True,
+              repr(said(clone)))
+        close(v)
+
+
+@row("D30")
+def _():
+    """W10: a claim_gen drop of an index chunk, of XML pages, and of the
+    links: restarted at once through the waking starters; a drop outside
+    claimed goes into rearm and runs at the edge. Revert: _index_want set
+    with no wake (the index sleeps)."""
+    path = copy_of("d30.pdf")
+    view, v, backend = open_tab(path)
+    settle(lambda: v.index_state == "complete", 30)
+    # An index chunk in flight at our own save.
+    v.index_state = "absent"
+    entered, release = backend.hold("stext")
+    v.start_index()
+    entered.wait(10)
+    mark(v)
+    v.flush_pending()
+    release.set()
+    settle(lambda: v.index_state == "complete", 30)
+    check("D30 the index chunk read again after our save: complete",
+          v.index_state == "complete", repr(v.index_state))
+    # XML pages of a walk in flight at our own save.
+    entered, release = backend.hold("stext")
+    v.start_search("the", page=0)
+    entered.wait(10)
+    mark(v, 1)
+    v.flush_pending()
+    release.set()
+    settle(lambda: v._pending_step is None, 20)
+    check("D30 the walk's XML read again: it lands",
+          v._pending_step is None
+          and "match" in (view._st.get("pdfpane_find") or ""),
+          repr(view._st.get("pdfpane_find")))
+    # Links dropped outside claimed (paused): rearm, run at the edge.
+    entered, release = backend.hold("links")
+    v.links_state = "absent"
+    v.start_links()
+    entered.wait(10)
+    claim = v.claim
+    backend.during["links"] = None
+    replaced(path)
+    release.set()
+    settle(lambda: v.links_state == "absent", 10)
+    check("D30 links dropped while the file moved: absent, in rearm",
+          "links" in v.rearm and v.paused, repr((v.links_state, v.rearm)))
+    put_back(path, VERIFY, claim)
+    tick(v)
+    settle(lambda: v.links_state == "ready", 20)
+    check("D30 at the edge into claimed: read", v.links_state == "ready",
+          repr(v.links_state))
+    close(v)
+
+
+# ------------------------------------------------------------------- run
+
+wanted = [a for a in sys.argv[1:] if a in ROWS]
+try:
+    for name, fn in ROWS.items():
+        if wanted and name not in wanted:
+            continue
+        try:
+            fn()
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            check("%s ran to its end" % name, False, repr(e))
+        for viewer in list(V.VIEWERS.values()):
+            close(viewer)
+        V.VIEWERS.clear()
+        sublime.drain()
+finally:
+    shutil.rmtree(ROOT, ignore_errors=True)
+print()
+print("FAILED: %s" % FAIL if FAIL else "all passed")
+sys.exit(1 if FAIL else 0)
