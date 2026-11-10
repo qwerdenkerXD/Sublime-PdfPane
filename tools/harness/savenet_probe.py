@@ -1906,6 +1906,11 @@ BOTH = ORDERS + [("off/on", "314"), ("off/on", "33")]
 
 
 def row(number, runs=None):
+    """A row registered under its number; a number taken twice is refused
+    at import, so a row can never replace another in silence."""
+    if number in ROWS:
+        raise ValueError("savenet_probe: row %r is defined twice" % (number,))
+
     def register(fn):
         ROWS[number] = (fn, runs)
         return fn
@@ -13711,7 +13716,8 @@ def _(route, order):
         undo()
 
 
-# The review's rows (changed-on-disk/review.md), adopted.
+# The review's rows (changed-on-disk/review.md), adopted: its 901, 902,
+# 907 and 910 as 931, 932, 937 and 940 -- the pwfocus rows hold 90x.
 
 def _sha(path):
     import hashlib
@@ -13721,11 +13727,11 @@ def _sha(path):
         return None
 
 
-@row(901)
+@row(931)
 def _():
-    """The review's 901 (F4): a Save As (the API's) in the declined state,
-    with marks: one ask, Save As's own text, the target not created, the
-    PDF unchanged, the marks pending, U once."""
+    """The review's 901, row 931 here (F4): a Save As (the API's) in the
+    declined state, with marks: one ask, Save As's own text, the target not
+    created, the PDF unchanged, the marks pending, U once."""
     world_on()
     path, view, viewer = declined_tab("sa.pdf")
     del ASKED[:]
@@ -13735,28 +13741,28 @@ def _():
     save_as(view, target)
     world_settle()
     texts = [t for _k, t, _a in ASKED]
-    check("row 901: one ask", len(texts) == 1, repr(texts))
-    check("row 901: Save As's text", texts and "the copy was not made"
+    check("row 931: one ask", len(texts) == 1, repr(texts))
+    check("row 931: Save As's text", texts and "the copy was not made"
           in texts[0] and "Then Save As again" in texts[0]
           and "Your unsaved marks stay" in texts[0], repr(texts))
-    check("row 901: the target not created, the PDF unchanged, the marks "
+    check("row 931: the target not created, the PDF unchanged, the marks "
           "pending, U once", not os.path.exists(target) and _sha(path) == sha
           and unwritten(view) == 1 and len(BOXES) == 1,
           repr((os.path.exists(target), unwritten(view), BOXES)))
 
 
-@row(902)
+@row(932)
 def _():
-    """The review's 902 (F2): a declined tab with no marks. File > Save:
-    master's markless save, no ask, no U (W5). A Save As: never U alone --
-    its refusal asks, its text needing no marks."""
+    """The review's 902, row 932 here (F2): a declined tab with no marks.
+    File > Save: master's markless save, no ask, no U (W5). A Save As:
+    never U alone -- its refusal asks, its text needing no marks."""
     world_on()
     path, view, viewer = declined_tab("nomarks.pdf", marked=False)
-    check("row 902: declined", viewer.disk[0] == "changed", repr(viewer.disk))
+    check("row 932: declined", viewer.disk[0] == "changed", repr(viewer.disk))
     del ASKED[:]
     del BOXES[:]
     world_menu_save(view)
-    check("row 902: menu Save, no marks: no ask, no U",
+    check("row 932: menu Save, no marks: no ask, no U",
           not ASKED and not BOXES, repr((ASKED, BOXES)))
     world_off()
     world_on()
@@ -13768,17 +13774,18 @@ def _():
     target = os.path.join(folder(), "copy nomarks.pdf")
     save_as(view, target)
     world_settle()
-    check("row 902: Save As, no marks: never U alone -- U and its ask",
+    check("row 932: Save As, no marks: never U alone -- U and its ask",
           len(BOXES) == 1 and len(refused_asks()) == 1
           and not os.path.exists(target), repr((ASKED, BOXES)))
 
 
-@row(907)
+@row(937)
 def _():
-    """The review's 907 (F4): the setting off, his File > Save while
-    Discard is up. Discard confirmed: no ask -- no marks left to talk about
-    (V9-3); Discard cancelled: one ask after it. Revert: the callback's
-    unwritten-marks guard removed (an ask about marks just discarded)."""
+    """The review's 907, row 937 here (F4): the setting off, his File >
+    Save while Discard is up. Discard confirmed: no ask -- no marks left to
+    talk about (V9-3); Discard cancelled: one ask after it. Revert: the
+    callback's unwritten-marks guard removed (an ask about marks just
+    discarded)."""
     for confirmed in (True, False):
         world_on()
         _p, view, viewer = declined_tab("disc%s.pdf" % confirmed)
@@ -13791,13 +13798,13 @@ def _():
         ANSWERS.append(during)
         in_command(P.PdfPaneDropPendingCommand(view).run, None)
         world_settle()
-        check("row 907: his save during Discard, confirmed=%s: %d ask(s)"
+        check("row 937: his save during Discard, confirmed=%s: %d ask(s)"
               % (confirmed, 0 if confirmed else 1),
               len(refused_asks()) == (0 if confirmed else 1), repr(ASKED))
         world_off()
 
 
-@row(910)
+@row(940)
 def _():
     """F4: a Save As whose PDF another program writes during its copy: the
     check after the copy refuses it -- the target not created, the marks
@@ -13822,7 +13829,7 @@ def _():
     finally:
         V.shutil.copy2 = real
     world_settle()
-    check("row 910: refused: the target not created, the marks pending",
+    check("row 940: refused: the target not created, the marks pending",
           not os.path.exists(target) and unwritten(view) == 1,
           repr((os.path.exists(target), unwritten(view))))
 

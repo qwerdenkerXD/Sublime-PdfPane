@@ -5151,3 +5151,50 @@ class TestThePackageImportsOnPython38(unittest.TestCase):
                         and isinstance(s.value, ast.Constant))]
         self.assertEqual(ast.unparse(body[0]),
                          "if sys.platform != 'win32':\n    return None")
+
+
+class TestProbeRowsAreUnique(unittest.TestCase):
+    """A probe's rows sit in a dict by number or name, so a row defined
+    twice replaced the earlier one in silence: four pwfocus rows stopped
+    running and the run stayed green (review2 N3). No row is defined
+    twice, and row() itself refuses a taken one."""
+
+    PROBES = ("savenet_probe.py", "disk_probe.py")
+
+    @staticmethod
+    def _probe_tree(name):
+        path = os.path.join(ROOT, "tools", "harness", name)
+        with open(path, encoding="utf-8") as fh:
+            return ast.parse(fh.read(), path)
+
+    def test_no_row_is_defined_twice(self):
+        for name in self.PROBES:
+            seen, twice = set(), []
+            for node in ast.walk(self._probe_tree(name)):
+                if not isinstance(node, ast.FunctionDef):
+                    continue
+                for deco in node.decorator_list:
+                    if (isinstance(deco, ast.Call)
+                            and isinstance(deco.func, ast.Name)
+                            and deco.func.id == "row" and deco.args
+                            and isinstance(deco.args[0], ast.Constant)):
+                        key = deco.args[0].value
+                        if key in seen:
+                            twice.append((key, deco.lineno))
+                        seen.add(key)
+            self.assertTrue(seen, name)
+            self.assertEqual(twice, [], name)
+
+    def test_row_refuses_a_taken_number(self):
+        for name in self.PROBES:
+            tree = self._probe_tree(name)
+            found = [node for node in tree.body
+                     if isinstance(node, ast.FunctionDef)
+                     and node.name == "row"]
+            self.assertEqual(len(found), 1, name)
+            space = {"ROWS": {}}
+            exec(compile(ast.Module(body=found, type_ignores=[]), name,
+                         "exec"), space)
+            space["row"](1)(lambda: None)
+            with self.assertRaises(ValueError, msg=name):
+                space["row"](1)(lambda: None)

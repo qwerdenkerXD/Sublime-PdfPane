@@ -308,6 +308,11 @@ ROWS = collections.OrderedDict()
 
 
 def row(name):
+    """A row registered under its name; a name taken twice is refused at
+    import, so a row can never replace another in silence."""
+    if name in ROWS:
+        raise ValueError("disk_probe: row %r is defined twice" % (name,))
+
     def register(fn):
         ROWS[name] = fn
         return fn
