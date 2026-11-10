@@ -170,8 +170,12 @@ class TestEligible(unittest.TestCase):
     past their retry time."""
 
     def test_only_what_the_index_delivered(self):
-        q = queue(130, (0, 1), index="building", indexed=range(64))
-        self.assertTrue(all(p < 64 for p in q.take(0.0, idle=False).pages))
+        # The view on chunk 1, which the index has not delivered yet.
+        q = queue(200, (70, 71), index="building", indexed=range(64))
+        self.assertIsNone(q.take(0.0, idle=False))
+        self.assertIsNone(q.take(0.0, idle=True))
+        q.index_delivered(range(64, 128))
+        self.assertEqual(q.take(0.0, idle=False).pages, [70, 71])
 
     def test_past_a_failed_index_everything_is_idle_work(self):
         # Row 4.24's second half: the index failed at chunk 1.
@@ -303,7 +307,9 @@ class TestReleases(unittest.TestCase):
         q = queue(10, (0, 9))
         old = q.take(0.0, idle=True)
         q.forget()                              # _drop_text
+        q.index_delivered(range(10))            # the new doc_gen's index
         new = q.take(0.0, idle=True)
+        self.assertIsNotNone(new)
         q.release(old)
         self.assertIs(q.running, new)
         self.assertIsNone(q.take(0.0, idle=True))

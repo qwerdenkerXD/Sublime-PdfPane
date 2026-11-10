@@ -145,6 +145,7 @@ class Jobs:
         self.viewer = viewer
         self.seen = []
         self.scans = []
+        self.indexes = []           # (first page of the chunk, when taken)
         real = viewer._next_text_job
 
         def noted():
@@ -161,6 +162,8 @@ class Jobs:
                 if job[0] == "pictures":
                     self.scans.append((job[1], busy, interactive, opening,
                                        time.monotonic()))
+                elif job[0] == "index":
+                    self.indexes.append((job[1], time.monotonic()))
             return job
         viewer._next_text_job = noted
 
@@ -445,8 +448,17 @@ def _():
     # ahead of index chunks only, never ahead of a find or the open's
     # reads. At the open and over two recompiles (a reload re-reads the
     # index for every document, master's M-R1).
+    big = pages_of(PICTURES, 165, "recompiles.pdf")
+    SETTINGS.set("prefetch_pages", 66)      # the window reaches chunk 1
+    try:
+        _row_9(big)
+    finally:
+        SETTINGS.erase("prefetch_pages")
+
+
+def _row_9(big):
     with scanning() as calls:
-        path, view, viewer = opened("a recompile.pdf")
+        path, view, viewer = opened("a recompile.pdf", big)
         jobs = Jobs(viewer)
         viewer.start_search("Body")
         for k in range(2):
@@ -464,6 +476,9 @@ def _():
                  or (job.kind == pictures.IDLE and busy)]
         check("row 4.9 the index was built and the pages scanned",
               "index" in jobs.kinds() and "pictures" in jobs.kinds(),
+              repr(jobs.labels()))
+        check("row 4.9 idle jobs were among them",
+              any(job.kind == pictures.IDLE for job, *_rest in jobs.scans),
               repr(jobs.labels()))
         check("row 4.9 no idle scan job with the index building, none ahead "
               "of a find or the open's reads", not wrong, repr(wrong))
@@ -1001,8 +1016,46 @@ def _():
               "index" in order and "pictures" in order
               and order.index("index") < order.index("pictures")
               and viewer.index_state == "complete", repr(jobs.labels()))
-    # A failed index chunk: chunk 1 of 165 pages cannot be read.
+    # A turn, mid-build, into a chunk not indexed yet: its screen job waits
+    # for that chunk's index. After a recompile the index reads chunk 0 (on
+    # screen) and is then held on chunk 1 until the turn to p. 201 is made;
+    # chunk 1's delivery picks chunk 3, and nothing is owed then, so only
+    # the eligible rule keeps chunk 3's scan behind its index chunk.
     real_stext = REAL.stext
+    gate, armed = threading.Event(), threading.Event()
+
+    def held(path, pages, form="json", **kwargs):
+        if form == "json" and pages[0] == 65 and armed.is_set():
+            gate.wait(30)
+        return real_stext(path, pages, form, **kwargs)
+    big = pages_of(PICTURES, 260, "mid build.pdf")
+    BACKEND.stext = held
+    try:
+        with scanning() as calls:
+            path, view, viewer = opened("mid build 4.24.pdf", big)
+            settled(viewer, 60)
+            armed.set()
+            gen = viewer.doc_gen
+            touch(path)
+            reloaded(viewer, gen)
+            check("row 4.24 the index is held on chunk 1",
+                  wait_for(lambda: viewer._index_taken == (64, 127), 30),
+                  repr(viewer._index_taken))
+            jobs = Jobs(viewer)
+            scroll_to(viewer, view, 200)
+            gate.set()
+            settled(viewer, 60)
+            indexed_at = [t for lo, t in jobs.indexes if lo == 192]
+            scanned_at = [at for job, _b, _i, _o, at in jobs.scans
+                          if any(192 <= p < 256 for p in job.pages)]
+            check("row 4.24 the chunk turned to is scanned only after its "
+                  "own index chunk", indexed_at and scanned_at
+                  and indexed_at[0] < scanned_at[0],
+                  repr((jobs.labels(), indexed_at[:1], scanned_at[:1])))
+    finally:
+        gate.set()
+        del BACKEND.stext
+    # A failed index chunk: chunk 1 of 165 pages cannot be read.
 
     def chunk_1_fails(path, pages, form="json", **kwargs):
         if form == "json" and 65 in pages:
