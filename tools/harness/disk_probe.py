@@ -832,13 +832,15 @@ def _():
     V.settings().set("reload_on_change", False)
     mark(v)
     v._pause()                          # a reader's pause: the tick posts
-    v.last_stat = 0.0
-    v.poll()                            # decide(now, ..., old claim_gen)
+    v._tick_disk()                      # decide(now, ..., old claim_gen)
+    posted = len(sublime._pending)
     n = warnings_in(lambda: v.flush_pending())
     sublime.drain()                     # the stale decide runs now
     for _ in range(4):
         tick(v)
         pump(0.1)
+    check("D18 the tick posted its decide before the save", posted >= 1,
+          repr(posted))
     check("D18 after our own save: claimed, no line, no warning",
           v.disk[0] == declined.CLAIMED and said(view) is None and n == 0
           and v.claim == V.file_state(path), repr(v.disk))
