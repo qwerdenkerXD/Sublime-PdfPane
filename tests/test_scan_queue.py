@@ -177,7 +177,7 @@ class TestEligible(unittest.TestCase):
         q.index_delivered(range(64, 128))
         self.assertEqual(q.take(0.0, idle=False).pages, [70, 71])
 
-    def test_past_a_failed_index_everything_is_idle_work(self):
+    def test_past_a_failed_index_every_page_is_eligible(self):
         # Row 4.24's second half: the index failed at chunk 1.
         q = queue(200, (70, 71), index="failed", indexed=range(64))
         job = q.take(0.0, idle=True)

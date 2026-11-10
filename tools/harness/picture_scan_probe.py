@@ -16,8 +16,9 @@ through the job's own KillableRunner, killable as mutool is.
     cd "$D" && python3 picture_scan_probe.py [ROW ...]
 
 ROW is a row of S4, 4.ROW: 1-16 (4.16 added by the build, see its row),
-the S4 follow-up's 20, 22-24, 26 and 28 (design v4.1 10.6), and 31: the
-scan's start condition until the master rule lands (_scan_claimed). Rows
+the S4 follow-up's 20, 22-24, 26 and 28 (design v4.1 10.6), 31: the
+scan's start condition until the master rule lands (_scan_claimed), and
+32-33: review 2's scenarios F and G. Rows
 4.15, 4.17, 4.18, 4.25, 4.26 and 4.29 have their take rule's half
 headless, in tests/test_scan_queue.py; here is what only the real viewer
 can show.
@@ -770,8 +771,9 @@ def holding(seconds, started=None):
 @row(20)
 def _():
     # 4.20 a stop on a file swapped during the job: its pages are asked
-    # again, neither FAILED nor split (the review's F4). Revert: the stop
-    # booked -> FAILED, or the job split into solos.
+    # again -- once the tab claims the new file -- neither FAILED nor split
+    # (the review's F4). Revert: the stop booked -> FAILED, or the job
+    # split into solos.
     gate = threading.Event()
     first = []
 
@@ -799,11 +801,14 @@ def _():
                   and not set(pages) & viewer._scan.solo,
                   repr(([viewer.pictures.get(p) for p in pages],
                         viewer._scan.solo)))
+            # The swapped file is not the claim (review 2's F1): nothing is
+            # asked of it until the tab claims it, here by PdfPane: Reload.
+            viewer.reload()
             deadline = time.time() + 20
             while time.time() < deadline and not isinstance(
                     viewer.pictures.get(pages[0]), pictures.Scanned):
                 poll_tick(viewer)
-            check("row 4.20 asked again, and scanned",
+            check("row 4.20 asked again after the Reload, and scanned",
                   calls.asked(pages[0] + 1) >= 2
                   and isinstance(viewer.pictures.get(pages[0]),
                                  pictures.Scanned), repr(calls.jobs))
@@ -1196,6 +1201,81 @@ def _():
         check("row 4.31 and scanned", scanned(viewer, 0)
               and isinstance(viewer.pictures[0], pictures.Scanned),
               repr(viewer.pictures.get(0)))
+
+
+@row(32)
+def _():
+    # Review 2's scenario F (its F1): reload_on_change false, the file
+    # rewritten by another program after a scan. The tab still shows the
+    # claimed file, so nothing is booked from the new one -- "the stat
+    # equals the claim" (10.3) -- and no scan process runs on it at all:
+    # each poll's offer costs a stat. After PdfPane: Reload the pages are
+    # scanned from the file as it is. Revert: the claim not compared ->
+    # records stamped with the new file's identity.
+    SETTINGS.set("reload_on_change", False)
+    try:
+        with scanning() as calls:
+            path, view, viewer = opened("rewritten behind.pdf")
+            settled(viewer)
+            claim = viewer.identity
+            with open(path, "ab") as fh:        # another program appends
+                fh.write(b"\n% rewritten\n" + b"x" * 1000)
+            touch(path)
+            asked = len(calls.jobs)
+            with viewer.text_cond:
+                viewer.pictures.pop(0, None)
+                viewer.pictures.pop(1, None)
+            for _ in range(10):
+                poll_tick(viewer)
+                time.sleep(0.05)
+            run_for(200)
+            kept = [(page, state.identity) for page, state
+                    in viewer.pictures.items()
+                    if getattr(state, "identity", claim) != claim]
+            check("row 4.32 nothing booked from a file the tab does not show",
+                  not kept and 0 not in viewer.pictures,
+                  repr((kept[:3], viewer.pictures.get(0))))
+            check("row 4.32 and no scan process ran on it",
+                  len(calls.jobs) == asked, repr(calls.jobs[asked:]))
+            gen = viewer.doc_gen
+            viewer.reload()
+            check("row 4.32 after a Reload: scanned from the file as it is",
+                  wait_for(lambda: viewer.doc_gen > gen and isinstance(
+                      viewer.pictures.get(0), pictures.Scanned), 30)
+                  and R.savenet.same_file(viewer.pictures[0].identity,
+                                          os.stat(path)),
+                  repr(viewer.pictures.get(0)))
+    finally:
+        SETTINGS.set("reload_on_change", True)
+
+
+@row(33)
+def _():
+    # Review 2's scenario G (its F2): the text worker dies inside a scan
+    # job (a BaseException out of pictures(), once). The next text request
+    # restarts the worker, and the scan goes on: the dead job's pages go
+    # back. Revert: the restart leaves the job "running" -> nothing is
+    # scanned again in the doc_gen.
+    died = []
+
+    def dies_once(pdf, pages, **kwargs):
+        if not died:
+            died.append(pages)
+            raise SystemExit("the text worker dies in a scan job")
+        return records_of(pdf, pages, **kwargs)
+    with scanning(dies_once) as calls:
+        path, view, viewer = opened("worker dies.pdf")
+        check("row 4.33 the worker died in a scan job",
+              wait_for(lambda: died and not viewer.text_worker.is_alive(), 30),
+              repr(died))
+        page = died[0][0] - 1 if died else 0
+        viewer.start_search("Body")         # _ensure_text_worker restarts it
+        check("row 4.33 the worker is back",
+              wait_for(lambda: viewer.text_worker.is_alive(), 10))
+        check("row 4.33 and the dead job's pages are scanned",
+              wait_for(lambda: isinstance(viewer.pictures.get(page),
+                                          pictures.Scanned), 30),
+              repr((viewer._scan.running, viewer.pictures.get(page))))
 
 
 # ------------------------------------------------------------------------ run

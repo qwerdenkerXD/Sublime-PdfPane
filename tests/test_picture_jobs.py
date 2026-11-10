@@ -127,7 +127,9 @@ class TestTheLayerTestIsKeyed(_Folder):
     1,000 masked icons and on the three layer pages, p. 1's
     `L 100 592 300 592 300 692 100 692 ...` among them -- and 4,800 masked
     icons take no more than 3x 2,400 (medians of 3; the build's loop over
-    every earlier placement: ~4.4x)."""
+    every earlier placement: ~4.4x). The key's revert: looking only under
+    the new quad's first corner -> no `L` on p. 1. (Changing which corner
+    is stored cannot go red: the lookup reads all four corners' keys.)"""
 
     def test_the_build_s_records(self):
         build = S.build_js()

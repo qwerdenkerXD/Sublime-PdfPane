@@ -404,7 +404,7 @@ job in flight — that is how the links race above was reproduced.
 
 - `picture_scan_probe.py` — **Copy ▸ Image's scan, scheduled on the text
   worker** (copy-image design v4.1, S4 and its follow-up in 10.1; rows
-  4.1-4.16, 4.20, 4.22-4.24, 4.26, 4.28 and 31, `picture_scan_probe.py
+  4.1-4.16, 4.20, 4.22-4.24, 4.26, 4.28 and 31-33, `picture_scan_probe.py
   22 23` runs those only). Through the real viewer and MuPDF backend on
   copies of pictures.pdf: a zoom is no rescan, a reload is; a far clone's
   pages are scanned; the scan never goes ahead of a find or the open's

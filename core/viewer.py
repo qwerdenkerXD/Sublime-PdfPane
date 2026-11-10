@@ -2127,7 +2127,12 @@ class Viewer:
         # text jobs are done and not yet delivered.
         self._scan = pictures.ScanQueue(INDEX_CHUNK)
         self._scan_runner = None
+        # A belt: the job order and the owed-delivery wait already keep an
+        # idle job off the index's gaps (rows 4.9 and 4.29 hold that rule;
+        # with this flag dropped they stay green -- both reviews' F7/F4).
         self._index_busy = False
+        # A belt too: _reload_hold in _scan_claimed and the queue's emptied
+        # index hold the same window, and rows 4.2, 4.9 and 4.24 test them.
         self._scan_reading = False
         self._deliveries_owed = 0     # text jobs done, not yet delivered
         # False from a job the file moved under to sync_wanted's next offer.
@@ -4063,6 +4068,9 @@ class Viewer:
             self._scan_offered = True
             waiting = queue.waiting(time.monotonic())
         if waiting:
+            # Deferred, as a belt: no page is eligible before its index
+            # chunk is delivered (rows 4.24 and test_scan_queue's), so an
+            # immediate wake would find nothing at a load or a reload now.
             sublime.set_timeout(self._wake_scan, 0)
 
     def _wake_scan(self):
@@ -4336,6 +4344,11 @@ class Viewer:
                 # next: the index would build for good (A6).
                 with self.text_cond:
                     self._index_taken = None
+                    # And a scan job it had taken: while the queue says one
+                    # runs, none is taken again for the doc_gen (review 2,
+                    # F2). Its pages go back, unbooked.
+                    self._scan.release(self._scan.running)
+                    self._scan_runner = None
                 self._queue_index_chunk()
 
     def _next_text_job(self):
@@ -4529,9 +4542,15 @@ class Viewer:
         caught at the delivery (V10, row 4.20) -- the reader's stat that
         the master rule's `version` will join (10.3)."""
         try:
-            before = savenet.identity(os.stat(self.path))
+            st = os.stat(self.path)
         except OSError:
             return None, None, None
+        before = savenet.identity(st)
+        if not savenet.same_file(self.identity, st):
+            # Not the file the tab claimed (and shows): with
+            # reload_on_change off nothing reloads it, and a run would only
+            # be thrown away at the booking -- one process per poll's offer.
+            return before, None, None
         try:
             found = self.backend.pictures(
                 self.path, [page + 1 for page in job.pages],
@@ -4799,9 +4818,10 @@ class Viewer:
         Returns [(page, reason)] to be said once. A job the queue no longer
         runs -- a reload forgot it (M2) -- books nothing.
 
-        * a result or a stop on a file that changed during the run, or that
-          could not be stat'ed, goes back unscanned, neither FAILED nor
-          said (row 4.20; the master rule's reader, 10.3), and the scan
+        * a result or a stop on a file that changed during the run, that is
+          not the file the tab claimed (review 2, F1: "the stat equals the
+          claim", 10.3), or that could not be stat'ed, goes back unscanned,
+          neither FAILED nor said (rows 4.20, 4.32), and the scan
           waits for poll's next offer, so a file that keeps changing costs
           no run per job;
         * the document's own stop -- a password, an error the backend
@@ -4819,8 +4839,12 @@ class Viewer:
             return []
         before, after, found = (payload if payload is not None
                                 else (None, None, None))
+        # The claim's half is a belt behind _read_pictures' own check (a job
+        # starts only on the claimed file, and before == after then holds
+        # it): row 4.32 stays green with only this line reverted.
         if error is None and (before is None or after is None
-                              or not savenet.same_file(before, after)):
+                              or not savenet.same_file(before, after)
+                              or not savenet.same_file(self.identity, after)):
             self._scan.release(scan)
             self._scan_offered = False
             return []
