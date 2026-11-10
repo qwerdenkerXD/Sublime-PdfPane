@@ -41,7 +41,7 @@ sys.path.insert(0, HERE)
 PURE_MODULES = ["core/renderer.py", "core/layout.py", "core/pdftext.py",
                 "core/overlay.py", "core/synctex.py", "core/decoys.py",
                 "core/scheme.py", "core/viewport.py", "core/printout.py",
-                "core/savenet.py"]
+                "core/savenet.py", "core/declined.py"]
 
 RULE = "=" * 72
 
@@ -51,7 +51,8 @@ RULE = "=" * 72
 # is not a failing test, it is a dead thread in someone's editor with a
 # traceback in a console they are not looking at. test_wiring.py holds this
 # list to every module there is.
-ALL_MODULES = ["boot.py", "core/__init__.py", "core/decoys.py",
+ALL_MODULES = ["boot.py", "core/__init__.py", "core/declined.py",
+               "core/decoys.py",
                "core/findui.py", "core/host.py", "core/layout.py",
                "core/overlay.py", "core/pdfpane.py", "core/pdftext.py",
                "core/printing.py", "core/printout.py", "core/renderer.py",

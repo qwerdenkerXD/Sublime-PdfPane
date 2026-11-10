@@ -268,8 +268,8 @@ check("on the word it was written over",
 check("the raster was dropped, so the page will show it",
       0 not in v.cache)
 check("and poll() will not reload against our own write",
-      abs(v.mtime - os.path.getmtime(pdf)) < 0.001,
-      "%.3f vs %.3f" % (v.mtime, os.path.getmtime(pdf)))
+      v.claim == V.file_state(pdf),
+      "%r vs %r" % (v.claim, V.file_state(pdf)))
 # The save's other half, as Sublime runs it: every pre has its post (R1),
 # and the buffer's save is one record until its last post (G', v3.14).
 listener.on_post_save(view)

@@ -1664,8 +1664,10 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                 literal = isinstance(key, ast.Constant)
                 if not literal and _refs(key) in ({"SAVE_OPEN"},
                                                   {"CAPTION_MARK"},
-                                                  {"SAVE_AS_COPY"}):
-                    continue                # SUB+'s marks (S-1, S-6), C-7
+                                                  {"SAVE_AS_COPY"},
+                                                  {"ASK_PENDING"}):
+                    continue                # SUB+'s marks (S-1, S-6), C-7,
+                    #                         the mirrored ask (V9-4)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
@@ -2503,8 +2505,10 @@ class TestTheSaveNet(unittest.TestCase):
                       _code(self.VIEWER["say_missing"]))
         self.assertIn("V.name_tab(view, path)",
                       _code(self.PDFPANE["PdfPaneListener._undivert"]))
-        self.assertIn("'pdf_pane_identity'",
+        self.assertIn("self._claim(_stat(self.path), by_save)",
                       _code(self.VIEWER["Viewer.stat"]))
+        self.assertIn("'pdf_pane_identity'",
+                      _code(self.VIEWER["Viewer._claim"]))
         self.assertIn("view.settings().get('pdf_pane_identity')",
                       _code(self.VIEWER["follow_rename"]))
         self.assertIn("savenet.same_file(recorded, st)",
@@ -3717,6 +3721,18 @@ class TestTheHandOff(unittest.TestCase):
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "serial", "op", "text", "base",
+                 "stale"]},
+        # The declined-reload rule (v5 0.1, A4): the claim, its counter and
+        # the state's name cross.
+        2: {
+        "parts": ["views", "closed", "kept", "fallback", "reading",
+                  "backend"],
+        "tab": ["path", "undone", "made", "unfit", "boxes", "stamp",
+                "claim", "claim_gen", "disk",
+                "password_needed", "renderer", "query", "flags"],
+        "vouched": ["password"],
+        "mark": ["page", "kind", "rects", "contents", "colour", "author",
+                 "when", "obj", "record", "serial", "op", "text", "base",
                  "stale"]}}
 
     def fields(self, name):
@@ -3810,17 +3826,205 @@ class TestTheHandOff(unittest.TestCase):
                       _code(self.PDFPANE["PdfPaneListener.on_close"]))
 
     def test_the_carried_build_reads_nothing_and_marks_a_change(self):
-        """C-5': the carried boxes, and the change mark when the file or
-        renderer.py differs, or no stamp came."""
+        """C-5': the carried boxes, read again when renderer.py differs (the
+        renderer arm); the declined-reload rule's carry (v5 0.1, A4): the
+        claim, its counter and the state, so a file that is not the claim is
+        decided by poll's tick like any change."""
         start = _code(self.VIEWER["Viewer._start_carried"])
         self.assertNotIn("geometry", start)
-        for part in ("stamp is None", "stamp != file_state(self.path)",
+        for part in ("claim = stamp or carried.get('claim')",
+                     "claim_gen = int(carried.get('claim_gen') or 0)",
+                     "state = carried.get('disk')",
+                     "carried=(claim_gen, claim, state)",
                      "RENDERER_STAMP is None",
                      "carried.get('renderer') != RENDERER_STAMP",
-                     "self.mtime = 0.0"):
+                     "self._renderer_stale = True"):
             self.assertIn(part, start)
+        carried = _code(self.VIEWER["Viewer._claim_carried"])
+        self.assertIn("if state == declined.CHANGED and claim is not None:",
+                      carried)
         take = _code(self.VIEWER["take_backend"])
         self.assertIn("carry.get('renderer') != RENDERER_STAMP", take)
+
+
+class TestTheDeclinedReloadRule(unittest.TestCase):
+    """The declined-reload rule's pins (changed-on-disk/design.md, v9
+    amended): D14 (ctrl+s's ask holds no save; the keymap; the setting
+    erased at start), D25 (no modal on the save path but through the one
+    posted name, its guards before its modal), V9-3 (one modal helper for
+    every PdfPane modal)."""
+
+    PDFPANE = _defs(_tree("pdfpane.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+    MODALS = {"error_message", "ok_cancel_dialog", "yes_no_cancel_dialog",
+              "message_dialog", "yes_no_dialog"}
+    ASK = "ask_reload_after_save"
+
+    def reachable(self, starts, barrier=()):
+        """Every def of pdfpane.py and viewer.py the defs `starts`
+        (qualified) can reach by name, stopping at the names in
+        `barrier`."""
+        defs = {}
+        for table in (self.PDFPANE, self.VIEWER):
+            for qualified, node in table.items():
+                defs.setdefault(qualified.rsplit(".", 1)[-1], []).append(node)
+        seen, queue = set(), []
+        for start in starts:
+            node = self.PDFPANE.get(start) or self.VIEWER.get(start)
+            seen.add(start)
+            defs[start] = [node]
+            queue.extend(_refs(node))
+        while queue:
+            name = queue.pop()
+            if name in seen or name in barrier or name not in defs:
+                continue
+            seen.add(name)
+            for node in defs[name]:
+                queue.extend(_refs(node) - seen)
+        return seen, defs
+
+    ROOTS = ("PdfPaneListener.on_pre_save", "PdfPaneListener.on_post_save",
+             "PdfPaneListener.on_pre_close",
+             "PdfPaneListener.on_text_command",
+             "PdfPaneListener.on_window_command",
+             "PdfPaneListener._refuse_save", "PdfPaneRefuseSaveCommand.run")
+
+    def test_no_modal_on_the_save_path_but_the_one_posted_name(self):
+        """D25 (1), widened to every modal and to the close hooks (W12):
+        the walk reaches none, except through ask_reload_after_save."""
+        seen, defs = self.reachable(self.ROOTS, barrier={self.ASK})
+        self.assertIn("post_refused", seen)
+        self.assertNotIn("pdfpane_modal", seen)
+        for name in seen:
+            for node in defs[name]:
+                self.assertFalse(_refs(node) & self.MODALS,
+                                 "%s: %s" % (name, _refs(node) & self.MODALS))
+        # Without the barrier the one name is what reaches a modal: the
+        # walk is able to see one (the instrument could see it).
+        seen, _defs2 = self.reachable(self.ROOTS)
+        self.assertIn("pdfpane_modal", seen)
+
+    def test_the_name_is_referenced_only_as_a_posted_callback(self):
+        """D25 (2): ask_reload_after_save is named only as the first
+        argument of sublime.set_timeout, in a lambda, in the record's and
+        the release's code; neither is reached from a pre or a command
+        hook."""
+        sites = []
+        for name in ("viewer.py", "pdfpane.py"):
+            tree = _tree(name)
+            for func in _functions(tree):
+                for call in ast.walk(func):
+                    if not (isinstance(call, ast.Call)
+                            and ast.unparse(call.func).endswith(
+                                "set_timeout") and call.args
+                            and isinstance(call.args[0], ast.Lambda)):
+                        continue
+                    if self.ASK in _refs(call.args[0]):
+                        sites.append((name, func.name))
+            total = sum(1 for node in ast.walk(tree)
+                        if isinstance(node, ast.Name)
+                        and node.id == self.ASK)
+            posted = sum(1 for site in sites if site[0] == name)
+            self.assertEqual(total, posted, "%s: %s named elsewhere"
+                             % (name, self.ASK))
+        self.assertEqual(sorted(sites), [("viewer.py", "post_refused"),
+                                         ("viewer.py", "release_asks")])
+        seen, _d = self.reachable(("PdfPaneListener.on_pre_save",
+                                   "PdfPaneListener.on_text_command",
+                                   "PdfPaneListener.on_window_command",
+                                   "PdfPaneListener._refuse_save"))
+        self.assertNotIn("post_refused", seen)
+        self.assertNotIn("release_asks", seen)
+        self.assertIn("V.post_refused(keyed, gap.ours, gap.saving_as)",
+                      _code(self.PDFPANE["PdfPaneListener.on_post_save"]))
+
+    def test_the_guards_come_before_the_modal(self):
+        """D25 (3)."""
+        ask = _code(self.VIEWER[self.ASK])
+        modal = ask.index("pdfpane_modal(")
+        for guard in ("record.claim_gen != viewer.claim_gen",
+                      "file_state(viewer.path)", "unwritten(tab)",
+                      "ASKS.place("):
+            self.assertLess(ask.index(guard), modal, guard)
+        self.assertEqual(ask.count("pdfpane_modal("), 1)
+
+    def test_one_modal_helper_for_every_modal(self):
+        """V9-3, Call 14: every ok_cancel_dialog, yes_no_cancel_dialog,
+        message_dialog and error_message of PdfPane is pdfpane_modal's
+        `fn`, so its frame marks every one."""
+        found = []
+        for name in ["boot.py"] + _core_files():
+            tree = _tree(name)
+            passed = set()
+            for call in ast.walk(tree):
+                if isinstance(call, ast.Call) and ast.unparse(
+                        call.func).endswith("pdfpane_modal") \
+                        and len(call.args) > 1:
+                    passed.add(id(call.args[1]))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) \
+                        and node.attr in self.MODALS:
+                    found.append((name, node.attr, id(node) in passed))
+        self.assertTrue(found)
+        self.assertEqual([f for f in found if not f[2]], [])
+        helper = _code(self.VIEWER["pdfpane_modal"])
+        self.assertIn("ASKS.enter(about_buffer, reload_ask)", helper)
+        self.assertIn("finally:\n    ASKS.leave()", helper)
+        self.assertIn("release_asks()", helper)
+
+    def test_ctrl_s_s_ask_holds_no_save(self):
+        """D14: pdf_pane_save_ask reaches no save -- no save, no
+        prompt_save_as, no pdf_pane_refuse_save, no flush, no copy."""
+        run = self.PDFPANE["PdfPaneSaveAskCommand.run"]
+        self.assertNotIn("run_command", _refs(run))
+        seen, _d = self.reachable(("PdfPaneSaveAskCommand.run",),
+                                  barrier={"reload", "release_asks"})
+        for gone in ("flush_pending", "write_copy", "_save_as_copy",
+                     "PdfPaneRefuseSaveCommand", "_pre_save"):
+            self.assertNotIn(gone, seen)
+        for node in ast.walk(run):
+            if isinstance(node, ast.Constant) and isinstance(node.value,
+                                                             str):
+                self.assertNotIn(node.value, ("save", "prompt_save_as",
+                                              "pdf_pane_refuse_save"))
+
+    def test_the_keymap_asks_in_the_state_after_the_refusal(self):
+        """D14, 1.2: both keys bound to pdf_pane_save_ask in the declined
+        state, AFTER ctrl+s's pdf_pane_refuse_save (the later binding
+        wins), on every OS (super on OSX)."""
+        for name in OS_KEYMAPS:
+            mod = "super" if "OSX" in name else "ctrl"
+            bindings = keymap(name)
+            refuse = [i for i, b in enumerate(bindings)
+                      if b.get("command") == "pdf_pane_refuse_save"
+                      and b.get("keys") == [mod + "+s"]]
+            asks = [(i, b) for i, b in enumerate(bindings)
+                    if b.get("command") == "pdf_pane_save_ask"]
+            self.assertEqual(len(refuse), 1, name)
+            self.assertEqual(sorted(b["keys"][0] for _i, b in asks),
+                             sorted([mod + "+s", mod + "+shift+s"]), name)
+            for i, b in asks:
+                self.assertGreater(i, refuse[0], name)
+                self.assertEqual(b.get("context"), [
+                    {"key": "setting.pdf_pane_view", "operand": True},
+                    {"key": "setting.pdf_pane_disk_changed",
+                     "operand": True}], name)
+                self.assertEqual(b.get("args"),
+                                 {"as": True} if "shift" in b["keys"][0]
+                                 else None, name)
+
+    def test_the_setting_is_erased_at_a_viewers_birth(self):
+        """D14, v4 0.4: a hot-exit-restored setting never outlives a
+        restart; erased before a carried build sets it again."""
+        start = _code(self.VIEWER["Viewer.start"])
+        self.assertLess(start.index("settings.erase('pdf_pane_disk_changed')"),
+                        start.index("self._start_carried("))
+
+    def test_the_cause_is_read_at_every_pre(self):
+        """1.5, V9-6: each pre decides for itself, his wins."""
+        self.assertIn("gap.ours = gap.ours and V.save_cause(view, "
+                      "type(self))",
+                      _code(self.PDFPANE["PdfPaneListener._open"]))
 
 
 class TestTheCarryIsPlainByExactType(unittest.TestCase):
@@ -3952,7 +4156,11 @@ STATE = {
                "_synctex_probed": "restart", "_synctex_spec": "restart",
                "_ticking": "restart", "_tried": "carried",
                "_carried": "restart", "_tried_before": "restart",
-               "_viewed_before": "restart"},
+               "_viewed_before": "restart",
+               # The declined-reload rule's asks (1.5): the async thread's
+               # id is read again at its first *_async event; the pending
+               # asks cross in their view-setting mirror (V9-4).
+               "_ASYNC": "restart"},
 }
 
 

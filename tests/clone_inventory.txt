@@ -382,9 +382,9 @@ core/viewer.py:2263	Viewer._loaded	id.keyed	_failed_at.pop	T	the keyed view, on 
 core/viewer.py:2263	Viewer._loaded	viewer.self.view	id	T	the keyed view's id: the Viewer's key
 core/viewer.py:2302	Viewer._initial_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
 core/viewer.py:2302	Viewer._initial_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
-core/viewer.py:2335	Viewer.stat	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
-core/viewer.py:2336	Viewer.stat	settings.key	pdf_pane_identity	B	document state on the keyed view
-core/viewer.py:2336	Viewer.stat	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:2335	Viewer._claim	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2336	Viewer._claim	settings.key	pdf_pane_identity	B	document state on the keyed view
+core/viewer.py:2336	Viewer._claim	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:2353	Viewer.close	VIEWERS.direct	VIEWERS.pop	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
 core/viewer.py:2353	Viewer.close	id.keyed	VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2353	Viewer.close	viewer.self.view	id	T	the keyed view's id: the Viewer's key
@@ -698,3 +698,38 @@ core/viewer.py:6077	Viewer.start_search	field.on.other	place or self.tab_place.c
 core/viewer.py:1524	Place.rows_laid	self.view(other class)	Place	P	the place's own rows, asked after a reading of them (FINDING 2)
 core/pdfpane.py:5290	PdfPaneOutlineCommand._show	field.on.other	place.push_history	P	the view he is in: its Back holds where it was before the preview (FINDING 4)
 core/viewer.py:2552	Viewer.taken_place	settings.key	pdf_pane_anchor	P	the heir's own point, on the heir: _place_left reads it as the new tab (FINDING 6)
+core/pdfpane.py:941	PdfPaneSaveAskCommand.run	for_view	V.for_view(view)	T	the keyed view, on purpose: ctrl+s's ask is the tab's (tab_of), its marks' state
+core/pdfpane.py:942	PdfPaneSaveAskCommand.run	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:945	PdfPaneSaveAskCommand.run	settings.key	pdf_pane_disk_changed	B	the declined-reload rule: the declined state is the buffer's, said on every view
+core/pdfpane.py:5574	PdfPaneExtractTextCommand.run	timer.view	lambda: viewer.kept_read(version, after, 'extracted', lambda: self.vie	P	a timer capturing the view acted in: the extract runs once more there (the declined-reload rule, 0.2)
+core/viewer.py:2225	Viewer.start	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:2452	Viewer._warn	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:2459	Viewer._warn	viewer.self.view	window	B	the keyed view's window: the one warning is the document's, said window-wide (0.5)
+core/viewer.py:2473	Viewer._warn_at_load	settings.key	pdf_pane_pending	B	document state on the keyed view
+core/viewer.py:2473	Viewer._warn_at_load	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:2591	Viewer._say_disk	x.view	place.view	B	the declined-reload rule: the declined state is the buffer's, said on every view
+core/viewer.py:2603	Viewer._say_disk_on	settings.key	pdf_pane_disk_changed	B	the declined-reload rule: the declined state is the buffer's, said on every view
+core/viewer.py:2649	Viewer.decide	viewer.self.view	settings	B	Sublime's reload settings for the buffer's file, read on the keyed view
+core/viewer.py:2651	Viewer.decide	viewer.self.view	is_dirty	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:3049	Viewer.his_reload_landed	viewer.bare.self.view	arg of read_back_in_flight	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:3051	Viewer.his_reload_landed	viewer.self.view	settings	B	Sublime's reload settings for the buffer's file, read on the keyed view
+core/viewer.py:3054	Viewer.his_reload_landed	viewer.self.view	is_dirty	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:3057	Viewer.his_reload_landed	viewer.self.view	substr	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:4318	Viewer._run_text	timer.any	lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error, v	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:4994	Viewer.disk_allows	viewer.self.view	buffer_id	B	the buffer a modal is about (pdfpane_modal's marker)
+core/viewer.py:5183	Viewer._push	settings.key	pdf_pane_warned	B	document state on the keyed view
+core/viewer.py:5183	Viewer._push	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:5322	Viewer.flush_pending	settings.key	pdf_pane_warned	B	document state on the keyed view
+core/viewer.py:5521	Viewer.redo_mark	settings.key	pdf_pane_warned	B	document state on the keyed view
+core/viewer.py:5521	Viewer.redo_mark	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:6034	Viewer._follow_link	viewer.self.view	buffer_id	B	the buffer a modal is about (pdfpane_modal's marker)
+core/viewer.py:6269	Viewer._sync_cannot	viewer.self.view	buffer_id	B	the buffer a modal is about (pdfpane_modal's marker)
+core/viewer.py:7920	Viewer._tick_disk	timer.any	lambda n=now, c=complete, g=claim_gen, s=st: self.decide(n, 	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:10328	deactivated_async	id.keyed	DEACTIVATIONS.pop	P	each view's own deactivations, by design (the declined-reload rule, 1.5 b)
+core/viewer.py:10428	_buffer_live_views	id.keyed	in CLOSED	B	closed view ids, any view
+core/viewer.py:10435	_record_tab	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:10439	_record_tab	x.view	viewer.view	T	the keyed view of a record's buffer: the ask is the document's (V8-8)
+core/viewer.py:10480	post_refused	timer.any	lambda r=record: ask_reload_after_save(r)	B	a refused save's record is the buffer's (V8-8)
+core/viewer.py:10491	release_asks	timer.any	lambda r=record: ask_reload_after_save(r)	B	a refused save's record is the buffer's (V8-8)
+core/viewer.py:10502	take_pending_asks	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
+core/viewer.py:10585	_answered	field.on.viewer	viewer.tab_place._set_sync_status	T	the tab's own place, on purpose: the ask is the document's

@@ -21,6 +21,7 @@ from . import viewer as V
 from . import findui
 from . import renderer as R
 from . import pdftext
+from . import declined
 from . import savenet
 from . import selfcheck
 
@@ -834,8 +835,10 @@ def _hexadecimal(view):
 def _not_ready(view, path):
     """Why this tab cannot write its marks into `path` at all, before any
     write is tried: "missing", "not open" (no Viewer: a kept clone, a
-    restored tab that was not rebuilt) or "loading". None when it can try.
-    The save net's order (docs/PLAN.md, "The save net, stage 1", S3)."""
+    restored tab that was not rebuilt), "loading", or "changed" -- the
+    declined state (the declined-reload rule, design 1.3; asked only over
+    unwritten marks, W5). None when it can try. The save net's order
+    (docs/PLAN.md, "The save net, stage 1", S3)."""
     if not path or not os.path.exists(path):
         return "missing"
     viewer = V.for_view(view)
@@ -843,6 +846,8 @@ def _not_ready(view, path):
         return "not open"
     if viewer.layout is None:
         return "loading"
+    if viewer.disk[0] == declined.CHANGED:
+        return "changed"
     return None
 
 
@@ -917,6 +922,50 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
         sublime.status_message(
             "PdfPane: this tab is a view of the PDF, not its text -- there "
             "is nothing to save")
+
+
+class PdfPaneSaveAskCommand(sublime_plugin.TextCommand):
+    """ctrl+s and ctrl+shift+s in the declined state (design 1.2, v1.1
+    3.4): the keymap picks this while `pdf_pane_disk_changed` is set, so the
+    ask comes before anything starts. It holds NO save code -- no save, no
+    prompt_save_as, no pdf_pane_refuse_save, no flush (pinned): in the call
+    that shows the dialog no save exists. Reload runs reload() only, and he
+    saves again after it. ctrl+s with no marks is master's "nothing to
+    save" (W5). Outside the state -- a stale setting -- it erases the
+    setting and says why the save cannot run, or to press the key again;
+    it never starts a save. `as`: ctrl+shift+s."""
+
+    def run(self, edit, **kwargs):
+        save_as = bool(kwargs.get("as"))
+        view = V.tab_of(self.view)
+        viewer = V.for_view(view)
+        path = view.settings().get("pdf_pane_path") or ""
+        if viewer is None or viewer.disk[0] != declined.CHANGED:
+            for other in V.buffer_views(view):
+                other.settings().erase("pdf_pane_disk_changed")
+            reason = _not_ready(view, path) if V.unwritten(view) else None
+            if reason and reason != "changed":
+                V.set_save_status(view, reason, os.path.basename(path))
+                return
+            sublime.status_message(
+                "PdfPane: press %s again" % ("ctrl+shift+s" if save_as
+                                             else "ctrl+s"))
+            return
+        marks = V.unwritten(view)
+        if not marks and not save_as:
+            sublime.status_message(
+                "PdfPane: this tab is a view of the PDF, not its text -- "
+                "there is nothing to save")
+            return
+
+        def answer(ok):
+            if ok and not viewer._closed \
+                    and viewer.disk[0] == declined.CHANGED:
+                viewer.reload()
+
+        V.pdfpane_modal(view.buffer_id(), sublime.ok_cancel_dialog,
+                        declined.save_ask_text(path, bool(marks), save_as),
+                        "Reload", reload_ask=True, answer=answer)
 
 
 class PdfPaneRefuseSaveWindowCommand(sublime_plugin.WindowCommand):
@@ -1395,6 +1444,10 @@ class _Gap:
         self.skipped = []       # ids of keyed views rebuild_views passed
         #                          by while this was open, attached at the
         #                          last post (D-4''')
+        self.ours = True        # the declined-reload rule (1.5): every pre
+        #                          counted here was one our own ask caused;
+        #                          one of his makes the save his (V9-6)
+        self.saving_as = False  # the work was a Save As's (1.3's kind)
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -1413,6 +1466,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_text_command", command_name)
+        # A close command opens its window's close scope (the
+        # declined-reload rule, 1.5): the ask's own state, nothing more.
+        V.close_hook(window, command_name)
         self._find_passing(window, command_name, args, view)
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
@@ -1435,6 +1491,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # this hands back the wrapper rather than the TextCommand itself.
         view = window.active_view() if window else None
         self._seen(window, "on_window_command", command_name)
+        V.close_hook(window, command_name)
         self._find_passing(window, command_name, args, view)
         refuse = self._refuse_save(view, command_name,
                                    "pdf_pane_refuse_save_window")
@@ -1762,11 +1819,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if findui.stale_mark(view):
             findui.trace("a find-prompt mark outlived its prompt -- erased")
             findui.unmark(view)
+        # `focus`, and a release of a pending ask (the declined-reload
+        # rule, 1.5): a box of Sublime's closing, his return from another
+        # program. Last, after every repair above.
+        V.activated(view)
 
     def on_post_text_command(self, view, command_name, args):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_post_text_command", command_name)
+        V.close_post(window, command_name)
         tab = V.tab_of(view) if view is not None else None
         if command_name == "pdf_pane_refuse_save" and tab is not None \
                 and V.read_back_in_flight(tab):
@@ -1780,11 +1842,24 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_deactivated(self, view):
         """F's second clear (pwfocus #6): the widget it names, if any, holds
-        the focus no more."""
+        the focus no more. And the declined-reload rule's (1.5): `focus`
+        lets go, and the deactivation goes into its view's FIFO, tagged by
+        whether it came in one of our modals."""
         findui.note_inactive(view)
+        V.deactivated(view)
+
+    def on_deactivated_async(self, view):
+        """The declined-reload rule (1.5 b): the view's oldest deactivation
+        is answered here, and the async thread's id read."""
+        V.deactivated_async(view)
+
+    def on_pre_close_window(self, window):
+        """A window closing ends its close scope (F8)."""
+        V.window_closing(window)
 
     def on_post_window_command(self, window, command_name, args):
         self._seen(window, "on_post_window_command", command_name)
+        V.close_post(window, command_name)
         if command_name in ("hide_panel", "show_panel") and window:
             # T4 (#8, RF-3b): a panel closed or changed -- the gate may be
             # open now.
@@ -1882,6 +1957,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_activated_async(self, view):
         # A clone's activation is its tab's (T-wrong-3, 4): it repairs,
         # restyles (an OS switch reaches it), and Q-ACT heals its kept tab.
+        V.note_async_thread()
         viewer = V.viewer_of(view)
         if viewer:
             V.ensure_ticking()
@@ -2086,6 +2162,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             except Exception:
                 traceback.print_exc()
         gap.entries += 1
+        # The cause, read here at the pre, where the stacks still show it
+        # (RJ16e: gone by the post, 1 of 747), and carried to the last post
+        # (the declined-reload rule, 1.5). Each pre decides for itself; his
+        # wins (V9-6). It refuses nothing: only the ask after a refused
+        # save reads it.
+        gap.ours = gap.ours and V.save_cause(view, type(self))
         if fault:
             return self._refuse_unrecognised(view, gap)
         return gap
@@ -2254,8 +2336,21 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     print("PdfPane: could not write the annotations into "
                           "%s (%s) -- they are still unsaved"
                           % (os.path.basename(path), e))
-                    reason = savenet.why_unwritable(path) or "other"
+                    reason = self._failed_cause(viewer, path, e)
                     return self._refuse(view, path, reason, gap)
+
+    @staticmethod
+    def _failed_cause(viewer, path, error):
+        """The cause of a write that failed: "changed" when the save's
+        check found the file changed, or when a stat once more finds it is
+        no longer the claim (the declined-reload rule, design 2: a writer
+        made mutool fail, vF6); else what the file says
+        (savenet.why_unwritable), or "other"."""
+        if isinstance(error, R.ChangedOnDisk) or (
+                viewer is not None and viewer.claim is not None
+                and V.file_state(path) != viewer.claim):
+            return "changed"
+        return savenet.why_unwritable(path) or "other"
 
     def _protect(self, view, gap):
         """A keyed pre while its buffer's save is open (G'): a twin's (pre,
@@ -2521,6 +2616,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         target = view.file_name()
         gap.pdf = ours
+        gap.saving_as = True
         viewer = V.for_view(view)
         # C-1 and C-3 ((C), his decision 2026-10-30, F1 = (i) "allow"):
         # every Save As is the landed Save As -- onto a new file, an older
@@ -2600,7 +2696,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             sublime.status_message(message)
             # With marks, the save line says it and stays until they are
             # written (F2); with none, the message above is all there is.
-            return self._refuse(view, ours, "other", gap, named=target,
+            # A copy refused because the PDF is not the claim is "changed"
+            # (the declined-reload rule, design 2).
+            reason = "changed" if self._failed_cause(
+                viewer, ours, e) == "changed" else "other"
+            return self._refuse(view, ours, reason, gap, named=target,
                                 own=False)
         gap.kind = "save as"
         # LAST, after write_copy: the buffer's text, which is what Sublime
@@ -3145,6 +3245,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # X's end when no read-back follows (a refusal, a Save As that did
         # not land): the decoys the pre took away are laid again (C1).
         V.relay_host(keyed)
+        # The declined-reload rule (1.3): a refused save whose reason is
+        # "changed" asks, after its last post -- one record, posted, never
+        # a modal here; dropped when our own ask caused it (1.5).
+        if gap.reason == "changed" and gap.kind in ("held", "refused"):
+            try:
+                V.post_refused(keyed, gap.ours, gap.saving_as)
+            except Exception:
+                traceback.print_exc()
 
     @staticmethod
     def _attach_skipped(gap):
@@ -3256,9 +3364,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_reload(self, view):
         # Sublime reloaded the PDF into a buffer that is meant to hold one
         # line per page. Put it back before anything reads a page offset.
+        # His Reload or Revert, seen by the bytes landing, reads the file
+        # again (the declined-reload rule, 0.4): asked before the rebuild
+        # takes them out.
         viewer = V.for_view(view)
         if viewer:
+            landed = viewer.his_reload_landed()
             viewer.rebuild_buffer()
+            if landed:
+                viewer.reload()
 
     def on_revert(self, view):
         self.on_reload(view)
@@ -3307,6 +3421,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # original (15f's F1).
         V.CLOSED.add(view.id())
         V.drop_carry(view)              # a carry never taken (C-10)
+        V.view_closed(view)             # its deactivations' FIFO (V8-6)
 
 
 # --------------------------------------------------------- viewer commands
@@ -4129,6 +4244,13 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             if viewer is None:
                 return sublime.status_message(
                     "PdfPane: could not open %s" % os.path.basename(target))
+            # In the declined state it asks (Call 1); after the dialog's
+            # Reload it repeats itself, as master's on_stale does.
+            if not viewer.disk_allows(
+                    "show this line", again=False,
+                    rerun=lambda: viewer.forward_search(path, line, column,
+                                                        loud=True)):
+                return
             # loud: this is a command the user pressed, so "it cannot work
             # and here is why" belongs in front of them, not in the status
             # bar where the first round of it went unread.
@@ -4401,6 +4523,8 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception as e:
             return V.debug("highlight press carried no position: %s" % e)
+        if not viewer.disk_allows("highlight text"):
+            return
         viewer.highlight_at(x, y)
 
 
@@ -4507,6 +4631,8 @@ class PdfPaneCopyCommand(PdfPaneBase):
         if viewer is None:
             return
         if unit == "page":
+            if not viewer.disk_allows("copy text"):
+                return
             return viewer.copy_page_text(self.page_read_here(viewer, event))
         if unit == "link":
             uri = self._link_under(event)
@@ -4530,6 +4656,8 @@ class PdfPaneCopyCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception as e:
             return V.debug("copy press carried no position: %s" % e)
+        if not viewer.disk_allows("copy text"):
+            return
         viewer.copy_unit_at(x, y, unit)
 
 
@@ -4622,7 +4750,8 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
         # stack rather than in the bin, deliberately, because this entry
         # sits a few rows under "Highlight this word"; the dialog is what
         # says so at the moment it matters.
-        if not sublime.ok_cancel_dialog(
+        if not V.pdfpane_modal(
+                self.tab().buffer_id(), sublime.ok_cancel_dialog,
                 "Discard %d unsaved mark%s?\n\nThe document is not touched. "
                 "ctrl+z puts %s back."
                 % (n, "" if n == 1 else "s", "it" if n == 1 else "them"),
@@ -5411,10 +5540,15 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
         viewer = self.loaded()
         if not viewer:
             return
+        # It reads the file: asked in the declined state (Call 1), and its
+        # result kept only from the claim (the declined-reload rule, 0.2).
+        if not viewer.disk_allows("extract text") or viewer.read_refused():
+            return
         pages = (list(range(1, viewer.n_pages() + 1)) if whole
                  else [viewer.place(self.view).current_page() + 1])
         window = self.view.window()
         sublime.status_message("PdfPane: extracting text...")
+        version = viewer.version
 
         def work():
             try:
@@ -5426,6 +5560,7 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
                 error = None
             except Exception as e:
                 text, error = {}, str(e)
+            after = V.file_state(viewer.path)
             if error:
                 sublime.set_timeout(
                     lambda: sublime.status_message("PdfPane: %s" % error), 0)
@@ -5436,8 +5571,12 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
             body = pdftext.for_export("\n".join(
                 "=== page %d ===\n%s" % (n, text.get(n, "")) for n in pages))
             # His command's result: no tab made after a reload, so K-8 (F6).
-            sublime.set_timeout(lambda: self._show(window, viewer, body), 0,
-                                late_line=True)
+            sublime.set_timeout(lambda: viewer.kept_read(
+                version, after, "extracted",
+                lambda: self.view.run_command("pdf_pane_extract_text",
+                                              {"whole": whole}),
+                lambda: self._show(window, viewer, body)), 0,
+                late_line=True)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -5468,6 +5607,10 @@ class PdfPaneOpenExternalCommand(PdfPaneBase):
             sublime.status_message("PdfPane: could not open externally: %s" % e)
 
 
+class _ExportRefused(Exception):
+    """Export's refusal under the declined-reload rule: its line."""
+
+
 class PdfPaneExportPngCommand(PdfPaneBase):
     """Write the current page out as a PNG at the current zoom, in the
     document's own colours."""
@@ -5475,6 +5618,9 @@ class PdfPaneExportPngCommand(PdfPaneBase):
     def run(self, edit, path=None):
         viewer = self.loaded()
         if not viewer:
+            return
+        # Asked before the path prompt in the declined state (Call 1).
+        if not viewer.disk_allows("export a page") or viewer.read_refused():
             return
         page = viewer.place(self.view).current_page() + 1
         if path:
@@ -5490,6 +5636,7 @@ class PdfPaneExportPngCommand(PdfPaneBase):
         if not path:
             return
         sublime.status_message("PdfPane: exporting page %d..." % page)
+        version = viewer.version
 
         def work():
             try:
@@ -5503,9 +5650,18 @@ class PdfPaneExportPngCommand(PdfPaneBase):
                 png = rendered.get(page)
                 if not png:
                     raise IOError("the backend produced no image")
+                # On this thread, before the PNG is written, like with like
+                # (v5 0.2, A8): the file after the render against the claim
+                # the export started from.
+                refused = V.job_refusal(viewer, version, "exported",
+                                        "export")
+                if refused:
+                    raise _ExportRefused(refused)
                 with open(path, "wb") as f:
                     f.write(png)
                 message = "PdfPane: wrote %s" % path
+            except _ExportRefused as e:
+                message = str(e)
             except Exception as e:
                 message = "PdfPane: export failed: %s" % e
             # The PNG is written (or not) already: a late delivery says what
@@ -5581,6 +5737,14 @@ def plugin_loaded(handoff=None):
             take(handoff.get(name))
         except Exception:
             traceback.print_exc()
+    # The asks the generation before left pending, from their mirror, before
+    # any _loaded erases it (the declined-reload rule, V9-4): a plugin
+    # reload only, which hands its tabs over.
+    try:
+        V.take_pending_asks(handoff.get("views") if "views" in handoff
+                            else None)
+    except Exception:
+        traceback.print_exc()
 
     # Only if there is something to rebuild. Discovery is several
     # subprocesses -- up to four wsl.exe spawns on Windows, each able to cold

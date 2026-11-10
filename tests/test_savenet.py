@@ -760,6 +760,12 @@ class TestStatusLine(unittest.TestCase):
                   "folder -- nothing was written",
         "writable now": "PdfPane: thesis.pdf is writable now -- save again "
                         "to write your marks",
+        # The declined-reload rule (design 2): the PDF is not the file the
+        # tab read. No count, as its design says it; Reload works from a
+        # clone too, and there is no "changed" without a Viewer.
+        "changed": "PdfPane: thesis.pdf changed on disk since this tab read "
+                   "it -- your marks were not written; PdfPane: Reload, then "
+                   "save",
     }
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
@@ -792,8 +798,9 @@ class TestStatusLine(unittest.TestCase):
         """Row 38: the verb agrees with the count, in every line that
         counts."""
         for reason in savenet.REASONS:
-            if reason == "writable now":
-                continue        # no count: the design's words (14.23.17.1)
+            if reason in ("writable now", "changed"):
+                continue        # no count: the designs' words (14.23.17.1;
+                #                 changed-on-disk design 2)
             for opened in (True, False):
                 one = savenet.status_line(reason, 1, "thesis.pdf",
                                           opened=opened)
@@ -862,7 +869,8 @@ class TestStatusLine(unittest.TestCase):
         for reason, line in self.NO_VIEWER.items():
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False), line, reason)
-        for reason in ("not open", "loading", "noroom", "writable now"):
+        for reason in ("not open", "loading", "noroom", "writable now",
+                       "changed"):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False),
                 self.TABLE[reason], reason)

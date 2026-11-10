@@ -564,11 +564,12 @@ REMEDIES = {
 REMEDIES["other"] = REMEDIES["denied"]
 
 # The reasons a line can be for: the two present states ("not open",
-# "loading"), "noroom", the causes a save attempt found, and "writable
-# now": a refusal that found the PDF read-only, whose cause re-read after
-# its hold was released finds nothing (W's Overwrite cleared the attribute,
-# R29; design 14.23.17.1).
-REASONS = (("not open", "loading", "noroom", "writable now")
+# "loading"), "noroom", the causes a save attempt found, "writable now": a
+# refusal that found the PDF read-only, whose cause re-read after its hold
+# was released finds nothing (W's Overwrite cleared the attribute, R29;
+# design 14.23.17.1), and "changed": the PDF is not the file the tab read
+# (the declined-reload rule, design 2).
+REASONS = (("not open", "loading", "noroom", "writable now", "changed")
            + tuple(sorted(FOUND)))
 
 
@@ -597,6 +598,11 @@ def status_line(reason, n, name, here=True, opened=True):
         # The design's words exactly (R32 reads them), with no count.
         return ("PdfPane: %s is writable now -- save again to write your "
                 "marks" % name)
+    if reason == "changed":
+        # The declined-reload rule's words (design 2), with no count (his
+        # decision of 2026-11-08); Reload works from a clone too.
+        return ("PdfPane: %s changed on disk since this tab read it -- your "
+                "marks were not written; PdfPane: Reload, then save" % name)
     cause = reason if reason in FOUND else "other"
     with_viewer, without = REMEDIES[cause]
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"

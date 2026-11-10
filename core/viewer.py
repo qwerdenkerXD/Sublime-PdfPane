@@ -53,6 +53,7 @@ import sublime_plugin
 
 from . import host as sublime
 from . import overlay
+from . import declined
 from . import pdftext
 from .layout import Layout, next_index_chunk, page_priority
 from . import savenet
@@ -1219,7 +1220,7 @@ def reader_state(view):
 
 
 def write_pending(backend, path, password, marks, author, edit_mode,
-                  runner=None, w1=True):
+                  runner=None, w1=True, expect=None):
     """Write pending `marks` into the PDF at `path`: ONE mutool run, its
     removals, then its note edits, then its additions, then one
     incremental save (backend.apply_annotations; design 14.23.15.3).
@@ -1242,7 +1243,8 @@ def write_pending(backend, path, password, marks, author, edit_mode,
 
     `runner` is a print job's KillableRunner, so a Cancel kills this run
     too (W-7); None is run()'s. `w1` False is the print's: its chain never
-    takes W1's tail rule.
+    takes W1's tail rule. `expect`, the tab's claim, is W1's check inside
+    its hold (the declined-reload rule, design 2); the print passes none.
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
     "claim"). Returns (written, edits, changed, done): what the save
@@ -1279,12 +1281,13 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     claim = edit_mode == "claim" or not author
     edits = [(m.annot, m.text if claim else _edited_by(m.text, author))
              for m in noted]
+    checked = {"expect": expect} if expect is not None else {}
     done = backend.apply_annotations(
         path, removals=[(m.annot, base(m)) for m in going],
         edits=[(m.annot, text, base(m)) for m, (_a, text)
                in zip(noted, edits)],
         additions=[m.annot for m in coming], password=password,
-        author=author, claim=claim, runner=runner, w1=w1)
+        author=author, claim=claim, runner=runner, w1=w1, **checked)
     done.sent = {"remove": going, "edit": noted, "add": coming}
     done.dropped = dropped
     written = len(done.removed) + len(done.changed) + len(done.added)
@@ -1952,10 +1955,48 @@ class Viewer:
         # on_navigate that follows it: that callback must not focus again.
         self._press_focused = False
         self.generation = 0         # bumped to invalidate in-flight renders
-        self.mtime = 0.0
+        # THE CLAIM (the declined-reload rule, design 0.1): the file this
+        # tab's document is of, (mtime_ns, size), and a counter, as ONE
+        # tuple (claim_gen, claim): taken just before the read that builds
+        # the layout (a load, a reload), after our own save, and at Save As
+        # on its target. Every reader takes it at its start and keeps its
+        # result only while it is still the version, and the file still
+        # the claim (0.2).
+        self.version = (0, None)
+        self.claim_by_save = False
+        # What poll's tick last decided (0.3): (state, seen), the state one
+        # of declined.STATES and `seen` the file_state it was decided on.
+        # Every transition sets seen, starting from the claim.
+        self.disk = (declined.CLAIMED, None)
+        # An outside change a reader saw (same claim_gen): nothing starts
+        # until the next decide (0.2). Every decide clears it, and so does
+        # _reloaded.
+        self.paused = False
+        # The reads gate, a plain attribute the workers read under their
+        # locks: the state is claimed and not paused.
+        self.reads_open = True
+        # The kinds a drop outside `claimed` set absent, started at the
+        # edge into it (v9 0.2).
+        self.rearm = set()
+        # The file_state a reload last failed on, and why: step 5 never
+        # retries it (0.3).
+        self.failed_at = None
+        self.failed_why = None
+        # (file_state, complete) of the last completeness read: poll's
+        # tick reads it again only when the file moved (v5 0.3).
+        self._complete_seen = (None, True)
+        # A carried build whose renderer.py is not this one: it reloads at
+        # the next complete tick (v5 0.1, the renderer arm).
+        self._renderer_stale = False
+        # The stored identity, read before start() claims (0.5): what the
+        # restart, hand-over and adoption arm of the warning compares.
+        self._stored_identity = None
+        # Run once after the next successful reload: forward search, which
+        # repeats itself after a dialog's Reload (v4 1.1).
+        self._after_reload = []
         # What the file is -- savenet.identity() -- so a rename under the
-        # tab can be followed: recorded by stat(), from the first one in
-        # start() on. See follow_rename.
+        # tab can be followed: recorded at every claim, and at start(). See
+        # follow_rename.
         self.identity = None
         self.warning = ""
         self.last_extent = None
@@ -2181,16 +2222,31 @@ class Viewer:
         """
         if sublime.retired:
             return made_late(self.path)
+        settings = self.view.settings()
+        # The record a restart, a hand-over or an adoption compares its new
+        # claim with, read before anything here claims (0.5).
+        self._stored_identity = savenet.identity_of_text(
+            settings.get("pdf_pane_identity"))
+        # A Viewer's birth: a hot-exit-restored declined setting never
+        # outlives a restart (v4 0.4). A carried declined tab sets it again.
+        settings.erase("pdf_pane_disk_changed")
         if self._start_carried(carried, on_ready, on_error):
             return
-        self.stat()
+        # The identity alone, in memory, so a tab renamed while it is still
+        # loading can be followed; the claim is the read's (0.1).
+        st = _stat(self.path)
+        if st is not None:
+            self.identity = savenet.identity(st)
         self.say("pdfpane",
                  "PdfPane: loading %s..." % os.path.basename(self.path))
         gen = self.generation
 
         def work():
             boxes, warning, error, locked = None, "", None, False
-            stamp = file_state(self.path)       # before the read (C-5')
+            # Just before the read that builds the layout: the claim (0.1),
+            # and C-5''s stamp, from one stat.
+            st = _stat(self.path)
+            stamp = _state_of(st)
             try:
                 boxes = self.backend.geometry(self.path,
                                               password=self.password)
@@ -2207,7 +2263,7 @@ class Viewer:
                 error = str(e)
             sublime.set_timeout(
                 lambda: self._loaded(gen, boxes, warning, error, locked,
-                                     on_ready, on_error, stamp), 0)
+                                     on_ready, on_error, stamp, st), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -2215,12 +2271,16 @@ class Viewer:
         """C-5', the carried build: a reload's boxes for this tab lay it out
         at once, and no file is read -- a PDF a build is writing is never
         read half-written (midwrite: a geometry read then closed tabs), and
-        the first frame is the old one's. If the file is not the one they
-        were read from, or renderer.py is not the one that read them, or no
-        stamp came with them, the change mark is set exactly as for a
-        changed file: poll's reload, which waits for a complete file and
-        never closes a tab, reads the geometry and the annotations again.
-        True if it built."""
+        the first frame is the old one's.
+
+        It claims what the generation before claimed, with its claim_gen
+        and its state (v5 0.1, A4). A declined tab stays declined: the
+        boxes, nothing drawn yet and nothing read, the line and the
+        setting. A claimed tab whose claim is not the file is decided by
+        poll's tick like any change (reload_on_change and B). The renderer
+        arm stays: a renderer.py other than the one that read the boxes
+        reloads at the next complete tick, and waits for the Reload in the
+        declined state. True if it built."""
         try:
             boxes = [R.PageBox(*box)
                      for box in (carried or {}).get("boxes") or ()]
@@ -2235,16 +2295,27 @@ class Viewer:
             # PdfPane is off): the file is read, and asks for it (S-7).
             return False
         stamp = carried.get("stamp")
+        stamp = tuple(stamp) if stamp else None
+        # The boxes' own file is what this tab shows: their stamp is the
+        # claim (the same form; equal to the carried claim but for a claim
+        # that moved without a read, which nothing makes any more).
+        claim = stamp or carried.get("claim")
+        claim = tuple(claim) if claim else None
+        try:
+            claim_gen = int(carried.get("claim_gen") or 0)
+        except (TypeError, ValueError):
+            claim_gen = 0
+        state = carried.get("disk")
         self._loaded(self.generation, boxes, "", None, False, on_ready,
-                     on_error, stamp)
-        if stamp is None or stamp != file_state(self.path) \
-                or RENDERER_STAMP is None \
+                     on_error, stamp, None,
+                     carried=(claim_gen, claim, state))
+        if RENDERER_STAMP is None \
                 or carried.get("renderer") != RENDERER_STAMP:
-            self.mtime = 0.0
+            self._renderer_stale = True
         return True
 
     def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error,
-                stamp=None):
+                stamp=None, claim_st=None, carried=None):
         if gen != self.generation or not self.view.is_valid():
             return
         self.locked = locked
@@ -2274,7 +2345,15 @@ class Viewer:
         self.zoom = max(0.1, min(
             float(self.view.settings().get("pdf_pane_zoom") or 1.0), 8.0))
         self.invert = self._initial_invert()
-        self.stat()
+        # The mirror of a pending ask is the generation before's; this one
+        # took it at plugin_loaded (rule 7, V9-4).
+        self.view.settings().erase(ASK_PENDING)
+        if carried is not None:
+            self._claim_carried(*carried)
+        else:
+            # The claim is the stat just before the read (0.1): a change
+            # during the read is the next tick's, never swallowed.
+            self._claim(claim_st)
         self.refresh_placeholder()
         self.apply_width()
         self.write_buffer()
@@ -2319,6 +2398,10 @@ class Viewer:
         # it. One pass, like the two above.
         self.start_outline()
         self._load_pending()
+        if carried is None:
+            # A restart, a hand-over or an adoption: the file this tab read
+            # last, field by field, against the one it reads now (0.5, V1).
+            self._warn_at_load()
         # A save refused because this tab could not write yet has its reason
         # gone now: the next save writes the marks. Any other line is
         # rewritten: its remedy has a Viewer to write with now (K3e).
@@ -2357,6 +2440,44 @@ class Viewer:
         if on_ready:
             on_ready()
 
+    # -- the one warning (design 0.5) --------------------------------------
+
+    def _marks_to_warn(self):
+        """The marks a changed file can move or drop: pending ones, or ones
+        this tab wrote that fit the file it read (`made` minus `unfit`)."""
+        return bool(self.pending) or any(
+            identity(annot) not in self.unfit for annot in self.made)
+
+    def _warn(self):
+        """The one warning, in the console and the window's status message,
+        once per set of marks: `pdf_pane_warned` is set here, and cleared
+        when a mark is added, redone or newly written."""
+        own = self.view.settings()
+        if own.get("pdf_pane_warned"):
+            return
+        own.set("pdf_pane_warned", True)
+        line = declined.warning_line(self.path)
+        print(line)
+        try:
+            window = self.view.window() or sublime.active_window()
+            if window is not None:
+                window.status_message(line)
+        except Exception:
+            traceback.print_exc()
+
+    def _warn_at_load(self):
+        """A new Viewer's load (a restart, a hand-over, an adoption): the
+        stored identity, read before start() claimed, against the new claim
+        -- like with like, its last two fields (st_size, st_mtime_ns)
+        against the claim's (mtime_ns, size), never dev or inode (V1) --
+        with the mirror of pending marks not empty."""
+        stored, claim = self._stored_identity, self.claim
+        if stored is None or claim is None \
+                or not self.view.settings().get("pdf_pane_pending"):
+            return
+        if (stored[3], stored[2]) != tuple(claim):
+            self._warn()
+
     def _initial_invert(self):
         """Inversion is per-tab, but seeded from the setting.
 
@@ -2380,31 +2501,172 @@ class Viewer:
         r, g, b = parse_color(style.get("background"))
         return (r + g + b) / 3.0 < 110
 
-    def stat(self):
-        """Claim the file as it is now: its mtime, which poll() compares,
-        and its identity, which follow_rename() compares. Every place that
-        knows the file changed under us calls this -- the load, poll's
-        reload claim, the flush's claim -- or a rename after that change is
-        not followed. A file that cannot be read keeps the last identity."""
+    def stat(self, by_save=False):
+        """Claim the file as it is now (0.1): our own save's post-write
+        claim (`by_save`), and Save As's on its target, with nothing
+        compared."""
+        self._claim(_stat(self.path), by_save)
+
+    @property
+    def claim(self):
+        """The file this tab's document is of, (mtime_ns, size), or None."""
+        return self.version[1]
+
+    @property
+    def claim_gen(self):
+        return self.version[0]
+
+    def _claim(self, st, by_save=False):
+        """Claim the file `st` describes (an os.stat_result, or None for
+        one that was not there): the version moves -- claim_gen bumped, the
+        claim and its counter replaced as one tuple -- and the state is
+        `claimed` on it (`gone` for none). The identity, which
+        follow_rename compares, comes from the same stat, and goes on the
+        view only here (0.1, A one-liner): the stored record is the claim,
+        which a restart compares (0.5)."""
+        claim = _state_of(st)
+        self.version = (self.version[0] + 1, claim)
+        # Whether our own save made this claim: Export's and Print's line
+        # say "was saved" for that, "changed on disk" for anything else.
+        self.claim_by_save = bool(by_save)
+        if st is not None:
+            self.identity = savenet.identity(st)
+            # On the view, which the session keeps (Sublime's state, as
+            # pdf_pane_page is): a restart, whose new Viewer has recorded
+            # nothing, still follows a rename it restored (14.23.17.18 L).
+            # As strings, every digit kept (savenet.identity_text). Never a
+            # raise: every open comes through here.
+            try:
+                if self.view.is_valid():
+                    self.view.settings().set(
+                        "pdf_pane_identity",
+                        savenet.identity_text(self.identity))
+            except Exception as e:
+                print("PdfPane: could not keep the identity of %s on its "
+                      "tab (%s)" % (os.path.basename(self.path), e))
+        self.failed_at = self.failed_why = None
+        self._enter(declined.CLAIMED if claim is not None
+                    else declined.GONE, claim)
+
+    def _claim_carried(self, claim_gen, claim, state):
+        """The claim of the generation before this one, its counter and its
+        state (v5 0.1): declined stays declined; anything else is claimed on
+        the carried claim, and poll's tick decides a file that is not it."""
+        self.version = (max(claim_gen, self.version[0]), claim)
+        if self.identity is None and self._stored_identity is not None:
+            self.identity = self._stored_identity
+        if state == declined.CHANGED and claim is not None:
+            self._enter(declined.CHANGED, file_state(self.path))
+        else:
+            self._enter(declined.CLAIMED if claim is not None
+                        else declined.GONE, claim)
+
+    # -- the declined-reload rule: the state (design 0.3, 0.4) -------------
+
+    def _enter(self, state, seen):
+        """The one transition: `state` decided on the file `seen`. Sets
+        `seen` (every transition does, D9), clears `paused` (every decide
+        does), opens or closes the reads gate, writes or erases the held
+        line and the keymap's setting, and on the edge into `claimed` runs
+        `rearm` and wakes both workers (v5 0.2)."""
+        was_open = self.reads_open
+        self.disk = (state, seen)
+        self.paused = False
+        self.reads_open = state == declined.CLAIMED
+        self._say_disk()
+        if self.reads_open and not was_open:
+            self._reads_resumed()
+
+    def _say_disk(self):
+        """The declined state's line and setting on every view of the
+        buffer, a clone included; gone at every exit (0.4)."""
+        state = self.disk[0]
+        line = None
+        if state == declined.CHANGED:
+            line = (declined.failed_line(self.path, self.failed_why)
+                    if self.failed_why is not None
+                    and self.disk[1] == self.failed_at
+                    else declined.disk_line(self.path))
+        elif state == declined.GONE:
+            line = declined.gone_line(self.path)
         try:
-            st = os.stat(self.path)
-        except OSError:
-            self.mtime = 0.0
+            for place in self.live_places():
+                self._say_disk_on(place.view, line)
+        except Exception:
+            traceback.print_exc()
+
+    def _say_disk_on(self, view, line):
+        if not view.is_valid():
             return
-        self.mtime = st.st_mtime
-        self.identity = savenet.identity(st)
-        # And on the view, which the session keeps (Sublime's state, as
-        # pdf_pane_page is): a restart, whose new Viewer has recorded
-        # nothing, still follows a rename it restored (14.23.17.18 L). As
-        # strings, every digit kept (savenet.identity_text). Never a raise:
-        # every open comes through here first.
-        try:
-            if self.view.is_valid():
-                self.view.settings().set(
-                    "pdf_pane_identity", savenet.identity_text(self.identity))
-        except Exception as e:
-            print("PdfPane: could not keep the identity of %s on its tab (%s)"
-                  % (os.path.basename(self.path), e))
+        if line is None:
+            view.erase_status(declined.DISK_STATUS)
+        else:
+            view.set_status(declined.DISK_STATUS, line)
+        if self.disk[0] == declined.CHANGED:
+            view.settings().set("pdf_pane_disk_changed", True)
+        else:
+            view.settings().erase("pdf_pane_disk_changed")
+
+    def _reads_resumed(self):
+        """The edge into `claimed` and not paused (v5 0.2): what a drop
+        outside `claimed` set absent is started, and both workers wake."""
+        kinds, self.rearm = self.rearm, set()
+        for kind in sorted(kinds):
+            start = {"links": self.start_links, "annots": self.start_annots,
+                     "outline": self.start_outline}.get(kind)
+            if start is not None:
+                start()
+        self._wake_workers()
+
+    def _wake_workers(self):
+        """Both workers, under their locks."""
+        with self.cond:
+            self._wake = True
+            self.cond.notify()
+        with self.text_cond:
+            self._text_wake = True
+            self.text_cond.notify()
+
+    def _pause(self):
+        """A reader saw the file move under the same claim_gen: nothing
+        starts until the next decide (0.2). Only poll's tick decides."""
+        self.paused = True
+        self.reads_open = False
+
+    def reading_state(self):
+        """What an explicit action meets (v4 1.1, v5 0.2): None when it may
+        read, else the state that stops it -- "changed", "writing",
+        "reloading", "gone" or "paused"."""
+        state = self.disk[0]
+        if state != declined.CLAIMED:
+            return state
+        return "paused" if self.paused else None
+
+    def decide(self, now, complete, claim_gen, st=None):
+        """Poll's tick, on the UI thread (0.3). A `claim_gen` that is not
+        the current one is a stat taken before our own save or a reload
+        claimed: ignored. `st`, the tick's stat: what the file is, which
+        follow_rename compares, follows the file as master's poll did --
+        in memory only, never a claim, never the view's record (0.1)."""
+        if self._closed or claim_gen != self.version[0] \
+                or self.disk[0] == declined.RELOADING:
+            return
+        if st is not None:
+            self.identity = savenet.identity(st)
+        own = self.view.settings()
+        asks = bool(own.get("reload_file_on_change", True)) and (
+            self.view.is_dirty()
+            or bool(own.get("always_prompt_for_file_reload", False)))
+        verdict = declined.decide(
+            self.claim, now, complete, asks,
+            bool(settings().get("reload_on_change", True)), self.failed_at)
+        if verdict == declined.RELOAD:
+            return self.reload()
+        if verdict == declined.CLAIMED and self._renderer_stale and complete:
+            # The renderer arm (v5 0.1): boxes another renderer.py read are
+            # read again once the file is complete.
+            return self.reload()
+        self._enter(verdict, now)
 
     @property
     def open_panels(self):
@@ -2545,6 +2807,13 @@ class Viewer:
                 or view.settings().get("pdf_pane_path") or not live(view):
             return None
         place = self.places[view.id()] = Place(self, view, False)
+        # A clone made during the declined state: its line and its setting
+        # with its Place (v3 vU9, D23).
+        if self.disk[0] in (declined.CHANGED, declined.GONE):
+            try:
+                self._say_disk()
+            except Exception:
+                traceback.print_exc()
         return place
 
     def live_places(self):
@@ -2756,6 +3025,10 @@ class Viewer:
         self._repairing = False
         if self.buffer_is_ours():
             return False
+        # His Reload in Sublime's own box, or a Revert, is seen by the PDF's
+        # bytes landing (the declined-reload rule, 0.4; v1.1 2.6): asked
+        # before the repair takes them out.
+        landed = self.his_reload_landed()
         # After a completed save this is the read-back's expected end, not
         # damage: Sublime read the PDF back into the buffer (v3.12, VI), and
         # its bytes are taken out here.
@@ -2764,7 +3037,38 @@ class Viewer:
              if read_back_in_flight(self.view) else
              "the buffer of %s is not one line per page any more")
             % os.path.basename(self.path), relay=True)
+        if landed:
+            self.reload()
         return True
+
+    def his_reload_landed(self):
+        """Did his answer in Sublime's own "changed on disk" box -- Reload --
+        or a File > Revert just put the PDF's bytes into the buffer (v1.1
+        2.6; his Q2, "Sublime's answer decides")? The buffer begins with
+        the PDF's bytes (%PDF as text, 2550 4446 in a Hexadecimal view; the
+        cheap substr keeps an Edit > Undo splice out), no save's read-back
+        is in flight, Sublime asks for this tab (its reload_file_on_change
+        on, and marks in it or always_prompt_for_file_reload on), the file
+        is not the claim, and it is complete. Anything else is the existing
+        repair only: a clean tab's silent reload is not a Reload request.
+        Asked on the UI thread, where a read lands."""
+        try:
+            if read_back_in_flight(self.view):
+                return False
+            own = self.view.settings()
+            if not own.get("reload_file_on_change", True):
+                return False
+            if not (self.view.is_dirty() or self.pending
+                    or own.get("always_prompt_for_file_reload", False)):
+                return False
+            head = self.view.substr(sublime.Region(0, 9))
+            if not (head.startswith("%PDF") or head.startswith("2550 4446")):
+                return False
+            return file_state(self.path) != self.claim \
+                and complete_on_disk(self.path)
+        except Exception:
+            traceback.print_exc()
+            return False
 
     def _rewrite_buffer(self, why, relay=False):
         """Write the buffer again: Sublime read the PDF back into it after a
@@ -3685,6 +3989,10 @@ class Viewer:
         from 1147 ms to 461 ms that way, and the prefetch costs the same
         total either way.
         """
+        # Nothing reads unless the state is `claimed` and not paused (0.2):
+        # a plain attribute, no stat.
+        if not self.reads_open:
+            return []
         missing = [p for p in self.wanted
                    if p not in self.cache and p not in self.failed
                    and p not in self.inflight]
@@ -3710,18 +4018,13 @@ class Viewer:
                 batch = self._next_batch()
                 gen, width, invert = self.generation, self.width, self.invert
                 tint = self.tint
+                # The version this batch reads (0.2): deliver keeps it only
+                # if it is still the version and the file still the claim.
+                version = self.version
             if not batch:
                 continue
 
             data, error, reasons = {}, None, {}
-            # The file as it was when this batch started. deliver() rejects
-            # the result if it has moved since -- a LaTeX build rewrites the
-            # PDF in place, and a batch that begins mid-write renders pages
-            # from a document that never existed.
-            try:
-                started = os.path.getmtime(self.path)
-            except OSError:
-                started = None
             try:
                 if tint is not None:
                     rendered = self.backend.render_tinted(
@@ -3740,6 +4043,11 @@ class Viewer:
                 reasons = dict(getattr(rendered, "reasons", None) or {})
             except Exception as e:
                 error = str(e)
+            # One stat after the read, here on the worker, never on the UI
+            # thread (0.2): a LaTeX build rewrites the PDF in place, and a
+            # batch that read mid-write renders pages from a document that
+            # never existed.
+            after = file_state(self.path)
             # Every one of these is bound as a default argument, gen/width/
             # invert included. They are locals of this loop, so a closure over
             # them would read whatever the *next* iteration had already
@@ -3748,8 +4056,8 @@ class Viewer:
             # a render made at the old width or the old inversion as current.
             sublime.set_timeout(
                 lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data,
-                e=error, m=started, r=reasons:
-                self.deliver(g, w, iv, t, b, d, e, m, r), 0)
+                e=error, v=version, a=after, r=reasons:
+                self.deliver(g, w, iv, t, b, d, e, v, a, r), 0)
             # Re-check immediately: the batch is out of the picture as far as
             # _next_batch is concerned (it is in `inflight`), so the worker can
             # start the next one without waiting for the delivery to land.
@@ -3757,10 +4065,11 @@ class Viewer:
                 self._wake = True
 
     def deliver(self, gen, width, invert, tint, batch, data, error,
-                mtime=None, reasons=None):
+                version=None, after=None, reasons=None):
         # Under the lock so that the worker, which reads these three
         # collections while deciding what to render next, never sees a batch
         # half-retired.
+        dropped = None
         with self.cond:
             self.inflight.difference_update(batch)
             # tint is part of the identity of a raster, exactly as width and
@@ -3768,18 +4077,19 @@ class Viewer:
             # as wrong as one rendered at the previous width.
             stale = (gen != self.generation or width != self.width
                      or invert != self.invert or tint != self.tint)
-            # And a raster read from a file that has changed since is stale
-            # too, whatever its width says. A LaTeX build rewrites the PDF in
-            # place; a batch that started while pdflatex was half way through
-            # renders whatever was on disk at that moment and cached it as
-            # current, so the tab could hold pages from a document that never
-            # existed. poll() sees the mtime move and reloads, but only after
-            # these pages have been shown.
-            if not stale and mtime is not None:
-                try:
-                    stale = os.path.getmtime(self.path) != mtime
-                except OSError:
-                    stale = True
+            # And a raster read from another file than the claim is stale
+            # too, whatever its width says (0.2): after master's own gates,
+            # the version it read must still be the version, and the file
+            # after its read the claim. A claim_gen that moved (our save, a
+            # reload) is only a re-ask: a render in flight at ctrl+s never
+            # caches a raster without the mark just saved (vF5). A file
+            # that moved under the same claim_gen pauses reads until poll's
+            # tick decides: nothing of the new file is drawn beside the old.
+            if not stale and version is not None and version[0]:
+                if version != self.version:
+                    stale, dropped = True, "claim_gen"
+                elif after != version[1]:
+                    stale, dropped = True, "moved"
             if not stale:
                 self.cache.update(data)
                 for page in data:
@@ -3800,6 +4110,11 @@ class Viewer:
                 for page in lost:
                     self._html.pop(page, None)
                     self.stale.pop(page, None)
+        if dropped == "moved":
+            self._pause()
+        elif dropped == "claim_gen":
+            # The page left `inflight` and is not cached: asked again.
+            self._wake_workers()
         if stale or not self.view.is_valid():
             return
 
@@ -3924,7 +4239,13 @@ class Viewer:
         The order is the point. An interactive find-next must not queue
         behind a background chunk, and the index must not queue behind the
         prefetch of pages the reader can already see.
+
+        Nothing starts unless the state is `claimed` and not paused (0.2):
+        the queues keep what they hold until reads resume. An XML job
+        carries the queue it came from, so a drop puts it back there.
         """
+        if not self.reads_open:
+            return None
         if self._xml_solo:
             # One page, and ahead of everything: a walk is parked on the
             # batch these were split out of, and re-batching them here would
@@ -3932,12 +4253,12 @@ class Viewer:
             pages = self._xml_solo[:1]
             del self._xml_solo[:1]
             self._xml_inflight.update(pages)
-            return ("xml", pages)
+            return ("xml", pages, "solo")
         if self._xml_urgent:
             pages = self._xml_urgent[:XML_BATCH]
             del self._xml_urgent[:len(pages)]
             self._xml_inflight.update(pages)
-            return ("xml", pages)
+            return ("xml", pages, "urgent")
         if self._links_want:
             self._links_want = False
             return ("links",)
@@ -3956,7 +4277,7 @@ class Viewer:
             pages = self._xml_want[:XML_BATCH]
             del self._xml_want[:len(pages)]
             self._xml_inflight.update(pages)
-            return ("xml", pages)
+            return ("xml", pages, "want")
         return None
 
     def _run_text(self):
@@ -3978,6 +4299,7 @@ class Viewer:
                 job = self._next_text_job()
                 doc_gen, search_gen = self.doc_gen, self.search_gen
                 query, flags = self._text_query, self._text_flags
+                version = self.version      # what this job reads (0.2)
             if not job:
                 continue
 
@@ -3998,10 +4320,12 @@ class Viewer:
                     payload = self._read_hits(job[1], query, flags)
             except Exception as e:
                 error = str(e) or e.__class__.__name__
+            after = file_state(self.path)   # one stat after the read (0.2)
 
             sublime.set_timeout(
-                lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error:
-                    self.deliver_text(g, s, j, p, e), 0)
+                lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error,
+                v=version, a=after:
+                    self.deliver_text(g, s, j, p, e, v, a), 0)
             with self.text_cond:
                 self._text_wake = True
 
@@ -4045,8 +4369,13 @@ class Viewer:
                           [pdftext.hit_rects(page, hit) for hit in hits])
         return out
 
-    def deliver_text(self, doc_gen, search_gen, job, payload, error):
-        """UI thread. Everything that touches the session happens here."""
+    def deliver_text(self, doc_gen, search_gen, job, payload, error,
+                     version=None, after=None):
+        """UI thread. Everything that touches the session happens here.
+
+        Master's own gates first -- doc_gen, then for each kind its own
+        (`_annots_gen`, `search_gen`) -- and then the declined-reload rule's
+        (0.2, _text_kept): the version it read, and the file after it."""
         if doc_gen != self.doc_gen or not self.view.is_valid():
             # Whatever was in flight describes a document that is gone. The
             # link pass has to be re-armed or start_links() would decline
@@ -4065,7 +4394,8 @@ class Viewer:
         # threw the links away, left links_state at "reading" so nothing
         # retried, and silently cost the tab every hotspot until a reload.
         if job[0] == "links":
-            self._deliver_links(payload, error)
+            if self._text_kept(job, version, after):
+                self._deliver_links(payload, error)
             return
 
         # Same reasoning: an annotation belongs to the document, not to a
@@ -4075,13 +4405,15 @@ class Viewer:
         # is dropped, and the later read's delivery is the one validated
         # (M3), or it would hide what the flush just booked.
         if job[0] == "annots":
-            if job[1] == self._annots_gen:
+            if job[1] == self._annots_gen \
+                    and self._text_kept(job, version, after):
                 self._deliver_annots(payload, error)
             return
 
         # And an outline belongs to the document too.
         if job[0] == "outline":
-            self._deliver_outline(payload, error)
+            if self._text_kept(job, version, after):
+                self._deliver_outline(payload, error)
             return
 
         # Neither does an index chunk: it describes the DOCUMENT, which is
@@ -4092,7 +4424,8 @@ class Viewer:
         # inverse search with it, which then answered "reading the text --
         # try again in a moment" forever.
         if job[0] == "index":
-            self._deliver_index(job[1], job[2], payload, error)
+            if self._text_kept(job, version, after):
+                self._deliver_index(job[1], job[2], payload, error)
             return
 
         # A query the user has moved on from must not record its hits into
@@ -4104,7 +4437,59 @@ class Viewer:
                     self._xml_inflight.difference_update(job[1])
             return
 
-        self._deliver_hits(job[1], payload, error)
+        if self._text_kept(job, version, after):
+            self._deliver_hits(job[1], payload, error)
+
+    def _text_kept(self, job, version, after):
+        """Keep a text job's result: the version it read is still the
+        version, and the file after its read the claim (0.2). Otherwise the
+        result is thrown away and the job asked again:
+
+          * `claim_gen` moved (our own save) and the state is `claimed`:
+            at once, here (v9 0.2, V2) -- links and outline set absent and
+            started, the index chunk queued again, XML pages back on the
+            queue they came from, each through what wakes the worker;
+          * anywhere else -- a file that moved under the same claim_gen,
+            which pauses reads, or a drop outside `claimed` -- the kinds go
+            into `rearm`, and the chunk and the pages back on their queues
+            without a wake: the edge into `claimed` starts and wakes them.
+        """
+        if version is None or not version[0] or (
+                version == self.version and after == version[1]):
+            return True
+        moved = version == self.version
+        if moved:
+            self._pause()
+        again = not moved and self.disk[0] == declined.CLAIMED \
+            and not self.paused
+        kind = job[0]
+        if kind in ("links", "annots", "outline"):
+            setattr(self, kind + "_state", "absent")
+            if again:
+                {"links": self.start_links, "annots": self.start_annots,
+                 "outline": self.start_outline}[kind]()
+            else:
+                self.rearm.add(kind)
+        elif kind == "index":
+            with self.text_cond:
+                self._index_taken = None
+                if not again and self._index_want is None:
+                    self._index_want = (job[1], job[2])
+            if again:
+                self._queue_index_chunk()
+        elif kind == "xml":
+            origin = {"solo": self._xml_solo, "urgent": self._xml_urgent,
+                      "want": self._xml_want}.get(
+                          job[2] if len(job) > 2 else "want")
+            with self.text_cond:
+                self._xml_inflight.difference_update(job[1])
+                for page in job[1]:
+                    if page not in origin:
+                        origin.append(page)
+                if again:
+                    self._text_wake = True
+                    self.text_cond.notify()
+        return False
 
     def _deliver_index(self, lo, hi, pages, error):
         with self.text_cond:
@@ -4428,7 +4813,9 @@ class Viewer:
             return self._set_sync_status(
                 "PdfPane: the %s backend cannot write annotations"
                 % self.backend.name)
-        gen = self.doc_gen
+        if self.read_refused():
+            return
+        gen, version = self.doc_gen, self.version
         self._set_sync_status("PdfPane: looking for the word...", hold=True)
 
         def work():
@@ -4442,7 +4829,11 @@ class Viewer:
                 error = None
             except Exception as e:
                 word, error = None, str(e) or e.__class__.__name__
-            self._post(gen, lambda: self._highlight_done(page, word, error))
+            after = file_state(self.path)
+            self._post(gen, lambda: self.kept_read(
+                version, after, "highlighted",
+                lambda: self.highlight_at(x, y),
+                lambda: self._highlight_done(page, word, error)))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -4494,7 +4885,9 @@ class Viewer:
             return self._set_sync_status(
                 "PdfPane: the %s backend cannot read a page's text"
                 % self.backend.name)
-        gen = self.doc_gen
+        if self.read_refused():
+            return
+        gen, version = self.doc_gen, self.version
         self._set_sync_status("PdfPane: reading the text...", hold=True)
 
         def work():
@@ -4517,7 +4910,11 @@ class Viewer:
                 error = None
             except Exception as e:
                 found, error = None, str(e) or e.__class__.__name__
-            self._post(gen, lambda: self._copy_done(unit, found, error))
+            after = file_state(self.path)
+            self._post(gen, lambda: self.kept_read(
+                version, after, "copied",
+                lambda: self.copy_unit_at(x, y, unit),
+                lambda: self._copy_done(unit, found, error)))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -4533,8 +4930,10 @@ class Viewer:
         `page`: a clone's, which reads elsewhere (design 2.6).
         """
         page = self.tab_place.current_page() if page is None else page
+        if self.read_refused():
+            return
         self._set_sync_status("PdfPane: reading page %d..." % (page + 1), hold=True)
-        gen = self.doc_gen
+        gen, version = self.doc_gen, self.version
 
         def work():
             try:
@@ -4545,7 +4944,11 @@ class Viewer:
                 error = None
             except Exception as e:
                 found, error = None, str(e) or e.__class__.__name__
-            self._post(gen, lambda: self._copy_done("page", found, error))
+            after = file_state(self.path)
+            self._post(gen, lambda: self.kept_read(
+                version, after, "copied",
+                lambda: self.copy_page_text(page),
+                lambda: self._copy_done("page", found, error)))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -4570,6 +4973,74 @@ class Viewer:
             "PdfPane: copied %s"
             % (("“%s”" % one_line) if len(one_line) <= 40
                else "%d characters" % len(text)))
+
+    def disk_allows(self, verb, again=True, rerun=None):
+        """An explicit action that reads, before it starts (v4 1.1): True
+        when it may. In `changed` the native dialog, through the one modal
+        helper -- Reload runs reload() only, and the action is not run;
+        forward search passes `again` False and its `rerun`, which repeats
+        it after the reload -- and False. In `writing`, `reloading`, `gone`
+        and paused its state's line, no dialog, and False."""
+        state = self.reading_state()
+        if state is None:
+            return True
+        if state != declined.CHANGED:
+            self._set_sync_status(self.state_reply(state))
+            return False
+        text = declined.action_text(self.path, verb, bool(self.pending),
+                                    again)
+
+        def answer(ok):
+            if not ok or self._closed \
+                    or self.disk[0] != declined.CHANGED:
+                return
+            if rerun is not None:
+                self._after_reload.append(rerun)
+            self.reload()
+
+        pdfpane_modal(self.view.buffer_id(), sublime.ok_cancel_dialog, text,
+                      "Reload", reload_ask=True, answer=answer)
+        return False
+
+    def read_refused(self):
+        """An explicit read's start (v5 0.2): True, and the state's reply
+        said, when nothing may read now. The dialog of the declined state
+        is the command's (disk_allows); this is its floor."""
+        state = self.reading_state()
+        if state is None:
+            return False
+        self._set_sync_status(self.state_reply(state))
+        return True
+
+    def state_reply(self, state):
+        """What an explicit action says in a state that stops it, with no
+        dialog (v4 1.1, v5 0.2): `changed` has its dialog, this its line."""
+        if state == "paused":
+            return declined.paused_line(self.path)
+        if state == declined.WRITING:
+            return declined.writing_line(self.path)
+        if state == declined.RELOADING:
+            return declined.reloading_line(self.path)
+        if state == declined.GONE:
+            return declined.gone_line(self.path)
+        return declined.disk_line(self.path)
+
+    def kept_read(self, version, after, done, again, keep):
+        """A one-shot's result on the UI thread (v5 0.2, A5): kept (`keep`)
+        when the version it read is still the version and the file after
+        its read the claim. A claim_gen that moved -- our own save during
+        it -- runs it once more (`again`); a file that moved under the
+        same claim_gen pauses reads and ends it honestly, its held line
+        replaced: "nothing was `done`"."""
+        if not version[0]:
+            return keep()               # nothing claimed yet: no document
+        if version != self.version:
+            return again()
+        if after != version[1]:
+            self._pause()
+            return self._set_sync_status(
+                declined.oneshot_line(self.path, done))
+        return keep()
 
     def _already_highlighted(self, page, rect):
         """Is this word already under a highlight?
@@ -4717,6 +5188,8 @@ class Viewer:
         # editor before any of this was built.
         if self.view.is_valid():
             self.view.set_scratch(False)
+            # A new mark to warn about (0.5).
+            self.view.settings().erase("pdf_pane_warned")
         self.repaint_pages({mark.annot.page})
         self.update_status()
 
@@ -4744,10 +5217,15 @@ class Viewer:
         edits, changed, the run's Flushed) and the marks it wrote: five.
         The bookkeeping is flush_pending's, once the copy is where he asked
         for it, and it books exactly those marks."""
+        # The file must be the claim, before the copy and after it (the
+        # declined-reload rule, design 2): a Save As never copies another
+        # file than the one the tab shows. The caller removes `into`.
+        self._check_claim()
         # copy2, for the mtime as well as the bytes: poll() compares
         # against it, and a copy that arrives with an mtime other than the
         # document's would reload the tab against its own write.
         shutil.copy2(self.path, into)
+        self._check_claim()
         if sizes is not None:
             # The PDF's size as copied, from PdfPane's own copy (no read of
             # his file): the copy begins with exactly these bytes, which is
@@ -4800,10 +5278,15 @@ class Viewer:
         elif into:
             written, edits, changed, done, marks = self.write_copy(into)
         else:
+            # The one check (design 2): the file just before the write is
+            # the claim, else nothing is written and the save net refuses
+            # with reason "changed"; W1 checks again inside its hold.
+            self._check_claim()
             written, edits, changed, done = write_pending(
                 self.backend, target, self.password, marks,
                 (settings().get("annotation_author") or "").strip(),
-                settings().get("annotation_edit", "keep"))
+                settings().get("annotation_edit", "keep"),
+                expect=self.claim if self.claim_gen else None)
         if getattr(done, "in_place_fallback", False):
             # W1's copy-in failed (exit 71), and the save went in place,
             # slowly (W-5): said once, and only what is known.
@@ -4842,6 +5325,10 @@ class Viewer:
                     if identity(a) != key]
         self._orphan(done)
         self._rebase_panels(fresh)
+        if written and self.view.is_valid():
+            # Newly written marks: a later change of the file can move them
+            # (0.5).
+            self.view.settings().erase("pdf_pane_warned")
         self.pending = [m for m in self.pending
                         if not any(m is k for k in marks)]
         # Nothing written can be taken back by a redo: it would append a
@@ -4919,8 +5406,8 @@ class Viewer:
             # reloads the whole document against our own write -- and the
             # identity with it, or a rename after this save is not followed.
             # Its geometry is the same: the stamp follows (C-5').
-            self.stat()
-            self.geometry_stamp = file_state(self.path)
+            self.stat(by_save=True)
+            self.geometry_stamp = self.claim
             # The raster is now stale: mutool draws annotations INTO the
             # page image, so the page has to be rendered again to show what
             # was just written. Dropping the raster is what asks for that.
@@ -4935,6 +5422,14 @@ class Viewer:
         except Exception:
             self._refresh_failed(target)
         return written
+
+    def _check_claim(self):
+        """Raise ChangedOnDisk unless the file is the claim (design 2). A
+        Viewer that has claimed nothing yet has nothing to compare."""
+        if self.claim_gen and file_state(self.path) != self.claim:
+            raise R.ChangedOnDisk(
+                "%s changed on disk since this tab read it"
+                % os.path.basename(self.path))
 
     def _book(self, records):
         """Put records the flush read from the file in place of the ones
@@ -5033,6 +5528,7 @@ class Viewer:
         self._save_pending()
         if self.view.is_valid():
             self.view.set_scratch(False)
+            self.view.settings().erase("pdf_pane_warned")   # a new mark
         self.repaint_pages({mark.annot.page})
         self.update_status()
         return mark
@@ -5425,6 +5921,10 @@ class Viewer:
         if not self.sync_usable():
             return self._set_sync_status(
                 "PdfPane: SyncTeX is not available for this document")
+        # An explicit action (Call 1): in the declined state it asks, and
+        # the new build's sidecar is never asked about the old pages.
+        if not self.disk_allows("look up the source"):
+            return
         boxes = self.line_boxes.get(page)
         if boxes is None:
             # Not indexed: "yet" only while an index is coming (F5, B1).
@@ -5540,7 +6040,8 @@ class Viewer:
         # click from anywhere a document's author chose, with no way to look
         # first. The dialog is the preview.
         window = self.view.window() or sublime.active_window()
-        if window is not None and not sublime.ok_cancel_dialog(
+        if window is not None and not pdfpane_modal(
+                self.view.buffer_id(), sublime.ok_cancel_dialog,
                 "Open this link?\n\n%s" % uri, "Open"):
             return self._set_sync_status("PdfPane: link not opened")
         import webbrowser
@@ -5775,7 +6276,8 @@ class Viewer:
         print("PdfPane: %s" % long.replace("\n", " "))
         if loud and key not in self._sync_told:
             self._sync_told.add(key)
-            sublime.error_message(long)
+            pdfpane_modal(self.view.buffer_id(), sublime.error_message,
+                          long)
 
     def _sync_missing_tool(self, loud=False):
         self._sync_cannot(
@@ -6310,9 +6812,10 @@ class Viewer:
         if self.index_state != "complete":
             # Candidates are still arriving, so any total now would be a
             # lower bound presented as an answer.
-            return self._set_search_status(
-                "PdfPane: counting -- %d of %d pages indexed"
-                % (len(session.indexed), session.n_pages))
+            return self._find_stopped(session.first_unread(1)) \
+                or self._set_search_status(
+                    "PdfPane: counting -- %d of %d pages indexed"
+                    % (len(session.indexed), session.n_pages))
         wanted = [page for page in sorted(session.candidates)
                   if page not in session.resolved
                   and page not in session.failed]
@@ -6325,7 +6828,7 @@ class Viewer:
                 self._text_wake = True
                 self.text_cond.notify()
             read = len(session.candidates) - len(wanted)
-            return self._set_search_status(
+            return self._find_stopped(wanted[0]) or self._set_search_status(
                 "PdfPane: counting every match -- %d of %d pages read"
                 % (read, len(session.candidates)))
         self._counting = False
@@ -6403,14 +6906,15 @@ class Viewer:
             # The step is outstanding: the index reads the walk's next
             # unread page first, also while this XML is read (A3, A4).
             self._queue_index_chunk()
-            return self._set_search_status("PdfPane: searching page %d..."
-                                           % (outcome[1] + 1))
+            return self._find_stopped(outcome[1]) or self._set_search_status(
+                "PdfPane: searching page %d..." % (outcome[1] + 1))
         if kind == pdftext.PENDING:
             self._pending_step = direction
             self._queue_index_chunk()
-            return self._set_search_status(
-                "PdfPane: searching, %d/%d pages indexed"
-                % (outcome[1], outcome[2]))
+            return self._find_stopped(session.first_unread(direction)) \
+                or self._set_search_status(
+                    "PdfPane: searching, %d/%d pages indexed"
+                    % (outcome[1], outcome[2]))
         self._pending_step = None
         # has_text is a property of the document, accumulated as the index
         # arrives. Deriving it from the session's candidates instead would
@@ -6427,6 +6931,17 @@ class Viewer:
         return self._set_search_status("PdfPane: no match for %r"
                                        % session.query
                                        + self._unreadable_note())
+
+    def _find_stopped(self, page):
+        """A walk that needs pages it cannot read in the declined state says
+        where it stopped (v5 0.4, A6); its pages stay queued, and it goes on
+        when reads resume. None outside the state. `page` 0-based, or
+        None."""
+        if self.disk[0] != declined.CHANGED:
+            return None
+        return self._set_search_status(declined.find_stopped_line(
+            self.path, (page if page is not None else 0) + 1,
+            self.n_pages()))
 
     def _unreadable_note(self):
         """What a search admits to about pages whose text could not be read.
@@ -6804,7 +7319,13 @@ class Viewer:
             return
         if keep_anchor:
             self.keep_anchors()
-        kept = self._on_screen_rasters() if stretch else {}
+        if not self.reads_open:
+            # Nothing reads (0.4): every drawn page stays, stretched to the
+            # new size (his Q4), and keeps its colours through an invert or
+            # a scheme change (R6) until the Reload or the put-back.
+            kept = self._all_rasters()
+        else:
+            kept = self._on_screen_rasters() if stretch else {}
         self._drop_rasters()
         self.stale = kept
         self.apply_width()
@@ -6812,6 +7333,13 @@ class Viewer:
         self.restore_anchor()
         self.update_status()
         self.sync_wanted()
+
+    def _all_rasters(self):
+        """Every page drawn now, a finished raster or a stretched one."""
+        with self.cond:
+            kept = dict(self.stale)
+            kept.update(self.cache)
+        return kept
 
     def _on_screen_rasters(self):
         """The rasters of the pages in view and one either side, for a
@@ -6880,10 +7408,18 @@ class Viewer:
             return
         if not self.layout:
             return
+        # One reload at a time (0.3): a newer change is the next tick's.
+        if self.disk[0] == declined.RELOADING:
+            return
+        # What the warning asks at its end (0.5): the claim before, and the
+        # marks a changed file can move or drop.
+        self._before_reload = (self.claim, self._marks_to_warn())
         for place in self.live_places():
             place.anchor = place.reader_anchor()
         self._drop_rasters()
         self._drop_text()
+        # Nothing reads until the reload claims, and poll posts nothing.
+        self._enter(declined.RELOADING, self.disk[1])
         # No index work until the new geometry: _begin_index declines, and
         # _reloaded starts it on the new layout (F3, A1).
         self._reload_hold = ("reading", self.doc_gen)
@@ -6904,7 +7440,9 @@ class Viewer:
 
         def work():
             boxes, warning, error = None, "", None
-            stamp = file_state(self.path)       # before the read (C-5')
+            # Just before the read: the claim, and C-5''s stamp (0.1).
+            st = _stat(self.path)
+            stamp = _state_of(st)
             try:
                 boxes = self.backend.geometry(self.path,
                                               password=self.password)
@@ -6917,7 +7455,7 @@ class Viewer:
                 error = str(e)
             sublime.set_timeout(
                 lambda: self._reloaded(gen, chrome, boxes, warning, error,
-                                       stamp), 0)
+                                       stamp, st), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -6962,20 +7500,33 @@ class Viewer:
             setattr(self, {"query": "last_query",
                            "flags": "last_flags"}.get(field, field), value)
 
-    def _reloaded(self, gen, chrome, boxes, warning, error, stamp=None):
+    def _reloaded(self, gen, chrome, boxes, warning, error, stamp=None,
+                  claim_st=None):
         if gen != self.doc_gen or not self.view.is_valid():
-            # Belt to the braces: poll() claimed the mtime before scheduling
-            # this, so without giving it back a dropped answer is permanent.
-            self.mtime = 0.0
-            return
-        if not self.view.is_valid():
+            # A dropped answer is never permanent: poll's next tick decides
+            # the file afresh (no `seen`).
+            if not self._closed and self.disk[0] == declined.RELOADING:
+                self._enter(declined.WRITING, None)
             return
         # The hold ends here, before anything below can raise: a `reading`
         # left behind would park every later find for good (B10).
         self._reload_hold = "failed" if error else None
         if error:
-            self.say("pdfpane_err", "PdfPane: %s" % error)
+            # The declined state with its reason (0.3), its line on the
+            # state's own key; the claim stays, and this file is not
+            # retried by step 5 (failed_at). Master's drop-before-read is
+            # kept: the pages are blank, as they were.
             print("PdfPane: reload of %s failed: %s" % (self.path, error))
+            self._after_reload = []
+            if stamp is not None and stamp == self.claim:
+                # The file the tab claims did not change: master's failed
+                # reload, its line, and the state stays claimed -- "changed
+                # on disk" would be a lie about it.
+                self.say("pdfpane_err", "PdfPane: %s" % error)
+                self._enter(declined.CLAIMED, stamp)
+            else:
+                self.failed_at, self.failed_why = stamp, error
+                self._enter(declined.CHANGED, stamp)
             # The index is *failed*, not merely empty, and stays so until a
             # reload succeeds (A5). An empty index would answer "no match"
             # for every search -- which the reader would take for an answer
@@ -6988,7 +7539,6 @@ class Viewer:
             return
         self.unsay("pdfpane_err")
         self.warning = warning
-        self.stat()
 
         old_pages = self.n_pages()
         # Keep the calibrated chrome: it is a property of the editor's
@@ -7015,11 +7565,29 @@ class Viewer:
             self.write_buffer()
         self.apply_phantoms()
         self.restore_anchor()
+        # The claim is the stat just before the read (0.1), claim_gen
+        # bumped: a change during the read is the next tick's.
+        before, marks = getattr(self, "_before_reload", (None, False))
+        self._renderer_stale = False
+        self._claim(claim_st)
         self.update_status()
         self.sync_wanted()
         self.start_links()
         self.start_annots()
         self.start_outline()
+        # The one warning (0.5), only for a changed file: a reload of the
+        # same file says nothing (PdfPane: Reload of it, the renderer arm, a
+        # put-back).
+        if marks and self.claim != before:
+            self._warn()
+        # A forward search a dialog's Reload was asked for repeats itself
+        # now (v4 1.1, master's on_stale).
+        after, self._after_reload = self._after_reload, []
+        for step in after:
+            try:
+                step()
+            except Exception:
+                traceback.print_exc()
         # A recompile is exactly when a document gains synctex data, or loses
         # it because the build stopped passing -synctex=1, so this is looked
         # up again rather than assumed to be what it was at load.
@@ -7313,30 +7881,45 @@ class Viewer:
         if self.view.line_height() != self._title_line_height:
             sublime.set_timeout(self._retitle, 0)
 
-        if settings().get("reload_on_change", True) and now - self.last_stat > 0.7:
+        # Poll's tick (the declined-reload rule, 0.3): every 0.7 s, always --
+        # with reload_on_change off too, which the declined state needs.
+        if now - self.last_stat > 0.7:
             self.last_stat = now
-            try:
-                mtime = os.path.getmtime(self.path)
-            except OSError:
-                mtime = self.mtime
-            # Any change, not only a newer one: the identity deliver() holds
-            # a raster to. A PDF replaced by a copy that kept an older mtime
-            # (cp -p, rsync -t, unzip, Explorer's copy-and-replace) is a
-            # different document too, and `>` never reloaded it.
-            if mtime != self.mtime and self._complete_on_disk():
-                # Claim the mtime here, not in reload(). reload() only records
-                # it on the success path, so a file that changes and then
-                # fails geometry() -- encrypted after a recompile, replaced by
-                # a corrupt file -- would be retried every 0.7 s forever, each
-                # retry spawning a thread and a subprocess. The identity
-                # with it: a rename before the reload lands -- or after one
-                # that failed -- is followed only from the file as it is now.
-                self.stat()
-                sublime.set_timeout(self.reload, 0)
-                return
+            self._tick_disk()
 
         self.sync_wanted()
         self.update_status()
+
+    def _tick_disk(self):
+        """On the async thread: one stat, and -- only for a file that moved
+        since the completeness was last read -- one complete_on_disk (v5
+        0.3: in `changed` it is not read again until the file moves). Posts
+        decide(now, complete, claim_gen) when the file is not what the state
+        was decided on (`seen`), when a reader paused, or for the renderer
+        arm. Nothing during a reload. Any change, not only a newer one: a
+        PDF replaced by a copy that kept an older mtime (cp -p, rsync -t,
+        unzip, Explorer's copy-and-replace) is a different document too."""
+        state, seen = self.disk
+        if state == declined.RELOADING:
+            return
+        claim_gen, claim = self.version
+        st = _stat(self.path)
+        now = _state_of(st)
+        stale = self._renderer_stale and state == declined.CLAIMED
+        if now == seen and not self.paused and not stale:
+            return
+        if now is None:
+            complete = False
+        elif now == claim:
+            complete = self._complete_on_disk() if stale else True
+        else:
+            known, complete = self._complete_seen
+            if known != now:
+                complete = self._complete_on_disk()
+                self._complete_seen = (now, complete)
+        sublime.set_timeout(
+            lambda n=now, c=complete, g=claim_gen, s=st:
+            self.decide(n, c, g, s), 0)
 
 
 # ------------------------------------------------------------------- opening
@@ -8463,11 +9046,40 @@ _failed_at = {}
 
 def file_state(path):
     """(mtime_ns, size) of `path`, or None when it is not there."""
+    return _state_of(_stat(path))
+
+
+def _stat(path):
+    """os.stat of `path`, or None when it is not there."""
     try:
-        st = os.stat(path)
-    except OSError:
+        return os.stat(path)
+    except (OSError, ValueError, TypeError):
         return None
-    return (st.st_mtime_ns, st.st_size)
+
+
+def _state_of(st):
+    """A stat's (mtime_ns, size): file_state's form, the claim's."""
+    return None if st is None else (st.st_mtime_ns, st.st_size)
+
+
+def job_refusal(viewer, version, did, again, now=None):
+    """Export's and Print's compare on their own thread, before they write
+    the PNG or print (v5 0.2, A8): like with like, the file's (mtime_ns,
+    size) -- `now`, else a stat here -- against the claim of the `version`
+    the job started with. None to go on; else its line: "was saved" when
+    the claim moved by our own save to the file there now, "changed on
+    disk" for anything else."""
+    if not version[0]:
+        return None                     # nothing claimed: nothing compared
+    if now is None:
+        now = file_state(viewer.path)
+    if now == version[1]:
+        return None
+    current = viewer.version
+    if current[0] != version[0] and viewer.claim_by_save \
+            and now == current[1]:
+        return declined.job_saved_line(viewer.path, did, again)
+    return declined.job_moved_line(viewer.path, did)
 
 
 def retry_wanted(view):
@@ -8820,7 +9432,7 @@ SAVE_STATUS = "pdfpane_save"
 # the marks.
 _HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert",
            "pdf_pane_identity", "pdf_pane_saveas_copy",
-           "pdf_pane_saveas_kept")
+           "pdf_pane_saveas_kept", "pdf_pane_warned")
 
 
 def buffer_views(view):
@@ -9558,8 +10170,11 @@ def follow_rename(view, new):
           % (os.path.basename(old), os.path.basename(new)))
     view.settings().set("pdf_pane_path", new)
     if viewer is not None:
+        # The path moves and nothing is claimed (the declined-reload rule,
+        # v4 0.4): the file is the one recorded, and a declined tab's line
+        # names it as it is called now.
         viewer.path = new
-        viewer.stat()
+        viewer._say_disk()
     else:
         view.settings().set("pdf_pane_identity",
                             savenet.identity_text(savenet.identity(st)))
@@ -9648,6 +10263,349 @@ def finish_hand_over(heir, password, place=None):
 # The ids of views whose on_close has come: 4213 answers is_valid() True for
 # a closed view, with its settings, so this is what tells (15f's F1).
 CLOSED = set()
+
+
+# ------------------------------------- the declined-reload rule's own asks
+# Design 1.3-1.5 (changed-on-disk/design.md, v9 amended): every refused save
+# of his in the declined state asks with the native dialog, after its last
+# on_post_save, one record per refused save; only the refused saves our own
+# ask causes are dropped, read from the call stacks at their pre (1.5 (a),
+# (b)); an ask waits for an event and never stacks (Call 3). The state is
+# the UI thread's, module-wide (declined.Asks, declined.Deactivations).
+
+ASKS = declined.Asks()
+DEACTIVATIONS = declined.Deactivations()
+#: The pending records, mirrored on the buffer's views, so a plugin reload
+#: does not lose them (V9-4): the next generation takes them at
+#: plugin_loaded, and _loaded erases the setting (rule 7).
+ASK_PENDING = "pdf_pane_ask_pending"
+#: The async thread's id, from PdfPane's own *_async handlers: where (b)
+#: looks for a focus-lost saver at a pre.
+_ASYNC = [None]
+
+
+def pdfpane_modal(about_buffer, fn, *args, **kwargs):
+    """EVERY PdfPane modal goes through here (1.5, V9-3; pinned): the
+    Reload asks, ctrl+s's ask, the explicit actions' asks, Discard, "Open
+    this link?" and the SyncTeX error box. `fn(*args)` is the dialog;
+    `answer` (a keyword), if given, is called with its result inside the
+    same extent; `reload_ask` says it is a Reload ask, under which a save of
+    its buffer is absorbed (Call 15).
+
+    Its frame is the marker: a pre or an on_deactivated whose own stack
+    holds a frame of this name, in this module, is in one of our modals,
+    and the local `about_buffer` says which buffer (declined.in_our_modal).
+    Found by name, never by code object, so a modal that outlived a plugin
+    reload is still recognised (V9-4). Nothing global marks it: the marker
+    is the frame, and the `finally` releases, so a raise anywhere in the
+    path -- the dialog, the answer's complete_on_disk or reload() -- cannot
+    leave a modal out (V8-5). The return of the call is a release event
+    (F5)."""
+    answer = kwargs.pop("answer", None)
+    reload_ask = kwargs.pop("reload_ask", False)
+    ASKS.enter(about_buffer, reload_ask)
+    try:
+        result = fn(*args, **kwargs)
+        if answer is not None:
+            return answer(result)
+        return result
+    finally:
+        ASKS.leave()
+        try:
+            release_asks()
+        except Exception:
+            traceback.print_exc()
+
+
+def note_async_thread():
+    """Called from PdfPane's own *_async handlers: the thread (b) reads."""
+    _ASYNC[0] = threading.get_ident()
+
+
+def deactivated(view):
+    """on_deactivated: the view's deactivation goes into its FIFO, tagged
+    ours when it came in one of our modals (the marker on this stack), and
+    `focus` lets go of it. PdfPane's views only; no widget (V8-6)."""
+    ASKS.deactivated(view.id())
+    try:
+        own = view.settings()
+        if not own.get("pdf_pane_view") or own.get("is_widget"):
+            return
+        frame = sys._getframe(1)
+        try:
+            ours = declined.in_our_modal(frame) is not None
+        finally:
+            del frame
+        DEACTIVATIONS.push(view.id(), ours)
+    except Exception:
+        traceback.print_exc()
+
+
+def deactivated_async(view):
+    """PdfPane's own on_deactivated_async: the view's oldest deactivation
+    is answered (popped), and kept as the one popped last (1.5 b)."""
+    note_async_thread()
+    try:
+        DEACTIVATIONS.pop(view.id())
+    except Exception:
+        traceback.print_exc()
+
+
+def activated(view):
+    """on_activated: `focus`, and a release event."""
+    ASKS.activated(view.id())
+    release_asks()
+
+
+def view_closed(view):
+    """on_close: the view's FIFO goes (V8-6)."""
+    DEACTIVATIONS.drop(view.id())
+
+
+def close_hook(window, command):
+    """A close command's hook opens its window's close scope (1.5). The
+    ask's code only: the save net's refusal never reads it."""
+    if window is not None:
+        ASKS.close_hook(window.id(), command)
+
+
+def close_post(window, command):
+    """Its post hook ends it, a release event (F3)."""
+    if window is not None and ASKS.close_post(window.id(), command):
+        release_asks()
+
+
+def window_closing(window):
+    """on_pre_close_window ends a scope whose post hook never comes (F8)."""
+    if window is not None:
+        ASKS.window_closing(window.id())
+
+
+def save_cause(view, ours_class):
+    """Is this pre of `view` one our own ask caused (1.5)? True only for:
+
+      (a) the pre is in one of our modals (the marker on its own stack),
+          the save's buffer is that modal's `about_buffer`, and the view's
+          save_on_focus_lost is on -- Sublime's focus-loss save as our box
+          takes or gives back the focus (V9-1: another buffer's save, or
+          the setting off, is his);
+      (b) the async thread is in a View.run_command('save') of a view of
+          this buffer, below a listener's on_deactivated_async, and the
+          deactivation it answers -- the one PdfPane popped last when its
+          handler has already run in this dispatch, else the FIFO's head
+          (V9-2) -- came in one of our modals.
+
+    Everything else is his: Default's save of his own tab or app switch
+    (Q11), a save of his while our box is up that (a) does not cover, and
+    whatever a read here cannot tell. `ours_class` is PdfPane's listener.
+    Never raises; no frame is kept."""
+    try:
+        frame = sys._getframe(1)
+        try:
+            marker = declined.in_our_modal(frame)
+        finally:
+            del frame
+        if marker is not None:
+            return (marker[1] == view.buffer_id()
+                    and view.settings().get("save_on_focus_lost") is True)
+        ident = _ASYNC[0]
+        if ident is None:
+            return False
+        frames = sys._current_frames()
+        top = frames.get(ident)
+        del frames
+        try:
+            found = declined.focus_lost_save(
+                top, sublime.View, _listener_classes())
+        finally:
+            del top
+        if found is None:
+            return False
+        saving, saver = found
+        if saving.buffer_id() != view.buffer_id():
+            return False
+        after = declined.saver_after_ours(
+            saver, getattr(sublime_plugin, "all_callbacks", {}).get(
+                "on_deactivated_async"), ours_class,
+            getattr(sublime_plugin, "ViewEventListener", None))
+        return declined.answered_tag(DEACTIVATIONS, saving.id(),
+                                     after) is True
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
+def _listener_classes():
+    return tuple(cls for cls in (
+        getattr(sublime_plugin, "EventListener", None),
+        getattr(sublime_plugin, "ViewEventListener", None))
+        if isinstance(cls, type))
+
+
+def _buffer_live_views(buffer_id):
+    """The views of `buffer_id` some window lists, none closed (V8-8)."""
+    return [view for window in sublime.windows()
+            for view in window.views(include_transient=True)
+            if view.buffer_id() == buffer_id and view.id() not in CLOSED]
+
+
+def _record_tab(record):
+    """(the keyed view of the record's buffer, its Viewer), or (None,
+    None) when the buffer has no live view, or none with a Viewer."""
+    views = _buffer_live_views(record.buffer_id)
+    keyed = [view for view in views if view.settings().get("pdf_pane_path")]
+    for view in keyed + views:
+        viewer = viewer_of(view)
+        if viewer is not None and not viewer._closed:
+            return viewer.view, viewer
+    return None, None
+
+
+def _record_window(record):
+    views = _buffer_live_views(record.buffer_id)
+    window = views[0].window() if views else None
+    return window.id() if window is not None else None
+
+
+def _save_open(record):
+    return record.buffer_id in SAVES
+
+
+def _mirror(buffer_id):
+    """The buffer's pending record on its views, or none (V9-4)."""
+    record = ASKS.pending.get(buffer_id)
+    for view in _buffer_live_views(buffer_id):
+        try:
+            if record is None:
+                view.settings().erase(ASK_PENDING)
+            else:
+                view.settings().set(ASK_PENDING,
+                                    declined.record_items(record))
+        except Exception:
+            traceback.print_exc()
+
+
+def post_refused(view, ours, save_as):
+    """A refused save's last on_post_save, its reason `changed` (1.3): one
+    record, (view id, buffer id, claim_gen, kind), handed to the callback
+    directly -- no shared slot (V10) -- unless our own ask caused it
+    (`ours`, 1.5), which drops it. Once per refused save: the post asks
+    only at the buffer's last post (Call 1)."""
+    if ours:
+        return
+    viewer = viewer_of(view)
+    record = declined.Record(
+        view.id(), view.buffer_id(),
+        viewer.claim_gen if viewer is not None else -1,
+        "save as" if save_as else "save")
+    sublime.set_timeout(lambda r=record: ask_reload_after_save(r), 0)
+
+
+def release_asks():
+    """A release event (1.5): the oldest pending record whose guards hold,
+    posted to its callback, which asks the guards again. None while one of
+    our modals is out: two of ours never stack."""
+    record = ASKS.release(_record_window, _save_open)
+    if record is None:
+        return
+    _mirror(record.buffer_id)
+    sublime.set_timeout(lambda r=record: ask_reload_after_save(r), 0)
+
+
+def take_pending_asks(views):
+    """plugin_loaded, with a hand-over (a plugin reload): the records the
+    generation before mirrored, pending here, released at this
+    generation's first release event (V9-4). `views` is the hand-over's
+    tabs, read only for whether one came. And `focus`, from the window in
+    front, until the first activation says otherwise."""
+    try:
+        window = sublime.active_window()
+        view = window.active_view() if window is not None else None
+        if view is not None:
+            ASKS.focus = view.id()
+    except Exception:
+        traceback.print_exc()
+    if views is None:
+        return
+    for window in sublime.windows():
+        for view in window.views(include_transient=True):
+            record = declined.record_of_items(
+                view.settings().get(ASK_PENDING))
+            if record is not None and record.buffer_id == view.buffer_id():
+                ASKS.pending.setdefault(record.buffer_id, record)
+
+
+def ask_reload_after_save(record):
+    """The ask after a refused save (1.3), posted from its last post or a
+    release, never from a pre or a command hook (pinned). Its guards come
+    before its modal:
+
+      * the buffer still has a live view, the tab or a clone (V8-8), with a
+        Viewer;
+      * `claim_gen` is still the record's (W7);
+      * the tab is `changed`, or -- one stat, for a pre-write refusal that
+        came before poll's tick -- the file is not the claim, and then
+        decide runs first; shown only in `changed` after it (W6);
+      * the buffer still has unwritten marks (V9-3);
+
+    then 1.5: absorbed under a Reload ask of its buffer, pending while
+    `focus` is None, a close scope is open in its window, one of our modals
+    is out or a save of the buffer is open; shown otherwise, as
+    ok_cancel_dialog(text, "Reload"), whose answer asks the guards again
+    (V4)."""
+    tab, viewer = _record_tab(record)
+    if viewer is None or record.claim_gen != viewer.claim_gen:
+        return _drop_record(record)
+    if viewer.disk[0] != declined.CHANGED:
+        now = file_state(viewer.path)
+        if now == viewer.claim:
+            return _drop_record(record)
+        viewer.decide(now, complete_on_disk(viewer.path), viewer.claim_gen)
+        if viewer.disk[0] != declined.CHANGED \
+                or record.claim_gen != viewer.claim_gen:
+            return _drop_record(record)
+    marks = unwritten(tab)
+    if not marks:
+        return _drop_record(record)
+    placed = ASKS.place(record, _record_window(record), _save_open(record))
+    _mirror(record.buffer_id)
+    if placed == declined.PENDING:
+        return release_asks()
+    if placed != declined.SHOWN:
+        return None
+    text = declined.refused_text(viewer.path, bool(marks),
+                                 record.kind == "save as")
+    return pdfpane_modal(record.buffer_id, sublime.ok_cancel_dialog, text,
+                         "Reload", reload_ask=True,
+                         answer=lambda ok: _answered(record, ok))
+
+
+def _drop_record(record):
+    """A record its guards drop: nothing is shown, and the next pending one
+    may be."""
+    if ASKS.pending.get(record.buffer_id) == record:
+        ASKS.drop_buffer(record.buffer_id)
+    _mirror(record.buffer_id)
+    release_asks()
+
+
+def _answered(record, ok):
+    """The ask's answer, before Reload runs (V4): the dialog is ownerless,
+    the window stays enabled and the async thread is frozen while it is
+    up, so the same guards again, and completeness: a tab closed, a state
+    `claimed` (a put-back, a palette Reload) or `reloading`, or a claim_gen
+    that moved does nothing; a file a build is still writing gives the
+    line and no reload; otherwise reload()."""
+    if not ok:
+        return
+    tab, viewer = _record_tab(record)
+    if viewer is None or record.claim_gen != viewer.claim_gen \
+            or viewer.disk[0] != declined.CHANGED:
+        return
+    if not complete_on_disk(viewer.path):
+        viewer.tab_place._set_sync_status(declined.writing_line(viewer.path))
+        return
+    viewer.reload()
 
 
 # ------------------------------------------- a buffer whose keyed view went
@@ -9978,7 +10936,7 @@ def _require_plain(value, where):
 #: change of shape without a bump fails there. A load that finds another
 #: number drops the hand-over with one line (boot.py): the password is asked
 #: and the undo is lost, as at a restart.
-HANDOFF_FORMAT = 1
+HANDOFF_FORMAT = 2
 #: renderer.py as this generation imported it, (mtime_ns, size): what read
 #: the boxes a reload carries, and what discovered its backend (C-5', C-3').
 RENDERER_STAMP = file_state(R.__file__)
@@ -9999,6 +10957,11 @@ _CARRY = (
     ("boxes", lambda v: [list(b.as_tuple()) for b in v.layout.boxes]
      if v.layout is not None else None),
     ("stamp", lambda v: v.geometry_stamp),
+    # The claim, its counter and the state's name (the declined-reload
+    # rule, v5 0.1, A4): a declined tab stays declined across a reload.
+    ("claim", lambda v: list(v.claim) if v.claim is not None else None),
+    ("claim_gen", lambda v: v.claim_gen),
+    ("disk", lambda v: v.disk[0]),
     ("password_needed", lambda v: v.password is not None),
     ("renderer", lambda v: RENDERER_STAMP),
     ("query", lambda v: v.search.query if v.search is not None

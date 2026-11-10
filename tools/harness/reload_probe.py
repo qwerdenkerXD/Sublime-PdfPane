@@ -116,8 +116,10 @@ try:
           settle(v, lambda: v.layout is not None)
           and v.n_pages() == N_SLIDES,
           "%s pages" % (v.n_pages() if v.layout else None))
-    check("and claims its mtime", v.mtime == OPENED,
-          "%.3f vs %.3f" % (v.mtime, OPENED))
+    # The claim is (mtime_ns, size), taken just before the read (the
+    # declined-reload rule, 0.1).
+    check("and claims the file", v.claim == V.file_state(doc),
+          "%r vs %r" % (v.claim, V.file_state(doc)))
     for _ in range(3):                  # a rewrite to follow, a first reading
         tick(v)
 
@@ -128,12 +130,12 @@ try:
     # THE CASE: replaced by a copy whose mtime is older than the tab's.
     replace(doc, VERIFY, OLDER)
     check("a copy with an OLDER mtime is reloaded", tick(v),
-          "claimed %.3f, file %.3f" % (v.mtime, OLDER))
+          "claimed %r, file %r" % (v.claim, V.file_state(doc)))
     check("and the tab shows the new file",
           reloaded(v) and v.n_pages() == N_VERIFY,
           "%d pages, the copy has %d" % (v.n_pages(), N_VERIFY))
-    check("and claims the copy's mtime", v.mtime == OLDER,
-          "%.3f vs %.3f" % (v.mtime, OLDER))
+    check("and claims the copy", v.claim == V.file_state(doc),
+          "%r vs %r" % (v.claim, V.file_state(doc)))
     check("and the next poll does not reload it again", not tick(v))
 
     # A newer one, as a LaTeX build writes: reloaded as it always was.

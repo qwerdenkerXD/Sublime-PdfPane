@@ -3622,7 +3622,7 @@ elif ROUTE == "13b":
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     with_undo(TAB1)
-    plant("core/viewer.py", "HANDOFF_FORMAT = 1\n", "HANDOFF_FORMAT = 2\n")
+    plant("core/viewer.py", "HANDOFF_FORMAT = 2\n", "HANDOFF_FORMAT = 3\n")
     said = console(lambda: (reload_boot(), settle(loaded)))
     check("the line: from another version", "from another version" in said)
     check("the undo is empty", not live().viewer.VIEWERS[TAB1.id()].undone)
@@ -3791,13 +3791,15 @@ elif ROUTE == "renderer-changed":
     check("renderer.py changed: the renderer is found again",
           live().viewer._backend is None)
     settle(lambda: loaded_tab(TAB1))
-    check("and the carried boxes are read again (the change mark)",
-          live().viewer.VIEWERS[TAB1.id()].mtime == 0.0)
+    # The renderer arm (the declined-reload rule, v5 0.1): read again at
+    # the next complete tick.
+    check("and the carried boxes are read again (the renderer arm)",
+          live().viewer.VIEWERS[TAB1.id()]._renderer_stale)
     off()
     reload_boot()
     settle(lambda: loaded_tab(TAB1))
-    check("an off/on, renderer.py unchanged: no change mark",
-          live().viewer.VIEWERS[TAB1.id()].mtime != 0.0)
+    check("an off/on, renderer.py unchanged: no renderer arm",
+          not live().viewer.VIEWERS[TAB1.id()]._renderer_stale)
 
 elif ROUTE == "midwrite":
     # A vouched reload while a build is writing v.pdf (half of it there):
@@ -3808,9 +3810,13 @@ elif ROUTE == "midwrite":
     with open(P1, "wb") as f:
         f.write(full[:len(full) // 2])
     reload_boot()
+    # The carried claim is the complete file's; the half-written one is
+    # not it, and poll's tick decides it (the declined-reload rule, v5
+    # 0.1): nothing is read while it has no %%EOF.
     check("mid-write: the tab kept, laid out, nothing read", TAB1.valid
           and loaded_tab(TAB1)
-          and live().viewer.VIEWERS[TAB1.id()].mtime == 0.0)
+          and live().viewer.VIEWERS[TAB1.id()].claim
+          != live().viewer.file_state(P1))
     with open(P1, "wb") as f:
         f.write(full)                       # the build ends
     viewer = live().viewer.VIEWERS[TAB1.id()]
@@ -3822,10 +3828,11 @@ elif ROUTE == "midwrite":
         sublime.drain_delayed(20)
         sublime.drain()
         time.sleep(0.05)
-    say("  poll's reloads, mtime", (len(reloads), viewer.mtime,
+    say("  poll's reloads, claim", (len(reloads), viewer.claim,
                                    live().viewer._ticking))
     check("complete: read again, still open", TAB1.valid and loaded_tab(TAB1)
-          and live().viewer.VIEWERS[TAB1.id()].mtime != 0.0
+          and live().viewer.VIEWERS[TAB1.id()].claim
+          == live().viewer.file_state(P1)
           and live().viewer.VIEWERS[TAB1.id()].n_pages() == pages)
 
 elif ROUTE == "stale-geom":

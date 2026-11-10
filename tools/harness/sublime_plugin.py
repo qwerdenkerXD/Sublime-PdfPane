@@ -19,6 +19,12 @@ class WindowCommand:
     def name(self): return _command_name(type(self))
 class ApplicationCommand: pass
 class EventListener: pass
+class ViewEventListener:
+    def __init__(self, view=None): self.view = view
+# As the real module keeps them (sublime_plugin.all_callbacks): every
+# EventListener with the handler, in load order -- what the declined-reload
+# rule's (b) reads for a saver's place against PdfPane's (design 1.5).
+all_callbacks = {"on_deactivated_async": []}
 # Every TextCommand class registered, in load order, as the real module
 # keeps them: printing.py walks it to find the html_print it hands on to.
 # Empty here unless a probe fills it.
@@ -58,6 +64,9 @@ def unload_module(module):
             if plugin in registry:
                 registry.remove(plugin)
         listeners[:] = [obj for obj in listeners if type(obj) is not plugin]
+        for registered in all_callbacks.values():
+            registered[:] = [obj for obj in registered
+                             if type(obj) is not plugin]
 
 
 def load_module(module):
@@ -73,7 +82,11 @@ def load_module(module):
                 registry.append(obj)
                 plugins.append(obj)
         if issubclass(obj, EventListener) and obj is not EventListener:
-            listeners.append(obj())
+            listener = obj()
+            listeners.append(listener)
+            for name, registered in all_callbacks.items():
+                if hasattr(listener, name):
+                    registered.append(listener)
             plugins.append(obj)
     if plugins:
         module.__plugins__ = plugins

@@ -255,6 +255,8 @@ class FakeViewer:
         # whatever the reader pressed. See the ordering check below.
         self.named_during_write = "never called"
         self.view = None
+        # The declined-reload rule's state: claimed.
+        self.disk = ("claimed", None)
 
     def busy(self):
         """Viewer.busy(): the find's guard around PdfPane's own edits."""

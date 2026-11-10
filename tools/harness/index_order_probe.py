@@ -851,17 +851,28 @@ def inverse_search_lines():
     try:
         settle(v, lambda: v.index_state == "complete")
         reload_to(v, doc, INHERITED, geometry)
-        check("I15 real: in the reload's geometry read, not indexed yet",
-              press(v, 0) == "PdfPane: that page is not indexed yet",
-              repr(press(v, 0)))
+        # An explicit action while the file is read again says so (the
+        # declined-reload rule, v4 1.1), before the index's own line.
+        check("I15 real: in the reload's geometry read, the reloading line",
+              press(v, 0) == "PdfPane: press window.pdf is being read again "
+              "-- try again in a moment", repr(press(v, 0)))
     finally:
         v.close()
 
     v, doc, backend, reads, geometry = failed_reload("press failed.pdf")
+    asked = []
+    real_dialog = sublime.ok_cancel_dialog
+    sublime.ok_cancel_dialog = lambda *a, **k: (asked.append(a), False)[1]
     try:
-        check("I15 real: after a failed reload, the failed line",
-              press(v, 0) == SYNC_FAILED, repr(press(v, 0)))
+        # The reload of a CHANGED file failed: the declined state with its
+        # reason (the declined-reload rule, 0.3), where an explicit action
+        # asks with the Reload dialog (Cancel here), and says nothing else.
+        said = press(v, 0)
+        check("I15 real: after a failed reload of a changed file, the "
+              "Reload dialog", len(asked) == 1 and said is None,
+              repr((asked, said)))
     finally:
+        sublime.ok_cancel_dialog = real_dialog
         v.close()
 
 

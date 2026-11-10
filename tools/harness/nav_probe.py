@@ -43,6 +43,7 @@ class FakeView:
     def id(self): return 1
     def buffer_id(self): return 1   # every view has one; this one alone
     def is_valid(self): return True
+    def is_dirty(self): return False
     def window(self): return None
     def viewport_position(self): return (self.x, self.y)
     def viewport_extent(self): return (900.0, 800.0)

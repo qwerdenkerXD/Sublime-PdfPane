@@ -27,7 +27,8 @@
     // listener can veto, and it wrote the file. A key binding in this
     // context is, and it is the same mechanism every other key here uses.
     //
-    // ctrl+shift+s is NOT bound here, deliberately. Sublime's own Save As runs,
+    // ctrl+shift+s is NOT bound here but in the declined state (below),
+    // deliberately. Sublime's own Save As runs,
     // and on_pre_save turns it into an annotated COPY at the path you
     // choose -- so binding it to a refusal, which is what this did while
     // Save As could only have written the page-number buffer, would now
@@ -36,6 +37,23 @@
     {
         "keys": ["ctrl+s"], "command": "pdf_pane_refuse_save",
         "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+    // In the declined state -- the PDF changed on disk and this tab has not
+    // read it again -- both keys ask before anything starts: the native
+    // Reload dialog, and no save (the declined-reload rule, design 1.2).
+    // After the binding above, because the later matching binding wins.
+    // pdf_pane_save_ask holds no save code; outside the state it erases the
+    // stale setting and starts nothing.
+    {
+        "keys": ["ctrl+s"], "command": "pdf_pane_save_ask",
+        "context": [{"key": "setting.pdf_pane_view", "operand": true},
+                    {"key": "setting.pdf_pane_disk_changed", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+shift+s"], "command": "pdf_pane_save_ask",
+        "args": {"as": true},
+        "context": [{"key": "setting.pdf_pane_view", "operand": true},
+                    {"key": "setting.pdf_pane_disk_changed", "operand": true}]
     },
 
     // -- back and forward, after a jump -------------------------------------

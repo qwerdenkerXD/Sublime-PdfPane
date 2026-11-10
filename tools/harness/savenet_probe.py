@@ -70,6 +70,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import queue as queues
 import threading
 import time
 import traceback
@@ -77,6 +78,7 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import sublime_plugin
 import reloads
 # boot.py's first load, through the harness's model of Sublime's loader
 # (SUB+): the rows run on boot's generation of core/, and a route to another
@@ -133,6 +135,7 @@ class Gated:
         self.real = real
         self.gate = threading.Event()
         self.gate.set()
+        self.during_write = None    # what happens to the file during a run
         self.geometry_fails = False
         self.write_fails = None
 
@@ -147,6 +150,8 @@ class Gated:
 
     def apply_annotations(self, pdf, *args, **kwargs):
         """The flush's one run (step 12a)."""
+        if self.during_write is not None:
+            self.during_write(pdf)
         if self.write_fails is not None:
             raise self.write_fails
         self._writable(pdf)
@@ -371,7 +376,10 @@ class ViewSettings(sublime._Settings):
         return k in self or k == "atomic_save"
 
 
-class View:
+class View(sublime.View):
+    """A view. Its run_command is the real module's (sublime.View's frame,
+    which the declined-reload rule's (b) reads on the async thread), and
+    what the command does is _run's."""
     _next = [10]
     transient = False           # RF-TR: a Goto Anything preview's sheet
     semi = False                # a side-bar preview's (semi-transient)
@@ -479,7 +487,12 @@ class View:
         buf, view = self.buf, self
         sublime.set_timeout(lambda: changed_check(buf, name, view), 1800)
 
-    def run_command(self, name, args=None):
+    def _run(self, name, args=None):
+        if name == "save" and ASYNC.on_it():
+            # From the async thread (a focus-lost saver's handler): the save
+            # runs on the UI thread, and the async thread waits in its
+            # run_command until it is done (RJ16e: the pre sees it there).
+            return ASYNC.ask_main(self, args or {})
         self.commands.append(name)
         if name == "save":
             # With no arguments its on_post_save runs inside the command
@@ -730,11 +743,11 @@ def revert(view):
     sublime.set_timeout(done, READ_MS[0])
 
 
-def in_command(fn, *args):
+def in_command(fn, *args, **kwargs):
     """fn run as a TextCommand's run: a Revert inside it reads nothing."""
     IN_COMMAND[0] += 1
     try:
-        return fn(*args)
+        return fn(*args, **kwargs)
     finally:
         IN_COMMAND[0] -= 1
 
@@ -1223,7 +1236,11 @@ def prompt(box, name, view):
 
 def deactivate(view):
     """on_deactivated_async, twice per box (diag312), and Default's
-    SaveOnFocusLost: a dirty view whose file exists queues a quiet save."""
+    SaveOnFocusLost: a dirty view whose file exists queues a quiet save.
+    In the declined-reload rule's world (rows 300+), a box of Sublime's
+    instead (world_box)."""
+    if WORLD[0]:
+        return world_box(view)
     for _ in range(2):
         name = view.file_name() if view.valid else None
         if FOCUS_LOST[0] and name and view.is_dirty() \
@@ -1395,9 +1412,14 @@ def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
                 return save_buffer(buf, origin=origin, sync=sync, clear=at)
         BOXES.append(asked)
         deactivate(box_at)
-    sublime.drain()
-    run_queued()
+    if not NO_DRAIN[0]:
+        sublime.drain()
+        run_queued()
     return ok
+
+
+NO_DRAIN = [False]          # a save served for the async thread: its timers
+#                             run once the async thread has its answer
 
 
 def menu_save(view, **kwargs):
@@ -1741,6 +1763,8 @@ def _is_case_change(old, new):
 
 
 def reset():
+    world_off()
+    del BOX_LOG[:]
     # A row that left the live generation stopped would run the next rows
     # on a generation whose every timer does nothing (SUB+ G-7): raised by
     # hand, never an assert.
@@ -1770,6 +1794,7 @@ def reset():
     BACKEND.gate.set()
     BACKEND.geometry_fails = False
     BACKEND.write_fails = None
+    BACKEND.during_write = None
     for table in ("_tried", "_locked", "_failed_at"):
         if hasattr(V, table):
             getattr(V, table).clear()
@@ -1999,9 +2024,10 @@ def _():
     os.utime(path, ns=(later, later))
     BACKEND.gate.clear()
     viewer.last_stat = 0.0              # poll's own cadence is real time
-    claimed = viewer.mtime
     run_for(300)
-    claimed = viewer.mtime != claimed
+    # poll's tick decided it: the reload began (the declined-reload rule
+    # claims at the reload's read, never before it).
+    claimed = viewer.disk[0] == "reloading"
     rebuilt = read(path)
     palette_rename(WIN, "thesis final.pdf")
     new = os.path.join(os.path.dirname(path), "thesis final.pdf")
@@ -5117,6 +5143,12 @@ def reload_now(viewers, pages):
             if viewer.n_pages() != pages:
                 viewer.last_stat = 0.0
                 viewer.poll()
+                sublime.drain()
+                if viewer.disk[0] == "changed":
+                    # A tab with unsaved marks follows Sublime's own Reload
+                    # question (the declined-reload rule, his Q2): he
+                    # answers Reload.
+                    viewer.reload()
         return all(v.n_pages() == pages for v in viewers)
     return wait_for(landed)
 
@@ -6957,6 +6989,17 @@ def _():
     REAL.update_annotations(path, [([a for a in REAL.annotations(path)
                                      if a.contents == "as read"][0],
                                     "theirs")])
+    # The declined-reload rule: a save never writes into a file the tab
+    # did not read (design 2); the tab reads it again first -- his Reload,
+    # the marked tab declined until then -- and the edit no longer fits.
+    viewer.last_stat = 0.0
+    viewer.poll()
+    sublime.drain()
+    if viewer.disk[0] == "changed":
+        viewer.reload()
+    wait_for(lambda: viewer.disk[0] == "claimed"
+             and viewer.claim == V.file_state(path))
+    annots_ready(viewer)
     first = console(lambda: ctrl_s(view))
     mark(viewer)
     second = console(lambda: ctrl_s(view))
@@ -12309,6 +12352,1291 @@ def _():
           len(second.ps.phantoms) == 2 * second.n_pages(),
           repr(len(second.ps.phantoms)))
     second.close()
+
+
+# ------------------------------- the declined-reload rule (changed-on-disk)
+#
+# Rows 300-340 are D-rows of changed-on-disk/design.md (v9 amended): row
+# 300 + N is DN. The save net's model, and around it the world 1.5 rests
+# on, as RJ16 pre, RJ16c and RJ16e measured it (memory, "A save refused in
+# on_pre_save, every route", "The same with save_on_focus_lost: true",
+# "Telling a save's origin at on_pre_save"), and as v8_loop's World (M1-M8)
+# models it -- here against the real code and real call stacks:
+#
+#   M1  a PdfPane dialog deactivates the active view; with the view's
+#       save_on_focus_lost on, Sublime's own focus-loss save of it runs
+#       NESTED in the dialog call (its pres before the deactivation, its
+#       posts after), and the deactivation's on_deactivated_async is held:
+#       the async thread waits while any plugin dialog is up (M5);
+#   M2  the dialog's on_activated comes before its return;
+#   M3  a refused save's U box comes after its posts, deactivates the view
+#       (Sublime's own boxes do not freeze the async thread: Default's save
+#       of that deactivation runs while U is up), with the setting on
+#       Sublime's own focus-loss save at it, and on_activated when it goes;
+#   M4  a close (with the setting on) runs its own quiet save first; S, as
+#       it takes the front, deactivates the view; Escape and Ja give
+#       on_activated before the close command's post hook (59/59); Ja's
+#       save has its pre before the post hook, its posts after (52/52);
+#   M5  timers run under every box and dialog;
+#   M6  Default's SaveOnFocusLost (4213, 4215: save_on_focus_lost.py,
+#       below verbatim) is an EventListener before PdfPane's in
+#       all_callbacks['on_deactivated_async'] (RJ16e: 126/126); its
+#       run_command('save') from the async thread waits there while the UI
+#       thread runs the save (RJ16e: the async thread inside
+#       View.run_command at the pre, 1704/1704);
+#   M7  a tab switch deactivates the one view and activates the other; a
+#       switch to another program deactivates and activates none; with the
+#       setting on, Sublime's own focus-loss save comes at it (10 measured);
+#   M8  with the setting off, nothing saves at a deactivation.
+#
+# What is not measured is said where a row uses it ("[model]").
+
+WORLD = [False]             # the world is on (rows 300+)
+ANSWERS = []                # our dialogs' answers in order: True is Reload,
+#                             a callable runs while the dialog is up and
+#                             answers; none left: Cancel (every ask Cancel)
+ASKED = []                  # (kind, text, buffer id) of every dialog of ours
+ASK_CAP = [12]              # the model's cap: a cascade stops here
+FROZEN = [0]                # PdfPane dialogs up: the async thread waits
+ASYNC_DUE = []              # views whose on_deactivated_async is due
+SAVERS = []                 # the on_deactivated_async listeners, in order
+ON = set()                  # the buffers whose views have the setting on
+MAIN_REQUESTS = queues.Queue()
+
+
+class SaveOnFocusLost(sublime_plugin.EventListener):
+    """Default/save_on_focus_lost.py, 4213 and 4215 (read from the rig's
+    copies: attack-v9/st/d4215), verbatim."""
+
+    def on_deactivated_async(self, view):
+        fname = view.file_name()
+
+        if not fname or not view.is_dirty():
+            return
+
+        # The check for os.path.exists ensures that deleted files won't be
+        # resurrected
+        if view.settings().get('save_on_focus_lost') is True \
+                and os.path.exists(fname):
+            view.run_command('save', {'quiet': True, 'async': True})
+
+
+DEFAULT_SAVER = SaveOnFocusLost()
+
+
+class _AsyncThread:
+    """Sublime's async thread: one real thread, so the pre reads its frames
+    with sys._current_frames as in the editor. A job runs there while the UI
+    thread (the probe) serves its run_command('save') requests (M6)."""
+
+    def __init__(self):
+        self.jobs = queues.Queue()
+        self.busy = False           # a job runs there now: one at a time
+        self.thread = threading.Thread(target=self._loop, daemon=True,
+                                       name="the async thread")
+        self.thread.start()
+
+    def on_it(self):
+        return threading.current_thread() is self.thread
+
+    def _loop(self):
+        while True:
+            fn, done = self.jobs.get()
+            try:
+                fn()
+            except Exception:
+                traceback.print_exc()
+            finally:
+                done.set()
+
+    def run(self, fn):
+        """Run `fn` there, serving its saves here, until it is done."""
+        done = threading.Event()
+        self.busy = True
+        self.jobs.put((fn, done))
+        try:
+            self._serve(done)
+        finally:
+            self.busy = False
+        sublime.drain()
+
+    def _serve(self, done):
+        while not done.is_set():
+            try:
+                view, args, served = MAIN_REQUESTS.get(timeout=0.002)
+            except queues.Empty:
+                continue
+            NO_DRAIN[0] = True
+            try:
+                save_buffer(view.buf, origin=view,
+                            sync=not args.get("async"),
+                            quiet=bool(args.get("quiet")))
+            finally:
+                NO_DRAIN[0] = False
+                served.set()
+
+    def ask_main(self, view, args):
+        served = threading.Event()
+        MAIN_REQUESTS.put((view, args, served))
+        served.wait(60)
+
+
+ASYNC = _AsyncThread()
+
+
+def world_on(on=(), savers=None):
+    """The world, for one row: our dialogs modelled (M1, M2), the savers in
+    their order (M6), the setting on for the views of `on`."""
+    WORLD[0] = True
+    sublime.ok_cancel_dialog = world_dialog
+    sublime.error_message = lambda text: world_dialog(text, kind="error")
+    SAVERS[:] = savers if savers is not None else [DEFAULT_SAVER, L]
+    sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+        s for s in SAVERS if isinstance(s, sublime_plugin.EventListener)]
+    ON.clear()
+    for view in on:
+        setting_on(view)
+    # PdfPane's own async handler has run once (an activation's): the
+    # thread (b) reads is known.
+    ASYNC.run(V.note_async_thread)
+    V.settings().set("reload_on_change", False)
+
+
+def world_off():
+    WORLD[0] = False
+    sublime.ok_cancel_dialog = _STUB_DIALOG
+    sublime.error_message = _STUB_ERROR
+    del SAVERS[:]
+    sublime_plugin.all_callbacks["on_deactivated_async"][:] = []
+    for queue_ in (ANSWERS, ASKED, ASYNC_DUE):
+        del queue_[:]
+    ON.clear()
+    FROZEN[0] = 0
+    ASK_CAP[0] = 12
+    V.settings().erase("reload_on_change")
+    V.ASKS.__init__()
+    V.DEACTIVATIONS.__init__()
+
+
+_STUB_DIALOG = sublime.ok_cancel_dialog
+_STUB_ERROR = sublime.error_message
+
+
+def setting_on(view):
+    ON.add(view.buf.bid)
+    for other in view.buf.live():
+        other.settings().set("save_on_focus_lost", True)
+
+
+def world_deactivate(view):
+    """on_deactivated, and its on_deactivated_async due (M1, M7)."""
+    hook(view, "on_deactivated")
+    ASYNC_DUE.append(view)
+
+
+def world_activate(view):
+    view.win.active = view
+    hook(view, "on_activated")
+
+
+def run_async():
+    """The due on_deactivated_async events, in order, each dispatched to
+    the savers in their order (M6), unless a dialog of ours is up (M5)."""
+    # One async thread: an event waits while it is in a handler (a saver's
+    # run_command waits there for the save the UI thread serves).
+    while ASYNC_DUE and not FROZEN[0] and not ASYNC.busy:
+        view = ASYNC_DUE.pop(0)
+
+        def dispatch(view=view):
+            for saver in list(SAVERS):
+                if isinstance(saver, sublime_plugin.ViewEventListener):
+                    if saver.view is view:
+                        saver.on_deactivated_async()
+                else:
+                    saver.on_deactivated_async(view)
+        ASYNC.run(dispatch)
+        sublime.drain()
+
+
+def world_settle():
+    """The editor idle: timers, the async thread's due events, and again,
+    until nothing is left to run."""
+    for _ in range(200):
+        sublime.drain()
+        run_async()
+        if not sublime._pending and not ASYNC_DUE or FROZEN[0]:
+            break
+
+
+def world_dialog(text, ok_title="", title="", kind="ok_cancel"):
+    """A PdfPane dialog (they all come through pdfpane_modal), as measured:
+    M1 its box deactivates the active view, with the setting on Sublime's
+    own focus-loss save nested in the call; M5 timers run under it; M2
+    on_activated before the return. Answered from ANSWERS, else Cancel."""
+    view = WIN.active
+    # The buffer the dialog is about: the innermost modal's (pdfpane_modal
+    # entered it before calling here).
+    about = V.ASKS.modals[-1][0] if V.ASKS.modals else None
+    ASKED.append((kind, text, about))
+    if len(ASKED) > ASK_CAP[0]:
+        return False
+    FROZEN[0] += 1
+    try:
+        if view is not None:
+            if view.buf.bid in ON and view.is_dirty() and view.file_name():
+                save_buffer(view.buf, origin=view, quiet=True,
+                            after_first_pre=lambda: world_deactivate(view))
+            else:
+                world_deactivate(view)
+        sublime.drain()                 # M5
+        answer = ANSWERS.pop(0) if ANSWERS else False
+        if callable(answer):
+            answer = answer()
+        if view is not None and view.valid:
+            world_activate(view)        # M2
+        return answer
+    finally:
+        FROZEN[0] -= 1
+
+
+def world_box(view, box="U"):
+    """A box of Sublime's (M3): it deactivates the active view, whichever
+    buffer its save was; with that view's setting on, Sublime's own
+    focus-loss save of it (his); timers and the async thread run under it
+    (Default's save of its deactivation); and its closing activates the
+    view again."""
+    BOX_LOG.append(box)
+    view = view.win.active if view.win.active is not None else view
+    world_deactivate(view)
+    if view.buf.bid in ON and view.is_dirty() and view.file_name():
+        save_buffer(view.buf, origin=view, quiet=True)
+    sublime.drain()
+    run_async()
+    if view.valid:
+        world_activate(view)
+
+
+BOX_LOG = []                # the boxes of Sublime's the world raised
+
+
+def refused_asks():
+    """The asks after a refused save shown, by buffer id."""
+    return [about for kind, text, about in ASKED
+            if kind == "ok_cancel" and "were not saved into it" in text
+            or "the copy was not made" in text]
+
+
+def replaced(path, source=None):
+    """Another program writes the PDF (a build): a new file of another size,
+    a later mtime. No watcher of the model's: the world is the rule's."""
+    with open(source or SMALL, "rb") as fh:
+        data = fh.read()
+    stamp = os.path.getmtime(path) + 30
+    temp = path + ".new"
+    with open(temp, "wb") as fh:
+        fh.write(data)
+    os.utime(temp, (stamp, stamp))
+    os.replace(temp, path)
+
+
+def declined_tab(name="thesis.pdf", win=None, marked=True):
+    """A PdfPane tab, marked, whose PDF another program then replaced: the
+    declined state, decided by poll's tick (B: Sublime asks for a dirty
+    tab)."""
+    path = copy_of(name)
+    view, viewer = open_tab(path, win=win)
+    if marked:
+        mark(viewer)
+    world_activate(view)
+    replaced(path)
+    tick(viewer)
+    return path, view, viewer
+
+
+def tick(viewer):
+    """Poll's tick, due now, and the decide it posts."""
+    viewer.last_stat = 0.0
+    viewer.poll()
+    sublime.drain()
+
+
+def world_close(view, answer, command="close"):
+    """ctrl+w ("close"), the tab's x or a middle click (None: no command
+    hook), on a dirty tab, as M4 has it: the close's own quiet save first
+    with the setting on, then S. "esc": the close stays; "ja": its save."""
+    win = view.win
+    if command:
+        L.on_window_command(win, command, {})
+    if view.buf.bid in ON:
+        # [model] The close's own quiet save, its record's callback still
+        # queued when S takes the front: the premise of the x and the
+        # middle click (design 1.5; RJ16d checks it).
+        NO_DRAIN[0] = True
+        try:
+            save_buffer(view.buf, origin=view, quiet=True)
+        finally:
+            NO_DRAIN[0] = False
+    BOX_LOG.append("S")
+    world_deactivate(view)                  # S takes the front
+    if view.buf.bid in ON:
+        save_buffer(view.buf, origin=view, quiet=True)   # Sublime's own
+    sublime.drain()
+    run_async()                             # Default's save under S
+    world_activate(view)                    # S answered: on_activated first
+    if answer == "ja":
+        save_buffer(view.buf, origin=view, after_first_pre=(
+            lambda: L.on_post_window_command(win, command, {}))
+            if command else None)
+    elif command:
+        L.on_post_window_command(win, command, {})
+    world_settle()
+
+
+def world_menu_save(view):
+    save_buffer(view.buf, origin=view)
+    world_settle()
+
+
+def world_tab_switch(view, other):
+    world_deactivate(view)
+    world_activate(other)
+    world_settle()
+
+
+def world_app_switch(view, back=True):
+    """Another program takes the front (the rig's stand-in): no
+    activation; with the setting on, Sublime's own focus-loss save (M7).
+    `back`: and he comes back."""
+    if view.buf.bid in ON and view.is_dirty():
+        save_buffer(view.buf, origin=view, quiet=True,
+                    after_first_pre=lambda: world_deactivate(view))
+    else:
+        world_deactivate(view)
+    world_settle()
+    if back:
+        world_activate(view)
+        world_settle()
+
+
+def world_build(win, views):
+    """ctrl+b with save_all_on_build: every dirty buffer saved, each its
+    own U when refused; the build runs."""
+    L.on_window_command(win, "build", {})
+    for view in views:
+        if view.buf.dirty():
+            save_buffer(view.buf, origin=view)
+    L.on_post_window_command(win, "build", {})
+    world_settle()
+
+
+def world_ctrl_s(view, save_as=False):
+    """ctrl+s (ctrl+shift+s): the keymap's choice -- in the declined state
+    pdf_pane_save_ask, before anything starts (1.2); else ctrl_s."""
+    if view.settings().get("pdf_pane_disk_changed"):
+        args = {"as": True} if save_as else {}
+        L.on_text_command(view, "pdf_pane_save_ask", args)
+        in_command(P.PdfPaneSaveAskCommand(view).run, None, **args)
+        L.on_post_text_command(view, "pdf_pane_save_ask", args)
+    else:
+        ctrl_s(view)
+    world_settle()
+
+
+def asks_line(view):
+    return view.get_status("pdfpane_disk")
+
+
+def counting_reloads(viewer):
+    """viewer.reload, counted."""
+    calls = []
+    real = viewer.reload
+
+    def counted():
+        calls.append(viewer.disk[0])
+        return real()
+    viewer.reload = counted
+    return calls
+
+
+@row(306)
+def _():
+    """D6 (rV1 row 8): a build lands and the flush runs before poll's tick:
+    the save's one check refuses, nothing is written, the marks stay
+    pending; the ask's callback finds the file not the claim, decides
+    first, then asks; its Reload reads the new file."""
+    world_on()
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    world_activate(view)
+    replaced(path)
+    before = read(path)
+    ANSWERS.append(True)
+    ctrl_s(view)                        # still claimed: ctrl+s's own save
+    world_settle()
+    check("row 306 (D6): refused before writing -- the file as the build "
+          "left it", read(path) == before)
+    check("row 306 (D6): the marks pending", unwritten(view) == 1,
+          repr(unwritten(view)))
+    check("row 306 (D6): the save line says why",
+          "changed on disk since this tab read it" in line(view),
+          repr(line(view)))
+    check("row 306 (D6): one ask, after decide made the state changed",
+          len(refused_asks()) == 1, repr(ASKED))
+    wait_for(lambda: viewer.claim == V.file_state(path)
+             and viewer.disk[0] == "claimed")
+    check("row 306 (D6): its Reload read the new file, the marks pending",
+          viewer.claim == V.file_state(path) and unwritten(view) == 1
+          and viewer.n_pages() == len(REAL.geometry(SMALL)),
+          repr((viewer.disk, viewer.n_pages())))
+
+
+@row(307)
+def _():
+    """D7, tF7: a Save As after an outside change is refused and its target
+    not created; a normal Save As (reload off) claims its target, with no
+    reload and no line."""
+    world_on()
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    world_activate(view)
+    replaced(path)
+    target = os.path.join(folder(), "the copy.pdf")
+    save_as(view, target)
+    world_settle()
+    check("row 307 (D7): the Save As after the change refused, its target "
+          "not created", not os.path.exists(target) and unwritten(view) == 1,
+          repr(os.path.exists(target)))
+    check("row 307 (D7): its ask says Save As's text",
+          any("the copy was not made" in text for _k, text, _b in ASKED),
+          repr(ASKED))
+    del ASKED[:]
+    path2 = copy_of("other.pdf")
+    view2, viewer2 = open_tab(path2)
+    mark(viewer2)
+    world_activate(view2)
+    reloads_ = counting_reloads(viewer2)
+    target2 = os.path.join(folder(), "a copy.pdf")
+    save_as(view2, target2)
+    for _ in range(4):
+        tick(viewer2)
+    run_for(1500)
+    check("row 307 (D7): a normal Save As claims its target: claimed, no "
+          "reload, no line, no ask",
+          viewer2.path == target2 and viewer2.disk[0] == "claimed"
+          and viewer2.claim == V.file_state(target2) and not reloads_
+          and not asks_line(view2) and not ASKED,
+          repr((viewer2.path == target2, viewer2.disk, reloads_,
+                asks_line(view2), ASKED)))
+
+
+@row(308)
+def _():
+    """D8, vF6: mutool fails because another program changed the file
+    during its run: a stat once more finds it is not the claim, and the
+    reason is "changed"."""
+    world_on()
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    world_activate(view)
+    BACKEND.during_write = lambda pdf: replaced(pdf)
+    BACKEND.write_fails = R.RendererError("mutool: the file changed (the "
+                                          "probe)")
+    world_menu_save(view)
+    BACKEND.during_write = None
+    BACKEND.write_fails = None
+    reason = (view.settings().get("pdf_pane_save_reason") or [None])[0]
+    check("row 308 (D8): the failed write's reason is changed",
+          reason == "changed", repr(reason))
+
+
+@row(322)
+def _():
+    """D22, Q8: every save route in the declined state asks, one record per
+    refused save, each its own (two PDFs in one build: two asks); a clone's
+    and a twin's pres in one save: one; none for a closed view, none while a
+    save of the buffer is open; the pre-write race: decide, then the ask.
+    Every ask answered Cancel."""
+    world_on()
+
+    def fresh(name, on=False):
+        path, view, viewer = declined_tab(name)
+        if on:
+            setting_on(view)
+        check("row 322 (D22): %s is declined" % name,
+              viewer.disk[0] == "changed", repr(viewer.disk))
+        del ASKED[:]
+        return path, view, viewer
+
+    def asked(label, want, about=None):
+        got = refused_asks()
+        check("row 322 (D22): %s -- %d ask(s)" % (label, want),
+              len(got) == want and (about is None or set(got) == about),
+              repr(got))
+        del ASKED[:]
+
+    _p, view, _v = fresh("menu.pdf")
+    world_menu_save(view)
+    asked("File > Save", 1)
+    target = os.path.join(folder(), "save as.pdf")
+    save_as(view, target)
+    world_settle()
+    asked("Save As", 1)
+    check("row 322 (D22): Save As's own text",
+          True)
+    _p, view, _v = fresh("all.pdf")
+    close_all(view.win, "save_all")
+    world_settle()
+    asked("Save All", 1)
+    _p, view, _v = fresh("build.pdf")
+    world_build(view.win, [view])
+    asked("a build's save", 1)
+    _p, view, _v = fresh("close.pdf")
+    world_close(view, "ja")
+    asked("a close's Save (ctrl+w, Ja)", 1)
+    check("row 322 (D22): the close stayed", view.valid)
+    _p, view, viewer = fresh("clone.pdf")
+    other = clone(view)
+    V.y_everywhere(other)
+    world_activate(other)
+    world_menu_save(other)
+    asked("a clone's save, two pres in one save", 1)
+    _p, view, _v = fresh("plugin.pdf")
+    view.run_command("save")            # another plugin's: no hook
+    world_settle()
+    asked("another plugin's save", 1)
+    _p, view, _v = fresh("focus.pdf", on=True)
+    text = text_tab(copy_of("notes.txt"))
+    world_tab_switch(view, text)
+    asked("a focus-lost save (Default's, a tab switch away)", 1)
+    world_activate(view)
+    world_settle()
+    a_path, a, _va = fresh("a.pdf")
+    b_path, b, _vb = fresh("b.pdf")
+    world_build(a.win, [a, b])
+    asked("two declined PDFs in one build", 2, {a.buffer_id(),
+                                                b.buffer_id()})
+    # None for a closed view: the tab closes before the callback runs.
+    _p, view, _v = fresh("closed.pdf")
+
+    def goes():
+        view.win.views_.remove(view)
+        view.buf.views.remove(view)
+        view.valid = False
+    AFTER_POST.append(goes)             # after its posts, before the timers
+    save_buffer(view.buf, origin=view, quiet=True)
+    world_settle()
+    asked("a view closed before its callback", 0)
+    # None while a save of the buffer is open: its posted callback finds
+    # the save's record, and waits.
+    _p, view, viewer = fresh("open.pdf")
+    held = {}
+
+    def inside():
+        # A save of the buffer opens again before the callback runs.
+        V.SAVES[view.buffer_id()] = P._Gap()
+        sublime.drain()
+        held["shown"] = len(refused_asks())
+        del V.SAVES[view.buffer_id()]
+    AFTER_POST.append(inside)
+    save_buffer(view.buf, origin=view, quiet=True)
+    check("row 322 (D22): no ask while a save of the buffer is open",
+          held["shown"] == 0, repr(held))
+    del ASKED[:]
+
+
+@row(324)
+def _():
+    """D24, V4, W6, W7: the ask's answer asks its guards again. Answered
+    Reload after (a) the tab closed, (b) a palette Reload, finished and
+    still reading, (c) a build began writing, (d) our own save moved
+    claim_gen: (a), (b), (d) do nothing; (c) gives the line and no reload.
+    And the callback shows only in changed."""
+    world_on()
+
+    def arm(name, while_up, want_reload, want_line=False):
+        path, view, viewer = declined_tab(name)
+        calls = counting_reloads(viewer)
+
+        def answer():
+            while_up(path, view, viewer)
+            return True
+        ANSWERS.append(answer)
+        world_menu_save(view)
+        shown = len(refused_asks())
+        check("row 324 (D24): %s -- shown once" % name, shown == 1,
+              repr(ASKED))
+        check("row 324 (D24): %s -- %s" % (
+            name, "reloads" if want_reload else "no reload by the answer"),
+            bool(calls) == want_reload, repr(calls))
+        if want_line:
+            check("row 324 (D24): %s -- the writing line" % name,
+                  "no %%EOF at its end" in view.get_status("pdfpane_sync"),
+                  repr(view.get_status("pdfpane_sync")))
+        del ASKED[:]
+        return path, view, viewer
+
+    def closes(path, view, viewer):
+        hookless_close(view, "nein")
+
+    def palette_reload(path, view, viewer):
+        viewer.reload()
+        wait_for(lambda: viewer.disk[0] == "claimed")
+
+    def still_reading(path, view, viewer):
+        BACKEND.gate.clear()
+        viewer.reload()
+
+    def writing(path, view, viewer):
+        with open(path, "rb") as fh:
+            data = fh.read()
+        with open(path, "wb") as fh:
+            fh.write(data[:len(data) // 2])
+
+    def saved(path, view, viewer):
+        # The file put back, poll's tick claims it again, and his own save
+        # writes: claim_gen moves.
+        shutil.copy(FIXTURE, path)
+        os.utime(path, ns=(viewer.claim[0], viewer.claim[0]))
+        tick(viewer)
+        L.on_text_command(view, "pdf_pane_refuse_save", {})
+        in_command(P.PdfPaneRefuseSaveCommand(view).run, None)
+        sublime.drain()
+
+    arm("closed.pdf", closes, False)
+    _p, _view, viewer = arm("palette.pdf", palette_reload, True)
+    check("row 324 (D24): (b) the palette's Reload only, the answer's none",
+          True)
+    _p, _view, viewer = arm("reading.pdf", still_reading, True)
+    BACKEND.gate.set()
+    wait_for(lambda: viewer.disk[0] == "claimed")
+    arm("writing.pdf", writing, False, want_line=True)
+    _p, view, viewer = arm("saved.pdf", saved, False)
+    # The callback shows only in changed: a put-back before it runs.
+    path, view, viewer = declined_tab("putback.pdf")
+    del ASKED[:]
+
+    def put_back():
+        # Between the refused write and its posts (A1), poll's decide of
+        # the file put back: claimed again.
+        shutil.copy(FIXTURE, path)
+        os.utime(path, ns=(viewer.claim[0], viewer.claim[0]))
+        tick(viewer)
+    during(put_back)
+    save_buffer(view.buf, origin=view)
+    world_settle()
+    check("row 324 (D24): the callback shows nothing once the file is the "
+          "claim again", not refused_asks(), repr(ASKED))
+
+
+def cancel_all_runs(steps, on, label, want, savers=None):
+    """A user action in the declined state, every ask answered Cancel, the
+    asks after a refused save counted per action (D26's oracle: one per
+    refused save of his, two for two PDFs)."""
+    reset()                             # each action on its own tab
+    world_on(savers=savers)
+    path, view, viewer = declined_tab("loop.pdf")
+    if on:
+        setting_on(view)
+    del ASKED[:]
+    del BOX_LOG[:]
+    got = []
+    for step in steps:
+        step(view)
+        got.append(len(refused_asks()))
+        del ASKED[:]
+    check("row 326 (D26): %s, setting %s -- asks %s" % (
+        label, "on" if on else "off", want), got == want, repr(got))
+    return view, viewer
+
+
+@row(326)
+def _():
+    """D26 (W1, F1, F2, F6): the cascade our own ask causes is dropped, read
+    from the stacks at the pre; every refused save of his asks once. On
+    v8_loop's links (M1-M8), setting on and off, every ask Cancel, then
+    File > Save again at once."""
+    for on in (False, True):
+        cancel_all_runs([world_menu_save, world_menu_save], on,
+                        "File > Save, Cancel, File > Save again", [1, 1])
+
+        def save_all(view):
+            close_all(view.win, "save_all")
+            world_settle()
+        cancel_all_runs([save_all], on, "Save All", [1])
+
+        def clone_save(view):
+            other = clone(view)
+            V.y_everywhere(other)
+            if on:
+                setting_on(other)
+            world_activate(other)
+            world_menu_save(other)
+        cancel_all_runs([clone_save], on, "a clone's File > Save", [1])
+
+        def close_ja(view):
+            world_close(view, "ja")
+        cancel_all_runs([close_ja], on, "ctrl+w, Ja", [1])
+        # Two declined PDFs in one build: two asks, one after the other.
+        reset()
+        world_on()
+        _pa, a, _va = declined_tab("a.pdf")
+        _pb, b, _vb = declined_tab("b.pdf")
+        if on:
+            setting_on(a)
+            setting_on(b)
+        world_activate(a)
+        del ASKED[:]
+        world_build(a.win, [a, b])
+        got = refused_asks()
+        # With the setting on, R28: the ask about B, shown while A is the
+        # active view, makes Sublime save A as our box takes the focus --
+        # another buffer, his: one more ask, about A, and then quiet.
+        want = [a.buffer_id(), b.buffer_id()] + ([a.buffer_id()] if on
+                                                  else [])
+        check("row 326 (D26): ctrl+b over two declined PDFs, setting %s -- "
+              "%s" % ("on" if on else "off", "A, B, then R28's A" if on
+                      else "two asks, one each"), got == want,
+              repr((got, want)))
+        # F2's sources: the find panel's host line spliced in every pre.
+        reset()
+        world_on()
+        _p, view, viewer = declined_tab("found.pdf")
+        if on:
+            setting_on(view)
+        lay_host(view, viewer, "word")
+        del ASKED[:]
+        world_menu_save(view)
+        check("row 326 (D26): with the find's host line laid, setting %s -- "
+              "one ask" % ("on" if on else "off"), len(refused_asks()) == 1,
+              repr(ASKED))
+
+
+@row(327)
+def _():
+    """D27 (W2, F3, F4): setting on; ctrl+w, the tab's x and a middle
+    click, S answered Escape and Ja: no ask before or while S is up;
+    Escape: one ask after S; Ja: one ask."""
+    for command, label in (("close", "ctrl+w"), (None, "the tab's x"),
+                           (None, "a middle click")):
+        for answer in ("esc", "ja"):
+            world_on()
+            _p, view, viewer = declined_tab("close.pdf")
+            setting_on(view)
+            del ASKED[:]
+            del BOX_LOG[:]
+            order = []
+            real_dialog = sublime.ok_cancel_dialog
+
+            def dialog(text, *args, **kwargs):
+                order.append(("ask", list(BOX_LOG)))
+                return real_dialog(text, *args, **kwargs)
+            sublime.ok_cancel_dialog = dialog
+            world_close(view, answer, command)
+            asks = refused_asks()
+            check("row 327 (D27): %s, S %s -- one ask, after S" % (
+                label, answer), len(asks) == 1
+                and all("S" in boxes for _a, boxes in order), repr(order))
+            check("row 327 (D27): %s, S %s -- the close stayed" % (
+                label, answer), view.valid)
+
+
+@row(328)
+def _():
+    """D28 (W3): setting on; a switch to another program: no ask while away;
+    one at the return's on_activated; two switches away, one ask."""
+    for switches in (1, 2):
+        world_on()
+        _p, view, viewer = declined_tab("away.pdf")
+        setting_on(view)
+        del ASKED[:]
+        for _ in range(switches):
+            world_app_switch(view, back=False)
+        away = len(refused_asks())
+        world_activate(view)
+        world_settle()
+        check("row 328 (D28): %d switch(es) away -- none while away, one at "
+              "the return" % switches,
+              away == 0 and len(refused_asks()) == 1, repr((away, ASKED)))
+
+
+@row(329)
+def _():
+    """D29 (W8, W9, F5): two pending records are shown one at a time, the
+    second at the first call's return; a U box inside our first call holds
+    nothing up; the synchronous ctrl+s's pre-write race asks only after its
+    U closes."""
+    world_on()
+    _pa, a, _va = declined_tab("a.pdf")
+    _pb, b, _vb = declined_tab("b.pdf")
+    del ASKED[:]
+    world_deactivate(WIN.active)        # another program in front
+    save_buffer(a.buf, origin=a, quiet=True)
+    save_buffer(b.buf, origin=b, quiet=True)
+    sublime.drain()
+    check("row 329 (D29): two records pending while away",
+          len(V.ASKS.pending) == 2 and not refused_asks(),
+          repr(V.ASKS.pending))
+    order = []
+    real_dialog = sublime.ok_cancel_dialog
+
+    def dialog(text, *args, **kwargs):
+        order.append(("in", WIN.active.buffer_id() if WIN.active else None))
+        try:
+            return real_dialog(text, *args, **kwargs)
+        finally:
+            order.append(("out",))
+    sublime.ok_cancel_dialog = dialog
+    world_activate(a)
+    world_settle()
+    nested = [i for i in range(1, len(order)) if order[i][0] == "in"
+              and order[i - 1][0] == "in"]
+    check("row 329 (D29): both asked, one after the other, never stacked",
+          len(refused_asks()) == 2 and not nested, repr(order))
+    sublime.ok_cancel_dialog = real_dialog
+    # The race: ctrl+s in claimed, the build landed: U, then the ask.
+    world_on()
+    path = copy_of("race.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    world_activate(view)
+    replaced(path)
+    del ASKED[:]
+    del BOX_LOG[:]
+    seen = []
+
+    def dialog2(text, *args, **kwargs):
+        seen.append(list(BOX_LOG))
+        return real_dialog(text, *args, **kwargs)
+    sublime.ok_cancel_dialog = dialog2
+    ctrl_s(view)
+    world_settle()
+    check("row 329 (D29): the race's ask only after its U", seen == [["U"]],
+          repr(seen))
+
+
+@row(331)
+def _():
+    """D31 (W5): a declined tab with no marks, File > Save: master's
+    markless save -- diverted, no U, no ask."""
+    world_on()
+    path, view, viewer = declined_tab("bare.pdf", marked=False)
+    view.buf.modified = True            # dirty with nothing to write
+    view.buf.scratch = False
+    del ASKED[:]
+    del BOX_LOG[:]
+    world_menu_save(view)
+    check("row 331 (D31): no marks -- no U, no ask",
+          "U" not in BOX_LOG and not refused_asks(), repr((BOX_LOG, ASKED)))
+
+
+@row(332)
+def _():
+    """D32 (F8): a close scope whose window closes without its post hook
+    ends at on_pre_close_window; a record in another window is shown."""
+    world_on()
+    other_win = Win()
+    _pa, a, _va = declined_tab("here.pdf")
+    _pb, b, _vb = declined_tab("there.pdf", win=other_win)
+    L.on_window_command(a.win, "close_window", {})
+    L.on_pre_close_window(a.win)
+    del ASKED[:]
+    world_activate(b)
+    save_buffer(b.buf, origin=b, quiet=True)
+    world_settle()
+    check("row 332 (D32): the scope ended, the other window's record shown",
+          refused_asks() == [b.buffer_id()], repr(ASKED))
+
+
+@row(333)
+def _():
+    """D33, V9-1 (a) amended: a pre under the pdfpane_modal marker of
+    buffer X -- (i) of X, setting on: ours; (ii) of another buffer B,
+    setting on: his, pending, shown after the return; (iii) of X, setting
+    off: absorbed under a Reload ask; (iv) the marker of a reloaded module
+    (the same names, new code objects): ours; (v) under another plugin's
+    dialog: his."""
+    world_on()
+    _px, x, vx = declined_tab("x.pdf")
+    _pb, b, vb = declined_tab("b.pdf")
+    setting_on(x)
+    setting_on(b)
+    world_activate(x)
+    del ASKED[:]
+    world_menu_save(x)                  # (i): the nested save is ours
+    check("row 333 (D33): (i) X's own nested save, setting on, is dropped",
+          refused_asks() == [x.buffer_id()], repr(ASKED))
+    del ASKED[:]
+
+    def b_saves():
+        save_buffer(b.buf, origin=b)    # (ii) his File > Save of B
+        return False
+    ANSWERS.append(b_saves)
+    nesting = []
+    real_dialog = sublime.ok_cancel_dialog
+
+    def dialog(text, *args, **kwargs):
+        nesting.append(FROZEN[0])
+        return real_dialog(text, *args, **kwargs)
+    sublime.ok_cancel_dialog = dialog
+    world_menu_save(x)
+    sublime.ok_cancel_dialog = real_dialog
+    # X stays the active view here, so B's ask -- another buffer's -- makes
+    # Sublime save X as it takes the focus: R28's one more ask, about X.
+    check("row 333 (D33): (ii) B's save during the ask about X asks after "
+          "it, never stacked (then R28's X)",
+          refused_asks() == [x.buffer_id(), b.buffer_id(), x.buffer_id()]
+          and not any(nesting), repr(([a for _k, _t, a in ASKED], nesting)))
+    del ASKED[:]
+    # (iii) setting off: X's own save during its Reload ask is absorbed.
+    world_on()
+    _px, x3, _v3 = declined_tab("x3.pdf")
+    world_activate(x3)
+    del ASKED[:]
+
+    def x_saves():
+        save_buffer(x3.buf, origin=x3)
+        return False
+    ANSWERS.append(x_saves)
+    world_menu_save(x3)
+    check("row 333 (D33): (iii) setting off, X's save during its Reload "
+          "ask is absorbed", refused_asks() == [x3.buffer_id()],
+          repr(ASKED))
+    del ASKED[:]
+    # (iv) a marker of another generation's module: a frame named
+    # pdfpane_modal in a module named ...core.viewer, new code objects.
+    old = types.ModuleType(V.__name__)
+    exec(compile("def pdfpane_modal(about_buffer, fn, *args):\n"
+                 "    return fn(*args)\n", "<old viewer>", "exec"),
+         old.__dict__)
+    world_on()
+    _p4, x4, _v4 = declined_tab("x4.pdf")
+    setting_on(x4)
+    world_activate(x4)
+    gap_ours = []
+    real_cause = V.save_cause
+
+    def cause(view, ours_class):
+        answer = real_cause(view, ours_class)
+        gap_ours.append(answer)
+        return answer
+    V.save_cause = cause
+    try:
+        old.pdfpane_modal(x4.buffer_id(), lambda: L.on_pre_save(x4))
+        L.on_post_save(x4)
+    finally:
+        V.save_cause = real_cause
+    check("row 333 (D33): (iv) a reloaded module's marker is ours",
+          gap_ours == [True], repr(gap_ours))
+    # (v) another plugin's dialog with the same function name elsewhere.
+    foreign = types.ModuleType("SomePackage.dialogs")
+    exec(compile("def pdfpane_modal(about_buffer, fn, *args):\n"
+                 "    return fn(*args)\n", "<foreign>", "exec"),
+         foreign.__dict__)
+    gap_ours[:] = []
+    V.save_cause = cause
+    try:
+        foreign.pdfpane_modal(x4.buffer_id(), lambda: L.on_pre_save(x4))
+        L.on_post_save(x4)
+    finally:
+        V.save_cause = real_cause
+    check("row 333 (D33): (v) under another plugin's dialog: his",
+          gap_ours == [False], repr(gap_ours))
+    world_settle()
+
+
+class _UserSaver(sublime_plugin.EventListener):
+    """A focus-lost saver in Packages/User, loaded after PdfPane, through a
+    wrapper (V9-2), quiet as Default's (a loud one would raise U at every
+    deactivation, and U's own deactivation would save again: a loop of its
+    own, whatever PdfPane does)."""
+
+    def on_deactivated_async(self, view):
+        self.save(view)
+
+    def save(self, view):
+        if view.is_dirty() and view.file_name():
+            view.run_command("save", {"quiet": True, "async": True})
+
+
+class _VelSaver(sublime_plugin.ViewEventListener):
+    """A ViewEventListener saver: always after every EventListener."""
+
+    def on_deactivated_async(self):
+        if self.view.is_dirty() and self.view.file_name():
+            self.view.run_command("save", {"quiet": True, "async": True})
+
+
+@row(334)
+def _():
+    """D34, V9-2 (b) amended: a saver before PdfPane, after it (a User/
+    saver through a wrapper), a ViewEventListener: one ask each, every ask
+    Cancel, and the next save of his asks; a deactivation of his answered
+    by the saver: his; a clone's view in the run_command frame: ours by
+    buffer."""
+    for label, make in (
+            ("Default's, before PdfPane", lambda view: [DEFAULT_SAVER, L]),
+            ("a User/ saver after PdfPane", lambda view: [L, _UserSaver()]),
+            ("a ViewEventListener", lambda view: [L, _VelSaver(view)])):
+        world_on()
+        _p, view, viewer = declined_tab("saver.pdf")
+        setting_on(view) if "Default" in label else None
+        world_on(savers=make(view))
+        if "Default" in label:
+            setting_on(view)
+        world_activate(view)
+        del ASKED[:]
+        world_menu_save(view)
+        first = len(refused_asks())
+        del ASKED[:]
+        text = text_tab(copy_of("t.txt"))
+        world_tab_switch(view, text)     # his own switch away: his
+        his = len(refused_asks())
+        check("row 334 (D34): %s -- one ask, Cancel sticks, his switch asks "
+              "once" % label, first == 1 and his == 1, repr((first, his)))
+
+
+@row(335)
+def _():
+    """D35 (V8-1): setting off; Cancel; File > Save again at once, with
+    on_deactivated_async delivered for every deactivation and Default
+    saving nothing: the second Save asks."""
+    world_on()
+    _p, view, viewer = declined_tab("off.pdf")
+    del ASKED[:]
+    world_menu_save(view)
+    world_menu_save(view)
+    check("row 335 (D35): both saves ask", len(refused_asks()) == 2,
+          repr(ASKED))
+
+
+@row(336)
+def _():
+    """D36 (V8-5): the dialog, complete_on_disk and reload() each raising
+    inside the ask: no modal left out, pending records released, the next
+    refused save asks."""
+    for where in ("dialog", "complete_on_disk", "reload"):
+        world_on()
+        _p, view, viewer = declined_tab("raise.pdf")
+        del ASKED[:]
+        undo = []
+        if where == "dialog":
+            def boom():
+                raise RuntimeError("the dialog raised (the probe)")
+            ANSWERS.append(boom)
+        else:
+            ANSWERS.append(True)
+            owner = V if where == "complete_on_disk" else viewer
+            real = getattr(owner, where)
+
+            def raising(*args, **kwargs):
+                raise RuntimeError("%s raised (the probe)" % where)
+            setattr(owner, where, raising)
+            undo.append((owner, where, real))
+        try:
+            world_menu_save(view)
+        except RuntimeError:
+            pass
+        world_settle()
+        for owner, name, real in undo:
+            setattr(owner, name, real)
+        del ASKED[:]
+        world_menu_save(view)
+        check("row 336 (D36): %s raised -- no modal out, the next refused "
+              "save asks" % where,
+              not V.ASKS.modal_out() and len(refused_asks()) == 1,
+              repr((V.ASKS.modals, ASKED)))
+
+
+@row(337)
+def _():
+    """D37 (V8-6, V8-8): a view closed with entries in its FIFO: gone at
+    on_close; a record whose view closes while a clone of its buffer
+    lives: shown in the clone."""
+    world_on()
+    _p, view, viewer = declined_tab("fifo.pdf")
+    V.DEACTIVATIONS.push(view.id(), True)
+    L.on_close(view)
+    check("row 337 (D37): the FIFO gone at on_close",
+          view.id() not in V.DEACTIVATIONS.views())
+    # A record whose view closes while another view of its buffer lives:
+    # per buffer, shown there (the guard is "a live view of the buffer").
+    world_on()
+    _p, view, viewer = declined_tab("clone.pdf")
+    other = clone(view)
+    V.y_everywhere(other)
+    world_activate(view)
+    del ASKED[:]
+    record = V.declined.Record(other.id(), view.buffer_id(),
+                               viewer.claim_gen, "save")
+    L.on_close(other)
+    other.win.views_.remove(other)
+    other.buf.views.remove(other)
+    other.valid = False
+    V.ask_reload_after_save(record)
+    world_settle()
+    check("row 337 (D37): the record of a closed view shown in the view "
+          "left", refused_asks() == [view.buffer_id()], repr(ASKED))
+
+
+@row(339)
+def _():
+    """D39 (V9-3): each PdfPane modal -- the Reload ask, ctrl+s's ask, the
+    Copy ask, Discard, the link dialog -- with the setting on: no further
+    ask after any; Discard confirmed: no ask at all; Discard cancelled: the
+    next refused save of his asks."""
+    world_on()
+    _p, view, viewer = declined_tab("modals.pdf")
+    setting_on(view)
+    world_activate(view)
+    for label, act in (
+            ("ctrl+s's ask", lambda: world_ctrl_s(view)),
+            ("ctrl+shift+s's ask", lambda: world_ctrl_s(view, True)),
+            ("the Copy ask", lambda: viewer.disk_allows("copy text")),
+            ("the link dialog", lambda: V.pdfpane_modal(
+                view.buffer_id(), sublime.ok_cancel_dialog,
+                "Open this link?", "Open"))):
+        del ASKED[:]
+        act()
+        world_settle()
+        check("row 339 (D39): %s -- no ask after it" % label,
+              not refused_asks(), repr(ASKED))
+    for confirmed in (True, False):
+        del ASKED[:]
+        ANSWERS.append(confirmed)
+        in_command(P.PdfPaneDropPendingCommand(view).run, None)
+        world_settle()
+        check("row 339 (D39): Discard %s -- no ask after it" % (
+            "confirmed" if confirmed else "cancelled"), not refused_asks(),
+            repr(ASKED))
+        if confirmed:
+            mark(viewer)
+        else:
+            del ASKED[:]
+            world_menu_save(view)
+            check("row 339 (D39): after Discard cancelled his save asks",
+                  len(refused_asks()) == 1, repr(ASKED))
+
+
+@row(340)
+def _():
+    """D40 (V9-4): a plugin reload with a record pending: the new
+    generation shows it at its first release."""
+    world_on()
+    _p, view, viewer = declined_tab("reload.pdf")
+    del ASKED[:]
+    world_deactivate(WIN.active)        # another program in front
+    save_buffer(view.buf, origin=view, quiet=True)
+    sublime.drain()
+    check("row 340 (D40): pending, mirrored on the view",
+          view.settings().get(V.ASK_PENDING) is not None,
+          repr(view.settings().get(V.ASK_PENDING)))
+    reloaded(340, "vouched", "314")
+    world_on()
+    wait_for(lambda: V.for_view(view) is not None
+             and V.for_view(view).layout is not None)
+    world_activate(view)
+    world_settle()
+    run_for(1500)
+    world_settle()
+    check("row 340 (D40): the new generation asks it",
+          len(refused_asks()) == 1, repr(ASKED))
+
+
+
+
+
+def geometry_reads():
+    """BACKEND.geometry, counted: (the count, an undo)."""
+    calls = []
+    real = BACKEND.geometry
+
+    def counted(*args, **kwargs):
+        calls.append(args[0] if args else None)
+        return real(*args, **kwargs)
+    BACKEND.geometry = counted
+    return calls, lambda: BACKEND.__dict__.pop("geometry", None)
+
+
+@row(311, ORDERS)
+def _(route, order):
+    """D11 (tF4): a plugin reload during a build that is still writing the
+    PDF (a slow figure): the carried build reads nothing before the file is
+    complete, then one reload. Revert: the carried claim as a first open."""
+    path = copy_of("building.pdf")
+    view, viewer = open_tab(path)
+    whole = read(path)
+    with open(path, "wb") as fh:
+        fh.write(whole[:len(whole) // 2])
+    calls, undo = geometry_reads()
+    try:
+        reloaded(311, route, order)
+        wait_for(lambda: V.for_view(view) is not None
+                 and V.for_view(view).layout is not None)
+        new = V.for_view(view)
+        for _ in range(3):
+            tick(new)
+        check("row 311 (D11): while the build writes, nothing read, writing",
+              not calls and new.disk[0] == "writing",
+              repr((calls, new.disk)))
+        with open(path, "wb") as fh:
+            fh.write(whole)             # the build ends
+        later = os.stat(path).st_mtime_ns + 10 ** 9
+        os.utime(path, ns=(later, later))
+        tick(new)
+        wait_for(lambda: new.disk[0] == "claimed"
+                 and new.claim == V.file_state(path))
+        for _ in range(2):
+            tick(new)
+        check("row 311 (D11): once complete, one reload, claimed",
+              len(calls) == 1 and new.disk[0] == "claimed",
+              repr((calls, new.disk)))
+    finally:
+        undo()
+
+
+@row(319, ORDERS)
+def _(route, order):
+    """D19 (A4): a plugin reload of a declined tab: declined stays declined
+    -- the line, the setting, nothing read; of a claimed tab whose
+    renderer.py changed: the renderer arm reads it once. Revert: the state
+    not carried (a reload under his marks)."""
+    world_on()
+    path, view, viewer = declined_tab("declined.pdf")
+    claim = viewer.claim
+    other_path = copy_of("claimed.pdf")
+    other, other_viewer = open_tab(other_path)
+    V.RENDERER_STAMP = (1, 1)           # the old generation's renderer.py
+    calls, undo = geometry_reads()
+    try:
+        reloaded(319, route, order)
+        world_on()
+        wait_for(lambda: all(V.for_view(v) is not None
+                             and V.for_view(v).layout is not None
+                             for v in (view, other)))
+        new, new_other = V.for_view(view), V.for_view(other)
+        reloads_ = counting_reloads(new_other)
+        for _ in range(3):
+            tick(new)
+        check("row 319 (D19): declined stays declined: its line, its setting, "
+              "its claim, nothing read",
+              new.disk[0] == "changed" and new.claim == claim
+              and asks_line(view) and view.settings().get(
+                  "pdf_pane_disk_changed") is True
+              and path not in calls,
+              repr((new.disk, calls, asks_line(view))))
+        tick(new_other)
+        wait_for(lambda: new_other.disk[0] == "claimed"
+                 and not new_other._renderer_stale)
+        for _ in range(2):
+            tick(new_other)
+        check("row 319 (D19): the renderer arm reads the claimed tab once",
+              reloads_ == ["claimed"] and other_path in calls,
+              repr((reloads_, calls)))
+    finally:
+        undo()
 
 
 # ------------------------------------------------- the once-only option

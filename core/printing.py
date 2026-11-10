@@ -421,6 +421,10 @@ def start_print(subject, window, invoking=None, pages=None):
     if job is not None and job.running():
         return _tell(window, ALREADY % (job.name, job.count(), job.total))
     viewer = V.for_view(subject)
+    # It reads the file: asked before the page prompt in the declined state
+    # (the declined-reload rule, Call 1), and refused in its other states.
+    if not viewer.disk_allows("print") or viewer.read_refused():
+        return
     backend = viewer.backend
     if not backend.can_print():
         return _tell(window, NEEDS_PDFTOCAIRO)
@@ -440,7 +444,8 @@ def start_print(subject, window, invoking=None, pages=None):
                    "print_using_browser"),
                window=window,
                pixels=_pixels([boxes[p - 1] for p in pages
-                               if 0 < p <= len(boxes)]))
+                               if 0 < p <= len(boxes)]),
+               viewer=viewer)
     _job.start()
 
 
@@ -489,8 +494,12 @@ class Job:
     """
 
     def __init__(self, name, path, password, backend, pages, marks, author,
-                 edit_mode, browser, window, pixels):
+                 edit_mode, browser, window, pixels, viewer=None):
         self.name = name
+        # The tab's Viewer, and the version the job started from: _copy
+        # compares the file with its claim (v5 0.2, A8).
+        self.viewer = viewer
+        self.version = viewer.version if viewer is not None else None
         self.path = path
         self.password = password
         self.backend = backend
@@ -805,10 +814,18 @@ class Job:
         self.scratch = scratch
         self._mark("running")
     def _copy(self):
-        """A block copy the cancel can stop, compared before and after."""
+        """A block copy the cancel can stop, compared before and after: with
+        the tab's claim, like with like (the declined-reload rule, v5 0.2,
+        A8), so nothing of another file than the one the tab shows is
+        printed; and, for a job with no tab's version, with itself."""
         target = self._at(printout.SOURCE)
         for _attempt in range(3):
             before = _stamp(self.path)
+            if self.version is not None:
+                refused = V.job_refusal(self.viewer, self.version, "printed",
+                                        "print", before)
+                if refused:
+                    raise _Refused(refused)
             with open(self.path, "rb") as src, open(target, "wb") as dst:
                 while True:
                     self._check()
@@ -816,7 +833,13 @@ class Job:
                     if not block:
                         break
                     dst.write(block)
-            if _stamp(self.path) == before:
+            after = _stamp(self.path)
+            if self.version is not None:
+                refused = V.job_refusal(self.viewer, self.version, "printed",
+                                        "print", after)
+                if refused:
+                    raise _Refused(refused)
+            if after == before:
                 return
         raise _Refused(KEPT_CHANGING)
 
@@ -1023,8 +1046,10 @@ class _Done(Exception):
 
 
 def _stamp(path):
+    """The file as the claim has it, (mtime_ns, size): a float st_mtime
+    against the claim's mtime_ns refused every print (v5 A8)."""
     st = os.stat(path)
-    return st.st_size, st.st_mtime
+    return st.st_mtime_ns, st.st_size
 
 
 def _post(window, line):

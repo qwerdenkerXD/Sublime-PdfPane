@@ -178,7 +178,14 @@ class FakeViewer:
         self.pending = []
         self.invert = False
         self.tint = None
+        # The declined-reload rule's half of a Viewer: never declined here,
+        # nothing claimed, so nothing compared (print's own rows are in
+        # tools/harness/disk_probe.py, D16).
+        self.version = (0, None)
+        self.claim_by_save = False
 
+    def disk_allows(self, verb, again=True, rerun=None): return True
+    def read_refused(self): return False
     def n_pages(self): return len(self.layout.boxes)
 
 

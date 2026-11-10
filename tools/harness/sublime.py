@@ -252,3 +252,17 @@ def made(view):
 def windows(): return list(_windows) + ([_EDITOR] if _made else [])
 def error_message(msg): _errors.append(msg)
 _errors = []
+
+
+class View:
+    """The real module's class, as far as the declined-reload rule's (b)
+    reads it at a pre (design 1.5): a probe's view that subclasses this has
+    a `run_command(self, cmd, args=None)` frame in module `sublime`, its
+    locals named as the real one's. `_run` is what the probe's view does
+    with it."""
+
+    def run_command(self, cmd, args=None):
+        return self._run(cmd, args)
+
+    def _run(self, cmd, args):
+        return None

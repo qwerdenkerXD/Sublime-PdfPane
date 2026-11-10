@@ -2358,7 +2358,7 @@ def _():
     import types
     state = types.SimpleNamespace(
         wanted=wanted, cache={}, failed=set(), inflight=set(), cap=len(wanted),
-        _ranges=[tab.visible, viewer.place(other).visible])
+        _ranges=[tab.visible, viewer.place(other).visible], reads_open=True)
     batch = V.Viewer._next_batch(state)
     check("row 62 (b) the first batch: the pages on screen in either view alone",
           batch == sorted(set(range(tab.visible[0], tab.visible[1] + 1))

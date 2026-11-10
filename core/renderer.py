@@ -75,6 +75,13 @@ class WrongPassword(PasswordRequired):
     """
 
 
+class ChangedOnDisk(RendererError):
+    """The PDF is not the file the tab read (the declined-reload rule,
+    design 2): a save's check found it changed just before writing, or
+    inside W1's hold, or around a Save As's copy. Nothing was written; the
+    save net refuses with reason "changed"."""
+
+
 class DamagedDocument(RendererError):
     """The document's structure cannot be trusted.
 
@@ -3366,7 +3373,7 @@ class MuPdfBackend(Backend):
 
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
                           password=None, author="", claim=False, runner=None,
-                          w1=True):
+                          w1=True, expect=None):
         """Change the annotations of `pdf`, in place, in ONE mutool run
         with one incremental save (_FLUSH_JS): `removals` (annotation,
         base) pairs, `edits` (annotation, new text, base) triples, then
@@ -3399,6 +3406,12 @@ class MuPdfBackend(Backend):
         and the tail appended here (_apply_w1); its failed copy-in falls
         back to this in-place write (W-5). `w1` False keeps the in-place
         write: the print's chain, which never needs the tail rule (W-7).
+
+        `expect` is the tab's claim, (mtime_ns, size): W1 compares its held
+        handle's fstat with it inside the hold, before the copy-in, and
+        raises ChangedOnDisk on a mismatch (the declined-reload rule,
+        design 2). The in-place write's check is the caller's, just before
+        this run.
         """
         spec = {"remove": [], "edit": [], "add": []}
         for annot, base in removals or ():
@@ -3436,7 +3449,7 @@ class MuPdfBackend(Backend):
         script = _FLUSH_JS.replace("/*SPEC*/null", literal, 1)
         fallback = False
         if w1 and self.w1_applies(pdf):
-            done = self._apply_w1(pdf, script, password, runner)
+            done = self._apply_w1(pdf, script, password, runner, expect)
             if done is not None:
                 return done
             fallback = True
@@ -3505,7 +3518,7 @@ class MuPdfBackend(Backend):
                 except OSError:
                     pass
 
-    def _apply_w1(self, pdf, script, password, runner):
+    def _apply_w1(self, pdf, script, password, runner, expect=None):
         """One W1 write (design 14.23.14.1's steps): a Flushed when its tail
         is appended, None when its copy-in failed (exit 71: the caller
         falls back to the in-place write), else it raises with nothing
@@ -3531,6 +3544,11 @@ class MuPdfBackend(Backend):
         try:
             st = os.fstat(held.fileno())
             ident, length = savenet.identity(st), st.st_size
+            if expect is not None and (st.st_mtime_ns, st.st_size) != \
+                    tuple(expect):
+                raise ChangedOnDisk(
+                    "%s changed on disk since this tab read it -- nothing "
+                    "written" % os.path.basename(pdf))
             rc, blob, err = self._run_w1(script, pdf, length, password,
                                          runner)
             frame = _w1_frame(blob or b"")
