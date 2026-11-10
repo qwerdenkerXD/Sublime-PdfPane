@@ -4984,6 +4984,13 @@ class Viewer:
         state = self.reading_state()
         if state is None:
             return True
+        if rerun is not None and state in (declined.RELOADING,
+                                           declined.WRITING):
+            # Forward search keeps master's on_stale (v5 0.2): pressed
+            # because the file was just rebuilt, it runs once the reload
+            # lands, never refused. The latest press only.
+            self._after_reload = [rerun]
+            return False
         if state != declined.CHANGED:
             self._set_sync_status(self.state_reply(state))
             return False

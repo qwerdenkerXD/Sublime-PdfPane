@@ -1002,6 +1002,48 @@ def _():
     close(v)
 
 
+@row("X1")
+def _():
+    """The review's X1 (F1): a forward search pressed while a build's reload
+    reads the geometry runs once the reload lands -- master's on_stale, kept
+    (v5 0.2) -- never refused. As PdfPaneForwardSearchCommand.ready asks:
+    disk_allows with its rerun, then forward_search. Revert: refused in
+    reloading (synctex never runs)."""
+    path = copy_of("x1.pdf")
+    view, v, backend = open_tab(path)
+    runs = []
+    real_tool, real_run = V.synctex_tool, V.run_synctex
+    V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+                                                   argv=["synctex"])
+    V.run_synctex = lambda spec, args, timeout=20: (runs.append(1),
+                                                    ("", None))[1]
+    real_sidecar = V.synctex.newest_sidecar
+    V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
+    real_stale = V.synctex.staleness
+    V.synctex.staleness = lambda pdf, sidecar: (False, 0.0)
+    tex = os.path.join(ROOT, "main.tex")
+    try:
+        entered, release = backend.hold("geometry")
+        replaced(path)
+        tick(v)                     # a clean tab, reload on: the reload
+        check("X1 the build's reload reads", entered.wait(10))
+        if v.disk_allows("show this line", again=False,
+                         rerun=lambda: v.forward_search(tex, 3, loud=True)):
+            v.forward_search(tex, 3, loud=True)
+        release.set()
+        settle(lambda: v.disk[0] == declined.CLAIMED
+               and v.claim == V.file_state(path), 20)
+        settle(lambda: runs, 5)
+        pump(0.3)
+        check("X1 forward search pressed during the reload runs once",
+              len(runs) == 1, repr((runs, view._st.get("pdfpane_sync"))))
+    finally:
+        V.synctex_tool, V.run_synctex = real_tool, real_run
+        V.synctex.newest_sidecar = real_sidecar
+        V.synctex.staleness = real_stale
+    close(v)
+
+
 # ------------------------------------------------------------------- run
 
 wanted = [a for a in sys.argv[1:] if a in ROWS]
