@@ -1995,7 +1995,11 @@ class Viewer:
         # latest press only -- pressed while the tab reloads or a build
         # writes the PDF, or answered with the dialog's Reload (v4 1.1, v5
         # 0.2). A failed reload drops it, and a dialog's answer replaces it.
+        # Kept while a build wrote the PDF, it runs if the file is put back
+        # and is dropped if the build ends declined -- the held line then
+        # says so (_press_dropped, review2 N1).
         self._after_reload = []
+        self._press_dropped = False
         # What the file is -- savenet.identity() -- so a rename under the
         # tab can be followed: recorded at every claim, and at start(). See
         # follow_rename.
@@ -2572,12 +2576,29 @@ class Viewer:
         line and the keymap's setting, and on the edge into `claimed` runs
         `rearm` and wakes both workers (v5 0.2)."""
         was_open = self.reads_open
+        left = self.disk[0]
         self.disk = (state, seen)
         self.paused = False
         self.reads_open = state == declined.CLAIMED
+        # A forward search kept while a build wrote the PDF (disk_allows),
+        # and the build ended in no reload: in `changed` or `gone` it is
+        # dropped, and the held line says so -- no dialog from a tick, and
+        # no later Reload runs it; on a put-back (`claimed`) it runs now.
+        kept = []
+        self._press_dropped = False
+        if left == declined.WRITING and self._after_reload \
+                and state not in (declined.WRITING, declined.RELOADING):
+            kept, self._after_reload = self._after_reload, []
+            if state != declined.CLAIMED:
+                kept, self._press_dropped = [], True
         self._say_disk()
         if self.reads_open and not was_open:
             self._reads_resumed()
+        for step in kept:
+            try:
+                step()
+            except Exception:
+                traceback.print_exc()
 
     def _say_disk(self):
         """The declined state's line and setting on every view of the
@@ -2591,6 +2612,8 @@ class Viewer:
                     else declined.disk_line(self.path))
         elif state == declined.GONE:
             line = declined.gone_line(self.path)
+        if line is not None and self._press_dropped:
+            line = declined.press_dropped_line(line, state)
         try:
             for place in self.live_places():
                 self._say_disk_on(place.view, line)

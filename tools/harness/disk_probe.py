@@ -1151,9 +1151,9 @@ def _():
 def _():
     """The review's Y5 (N1): pressed while a build writes the PDF, a tab
     with marks; the build completes and Sublime would ask, so `changed`, no
-    reload. Then he presses again (line 7) and answers the dialog's
-    Reload: only the latest press runs, once. Revert: the answer adds to
-    what is kept."""
+    reload (the press dropped, Y5d). Then he presses again (line 7) and
+    answers the dialog's Reload: only that press runs, once. Reverts: the
+    press kept into `changed` and the answer adding to it, together."""
     with setting("reload_on_change", True):
         path = copy_of("y5.pdf")
         view, v, backend = open_tab(path)
@@ -1185,7 +1185,8 @@ def _():
 def _():
     """The review's Y6 (N1): as Y5 up to `changed`, no second press; then
     the Copy dialog's Reload. The press made during the build does not run
-    at it. Revert: the answer adds to what is kept."""
+    at it. Reverts: the press kept into `changed` and the answer adding
+    to it, together (either alone holds it; Y6b pins the answer)."""
     with setting("reload_on_change", True):
         path = copy_of("y6.pdf")
         view, v, backend = open_tab(path)
@@ -1203,6 +1204,131 @@ def _():
             settle(lambda: v.disk[0] == declined.CLAIMED, 20)
             pump(0.8)
             check("Y6 the Copy dialog's Reload runs no forward search",
+                  len(shown) == 1 and not f.runs, repr((f.runs, shown)))
+        finally:
+            f.restore()
+        close(v)
+
+
+@row("Y5d")
+def _():
+    """A press kept while a build writes the PDF, a tab with marks; the
+    build completes and Sublime would ask, so `changed`: the press is
+    dropped -- no dialog, no run -- and the held line says so. Then
+    PdfPane: Reload (the command) runs nothing either, and the reload's
+    `claimed` erases the line. Reverts: the press kept (the command's
+    Reload runs it); the line not told."""
+    with setting("reload_on_change", True):
+        path = copy_of("y5d.pdf")
+        view, v, backend = open_tab(path)
+        mark(v)
+        f = _Fwd(v)
+        try:
+            _writing_then(path, v, f, 3)
+            with dialogs() as shown:
+                replaced(path, OUTLINE)     # the build completes
+                tick(v)
+                tick(v)
+                pump(0.3)
+            check("Y5d changed: dropped -- no dialog, no run, nothing kept, "
+                  "the held line says so",
+                  v.disk[0] == declined.CHANGED and not shown
+                  and not f.runs and not v._after_reload
+                  and said(view) == declined.press_dropped_line(
+                      declined.disk_line(path), declined.CHANGED),
+                  repr((v.disk, shown, f.runs, len(v._after_reload),
+                        said(view))))
+            P.PdfPaneReloadCommand(view).run(None)
+            settle(lambda: v.disk[0] == declined.CLAIMED
+                   and v.claim == V.file_state(path), 20)
+            pump(0.8)
+            check("Y5d the command's Reload runs no forward search; the "
+                  "line gone", not f.runs and said(view) is None,
+                  repr((f.runs, v.disk[0], said(view))))
+        finally:
+            f.restore()
+        close(v)
+
+
+@row("Y5g")
+def _():
+    """A press kept while a build writes, and the build deletes the PDF:
+    `gone`. The press is dropped -- no dialog, no run, nothing kept -- and
+    the gone line says so. Revert: the line not told."""
+    path = copy_of("y5g.pdf")
+    view, v, backend = open_tab(path)
+    f = _Fwd(v)
+    try:
+        _writing_then(path, v, f, 3)
+        with dialogs() as shown:
+            os.remove(path)
+            tick(v)
+            pump(0.3)
+        check("Y5g gone: dropped -- no dialog, no run, nothing kept, the "
+              "gone line says so",
+              v.disk[0] == declined.GONE and not shown and not f.runs
+              and not v._after_reload
+              and said(view) == declined.press_dropped_line(
+                  declined.gone_line(path), declined.GONE),
+              repr((v.disk, shown, f.runs, len(v._after_reload),
+                    said(view))))
+    finally:
+        f.restore()
+    close(v)
+
+
+@row("Y5p")
+def _():
+    """A press kept while a build writes, and the file is put back as the
+    tab read it: `claimed`, no reload. The press runs now, once. Revert:
+    the press kept (it would run at some later reload)."""
+    path = copy_of("y5p.pdf")
+    st = os.stat(path)
+    with open(path, "rb") as fh:
+        original = fh.read()
+    view, v, backend = open_tab(path)
+    f = _Fwd(v)
+    try:
+        _writing_then(path, v, f, 3)
+        with open(path, "wb") as fh:
+            fh.write(original)
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        tick(v)
+        settle(lambda: f.dones, 5)
+        pump(0.3)
+        check("Y5p put back: claimed, one run, line 3, nothing kept",
+              v.disk[0] == declined.CLAIMED and f.runs == [3]
+              and f.lines() == [3] and not v._after_reload,
+              repr((v.disk, f.runs, f.dones, len(v._after_reload))))
+    finally:
+        f.restore()
+    close(v)
+
+
+@row("Y6b")
+def _():
+    """The dialog's answer replaces what is kept, never adds (N1): a press
+    kept on a `changed` tab -- planted: the drop at the entry into
+    `changed` (Y5d) leaves none there, so this pins the answer alone --
+    does not run at the Copy dialog's Reload. Revert: the answer
+    appends."""
+    with setting("reload_on_change", True):
+        path = copy_of("y6b.pdf")
+        view, v, backend = open_tab(path)
+        mark(v)
+        f = _Fwd(v)
+        try:
+            replaced(path, OUTLINE)
+            tick(v)
+            check("Y6b changed (marks)", v.disk[0] == declined.CHANGED,
+                  repr(v.disk))
+            tex = os.path.join(ROOT, "main.tex")
+            v._after_reload = [lambda: v.forward_search(tex, 3, loud=True)]
+            with dialogs([True]) as shown:
+                v.disk_allows("copy text")
+            settle(lambda: v.disk[0] == declined.CLAIMED, 20)
+            pump(0.8)
+            check("Y6b the Copy dialog's Reload runs no kept press",
                   len(shown) == 1 and not f.runs, repr((f.runs, shown)))
         finally:
             f.restore()

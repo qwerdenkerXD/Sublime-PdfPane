@@ -47,8 +47,9 @@
 
     // Re-render in place when the PDF changes on disk. This is the point of
     // the package if you are recompiling LaTeX: the scroll position is held
-    // across the refresh. A tab with unsaved marks follows Sublime's own
-    // Reload question instead.
+    // across the refresh. It does not when Sublime would ask first (the tab
+    // has unsaved marks, or "always_prompt_for_file_reload" is on), or when
+    // this is false: the tab then keeps showing the version it read.
     "reload_on_change": true,
 
     // Space left beside the page, in pixels. Also keeps the raster narrow

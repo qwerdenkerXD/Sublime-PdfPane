@@ -101,6 +101,16 @@ def gone_line(path):
     return "PdfPane: %s is no longer on disk" % _base(path)
 
 
+def press_dropped_line(line, state):
+    """The held `line` of `state` when a forward search kept while a build
+    wrote the PDF was dropped there, the build having ended declined
+    (review2 N1): the line says it was not run."""
+    if state == GONE:
+        return line + " -- the forward search was not run"
+    return (line + " -- the forward search was not run; Reload, then "
+            "search again")
+
+
 def writing_line(path):
     """An explicit action, or the ask's answer, while the file has no
     %%EOF at its end (v5 1.1, design 1.3)."""
