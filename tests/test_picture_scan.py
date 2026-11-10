@@ -9,7 +9,6 @@ reports absent).
 """
 
 import os
-import re
 import resource
 import shutil
 import subprocess
@@ -21,7 +20,6 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 
-import pdftext
 import pictures
 import renderer
 from test_pictures import PAGE, PICTURES, SLOW, DEEPARR, BUILDER
@@ -190,7 +188,8 @@ class TestTheScanAgreesWithThePage(_Scanned):
 @needs_mupdf
 class TestLazyHandlers(unittest.TestCase):
     """Row 3.5: handlers armed at the page's first image give the records
-    armed ones give, and a page with no image makes no text call (A4)."""
+    armed ones give (A4); the stencil handler is the one armed lazily, the
+    scan walking no text (design v4.1 10.11)."""
 
     def test_lazy_equals_eager(self):
         lazy = raw_records(PICTURES, ALL_PAGES)[3]
@@ -198,48 +197,6 @@ class TestLazyHandlers(unittest.TestCase):
                             variant("var LAZY = true;", "var LAZY = false;"))[3]
         self.assertIsNotNone(pictures.parse_job(lazy, ALL_PAGES))
         self.assertEqual(lazy, eager)
-
-    def test_a_vector_only_page_makes_no_text_call(self):
-        page = PAGE["vector only"]
-        counted = variant("var TRACE = false;", "var TRACE = true;")
-        out = raw_records(PICTURES, [page], counted)[1]
-        self.assertIn("N %d fillText 0" % page, out)
-        eager = counted.replace("var LAZY = true;", "var LAZY = false;")
-        calls = re.search(r"N %d fillText (\d+)" % page,
-                          raw_records(PICTURES, [page], eager)[1])
-        self.assertGreater(int(calls.group(1)), 0)
-
-
-@needs_mupdf
-class TestVisibleText(_Scanned):
-    """Rows 3.6 and 3.7: visible text is fillText with alpha > 0 (V4, V7),
-    drawn on the image or, for an image that can have alpha, before it in
-    its box -- counted with the same z (W8)."""
-
-    def runs(self, name):
-        return [p.runs for p in self.state(name).placements]
-
-    def test_an_invisible_ocr_layer_is_not_text(self):
-        self.assertEqual(self.runs("ocr"), [[]])
-        self.assertEqual(self.runs("alpha-0 text"), [[]])
-
-    def test_but_the_visible_footer_is(self):
-        runs = self.runs("ocr footer")[0]
-        self.assertEqual(len(runs), 4)
-        self.assertLess(abs(runs[1] - (H - 30 - 7 * 0.8)), 0.5)
-
-    def test_text_drawn_before_a_transparent_watermark(self):
-        for name in ("watermark", "logo watermark"):
-            runs = self.runs(name)[0]
-            self.assertEqual(len(runs) // 4, 10, name)
-            # Each line whole: from the text's left edge across the box.
-            self.assertTrue(all(abs(runs[k] - 100) < 0.5
-                                for k in range(0, len(runs), 4)), name)
-
-    def test_the_label_and_the_body_text(self):
-        self.assertEqual(len(self.runs("label")[0]) // 4, 1)
-        # pdfTeX's words, set apart by TJ offsets: a run per word.
-        self.assertEqual(len(self.runs("body text")[0]) // 4, 25 * 8)
 
 
 @needs_mupdf
@@ -249,84 +206,17 @@ class TestAHandlerThatThrows(unittest.TestCase):
 
     def test_the_page_says_so(self):
         label, upright = PAGE["label"], PAGE["upright"]
-        script = variant("\t\tcalls++;\n",
-                         "\t\tcalls++;\n\t\tif (n == %d) null.boom();\n"
+        # Thrown inside the image handler (the scan has no text handler
+        # since 10.11).
+        script = variant("\t\t\tvar quad = corners(ctm), box = meet(boxOf(quad), bounds), clips = [];\n",
+                         "\t\t\tif (n == %d) null.boom();\n"
+                         "\t\t\tvar quad = corners(ctm), box = meet(boxOf(quad), bounds), clips = [];\n"
                          % label)
         states = states_of(PICTURES, [label, upright], script)
         self.assertIsInstance(states[label], pictures.Failed)
-        self.assertTrue(states[label].reason.startswith("handler fillText: "),
+        self.assertTrue(states[label].reason.startswith("handler fillImage: "),
                         states[label].reason)
         self.assertIsInstance(states[upright], pictures.Scanned)
-
-
-def verdicts(boxes, points):
-    """span_at's verdict, text or not, at each point -- against the boxes
-    near enough to decide it: a box further than twice the tallest box's
-    height scores above SNAP, whatever it is. The boxes are kept in cells of
-    that size, and a point asks its own cell and the eight around it."""
-    reach = 2 * max(boxes[k + 3] - boxes[k + 1]
-                    for k in range(0, len(boxes), 4))
-    cells = {}
-    for k in range(0, len(boxes), 4):
-        x0, y0, x1, y1 = boxes[k:k + 4]
-        for cx in range(int((x0 - reach) // reach), int((x1 + reach) // reach) + 1):
-            for cy in range(int((y0 - reach) // reach),
-                            int((y1 + reach) // reach) + 1):
-                cells.setdefault((cx, cy), []).append(k)
-    out = []
-    for x, y in points:
-        near = []
-        for k in cells.get((int(x // reach), int(y // reach)), ()):
-            near.extend(boxes[k:k + 4])
-        out.append(pdftext.span_at(near, x, y) is not None)
-    return out
-
-
-def probe_points(boxes):
-    """Where a run and its glyphs could disagree: around every glyph box,
-    at and beside the snap's edge, over its ends and over the gap to its
-    neighbour."""
-    points = []
-    for k in range(0, len(boxes), 4):
-        x0, y0, x1, y1 = boxes[k:k + 4]
-        h = y1 - y0
-        for fx in (0.0, 0.5, 1.0):
-            x = x0 + fx * (x1 - x0)
-            for f in (0.5, 0.58, 0.59, 0.6, 0.61, 0.7):
-                points.append((x, y0 - f * h))
-                points.append((x, y1 + f * h))
-        for f in (0.1, 0.3, 0.59, 0.61):
-            points.append((x1 + f * h, (y0 + y1) / 2))
-        # Over the gap after it, where a run's edge is straight and the
-        # glyphs' snap is two rounded corners.
-        for fx in (0.05, 0.1, 0.15, 0.2, 0.3):
-            for f in (0.55, 0.58, 0.59, 0.6):
-                points.append((x1 + fx * h, y0 - f * h))
-                points.append((x1 + fx * h, y1 + f * h))
-    return points
-
-
-@needs_mupdf
-class TestRunsAreGlyphs(unittest.TestCase):
-    """Row 3.9: the runs give span_at the verdicts the glyphs give (W6),
-    and the letterhead's records stay small."""
-
-    def test_the_same_verdicts(self):
-        glyphs = variant("if (run && Math.abs(run[1] - b[1]) < 0.01",
-                         "if (false && run && Math.abs(run[1] - b[1]) < 0.01")
-        for name in ("label", "body text", "letterhead", "watermark"):
-            page = PAGE[name]
-            as_runs = states_of(PICTURES, [page])[page].placements[-1].runs
-            as_glyphs = states_of(PICTURES, [page],
-                                  glyphs)[page].placements[-1].runs
-            self.assertGreater(len(as_glyphs), len(as_runs), name)
-            points = probe_points(as_glyphs)
-            self.assertEqual(verdicts(as_runs, points),
-                             verdicts(as_glyphs, points), name)
-
-    def test_the_letterhead_s_records_are_under_2_kb(self):
-        text = raw_records(PICTURES, [PAGE["letterhead"]])[3]
-        self.assertLess(len(text.encode("utf-8")), 2048)
 
 
 @needs_mupdf
@@ -576,9 +466,10 @@ class TestMarksAreNotTheContent(unittest.TestCase):
 
     PdfPane's own marks -- a highlight, a note -- paint no image and no
     text, so they leave the records alone however the page is read
-    (measured: equal with annotations read, too). The fixture's marked page
-    adds a FreeText over the same image, whose text is visible text on the
-    image when annotations are read: that is what tells the two apart."""
+    (measured: equal with annotations read, too). Since the scan walks no
+    text (10.11), the fixture's FreeText over the image cannot tell the two
+    apart either; its image stamp can: read with the annotations, it is one
+    more placement."""
 
     def test_our_own_marks_written_over_the_image(self):
         folder = scratch()

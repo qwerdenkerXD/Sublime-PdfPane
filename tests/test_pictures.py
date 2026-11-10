@@ -69,9 +69,10 @@ class TestPictureFixtures(unittest.TestCase):
 
 
 class TestTheMarkedPage(unittest.TestCase):
-    """Row 1.3: page 1's image under saved marks -- a highlight, a note and
-    a FreeText -- each drawn from its own appearance, as mutool reads them:
-    in the page's display list with its annotations and nowhere else."""
+    """Row 1.3: page 1's image under saved marks -- a highlight, a note, a
+    FreeText and an image stamp -- each drawn from its own appearance, as
+    mutool reads them: in the page's display list with its annotations and
+    nowhere else."""
 
     def test_its_marks_are_drawn_with_the_annotations_only(self):
         from test_renderer import MUPDF
@@ -93,7 +94,8 @@ print("with " + count(page.toDisplayList(true)));
 """ % (PAGE["marked"] - 1)
         rc, out, err = MUPDF._run_js(script, PICTURES)
         self.assertEqual(out.split("\n")[:3], [
-            "Highlight Text FreeText", "without 1 0 0", "with 1 2 1"], err)
+            "Highlight Text FreeText Stamp", "without 1 0 0", "with 2 2 1"],
+            err)
 
 
 # ------------------------------------------------- records, written as the
@@ -135,11 +137,11 @@ def circle(cx, cy, r, steps=64, reverse=False):
 
 
 def record(page, images=(), layers=(), bounds=(0, 0, 612, 792)):
-    """images: (matrix, clips, runs); clips: [(rule, [ring points...])];
+    """images: (matrix, clips); clips: [(rule, [ring points...])];
     layers: [corner points]. The box is cut by each clip's box, as the
     scan cuts it."""
     lines = ["P %d %s" % (page, fmt(bounds))]
-    for z, (m, clips, runs) in enumerate(images):
+    for z, (m, clips) in enumerate(images):
         box = list(bbox(corners(m)))
         box = [max(box[0], bounds[0]), max(box[1], bounds[1]),
                min(box[2], bounds[2]), min(box[3], bounds[3])]
@@ -152,8 +154,6 @@ def record(page, images=(), layers=(), bounds=(0, 0, 612, 792)):
             for ring in rings:
                 lines.append("C %d %d %s 0 %s" % (
                     z, k, rule, fmt([v for p in ring for v in p])))
-        for run in runs:
-            lines.append("R %d %s" % (z, fmt(run)))
     for quad in layers:
         lines.append("L %s %s" % (fmt([v for p in quad for v in p]),
                                   fmt(bbox(quad))))
@@ -174,7 +174,7 @@ def state_of(text, page):
 
 def shown(text, page, x, y):
     """Does the gate offer Image at (x, y): the placement's z, or None."""
-    hit = pictures.image_at(state_of(text, page), x, y)
+    hit = pictures.picture_at(state_of(text, page), x, y)
     return None if hit is None else hit.z
 
 
@@ -184,7 +184,7 @@ class TestRecordParser(unittest.TestCase):
     job (C33)."""
 
     PAGES = [1, 2, 3]
-    TEXT = job(record(1, [(placed(256, 0, 0, 192, 100, 500), [], [])]),
+    TEXT = job(record(1, [(placed(256, 0, 0, 192, 100, 500), [])]),
                "E 2 Error: exception stack overflow!\n", record(3))
 
     def test_a_complete_job_answers_for_each_page(self):
@@ -240,7 +240,7 @@ class TestThePointTest(unittest.TestCase):
     builder's (build-picture-fixtures.py)."""
 
     def test_upright(self):
-        text = record(1, [(placed(256, 0, 0, 192, 100, 500), [], [])])
+        text = record(1, [(placed(256, 0, 0, 192, 100, 500), [])])
         self.assertEqual(shown(text, 1, 200, 200), 0)
         self.assertIsNone(shown(text, 1, 90, 200))
         self.assertIsNone(shown(text, 1, 200, 95))
@@ -248,7 +248,7 @@ class TestThePointTest(unittest.TestCase):
     def test_the_turned_image_s_blank_corners_offer_nothing(self):
         c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
         m = placed(256 * c, 256 * s, -192 * s, 192 * c, 250, 350)
-        text = record(PAGE["30 degrees"], [(m, [], [])])
+        text = record(PAGE["30 degrees"], [(m, [])])
         box = bbox(corners(m))
         # The corner of the box below-left of the turned image's lower left
         # corner (250, 442): inside the box, outside the image.
@@ -261,7 +261,7 @@ class TestThePointTest(unittest.TestCase):
     def test_outside_the_circle_offers_nothing(self):
         m = placed(200, 0, 0, 200, 100, 500)
         text = record(PAGE["circle and ellipse"],
-                      [(m, [("n", [circle(200, 600, 80)])], [])])
+                      [(m, [("n", [circle(200, 600, 80)])])])
         page = PAGE["circle and ellipse"]
         self.assertEqual(shown(text, page, 200, H - 600), 0)
         # In the image's square, in the circle's box, outside the circle.
@@ -271,8 +271,7 @@ class TestThePointTest(unittest.TestCase):
     def test_the_lens_is_both_clips(self):
         m = placed(300, 0, 0, 200, 110, 150)
         text = record(PAGE["even-odd and lens"], [(m, [
-            ("n", [circle(220, 250, 80)]), ("n", [circle(300, 250, 80)])],
-            [])])
+            ("n", [circle(220, 250, 80)]), ("n", [circle(300, 250, 80)])])])
         page = PAGE["even-odd and lens"]
         self.assertEqual(shown(text, page, 260, H - 250), 0)
         self.assertIsNone(shown(text, page, 160, H - 250))
@@ -281,7 +280,7 @@ class TestThePointTest(unittest.TestCase):
     def test_the_crescents_are_even_odd(self):
         m = placed(300, 0, 0, 200, 110, 500)
         text = record(PAGE["even-odd and lens"], [(m, [
-            ("e", [circle(220, 600, 80), circle(300, 600, 80)])], [])])
+            ("e", [circle(220, 600, 80), circle(300, 600, 80)])])])
         page = PAGE["even-odd and lens"]
         self.assertIsNone(shown(text, page, 260, H - 600))
         self.assertEqual(shown(text, page, 160, H - 600), 0)
@@ -289,14 +288,14 @@ class TestThePointTest(unittest.TestCase):
 
     def test_off_the_page_offers_nothing(self):
         text = record(PAGE["off page"], [(placed(200, 0, 0, 150, -36, 600),
-                                          [], [])])
+                                          [])])
         self.assertIsNone(shown(text, PAGE["off page"], -10, H - 650))
         self.assertEqual(shown(text, PAGE["off page"], 10, H - 650), 0)
 
     def test_the_topmost_image_wins(self):
         text = record(PAGE["overlap"], [
-            (placed(250, 0, 0, 180, 100, 420), [], []),
-            (placed(250, 0, 0, 180, 250, 320), [], [])])
+            (placed(250, 0, 0, 180, 100, 420), []),
+            (placed(250, 0, 0, 180, 250, 320), [])])
         page = PAGE["overlap"]
         self.assertEqual(shown(text, page, 300, H - 450), 1)
         self.assertEqual(shown(text, page, 150, H - 580), 0)
@@ -317,7 +316,7 @@ class TestDonuts(unittest.TestCase):
         m = placed(200, 0, 0, 200, 100 + dx, 100 + dy)
         return record(self.PAGE_, [(m, [(rule, [
             square(100 + dx, 100 + dy, 300 + dx, 300 + dy),
-            square(150 + dx, 150 + dy, 250 + dx, 250 + dy, reverse)])], [])])
+            square(150 + dx, 150 + dy, 250 + dx, 250 + dy, reverse)])])])
 
     def test_even_odd_has_a_hole(self):
         text = self.donut("e", False)
@@ -335,35 +334,31 @@ class TestDonuts(unittest.TestCase):
         self.assertEqual(shown(text, self.PAGE_, 370, H - 350), 0)
 
 
-class TestOffVisibleText(unittest.TestCase):
-    """Rows 2.5 and 2.6: Q11 (b), through the text gate's own span_at and
-    SNAP, against the visible runs the scan recorded on the image."""
+class TestImageIsOfferedOverText(unittest.TestCase):
+    """Rows 2.5 and 2.6 since his decision of 2026-11-10 (design v4.1
+    10.11): "Copy/Image should not block Copy/Text and vice versa". The
+    records carry no text, and the point test answers the picture under a
+    label and under an OCR layer's words alike, where Q11 (b) hid it."""
 
-    def test_a_label_hides_image_and_beside_it_shows(self):
+    def test_over_a_label_and_beside_it(self):
         page = PAGE["label"]
         m = placed(300, 0, 0, 200, 100, 450)
-        label = (150, H - 554, 205, H - 537)    # "the sun", 14 pt
-        text = record(page, [(m, [], [label])])
-        self.assertIsNone(shown(text, page, 170, H - 545))
-        # Within the snap below it: still text.
-        self.assertIsNone(shown(text, page, 170, label[3] + 0.5 * 17))
-        self.assertEqual(shown(text, page, 170, label[3] + 0.7 * 17), 0)
+        text = record(page, [(m, [])])
+        self.assertEqual(shown(text, page, 170, H - 545), 0)    # "the sun"
         self.assertEqual(shown(text, page, 300, H - 600), 0)
 
-    def test_ocr_words_offer_image_when_only_a_footer_is_visible(self):
-        """The scan records visible text only (fillText, alpha > 0): the
-        invisible OCR layer is not among the runs, so a visible footer line
-        leaves Image over every OCR word (V4). Fed every line of the page,
-        as text_near would be, the words hide it."""
+    def test_over_ocr_words_and_a_visible_footer(self):
         page = PAGE["ocr footer"]
         m = placed(612, 0, 0, 792, 0, 0)
-        footer = (72, H - 37, 400, H - 28)
-        ocr_word = (50, H - 744, 90, H - 733)
-        visible_only = record(page, [(m, [], [footer])])
-        self.assertEqual(shown(visible_only, page, 70, H - 738), 0)
-        self.assertIsNone(shown(visible_only, page, 100, H - 32))
-        every_line = record(page, [(m, [], [footer, ocr_word])])
-        self.assertIsNone(shown(every_line, page, 70, H - 738))
+        text = record(page, [(m, [])])
+        self.assertEqual(shown(text, page, 70, H - 738), 0)     # an OCR word
+        self.assertEqual(shown(text, page, 100, H - 32), 0)     # the footer
+
+    def test_an_r_line_is_no_longer_a_record(self):
+        """10.11: the R line left the format; a file holding one is
+        malformed, so the job is unanswered, as any malformed file."""
+        text = record(page=1) + "R 0 1 2 3 4\n"
+        self.assertIsNone(pictures.parse_job(job(text), [1]))
 
 
 class TestLayers(unittest.TestCase):
@@ -372,7 +367,7 @@ class TestLayers(unittest.TestCase):
     def test_a_masked_full_page_foreground_hides_image_everywhere(self):
         page = PAGE["mrc smask"]
         full = placed(612, 0, 0, 792, 0, 0)
-        text = record(page, [(full, [], []), (full, [], [])],
+        text = record(page, [(full, []), (full, [])],
                       layers=[corners(full)])
         for x, y in ((450, 150), (100, 400), (600, 780)):
             self.assertIsNone(shown(text, page, x, y), (x, y))
@@ -381,7 +376,7 @@ class TestLayers(unittest.TestCase):
         page = PAGE["mrc strip"]
         photo = placed(400, 0, 0, 320, 100, 300)
         strip = corners(placed(300, 0, 0, 50, 150, 430))
-        text = record(page, [(photo, [], [])], layers=[strip])
+        text = record(page, [(photo, [])], layers=[strip])
         self.assertIsNone(shown(text, page, 200, H - 455))
         self.assertEqual(shown(text, page, 200, H - 350), 0)
 

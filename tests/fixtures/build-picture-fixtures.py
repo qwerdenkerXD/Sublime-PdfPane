@@ -67,7 +67,8 @@ PAGE = {
     "text clip": 31,        # images seen through text: modes 7 and 5
     "turned 90": 32,        # an image placed turned a quarter turn
     "marked": 33,           # page 1's image under saved marks: a highlight,
-                            # a note, and a FreeText typed over it (U1)
+                            # a note, a FreeText typed over it and an image
+                            # stamp (U1)
 }
 
 PAGE_W, PAGE_H = 612, 792
@@ -505,9 +506,11 @@ def build_pictures(path):
     pdf.page(photo_at(0, -256, 192, 0, 150, 600), plain)
     # 33 page 1 again, with marks saved over its image, each with its own
     # appearance (as a save leaves them): a highlight (multiplied yellow),
-    # a sticky note, and a FreeText. The first two are PdfPane's own kinds
-    # and paint no text and no image; the third paints text on the image,
-    # which is what tells a scan that reads the marks from one that does not
+    # a sticky note, a FreeText and an image stamp. The first two are
+    # PdfPane's own kinds and paint no text and no image; the third paints
+    # text on the image; the fourth paints a picture, which is what tells a
+    # scan that reads the marks from one that does not -- since the scan
+    # walks no text (design v4.1 10.11), the FreeText alone cannot
     multiply = pdf.add(b"<</Type/ExtGState/BM/Multiply>>")
     highlight = pdf.stream(
         b"/Type/XObject/Subtype/Form/BBox[118 618 302 644]"
@@ -520,6 +523,9 @@ def build_pictures(path):
                        b"/Resources<</Font<</F1 %d 0 R>>>>" % font,
                        b"BT /F1 12 Tf 0 g 124 528 Td (typed over the photo) "
                        b"Tj ET")
+    stamp = pdf.stream(b"/Type/XObject/Subtype/Form/BBox[250 600 314 648]"
+                       b"/Resources<</XObject<</Ph %d 0 R>>>>" % photo,
+                       b"q 64 0 0 48 250 600 cm /Ph Do Q")
     marks = [
         pdf.add(b"<</Type/Annot/Subtype/Highlight/Rect[118 618 302 644]"
                 b"/QuadPoints[120 640 300 640 120 622 300 622]/C[1 1 0]/F 4"
@@ -529,7 +535,9 @@ def build_pictures(path):
                 b"/AP<</N %d 0 R>>>>" % note),
         pdf.add(b"<</Type/Annot/Subtype/FreeText/Rect[120 520 330 545]"
                 b"/Contents(typed over the photo)/DA(/Helv 12 Tf 0 g)/F 4"
-                b"/AP<</N %d 0 R>>>>" % typed)]
+                b"/AP<</N %d 0 R>>>>" % typed),
+        pdf.add(b"<</Type/Annot/Subtype/Stamp/Rect[250 600 314 648]/F 4"
+                b"/AP<</N %d 0 R>>>>" % stamp)]
     pdf.page(photo_at(256, 0, 0, 192, 100, 500), plain,
              b"/Annots[" + b" ".join(b"%d 0 R" % m for m in marks) + b"]")
     return pdf.save(path)

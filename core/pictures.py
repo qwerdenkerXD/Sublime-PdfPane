@@ -3,7 +3,7 @@ test Copy > Image is gated on (design v4.1 on v4, sections 4.1-4.3).
 
 Pure: no Sublime, so every rule here is tested headless (tests/run.py's
 PURE_MODULES). The records are written by renderer.py's _PICTURES_JS, one
-file per page per fetch, and this module is the only reader of them.
+file per job, and this module is the only reader of them.
 
 A job's file, in page space (top-left origin, y down, the display list's
 space under the identity matrix, which is stext's), its pages one after
@@ -22,7 +22,6 @@ the other in the order the job asked for them:
                                        image z; rule n (non-zero), e
                                        (even-odd) or s (a stroke: the band
                                        `half` either side of the line)
-    R <z> <x0> <y0> <x1> <y1>          a run of visible glyphs on image z
     L <x y x y x y x y> <box>          a layer (a stencil drawn on an
                                        earlier image, or a masked image
                                        coinciding with one): its corners,
@@ -38,11 +37,6 @@ job is unanswered, as if mutool had stopped before its first page.
 """
 
 import os
-
-try:
-    from . import pdftext           # inside the package
-except ImportError:
-    import pdftext                  # the headless suite imports us bare
 
 
 # The one file a job writes, in the job's own folder (W5).
@@ -75,7 +69,7 @@ class Placement:
     """One image as the page paints it."""
 
     __slots__ = ("z", "size", "matrix", "alpha_cheap", "group_alpha", "box",
-                 "clips", "runs")
+                 "clips")
 
     def __init__(self, z, size, matrix, alpha_cheap, group_alpha, box):
         self.z = z
@@ -85,7 +79,6 @@ class Placement:
         self.group_alpha = group_alpha
         self.box = box              # (x0, y0, x1, y1)
         self.clips = []
-        self.runs = []              # flat x0, y0, x1, y1 per run (span_at's)
 
     def shows(self, x, y):
         """Is (x, y) a point of this image as the page shows it: in its box,
@@ -239,9 +232,6 @@ class _Reading:
             if placement.clips[k] is None:
                 placement.clips[k] = Clip(fields[3], float(fields[4]))
             placement.clips[k].rings.append([float(v) for v in fields[5:]])
-        elif kind == "R":
-            self.placements[int(fields[1])].runs.extend(
-                float(v) for v in fields[2:6])
         elif kind == "L":
             self.layers.append(Layer([float(v) for v in fields[1:9]],
                                      tuple(float(v) for v in fields[9:13])))
@@ -271,7 +261,9 @@ def read_job(folder, todo):
 def picture_at(state, x, y):
     """The placement a press at (x, y) means on a scanned page, or None:
     the topmost image the page shows there, whatever its alpha there (C25,
-    the browser's rule) -- unless a layer covers the point (C19)."""
+    the browser's rule) -- unless a layer covers the point (C19). Text in
+    front of it does not matter: Image and the text entries do not block
+    each other (design v4.1 10.11, his decision of 2026-11-10)."""
     if not isinstance(state, Scanned):
         return None
     if any(layer.covers(x, y) for layer in state.layers):
@@ -280,16 +272,6 @@ def picture_at(state, x, y):
         if placement.shows(x, y):
             return placement
     return None
-
-
-def image_at(state, x, y):
-    """picture_at, off visible text (Q11 (b)): None as well where the point
-    is within the text gate's own snap (pdftext.span_at, SNAP) of a run of
-    visible glyphs recorded on that image (C16)."""
-    placement = picture_at(state, x, y)
-    if placement is None or pdftext.span_at(placement.runs, x, y) is not None:
-        return None
-    return placement
 
 
 def _in_box(box, x, y):

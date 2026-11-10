@@ -2651,9 +2651,12 @@ if (locked) {
 """
 
 # Copy > Image's device (design v4.1 on v4, 4.1). What every pass over a
-# page's display list shares -- the scan's two passes here, and the copy's
-# -- so that each counts z the same way (W8): z is the ordinal of fillImage
-# calls, those inside a soft mask's definition included, and nothing else.
+# page's display list shares -- the scan's here, and the copy's -- so that
+# each counts z the same way (W8): z is the ordinal of fillImage calls,
+# those inside a soft mask's definition included, and nothing else. Its
+# text handler and glyphBoxes serve a clip made of text (clipText's rings)
+# and the copy; the scan walks no text (design v4.1 10.11: Image and the
+# text entries do not block each other, his decision of 2026-11-10).
 #
 # What 1.23.10 does, measured (copy-image notes and attacks):
 #   * Page.run draws nothing; a display list's run does (pinned).
@@ -2826,7 +2829,6 @@ function pictureDevice(on) {
 # scriptArgs: the PDF, its password, the job's folder, then the pages.
 _PICTURES_JS = _OPEN_JS + _PICTURE_DEVICE_JS + r"""
 var LAZY = true;                // A4; the test of laziness turns it off
-var TRACE = false;              // its counter: fillText calls per page
 var folder = scriptArgs[2];
 function f2(v) { return String(Math.round(v * 100) / 100); }
 function f4(v) { return String(Math.round(v * 10000) / 10000); }
@@ -2850,32 +2852,7 @@ function scanPage(n) {
 	var bounds = page.getBounds();
 	var list = page.toDisplayList(false);
 	var lines = ["P " + n + " " + [bounds[0], bounds[1], bounds[2], bounds[3]].map(f2).join(" ")];
-	var images = [], calls = 0;
-	// Glyphs merged into runs as they come, one run per image they lie on:
-	// a glyph extends the image's open run when it sits on the same line
-	// and touches it, moving right. Touching boxes of one height are one
-	// box exactly, for span_at's distance (W6, 3.9).
-	function runs(t, ctm, alpha, chosen) {
-		calls++;
-		if (!(alpha > 0)) return;
-		var open = {};
-		glyphBoxes(t, ctm, function (b) {
-			for (var i = 0; i < images.length; i++) {
-				var image = images[i];
-				if (!chosen(image) || !overlaps(image.box, b)) continue;
-				var run = open[image.z];
-				if (run && Math.abs(run[1] - b[1]) < 0.01 && Math.abs(run[3] - b[3]) < 0.01
-				    && b[0] <= run[2] + 0.01 && b[0] >= run[0] - 0.01) {
-					run[2] = Math.max(run[2], b[2]);
-				} else {
-					if (run) image.runs.push(run);
-					open[image.z] = [b[0], b[1], b[2], b[3]];
-				}
-			}
-		});
-		for (var z in open) for (var i = 0; i < images.length; i++)
-			if (images[i].z == z) images[i].runs.push(open[z]);
-	}
+	var images = [];
 	var layers = [];
 	function layer(quad, box) { layers.push([quad, box]); }
 	var first = pictureDevice({ clips: true, armed: !LAZY,
@@ -2890,19 +2867,15 @@ function scanPage(n) {
 			}
 			var masked = !!(image.getMask() || image.getColorKey());
 			var group = first.groupAlpha();
-			var record = { z: z, box: box, runs: [], quad: quad,
+			var record = { z: z, box: box, quad: quad,
 				line: "I " + z + " " + image.getWidth() + " " + image.getHeight() + " "
 				      + ctm.map(f4).join(" ") + " " + (masked || alpha < 1 || group < 1 ? 1 : 0)
 				      + " " + f4(group) + " " + box.map(f2).join(" "),
-				clips: clips, alphaCheap: masked || alpha < 1 || group < 1 };
+				clips: clips };
 			for (var j = 0; j < images.length && masked; j++) {
 				if (coincide(images[j].quad, quad)) { layer(quad, box); break; }
 			}
 			images.push(record);
-		},
-		text: function (t, ctm, alpha) {
-			var now = first.z;
-			runs(t, ctm, alpha, function (image) { return image.z <= now; });
 		},
 		stencil: function (image, ctm) {
 			var quad = corners(ctm), box = meet(boxOf(quad), bounds);
@@ -2914,22 +2887,6 @@ function scanPage(n) {
 		} });
 	list.run(first, Matrix.identity);
 	if (first.error) throw new Error(first.error);
-	// Text drawn BEFORE an image that can have alpha shows through it (V7):
-	// a second pass, text armed from its start, stopped at the last such
-	// image. z is the same count as the first pass's (W8).
-	var last = -1;
-	for (var i = 0; i < images.length; i++) if (images[i].alphaCheap) last = images[i].z;
-	if (last >= 0) {
-		var second = pictureDevice({ clips: false, armed: true,
-			image: function (z) { if (z >= last) throw STOP; return false; },
-			text: function (t, ctm, alpha) {
-				var now = second.z;
-				runs(t, ctm, alpha, function (image) { return image.alphaCheap && image.z > now; });
-			},
-			stencil: null });
-		list.run(second, Matrix.identity);
-		if (second.error) throw new Error(second.error);
-	}
 	for (var i = 0; i < images.length; i++) {
 		var image = images[i];
 		lines.push(image.line);
@@ -2939,12 +2896,9 @@ function scanPage(n) {
 			for (var r = 0; r < clip.rings.length; r++)
 				lines.push("C " + image.z + " " + k + " " + clip.rule + " " + f4(clip.half) + " " + points(clip.rings[r]));
 		}
-		for (var r = 0; r < image.runs.length; r++)
-			lines.push("R " + image.z + " " + image.runs[r].map(f2).join(" "));
 	}
 	for (var i = 0; i < layers.length; i++)
 		lines.push("L " + points(layers[i][0]) + " " + layers[i][1].map(f2).join(" "));
-	if (TRACE) print("N " + n + " fillText " + calls);
 	return lines;
 }
 if (locked) {
