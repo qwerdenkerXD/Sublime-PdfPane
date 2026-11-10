@@ -1049,6 +1049,166 @@ def _():
     close(v)
 
 
+# ------------------------------------------- the kept forward search (N1, N2)
+
+class _Fwd:
+    """The review's (round 2): synctex faked, every run recorded with its
+    line; _forward_done counted on the viewer, with the state the tab is in
+    when it lands."""
+
+    def __init__(self, v):
+        self.v = v
+        self.runs = []
+        self.dones = []
+        self.real = (V.synctex_tool, V.run_synctex, V.synctex.newest_sidecar,
+                     V.synctex.staleness)
+
+        def run(spec, args, timeout=20):
+            self.runs.append(int(args[2].split(":")[0]))
+            return ("", None)
+        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+                                                       argv=["synctex"])
+        V.run_synctex = run
+        V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
+        V.synctex.staleness = lambda pdf, sidecar: (False, 0.0)
+        real_done = v._forward_done
+
+        def done(tex_path, line, *rest):
+            self.dones.append((line, v.disk[0], v.claim == V.file_state(
+                v.path)))
+            return real_done(tex_path, line, *rest)
+        v._forward_done = done
+
+    def press(self, line):
+        """As PdfPaneForwardSearchCommand.ready asks."""
+        v = self.v
+        tex = os.path.join(ROOT, "main.tex")
+        if v.disk_allows("show this line", again=False,
+                         rerun=lambda: v.forward_search(tex, line,
+                                                        loud=True)):
+            v.forward_search(tex, line, loud=True)
+
+    def lines(self):
+        return [d[0] for d in self.dones]
+
+    def restore(self):
+        (V.synctex_tool, V.run_synctex, V.synctex.newest_sidecar,
+         V.synctex.staleness) = self.real
+
+
+def _truncate(path, source=OUTLINE):
+    """A build half way through writing the PDF: no %%EOF at its end, a
+    later mtime."""
+    with open(source, "rb") as fh:
+        data = fh.read()
+    with open(path, "wb") as fh:
+        fh.write(data[:len(data) // 2])
+    stamp = time.time() + 60
+    os.utime(path, (stamp, stamp))
+
+
+def _writing_then(path, v, f, line=3):
+    """A build writing the PDF, a press for `line` kept: the state the row
+    goes on from."""
+    _truncate(path)
+    tick(v)
+    check("the build writes: writing", v.disk[0] == declined.WRITING,
+          repr(v.disk))
+    f.press(line)
+
+
+@row("Y1")
+def _():
+    """The review's Y1 (round 2): pressed twice during the reload (lines 3,
+    then 7): one run, the latest press's line, after the reload lands.
+    Revert: every press kept (append)."""
+    path = copy_of("y1.pdf")
+    view, v, backend = open_tab(path)
+    f = _Fwd(v)
+    try:
+        entered, release = backend.hold("geometry")
+        replaced(path)
+        tick(v)
+        check("Y1 reloading", entered.wait(10)
+              and v.disk[0] == declined.RELOADING, repr(v.disk))
+        f.press(3)
+        f.press(7)
+        release.set()
+        settle(lambda: v.disk[0] == declined.CLAIMED
+               and v.claim == V.file_state(path), 20)
+        settle(lambda: f.dones, 5)
+        pump(0.5)
+        check("Y1 one run, line 7, claimed when it lands",
+              f.runs == [7] and f.lines() == [7]
+              and all(d[1] == "claimed" and d[2] for d in f.dones),
+              repr((f.runs, f.dones)))
+    finally:
+        f.restore()
+    close(v)
+
+
+@row("Y5")
+def _():
+    """The review's Y5 (N1): pressed while a build writes the PDF, a tab
+    with marks; the build completes and Sublime would ask, so `changed`, no
+    reload. Then he presses again (line 7) and answers the dialog's
+    Reload: only the latest press runs, once. Revert: the answer adds to
+    what is kept."""
+    with setting("reload_on_change", True):
+        path = copy_of("y5.pdf")
+        view, v, backend = open_tab(path)
+        mark(v)
+        f = _Fwd(v)
+        try:
+            _writing_then(path, v, f, 3)
+            replaced(path, OUTLINE)     # the build completes
+            tick(v)
+            tick(v)
+            pump(0.3)
+            check("Y5 changed, nothing ran",
+                  v.disk[0] == declined.CHANGED and not f.runs,
+                  repr((v.disk, f.runs, len(v._after_reload))))
+            with dialogs([True]) as shown:
+                f.press(7)
+            settle(lambda: v.disk[0] == declined.CLAIMED, 20)
+            settle(lambda: f.dones, 5)
+            pump(0.8)
+            check("Y5 one run, the latest press (7)",
+                  f.runs == [7] and f.lines() == [7] and len(shown) == 1,
+                  repr((f.runs, f.lines(), shown)))
+        finally:
+            f.restore()
+        close(v)
+
+
+@row("Y6")
+def _():
+    """The review's Y6 (N1): as Y5 up to `changed`, no second press; then
+    the Copy dialog's Reload. The press made during the build does not run
+    at it. Revert: the answer adds to what is kept."""
+    with setting("reload_on_change", True):
+        path = copy_of("y6.pdf")
+        view, v, backend = open_tab(path)
+        mark(v)
+        f = _Fwd(v)
+        try:
+            _writing_then(path, v, f, 3)
+            replaced(path, OUTLINE)
+            tick(v)
+            tick(v)
+            pump(0.3)
+            check("Y6 changed", v.disk[0] == declined.CHANGED, repr(v.disk))
+            with dialogs([True]) as shown:
+                v.disk_allows("copy text")
+            settle(lambda: v.disk[0] == declined.CLAIMED, 20)
+            pump(0.8)
+            check("Y6 the Copy dialog's Reload runs no forward search",
+                  len(shown) == 1 and not f.runs, repr((f.runs, shown)))
+        finally:
+            f.restore()
+        close(v)
+
+
 # ------------------------------------------------------------------- run
 
 wanted = [a for a in sys.argv[1:] if a in ROWS]

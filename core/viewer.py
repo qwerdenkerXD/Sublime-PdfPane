@@ -1991,8 +1991,10 @@ class Viewer:
         # The stored identity, read before start() claims (0.5): what the
         # restart, hand-over and adoption arm of the warning compares.
         self._stored_identity = None
-        # Run once after the next successful reload: forward search, which
-        # repeats itself after a dialog's Reload (v4 1.1).
+        # Run once after the next successful reload: a forward search, the
+        # latest press only -- pressed while the tab reloads or a build
+        # writes the PDF, or answered with the dialog's Reload (v4 1.1, v5
+        # 0.2). A failed reload drops it, and a dialog's answer replaces it.
         self._after_reload = []
         # What the file is -- savenet.identity() -- so a rename under the
         # tab can be followed: recorded at every claim, and at start(). See
@@ -4978,9 +4980,13 @@ class Viewer:
         """An explicit action that reads, before it starts (v4 1.1): True
         when it may. In `changed` the native dialog, through the one modal
         helper -- Reload runs reload() only, and the action is not run;
-        forward search passes `again` False and its `rerun`, which repeats
-        it after the reload -- and False. In `writing`, `reloading`, `gone`
-        and paused its state's line, no dialog, and False."""
+        forward search passes `again` False and its `rerun`, which the
+        dialog's Reload keeps in place of anything kept before, to run
+        once the reload lands -- and False. In `reloading` and `writing` a
+        `rerun` is kept the same way, with no line and no dialog (master's
+        on_stale; the latest press only), and False. Otherwise, in
+        `writing`, `reloading`, `gone` and paused, its state's line, no
+        dialog, and False."""
         state = self.reading_state()
         if state is None:
             return True
@@ -5001,8 +5007,9 @@ class Viewer:
             if not ok or self._closed \
                     or self.disk[0] != declined.CHANGED:
                 return
-            if rerun is not None:
-                self._after_reload.append(rerun)
+            # The answer replaces what was kept, never adds to it: no
+            # earlier press runs at this Reload (N1).
+            self._after_reload = [rerun] if rerun is not None else []
             self.reload()
 
         pdfpane_modal(self.view.buffer_id(), sublime.ok_cancel_dialog, text,
@@ -7587,8 +7594,9 @@ class Viewer:
         # put-back).
         if marks and self.claim != before:
             self._warn()
-        # A forward search a dialog's Reload was asked for repeats itself
-        # now (v4 1.1, master's on_stale).
+        # A forward search kept for this reload -- pressed during it or
+        # while the build wrote, or a dialog's Reload -- runs now (v4 1.1,
+        # master's on_stale).
         after, self._after_reload = self._after_reload, []
         for step in after:
             try:
