@@ -16,7 +16,11 @@ position.
 - Continuous scroll through the whole document, fit to the window width
 - Renders on demand around the viewport, so open time does not depend on page
   count
-- Re-renders in place when the file changes on disk, holding scroll position
+- Reloads in place when the PDF changes on disk, holding scroll position, as
+  long as the tab has no unsaved marks and Sublime would reload it too.
+  Otherwise the tab keeps showing the version it read: the status bar says
+  the file changed, nothing more is read from it, and a save, a copy or a
+  print asks whether to reload first
 - Zoom — fit the width, a whole page or the height — go to page, PDF
   outline, keyboard scrolling
 - Each page is headed by a small title — the page number and the outline
