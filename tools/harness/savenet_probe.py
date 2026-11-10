@@ -12888,8 +12888,6 @@ def _():
     save_as(view, target)
     world_settle()
     asked("Save As", 1)
-    check("row 322 (D22): Save As's own text",
-          True)
     _p, view, _v = fresh("all.pdf")
     close_all(view.win, "save_all")
     world_settle()
@@ -13554,6 +13552,14 @@ def _():
         world_settle()
         check("row 339 (D39): %s -- no ask after it" % label,
               not refused_asks(), repr(ASKED))
+    # The SyncTeX error box (loud): the same marker.
+    del ASKED[:]
+    viewer._sync_told.discard("tool")
+    viewer._sync_cannot("tool", "PdfPane: short", "the long text", True)
+    world_settle()
+    check("row 339 (D39): the SyncTeX error box -- shown, no ask after it",
+          any(kind == "error" for kind, _t, _a in ASKED)
+          and not refused_asks(), repr(ASKED))
     for confirmed in (True, False):
         del ASKED[:]
         ANSWERS.append(confirmed)
@@ -13707,67 +13713,118 @@ def _(route, order):
 
 # The review's rows (changed-on-disk/review.md), adopted.
 
+def _sha(path):
+    import hashlib
+    try:
+        return hashlib.sha1(read(path)).hexdigest()
+    except OSError:
+        return None
+
+
+@row(901)
+def _():
+    """The review's 901 (F4): a Save As (the API's) in the declined state,
+    with marks: one ask, Save As's own text, the target not created, the
+    PDF unchanged, the marks pending, U once."""
+    world_on()
+    path, view, viewer = declined_tab("sa.pdf")
+    del ASKED[:]
+    del BOXES[:]
+    sha = _sha(path)
+    target = os.path.join(folder(), "copy of sa.pdf")
+    save_as(view, target)
+    world_settle()
+    texts = [t for _k, t, _a in ASKED]
+    check("row 901: one ask", len(texts) == 1, repr(texts))
+    check("row 901: Save As's text", texts and "the copy was not made"
+          in texts[0] and "Then Save As again" in texts[0]
+          and "Your unsaved marks stay" in texts[0], repr(texts))
+    check("row 901: the target not created, the PDF unchanged, the marks "
+          "pending, U once", not os.path.exists(target) and _sha(path) == sha
+          and unwritten(view) == 1 and len(BOXES) == 1,
+          repr((os.path.exists(target), unwritten(view), BOXES)))
+
+
 @row(902)
 def _():
-    # #11: a withdraw's LATE cancel never touches a re-ask of the same tab.
-    # e1 asked and shown; e2 activated (withdraw); e1 activated again (a new
-    # ask for e1) -- then the first prompt's on_cancel arrives.
-    reset()
-    one = encrypted("r2 one.pdf")
-    two = encrypted("r2 two.pdf")
-    e2 = restored(two, 0, clean=True)
-    e1 = restored(one, 0, clean=True)
-    undo = _deferred_hide()
-    try:
-        WIN.active = e1
-        rebuilt()
-        wait_for(lambda: PANELS.shown, 20)
-        first = P._SLOT.get(WIN.id())
-        with held_probes() as works:
-            WIN.active = e2
-            P._front(WIN, activation=True)      # withdraw e1's; e2 asked
-            WIN.active = e1
-            P._front(WIN, activation=True)      # withdraw e2's; e1 re-asked
-            reask = P._SLOT.get(WIN.id())
-            run_for(20)                         # the late on_cancel arrives
-            held = P._SLOT.get(WIN.id())
-            shown = len(PANELS.shown)
-            for work in list(works):
-                run_probe(work)
-            run_for(50)
-    finally:
-        undo()
-    check("row 902 (review, #11) the withdrawn prompt's late cancel leaves "
-          "the re-ask of the same tab: it is still the slot's, and it shows",
-          first is not None and reask is not None and reask is not first
-          and held is reask and len(PANELS.shown) == shown + 1
-          and PANELS.shown[-1] == "Password for r2 one.pdf:",
-          "held is reask=%s shown=%r" % (held is reask, PANELS.shown))
-    PANELS.cancel()
+    """The review's 902 (F2): a declined tab with no marks. File > Save:
+    master's markless save, no ask, no U (W5). A Save As: never U alone --
+    its refusal asks, its text needing no marks."""
+    world_on()
+    path, view, viewer = declined_tab("nomarks.pdf", marked=False)
+    check("row 902: declined", viewer.disk[0] == "changed", repr(viewer.disk))
+    del ASKED[:]
+    del BOXES[:]
+    world_menu_save(view)
+    check("row 902: menu Save, no marks: no ask, no U",
+          not ASKED and not BOXES, repr((ASKED, BOXES)))
+    world_off()
+    world_on()
+    path, view, viewer = declined_tab("nomarks2.pdf", marked=False)
+    run_for(3000)
+    world_settle()
+    del ASKED[:]
+    del BOXES[:]
+    target = os.path.join(folder(), "copy nomarks.pdf")
+    save_as(view, target)
+    world_settle()
+    check("row 902: Save As, no marks: never U alone -- U and its ask",
+          len(BOXES) == 1 and len(refused_asks()) == 1
+          and not os.path.exists(target), repr((ASKED, BOXES)))
 
 
-@row(903)
+@row(907)
 def _():
-    # E: a latest verdict for a tab that is stuck (a save mark of another
-    # generation on its buffer) writes nothing.
-    reset()
-    path = encrypted("r3 stuck.pdf")
-    view = restored(path, 0, clean=True)
-    with held_probes() as works:
-        rebuilt()
-        wait_for(lambda: works, 20)
-        V._locked.discard(view.id())
-        view.set_status("pdfpane_err", "")
-        view.settings().set(V.SAVE_OPEN, [V.process_token(), "gone-gen"])
-        stuck = V.stuck(view)
-        run_probe(works[0])
-    run_for(200)
-    check("row 903 (review, E) a stuck tab's verdict writes nothing, no "
-          "prompt, nothing left", stuck and view.id() not in V._locked
-          and not err(view) and not PANELS.shown and not P._SLOT
-          and not P._CHECKING,
-          "stuck=%s err=%r shown=%r" % (stuck, err(view), PANELS.shown))
-    view.settings().erase(V.SAVE_OPEN)
+    """The review's 907 (F4): the setting off, his File > Save while
+    Discard is up. Discard confirmed: no ask -- no marks left to talk about
+    (V9-3); Discard cancelled: one ask after it. Revert: the callback's
+    unwritten-marks guard removed (an ask about marks just discarded)."""
+    for confirmed in (True, False):
+        world_on()
+        _p, view, viewer = declined_tab("disc%s.pdf" % confirmed)
+        world_activate(view)
+        del ASKED[:]
+
+        def during(confirmed=confirmed, view=view):
+            save_buffer(view.buf, origin=view)
+            return confirmed
+        ANSWERS.append(during)
+        in_command(P.PdfPaneDropPendingCommand(view).run, None)
+        world_settle()
+        check("row 907: his save during Discard, confirmed=%s: %d ask(s)"
+              % (confirmed, 0 if confirmed else 1),
+              len(refused_asks()) == (0 if confirmed else 1), repr(ASKED))
+        world_off()
+
+
+@row(910)
+def _():
+    """F4: a Save As whose PDF another program writes during its copy: the
+    check after the copy refuses it -- the target not created, the marks
+    pending. Revert: the after-copy check removed (the copy goes over the
+    target)."""
+    world_on()
+    path = copy_of("copied.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    world_activate(view)
+    real = V.shutil.copy2
+
+    def copy_then_build(src, dst, *args, **kwargs):
+        done = real(src, dst, *args, **kwargs)
+        if os.path.abspath(src) == os.path.abspath(path):
+            replaced(path)              # a build lands during the copy
+        return done
+    V.shutil.copy2 = copy_then_build
+    target = os.path.join(folder(), "a copy.pdf")
+    try:
+        save_as(view, target)
+    finally:
+        V.shutil.copy2 = real
+    world_settle()
+    check("row 910: refused: the target not created, the marks pending",
+          not os.path.exists(target) and unwritten(view) == 1,
+          repr((os.path.exists(target), unwritten(view))))
 
 
 # ------------------------------------------------- the once-only option
