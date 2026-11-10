@@ -469,6 +469,14 @@ program re-saves it (`mutool clean` does). Around 200 MB a save can hold
 Sublime for several seconds, and a save that takes more than 120 s — about
 2–4 GB — is refused with nothing written.
 
+**If another program writes or replaces the PDF while PdfPane is saving into
+it** (a save takes a few dozen milliseconds, longer for large files or
+through WSL), PdfPane does not notice. Your marks may go into the other
+program's version, that version may be overwritten by the old one plus your
+marks, or your marks may be lost although the save said it wrote them. The
+tab may then show pages of two versions until you reload. This applies on
+every platform and file location.
+
 ### When PdfPane is off, upgraded or reloaded
 
 While PdfPane is turned off — disabled, being upgraded, or stopped by an error in its own code — every PdfPane tab
