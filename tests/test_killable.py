@@ -267,6 +267,38 @@ class TestACancelWakesTheWaiter(_Processes):
         self.assertEqual(runner.procs, [])
 
 
+class TestTheScanIsStoppedToo(_Processes):
+    """B1 (killable/design.md, on branch copy-image after its rebase): the
+    picture scan runs on the same runner, so a cancel of a scan whose output
+    a holder keeps open answers Stopped(CANCEL) within the grace, as H3's
+    PrintCancelled does -- never the 120 s timeout."""
+
+    def test_a_stuck_scan_cancelled(self):
+        import pictures
+        backend = R.MuPdfBackend({"mutool": R.ToolSpec(
+            "mutool", self.holding("setsid"), "native", "1.23.10")})
+        runner = R.KillableRunner()
+        pdf = os.path.join(self.dir, "any.pdf")
+        result = {}
+
+        def go():
+            with contextlib.redirect_stdout(io.StringIO()):
+                result["value"] = backend.pictures(pdf, [1, 2], runner=runner)
+            result["at"] = time.monotonic()
+        thread = threading.Thread(target=go, daemon=True)
+        thread.start()
+        self.pid("holder.pid")
+        runner.cancel()
+        start = time.monotonic()
+        runner.kill_all(wait=0)
+        thread.join(GRACE + SLACK + 5)
+        self.assertFalse(thread.is_alive(), "the cancel never ended the scan")
+        found = result["value"]
+        self.assertIsInstance(found, pictures.Stopped)
+        self.assertEqual(found.kind, pictures.Stopped.CANCEL)
+        self.assertLess(result["at"] - start, GRACE + SLACK)
+
+
 class TestTheNormalPath(_Processes):
     """H4: what a run gives back is unchanged -- 5 MB of stdout and 1 MB of
     stderr, exact, and the exit status."""

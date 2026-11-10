@@ -457,16 +457,18 @@ def _():
         with scanning():
             path, view, viewer = opened("a kill by %s.pdf" % how, SLOW)
             proc = mutool_running(viewer, 1)
+            # A run of the runner is the landed killable core's _Started;
+            # its process is .p (killable/design.md).
             check("row 4.11 (%s) the scan's mutool runs" % how,
-                  proc is not None and proc.poll() is None)
+                  proc is not None and proc.p.poll() is None)
             if proc is None:
                 continue
             getattr(viewer, how)()
             deadline = time.time() + 2
-            while proc.poll() is None and time.time() < deadline:
+            while proc.p.poll() is None and time.time() < deadline:
                 time.sleep(0.01)
             check("row 4.11 (%s) and is gone at once" % how,
-                  proc.poll() is not None, "pid %d" % proc.pid)
+                  proc.p.poll() is not None, "pid %d" % proc.p.pid)
             run_for(200)
 
 
