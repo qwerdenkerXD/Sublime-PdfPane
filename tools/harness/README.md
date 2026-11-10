@@ -334,6 +334,15 @@ job in flight — that is how the links race above was reproduced.
   is open in a window: `sublime.made(view)` puts it in the fake editor's
   one window, and every fake window's `views()` takes `include_transient`.
 
+  Rows 306-340 are the declined-reload rule's save-path rows (row 300 + N
+  is the design's DN): on the model above, plus the world its 1.5 rests on
+  as RJ16 pre, RJ16c and RJ16e measured it (M1-M8 in the probe): our
+  dialogs deactivate the active view, Sublime's own focus-loss save nested
+  in them with save_on_focus_lost on, Default's SaveOnFocusLost (verbatim)
+  on a real async thread whose run_command('save') waits while the UI
+  thread saves, so the real code reads real stacks; Sublime's boxes, S and
+  U, deactivating the active view; closes, switches and builds.
+
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
   buffer that is the tab's: slides.pdf replaced by verify.pdf under an
@@ -375,6 +384,22 @@ job in flight — that is how the links race above was reproduced.
   I18: a Find All supersedes a parked find step, so a reload after it
   leaves the view where it was. The 1,300-page PDF it needs is written in
   its own temp folder.
+
+- `disk_probe.py` — **the declined-reload rule, off the save path**
+  (changed-on-disk/design.md v9 amended; `disk_probe.py D1 D9` runs those
+  only). Through the real readers, poll's tick, reload and the MuPDF
+  backend, every read counted and one held in flight on request: the
+  declined state reads nothing and keeps the drawn pages (D1), a batch that
+  read a moving file is thrown away and pauses (D2), a render in flight at
+  ctrl+s is asked again with the mark in it (D3), links and outline arrive
+  after a save during their pass (D4), a reader decides nothing (D5),
+  A-X-A-X and two deletes (D9), one reload at a time (D10), no %%EOF is
+  writing (D12), the explicit actions' dialog and lines (D13), the one
+  warning (D15 a-k), Export and Print refused with their true lines (D16),
+  the control build (D17), our own save changes no state (D18), one-shots
+  end honestly and forward search repeats (D20), Find's stopped line (D21),
+  a clone made in the state (D23), the re-asks and rearm (D30). Its save
+  path's rows are savenet_probe's 306-340 (row 300 + N is DN).
 
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an
