@@ -10572,7 +10572,9 @@ def ask_reload_after_save(record):
                 or record.claim_gen != viewer.claim_gen:
             return _drop_record(record)
     marks = unwritten(tab)
-    if not marks:
+    if not marks and record.kind != "save as":
+        # No ask about marks just discarded (V9-3); a Save As's text needs
+        # none: its copy was not made either way.
         return _drop_record(record)
     placed = ASKS.place(record, _record_window(record), _save_open(record))
     _mirror(record.buffer_id)

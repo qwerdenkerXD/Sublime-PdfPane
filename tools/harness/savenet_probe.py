@@ -13705,6 +13705,71 @@ def _(route, order):
         undo()
 
 
+# The review's rows (changed-on-disk/review.md), adopted.
+
+@row(902)
+def _():
+    # #11: a withdraw's LATE cancel never touches a re-ask of the same tab.
+    # e1 asked and shown; e2 activated (withdraw); e1 activated again (a new
+    # ask for e1) -- then the first prompt's on_cancel arrives.
+    reset()
+    one = encrypted("r2 one.pdf")
+    two = encrypted("r2 two.pdf")
+    e2 = restored(two, 0, clean=True)
+    e1 = restored(one, 0, clean=True)
+    undo = _deferred_hide()
+    try:
+        WIN.active = e1
+        rebuilt()
+        wait_for(lambda: PANELS.shown, 20)
+        first = P._SLOT.get(WIN.id())
+        with held_probes() as works:
+            WIN.active = e2
+            P._front(WIN, activation=True)      # withdraw e1's; e2 asked
+            WIN.active = e1
+            P._front(WIN, activation=True)      # withdraw e2's; e1 re-asked
+            reask = P._SLOT.get(WIN.id())
+            run_for(20)                         # the late on_cancel arrives
+            held = P._SLOT.get(WIN.id())
+            shown = len(PANELS.shown)
+            for work in list(works):
+                run_probe(work)
+            run_for(50)
+    finally:
+        undo()
+    check("row 902 (review, #11) the withdrawn prompt's late cancel leaves "
+          "the re-ask of the same tab: it is still the slot's, and it shows",
+          first is not None and reask is not None and reask is not first
+          and held is reask and len(PANELS.shown) == shown + 1
+          and PANELS.shown[-1] == "Password for r2 one.pdf:",
+          "held is reask=%s shown=%r" % (held is reask, PANELS.shown))
+    PANELS.cancel()
+
+
+@row(903)
+def _():
+    # E: a latest verdict for a tab that is stuck (a save mark of another
+    # generation on its buffer) writes nothing.
+    reset()
+    path = encrypted("r3 stuck.pdf")
+    view = restored(path, 0, clean=True)
+    with held_probes() as works:
+        rebuilt()
+        wait_for(lambda: works, 20)
+        V._locked.discard(view.id())
+        view.set_status("pdfpane_err", "")
+        view.settings().set(V.SAVE_OPEN, [V.process_token(), "gone-gen"])
+        stuck = V.stuck(view)
+        run_probe(works[0])
+    run_for(200)
+    check("row 903 (review, E) a stuck tab's verdict writes nothing, no "
+          "prompt, nothing left", stuck and view.id() not in V._locked
+          and not err(view) and not PANELS.shown and not P._SLOT
+          and not P._CHECKING,
+          "stuck=%s err=%r shown=%r" % (stuck, err(view), PANELS.shown))
+    view.settings().erase(V.SAVE_OPEN)
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():
