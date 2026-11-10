@@ -68,6 +68,21 @@ class Counting:
         self.calls = collections.Counter()
         self.holds = {}
         self.during = {}
+        self.after = {}             # kind -> held AFTER the real read
+
+    def hold_after(self, kind):
+        """The next call of `kind` reads, then waits: a read in flight
+        whose bytes are the file as it was."""
+        entered, release = threading.Event(), threading.Event()
+        self.after[kind] = (entered, release)
+        return entered, release
+
+    def _after(self, kind, result):
+        held = self.after.pop(kind, None)
+        if held is not None:
+            held[0].set()
+            held[1].wait(30)
+        return result
 
     def hold(self, kind):
         entered, release = threading.Event(), threading.Event()
@@ -86,7 +101,7 @@ class Counting:
 
     def render(self, *a, **k):
         self._gate("render")
-        return self.real.render(*a, **k)
+        return self._after("render", self.real.render(*a, **k))
 
     def render_tinted(self, *a, **k):
         self._gate("render")
@@ -387,7 +402,8 @@ def _():
     view, v, backend = open_tab(path)
     before = v.cache.get(0)
     mark(v)
-    entered, release = backend.hold("render")
+    # The render has READ the file before the save, and is still in flight.
+    entered, release = backend.hold_after("render")
     with v.cond:
         v.cache.pop(0, None)
         v._html.pop(0, None)
