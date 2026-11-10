@@ -4248,19 +4248,28 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             if viewer is None:
                 return sublime.status_message(
                     "PdfPane: could not open %s" % os.path.basename(target))
-            # In the declined state it asks (Call 1); after the dialog's
-            # Reload it repeats itself, as master's on_stale does.
-            if not viewer.disk_allows(
-                    "show this line", again=False,
-                    rerun=lambda: viewer.forward_search(path, line, column,
-                                                        loud=True)):
-                return
-            # loud: this is a command the user pressed, so "it cannot work
-            # and here is why" belongs in front of them, not in the status
-            # bar where the first round of it went unread.
-            viewer.forward_search(path, line, column, loud=True)
-            if keep_focus and window is not None and source.is_valid():
-                window.focus_view(source)
+            def show():
+                # loud: this is a command the user pressed, so "it cannot
+                # work and here is why" belongs in front of them, not in the
+                # status bar where the first round of it went unread.
+                viewer.forward_search(path, line, column, loud=True)
+
+            def refocus():
+                if keep_focus and window is not None and source.is_valid():
+                    window.focus_view(source)
+
+            # In `changed` it asks (Call 1), and the dialog's Reload keeps
+            # the press; pressed while the tab reloads or a build writes
+            # the PDF it is kept with no ask (master's on_stale). A kept
+            # press runs once the reload lands, and the focus goes back to
+            # the source now, as master's did at every press. A refusal
+            # leaves the focus on the PDF, where its line is.
+            if viewer.disk_allows("show this line", again=False,
+                                  rerun=show):
+                show()
+                refocus()
+            elif viewer.will_repeat(show):
+                refocus()
 
         # open_at rather than V.open_pdf, so a forward search into an
         # encrypted document asks for its password like every other open.

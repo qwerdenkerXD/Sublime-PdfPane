@@ -4986,7 +4986,8 @@ class Viewer:
         `rerun` is kept the same way, with no line and no dialog (master's
         on_stale; the latest press only), and False. Otherwise, in
         `writing`, `reloading`, `gone` and paused, its state's line, no
-        dialog, and False."""
+        dialog, and False. will_repeat says whether a refused press was
+        kept."""
         state = self.reading_state()
         if state is None:
             return True
@@ -5015,6 +5016,11 @@ class Viewer:
         pdfpane_modal(self.view.buffer_id(), sublime.ok_cancel_dialog, text,
                       "Reload", reload_ask=True, answer=answer)
         return False
+
+    def will_repeat(self, step):
+        """True when `step`, a press disk_allows refused, is kept to run
+        once the reload lands."""
+        return any(kept is step for kept in self._after_reload)
 
     def read_refused(self):
         """An explicit read's start (v5 0.2): True, and the state's reply

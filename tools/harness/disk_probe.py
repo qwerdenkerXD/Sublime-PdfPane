@@ -1209,6 +1209,97 @@ def _():
         close(v)
 
 
+class _SrcView:
+    """The .tex the command runs in."""
+
+    def __init__(self, path, window):
+        self.path, self.win, self._s = path, window, sublime._Settings()
+
+    def file_name(self): return self.path
+    def sel(self): return [sublime.Region(0)]
+    def rowcol(self, point): return (2, 0)
+    def substr(self, region): return ""
+    def size(self): return 0
+    def settings(self): return self._s
+    def window(self): return self.win
+    def is_valid(self): return True
+    def id(self): return 99001
+
+
+class _Win:
+    def __init__(self, views):
+        self._views, self.focused = views, []
+
+    def id(self): return 99002
+    def views(self, include_transient=False): return list(self._views)
+    def focus_view(self, view): self.focused.append(view)
+    def status_message(self, text): pass
+    def active_view(self): return self.focused[-1] if self.focused else None
+
+
+@row("Y9")
+def _():
+    """The review's Y9 (N2), the real command (keep_focus true, the
+    default), the PDF in the same window: claimed, the focus ends in the
+    .tex (master); pressed during the reload, and pressed in `changed` and
+    answered Reload, it runs once after the reload lands and the focus
+    ends in the .tex too. Revert: the kept routes give no focus back."""
+    with setting("reload_on_change", True):
+        path = copy_of("y9.pdf")
+        view, v, backend = open_tab(path)
+        win = _Win([view])
+        view._window = win
+        src = _SrcView(os.path.join(ROOT, "main.tex"), win)
+        real_resolve = V.resolve_pdf
+        V.resolve_pdf = lambda window, tex, head, override: path
+        f = _Fwd(v)
+
+        def focus():
+            return [type(x).__name__ for x in win.focused]
+        try:
+            P.PdfPaneForwardSearchCommand(src).run(None, line=3)
+            settle(lambda: f.dones, 5)
+            pump(0.3)
+            check("Y9 claimed: ran, the focus back in the .tex",
+                  f.runs == [3] and win.focused and win.focused[-1] is src,
+                  repr((f.runs, focus())))
+            del f.runs[:], f.dones[:], win.focused[:]
+            entered, release = backend.hold("geometry")
+            replaced(path)
+            tick(v)
+            check("Y9 reloading", entered.wait(10), repr(v.disk))
+            P.PdfPaneForwardSearchCommand(src).run(None, line=5)
+            pump(0.2)
+            release.set()
+            settle(lambda: v.disk[0] == declined.CLAIMED
+                   and v.claim == V.file_state(path), 20)
+            settle(lambda: f.dones, 5)
+            pump(0.5)
+            check("Y9 during the reload: ran once, the focus back in the "
+                  ".tex", f.runs == [5] and win.focused
+                  and win.focused[-1] is src, repr((f.runs, focus())))
+            del f.runs[:], f.dones[:], win.focused[:]
+            mark(v)
+            replaced(path, OUTLINE)
+            tick(v)
+            check("Y9 changed (marks)", v.disk[0] == declined.CHANGED,
+                  repr(v.disk))
+            with dialogs([True]) as shown:
+                P.PdfPaneForwardSearchCommand(src).run(None, line=6)
+                settle(lambda: v.disk[0] == declined.CLAIMED
+                       and v.claim == V.file_state(path), 20)
+                settle(lambda: f.dones, 5)
+                pump(0.5)
+            check("Y9 changed, the dialog's Reload: ran once, the focus "
+                  "back in the .tex", len(shown) == 1 and f.runs == [6]
+                  and win.focused and win.focused[-1] is src,
+                  repr((shown, f.runs, focus())))
+        finally:
+            V.resolve_pdf = real_resolve
+            f.restore()
+        close(v)
+
+
 # ------------------------------------------------------------------- run
 
 wanted = [a for a in sys.argv[1:] if a in ROWS]
