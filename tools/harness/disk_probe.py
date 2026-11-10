@@ -676,9 +676,13 @@ def _():
     view.settings().erase("pdf_pane_warned")
     check("D15 (b) written marks only: once",
           not v.pending and v.made and warnings_in(build) == 1)
-    # (i): that rebuild wiped them (another file); a second rebuild.
+    # (i): that rebuild wiped them (another file); a mark made and taken
+    # back since (it clears the once-flag, and leaves nothing pending);
+    # a second rebuild.
     settle(lambda: v.annots_state == "ready")
     pump(0.3)
+    mark(v, 2)
+    v.drop_pending()
     check("D15 (i) the written marks gone: none at the next rebuild",
           warnings_in(lambda: build(VERIFY)) == 0,
           repr((len(v.made), len(v.unfit))))
@@ -825,6 +829,7 @@ def _():
     it. Revert: claim_gen ignored by decide."""
     path = copy_of("d18.pdf")
     view, v, backend = open_tab(path)
+    V.settings().set("reload_on_change", False)
     mark(v)
     v._pause()                          # a reader's pause: the tick posts
     v.last_stat = 0.0
@@ -837,6 +842,7 @@ def _():
     check("D18 after our own save: claimed, no line, no warning",
           v.disk[0] == declined.CLAIMED and said(view) is None and n == 0
           and v.claim == V.file_state(path), repr(v.disk))
+    V.settings().erase("reload_on_change")
     close(v)
 
 

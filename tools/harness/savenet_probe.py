@@ -12811,6 +12811,10 @@ def _():
     check("row 307 (D7): its ask says Save As's text",
           any("the copy was not made" in text for _k, text, _b in ASKED),
           repr(ASKED))
+    check("row 307 (D7): its save line names the PDF that changed, not the "
+          "target", line(view).startswith("PdfPane: thesis.pdf changed on "
+                                          "disk since this tab read it"),
+          repr(line(view)))
     del ASKED[:]
     path2 = copy_of("other.pdf")
     view2, viewer2 = open_tab(path2)
@@ -12918,6 +12922,19 @@ def _():
     world_build(a.win, [a, b])
     asked("two declined PDFs in one build", 2, {a.buffer_id(),
                                                 b.buffer_id()})
+    # Two refused saves whose posts both come before the first callback
+    # runs: each its own record (V10).
+    a_path, a, _va = fresh("a2.pdf")
+    b_path, b, _vb = fresh("b2.pdf")
+    NO_DRAIN[0] = True
+    try:
+        save_buffer(a.buf, origin=a, quiet=True)
+        save_buffer(b.buf, origin=b, quiet=True)
+    finally:
+        NO_DRAIN[0] = False
+    world_settle()
+    asked("two posts before either callback", 2, {a.buffer_id(),
+                                                  b.buffer_id()})
     # None for a closed view: the tab closes before the callback runs.
     _p, view, _v = fresh("closed.pdf")
 
@@ -13005,7 +13022,19 @@ def _():
         in_command(P.PdfPaneRefuseSaveCommand(view).run, None)
         sublime.drain()
 
+    def reloaded_and_changed(path, view, viewer):
+        # A palette Reload, then another build: changed again, on a new
+        # claim_gen -- the record's claim is gone (W7).
+        viewer.reload()
+        wait_for(lambda: viewer.disk[0] == "claimed")
+        replaced(path, FIXTURE)
+        tick(viewer)
+
     arm("closed.pdf", closes, False)
+    _p, _view, viewer = arm("again.pdf", reloaded_and_changed, True)
+    check("row 324 (D24): (d') the answer about an old claim_gen did not "
+          "reload the newer change", viewer.disk[0] == "changed",
+          repr(viewer.disk))
     _p, _view, viewer = arm("palette.pdf", palette_reload, True)
     check("row 324 (D24): (b) the palette's Reload only, the answer's none",
           True)
@@ -13240,14 +13269,25 @@ def _():
     other_win = Win()
     _pa, a, _va = declined_tab("here.pdf")
     _pb, b, _vb = declined_tab("there.pdf", win=other_win)
-    L.on_window_command(a.win, "close_window", {})
-    L.on_pre_close_window(a.win)
+    # A scope open in A's window: a record in B's window is shown.
+    L.on_window_command(a.win, "close", {})
     del ASKED[:]
     world_activate(b)
     save_buffer(b.buf, origin=b, quiet=True)
     world_settle()
-    check("row 332 (D32): the scope ended, the other window's record shown",
+    check("row 332 (D32): a scope open in another window holds nothing here",
           refused_asks() == [b.buffer_id()], repr(ASKED))
+    L.on_post_window_command(a.win, "close", {})
+    # A's window closes with its scope open (no post hook): it ends there,
+    # and A's own record is shown.
+    L.on_window_command(a.win, "close_window", {})
+    L.on_pre_close_window(a.win)
+    del ASKED[:]
+    world_activate(a)
+    save_buffer(a.buf, origin=a, quiet=True)
+    world_settle()
+    check("row 332 (D32): the scope ended at the window's closing",
+          refused_asks() == [a.buffer_id()], repr(ASKED))
 
 
 @row(333)
@@ -13303,6 +13343,17 @@ def _():
     world_menu_save(x3)
     check("row 333 (D33): (iii) setting off, X's save during its Reload "
           "ask is absorbed", refused_asks() == [x3.buffer_id()],
+          repr(ASKED))
+    del ASKED[:]
+
+    def x_saves_cancel():
+        save_buffer(x3.buf, origin=x3)
+        return False                    # Discard cancelled: marks kept
+    ANSWERS.append(x_saves_cancel)
+    in_command(P.PdfPaneDropPendingCommand(x3).run, None)
+    world_settle()
+    check("row 333 (D33): (iii) setting off, X's save during Discard is "
+          "pending, asked after it", refused_asks() == [x3.buffer_id()],
           repr(ASKED))
     del ASKED[:]
     # (iv) a marker of another generation's module: a frame named
@@ -13604,7 +13655,16 @@ def _(route, order):
     renderer.py changed: the renderer arm reads it once. Revert: the state
     not carried (a reload under his marks)."""
     world_on()
-    path, view, viewer = declined_tab("declined.pdf")
+    # Declined with Sublime asking nothing for it (its reload_file_on_change
+    # off) and reload_on_change off; then reload_on_change on before the
+    # reload: a state not carried would be read again under his marks.
+    path = copy_of("declined.pdf")
+    view, viewer = open_tab(path)
+    view.settings().set("reload_file_on_change", False)
+    mark(viewer)
+    world_activate(view)
+    replaced(path)
+    tick(viewer)
     claim = viewer.claim
     other_path = copy_of("claimed.pdf")
     other, other_viewer = open_tab(other_path)
@@ -13613,6 +13673,7 @@ def _(route, order):
     try:
         reloaded(319, route, order)
         world_on()
+        V.settings().set("reload_on_change", True)
         wait_for(lambda: all(V.for_view(v) is not None
                              and V.for_view(v).layout is not None
                              for v in (view, other)))

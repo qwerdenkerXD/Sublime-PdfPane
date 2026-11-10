@@ -2532,6 +2532,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if self._confirm_refusal(view, gap, path, target):
             self._unlink_decoy(gap)
         if line and (reason == "noroom" or V.unwritten(view)):
+            # "changed" is the PDF's, never a Save As target's: the file the
+            # tab read is what changed (the declined-reload rule, design 2).
+            if reason == "changed":
+                named = None
             print(V.set_save_status(view, reason,
                                     os.path.basename(named or path),
                                     at=named))
