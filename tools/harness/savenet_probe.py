@@ -14279,6 +14279,62 @@ def _():
         world_off()
 
 
+@row(976)
+def _():
+    """review3 F5: a plugin reload while our box is up (the old
+    generation's hold on the view). The new generation's plugin_loaded puts
+    nothing back under the old box; after Cancel: one ask, no Default save
+    after it, and the view back after the drain. Revert: the load-time
+    restore under the old box (Default's held saves after Cancel: 2 asks)."""
+    _r3_clear()
+    default = _CountingDefault()
+    world_on(savers=[default, L])
+    sublime_plugin.all_callbacks["on_deactivated_async"][:] = [default, L]
+    _p, view, viewer = declined_tab("r976.pdf")
+    SOFL_PREF[0] = True
+    ON.add(view.buf.bid)
+    world_activate(view)
+    world_settle()
+    del ASKED[:]
+    during = []
+
+    at_ask = []
+
+    def reload_mid():
+        at_ask.append(default.saves)
+        reloaded(976, "vouched", "314")
+        SAVERS[:] = [default, L]
+        sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+            default, L]
+        during.append(_r3_state([view]))
+        return False
+    ANSWERS.append(reload_mid)
+    try:
+        world_menu_save(view)
+        world_settle()
+        saves = default.saves
+        world_on(savers=[default, L])
+        sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+            default, L]
+        ON.add(view.buf.bid)
+        world_settle()
+        key(view)
+        world_settle()
+        check("row 976: a reload mid-modal -- still held under the old box",
+              during and during[0][0][1] is False,
+              repr(during))
+        check("row 976: after Cancel -- one ask, no Default save after it",
+              len(refused_asks()) == 1 and at_ask
+              and default.saves == at_ask[0],
+              repr((len(refused_asks()), at_ask, saves, default.saves)))
+        check("row 976: the view back after",
+              _r3_state([view]) == [(view.id(), True, False, None)],
+              repr(_r3_state([view])))
+    finally:
+        SOFL_PREF[0] = None
+        world_off()
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

@@ -10414,7 +10414,7 @@ def restore_focus_lost():
     deactivation a held view had in it answered by our own
     on_deactivated_async -- by then each listener's handler for them has
     run, in either listener order."""
-    if not SOFL_VIEWS or ASKS.modal_out():
+    if not SOFL_VIEWS or ASKS.modal_out() or _in_a_modal():
         return
     for view_id, view in list(SOFL_VIEWS.items()):
         if SOFL_DEACTIVATIONS.ours_left(view_id):
@@ -10433,13 +10433,40 @@ def _restore_held(view):
 
 def restore_held_at_load():
     """plugin_loaded: every view a generation before left held is put back
-    from what it kept, so a crash or a reload cannot leave it off."""
+    from what it kept, so a crash or a reload cannot leave it off. A reload
+    while that generation's box is still up (its pdfpane_modal frame on
+    this stack, V9-4) puts nothing back under it: the views are this
+    generation's to restore at the first sync event after that modal's
+    return and the answer of the deactivation its box made (review3 F5)."""
     try:
+        under_old_box = _in_a_modal()
+        window = sublime.active_window()
+        active = window.active_view() if window is not None else None
         for window in sublime.windows():
             for view in window.views(include_transient=True):
-                declined.sofl_restore(view.settings())
+                if view.settings().get(declined.SOFL_HELD) is None:
+                    continue
+                if not under_old_box:
+                    declined.sofl_restore(view.settings())
+                    continue
+                SOFL_VIEWS[view.id()] = view
+                if active is not None and view.id() == active.id():
+                    # The old box deactivated it (M1), and that
+                    # deactivation's async handlers have not run under the
+                    # box: this generation answers it after the return.
+                    SOFL_DEACTIVATIONS.push(view.id(), True)
     except Exception:
         traceback.print_exc()
+
+
+def _in_a_modal():
+    """Is a pdfpane_modal frame, of this generation or one before, on this
+    stack (the marker, by name)?"""
+    frame = sys._getframe(1)
+    try:
+        return declined.in_our_modal(frame) is not None
+    finally:
+        del frame
 
 
 def note_async_thread():
