@@ -247,9 +247,13 @@ try:
         tag = "M-R2 (old read back %s _reloaded)" % (
             "before" if old_back_first else "after")
         settle(v, lambda: v.layout is not None)
+        # Pumped, not waited on: an index chunk is taken only once every
+        # owed delivery has landed (copy-image design v4.1 10.12, row
+        # 4.31), and the open's links, annotations and outline are
+        # delivered on the UI thread this loop stands for.
         check(tag + ": the open's chunk 0 is in flight",
-              reads.entered.wait(30) and v.index_state == "building",
-              v.index_state)
+              settle(v, reads.entered.is_set)
+              and v.index_state == "building", v.index_state)
         old_gen = v.doc_gen
         replace(doc, SLIDES, NOW - 60)
         geometry_done = threading.Event()
