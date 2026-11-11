@@ -3935,7 +3935,8 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
                                    "PdfPaneListener._refuse_save"))
         self.assertNotIn("post_refused", seen)
         self.assertNotIn("release_asks", seen)
-        self.assertIn("V.post_refused(keyed, gap.ours, gap.saving_as)",
+        self.assertIn("V.post_refused(keyed, gap.ours, gap.saving_as, "
+                      "gap.lost or gap.deactivated)",
                       _code(self.PDFPANE["PdfPaneListener.on_post_save"]))
 
     def test_the_guards_come_before_the_modal(self):
@@ -4022,8 +4023,8 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
 
     def test_the_cause_is_read_at_every_pre(self):
         """1.5, V9-6: each pre decides for itself, his wins."""
-        self.assertIn("gap.ours = gap.ours and V.save_cause(view, "
-                      "type(self))",
+        self.assertIn("caused = V.save_cause(view, type(self))\n"
+                      "gap.ours = gap.ours and caused",
                       _code(self.PDFPANE["PdfPaneListener._open"]))
 
 

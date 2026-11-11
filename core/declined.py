@@ -243,10 +243,11 @@ def focus_lost_save(frame, view_class, listener_classes):
     `sublime`) whose locals give the command "save", and below it, at any
     depth, an `on_deactivated_async` whose `self` is one of
     `listener_classes` (EventListener, ViewEventListener).
-    (the View in that frame, the listener) or None. Never raises; no frame
-    is kept."""
+    (the View in that frame, the listener, the save's args -- what tells a
+    quiet saver from a loud one, Calls 18, 20) or None. Never raises; no
+    frame is kept."""
     f = frame
-    saving = None
+    saving = args = None
     try:
         while f is not None:
             name = f.f_code.co_name
@@ -257,11 +258,11 @@ def focus_lost_save(frame, view_class, listener_classes):
                     view = local.get("self")
                     if local.get("cmd") == "save" \
                             and isinstance(view, view_class):
-                        saving = view
+                        saving, args = view, local.get("args")
             elif name == "on_deactivated_async":
                 listener = f.f_locals.get("self")
                 if isinstance(listener, listener_classes):
-                    return (saving, listener)
+                    return (saving, listener, args)
             f = f.f_back
         return None
     except Exception:
@@ -353,9 +354,18 @@ def saver_after_ours(saver, callbacks, ours_class, vel_class):
 CLOSE_COMMANDS = ("close", "close_by_index", "close_all", "close_window",
                   "exit")
 
+#: The window commands inside whose hook and post hook a deactivation is a
+#: move inside Sublime, to a panel or an overlay (1.5, Call 19).
+PANEL_COMMANDS = ("show_panel", "hide_panel", "show_overlay", "hide_overlay")
+
+#: `focus` while a widget has it: an overlay, a panel's input (1.5).
+WIDGET = "widget"
+
 #: A record's fields, plain (they are mirrored on the view, 1.5 V9-4).
+#: `lost`: a focus-lost record, else explicit (1.5, Call 18).
 Record = collections.namedtuple("Record",
-                                "view_id buffer_id claim_gen kind")
+                                "view_id buffer_id claim_gen kind lost",
+                                defaults=(False,))
 
 SHOWN = "shown"
 PENDING = "pending"
@@ -365,15 +375,19 @@ ABSORBED = "absorbed"
 def record_items(record):
     """A record as the view setting `pdf_pane_ask_pending` keeps it."""
     return [int(record.view_id), int(record.buffer_id),
-            int(record.claim_gen), str(record.kind)]
+            int(record.claim_gen), str(record.kind), bool(record.lost)]
 
 
 def record_of_items(items):
-    """record_items' value read back, or None for anything else."""
+    """record_items' value read back, or None for anything else. A mirror
+    of four items (a generation before the record kinds) is explicit."""
     try:
-        view_id, buffer_id, claim_gen, kind = items
+        items = list(items)
+        if len(items) == 4:
+            items.append(False)
+        view_id, buffer_id, claim_gen, kind, lost = items
         return Record(int(view_id), int(buffer_id), int(claim_gen),
-                      str(kind))
+                      str(kind), bool(lost))
     except (TypeError, ValueError):
         return None
 
@@ -381,35 +395,58 @@ def record_of_items(items):
 class Asks:
     """1.5's state, on the UI thread, module-wide.
 
-    `focus`: the view Sublime activated last, or None at that view's
-    on_deactivated (v7): a box of Sublime's or another plugin's, or
-    another program in front. `scopes`: per window, the close commands
-    whose hook came and whose post hook has not (F8: or the window's
-    closing). `modals`: the PdfPane modal calls out, innermost last, each
-    (about_buffer, reload_ask). `pending`: one record per buffer, oldest
-    first, a newer one replacing the older (merging)."""
+    `focus` has three values (RJ16d (1)): the real view Sublime activated
+    last; WIDGET, while an overlay or a panel has it -- a widget's
+    activation, or a deactivation inside a panel or overlay command; None
+    at the focused view's other deactivations (v7): a box of Sublime's or
+    another plugin's, or another program in front. `scopes`: per window,
+    the close commands whose hook came and whose post hook has not (F8: or
+    the window's closing). `panels`: the panel and overlay commands whose
+    hook came and whose post hook has not. `modals`: the PdfPane modal
+    calls out, innermost last, each (about_buffer, reload_ask). `pending`:
+    one record per buffer, oldest first, a newer one replacing the older
+    (merging)."""
 
     def __init__(self):
         self.focus = None
+        self.widget = None          # the widget's view id, when known
         self.scopes = {}
+        self.panels = set()
         self.modals = []
         self.pending = collections.OrderedDict()
 
     # -- the events ----------------------------------------------------------
 
-    def activated(self, view_id):
-        self.focus = view_id
+    def activated(self, view_id, widget=False):
+        if widget:
+            self.focus, self.widget = WIDGET, view_id
+            return
+        self.focus, self.widget = view_id, None
+        # A real view has the focus: no panel command is still under way,
+        # whatever post hook did not come (a command another package
+        # rewrote).
+        self.panels.clear()
 
-    def deactivated(self, view_id):
-        if self.focus == view_id:
+    def deactivated(self, view_id, widget=False):
+        if self.panels:
+            # Inside show_panel, hide_panel, show_overlay or hide_overlay:
+            # the focus moved inside Sublime, not to a box (Call 19).
+            self.focus, self.widget = WIDGET, None
+        elif self.focus == view_id:
             self.focus = None
+        elif self.focus == WIDGET and widget \
+                and self.widget in (None, view_id):
+            self.focus, self.widget = None, None
 
     def close_hook(self, window_id, command):
         if command in CLOSE_COMMANDS:
             self.scopes.setdefault(window_id, set()).add(command)
+        if command in PANEL_COMMANDS:
+            self.panels.add((window_id, command))
 
     def close_post(self, window_id, command):
         """True when this ended a scope: a release event."""
+        self.panels.discard((window_id, command))
         open_now = self.scopes.get(window_id)
         if not open_now or command not in open_now:
             return False
@@ -438,10 +475,12 @@ class Asks:
     # -- a record -----------------------------------------------------------
 
     def held(self, record, window_id, save_open):
-        """Must `record` wait: `focus` None, a close scope open in its
-        window, a PdfPane modal out, or a save of its buffer open
-        (`save_open`)."""
+        """Must `record` wait: `focus` None, a focus-lost record while a
+        widget has the focus (an explicit one is not held by it), a close
+        scope open in its window, a PdfPane modal out, or a save of its
+        buffer open (`save_open`)."""
         return (self.focus is None
+                or (self.focus == WIDGET and bool(record.lost))
                 or bool(self.scopes.get(window_id))
                 or self.modal_out()
                 or bool(save_open))

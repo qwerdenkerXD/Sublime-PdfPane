@@ -13607,6 +13607,129 @@ def _():
           len(refused_asks()) == 1, repr(ASKED))
 
 
+def world_widget_open(view, command, args, element):
+    """An overlay or a panel opened from `view` (RJ16d (1), (5)): the
+    command's hook, the view's deactivation inside it, the widget's
+    activation, the post hook -- the order the probe logged for
+    show_panel find (f2-find-build). The widget, for world_widget_close."""
+    widget = FakeWidget(WIN, element)
+    L.on_window_command(WIN, command, args)
+    world_deactivate(view)
+    hook(widget, "on_activated")
+    L.on_post_window_command(WIN, command, args)
+    return widget
+
+
+def world_widget_close(view, widget, command):
+    """It closes (Escape): the command's hook, the widget's deactivation,
+    the view's activation, the post hook."""
+    L.on_window_command(WIN, command, {})
+    hook(widget, "on_deactivated")
+    world_activate(view)
+    L.on_post_window_command(WIN, command, {})
+    world_settle()
+
+
+@row(341)
+def _():
+    """D41, RJ16d (1): the setting on; from the declined tab the command
+    palette, Goto Anything, Quick Switch Project and the find panel. Default
+    saves the tab at its deactivation (his, quiet: a focus-lost record): no
+    ask while the overlay or panel has the focus, one ask once the view is
+    active again. Revert: `widget` not holding focus-lost records (the ask
+    over the overlay)."""
+    for label, command, args, element, closing in (
+            ("the command palette", "show_overlay",
+             {"overlay": "command_palette"}, "command_palette",
+             "hide_overlay"),
+            ("Goto Anything", "show_overlay", {"overlay": "goto"},
+             "goto_anything", "hide_overlay"),
+            ("Quick Switch Project", "show_overlay",
+             {"overlay": "prompt_select_workspace"}, "quick_panel",
+             "hide_overlay"),
+            ("the find panel", "show_panel", {"panel": "find"}, "find",
+             "hide_panel")):
+        world_on()
+        _p, view, viewer = declined_tab("d41.pdf")
+        setting_on(view)
+        world_activate(view)
+        world_settle()
+        del ASKED[:]
+        widget = world_widget_open(view, command, args, element)
+        world_settle()
+        check("row 341 (D41): %s open -- no ask over it, the record "
+              "pending" % label,
+              not refused_asks() and view.buffer_id() in V.ASKS.pending,
+              repr((ASKED, V.ASKS.focus, list(V.ASKS.pending))))
+        world_widget_close(view, widget, closing)
+        check("row 341 (D41): %s closed -- one ask" % label,
+              len(refused_asks()) == 1, repr(ASKED))
+        world_off()
+    # Sublime's own focus-loss save at the palette's opening, no saver: its
+    # pre, then the deactivation before its post -- a focus-lost record by
+    # the deactivation in its gap (Call 18). Revert: that clause removed.
+    world_on(savers=[L])
+    _p, view, viewer = declined_tab("d41s.pdf")
+    setting_on(view)
+    world_activate(view)
+    world_settle()
+    del ASKED[:]
+    widget = FakeWidget(WIN, "command_palette")
+    L.on_window_command(WIN, "show_overlay", {"overlay": "command_palette"})
+    save_buffer(view.buf, origin=view, quiet=True,
+                after_first_pre=lambda: world_deactivate(view))
+    hook(widget, "on_activated")
+    L.on_post_window_command(WIN, "show_overlay",
+                             {"overlay": "command_palette"})
+    world_settle()
+    check("row 341 (D41): Sublime's own save at the palette -- no ask over "
+          "it", not refused_asks(), repr((ASKED, V.ASKS.focus)))
+    world_widget_close(view, widget, "hide_overlay")
+    check("row 341 (D41): Sublime's own save -- one ask after it",
+          len(refused_asks()) == 1, repr(ASKED))
+    world_off()
+
+
+
+def _():
+    """D44, RJ16d (5): the find panel up with a query; ctrl+b with a build
+    that prints. The build's save (explicit) is refused, and its output
+    panel's show_panel deactivates the find widget -- the focus moves
+    inside Sublime, not to a box (Call 19). Its ask is shown at its
+    callback, with the panel still up, not held until the panel closes.
+    [model] U as RJ16d logged it here: a box with no activation after it;
+    the order of U and the ask is RJ16d's to show. Revert: `focus` None at
+    a deactivation inside show_panel (held until the panel closes)."""
+    world_on()
+    _p, view, viewer = declined_tab("d44.pdf")
+    world_activate(view)
+    world_settle()
+    finder = world_widget_open(view, "show_panel", {"panel": "find"},
+                               "find")
+    world_settle()
+    del ASKED[:]
+    L.on_window_command(WIN, "build", {})
+    NO_DRAIN[0] = True
+    try:
+        save_buffer(view.buf, origin=view, quiet=True)  # its U: below
+    finally:
+        NO_DRAIN[0] = False
+    output = FakeWidget(WIN, "output.exec")
+    L.on_window_command(WIN, "show_panel", {"panel": "output.exec"})
+    hook(finder, "on_deactivated")
+    L.on_post_window_command(WIN, "show_panel", {"panel": "output.exec"})
+    L.on_post_window_command(WIN, "build", {})
+    world_settle()
+    BOX_LOG.append("U")                 # Sublime's U, no activation after
+    world_settle()
+    check("row 344 (D44): the build's ask with the panel still up, once",
+          len(refused_asks()) == 1, repr((ASKED, V.ASKS.focus)))
+    world_widget_close(view, finder, "hide_panel")
+    check("row 344 (D44): no second ask when the panel closes",
+          len(refused_asks()) == 1, repr(ASKED))
+    del output
+
+
 
 
 

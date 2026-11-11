@@ -10369,8 +10369,21 @@ def note_async_thread():
 def deactivated(view):
     """on_deactivated: the view's deactivation goes into its FIFO, tagged
     ours when it came in one of our modals (the marker on this stack), and
-    `focus` lets go of it. PdfPane's views only; no widget (V8-6)."""
-    ASKS.deactivated(view.id())
+    `focus` lets go of it -- to `widget` inside a panel or overlay command
+    (Call 19). PdfPane's views only; no widget (V8-6). A deactivation while
+    a save of the buffer is open makes that save's record focus-lost
+    (Sublime's own focus-loss save, its pre ~4 ms before it: Call 18)."""
+    try:
+        widget = bool(view.settings().get("is_widget"))
+    except Exception:
+        widget = False
+    ASKS.deactivated(view.id(), widget)
+    try:
+        gap = SAVES.get(view.buffer_id())
+        if gap is not None:
+            gap.deactivated = True
+    except Exception:
+        traceback.print_exc()
     try:
         own = view.settings()
         if not own.get("pdf_pane_view") or own.get("is_widget"):
@@ -10396,8 +10409,13 @@ def deactivated_async(view):
 
 
 def activated(view):
-    """on_activated: `focus`, and a release event."""
-    ASKS.activated(view.id())
+    """on_activated: `focus` -- a real view, or `widget` for an overlay's
+    or a panel's input (1.5) -- and a release event."""
+    try:
+        widget = bool(view.settings().get("is_widget"))
+    except Exception:
+        widget = False
+    ASKS.activated(view.id(), widget)
     release_asks()
 
 
@@ -10452,22 +10470,10 @@ def save_cause(view, ours_class):
         if marker is not None:
             return (marker[1] == view.buffer_id()
                     and view.settings().get("save_on_focus_lost") is True)
-        ident = _ASYNC[0]
-        if ident is None:
-            return False
-        frames = sys._current_frames()
-        top = frames.get(ident)
-        del frames
-        try:
-            found = declined.focus_lost_save(
-                top, sublime.View, _listener_classes())
-        finally:
-            del top
+        found = _saver_frame(view)
         if found is None:
             return False
-        saving, saver = found
-        if saving.buffer_id() != view.buffer_id():
-            return False
+        saving, saver, _args = found
         after = declined.saver_after_ours(
             saver, getattr(sublime_plugin, "all_callbacks", {}).get(
                 "on_deactivated_async"), ours_class,
@@ -10477,6 +10483,43 @@ def save_cause(view, ours_class):
     except Exception:
         traceback.print_exc()
         return False
+
+
+def _saver_frame(view):
+    """(the saving View, the listener, the save's args) when the async
+    thread is in a View.run_command('save') of a view of `view`'s buffer
+    below a listener's on_deactivated_async (1.5 b); else None."""
+    ident = _ASYNC[0]
+    if ident is None:
+        return None
+    frames = sys._current_frames()
+    top = frames.get(ident)
+    del frames
+    try:
+        found = declined.focus_lost_save(
+            top, sublime.View, _listener_classes())
+    finally:
+        del top
+    if found is None or found[0].buffer_id() != view.buffer_id():
+        return None
+    return found
+
+
+def save_saver(view):
+    """Which saver this pre of `view` came from (1.5, Calls 18, 20):
+    "quiet" for a focus-lost saver whose run_command('save', args) has
+    args['quiet'] true (Default's), "loud" for one without it, None for no
+    saver frame. Never raises; no frame is kept."""
+    try:
+        found = _saver_frame(view)
+        if found is None:
+            return None
+        args = found[2]
+        return "quiet" if isinstance(args, dict) and args.get("quiet") \
+            else "loud"
+    except Exception:
+        traceback.print_exc()
+        return None
 
 
 def _listener_classes():
@@ -10529,19 +10572,20 @@ def _mirror(buffer_id):
             traceback.print_exc()
 
 
-def post_refused(view, ours, save_as):
+def post_refused(view, ours, save_as, lost=False):
     """A refused save's last on_post_save, its reason `changed` (1.3): one
-    record, (view id, buffer id, claim_gen, kind), handed to the callback
-    directly -- no shared slot (V10) -- unless our own ask caused it
-    (`ours`, 1.5), which drops it. Once per refused save: the post asks
-    only at the buffer's last post (Call 1)."""
+    record, (view id, buffer id, claim_gen, kind, lost), handed to the
+    callback directly -- no shared slot (V10) -- unless our own ask caused
+    it (`ours`, 1.5), which drops it. `lost`: a focus-lost record, which
+    waits while a widget has the focus (Call 18). Once per refused save:
+    the post asks only at the buffer's last post (Call 1)."""
     if ours:
         return
     viewer = viewer_of(view)
     record = declined.Record(
         view.id(), view.buffer_id(),
         viewer.claim_gen if viewer is not None else -1,
-        "save as" if save_as else "save")
+        "save as" if save_as else "save", bool(lost))
     sublime.set_timeout(lambda r=record: ask_reload_after_save(r), 0)
 
 
@@ -10566,7 +10610,8 @@ def take_pending_asks(views):
         window = sublime.active_window()
         view = window.active_view() if window is not None else None
         if view is not None:
-            ASKS.focus = view.id()
+            ASKS.activated(view.id(),
+                           bool(view.settings().get("is_widget")))
     except Exception:
         traceback.print_exc()
     if views is None:

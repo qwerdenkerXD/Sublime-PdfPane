@@ -303,6 +303,8 @@ class TestTheFocusLostSave(unittest.TestCase):
         found = self.run_parked(saver, view)
         self.assertIs(found[0], view)
         self.assertIs(found[1], saver)
+        # Its args: Default's save is quiet (Calls 18, 20).
+        self.assertEqual(found[2], {"quiet": True, "async": True})
 
     def test_a_wrapper_between_is_allowed(self):
         """V9-2: adjacency is not required."""
@@ -492,12 +494,58 @@ class TestTheAsks(unittest.TestCase):
         asks.leave()
         self.assertEqual(asks.release(lambda r: 100, lambda r: False), b)
 
+    def test_a_focus_lost_record_waits_while_a_widget_has_the_focus(self):
+        """D41, Call 18: an overlay or a panel's input in front."""
+        asks = self.asks()
+        asks.activated(90, widget=True)
+        self.assertEqual(asks.focus, declined.WIDGET)
+        lost = declined.Record(1, 10, 3, "save", True)
+        self.assertEqual(asks.place(lost, 100, False), declined.PENDING)
+        self.assertIsNone(asks.release(lambda r: 100, lambda r: False))
+        asks.activated(1)
+        self.assertEqual(asks.release(lambda r: 100, lambda r: False), lost)
+
+    def test_an_explicit_record_is_not_held_by_a_widget(self):
+        """D44, Call 18."""
+        asks = self.asks()
+        asks.activated(90, widget=True)
+        self.assertEqual(asks.place(self.record(), 100, False),
+                         declined.SHOWN)
+
+    def test_a_deactivation_inside_a_panel_command_is_the_widget(self):
+        """D44, Call 19: show_panel output.exec deactivates the find widget,
+        and no activation follows."""
+        asks = self.asks()
+        asks.activated(90, widget=True)
+        asks.close_hook(100, "show_panel")
+        asks.deactivated(90, widget=True)
+        self.assertEqual(asks.focus, declined.WIDGET)
+        asks.close_post(100, "show_panel")
+        self.assertEqual(asks.panels, set())
+        asks.deactivated(90, widget=True)       # a box over the widget
+        self.assertIsNone(asks.focus)
+
+    def test_a_real_view_s_activation_ends_a_panel_command(self):
+        """A post hook that never came (a rewritten command) does not leave
+        every later deactivation read as a widget's."""
+        asks = self.asks()
+        asks.close_hook(100, "show_overlay")
+        asks.activated(1)
+        asks.deactivated(1)
+        self.assertIsNone(asks.focus)
+
     def test_the_mirror_s_form(self):
         record = self.record()
         self.assertEqual(declined.record_of_items(
             declined.record_items(record)), record)
         self.assertIsNone(declined.record_of_items(None))
         self.assertIsNone(declined.record_of_items([1, 2]))
+        lost = declined.Record(1, 10, 3, "save", True)
+        self.assertEqual(declined.record_of_items(
+            declined.record_items(lost)), lost)
+        # A generation before the record kinds mirrored four: explicit.
+        self.assertEqual(declined.record_of_items([1, 10, 3, "save"]),
+                         declined.Record(1, 10, 3, "save", False))
 
 
 if __name__ == "__main__":

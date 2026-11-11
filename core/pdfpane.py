@@ -1448,6 +1448,11 @@ class _Gap:
         #                          counted here was one our own ask caused;
         #                          one of his makes the save his (V9-6)
         self.saving_as = False  # the work was a Save As's (1.3's kind)
+        self.lost = True        # every pre of his here came from a quiet
+        #                          focus-lost saver (Default's), 1.5 Call 18
+        self.deactivated = False  # a deactivation of the buffer's view came
+        #                          while it was open: Sublime's own
+        #                          focus-loss save (Call 18)
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -2167,7 +2172,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # (the declined-reload rule, 1.5). Each pre decides for itself; his
         # wins (V9-6). It refuses nothing: only the ask after a refused
         # save reads it.
-        gap.ours = gap.ours and V.save_cause(view, type(self))
+        caused = V.save_cause(view, type(self))
+        gap.ours = gap.ours and caused
+        # The record's kind (Call 18): focus-lost only if every pre of his
+        # came from a quiet saver -- an explicit one wins.
+        if not caused:
+            gap.lost = gap.lost and V.save_saver(view) == "quiet"
         if fault:
             return self._refuse_unrecognised(view, gap)
         return gap
@@ -3254,7 +3264,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # a modal here; dropped when our own ask caused it (1.5).
         if gap.reason == "changed" and gap.kind in ("held", "refused"):
             try:
-                V.post_refused(keyed, gap.ours, gap.saving_as)
+                V.post_refused(keyed, gap.ours, gap.saving_as,
+                               gap.lost or gap.deactivated)
             except Exception:
                 traceback.print_exc()
 
