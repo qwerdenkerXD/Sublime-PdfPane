@@ -10529,9 +10529,23 @@ def view_closed(view):
 
 
 def owe_u(view):
-    """A save classed ours came from a loud saver: Sublime shows U for it,
-    and U's deactivation is ours (Call 20)."""
+    """A save classed ours came from a loud saver and was refused: Sublime
+    shows U for it, and U's deactivation is ours (Call 20)."""
     U_OWED[view.buffer_id()] = view.id()
+
+
+def u_owed_at_post(buffer_id, owe_view_id, refused):
+    """A save's last post (Call 20): a refused save whose pre was ours from
+    a loud saver owes U (`owe_view_id`, that pre's view); a save that went
+    through leaves none, whatever an earlier one owed (review3 F1). Never
+    raises."""
+    try:
+        if not refused:
+            U_OWED.pop(buffer_id, None)
+        elif owe_view_id is not None:
+            U_OWED[buffer_id] = owe_view_id
+    except Exception:
+        traceback.print_exc()
 
 
 def close_hook(window, command):

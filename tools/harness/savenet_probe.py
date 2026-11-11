@@ -14145,6 +14145,92 @@ def _():
           repr((os.path.exists(target), unwritten(view))))
 
 
+# The review's rows (changed-on-disk/review3.md), adopted: 971 (F2), 972
+# (F1), 976 (F5).
+
+def _r3_clear():
+    V.SOFL_VIEWS.clear()
+    V.SOFL_DEACTIVATIONS.__init__()
+    V.U_OWED.clear()
+
+
+def _r3_state(views):
+    """(id, save_on_focus_lost, set on the view, what it keeps held)."""
+    out = []
+    for v in views:
+        s = v.settings()
+        out.append((v.id(), s.get("save_on_focus_lost"),
+                    "save_on_focus_lost" in s, s.get(V.declined.SOFL_HELD)))
+    return out
+
+
+class _SpySettings:
+    """Every set and erase of save_on_focus_lost and our held key."""
+
+    def __init__(self, view):
+        self.writes = []
+        s = view.settings()
+        orig_set, orig_erase = s.set, s.erase
+        writes = self.writes
+
+        def set_(k, v, _o=orig_set):
+            if k in ("save_on_focus_lost", V.declined.SOFL_HELD):
+                writes.append(("set", k, v))
+            return _o(k, v)
+
+        def erase_(k, _o=orig_erase):
+            if k in ("save_on_focus_lost", V.declined.SOFL_HELD):
+                writes.append(("erase", k))
+            return _o(k)
+        s.set, s.erase = set_, erase_
+
+
+@row(972)
+def _():
+    """review3 F1: a loud saver (ignores the setting) saves at our modal's
+    deactivation on a CLAIMED tab -- classed ours, loud, but the save goes
+    through, so Sublime shows no U and none is owed. Later the tab is
+    marked and declined; his tab switch: one ask (Q11). Revert: u_owed set
+    at the pre, refused or not."""
+    _r3_clear()
+    loud = _LoudSaver()
+    world_on(savers=[DEFAULT_SAVER, L, loud])
+    sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+        DEFAULT_SAVER, L, loud]
+    try:
+        path = copy_of("r972.pdf")
+        view, viewer = open_tab(path)
+        other = View(Buf(copy_of("r972.txt", SMALL), "x", scratch=False),
+                     WIN)
+        world_activate(view)
+        world_settle()
+        mark(viewer)
+        ANSWERS.append(False)
+        in_command(P.PdfPaneDropPendingCommand(view).run, None)
+        world_settle()
+        stale = dict(V.U_OWED)
+        run_for(1500)
+        world_settle()
+        viewer.add_pending(R.PageAnnotation(
+            0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+        world_settle()
+        replaced(path)
+        tick(viewer)
+        world_settle()
+        del ASKED[:]
+        del BOX_LOG[:]
+        world_tab_switch(view, other)
+        world_activate(view)
+        world_settle()
+        check("row 972: no U owed after a save that went through; declined "
+              "later, his tab switch -- one ask",
+              not stale and viewer.disk[0] == "changed"
+              and len(refused_asks()) == 1,
+              repr((stale, viewer.disk[0], refused_asks(), BOX_LOG)))
+    finally:
+        world_off()
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

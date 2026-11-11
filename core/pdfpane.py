@@ -1453,6 +1453,9 @@ class _Gap:
         self.deactivated = False  # a deactivation of the buffer's view came
         #                          while it was open: Sublime's own
         #                          focus-loss save (Call 18)
+        self.owe = None         # the view whose pre was ours, from a loud
+        #                          saver: owed U if the save is refused
+        #                          (Call 20)
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -2181,8 +2184,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
             gap.lost = gap.lost and saver == "quiet"
         elif saver == "loud":
             # Sublime shows U for a loud saver's save we drop: U's
-            # deactivation is ours too (Call 20).
-            V.owe_u(view)
+            # deactivation is ours too (Call 20) -- if it is refused,
+            # which the last post knows.
+            gap.owe = view.id()
         if fault:
             return self._refuse_unrecognised(view, gap)
         return gap
@@ -3264,6 +3268,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # X's end when no read-back follows (a refusal, a Save As that did
         # not land): the decoys the pre took away are laid again (C1).
         V.relay_host(keyed)
+        # `u_owed` (Call 20): owed only for a save Sublime could not make,
+        # which is the one it shows U for; a save that went through leaves
+        # none. It never raises.
+        V.u_owed_at_post(keyed.buffer_id(), gap.owe,
+                         gap.kind in ("held", "refused"))
         # The declined-reload rule (1.3): a refused save whose reason is
         # "changed" asks, after its last post -- one record, posted, never
         # a modal here; dropped when our own ask caused it (1.5).
