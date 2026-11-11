@@ -303,6 +303,11 @@ class Deactivations:
         with self._lock:
             return self._last.get(view_id)
 
+    def ours_left(self, view_id):
+        """Is an ours-tagged deactivation of the view still unanswered?"""
+        with self._lock:
+            return any(self._fifo.get(view_id, ()))
+
     def drop(self, view_id):
         with self._lock:
             self._fifo.pop(view_id, None)
@@ -311,6 +316,48 @@ class Deactivations:
     def views(self):
         with self._lock:
             return set(self._fifo) | set(self._last)
+
+
+# -- our modals hold the focus-lost setting (1.5, Call 21) -------------------
+
+#: The view setting PdfPane holds false while its modal is up, and where each
+#: view's own state is kept meanwhile: ["own", value] when the view had its
+#: own value, ["inherited", value] when it read Preferences' (value: what it
+#: read, which signature (a) still asks).
+SOFL = "save_on_focus_lost"
+SOFL_HELD = "pdf_pane_sofl_held"
+
+
+def sofl_kept(value, inherited):
+    """What `pdf_pane_sofl_held` keeps for a view that read `value`, and
+    `inherited` with its own erased: "inherited" when they agree (restoring
+    by erasing gives the same value), else its own."""
+    if value == inherited:
+        return ["inherited", value]
+    return ["own", value]
+
+
+def sofl_restore(settings):
+    """Put a held view's own state back from what it kept, and forget it.
+    True when it was held."""
+    kept = settings.get(SOFL_HELD)
+    if not isinstance(kept, list) or not kept:
+        return False
+    if kept[0] == "own" and len(kept) > 1:
+        settings.set(SOFL, kept[1])
+    else:
+        settings.erase(SOFL)
+    settings.erase(SOFL_HELD)
+    return True
+
+
+def sofl_value(settings):
+    """The view's save_on_focus_lost as it was before any hold: what
+    signature (a) reads (1.5 a)."""
+    kept = settings.get(SOFL_HELD)
+    if isinstance(kept, list) and len(kept) > 1:
+        return kept[1]
+    return settings.get(SOFL)
 
 
 def answered_tag(deactivations, view_id, after_ours):

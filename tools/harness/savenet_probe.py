@@ -368,6 +368,9 @@ class ViewSettings(sublime._Settings):
     def get(self, k, d=None):
         if k == "atomic_save" and k not in self:
             return ATOMIC[0]
+        if k == "save_on_focus_lost" and k not in self \
+                and SOFL_PREF[0] is not None:
+            return SOFL_PREF[0]
         return dict.get(self, k, d)
 
     def has(self, k):
@@ -1102,6 +1105,8 @@ def ours():
 
 FOCUS_LOST = [False]        # his save_on_focus_lost
 ATOMIC = [False]            # his global atomic_save (4213's default unknown)
+SOFL_PREF = [None]          # his Preferences' save_on_focus_lost (Call 21's
+#                             "inherited"); None: not set there
 W_ANSWER = ["abbrechen"]    # the write-protected box: or "overwrite"
 CLOSE_BEFORE_POST = [False]  # UNREAL option (row 152's second arm)
 CLONE_FIRST = [False]       # UNREAL option (row 168): the clone's pre first
@@ -13759,7 +13764,103 @@ def _():
           repr((ASKED, dict(V.U_OWED))))
 
 
+class _CountingDefault(SaveOnFocusLost):
+    """Default's saver, its saves counted."""
 
+    def __init__(self):
+        self.saves = 0
+
+    def on_deactivated_async(self, view):
+        fname = view.file_name()
+        if fname and view.is_dirty() \
+                and view.settings().get("save_on_focus_lost") is True \
+                and os.path.exists(fname):
+            self.saves += 1
+        SaveOnFocusLost.on_deactivated_async(self, view)
+
+
+@row(343)
+def _():
+    """D43, RJ16d (3): the T-child (atomic_save on, the refusal retargets
+    the tab), the setting on; File > Save; Cancel: one ask, no Default save
+    after it (Call 21: our modal holds save_on_focus_lost false on the views
+    it deactivates), and the view's setting back to its own state after the
+    drain -- set on the view, or inherited from Preferences. Revert: the
+    hold removed (Default's held saves after the ask; on the T-child the
+    second opened Sublime's Save As dialog, b-tchild-on)."""
+    for how in ("set on the view", "inherited"):
+        default = _CountingDefault()
+        world_on(savers=[default, L])
+        sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+            default, L]
+        ATOMIC[0], WINDOWS[0] = True, False
+        try:
+            _p, view, viewer = declined_tab("d43.pdf")
+            if how == "inherited":
+                SOFL_PREF[0] = True
+                ON.add(view.buf.bid)
+            else:
+                setting_on(view)
+            world_activate(view)
+            world_settle()
+            del ASKED[:]
+            at_ask = []
+
+            def cancel():
+                at_ask.append(default.saves)
+                # A sync event right after the return, before the async
+                # thread answers our box's deactivations: too early to put
+                # the setting back.
+                sublime.set_timeout(lambda: key(view), 0)
+                return False
+            ANSWERS.append(cancel)
+            world_menu_save(view)
+            world_settle()
+            asked = len(refused_asks())
+            after_ask = default.saves - (at_ask[0] if at_ask else 0)
+            key(view)                   # the next sync event
+            world_settle()
+            own = view.settings()
+            back = (own.get("save_on_focus_lost") is True
+                    and own.get(V.declined.SOFL_HELD) is None
+                    and (("save_on_focus_lost" in own) == (how != "inherited")))
+            check("row 343 (D43): %s -- one ask, no Default save after it"
+                  % how, asked == 1 and after_ask == 0,
+                  repr((asked, after_ask, ASKED)))
+            check("row 343 (D43): %s -- the setting back to its own state "
+                  "after the drain" % how, back,
+                  repr((own.get("save_on_focus_lost"),
+                        own.get(V.declined.SOFL_HELD),
+                        "save_on_focus_lost" in own, list(V.SOFL_VIEWS))))
+        finally:
+            ATOMIC[0], WINDOWS[0], SOFL_PREF[0] = False, True, None
+            world_off()
+    # A generation that held it and never put it back (a crash, a reload):
+    # plugin_loaded restores from what was kept. Revert: no restore there.
+    world_on()
+    _p, view, viewer = declined_tab("d43c.pdf")
+    own = view.settings()
+    own.set("save_on_focus_lost", False)
+    own.set(V.declined.SOFL_HELD, ["own", True])
+    P.plugin_loaded({})
+    check("row 343 (D43): a hold left by the generation before -- back at "
+          "plugin_loaded", own.get("save_on_focus_lost") is True
+          and own.get(V.declined.SOFL_HELD) is None,
+          repr((own.get("save_on_focus_lost"),
+                own.get(V.declined.SOFL_HELD))))
+    # A held view closed before its restore: put back at on_close (its
+    # settings may be a clone's too). Revert: no restore at on_close.
+    V.hold_focus_lost(view.buffer_id())
+    held = own.get(V.declined.SOFL_HELD)
+    hook(view, "on_close")
+    check("row 343 (D43): a held view's on_close puts it back",
+          held is not None and own.get("save_on_focus_lost") is True
+          and own.get(V.declined.SOFL_HELD) is None,
+          repr((held, own.get("save_on_focus_lost"))))
+    world_off()
+
+
+@row(344)
 def _():
     """D44, RJ16d (5): the find panel up with a query; ctrl+b with a build
     that prints. The build's save (explicit) is refused, and its output

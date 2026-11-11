@@ -1665,9 +1665,12 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                 if not literal and _refs(key) in ({"SAVE_OPEN"},
                                                   {"CAPTION_MARK"},
                                                   {"SAVE_AS_COPY"},
-                                                  {"ASK_PENDING"}):
+                                                  {"ASK_PENDING"},
+                                                  {"declined", "SOFL"},
+                                                  {"declined", "SOFL_HELD"}):
                     continue                # SUB+'s marks (S-1, S-6), C-7,
-                    #                         the mirrored ask (V9-4)
+                    #                         the mirrored ask (V9-4), our
+                    #                         modal's hold (Call 21)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
@@ -4163,8 +4166,9 @@ STATE = {
                # asks cross in their view-setting mirror (V9-4).
                "_ASYNC": "restart",
                # Call 20's u_owed: a reload drops it, and the next U is his
-               # (at most one ask more).
-               "U_OWED": "restart"},
+               # (at most one ask more). Call 21's held views: put back at
+               # plugin_loaded from what each view kept (SOFL_HELD).
+               "U_OWED": "restart", "SOFL_VIEWS": "restart"},
 }
 
 

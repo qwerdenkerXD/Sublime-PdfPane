@@ -5774,6 +5774,9 @@ def plugin_loaded(handoff=None):
                             else None)
     except Exception:
         traceback.print_exc()
+    # A view a modal of the generation before held save_on_focus_lost false
+    # on gets its own state back (Call 21).
+    V.restore_held_at_load()
 
     # Only if there is something to rebuild. Discovery is several
     # subprocesses -- up to four wsl.exe spawns on Windows, each able to cold

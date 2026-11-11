@@ -726,6 +726,12 @@ core/viewer.py:6034	Viewer._follow_link	viewer.self.view	buffer_id	B	the buffer 
 core/viewer.py:6269	Viewer._sync_cannot	viewer.self.view	buffer_id	B	the buffer a modal is about (pdfpane_modal's marker)
 core/viewer.py:7920	Viewer._tick_disk	timer.any	lambda n=now, c=complete, g=claim_gen, s=st: self.decide(n, 	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:10328	deactivated_async	id.keyed	DEACTIVATIONS.pop	P	each view's own deactivations, by design (the declined-reload rule, 1.5 b)
+core/viewer.py:10420	_restore_held	id.keyed	SOFL_VIEWS.pop	P	each view's own hold of save_on_focus_lost (Call 21)
+core/viewer.py:10457	deactivated	id.keyed	in SOFL_VIEWS	P	each view's own hold of save_on_focus_lost (Call 21)
+core/viewer.py:10496	deactivated_async	id.keyed	SOFL_DEACTIVATIONS.pop	P	each view's own deactivations while held (Call 21)
+core/viewer.py:10385	hold_focus_lost	active_view	window.active_view	N	the window's active view, the one our box deactivates, any view (Call 21)
+core/viewer.py:10401	hold_focus_lost	id.keyed	SOFL_VIEWS[id]	P	each view's own hold of save_on_focus_lost (Call 21)
+core/viewer.py:10522	view_closed	id.keyed	in SOFL_VIEWS	P	each view's own hold of save_on_focus_lost (Call 21)
 core/viewer.py:10428	_buffer_live_views	id.keyed	in CLOSED	B	closed view ids, any view
 core/viewer.py:10435	_record_tab	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:10439	_record_tab	x.view	viewer.view	T	the keyed view of a record's buffer: the ask is the document's (V8-8)

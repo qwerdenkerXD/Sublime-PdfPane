@@ -384,6 +384,60 @@ class TestTheDeactivations(unittest.TestCase):
         self.assertEqual(fifo.views(), set())
 
 
+class TestTheFocusLostHold(unittest.TestCase):
+    """Call 21: what a held view keeps, and how it is put back."""
+
+    class Settings(dict):
+        def get(self, k, d=None):
+            return dict.get(self, k, self.prefs.get(k, d))
+
+        def set(self, k, v):
+            self[k] = v
+
+        def erase(self, k):
+            self.pop(k, None)
+
+    def settings(self, own=None, prefs=None):
+        settings = self.Settings(own or {})
+        settings.prefs = prefs or {}
+        return settings
+
+    def hold(self, settings):
+        value = settings.get(declined.SOFL)
+        settings.erase(declined.SOFL)
+        settings.set(declined.SOFL_HELD,
+                     declined.sofl_kept(value, settings.get(declined.SOFL)))
+        settings.set(declined.SOFL, False)
+
+    def test_its_own_value_comes_back(self):
+        settings = self.settings({declined.SOFL: True})
+        self.hold(settings)
+        self.assertIs(settings.get(declined.SOFL), False)
+        self.assertIs(declined.sofl_value(settings), True)
+        self.assertTrue(declined.sofl_restore(settings))
+        self.assertEqual(dict(settings), {declined.SOFL: True})
+
+    def test_an_inherited_value_is_erased_back(self):
+        settings = self.settings(prefs={declined.SOFL: True})
+        self.hold(settings)
+        self.assertIs(declined.sofl_value(settings), True)
+        declined.sofl_restore(settings)
+        self.assertEqual(dict(settings), {})
+        self.assertIs(settings.get(declined.SOFL), True)
+
+    def test_its_own_false_over_an_inherited_true_stays_its_own(self):
+        settings = self.settings({declined.SOFL: False},
+                                 {declined.SOFL: True})
+        self.hold(settings)
+        declined.sofl_restore(settings)
+        self.assertEqual(dict(settings), {declined.SOFL: False})
+
+    def test_a_view_never_held_is_left_alone(self):
+        settings = self.settings({declined.SOFL: True})
+        self.assertFalse(declined.sofl_restore(settings))
+        self.assertEqual(dict(settings), {declined.SOFL: True})
+
+
 class TestTheAsks(unittest.TestCase):
     """1.5's show, pending, absorb and release."""
 

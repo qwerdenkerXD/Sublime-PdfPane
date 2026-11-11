@@ -10331,6 +10331,12 @@ _ASYNC = [None]
 #: next on_deactivated is U taking the focus: ours, and it consumes this;
 #: that view's on_activated before any deactivation clears it (no U came).
 U_OWED = {}
+#: Call 21: the views a modal of ours held save_on_focus_lost false on, by
+#: id, and their deactivations while held, tagged ours when they came in
+#: the modal: a view is restored once none ours is left unanswered by our
+#: on_deactivated_async, at the next sync event after the modal's return.
+SOFL_VIEWS = {}
+SOFL_DEACTIVATIONS = declined.Deactivations()
 
 
 def pdfpane_modal(about_buffer, fn, *args, **kwargs):
@@ -10354,6 +10360,7 @@ def pdfpane_modal(about_buffer, fn, *args, **kwargs):
     reload_ask = kwargs.pop("reload_ask", False)
     ASKS.enter(about_buffer, reload_ask)
     try:
+        hold_focus_lost(about_buffer)
         result = fn(*args, **kwargs)
         if answer is not None:
             return answer(result)
@@ -10364,6 +10371,69 @@ def pdfpane_modal(about_buffer, fn, *args, **kwargs):
             release_asks()
         except Exception:
             traceback.print_exc()
+
+
+def hold_focus_lost(about_buffer):
+    """Call 21, just before our modal's dialog: save_on_focus_lost false on
+    every view of its buffer and on the window's active view, the one the
+    box deactivates, so Default's handlers for our box's deactivations save
+    nothing. Each view's own state is kept first (declined.SOFL_HELD), once:
+    a view already held keeps what it kept. Never raises."""
+    try:
+        views = _buffer_live_views(about_buffer)
+        window = sublime.active_window()
+        active = window.active_view() if window is not None else None
+        if active is not None and not active.settings().get("is_widget") \
+                and all(view.id() != active.id() for view in views):
+            views.append(active)
+    except Exception:
+        traceback.print_exc()
+        return
+    for view in views:
+        try:
+            own = view.settings()
+            if own.get(declined.SOFL_HELD) is None:
+                value = own.get(declined.SOFL)
+                own.erase(declined.SOFL)
+                own.set(declined.SOFL_HELD,
+                        declined.sofl_kept(value, own.get(declined.SOFL)))
+            own.set(declined.SOFL, False)
+            SOFL_VIEWS[view.id()] = view
+        except Exception:
+            traceback.print_exc()
+
+
+def restore_focus_lost():
+    """Call 21's restore, at a sync event: no modal of ours out, and every
+    deactivation a held view had in it answered by our own
+    on_deactivated_async -- by then each listener's handler for them has
+    run, in either listener order."""
+    if not SOFL_VIEWS or ASKS.modal_out():
+        return
+    for view_id, view in list(SOFL_VIEWS.items()):
+        if SOFL_DEACTIVATIONS.ours_left(view_id):
+            continue
+        _restore_held(view)
+
+
+def _restore_held(view):
+    SOFL_VIEWS.pop(view.id(), None)
+    SOFL_DEACTIVATIONS.drop(view.id())
+    try:
+        declined.sofl_restore(view.settings())
+    except Exception:
+        traceback.print_exc()
+
+
+def restore_held_at_load():
+    """plugin_loaded: every view a generation before left held is put back
+    from what it kept, so a crash or a reload cannot leave it off."""
+    try:
+        for window in sublime.windows():
+            for view in window.views(include_transient=True):
+                declined.sofl_restore(view.settings())
+    except Exception:
+        traceback.print_exc()
 
 
 def note_async_thread():
@@ -10378,11 +10448,22 @@ def deactivated(view):
     (Call 19). PdfPane's views only; no widget (V8-6). A deactivation while
     a save of the buffer is open makes that save's record focus-lost
     (Sublime's own focus-loss save, its pre ~4 ms before it: Call 18)."""
+    restore_focus_lost()
     try:
         widget = bool(view.settings().get("is_widget"))
     except Exception:
         widget = False
     ASKS.deactivated(view.id(), widget)
+    if view.id() in SOFL_VIEWS:
+        try:
+            frame = sys._getframe(1)
+            try:
+                in_modal = declined.in_our_modal(frame) is not None
+            finally:
+                del frame
+            SOFL_DEACTIVATIONS.push(view.id(), in_modal)
+        except Exception:
+            traceback.print_exc()
     try:
         gap = SAVES.get(view.buffer_id())
         if gap is not None:
@@ -10412,6 +10493,7 @@ def deactivated_async(view):
     note_async_thread()
     try:
         DEACTIVATIONS.pop(view.id())
+        SOFL_DEACTIVATIONS.pop(view.id())
     except Exception:
         traceback.print_exc()
 
@@ -10419,6 +10501,7 @@ def deactivated_async(view):
 def activated(view):
     """on_activated: `focus` -- a real view, or `widget` for an overlay's
     or a panel's input (1.5) -- and a release event."""
+    restore_focus_lost()
     try:
         widget = bool(view.settings().get("is_widget"))
     except Exception:
@@ -10433,8 +10516,11 @@ def activated(view):
 
 
 def view_closed(view):
-    """on_close: the view's FIFO goes (V8-6), and its `u_owed`."""
+    """on_close: the view's FIFO goes (V8-6), and its `u_owed`; a view
+    held by Call 21 is put back."""
     DEACTIVATIONS.drop(view.id())
+    if view.id() in SOFL_VIEWS:
+        _restore_held(view)
     try:
         if U_OWED.get(view.buffer_id()) == view.id():
             del U_OWED[view.buffer_id()]
@@ -10451,12 +10537,14 @@ def owe_u(view):
 def close_hook(window, command):
     """A close command's hook opens its window's close scope (1.5). The
     ask's code only: the save net's refusal never reads it."""
+    restore_focus_lost()
     if window is not None:
         ASKS.close_hook(window.id(), command)
 
 
 def close_post(window, command):
     """Its post hook ends it, a release event (F3)."""
+    restore_focus_lost()
     if window is not None and ASKS.close_post(window.id(), command):
         release_asks()
 
@@ -10492,8 +10580,9 @@ def save_cause(view, ours_class):
         finally:
             del frame
         if marker is not None:
+            # The view's own setting, not our modal's hold (Call 21).
             return (marker[1] == view.buffer_id()
-                    and view.settings().get("save_on_focus_lost") is True)
+                    and declined.sofl_value(view.settings()) is True)
         found = _saver_frame(view)
         if found is None:
             return False
