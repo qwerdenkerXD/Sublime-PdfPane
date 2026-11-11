@@ -14285,7 +14285,9 @@ def _():
     generation's hold on the view). The new generation's plugin_loaded puts
     nothing back under the old box; after Cancel: one ask, no Default save
     after it, and the view back after the drain. Revert: the load-time
-    restore under the old box (Default's held saves after Cancel: 2 asks)."""
+    restore under the old box (Default's held saves after Cancel: 2 asks);
+    no answer owed for the old box's deactivation (put back at the sync
+    event right after the return, before Default's handler)."""
     _r3_clear()
     default = _CountingDefault()
     world_on(savers=[default, L])
@@ -14307,6 +14309,9 @@ def _():
         sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
             default, L]
         during.append(_r3_state([view]))
+        # A sync event right after the old box returns, before the async
+        # thread answers its deactivation: too early to put it back.
+        sublime.set_timeout(lambda: key(view), 0)
         return False
     ANSWERS.append(reload_mid)
     try:
