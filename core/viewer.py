@@ -4384,7 +4384,10 @@ class Viewer:
 
         The order is the point. An interactive find-next must not queue
         behind a background chunk, and the index must not queue behind the
-        prefetch of pages the reader can already see.
+        prefetch of pages the reader can already see -- with one exception:
+        while a delivery is owed, no index chunk is taken (row 4.31, below),
+        so an active search's batch of visible pages (_xml_want) may go
+        first, bounded by the pages on screen (copy-image review 4, F1).
 
         Nothing starts unless the state is `claimed` and not paused (0.2):
         the queues keep what they hold until reads resume. An XML job
