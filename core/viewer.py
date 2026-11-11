@@ -4387,7 +4387,12 @@ class Viewer:
         job = self._take_scan(idle=False)
         if job is not None:
             return job
-        if self._index_want is not None:
+        # No index chunk while any delivery is owed either (design v4.1
+        # 10.12, row 4.31): an index chunk's delivery queues the next chunk
+        # and wakes the worker before its own count drops, and the chunk
+        # taken then would beat the screen job the delivery made eligible.
+        # _delivered's finally drops the count and wakes the worker.
+        if self._index_want is not None and not self._deliveries_owed:
             lo, hi = self._index_want
             self._index_want = None
             self._index_taken = (lo, hi)
@@ -4798,7 +4803,7 @@ class Viewer:
           kept only while the `version` the job read under is still the
           version and the file after its read, `after`, still the claim.
           Otherwise it goes back unscanned, neither FAILED nor said (rows
-          4.14, 4.20, 4.32): a file that moved under the same claim_gen
+          4.14, 4.20, 4.34): a file that moved under the same claim_gen
           pauses reads until poll's next decide; after our own save
           (claim_gen moved) its pages are asked again at once; outside
           `claimed` they wait for the edge back into it, which wakes the
@@ -4846,8 +4851,10 @@ class Viewer:
 
     def _scan_said(self, page, reason):
         """Once per page per doc_gen: a FAILED page is never asked again
-        until a reload, and its line says so (R16, uV7). A crowded page
-        (the placement guard, T1) will not scan after a reload either."""
+        until a reload, and its line says so (R16, uV7). A crowded page (the
+        placement guard, T1) is scanned again after a reload too -- a new
+        document, which may hold fewer pictures there -- and its line is
+        said once in that doc_gen (design v4.1 10.12, R32; row 4.32)."""
         name = os.path.basename(self.path)
         if reason == "crowded":
             print("PdfPane: page %d of %s has too many pictures to scan -- "

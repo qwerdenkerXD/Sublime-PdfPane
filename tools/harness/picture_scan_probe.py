@@ -17,7 +17,8 @@ through the job's own KillableRunner, killable as mutool is.
 
 ROW is a row of S4, 4.ROW: 1-16 (4.16 added by the build, see its row),
 the S4 follow-up's 19-24, 26 and 28 (design v4.1 10.6; 19 and 21 with
-the declined-reload rule), and 32-33: review 2's scenarios F and G. Rows
+the declined-reload rule), 31-32 (10.12), and 34-35: review 2's scenarios
+F and G. Rows
 4.15, 4.17, 4.18, 4.25, 4.26 and 4.29 have their take rule's half
 headless, in tests/test_scan_queue.py; here is what only the real viewer
 can show.
@@ -1288,7 +1289,97 @@ def _():
               repr(said[:3]))
 
 
+@row(31)
+def _():
+    # 4.31 (design v4.1 10.12, J10 arm iii): an index chunk's delivery with
+    # a slow tail -- 300 ms after it queued the next chunk -- and the chunk
+    # on screen just landed: its screen job starts before the next index
+    # chunk, 20 runs of 20; and no index chunk is ever taken while a
+    # delivery is owed. Revert: the index taken while a delivery is owed ->
+    # the next index chunk first (J10: 27 of 27 with a slow tail).
+    big = pages_of(PICTURES, 165, "slow tail.pdf")
+    with scanning():
+        path, view, viewer = opened("slow tail 4.31.pdf", big)
+        settled(viewer, 60)
+        real = viewer._deliver_index
+
+        def slow_tail(lo, hi, pages, error):
+            real(lo, hi, pages, error)
+            time.sleep(0.3)
+        viewer._deliver_index = slow_tail
+        owed_at_index = []
+        take = viewer._next_text_job
+
+        def noted():
+            owed = viewer._deliveries_owed
+            job = take()
+            if job is not None and job[0] == "index" and owed:
+                owed_at_index.append((job[1], owed))
+            return job
+        viewer._next_text_job = noted
+        wrong = []
+        for run in range(20):
+            jobs = Jobs(viewer)
+            gen = viewer.doc_gen
+            touch(path, 10 + run)
+            reloaded(viewer, gen)
+            settled(viewer, 60)
+            order = jobs.labels()
+            index_at = [k for k, kind in enumerate(order) if kind == "index"]
+            screen_at = [k for k, kind in enumerate(order)
+                         if kind.startswith("screen")]
+            if not (len(index_at) >= 2 and screen_at
+                    and index_at[0] < screen_at[0] < index_at[1]):
+                wrong.append((run, order))
+            viewer._next_text_job = noted       # Jobs wrapped it again
+        check("row 4.31 the screen job before the next index chunk, 20 of 20",
+              not wrong, repr(wrong[:2]))
+        check("row 4.31 no index chunk taken while a delivery is owed",
+              not owed_at_index, repr(owed_at_index[:5]))
+
+
 @row(32)
+def _():
+    # 4.32 (design v4.1 10.12, R32): a crowded page, then a reload of the
+    # same bytes: the page is scanned again in the new doc_gen, FAILED as
+    # crowded again, and its console line said once in that doc_gen. A pin:
+    # _scan_said's docstring said it would not rescan; the code is right.
+    import picture_stand_ins as S
+    crowded = S.placements(folder())
+    said = {}
+    with scanning() as calls:
+        path, view, viewer = opened("crowded 4.32.pdf", crowded)
+        real = viewer._scan_said
+
+        def counted(page, reason):
+            key = (viewer.doc_gen, page, reason)
+            said[key] = said.get(key, 0) + 1
+            real(page, reason)
+        viewer._scan_said = counted
+        scanned(viewer, 0, 60)
+        settled(viewer, 60)
+        first = viewer.pictures.get(0)
+        check("row 4.32 the page is crowded",
+              isinstance(first, pictures.Failed) and first.reason == "crowded",
+              repr(first))
+        asked, gen = calls.asked(1), viewer.doc_gen
+        viewer.reload()
+        check("row 4.32 a reload of the same bytes",
+              wait_for(lambda: viewer.doc_gen > gen
+                       and viewer.disk[0] == V.declined.CLAIMED, 30))
+        scanned(viewer, 0, 60)
+        settled(viewer, 60)
+        again = viewer.pictures.get(0)
+        check("row 4.32 scanned again in the new doc_gen, crowded again",
+              calls.asked(1) > asked and isinstance(again, pictures.Failed)
+              and again.reason == "crowded", repr((calls.jobs, again)))
+        lines = {k: n for k, n in said.items() if k[1] == 0}
+        check("row 4.32 its line said once in each doc_gen",
+              lines and all(n == 1 for n in lines.values())
+              and any(k[0] > gen for k in lines), repr(lines))
+
+
+@row(34)
 def _():
     # Review 2's scenario F (its F1): reload_on_change false, the file
     # rewritten by another program after a scan. The rule's tick declares
@@ -1317,14 +1408,14 @@ def _():
             kept = [(page, state.version) for page, state
                     in viewer.pictures.items()
                     if getattr(state, "version", claim) != claim]
-            check("row 4.32 nothing booked from a file the tab does not show",
+            check("row 4.34 nothing booked from a file the tab does not show",
                   not kept and 0 not in viewer.pictures,
                   repr((kept[:3], viewer.pictures.get(0))))
-            check("row 4.32 and no scan process ran on it",
+            check("row 4.34 and no scan process ran on it",
                   len(calls.jobs) == asked, repr(calls.jobs[asked:]))
             gen = viewer.doc_gen
             viewer.reload()
-            check("row 4.32 after a Reload: scanned from the file as it is",
+            check("row 4.34 after a Reload: scanned from the file as it is",
                   wait_for(lambda: viewer.doc_gen > gen and isinstance(
                       viewer.pictures.get(0), pictures.Scanned), 30)
                   and viewer.pictures[0].version == viewer.version
@@ -1334,7 +1425,7 @@ def _():
         SETTINGS.set("reload_on_change", True)
 
 
-@row(33)
+@row(35)
 def _():
     # Review 2's scenario G (its F2): the text worker dies inside a scan
     # job (a BaseException out of pictures(), once). The next text request
@@ -1350,14 +1441,14 @@ def _():
         return records_of(pdf, pages, **kwargs)
     with scanning(dies_once) as calls:
         path, view, viewer = opened("worker dies.pdf")
-        check("row 4.33 the worker died in a scan job",
+        check("row 4.35 the worker died in a scan job",
               wait_for(lambda: died and not viewer.text_worker.is_alive(), 30),
               repr(died))
         page = died[0][0] - 1 if died else 0
         viewer.start_search("Body")         # _ensure_text_worker restarts it
-        check("row 4.33 the worker is back",
+        check("row 4.35 the worker is back",
               wait_for(lambda: viewer.text_worker.is_alive(), 10))
-        check("row 4.33 and the dead job's pages are scanned",
+        check("row 4.35 and the dead job's pages are scanned",
               wait_for(lambda: isinstance(viewer.pictures.get(page),
                                           pictures.Scanned), 30),
               repr((viewer._scan.running, viewer.pictures.get(page))))

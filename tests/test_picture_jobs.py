@@ -98,12 +98,15 @@ class TestTheReopenBoundsAJob(_Folder):
 
 @needs_mupdf
 class TestThePlacementGuard(_Folder):
-    """Row 3.25 (T1, X6e): a page past PLACEMENTS_MAX placements is exactly
-    `E <n> crowded`, read from the flag, not the message; the job's VmPeak
-    stays within the index's for that page + 25 MB, for T1's page and for
-    full-page placements; the job's other page answers."""
+    """Row 3.25 (T1, X6e; restated by 10.12): a page past PLACEMENTS_MAX
+    placements is exactly `E <n> crowded`, read from the flag, not the
+    message; the job's VmPeak stays within the index's for that page
+    + 25 MB for T1's tiled page and for unmasked full-page placements, and
+    + 45 MB for masked ones (J10: +37.1 -- a soft mask is drawn as a mask
+    group with a nested image draw, garbage until the page's gc()); the
+    job's other page answers."""
 
-    def check(self, pdf):
+    def check(self, pdf, over=25):
         peak, out, err, rc, text = self.job(product(**WHOLE), pdf, [1, 2])
         self.assertEqual(lines(text)[0], "E 1 crowded", text[:200])
         states = pictures.parse_job(text, [1, 2])
@@ -111,7 +114,7 @@ class TestThePlacementGuard(_Folder):
         self.assertEqual(states[0].reason, "crowded")
         self.assertIsInstance(states[1], pictures.Scanned)
         index = S.index_peak(MUPDF, pdf, [1])
-        self.assertLessEqual(peak, index + 25 * MB, "%d MB against the "
+        self.assertLessEqual(peak, index + over * MB, "%d MB against the "
                              "index's %d MB" % (peak // MB, index // MB))
 
     def test_t1_s_page(self):
@@ -119,6 +122,9 @@ class TestThePlacementGuard(_Folder):
 
     def test_full_page_placements(self):
         self.check(S.placements(self.dir, full_page=True))
+
+    def test_masked_full_page_placements(self):
+        self.check(S.placements(self.dir, full_page=True, masked=True), 45)
 
 
 @needs_mupdf
@@ -233,6 +239,24 @@ class TestTheSlice(_Folder):
         self.assertEqual(got[-2:], ["Y 2 slice", "D"])
         self.assertEqual([state.page for state in
                           pictures.parse_job(text, [1, 2, 3])], [1])
+
+
+@needs_mupdf
+class TestTheSliceCountsForwardSteps(_Folder):
+    """Row 3.29b (10.12): a scripted clock -- 0.5 s a page, and a step back
+    of 2 s inside page 3, as the VM's clock steps -- over a 20-page job:
+    the job yields at `Y 9` after 8 pages, the step's page counting 0
+    (Date.now() - t0 would yield at `Y 12` after 11)."""
+
+    CLOCK = ("(function () { var k = -1; return function () { k++; "
+             "return 500 * k - (k >= 3 ? 2000 : 0); }; })()")
+
+    def test_a_backward_step_counts_nothing(self):
+        pages = list(range(1, 21))
+        text = self.job(product(CLOCK=self.CLOCK), PICTURES, pages)[4]
+        got = lines(text)
+        self.assertEqual(got[-2:], ["Y 9 slice", "D"], got[-3:])
+        self.assertEqual(len(pictures.parse_job(text, pages)), 8)
 
 
 @needs_mupdf

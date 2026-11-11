@@ -97,12 +97,13 @@ def save(pdf, folder, name):
 
 # ------------------------------------------------------ the placement guard
 
-def placements(folder, count=100000, full_page=False):
+def placements(folder, count=100000, full_page=False, masked=False):
     """Row 1.5: page 1 draws one 8 x 8 image `count` times, each at its own
-    place (T1's mkmany.py), or each over the whole page (e11's); page 2
-    draws it once. T1's page is past the guard; page 2 must still answer."""
+    place (T1's mkmany.py), or each over the whole page (e11's) -- with an
+    SMask when `masked`, as J10's mkfullpage.py made it; page 2 draws it
+    once. T1's page is past the guard; page 2 must still answer."""
     pdf = Pdf()
-    im = small_rgb(pdf)
+    im = small_masked(pdf) if masked else small_rgb(pdf)
     if full_page:
         ops = b"q 572 0 0 752 20 20 cm /Im Do Q\n" * count
     else:
@@ -112,8 +113,9 @@ def placements(folder, count=100000, full_page=False):
     resources = b"<</XObject<</Im %d 0 R>>>>" % im
     pdf.page(ops, resources)
     pdf.page(b"q 200 0 0 150 100 500 cm /Im Do Q", resources)
-    return save(pdf, folder, "placements-%d%s.pdf"
-                % (count, "-full" if full_page else ""))
+    return save(pdf, folder, "placements-%d%s%s.pdf"
+                % (count, "-full" if full_page else "",
+                   "-masked" if masked else ""))
 
 
 # ----------------------------------------------------------- the layer test

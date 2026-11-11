@@ -2835,9 +2835,13 @@ function pictureDevice(on) {
 # (V3). No text is walked (10.11).
 #
 # A job is up to an index chunk's pages, and three things bound it (10.1):
-#   * the slice: at the first page boundary past SLICE_MS from the script's
-#     start it writes `Y <n> slice` and ends, so a job holds the text worker
-#     3 s plus one page at most. The first page is always scanned.
+#   * the slice: at the first page boundary past SLICE_MS of counted time
+#     it writes `Y <n> slice` and ends, so a job holds the text worker 3 s
+#     plus two pages at most. Counted time is the sum of Date.now()'s
+#     forward steps between page boundaries: a backward step of the VM's
+#     clock (J10: ~2-2.5 s about every 30 s) counts 0, so it costs the one
+#     page it falls in, never the step (design v4.1 10.12; mujs has no
+#     monotonic clock). The first page is always scanned.
 #   * the reopen: JPX is the one filter 1.23.10 decodes when an image loads,
 #     and the document's store keeps what it decoded. So each page's JPX
 #     pixels are counted from its resources -- forms, tiling patterns, soft
@@ -2857,9 +2861,11 @@ var SLICE_MS = 3000;            // the tests set these three, as LAZY
 var HELD_MAX = 64 * 1048576;
 var PLACEMENTS_MAX = 5000;
 var REOPEN = scriptArgs[0];     // what a reopen opens: the tests point it away
+var CLOCK = null;               // the tests' scripted clock; null: Date.now
+function now() { return CLOCK ? CLOCK() : Date.now(); }
 var TRACE = false;              // the tests' counters: reopens, resource visits
 var folder = scriptArgs[2];
-var t0 = Date.now(), held = 0, seen = {}, crowded = false, visits = 0;
+var last = now(), counted = 0, held = 0, seen = {}, crowded = false, visits = 0;
 function f2(v) { return String(Math.round(v * 100) / 100); }
 function f4(v) { return String(Math.round(v * 10000) / 10000); }
 function points(ps) {
@@ -3015,7 +3021,12 @@ if (locked) {
 	var out = new Buffer();
 	for (var a = 3; a < scriptArgs.length; a++) {
 		var n = parseInt(scriptArgs[a]);
-		if (a > 3 && Date.now() - t0 > SLICE_MS) { out.writeLine("Y " + n + " slice"); break; }
+		if (a > 3) {
+			var at = now();
+			if (at > last) counted += at - last;    // a backward step counts 0
+			last = at;
+			if (counted > SLICE_MS) { out.writeLine("Y " + n + " slice"); break; }
+		}
 		if (a > 3 && held > HELD_MAX) {     // before the page's try, never in it
 			held = 0; seen = {};
 			try {
