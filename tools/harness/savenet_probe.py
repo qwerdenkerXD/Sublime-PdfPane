@@ -13690,6 +13690,75 @@ def _():
     world_off()
 
 
+class _LoudSaver(sublime_plugin.EventListener):
+    """A focus-lost saver in Packages/User with a plain run_command('save')
+    (RJ16d's userloud): Sublime shows U for each of its saves it cannot
+    make. It ignores the view's save_on_focus_lost, so our modal's hold
+    (Call 21) does not stop it. [model] Its own loop (R32) is cut after
+    `cap` saves."""
+
+    def __init__(self, cap=8):
+        self.saves, self.cap = 0, cap
+
+    def on_deactivated_async(self, view):
+        if view.is_dirty() and view.file_name() and self.saves < self.cap:
+            self.saves += 1
+            view.run_command("save")
+
+
+@row(342)
+def _():
+    """D42, RJ16d (2): a loud User/ saver; File > Save; every ask Cancel:
+    one ask, then no ask -- U after a save of it we dropped is ours
+    (`u_owed`), so its save at U is ours too; its U boxes counted apart
+    (R32: its own loop, cut by the model's cap). Revert: `u_owed` removed
+    (the cascade)."""
+    loud = _LoudSaver()
+    world_on(savers=[DEFAULT_SAVER, L, loud])
+    sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+        DEFAULT_SAVER, L, loud]
+    _p, view, viewer = declined_tab("d42.pdf")
+    setting_on(view)
+    world_activate(view)
+    world_settle()
+    del ASKED[:]
+    del BOX_LOG[:]
+    # [model] U for his File > Save comes while our ask is up, as RJ16d's
+    # userloud logged it (the ask's dialog call at the record's callback,
+    # then U's box inside its span): U's deactivation is in our modal.
+    ANSWERS.append(lambda: (world_box(view), False)[1])
+    save_buffer(view.buf, origin=view, quiet=True)
+    world_settle()
+    check("row 342 (D42): one ask; the loud saver's U boxes apart",
+          len(refused_asks()) == 1,
+          repr((refused_asks(), BOX_LOG.count("U"), loud.saves)))
+    key(view)
+    world_settle()
+    check("row 342 (D42): then no ask", len(refused_asks()) == 1,
+          repr((len(refused_asks()), BOX_LOG.count("U"))))
+    check("row 342 (D42): (info) U boxes, the saver's saves", True,
+          repr((BOX_LOG.count("U"), loud.saves)))
+    world_off()
+    # `u_owed` with no U after it (planted: a loud save Sublime showed no U
+    # for): the view's activation clears it, so his next tab switch's save
+    # is his and asks. Revert: the activation's clear removed.
+    world_on()
+    _p, view, viewer = declined_tab("d42b.pdf")
+    other = View(Buf("other.txt", "x", scratch=False), WIN)
+    setting_on(view)
+    world_activate(view)
+    world_settle()
+    del ASKED[:]
+    V.owe_u(view)
+    world_activate(view)
+    world_tab_switch(view, other)
+    world_activate(view)
+    world_settle()
+    check("row 342 (D42): an activation before any U clears it -- his "
+          "switch's save asks", len(refused_asks()) == 1,
+          repr((ASKED, dict(V.U_OWED))))
+
+
 
 def _():
     """D44, RJ16d (5): the find panel up with a query; ctrl+b with a build

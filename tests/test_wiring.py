@@ -4161,7 +4161,10 @@ STATE = {
                # The declined-reload rule's asks (1.5): the async thread's
                # id is read again at its first *_async event; the pending
                # asks cross in their view-setting mirror (V9-4).
-               "_ASYNC": "restart"},
+               "_ASYNC": "restart",
+               # Call 20's u_owed: a reload drops it, and the next U is his
+               # (at most one ask more).
+               "U_OWED": "restart"},
 }
 
 

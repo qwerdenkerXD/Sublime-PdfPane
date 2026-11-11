@@ -10326,6 +10326,11 @@ ASK_PENDING = "pdf_pane_ask_pending"
 #: The async thread's id, from PdfPane's own *_async handlers: where (b)
 #: looks for a focus-lost saver at a pre.
 _ASYNC = [None]
+#: `u_owed` (Call 20), by buffer id: the view whose save classed ours came
+#: from a loud saver (no `quiet`), so Sublime shows U for it. The buffer's
+#: next on_deactivated is U taking the focus: ours, and it consumes this;
+#: that view's on_activated before any deactivation clears it (no U came).
+U_OWED = {}
 
 
 def pdfpane_modal(about_buffer, fn, *args, **kwargs):
@@ -10393,6 +10398,9 @@ def deactivated(view):
             ours = declined.in_our_modal(frame) is not None
         finally:
             del frame
+        # U after a loud saver's save we dropped: ours (Call 20).
+        if U_OWED.pop(view.buffer_id(), None) is not None:
+            ours = True
         DEACTIVATIONS.push(view.id(), ours)
     except Exception:
         traceback.print_exc()
@@ -10416,12 +10424,28 @@ def activated(view):
     except Exception:
         widget = False
     ASKS.activated(view.id(), widget)
+    try:
+        if U_OWED.get(view.buffer_id()) == view.id():
+            del U_OWED[view.buffer_id()]        # no U came (Call 20)
+    except Exception:
+        traceback.print_exc()
     release_asks()
 
 
 def view_closed(view):
-    """on_close: the view's FIFO goes (V8-6)."""
+    """on_close: the view's FIFO goes (V8-6), and its `u_owed`."""
     DEACTIVATIONS.drop(view.id())
+    try:
+        if U_OWED.get(view.buffer_id()) == view.id():
+            del U_OWED[view.buffer_id()]
+    except Exception:
+        traceback.print_exc()
+
+
+def owe_u(view):
+    """A save classed ours came from a loud saver: Sublime shows U for it,
+    and U's deactivation is ours (Call 20)."""
+    U_OWED[view.buffer_id()] = view.id()
 
 
 def close_hook(window, command):

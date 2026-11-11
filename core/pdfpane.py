@@ -2176,8 +2176,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
         gap.ours = gap.ours and caused
         # The record's kind (Call 18): focus-lost only if every pre of his
         # came from a quiet saver -- an explicit one wins.
+        saver = V.save_saver(view)
         if not caused:
-            gap.lost = gap.lost and V.save_saver(view) == "quiet"
+            gap.lost = gap.lost and saver == "quiet"
+        elif saver == "loud":
+            # Sublime shows U for a loud saver's save we drop: U's
+            # deactivation is ours too (Call 20).
+            V.owe_u(view)
         if fault:
             return self._refuse_unrecognised(view, gap)
         return gap
