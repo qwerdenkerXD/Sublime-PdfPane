@@ -20,6 +20,9 @@ PURE_MODULES; tests/test_clipboard.py).
   * the Windows route -- what goes on the clipboard and in which order: the
     PNG first (with its alpha), then CF_DIB painted on white; nothing else,
     and never a text format (QN, his form of 2026-11-07; v4.1 9.1).
+  * the macOS route -- one osascript run per read and per write, through
+    the one core, never stopped and with no runner (10.15 v3); its reason
+    line (tool_reason) is the one every tool route says.
 
 What is said about a write is the job's (S8); this module answers how the
 write went (Result) and the line for each way it could not be made.
@@ -213,8 +216,9 @@ class Result:
 #: Our own clipboard writes, one at a time (V9): taken non-blocking, on the
 #: job's worker only, so a second job is told "busy", never kept waiting.
 _LOCK = threading.Lock()
-#: The sequence number our own last write left (V9, J3): a job whose
-#: baseline was read before it accepts it. Read and written under _LOCK.
+#: The sequence number (Windows) or change count (macOS, from the marker)
+#: our own last write left (V9, J3; 10.15): a job whose baseline was read
+#: before it accepts it. Read and written under _LOCK.
 _OURS = [None]
 
 
@@ -237,7 +241,7 @@ def route_status(platform=None, load=None, which=None):
       * Linux: none, its route is not built yet (S5b); elsewhere none."""
     platform = platform or sys.platform
     if platform == "darwin":
-        if not (which or shutil.which)("osascript"):
+        if not (which or shutil.which)(OSASCRIPT):
             return None, "osascript was not found"
         return MacRoute(), None
     if platform.startswith("linux"):
@@ -529,23 +533,36 @@ def _copy_file(f, size, write):
 #: How long a clipboard tool's run may take (s; 10.15, M6): a bound, as
 #: every run has; and the line's "within 10 s".
 CLIPBOARD_TOOL_TIMEOUT = 10.0
+#: The reason line (10.15, M3/G5/W2/R2): at most this much of a tool's
+#: error output is read, and its line is cut to this many characters.
+REASON_BYTES = 4096
+REASON_CHARS = 200
 
-# The macOS route (v2 4; 10.15). One `osascript -l JavaScript` run through
-# the one core with pipes, as any tool, bounded by CLIPBOARD_TOOL_TIMEOUT and
-# never stopped: it exits once it has set the pasteboard, with no forked
-# server. Its answer is one line: OK <changeCount> after a write, CHANGED
-# when the count moved since the press, COUNT <n> for sequence().
+#: The macOS tool: what is run (a constant, so a test runs a fake one
+#: through the real core), and the name its lines say.
+OSASCRIPT = MAC_TOOL = "osascript"
+
+# The macOS route (v2 4; 10.15 v3). One `osascript -l JavaScript` run
+# through the one core with pipes, as any tool, bounded by
+# CLIPBOARD_TOOL_TIMEOUT and never stopped: it exits once it has set the
+# pasteboard, with no forked server. No arguments: it prints COUNT <n>, the
+# change count. A write's arguments are the PNG, the baseline and our own
+# last count (or ""): CHANGED when the count is neither, else OK <n> with
+# the count the write left. What could not be done is thrown, so osascript
+# says it on stderr and exits 1: the line's reason (10.15's table).
 _MACOS_JS = r"""
 ObjC.import("AppKit");
 function run(argv) {
 	var board = $.NSPasteboard.generalPasteboard;
-	if (argv.length < 2) return "COUNT " + board.changeCount;
-	if (board.changeCount != parseInt(argv[1])) return "CHANGED";
+	var count = String(board.changeCount);
+	if (argv.length < 3) return "COUNT " + count;
+	if (count != argv[1] && count != argv[2]) return "CHANGED";
 	var data = $.NSData.dataWithContentsOfFile(argv[0]);
-	if (data.isNil()) return "NODATA";
+	if (data.isNil()) throw new Error("the image file could not be read");
 	var image = $.NSImage.alloc.initWithData(data);
 	board.clearContents;
-	if (!board.setDataForType(data, "public.png")) return "REFUSED";
+	if (!board.setDataForType(data, "public.png"))
+		throw new Error("the pasteboard refused the image");
 	if (!image.isNil())
 		board.setDataForType(image.TIFFRepresentation, "public.tiff");
 	return "OK " + board.changeCount;
@@ -555,37 +572,28 @@ function run(argv) {
 
 class MacRoute:
     """macOS: the pasteboard's change count, read as the copy job's first
-    step on its worker (sequence()), must still be its count at the write;
-    then clearContents, the PNG as public.png and its TIFF as public.tiff. "Copied" only on the script's own marker, OK
-    <changeCount>, AND rc 0 (row 5.19); every other ending is a failure
-    whose line says why (10.15's table). Never stopped: a superseded job
-    says nothing, the job's own rule."""
+    step on its worker (sequence()), must still be its count -- or our own
+    last write's -- at the write; then clearContents, the PNG as public.png
+    and its TIFF as public.tiff. "Copied" only on the script's own marker,
+    OK <changeCount>, AND rc 0 (row 5.19); every other ending is a failure
+    whose line says why (10.15's table).
+
+    No runner, ever (10.15 v3, W3): each run's _Started is made here and is
+    only the receiver of its own collect(), so nothing can stop it. A stop
+    would turn a copy made into a failure said; a superseded job says
+    nothing instead, the job's own rule (S8)."""
 
     name = "macos"
-
-    def __init__(self, run=None):
-        self._run = run or renderer.run
-
-    def _osascript(self, args):
-        return self._run(["osascript", "-l", "JavaScript", "-e", _MACOS_JS]
-                         + args, timeout=CLIPBOARD_TOOL_TIMEOUT)
 
     def sequence(self):
         """The change count; None when it cannot be read. It is an
         osascript run, so the copy job reads it as its first step, on its
         worker -- never on the UI thread in run(), where a run per press
-        would stall the editor (attack-detach R7). Windows' baseline is a
-        plain call and is read at the press."""
-        try:
-            rc, out, _err = self._osascript([])
-        except Exception:
-            return None
-        said = (out or "").strip()
-        if rc == 0 and said.startswith("COUNT "):
-            try:
-                return int(said.split()[1])
-            except ValueError:
-                return None
+        would stall the editor (attack-detach R7); route() runs nothing.
+        Windows' baseline is a plain call and is read at the press."""
+        rc, said, why = _osascript([])
+        if why is None and said.startswith("COUNT "):
+            return _count(said[len("COUNT "):])
         return None
 
     def write(self, png_path, pam_path, baseline, current=None):
@@ -595,37 +603,92 @@ class MacRoute:
         run. A write made says nothing here, and the job says no K-8 line
         after it either: the image is on the clipboard (attack-detach R1;
         S8's)."""
-        if current is not None and not current():
-            return Result(Result.CANCELLED)
-        if baseline is None:
-            return Result(Result.FAILED,
-                          reason="the pasteboard's count could not be read")
-        rc, out, err = self._osascript([png_path, str(baseline)])
-        said = (out or "").strip()
-        if rc == 0 and said.startswith("OK "):
-            return Result(Result.WRITTEN)
-        if rc == 0 and said == "CHANGED":
-            return Result(Result.CHANGED)
-        why = _tool_failure("osascript", rc, err, said)
-        return Result(Result.FAILED, reason=why, detail=(
-            "%s (rc %s, said %r)" % (why, rc, said[:80])))
+        if not _LOCK.acquire(blocking=False):
+            return Result(Result.OURS_BUSY)
+        try:
+            if current is not None and not current():
+                return Result(Result.CANCELLED)
+            if baseline is None:
+                return Result(Result.FAILED, reason="the pasteboard's change "
+                              "count could not be read")
+            ours = "" if _OURS[0] is None else str(_OURS[0])
+            rc, said, why = _osascript([png_path, str(baseline), ours])
+            if why is None and said.startswith("OK "):
+                left = _count(said[len("OK "):])
+                if left is not None:
+                    _OURS[0] = left         # our own write is not "changed"
+                    return Result(Result.WRITTEN)
+            if why is None and said == "CHANGED":
+                return Result(Result.CHANGED)
+            why = why or "osascript gave no answer"
+            return Result(Result.FAILED, reason=why, detail=(
+                "%s (rc %s, said %r)" % (why, rc, said[:80])))
+        finally:
+            _LOCK.release()
 
 
-def _tool_failure(tool, rc, err, said=""):
-    """Why a clipboard tool's run made no copy, as 10.15's table words it:
-    out of clock; it could not start (the OSError); not found at the run
-    (rc 127); a non-zero exit with its first stderr line, or its status;
-    rc 0 with no marker."""
-    err = (err or "").strip()
-    if renderer.timed_out(err):
-        return "%s did not finish within %g s" % (tool, CLIPBOARD_TOOL_TIMEOUT)
-    if rc == -1 and err and renderer._LAUNCH_FAILED_RE.match(err):
-        return "could not start %s (%s)" % (tool, err.splitlines()[0])
+def _count(text):
+    return int(text) if text.isascii() and text.isdigit() else None
+
+
+def _osascript(args):
+    """One run of the macOS script: (rc, what it printed, why), `why` None
+    for a run that exited 0, else its reason by 10.15's table."""
+    argv = [OSASCRIPT, "-l", "JavaScript", "-e", _MACOS_JS] + args
+    try:
+        rc, out, err, how, _stuck = renderer._Started(argv).collect(
+            CLIPBOARD_TOOL_TIMEOUT)
+    except OSError as e:
+        return None, "", ("could not start %s (%s)" % (
+            MAC_TOOL, _cut("%s: %s" % (type(e).__name__, e))))
+    if how == "timeout":
+        return rc, "", "%s did not finish within %g s" % (
+            MAC_TOOL, CLIPBOARD_TOOL_TIMEOUT)
+    if how is not None:             # never: nothing stops these runs
+        return rc, "", "%s was stopped" % MAC_TOOL
+    said = out.decode("utf-8", "replace").strip()
+    if rc == 0:
+        return rc, said, None
+    return rc, said, tool_reason(MAC_TOOL, rc, err)
+
+
+def tool_reason(tool, rc, stderr, err_path=None):
+    """Why a clipboard tool's run that exited `rc` (not 0) made no copy,
+    never invented (10.15, M3/G5/W2/R2): the first non-empty line of its
+    error file `err_path`, else of its collected `stderr` -- where the
+    shell writes when a redirection fails before that file exists -- a
+    leading "<tool>: " stripped, so "xclip: Error: ..." is not said as
+    "xclip: xclip: Error: ...". The read is total and capped: a missing
+    file reads as empty, at most REASON_BYTES of either, decoded with
+    errors="replace", the line cut to REASON_CHARS. Only when both are
+    empty: "was not found" for rc 127, else "exited with status N"."""
+    line = _first_line(_head(err_path)) or _first_line(
+        (stderr or b"")[:REASON_BYTES])
+    if line.startswith(tool + ": "):
+        line = line[len(tool) + 2:].strip()
+    if line:
+        return "%s: %s" % (tool, _cut(line))
     if rc == 127:
         return "%s was not found" % tool
-    first = next((line.strip() for line in err.splitlines()
-                  if line.strip()), "")
-    if rc:
-        return ("%s: %s" % (tool, first) if first
-                else "%s exited with status %d" % (tool, rc))
-    return "%s gave no answer" % tool
+    return "%s exited with status %d" % (tool, rc)
+
+
+def _head(path):
+    """The start of a file, or b"" when there is none to read."""
+    if path is None:
+        return b""
+    try:
+        with open(path, "rb") as f:
+            return f.read(REASON_BYTES)
+    except OSError:
+        return b""
+
+
+def _first_line(blob):
+    text = blob.decode("utf-8", "replace") if isinstance(blob, bytes) else blob
+    return next((line.strip() for line in text.splitlines()
+                 if line.strip()), "")
+
+
+def _cut(line):
+    return line[:REASON_CHARS]

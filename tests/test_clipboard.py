@@ -15,6 +15,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -651,89 +652,249 @@ class TestTheRoute(unittest.TestCase):
                                 for k in n.keywords) for n in loads))
 
 
+class FakeOsascript:
+    """A fake osascript, a real executable run through the real core: it
+    logs its arguments after the script (png, baseline, ours) and then runs
+    `body`, a shell script."""
+
+    def __init__(self, test, body):
+        self.folder = tempfile.mkdtemp(prefix="fake osascript ")
+        test.addCleanup(shutil.rmtree, self.folder, True)
+        self.log = os.path.join(self.folder, "runs")
+        self.path = os.path.join(self.folder, "osascript")
+        with open(self.path, "w") as f:
+            f.write('#!/bin/sh\n[ "$1 $2 $3" = "-l JavaScript -e" ] || '
+                    'exit 99\nshift 4\necho "$# $*" >> "%s"\n%s\n'
+                    % (self.log, body))
+        os.chmod(self.path, 0o755)
+        saved = C.OSASCRIPT
+        C.OSASCRIPT = self.path
+        test.addCleanup(setattr, C, "OSASCRIPT", saved)
+        ours = C._OURS[0]
+        test.addCleanup(C._OURS.__setitem__, 0, ours)
+
+    def runs(self):
+        try:
+            with open(self.log) as f:
+                return f.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+
 class TestTheMacRoute(unittest.TestCase):
-    """Row 5.19 (10.15): the macOS route with a fake osascript -- one run
-    through the one core, bounded by CLIPBOARD_TOOL_TIMEOUT, the change
-    count the press read passed in. "Copied" only on the script's marker
-    `OK <changeCount>` AND rc 0; rc 0 with no marker is "osascript gave no
-    answer"; the count moved is "the clipboard changed while copying";
-    every other failure is 10.15's line, its reason said."""
+    """Row 5.19 (10.15 v3): the macOS route with a fake osascript -- one
+    run through the one core, bounded by CLIPBOARD_TOOL_TIMEOUT, never
+    stopped, the baseline the job read and our own last count passed in.
+    "Copied" only on the script's marker `OK <changeCount>` AND rc 0, and
+    that count is then our own (_OURS); rc 0 with no marker is "osascript
+    gave no answer"; the count moved is "the clipboard changed while
+    copying"; every other failure is 10.15's line, its reason said."""
 
-    def mac(self, rc, out, err=""):
-        runs = []
+    def setUp(self):
+        C._OURS[0] = None
 
-        def run(argv, timeout=120):
-            runs.append((argv, timeout))
-            return rc, out, err
-        return C.MacRoute(run), runs
+    def write(self, body, baseline=7):
+        fake = FakeOsascript(self, body)
+        return C.MacRoute().write("/x y/a.png", "/x y/a.pam", baseline), fake
 
-    def line(self, rc, out, err=""):
-        route, _ = self.mac(rc, out, err)
-        return route.write("/tmp/x.png", None, 7).line
+    def line(self, body):
+        return self.write(body)[0].line
 
     def test_its_run(self):
-        route, runs = self.mac(0, "OK 8\n")
-        result = route.write("/tmp/x.png", "/tmp/x.pam", 7)
+        result, fake = self.write("echo OK 8")
         self.assertEqual(result.kind, C.Result.WRITTEN)
         self.assertIsNone(result.line)
-        argv, timeout = runs[0]
-        self.assertEqual(argv[:4], ["osascript", "-l", "JavaScript", "-e"])
-        self.assertEqual(argv[5:], ["/tmp/x.png", "7"])
-        self.assertIn("changeCount", argv[4])
-        self.assertEqual(timeout, C.CLIPBOARD_TOOL_TIMEOUT)
+        self.assertEqual(fake.runs(), ["3 /x y/a.png 7 "])
+        self.assertEqual(C._OURS[0], 8)
         self.assertEqual(C.CLIPBOARD_TOOL_TIMEOUT, 10.0)
+        self.assertIn("changeCount", C._MACOS_JS)
+
+    def test_our_own_count_goes_in(self):
+        """Our last write's count is passed, so the script reads it as
+        ours, never as "changed" (10.15: `_OURS` from the marker)."""
+        _first, fake = self.write("echo OK 8")
+        C.MacRoute().write("/x y/a.png", None, 7)
+        self.assertEqual(fake.runs(), ["3 /x y/a.png 7 ", "3 /x y/a.png 7 8"])
+
+    def test_the_script_accepts_ours(self):
+        """The script's own guard, read from its text: neither the baseline
+        nor ours is "changed"."""
+        self.assertIn('if (count != argv[1] && count != argv[2]) return '
+                      '"CHANGED";', C._MACOS_JS)
 
     def test_rc_0_with_no_marker(self):
-        for out in ("", "something else", "NODATA", "REFUSED", "WRITTEN 9"):
-            self.assertEqual(self.line(0, out), "PdfPane: could not put the "
-                             "image on the clipboard -- osascript gave no "
-                             "answer", out)
+        for out in ("", "something else", "WRITTEN 9", "OK", "OK x", "OK ²"):
+            self.assertEqual(self.line("echo '%s'" % out), "PdfPane: could "
+                             "not put the image on the clipboard -- "
+                             "osascript gave no answer", out)
+            self.assertIsNone(C._OURS[0], out)
 
     def test_the_marker_without_rc_0(self):
-        self.assertEqual(self.line(1, "OK 9", ""), "PdfPane: could not put "
-                         "the image on the clipboard -- osascript exited "
+        self.assertEqual(self.line("echo OK 9; exit 1"), "PdfPane: could not "
+                         "put the image on the clipboard -- osascript exited "
                          "with status 1")
+        self.assertIsNone(C._OURS[0])
 
     def test_the_count_moved(self):
-        self.assertEqual(self.line(0, "CHANGED\n"), "PdfPane: the clipboard "
+        self.assertEqual(self.line("echo CHANGED"), "PdfPane: the clipboard "
                          "changed while copying -- nothing was copied")
 
     def test_a_non_zero_exit_says_its_stderr(self):
         self.assertEqual(
-            self.line(1, "", "\nexecution error: Not authorised (-1743)\n"),
+            self.line("printf '\\n  \\nexecution error: Error: the "
+                      "pasteboard refused the image (-2700)\\nmore\\n' >&2; "
+                      "exit 1"),
             "PdfPane: could not put the image on the clipboard -- "
-            "osascript: execution error: Not authorised (-1743)")
+            "osascript: execution error: Error: the pasteboard refused the "
+            "image (-2700)")
 
     def test_not_found_at_the_run(self):
-        self.assertEqual(self.line(127, "", ""), "PdfPane: could not put the "
+        self.assertEqual(self.line("exit 127"), "PdfPane: could not put the "
                          "image on the clipboard -- osascript was not found")
 
     def test_it_does_not_start(self):
-        # The real core, on a machine with no osascript (this one).
+        fake = FakeOsascript(self, "")
+        C.OSASCRIPT = os.path.join(fake.folder, "missing")
         line = C.MacRoute().write("/tmp/x.png", None, 7).line
         self.assertTrue(line.startswith(
             "PdfPane: could not put the image on the clipboard -- could not "
             "start osascript (FileNotFoundError: "), line)
+        self.assertIn(C.OSASCRIPT, line)
 
     def test_out_of_clock(self):
-        import renderer
-        self.assertEqual(
-            self.line(-1, "", renderer._timeout_said(10, ["osascript"])),
-            "PdfPane: could not put the image on the clipboard -- osascript "
-            "did not finish within 10 s")
+        saved = C.CLIPBOARD_TOOL_TIMEOUT
+        C.CLIPBOARD_TOOL_TIMEOUT = 0.3
+        self.addCleanup(setattr, C, "CLIPBOARD_TOOL_TIMEOUT", saved)
+        began = time.monotonic()
+        result, fake = self.write("exec sleep 30")
+        # Its own bound, the shared one: 0.3 s and the kill, never longer.
+        self.assertLess(time.monotonic() - began, 2.0)
+        self.assertEqual(result.line, "PdfPane: could not put the image on "
+                         "the clipboard -- osascript did not finish within "
+                         "0.3 s")
 
-    def test_the_count_at_the_press(self):
-        route, runs = self.mac(0, "COUNT 41\n")
-        self.assertEqual(route.sequence(), 41)
-        self.assertEqual(runs[0][0][5:], [])
-        route, _ = self.mac(1, "", "boom")
-        self.assertIsNone(route.sequence())
+    def test_the_count_first(self):
+        fake = FakeOsascript(self, "echo COUNT 41")
+        self.assertEqual(C.MacRoute().sequence(), 41)
+        self.assertEqual(fake.runs(), ["0 "])
+        FakeOsascript(self, "echo boom >&2; exit 1")
+        self.assertIsNone(C.MacRoute().sequence())
+        FakeOsascript(self, "echo COUNT x")
+        self.assertIsNone(C.MacRoute().sequence())
 
     def test_no_count_no_run(self):
-        route, runs = self.mac(0, "OK 9")
-        self.assertEqual(route.write("/tmp/x.png", None, None).kind,
-                         C.Result.FAILED)
-        self.assertEqual(runs, [])
+        result, fake = self.write("echo OK 9", baseline=None)
+        self.assertEqual(result.kind, C.Result.FAILED)
+        self.assertEqual(fake.runs(), [])
+
+    def test_one_write_at_a_time(self):
+        """The clipboard slot (10.15's class 3): a second write while ours
+        runs is told busy, and runs nothing."""
+        fake = FakeOsascript(self, "echo OK 8")
+        self.assertTrue(C._LOCK.acquire(blocking=False))
+        try:
+            result = C.MacRoute().write("/tmp/x.png", None, 7)
+        finally:
+            C._LOCK.release()
+        self.assertEqual(result.kind, C.Result.OURS_BUSY)
+        self.assertEqual(fake.runs(), [])
+
+    def test_route_runs_nothing(self):
+        """5.19's "the UI thread never runs osascript", its S5 half:
+        route() -- asked by pictures_possible() from sync_wanted, on the UI
+        thread -- only looks the tool up. The job's half (the baseline read
+        first on its worker, never in run()) is S8's."""
+        fake = FakeOsascript(self, "echo COUNT 1")
+        found = C.route("darwin", which=lambda name: name)
+        self.assertIsInstance(found, C.MacRoute)
+        self.assertEqual(fake.runs(), [])
+
+
+class TestTheReasonLine(unittest.TestCase):
+    """10.15 v3's reason line (M3, G5, W2, R2), never invented: the first
+    non-empty line of the error file, else of the collected stderr; a
+    leading "<tool>: " stripped; total and capped."""
+
+    def file(self, blob):
+        folder = tempfile.mkdtemp(prefix="reason ")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "tool.err")
+        with open(path, "wb") as f:
+            f.write(blob)
+        return path
+
+    def test_the_file_first(self):
+        path = self.file(b"\n\nError: Can't open display: :0\n")
+        self.assertEqual(C.tool_reason("xclip", 1, b"from the pipe", path),
+                         "xclip: Error: Can't open display: :0")
+
+    def test_the_pipe_when_the_file_says_nothing(self):
+        for path in (self.file(b"  \n"), "/no/such/tool.err", None):
+            self.assertEqual(
+                C.tool_reason("sh", 2, b"sh: 1: cannot open /x/image.png: "
+                              b"No such file\n", path),
+                "sh: 1: cannot open /x/image.png: No such file", path)
+
+    def test_its_own_name_stripped(self):
+        self.assertEqual(
+            C.tool_reason("xclip", 1, b"xclip: Error: Can't open display"),
+            "xclip: Error: Can't open display")
+
+    def test_status_only_when_both_are_empty(self):
+        self.assertEqual(C.tool_reason("xclip", 127, b""), "xclip was not "
+                         "found")
+        self.assertEqual(C.tool_reason("xclip", 2, b"\n"), "xclip exited "
+                         "with status 2")
+        self.assertEqual(
+            C.tool_reason("xclip", 127, b"xclip: error while loading shared "
+                          b"libraries: libXmu.so.6"),
+            "xclip: error while loading shared libraries: libXmu.so.6")
+
+    def test_capped(self):
+        self.assertEqual(C.tool_reason("t", 1, b"x" * 500),
+                         "t: " + "x" * C.REASON_CHARS)
+        late = b"\n" * C.REASON_BYTES + b"too late"
+        self.assertEqual(C.tool_reason("t", 1, late), "t exited with status 1")
+        self.assertEqual(C.tool_reason("t", 1, b"", self.file(late)),
+                         "t exited with status 1")
+        self.assertEqual(C.tool_reason("t", 1, b"caf\xe9 \xff"),
+                         "t: caf� �")
+
+
+class TestNoRunner(unittest.TestCase):
+    """10.15 v3 (G1 = M1, W3): the macOS route takes no runner, and every
+    _Started this module makes is only the receiver of its own collect():
+    never passed, returned or stored, so nothing can stop it."""
+
+    def test_read_from_the_code(self):
+        import ast
+        import inspect
+        tree = ast.parse(inspect.getsource(C))
+        parents = {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                parents[child] = node
+        mentions = [n for n in ast.walk(tree)
+                    if (isinstance(n, ast.Name) and n.id == "_Started")
+                    or (isinstance(n, ast.Attribute) and n.attr == "_Started")]
+        self.assertTrue(mentions)
+        for n in mentions:
+            call = parents.get(n)
+            receiver = parents.get(call)
+            outer = parents.get(receiver)
+            self.assertTrue(isinstance(call, ast.Call) and call.func is n
+                            and isinstance(receiver, ast.Attribute)
+                            and receiver.attr == "collect"
+                            and isinstance(outer, ast.Call)
+                            and outer.func is receiver, ast.dump(call or n))
+        params = [a.arg for f in ast.walk(tree)
+                  if isinstance(f, (ast.FunctionDef, ast.Lambda))
+                  for a in f.args.args + f.args.kwonlyargs]
+        self.assertFalse([a for a in params if "run" in a], params)
+        mac = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "MacRoute")
+        self.assertFalse([f for f in mac.body if isinstance(f, ast.FunctionDef)
+                          and f.name == "__init__"])
 
 
 class TestTheDefaultSource(unittest.TestCase):
