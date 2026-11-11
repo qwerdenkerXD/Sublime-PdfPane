@@ -13835,6 +13835,24 @@ def _():
         finally:
             ATOMIC[0], WINDOWS[0], SOFL_PREF[0] = False, True, None
             world_off()
+    # Sublime's own focus-loss save nested in our Discard dialog (not a
+    # Reload ask, so nothing absorbs it): (a) reads the view's own setting,
+    # not the hold, so it is ours -- no ask after Discard is cancelled.
+    # Revert: (a) reads the held false (his: an ask about it).
+    world_on()
+    _p, view, viewer = declined_tab("d43a.pdf")
+    setting_on(view)
+    world_activate(view)
+    world_settle()
+    del ASKED[:]
+    ANSWERS.append(False)               # Discard cancelled: the marks stay
+    in_command(P.PdfPaneDropPendingCommand(view).run, None)
+    world_settle()
+    check("row 343 (D43): Sublime's own save in Discard -- ours, no ask",
+          not refused_asks() and any(kind == "ok_cancel" and "Discard" in text
+                                     for kind, text, _a in ASKED),
+          repr(ASKED))
+    world_off()
     # A generation that held it and never put it back (a crash, a reload):
     # plugin_loaded restores from what was kept. Revert: no restore there.
     world_on()
