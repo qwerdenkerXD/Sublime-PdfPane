@@ -17,8 +17,9 @@ through the job's own KillableRunner, killable as mutool is.
 
 ROW is a row of S4, 4.ROW: 1-16 (4.16 added by the build, see its row),
 the S4 follow-up's 19-24, 26 and 28 (design v4.1 10.6; 19 and 21 with
-the declined-reload rule), 31-32 (10.12), and 34-35: review 2's scenarios
-F and G. Rows
+the declined-reload rule), 31-32 (10.12), 34-35: review 2's scenarios F
+and G; and 512-513, S5's rows 5.12 and 5.13 (10.14; 5.14 is
+route_default_probe.py). Rows
 4.15, 4.17, 4.18, 4.25, 4.26 and 4.29 have their take rule's half
 headless, in tests/test_scan_queue.py; here is what only the real viewer
 can show.
@@ -1379,6 +1380,132 @@ def _():
               and any(k[0] > gen for k in lines), repr(lines))
 
 
+@contextlib.contextmanager
+def route_is(answer):
+    """The harness's clipboard route set to `answer` for one row, the
+    predicate's cache emptied before and after (design v4.1 10.14)."""
+    sublime.ROUTE[0] = answer
+    del V._ROUTE[:]
+    try:
+        yield
+    finally:
+        sublime.ROUTE[0] = sublime.FakeRoute()
+        del V._ROUTE[:]
+
+
+def read_pictures_counted(viewer, count):
+    real = viewer._read_pictures
+
+    def counted(*args, **kwargs):
+        count.append(args)
+        return real(*args, **kwargs)
+    viewer._read_pictures = counted
+
+
+def opened_ready(viewer):
+    return (viewer.links_state, viewer.annots_state, viewer.outline_state,
+            viewer.index_state)
+
+
+READY = ("ready", "ready", "ready", "complete")
+
+
+@row(512)
+def _():
+    # 5.12 (design v4.1 10.14, review 2's F3): route() None -- the harness's
+    # switch, a fake, never a real clipboard -- on pictures.pdf and on
+    # pgfmanual: an open, a scroll through 20 pages a turn at a time, then
+    # a recompile: 0 scan jobs, no scan mutool; links, annotations, the
+    # outline and the index complete as with the route present. Revert:
+    # the offer gated on supports_pictures alone (F3) -> scan jobs.
+    pgf = "/usr/share/texlive/texmf-dist/doc/generic/pgf/pgfmanual.pdf"
+    documents = [("route none.pdf", PICTURES)]
+    if os.path.exists(pgf):
+        documents.append(("route none pgfmanual.pdf", pgf))
+    else:
+        print("row 5.12: no pgfmanual here; pictures.pdf only")
+    for name, source in documents:
+        jobs = []
+        with route_is(None), scanning() as calls:
+            path, view, viewer = opened(name, source)
+            read_pictures_counted(viewer, jobs)
+            settled(viewer, 180)
+            check("row 5.12 (%s) the open's reads complete" % name,
+                  wait_for(lambda: opened_ready(viewer) == READY, 180),
+                  repr(opened_ready(viewer)))
+            for step in range(1, 21):
+                scroll_to(viewer, view, step)
+            settled(viewer, 180)
+            gen = viewer.doc_gen
+            touch(path)
+            check("row 5.12 (%s) a recompile reloads" % name,
+                  reloaded(viewer, gen, 120))
+            check("row 5.12 (%s) and its reads complete again" % name,
+                  wait_for(lambda: opened_ready(viewer) == READY, 180),
+                  repr(opened_ready(viewer)))
+            settled(viewer, 180)
+            check("row 5.12 (%s) 0 scan jobs" % name,
+                  not calls.jobs and not jobs and not viewer.pictures,
+                  repr((calls.jobs[:3], len(jobs), len(viewer.pictures))))
+
+
+@row(513)
+def _():
+    # 5.13 (design v4.1 10.14, G1, class 1 by consequence): route() raises
+    # on its first call (OSError, then AttributeError), on an open of
+    # pictures.pdf with a pending mark carried in: the open completes --
+    # links, annotations and outline ready, the index complete,
+    # _load_pending ran (the mark back) -- with 0 scan jobs; poll ticks for
+    # 2 s with no "poll failed"; route() called once (cached). Reverts: the
+    # predicate not total -> the open's reads absent, no mark, a "poll
+    # failed" line every tick; not cached -> route() called every tick.
+    import io
+    item = {"op": "add", "text": None, "page": 0, "kind": "Highlight",
+            "rects": [[72.0, 72.0, 200.0, 90.0]], "contents": "",
+            "colour": [1.0, 0.9, 0.0], "serial": "a-carried-mark"}
+    for error in (OSError("route(): the probe's raise"),
+                  AttributeError("route(): no such function")):
+        asked = []
+
+        def raising(error=error):
+            asked.append(1)
+            raise error
+        real_new_file = WIN.new_file
+
+        def carried(flags=0):
+            view = real_new_file(flags)
+            view.settings().set("pdf_pane_pending", [dict(item)])
+            return view
+        WIN.new_file = carried
+        try:
+            with route_is(raising), scanning() as calls:
+                path, view, viewer = opened("route raises %s.pdf"
+                                            % type(error).__name__)
+                WIN.new_file = real_new_file
+                tag = "row 5.13 (%s)" % type(error).__name__
+                check(tag + " the open's reads complete",
+                      wait_for(lambda: opened_ready(viewer) == READY, 60),
+                      repr(opened_ready(viewer)))
+                check(tag + " the carried mark is back (its dot)",
+                      len(viewer.pending) == 1 and view.is_dirty(),
+                      repr((viewer.pending, view.is_dirty())))
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said):
+                    for _ in range(20):
+                        viewer.last_stat = 0.0
+                        V._tick()
+                        run_for(100)
+                        time.sleep(0.1)
+                check(tag + " 2 s of ticks, no \"poll failed\"",
+                      "poll failed" not in said.getvalue(),
+                      said.getvalue()[:300])
+                check(tag + " 0 scan jobs", not calls.jobs, repr(calls.jobs))
+                check(tag + " route() called once (cached)", len(asked) == 1,
+                      "%d calls" % len(asked))
+        finally:
+            WIN.new_file = real_new_file
+
+
 @row(34)
 def _():
     # Review 2's scenario F (its F1): reload_on_change false, the file
@@ -1466,7 +1593,9 @@ for number in sorted(ROWS):
         fn()
     except Exception as e:
         traceback.print_exc()
-        check("row 4.%d ran to its end" % number, False, repr(e))
+        check("row %s ran to its end" % (
+            "5.%d" % (number - 500) if number > 500 else "4.%d" % number),
+            False, repr(e))
     for viewer in list(V.VIEWERS.values()):
         viewer.close()
 print()

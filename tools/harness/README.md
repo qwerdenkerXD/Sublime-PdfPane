@@ -418,6 +418,14 @@ job in flight — that is how the links race above was reproduced.
   to fail on demand, a stand-in answers with the real scan's records or a
   real stop. The take rule itself is headless, in tests/test_scan_queue.py.
 
+- `route_default_probe.py` — **row 5.14 of Copy ▸ Image (copy-image design
+  v4.1 10.14):** the harness's clipboard route is a fake present one by
+  default (`sublime.py`'s `ROUTE`, which never touches a clipboard), so
+  scroll, synctex, hits and findui probes still run real scan jobs beside
+  their scenarios; it runs the four unchanged and counts their jobs
+  (`PDFPANE_COUNT_SCANS`). Rows 5.12 and 5.13 (no route; a route() that
+  raises) are `picture_scan_probe.py 512 513`.
+
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an
   aes-128 copy of it on a tab opened with its password: the locked copy's

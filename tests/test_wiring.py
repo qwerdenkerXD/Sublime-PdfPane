@@ -620,7 +620,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
     """
 
     OURS = ("renderer", "layout", "pdftext", "overlay", "synctex", "viewer",
-            "findui", "pdfpane", "pictures")
+            "findui", "pdfpane", "pictures", "clipboard")
 
     def _imported_names(self, tree):
         """{name: module} for `from .x import name` at any depth."""
@@ -651,7 +651,8 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
     def test_no_module_catches_another_module_s_class_by_name(self):
         for name in ("pdfpane.py", "viewer.py", "findui.py", "selfcheck.py",
                      "renderer.py", "pdftext.py", "layout.py", "overlay.py",
-                     "synctex.py", "decoys.py", "pictures.py"):
+                     "synctex.py", "decoys.py", "pictures.py",
+                     "clipboard.py"):
             path = src(name)
             with open(path, encoding="utf-8") as handle:
                 tree = ast.parse(handle.read())
@@ -1945,6 +1946,13 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
         import run
         self.assertIn("core/pictures.py", run.PURE_MODULES)
         self.assertEqual(run.sublime_imports(src("pictures.py")), [])
+
+    def test_clipboard_is_pure(self):
+        """Copy > Image's clipboard (design v4 S5): headless, so every rule
+        of the route is tested on fakes, never a real clipboard."""
+        import run
+        self.assertIn("core/clipboard.py", run.PURE_MODULES)
+        self.assertEqual(run.sublime_imports(src("clipboard.py")), [])
 
     def test_printout_is_pure(self):
         import run
@@ -4131,6 +4139,7 @@ STATE = {
                 "_AMBIGUOUS_IN_OT1": "constant", "_COMBINING": "constant",
                 "_DOTLESS": "constant", "_LIGATURES": "constant",
                 "_SIMPLE": "constant"},
+    "clipboard": {"_OURS": "restart"},
     "printing": {"READER_STATE": "constant", "_instance": "restart",
                  "_job": "restart", "_last_stamp": "restart",
                  "_running_folder": "restart"},
@@ -4148,7 +4157,7 @@ STATE = {
                   "_keep": "restart"},
     "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
-               "PROBE_COLOURS": "constant", "SAVES": "restart",
+               "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
                "VIEWERS": "restart", "VIEW_SETTINGS": "constant",
                "_PANELS": "restart", "_SHARED": "restart",
                "_backend": "carried", "_backend_error": "restart",

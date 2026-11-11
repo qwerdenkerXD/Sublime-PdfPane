@@ -266,3 +266,92 @@ class View:
 
     def _run(self, cmd, args):
         return None
+
+
+# -- Copy > Image's clipboard route, in the harness (copy-image design v4.1
+# 10.14, rows 5.12-5.14) -------------------------------------------------
+#
+# core/clipboard.route() is None off Windows by design, so headless every
+# probe would run with no scan at all, and the suite would no longer show
+# the scan living beside find, SyncTeX and scrolling (G3). So the harness's
+# default is a fake PRESENT route, which never touches a clipboard; a row
+# sets ROUTE[0] to None (5.12) or to a callable that raises (5.13). The
+# package's clipboard module is patched as it is imported -- nothing in
+# core/ knows about it. With PDFPANE_COUNT_SCANS set, each scan job the
+# viewer runs is counted, and the count printed at exit (row 5.14).
+
+import atexit as _atexit
+import importlib.abc as _abc
+import importlib.machinery as _machinery
+import sys as _sys
+
+
+class FakeRoute:
+    """A present clipboard route that writes nothing anywhere."""
+
+    name = "fake"
+
+    def write(self, *args, **kwargs):
+        raise RuntimeError("the harness's fake clipboard route writes "
+                           "nothing")
+
+
+#: What the patched clipboard.route() answers: a route, None, or a
+#: callable whose call is the answer (it may raise).
+ROUTE = [FakeRoute()]
+#: Scan jobs run (Viewer._read_pictures calls), with PDFPANE_COUNT_SCANS.
+SCANS = [0]
+
+
+def _route():
+    answer = ROUTE[0]
+    if callable(answer) and not isinstance(answer, FakeRoute):
+        return answer()
+    return answer
+
+
+class _Patched(_abc.Loader):
+    def __init__(self, real, patch):
+        self.real, self.patch = real, patch
+
+    def create_module(self, spec):
+        return self.real.create_module(spec)
+
+    def exec_module(self, module):
+        self.real.exec_module(module)
+        self.patch(module)
+
+
+def _patch_clipboard(module):
+    module.route = _route
+
+
+def _patch_viewer(module):
+    real = module.Viewer._read_pictures
+
+    def counted(self, *args, **kwargs):
+        SCANS[0] += 1
+        return real(self, *args, **kwargs)
+    module.Viewer._read_pictures = counted
+
+
+class _Finder(_abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name.endswith(".core.clipboard"):
+            patch = _patch_clipboard
+        elif name.endswith(".core.viewer") and os.environ.get(
+                "PDFPANE_COUNT_SCANS"):
+            patch = _patch_viewer
+        else:
+            return None
+        spec = _machinery.PathFinder.find_spec(name, path, target)
+        if spec is None or spec.loader is None:
+            return spec
+        spec.loader = _Patched(spec.loader, patch)
+        return spec
+
+
+_sys.meta_path.insert(0, _Finder())
+
+if os.environ.get("PDFPANE_COUNT_SCANS"):
+    _atexit.register(lambda: print("harness: %d scan job(s)" % SCANS[0]))

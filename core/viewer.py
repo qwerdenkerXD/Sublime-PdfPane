@@ -55,6 +55,7 @@ from . import host as sublime
 from . import overlay
 from . import declined
 from . import pdftext
+from . import clipboard
 from . import pictures
 from .layout import Layout, next_index_chunk, page_priority
 from . import savenet
@@ -1906,6 +1907,37 @@ class Place:
         window = self.view.window() or sublime.active_window()
         if window is not None and self.view.is_valid():
             window.focus_view(self.view)
+
+
+#: The clipboard route, asked once per generation (design v4.1 10.4,
+#: 10.14): [] until asked, then [route or None]. A route() that raised is
+#: None, kept, so it is never asked again (row 5.13).
+_ROUTE = []
+
+
+def clipboard_route():
+    """clipboard.route(), once: total, cached."""
+    if not _ROUTE:
+        try:
+            found = clipboard.route()
+        except Exception:
+            found = None
+        _ROUTE.append(found)
+    return _ROUTE[0]
+
+
+def pictures_possible(backend):
+    """Can Copy > Image show here at all (design v4.1 10.4, 10.14)? The
+    backend scans pictures and the platform has a clipboard route. Total:
+    it never raises, whatever route() or the backend does -- it runs on
+    the load path and in every poll tick, where a raise would leave links,
+    annotations, the outline, the index and the marks unread (G1). Its two
+    callers: the scan's offer (here, S5) and the entry's is_visible (S6)."""
+    try:
+        return bool(getattr(backend, "supports_pictures", False)) and \
+            clipboard_route() is not None
+    except Exception:
+        return False
 
 
 class Viewer:
@@ -4042,8 +4074,10 @@ class Viewer:
             render_failed = set(self.failed)
         # The scan's order is the render's, every view's pages on screen
         # first: a far clone's pages are scanned as soon as it shows them.
-        # Published after self.cond is let go (text_cond comes first).
-        if self.backend.supports_pictures:
+        # Published after self.cond is let go (text_cond comes first). Only
+        # where Image can show (pictures_possible: no scan where route() is
+        # None, review 2's F3, row 5.12).
+        if pictures_possible(self.backend):
             self._offer_scan(order, ranges, render_failed)
 
     def _offer_scan(self, order, ranges, render_failed):
