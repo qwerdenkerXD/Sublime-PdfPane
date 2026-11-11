@@ -2131,16 +2131,11 @@ class Viewer:
         # idle job off the index's gaps (rows 4.9 and 4.29 hold that rule;
         # with this flag dropped they stay green -- both reviews' F7/F4).
         self._index_busy = False
-        # A belt too: _reload_hold in _scan_claimed and the queue's emptied
-        # index hold the same window, and rows 4.2, 4.9 and 4.24 test them.
+        # A belt too: the rule's reads gate (`reloading` during a reload,
+        # _scan_claimed) and the queue's emptied index hold the same
+        # window, and rows 4.2, 4.9 and 4.24 test them.
         self._scan_reading = False
         self._deliveries_owed = 0     # text jobs done, not yet delivered
-        # False from a job the file moved under to sync_wanted's next offer.
-        self._scan_offered = True
-        # Whether poll's last read of the file agrees with the claim (its
-        # mtime as stat() last took it): the scan's start condition until
-        # the master rule's `claimed` state lands (_scan_claimed).
-        self._poll_claims = True
         # The query the worker should use, published with search_gen under
         # text_cond as one unit. Reading it off self.search would be two
         # separate loads of an attribute the UI thread rebinds, which can
@@ -4065,7 +4060,6 @@ class Viewer:
             queue.on_screen = frozenset(page for first, last in ranges
                                         for page in range(first, last + 1))
             queue.render_failed = frozenset(render_failed)
-            self._scan_offered = True
             waiting = queue.waiting(time.monotonic())
         if waiting:
             # Deferred, as a belt: no page is eligible before its index
@@ -4411,25 +4405,22 @@ class Viewer:
         return self._take_scan(idle=True)
 
     def _scan_claimed(self):
-        """The scan's one start condition (design v4.1 10.3): the master
-        rule's `claimed` state with `paused` clear (changed-on-disk v6).
-        That rule has NOT landed, so this is master's equivalent today: no
-        reload pending, under way or failed (_reload_hold), and poll's last
-        read of the file agrees with the claim (_poll_claims) -- the file
-        unchanged as far as the existing poll can tell. With
-        reload_on_change off poll reads nothing, so the claim stands, as it
-        does for master. Called with text_cond held, on the text worker; it
-        reads two attributes their threads write whole."""
-        return self._reload_hold is None and self._poll_claims
+        """The scan's one start condition (design v4.1 10.3): the
+        declined-reload rule's state is `claimed` and reads are not paused
+        -- its reads gate. So no scan job starts while the file is being
+        written, while the tab reloads, in the declined state or when it is
+        gone; the scan wakes at the edge back into `claimed`, where the rule
+        wakes both workers. (_next_text_job asks the gate first too; this is
+        the scan's own name for it.) Called with text_cond held."""
+        return self.reads_open
 
     def _take_scan(self, idle):
         """Called with text_cond held: a scan job, or None. Never while a
         reload reads the document again, while a text job's delivery is
         owed (its delivery often queues the next job, which would kill this
-        one: uV6), after a job the file moved under until poll's next offer
-        (_book_scan), or while the file is not claimed."""
+        one: uV6), or while the file is not claimed (_scan_claimed)."""
         if (self._scan_reading or self._deliveries_owed
-                or not self._scan_offered or not self._scan_claimed()):
+                or not self._scan_claimed()):
             return None
         job = self._scan.take(time.monotonic(), idle)
         if job is None:
@@ -4502,7 +4493,8 @@ class Viewer:
                 # chunk's screen job and its rest job (10.1). Only its
                 # console lines go to the UI thread.
                 with self.text_cond:
-                    said = self._book_scan(job, payload, error)
+                    said = self._book_scan(job, payload, error, version,
+                                           after)
                     self._text_wake = True
                 if said:
                     sublime.set_timeout(
@@ -4534,35 +4526,19 @@ class Viewer:
                 self.text_cond.notify()
 
     def _read_pictures(self, job, runner):
-        """One scan job, on the text worker: (the file's identity before
-        the run, its stat after it, what the backend answered -- {page:
-        state} or pictures.Stopped), or (None, None, None) when the file
-        cannot be stat'ed and nothing is run. The two stats bracket the
-        read, so a result or a stop on a file rewritten during the run is
-        caught at the delivery (V10, row 4.20) -- the reader's stat that
-        the master rule's `version` will join (10.3)."""
+        """One scan job, on the text worker: what the backend answered --
+        {page: state} or pictures.Stopped -- or the exception it raised, the
+        document's own stop. A reader of the declined-reload rule (design
+        v4.1 10.3): _run_text takes the version at its start and the file's
+        state after it, and _book_scan keeps nothing unless both are still
+        the claim."""
         try:
-            st = os.stat(self.path)
-        except OSError:
-            return None, None, None
-        before = savenet.identity(st)
-        if not savenet.same_file(self.identity, st):
-            # Not the file the tab claimed (and shows): with
-            # reload_on_change off nothing reloads it, and a run would only
-            # be thrown away at the booking -- one process per poll's offer.
-            return before, None, None
-        try:
-            found = self.backend.pictures(
+            return self.backend.pictures(
                 self.path, [page + 1 for page in job.pages],
                 page_count=self.n_pages(), password=self.password,
                 runner=runner)
-        except Exception as e:      # the document's own stop, unless it moved
-            found = e
-        try:
-            after = os.stat(self.path)
-        except OSError:
-            after = None
-        return before, after, found
+        except Exception as e:
+            return e
 
     def _read_index(self, lo, hi):
         """One chunk of the cheap index. Parsed here, off the UI thread."""
@@ -4811,24 +4787,28 @@ class Viewer:
             self._queue_index_chunk()
         self._resume_step()
 
-    def _book_scan(self, job, payload, error):
+    def _book_scan(self, job, payload, error, version=None, after=None):
         """Called on the text worker with text_cond held, as soon as a scan
         job's run has returned: its end, booked in the queue (design v4.1
         10.1, its table "A stop of a job"; pictures.ScanQueue books each).
         Returns [(page, reason)] to be said once. A job the queue no longer
         runs -- a reload forgot it (M2) -- books nothing.
 
-        * a result or a stop on a file that changed during the run, that is
-          not the file the tab claimed (review 2, F1: "the stat equals the
-          claim", 10.3), or that could not be stat'ed, goes back unscanned,
-          neither FAILED nor said (rows 4.20, 4.32), and the scan
-          waits for poll's next offer, so a file that keeps changing costs
-          no run per job;
+        * The declined-reload rule's reader (10.3, as master's _text_kept):
+          kept only while the `version` the job read under is still the
+          version and the file after its read, `after`, still the claim.
+          Otherwise it goes back unscanned, neither FAILED nor said (rows
+          4.14, 4.20, 4.32): a file that moved under the same claim_gen
+          pauses reads until poll's next decide; after our own save
+          (claim_gen moved) its pages are asked again at once; outside
+          `claimed` they wait for the edge back into it, which wakes the
+          worker. A version of claim_gen 0 is no claim at all (a stand-in
+          backend): kept, as master keeps it.
         * the document's own stop -- a password, an error the backend
           raised -- fails the job's pages for this doc_gen (W3);
         * an answer keeps every page it answers, each stamped with the
-          file's identity; a page's own E is FAILED alone; the pages after
-          a yield go back with no penalty;
+          version it was read under (Z8); a page's own E is FAILED alone;
+          the pages after a yield go back with no penalty;
         * a cancel puts them back; the machine's stop makes them wait
           SCAN_RETRY; any other stop of a job of several pages asks them
           again one per job, and of a one-page job fails that page."""
@@ -4837,17 +4817,13 @@ class Viewer:
             self._scan_runner = None
         if self._scan.running is not scan:
             return []
-        before, after, found = (payload if payload is not None
-                                else (None, None, None))
-        # The claim's half is a belt behind _read_pictures' own check (a job
-        # starts only on the claimed file, and before == after then holds
-        # it): row 4.32 stays green with only this line reverted.
-        if error is None and (before is None or after is None
-                              or not savenet.same_file(before, after)
-                              or not savenet.same_file(self.identity, after)):
+        if version is not None and version[0] and (
+                version != self.version or after != version[1]):
             self._scan.release(scan)
-            self._scan_offered = False
+            if version == self.version:
+                self._pause()
             return []
+        found = payload
         if error is not None or isinstance(found, Exception):
             self._scan.release(scan)
             return self._scan.fail(scan.pages, error or str(found)
@@ -4856,7 +4832,7 @@ class Viewer:
             return self._scan.stopped(scan, found.kind, found.reason,
                                       time.monotonic())
         for state in found.values():
-            state.identity = before
+            state.version = version
         return self._scan.answered(
             scan, {page - 1: state for page, state in found.items()})
 

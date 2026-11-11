@@ -16,9 +16,8 @@ through the job's own KillableRunner, killable as mutool is.
     cd "$D" && python3 picture_scan_probe.py [ROW ...]
 
 ROW is a row of S4, 4.ROW: 1-16 (4.16 added by the build, see its row),
-the S4 follow-up's 20, 22-24, 26 and 28 (design v4.1 10.6), 31: the
-scan's start condition until the master rule lands (_scan_claimed), and
-32-33: review 2's scenarios F and G. Rows
+the S4 follow-up's 19-24, 26 and 28 (design v4.1 10.6; 19 and 21 with
+the declined-reload rule), and 32-33: review 2's scenarios F and G. Rows
 4.15, 4.17, 4.18, 4.25, 4.26 and 4.29 have their take rule's half
 headless, in tests/test_scan_queue.py; here is what only the real viewer
 can show.
@@ -671,7 +670,8 @@ def _():
                       state, pictures.Scanned), repr(calls.jobs))
             check("row 4.14 from the file as it is now, the original",
                   isinstance(state, pictures.Scanned)
-                  and R.savenet.same_file(state.identity, os.stat(path)),
+                  and state.version == viewer.version
+                  and state.version[1] == V.file_state(path),
                   repr(state))
     finally:
         SETTINGS.set("reload_on_change", True)
@@ -1106,8 +1106,8 @@ def _():
         delivered = []
         real = viewer._book_scan
 
-        def noted(job, payload, error):
-            said = real(job, payload, error)
+        def noted(job, payload, error, *version_after):
+            said = real(job, payload, error, *version_after)
             delivered.append((time.monotonic(), job[1]))
             return said
         viewer._book_scan = noted
@@ -1145,8 +1145,8 @@ def _():
         landed = []
         real = viewer._book_scan
 
-        def noted(job, payload, error):
-            said = real(job, payload, error)
+        def noted(job, payload, error, *version_after):
+            said = real(job, payload, error, *version_after)
             landed.append((list(job[1].pages), 9 in viewer.pictures))
             return said
         viewer._book_scan = noted
@@ -1160,19 +1160,97 @@ def _():
               rest and has_10 and has_10[0] < rest[0], repr(landed))
 
 
-@row(31)
+@row(19)
 def _():
-    # The scan's start condition until the master rule's `claimed` lands
-    # (viewer._scan_claimed, design v4.1 10.3; rows 4.19 and 4.21 wait for
-    # that rule): master's equivalent, "the file unchanged as far as the
-    # existing poll can tell". A build writing the tab's file -- a new
-    # mtime, no %%EOF yet, so poll neither claims nor reloads -- starts no
-    # scan process and books nothing; once complete, poll's claim and
-    # reload, and the pages are scanned. Revert: the condition always true
-    # -> a scan process on the half-written file.
+    # 4.19 (design v4.1 10.3, Y5, Z8; after the declined-reload rule
+    # landed): the scan follows the rule's state, one park only.
+    #   * the file renamed away (`gone`): no scan job; renamed back (the
+    #     claim again) -> `claimed` -> scanned;
+    #   * a `cp -p` of the same bytes over it (a new inode, the same
+    #     mtime_ns and size): `claimed`, so scanned with no park, its
+    #     records carrying the version;
+    #   * `paused` (a reader saw the file move): no scan job until poll's
+    #     next decide clears it.
+    # Revert: a second park on the four-field identity -> the cp -p case
+    # parked until PdfPane: Reload.
+    with scanning() as calls:
+        path, view, viewer = opened("renamed away.pdf")
+        settled(viewer)
+        away = path + ".away"
+        os.rename(path, away)
+        poll_tick(viewer)
+        asked = len(calls.jobs)
+        with viewer.text_cond:
+            viewer.pictures.pop(0, None)
+        for _ in range(6):
+            poll_tick(viewer)
+            time.sleep(0.05)
+        check("row 4.19 gone: no scan job",
+              viewer.disk[0] == V.declined.GONE and len(calls.jobs) == asked
+              and 0 not in viewer.pictures,
+              repr((viewer.disk[0], calls.jobs[asked:])))
+        os.rename(away, path)
+        poll_tick(viewer)
+        check("row 4.19 back: claimed and scanned",
+              viewer.disk[0] == V.declined.CLAIMED and scanned(viewer, 0)
+              and isinstance(viewer.pictures[0], pictures.Scanned),
+              repr((viewer.disk[0], viewer.pictures.get(0))))
+        settled(viewer)
+        # cp -p: the same bytes, a new inode, the same mtime_ns and size
+        copy = path + ".copy"
+        shutil.copy2(path, copy)
+        before = os.stat(path)
+        os.replace(copy, path)
+        after = os.stat(path)
+        check("row 4.19 cp -p: a new inode, the same (mtime_ns, size)",
+              after.st_ino != before.st_ino
+              and V.file_state(path) == viewer.claim,
+              repr((before.st_ino, after.st_ino, V.file_state(path),
+                    viewer.claim)))
+        with viewer.text_cond:
+            viewer.pictures.pop(0, None)
+        poll_tick(viewer)
+        state = viewer.pictures.get(0) if scanned(viewer, 0, 20) else None
+        check("row 4.19 cp -p: claimed, scanned with no park, the version "
+              "on its records", isinstance(state, pictures.Scanned)
+              and state.version == viewer.version
+              and viewer.disk[0] == V.declined.CLAIMED,
+              repr((viewer.disk[0], state,
+                    getattr(state, "version", None), viewer.version)))
+        settled(viewer)
+        # paused: no job until the next decide
+        viewer._pause()
+        asked = len(calls.jobs)
+        with viewer.text_cond:
+            viewer.pictures.pop(0, None)
+        viewer.sync_wanted()
+        run_for(300)
+        time.sleep(0.3)
+        run_for(100)
+        check("row 4.19 paused: no scan job",
+              len(calls.jobs) == asked and 0 not in viewer.pictures,
+              repr(calls.jobs[asked:]))
+        poll_tick(viewer)
+        check("row 4.19 the next decide clears it: scanned",
+              not viewer.paused and scanned(viewer, 0, 20),
+              repr((viewer.paused, viewer.pictures.get(0))))
+
+
+@row(21)
+def _():
+    # 4.21 (after the declined-reload rule landed): a build writing the
+    # tab's file -- a new mtime, no %%EOF yet -- is the rule's `writing`
+    # state: no scan process, nothing booked, no FAILED page, no line; once
+    # complete, poll's decide reloads, and the pages are scanned. Revert:
+    # the scan gated on its own stat, not the rule's state -> a scan
+    # process on the half-written file.
+    said = []
     with scanning() as calls:
         path, view, viewer = opened("being written.pdf")
         settled(viewer)
+        real_said = viewer._scan_said
+        viewer._scan_said = lambda page, reason: (
+            said.append((page, reason)), real_said(page, reason))
         with open(path, "rb") as fh:
             whole = fh.read()
         gen = viewer.doc_gen
@@ -1187,37 +1265,44 @@ def _():
         for _ in range(10):
             poll_tick(viewer)
             time.sleep(0.05)
-        check("row 4.31 no scan job while the file is being written",
-              len(calls.jobs) == asked and viewer.doc_gen == gen
+        check("row 4.21 writing: no scan job",
+              viewer.disk[0] == V.declined.WRITING
+              and len(calls.jobs) == asked and viewer.doc_gen == gen
               and not viewer._scan_claimed(),
-              repr((calls.jobs[asked:], viewer.doc_gen - gen)))
-        check("row 4.31 and nothing booked",
+              repr((viewer.disk[0], calls.jobs[asked:],
+                    viewer.doc_gen - gen)))
+        check("row 4.21 and nothing booked",
               0 not in viewer.pictures and 1 not in viewer.pictures,
               repr((viewer.pictures.get(0), viewer.pictures.get(1))))
         with open(path, "wb") as fh:            # the build ends
             fh.write(whole)
         touch(path, 20)
-        check("row 4.31 complete: claimed, reloaded", reloaded(viewer, gen))
-        check("row 4.31 and scanned", scanned(viewer, 0)
+        check("row 4.21 complete: claimed, reloaded", reloaded(viewer, gen))
+        check("row 4.21 and scanned", scanned(viewer, 0)
               and isinstance(viewer.pictures[0], pictures.Scanned),
               repr(viewer.pictures.get(0)))
+        settled(viewer)
+        check("row 4.21 no FAILED page and no line",
+              not said and not any(isinstance(state, pictures.Failed)
+                                   for state in viewer.pictures.values()),
+              repr(said[:3]))
 
 
 @row(32)
 def _():
     # Review 2's scenario F (its F1): reload_on_change false, the file
-    # rewritten by another program after a scan. The tab still shows the
-    # claimed file, so nothing is booked from the new one -- "the stat
-    # equals the claim" (10.3) -- and no scan process runs on it at all:
-    # each poll's offer costs a stat. After PdfPane: Reload the pages are
-    # scanned from the file as it is. Revert: the claim not compared ->
-    # records stamped with the new file's identity.
+    # rewritten by another program after a scan. The rule's tick declares
+    # the tab `changed` (the declined state): no scan job is offered there,
+    # so no scan process runs on the new file and nothing of it is booked
+    # (10.3). After PdfPane: Reload the pages are scanned from the file as
+    # it is. Revert: the scan not gated on the rule's state -> a scan
+    # process on the file the tab does not show.
     SETTINGS.set("reload_on_change", False)
     try:
         with scanning() as calls:
             path, view, viewer = opened("rewritten behind.pdf")
             settled(viewer)
-            claim = viewer.identity
+            claim = viewer.version
             with open(path, "ab") as fh:        # another program appends
                 fh.write(b"\n% rewritten\n" + b"x" * 1000)
             touch(path)
@@ -1229,9 +1314,9 @@ def _():
                 poll_tick(viewer)
                 time.sleep(0.05)
             run_for(200)
-            kept = [(page, state.identity) for page, state
+            kept = [(page, state.version) for page, state
                     in viewer.pictures.items()
-                    if getattr(state, "identity", claim) != claim]
+                    if getattr(state, "version", claim) != claim]
             check("row 4.32 nothing booked from a file the tab does not show",
                   not kept and 0 not in viewer.pictures,
                   repr((kept[:3], viewer.pictures.get(0))))
@@ -1242,8 +1327,8 @@ def _():
             check("row 4.32 after a Reload: scanned from the file as it is",
                   wait_for(lambda: viewer.doc_gen > gen and isinstance(
                       viewer.pictures.get(0), pictures.Scanned), 30)
-                  and R.savenet.same_file(viewer.pictures[0].identity,
-                                          os.stat(path)),
+                  and viewer.pictures[0].version == viewer.version
+                  and viewer.version[1] == V.file_state(path),
                   repr(viewer.pictures.get(0)))
     finally:
         SETTINGS.set("reload_on_change", True)

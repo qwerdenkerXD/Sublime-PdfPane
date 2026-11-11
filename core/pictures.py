@@ -116,17 +116,17 @@ class Layer:
 
 class Scanned:
     """A page the scan answered: its placements in z order and its layers.
-    `identity` is the file's (savenet.identity) as the scan's run found it,
-    set by whoever stats the file before the run."""
+    `version` is the declined-reload rule's (claim_gen, claim) the job read
+    it under (design v4.1 10.3, Z8), set by whoever books the job."""
 
-    __slots__ = ("page", "bounds", "placements", "layers", "identity")
+    __slots__ = ("page", "bounds", "placements", "layers", "version")
 
     def __init__(self, page, bounds, placements, layers):
         self.page = page            # 1-based, as the record names it
         self.bounds = bounds
         self.placements = tuple(placements)
         self.layers = tuple(layers)
-        self.identity = None
+        self.version = None
 
     def __repr__(self):
         return "Scanned(page %d, %d placement(s), %d layer(s))" % (
@@ -138,11 +138,11 @@ class Failed:
     page that stopped mutool, a page that timed out alone. Not retried until
     the document changes (design v4 4.2, W3)."""
 
-    __slots__ = ("reason", "identity")
+    __slots__ = ("reason", "version")
 
     def __init__(self, reason):
         self.reason = reason
-        self.identity = None
+        self.version = None
 
     def __repr__(self):
         return "Failed(%r)" % self.reason
