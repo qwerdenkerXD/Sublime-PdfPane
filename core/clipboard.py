@@ -554,9 +554,9 @@ function run(argv) {
 
 
 class MacRoute:
-    """macOS: the pasteboard's change count read at the press (sequence())
-    must still be its count; then clearContents, the PNG as public.png and
-    its TIFF as public.tiff. "Copied" only on the script's own marker, OK
+    """macOS: the pasteboard's change count, read as the copy job's first
+    step on its worker (sequence()), must still be its count at the write;
+    then clearContents, the PNG as public.png and its TIFF as public.tiff. "Copied" only on the script's own marker, OK
     <changeCount>, AND rc 0 (row 5.19); every other ending is a failure
     whose line says why (10.15's table). Never stopped: a superseded job
     says nothing, the job's own rule."""
@@ -571,7 +571,11 @@ class MacRoute:
                          + args, timeout=CLIPBOARD_TOOL_TIMEOUT)
 
     def sequence(self):
-        """The change count, read at the press; None when it cannot be."""
+        """The change count; None when it cannot be read. It is an
+        osascript run, so the copy job reads it as its first step, on its
+        worker -- never on the UI thread in run(), where a run per press
+        would stall the editor (attack-detach R7). Windows' baseline is a
+        plain call and is read at the press."""
         try:
             rc, out, _err = self._osascript([])
         except Exception:
@@ -586,8 +590,11 @@ class MacRoute:
 
     def write(self, png_path, pam_path, baseline, current=None):
         """As WindowsRoute.write: the PNG (the PAM is Windows' CF_DIB and is
-        not read here), `baseline` the change count the press read,
-        `current()` the job's token check, asked before the run."""
+        not read here), `baseline` the change count the job read first
+        (sequence()), `current()` the job's token check, asked before the
+        run. A write made says nothing here, and the job says no K-8 line
+        after it either: the image is on the clipboard (attack-detach R1;
+        S8's)."""
         if current is not None and not current():
             return Result(Result.CANCELLED)
         if baseline is None:
