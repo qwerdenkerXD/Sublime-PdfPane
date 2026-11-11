@@ -4168,7 +4168,9 @@ STATE = {
                # Call 20's u_owed: a reload drops it, and the next U is his
                # (at most one ask more). Call 21's held views: put back at
                # plugin_loaded from what each view kept (SOFL_HELD).
-               "U_OWED": "restart", "SOFL_VIEWS": "restart"},
+               "U_OWED": "restart", "SOFL_VIEWS": "restart",
+               # review4 E4: a generation's own unload under its box.
+               "_UNLOADED": "restart"},
 }
 
 

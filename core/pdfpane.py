@@ -5959,6 +5959,10 @@ def plugin_unloaded():
         _leave_open_saves()
     except Exception:
         traceback.print_exc()
+    # No view is left with save_on_focus_lost held false by a modal of ours
+    # once PdfPane is gone (Call 21, review4 E4): now, or at the return of
+    # the box still up.
+    V.restore_held_at_unload()
     # No hold is released here (S-3, K-2): an unload can come inside a
     # save's gap (RS-gap), and a hold released then could come before
     # Sublime's write. A save still open keeps its holds -- plain ints of

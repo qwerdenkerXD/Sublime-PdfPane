@@ -14340,6 +14340,153 @@ def _():
         world_off()
 
 
+# The review's rows (changed-on-disk/review4.md), adopted: its 997 as 981
+# (G1), its 990 as 982 (G2); and 983 (E4).
+
+@row(981)
+def _():
+    """review4 G1 (its 997): a stale `u_owed` (planted on the clone, so no
+    activation of the tab clears it) is cleared by a save of the buffer
+    that goes through (claimed, marked, File > Save). Revert: no clear at a
+    save that goes through."""
+    _r3_clear()
+    world_on()
+    try:
+        path = copy_of("r981.pdf")
+        view, viewer = open_tab(path)
+        twin = clone(view)
+        world_activate(view)
+        world_settle()
+        mark(viewer)
+        V.U_OWED[view.buffer_id()] = twin.id()       # planted, stale
+        world_menu_save(view)
+        run_for(1500)
+        world_settle()
+        check("row 981: a save that goes through clears a stale u_owed",
+              not V.U_OWED and unwritten(view) == 0
+              and viewer.disk[0] == "claimed",
+              repr((dict(V.U_OWED), unwritten(view), viewer.disk[0])))
+    finally:
+        world_off()
+
+
+@row(982)
+def _():
+    """review4 G2 (its 990): a build's ask with his .tex active, a reload
+    under the box, then (the box hidden, R27) he clicks the PDF tab and
+    back to the .tex under it; Cancel. The PDF stays held while he leaves
+    it under the old box, Default saves nothing of it after, and it comes
+    back after. Revert: a restore under an old box's frame."""
+    for how in ("own", "inherited"):
+        _r3_clear()
+        default = _CountingDefault()
+        world_on(savers=[default, L])
+        sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+            default, L]
+        _p, pdf, vp = declined_tab("r982%s.pdf" % how[0])
+        tex = text_tab(os.path.join(folder(), "r982%s.tex" % how[0]))
+        tex.is_dirty = lambda: False        # only the PDF's saves counted
+        if how == "inherited":
+            SOFL_PREF[0] = True
+            ON.add(pdf.buf.bid)
+        else:
+            setting_on(pdf)
+            tex.settings().set("save_on_focus_lost", True)
+        world_activate(tex)
+        world_settle()
+        del ASKED[:]
+        seen, at_ask = [], []
+
+        def under():
+            at_ask.append(default.saves)
+            reloaded(982, "vouched", "314")
+            SAVERS[:] = [default, L]
+            sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+                default, L]
+            world_deactivate(tex)
+            world_activate(pdf)
+            seen.append(_r3_state([pdf]))
+            world_deactivate(pdf)
+            seen.append(_r3_state([pdf]))
+            world_activate(tex)
+            return False
+        ANSWERS.append(under)
+        try:
+            world_build(WIN, [pdf])
+            world_settle()
+            world_on(savers=[default, L])
+            sublime_plugin.all_callbacks["on_deactivated_async"][:] = [
+                default, L]
+            if how == "inherited":
+                ON.add(pdf.buf.bid)
+            world_settle()
+            key(tex)
+            world_settle()
+            check("row 982: %s -- the PDF held while he leaves it under "
+                  "the old box; no Default save of it after; back after"
+                  % how, seen and seen[-1][0][1] is False and at_ask
+                  and default.saves == at_ask[0]
+                  and _r3_state([pdf])[0][3] is None
+                  and _r3_state([pdf])[0][1] is True,
+                  repr((seen, at_ask, default.saves, _r3_state([pdf]))))
+        finally:
+            SOFL_PREF[0] = None
+            world_off()
+
+
+@row(983)
+def _():
+    """review4 E4: PdfPane disabled -- no view is left at
+    save_on_focus_lost false. (a) Disabled while our box is up: nothing is
+    put back under the box, all at its return. (b) Disabled in the drain
+    window, a view still held: put back at plugin_unloaded. Then enabled
+    again for the rows after. Reverts: no restore at plugin_unloaded; a
+    restore under the box."""
+    _r3_clear()
+    world_on()
+    _p, view, viewer = declined_tab("r983.pdf")
+    setting_on(view)
+    world_activate(view)
+    world_settle()
+    under = []
+
+    def disable():
+        sublime_plugin.unload_plugin(reloads.BOOT)
+        under.append(_r3_state([view]))
+        return False
+    ANSWERS.append(disable)
+    try:
+        save_buffer(view.buf, origin=view)
+        sublime.drain()
+        check("row 983: (a) disabled under our box -- still held under it, "
+              "back at its return",
+              under and under[0][0][1] is False
+              and _r3_state([view]) == [(view.id(), True, True, None)],
+              repr((under, _r3_state([view]))))
+    finally:
+        ANSWERS[:] = []
+        sublime_plugin.load_plugin(reloads.BOOT)
+        sublime.drain()
+    world_off()
+    world_on()
+    _p, view, viewer = declined_tab("r983b.pdf")
+    own = view.settings()
+    V.hold_focus_lost(view.buffer_id())      # held, its drain not run
+    held = own.get(V.declined.SOFL_HELD)
+    try:
+        sublime_plugin.unload_plugin(reloads.BOOT)
+        check("row 983: (b) disabled with a view held -- put back at "
+              "plugin_unloaded", held is not None
+              and own.get(V.declined.SOFL_HELD) is None
+              and own.get("save_on_focus_lost") is None,
+              repr((held, own.get("save_on_focus_lost"),
+                    own.get(V.declined.SOFL_HELD))))
+    finally:
+        sublime_plugin.load_plugin(reloads.BOOT)
+        sublime.drain()
+    world_off()
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

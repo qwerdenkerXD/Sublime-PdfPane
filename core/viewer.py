@@ -10326,10 +10326,12 @@ ASK_PENDING = "pdf_pane_ask_pending"
 #: The async thread's id, from PdfPane's own *_async handlers: where (b)
 #: looks for a focus-lost saver at a pre.
 _ASYNC = [None]
-#: `u_owed` (Call 20), by buffer id: the view whose save classed ours came
-#: from a loud saver (no `quiet`), so Sublime shows U for it. The buffer's
-#: next on_deactivated is U taking the focus: ours, and it consumes this;
-#: that view's on_activated before any deactivation clears it (no U came).
+#: `u_owed` (Call 20), by buffer id: the view whose save was classed ours,
+#: came from a loud saver (no `quiet`) and was refused -- set at the
+#: buffer's last post, so Sublime shows U for it. The buffer's next
+#: on_deactivated is U taking the focus: ours, and it consumes this; that
+#: view's on_activated before any deactivation clears it (no U came), and
+#: so does a save of the buffer that goes through (u_owed_at_post).
 U_OWED = {}
 #: Call 21: the views a modal of ours held save_on_focus_lost false on, by
 #: id, and their deactivations while held, tagged ours when they came in
@@ -10371,6 +10373,8 @@ def pdfpane_modal(about_buffer, fn, *args, **kwargs):
             release_asks()
         except Exception:
             traceback.print_exc()
+        if _UNLOADED[0] and not ASKS.modal_out():
+            _restore_after_unload()
 
 
 def hold_focus_lost(about_buffer):
@@ -10450,6 +10454,10 @@ def restore_held_at_load():
                     declined.sofl_restore(view.settings())
                     continue
                 SOFL_VIEWS[view.id()] = view
+                kept = view.settings().get(declined.SOFL_HELD)
+                if isinstance(kept, list) and SOFL_TAKEN not in kept[2:]:
+                    view.settings().set(declined.SOFL_HELD,
+                                        list(kept[:2]) + [SOFL_TAKEN])
                 if active is not None and view.id() == active.id():
                     # The old box deactivated it (M1), and that
                     # deactivation's async handlers have not run under the
@@ -10457,6 +10465,55 @@ def restore_held_at_load():
                     SOFL_DEACTIVATIONS.push(view.id(), True)
     except Exception:
         traceback.print_exc()
+
+
+#: plugin_unloaded came while a box of ours was up (E4): what it held is put
+#: back at that box's return.
+_UNLOADED = [False]
+#: A held view's kept state carries this when a newer generation took it
+#: over under an old box (restore_held_at_load): the old one leaves it be.
+SOFL_TAKEN = "taken"
+
+
+def restore_held_at_unload():
+    """plugin_unloaded (review4 E4): PdfPane disabled, or reloaded, puts
+    back every held view from what it kept, so none is left at false with
+    no PdfPane to restore it. Under a box of ours still up (its
+    pdfpane_modal frame on this stack) nothing is put back under it: at
+    that modal's return, as at load (Call 21). Never raises."""
+    try:
+        if _in_a_modal():
+            _UNLOADED[0] = True
+            return
+        _restore_every_held(False)
+    except Exception:
+        traceback.print_exc()
+
+
+def _restore_after_unload():
+    """A modal of an unloaded generation returns: every held view is put
+    back, except those a newer generation's plugin_loaded took over under
+    this box (marked so on the view, SOFL_TAKEN; never found through
+    sys.modules), which it restores itself after the drain."""
+    try:
+        _UNLOADED[0] = False
+        _restore_every_held(True)
+    except Exception:
+        traceback.print_exc()
+
+
+def _restore_every_held(but_taken):
+    """Every view of every window that keeps a held state, put back from
+    it -- `but_taken`: except one a newer generation took over."""
+    for window in sublime.windows():
+        for view in window.views(include_transient=True):
+            kept = view.settings().get(declined.SOFL_HELD)
+            if but_taken and isinstance(kept, list) \
+                    and SOFL_TAKEN in kept[2:]:
+                continue
+            if declined.sofl_restore(view.settings()):
+                SOFL_VIEWS.pop(view.id(), None)
+                SOFL_DEACTIVATIONS.drop(view.id())
 
 
 def _in_a_modal():

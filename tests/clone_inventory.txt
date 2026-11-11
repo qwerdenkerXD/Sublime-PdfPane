@@ -733,6 +733,7 @@ core/viewer.py:10385	hold_focus_lost	active_view	window.active_view	N	the window
 core/viewer.py:10401	hold_focus_lost	id.keyed	SOFL_VIEWS[id]	P	each view's own hold of save_on_focus_lost (Call 21)
 core/viewer.py:10444	restore_held_at_load	active_view	window.active_view	N	the window's active view, the one an old generation's box deactivated, any view (Call 21, review3 F5)
 core/viewer.py:10452	restore_held_at_load	id.keyed	SOFL_VIEWS[id]	P	each view's own hold of save_on_focus_lost (Call 21)
+core/viewer.py:10515	_restore_every_held	id.keyed	SOFL_VIEWS.pop	P	each view's own hold of save_on_focus_lost (Call 21, review4 E4)
 core/viewer.py:10522	view_closed	id.keyed	in SOFL_VIEWS	P	each view's own hold of save_on_focus_lost (Call 21)
 core/viewer.py:10428	_buffer_live_views	id.keyed	in CLOSED	B	closed view ids, any view
 core/viewer.py:10435	_buffer_tab	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
