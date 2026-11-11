@@ -6,10 +6,11 @@ Pure: no Sublime, so every rule here is tested headless (tests/run.py's
 PURE_MODULES; tests/test_clipboard.py).
 
   * route() -- the platform's clipboard route, or None where Copy > Image is
-    not offered. Windows only for now (Q13): macOS and Linux answer None
-    until they are tested there (M9, M10). The macOS route is built and
-    hidden; the Linux route waits for the killable core's detach mode
-    (10.15, S5b), so nothing here starts a Linux process.
+    not offered: Windows, and macOS where osascript exists (his decision of
+    2026-11-12: not hidden until tested; 10.13). A route is present only
+    where it can run; route_status() says why there is none, for the
+    self-check (10.13). Linux has none yet only because its route is not
+    built (S5b, 10.15), so nothing here starts a Linux process.
   * the band reader -- a picture's pixels, read from a file band by band
     (a PAM of the paint on white, bottom-up), never whole (B3), and every
     read made whole however short it comes back (V11).
@@ -25,6 +26,7 @@ write went (Result) and the line for each way it could not be made.
 """
 
 import os
+import shutil
 import struct
 import sys
 import threading
@@ -174,10 +176,11 @@ class Result:
         "written", "png only", "ours busy", "held", "changed", "cancelled",
         "failed")
 
-    def __init__(self, kind, holder=None, detail=None):
+    def __init__(self, kind, holder=None, detail=None, reason=None):
         self.kind = kind
         self.holder = holder
         self.detail = detail
+        self.reason = reason        # a tool's failure, said in the line
 
     @property
     def line(self):
@@ -191,6 +194,9 @@ class Result:
         if self.kind == Result.CHANGED:
             return ("PdfPane: the clipboard changed while copying -- nothing "
                     "was copied")
+        if self.kind == Result.FAILED and self.reason:
+            return ("PdfPane: could not put the image on the clipboard -- %s"
+                    % self.reason)
         if self.kind == Result.FAILED:
             return ("PdfPane: could not put the image on the clipboard -- see "
                     "the console")
@@ -212,21 +218,38 @@ _LOCK = threading.Lock()
 _OURS = [None]
 
 
-def route(platform=None, load=None):
-    """The clipboard route of this platform, or None (Q13: Windows only for
-    now). `load()` gives (ctypes, user32, kernel32), private WinDLLs, never
-    ctypes.windll (C1): its function objects are shared by every package in
-    the host, whose argtypes would bind ours. ctypes is imported inside
-    this branch, so a host without it is "no route", not an ImportError
-    (C7). Any failure to load is None."""
+def route(platform=None, load=None, which=None):
+    """The clipboard route of this platform, or None (route_status)."""
+    return route_status(platform, load, which)[0]
+
+
+def route_status(platform=None, load=None, which=None):
+    """(route, None), or (None, why) -- the reason the self-check prints as
+    "Copy > Image: not available -- <why>" (10.13). A route is present only
+    where it can run (10.15):
+      * macOS: MacRoute, when `which("osascript")` finds it (always on
+        macOS);
+      * Windows: `load()` gives (ctypes, user32, kernel32), private
+        WinDLLs, never ctypes.windll (C1): its function objects are shared
+        by every package in the host, whose argtypes would bind ours.
+        ctypes is imported inside this branch, so a host without it has no
+        route, not an ImportError (C7);
+      * Linux: none, its route is not built yet (S5b); elsewhere none."""
     platform = platform or sys.platform
+    if platform == "darwin":
+        if not (which or shutil.which)("osascript"):
+            return None, "osascript was not found"
+        return MacRoute(), None
+    if platform.startswith("linux"):
+        return None, "not built for Linux yet"
     if platform != "win32":
-        return None                 # macOS (M9), Linux (M10, S5b) hidden
+        return None, "not built for %s" % platform
     try:
         ctypes, user32, kernel32 = (load or _load_windows)()
-        return WindowsRoute(ctypes, user32, kernel32)
-    except Exception:
-        return None
+        return WindowsRoute(ctypes, user32, kernel32), None
+    except Exception as e:
+        return None, ("the Windows clipboard could not be loaded (%s: %s)"
+                      % (type(e).__name__, e))
 
 
 def _load_windows():
@@ -503,41 +526,99 @@ def _copy_file(f, size, write):
     return True
 
 
-# The macOS route (v2 4; hidden until M9: route() answers None there). One
-# `osascript -l JavaScript` run, an ordinary run of the one core (10.15): it
-# exits once it has set the pasteboard, with no forked server.
+#: How long a clipboard tool's run may take (s; 10.15, M6): a bound, as
+#: every run has; and the line's "within 10 s".
+CLIPBOARD_TOOL_TIMEOUT = 10.0
+
+# The macOS route (v2 4; 10.15). One `osascript -l JavaScript` run through
+# the one core with pipes, as any tool, bounded by CLIPBOARD_TOOL_TIMEOUT and
+# never stopped: it exits once it has set the pasteboard, with no forked
+# server. Its answer is one line: OK <changeCount> after a write, CHANGED
+# when the count moved since the press, COUNT <n> for sequence().
 _MACOS_JS = r"""
 ObjC.import("AppKit");
 function run(argv) {
 	var board = $.NSPasteboard.generalPasteboard;
+	if (argv.length < 2) return "COUNT " + board.changeCount;
 	if (board.changeCount != parseInt(argv[1])) return "CHANGED";
 	var data = $.NSData.dataWithContentsOfFile(argv[0]);
+	if (data.isNil()) return "NODATA";
 	var image = $.NSImage.alloc.initWithData(data);
 	board.clearContents;
-	board.setDataForType(data, "public.png");
-	board.setDataForType(image.TIFFRepresentation, "public.tiff");
-	return "WRITTEN " + board.changeCount;
+	if (!board.setDataForType(data, "public.png")) return "REFUSED";
+	if (!image.isNil())
+		board.setDataForType(image.TIFFRepresentation, "public.tiff");
+	return "OK " + board.changeCount;
 }
 """
 
 
 class MacRoute:
-    """macOS (hidden, M9): the change count read at the press must be the
-    pasteboard's still; then clearContents, public.png and public.tiff."""
+    """macOS: the pasteboard's change count read at the press (sequence())
+    must still be its count; then clearContents, the PNG as public.png and
+    its TIFF as public.tiff. "Copied" only on the script's own marker, OK
+    <changeCount>, AND rc 0 (row 5.19); every other ending is a failure
+    whose line says why (10.15's table). Never stopped: a superseded job
+    says nothing, the job's own rule."""
 
     name = "macos"
 
     def __init__(self, run=None):
-        self.run = run or renderer.run
+        self._run = run or renderer.run
 
-    def write(self, png_path, change_count):
-        rc, out, err = self.run(["osascript", "-l", "JavaScript", "-e",
-                                 _MACOS_JS, png_path, str(change_count)],
-                                timeout=30)
+    def _osascript(self, args):
+        return self._run(["osascript", "-l", "JavaScript", "-e", _MACOS_JS]
+                         + args, timeout=CLIPBOARD_TOOL_TIMEOUT)
+
+    def sequence(self):
+        """The change count, read at the press; None when it cannot be."""
+        try:
+            rc, out, _err = self._osascript([])
+        except Exception:
+            return None
         said = (out or "").strip()
-        if rc == 0 and said.startswith("WRITTEN"):
+        if rc == 0 and said.startswith("COUNT "):
+            try:
+                return int(said.split()[1])
+            except ValueError:
+                return None
+        return None
+
+    def write(self, png_path, pam_path, baseline, current=None):
+        """As WindowsRoute.write: the PNG (the PAM is Windows' CF_DIB and is
+        not read here), `baseline` the change count the press read,
+        `current()` the job's token check, asked before the run."""
+        if current is not None and not current():
+            return Result(Result.CANCELLED)
+        if baseline is None:
+            return Result(Result.FAILED,
+                          reason="the pasteboard's count could not be read")
+        rc, out, err = self._osascript([png_path, str(baseline)])
+        said = (out or "").strip()
+        if rc == 0 and said.startswith("OK "):
             return Result(Result.WRITTEN)
         if rc == 0 and said == "CHANGED":
             return Result(Result.CHANGED)
-        return Result(Result.FAILED, detail="osascript: rc %s: %s"
-                      % (rc, (err or said).strip()[:200]))
+        why = _tool_failure("osascript", rc, err, said)
+        return Result(Result.FAILED, reason=why, detail=(
+            "%s (rc %s, said %r)" % (why, rc, said[:80])))
+
+
+def _tool_failure(tool, rc, err, said=""):
+    """Why a clipboard tool's run made no copy, as 10.15's table words it:
+    out of clock; it could not start (the OSError); not found at the run
+    (rc 127); a non-zero exit with its first stderr line, or its status;
+    rc 0 with no marker."""
+    err = (err or "").strip()
+    if renderer.timed_out(err):
+        return "%s did not finish within %g s" % (tool, CLIPBOARD_TOOL_TIMEOUT)
+    if rc == -1 and err and renderer._LAUNCH_FAILED_RE.match(err):
+        return "could not start %s (%s)" % (tool, err.splitlines()[0])
+    if rc == 127:
+        return "%s was not found" % tool
+    first = next((line.strip() for line in err.splitlines()
+                  if line.strip()), "")
+    if rc:
+        return ("%s: %s" % (tool, first) if first
+                else "%s exited with status %d" % (tool, rc))
+    return "%s gave no answer" % tool

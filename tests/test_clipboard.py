@@ -563,20 +563,45 @@ class TestOurOwnLock(_Route):
 
 
 class TestTheRoute(unittest.TestCase):
-    """v3 step 8: route() (Q13) is Windows only -- macOS and Linux answer
-    None, and no Linux process is started (10.15); the libraries are
-    private WinDLLs, ctypes.windll never touched (C1); a host where ctypes
-    cannot be imported, or a DLL not loaded, has no route (C7); the
-    declarations are 64-bit handles (c_void_p)."""
+    """Row 5.20, its Windows and macOS half (10.13, 10.15): a route is
+    present only where it can run -- Windows' when its libraries load,
+    macOS's when osascript is found -- and otherwise route() is None with
+    the reason the self-check prints. Linux has no route yet (S5b), and no
+    Linux process is started. And v3 step 8: private WinDLLs, ctypes.windll
+    never touched (C1); a host where ctypes cannot be imported has no route
+    (C7); 64-bit handles (c_void_p)."""
 
-    def test_hidden_off_windows(self):
-        """Even where the libraries would load (a fake loader): macOS and
-        Linux are hidden until tested there, and no Linux process starts."""
+    def test_macos_where_osascript_is(self):
+        found, why = C.route_status("darwin", which=lambda name:
+                                    "/usr/bin/" + name)
+        self.assertIsInstance(found, C.MacRoute)
+        self.assertIsNone(why)
+
+    def test_macos_without_osascript(self):
+        found, why = C.route_status("darwin", which=lambda name: None)
+        self.assertIsNone(found)
+        self.assertEqual(why, "osascript was not found")
+
+    def test_linux_not_built_yet(self):
+        """Even where everything would load and every tool be found."""
         m = Machine()
         load = lambda: (m.ctypes, m.user32, m.kernel32)    # noqa: E731
-        for platform in ("linux", "darwin", "cygwin"):
-            self.assertIsNone(C.route(platform, load), platform)
+        found, why = C.route_status("linux", load, lambda n: "/usr/bin/" + n)
+        self.assertIsNone(found)
+        self.assertEqual(why, "not built for Linux yet")
         self.assertEqual(m.calls, [])
+
+    def test_elsewhere(self):
+        self.assertEqual(C.route_status("freebsd12"),
+                         (None, "not built for freebsd12"))
+
+    def test_windows_that_cannot_load(self):
+        def broken():
+            raise OSError("[WinError 126] user32 not found")
+        found, why = C.route_status("win32", broken)
+        self.assertIsNone(found)
+        self.assertIn("could not be loaded", why)
+        self.assertIn("WinError 126", why)
 
     def test_windows_through_private_dlls(self):
         m = Machine()
@@ -627,33 +652,88 @@ class TestTheRoute(unittest.TestCase):
 
 
 class TestTheMacRoute(unittest.TestCase):
-    """The macOS route, hidden (M9): one osascript run through the one core
-    (10.15), the change count read at the press passed in; a changed count
-    writes nothing."""
+    """Row 5.19 (10.15): the macOS route with a fake osascript -- one run
+    through the one core, bounded by CLIPBOARD_TOOL_TIMEOUT, the change
+    count the press read passed in. "Copied" only on the script's marker
+    `OK <changeCount>` AND rc 0; rc 0 with no marker is "osascript gave no
+    answer"; the count moved is "the clipboard changed while copying";
+    every other failure is 10.15's line, its reason said."""
 
-    def test_its_run(self):
+    def mac(self, rc, out, err=""):
         runs = []
 
         def run(argv, timeout=120):
             runs.append((argv, timeout))
-            return 0, "WRITTEN 8\n", ""
-        result = C.MacRoute(run).write("/tmp/x.png", 7)
+            return rc, out, err
+        return C.MacRoute(run), runs
+
+    def line(self, rc, out, err=""):
+        route, _ = self.mac(rc, out, err)
+        return route.write("/tmp/x.png", None, 7).line
+
+    def test_its_run(self):
+        route, runs = self.mac(0, "OK 8\n")
+        result = route.write("/tmp/x.png", "/tmp/x.pam", 7)
         self.assertEqual(result.kind, C.Result.WRITTEN)
+        self.assertIsNone(result.line)
         argv, timeout = runs[0]
         self.assertEqual(argv[:4], ["osascript", "-l", "JavaScript", "-e"])
         self.assertEqual(argv[5:], ["/tmp/x.png", "7"])
         self.assertIn("changeCount", argv[4])
+        self.assertEqual(timeout, C.CLIPBOARD_TOOL_TIMEOUT)
+        self.assertEqual(C.CLIPBOARD_TOOL_TIMEOUT, 10.0)
 
-    def test_a_changed_count(self):
-        result = C.MacRoute(lambda argv, timeout=120: (0, "CHANGED\n", "")
-                            ).write("/tmp/x.png", 7)
-        self.assertEqual(result.kind, C.Result.CHANGED)
+    def test_rc_0_with_no_marker(self):
+        for out in ("", "something else", "NODATA", "REFUSED", "WRITTEN 9"):
+            self.assertEqual(self.line(0, out), "PdfPane: could not put the "
+                             "image on the clipboard -- osascript gave no "
+                             "answer", out)
 
-    def test_a_failure(self):
-        result = C.MacRoute(lambda argv, timeout=120: (1, "", "boom")
-                            ).write("/tmp/x.png", 7)
-        self.assertEqual(result.kind, C.Result.FAILED)
-        self.assertIn("boom", result.detail)
+    def test_the_marker_without_rc_0(self):
+        self.assertEqual(self.line(1, "OK 9", ""), "PdfPane: could not put "
+                         "the image on the clipboard -- osascript exited "
+                         "with status 1")
+
+    def test_the_count_moved(self):
+        self.assertEqual(self.line(0, "CHANGED\n"), "PdfPane: the clipboard "
+                         "changed while copying -- nothing was copied")
+
+    def test_a_non_zero_exit_says_its_stderr(self):
+        self.assertEqual(
+            self.line(1, "", "\nexecution error: Not authorised (-1743)\n"),
+            "PdfPane: could not put the image on the clipboard -- "
+            "osascript: execution error: Not authorised (-1743)")
+
+    def test_not_found_at_the_run(self):
+        self.assertEqual(self.line(127, "", ""), "PdfPane: could not put the "
+                         "image on the clipboard -- osascript was not found")
+
+    def test_it_does_not_start(self):
+        # The real core, on a machine with no osascript (this one).
+        line = C.MacRoute().write("/tmp/x.png", None, 7).line
+        self.assertTrue(line.startswith(
+            "PdfPane: could not put the image on the clipboard -- could not "
+            "start osascript (FileNotFoundError: "), line)
+
+    def test_out_of_clock(self):
+        import renderer
+        self.assertEqual(
+            self.line(-1, "", renderer._timeout_said(10, ["osascript"])),
+            "PdfPane: could not put the image on the clipboard -- osascript "
+            "did not finish within 10 s")
+
+    def test_the_count_at_the_press(self):
+        route, runs = self.mac(0, "COUNT 41\n")
+        self.assertEqual(route.sequence(), 41)
+        self.assertEqual(runs[0][0][5:], [])
+        route, _ = self.mac(1, "", "boom")
+        self.assertIsNone(route.sequence())
+
+    def test_no_count_no_run(self):
+        route, runs = self.mac(0, "OK 9")
+        self.assertEqual(route.write("/tmp/x.png", None, None).kind,
+                         C.Result.FAILED)
+        self.assertEqual(runs, [])
 
 
 class TestTheDefaultSource(unittest.TestCase):
