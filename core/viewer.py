@@ -10378,8 +10378,14 @@ def hold_focus_lost(about_buffer):
     every view of its buffer and on the window's active view, the one the
     box deactivates, so Default's handlers for our box's deactivations save
     nothing. Each view's own state is kept first (declined.SOFL_HELD), once:
-    a view already held keeps what it kept. Never raises."""
+    a view already held keeps what it kept. Only while the modal's buffer
+    is declined (`changed`, where the rule asks): a modal on a claimed tab
+    -- Discard, a link, the SyncTeX box -- writes nothing, as master (the
+    lead's call, review3 F2). Never raises."""
     try:
+        _tab, viewer = _buffer_tab(about_buffer)
+        if viewer is None or viewer.disk[0] != declined.CHANGED:
+            return
         views = _buffer_live_views(about_buffer)
         window = sublime.active_window()
         active = window.active_view() if window is not None else None
@@ -10666,7 +10672,12 @@ def _buffer_live_views(buffer_id):
 def _record_tab(record):
     """(the keyed view of the record's buffer, its Viewer), or (None,
     None) when the buffer has no live view, or none with a Viewer."""
-    views = _buffer_live_views(record.buffer_id)
+    return _buffer_tab(record.buffer_id)
+
+
+def _buffer_tab(buffer_id):
+    """(the keyed view of `buffer_id`, its Viewer), or (None, None)."""
+    views = _buffer_live_views(buffer_id)
     keyed = [view for view in views if view.settings().get("pdf_pane_path")]
     for view in keyed + views:
         viewer = viewer_of(view)

@@ -14185,6 +14185,54 @@ class _SpySettings:
         s.set, s.erase = set_, erase_
 
 
+@row(971)
+def _():
+    """review3 F2 (the lead's call): a never-changed (claimed) marked tab,
+    the setting on (inherited): File > Save and a tab switch hold nothing;
+    a modal of ours on it ("Open this link?", Cancel) writes nothing to
+    any view's settings, as master. Revert: the hold in every state."""
+    _r3_clear()
+    SOFL_PREF[0] = True
+    default = _CountingDefault()
+    world_on(savers=[default, L])
+    sublime_plugin.all_callbacks["on_deactivated_async"][:] = [default, L]
+    try:
+        path = copy_of("r971.pdf")
+        view, viewer = open_tab(path)
+        ON.add(view.buf.bid)
+        other = View(Buf(copy_of("r971.txt", SMALL), "x", scratch=False),
+                     WIN)
+        world_activate(view)
+        world_settle()
+        spy = _SpySettings(view)
+        mark(viewer)
+        world_menu_save(view)
+        mark(viewer)
+        world_tab_switch(view, other)
+        world_activate(view)
+        world_settle()
+        check("row 971: never-changed tab, Save + tab switch -- nothing "
+              "written, nothing held",
+              not spy.writes and not V.SOFL_VIEWS and not V.U_OWED
+              and viewer.disk[0] == "claimed",
+              repr((spy.writes, list(V.SOFL_VIEWS), V.U_OWED, viewer.disk)))
+        mark(viewer)
+        del ASKED[:]
+        ANSWERS.append(False)
+        V.pdfpane_modal(view.buffer_id(), sublime.ok_cancel_dialog,
+                        "Open this link?", "Open")
+        world_settle()
+        key(view)
+        world_settle()
+        check("row 971: a modal on the never-changed tab writes no setting",
+              not spy.writes and not V.SOFL_VIEWS
+              and _r3_state([view]) == [(view.id(), True, False, None)],
+              repr((spy.writes, _r3_state([view]), list(V.SOFL_VIEWS))))
+    finally:
+        SOFL_PREF[0] = None
+        world_off()
+
+
 @row(972)
 def _():
     """review3 F1: a loud saver (ignores the setting) saves at our modal's
