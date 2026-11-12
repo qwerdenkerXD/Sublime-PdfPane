@@ -720,7 +720,10 @@ class Rendered(dict):
 #      born while it is being killed included, which a kill of wsl.exe alone
 #      left alive and holding our pipes -- a wait on them never ended (J10).
 #      Every other tool is killed as it always was: the process PdfPane
-#      started, and nothing it started.
+#      started, and nothing it started -- but for the two runs in a POSIX
+#      session of their own, _run_login_shell and the Linux clipboard route
+#      (clipboard._linux_route), whose kill is their group's, while its
+#      leader is unreaped (copy-image 10.15 v3).
 #   3. A stop() wakes the thread that waits for the run.
 
 #: How long a killed run's tree has to let go of its output (s).
@@ -830,8 +833,10 @@ class _Started:
     """One tool PdfPane started: its output read to the end by two threads
     of its own, its kill, and the one wait for it (collect).
 
-    `session` starts it in a session of its own, killed as a group
-    (_run_login_shell). Raises OSError when it cannot start, as Popen."""
+    `session` starts it in a session of its own, killed as a group: only
+    _run_login_shell and the Linux clipboard route (clipboard._linux_route,
+    whose tool's server must outlive Sublime's SIGHUP), pinned by
+    test_wiring. Raises OSError when it cannot start, as Popen."""
 
     def __init__(self, argv, session=False):
         si, flags = _hidden()

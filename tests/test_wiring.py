@@ -4139,7 +4139,7 @@ STATE = {
                 "_AMBIGUOUS_IN_OT1": "constant", "_COMBINING": "constant",
                 "_DOTLESS": "constant", "_LIGATURES": "constant",
                 "_SIMPLE": "constant"},
-    "clipboard": {"_OURS": "restart"},
+    "clipboard": {"_OURS": "restart", "LINUX_TOOLS": "constant"},
     "printing": {"READER_STATE": "constant", "_instance": "restart",
                  "_job": "restart", "_last_stamp": "restart",
                  "_running_folder": "restart"},
@@ -5069,6 +5069,123 @@ class TestEveryToolRunIsBounded(unittest.TestCase):
         self.assertEqual(set_at, [("core/renderer.py",
                                    ("apply_annotations",), "self._run_js",
                                    "True")])
+
+
+class TestTheSessionPin(unittest.TestCase):
+    """Row 5.18 (copy-image design v4.1 10.15 v3; G4, R3, W3): master's one
+    core gains exactly one session user, and nothing can fool the count.
+    Over boot.py and core/:
+      * every _Started(...) call outside its class passes only argv
+        positionally, with no * or **;
+      * (R3a) the `session` keyword, in EVERY call whatever its func, is
+        only the literal True, at exactly two sites: _run_login_shell and
+        clipboard._linux_route;
+      * (R3b) every mention of _Started or _linux_route is a direct call's
+        func -- no alias, subclass, getattr or value passed -- and neither
+        name is a string;
+      * _linux_route is called only in clipboard.py, by its bare name, with
+        a literal key of LINUX_TOOLS;
+      * (W3) neither _linux_route nor MacRoute takes a runner, and every
+        _Started clipboard.py makes is only the receiver of its own
+        .collect(...): never passed, returned or stored -- so no run of a
+        clipboard tool can be stopped."""
+
+    NAMES = ("_Started", "_linux_route")
+    SITES = [("core/clipboard.py", "_linux_route"),
+             ("core/renderer.py", "_run_login_shell")]
+
+    def keys(self, tree):
+        for node in tree.body:
+            if (isinstance(node, ast.Assign) and any(
+                    isinstance(target, ast.Name)
+                    and target.id == "LINUX_TOOLS"
+                    for target in node.targets)):
+                return {key.value for key in node.value.keys}
+        return set()
+
+    def findings(self, trees):
+        found, sites = [], []
+        keys = self.keys(trees["core/clipboard.py"])
+        for name, tree in trees.items():
+            parents = {child: node for node in ast.walk(tree)
+                       for child in ast.iter_child_nodes(node)}
+            for node, scope in _scoped(tree):
+                where = "%s:%d" % (name, getattr(node, "lineno", 0))
+                named = (node.id if isinstance(node, ast.Name) else
+                         node.attr if isinstance(node, ast.Attribute)
+                         else None)
+                if named in self.NAMES:
+                    parent = parents.get(node)
+                    if not (isinstance(parent, ast.Call)
+                            and parent.func is node):
+                        found.append((where, "a mention of %s that is not "
+                                      "a call" % named))
+                if (isinstance(node, ast.Constant)
+                        and node.value in self.NAMES):
+                    found.append((where, "%s as a string" % node.value))
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                        and (node.name == "_linux_route"
+                             or scope[-1:] == ("MacRoute",)):
+                    args = node.args
+                    for arg in (args.posonlyargs + args.args + args.kwonlyargs
+                                + [a for a in (args.vararg, args.kwarg) if a]):
+                        if "run" in arg.arg:
+                            found.append((where, "%s takes %s" % (
+                                node.name, arg.arg)))
+                if not isinstance(node, ast.Call):
+                    continue
+                for keyword in node.keywords:
+                    if keyword.arg == "session":
+                        sites.append((name, scope[-1] if scope else None))
+                        if not (isinstance(keyword.value, ast.Constant)
+                                and keyword.value.value is True):
+                            found.append((where, "session not the literal "
+                                          "True"))
+                func = (node.func.id if isinstance(node.func, ast.Name) else
+                        node.func.attr if isinstance(node.func, ast.Attribute)
+                        else None)
+                if func == "_Started" and "_Started" not in scope:
+                    if (len(node.args) != 1
+                            or isinstance(node.args[0], ast.Starred)
+                            or any(k.arg is None for k in node.keywords)):
+                        found.append((where, "_Started not given argv "
+                                      "alone"))
+                if func == "_Started" and name == "core/clipboard.py":
+                    receiver = parents.get(node)
+                    if not (isinstance(receiver, ast.Attribute)
+                            and receiver.attr == "collect"
+                            and isinstance(parents.get(receiver), ast.Call)
+                            and parents[receiver].func is receiver):
+                        found.append((where, "a _Started that is not only "
+                                      "collected"))
+                if func == "_linux_route":
+                    if not (name == "core/clipboard.py"
+                            and isinstance(node.func, ast.Name)):
+                        found.append((where, "_linux_route called from "
+                                      "elsewhere"))
+                    if not (node.args and isinstance(node.args[0],
+                                                     ast.Constant)
+                            and node.args[0].value in keys):
+                        found.append((where, "_linux_route's key not a "
+                                      "literal of LINUX_TOOLS"))
+        if sorted(sites) != self.SITES:
+            found.append(("session sites", sorted(sites)))
+        return found
+
+    def test_the_pin(self):
+        self.assertEqual(self.findings(_core_trees()), [])
+
+    def test_the_keys_are_read(self):
+        """The instrument sees what it guards: both tools' keys, and both
+        literal calls."""
+        trees = _core_trees()
+        self.assertEqual(self.keys(trees["core/clipboard.py"]),
+                         {"xclip", "wl-copy"})
+        calls = [node.args[0].value for node in ast.walk(
+            trees["core/clipboard.py"]) if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_linux_route"]
+        self.assertEqual(sorted(calls), ["wl-copy", "xclip"])
 
 
 # Modules only Windows has; a module-level import of one breaks the import

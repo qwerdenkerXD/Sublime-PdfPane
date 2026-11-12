@@ -1,16 +1,15 @@
 """Copy > Image's clipboard: where the picture goes, and how (copy-image
 design v4 4.4 and 5 step S5, on v3 4 and v2 3.3-4; v4.1 2.3, 2.4, 8 and 9;
-10.14 and 10.15 for what S5 holds).
+10.14 and 10.15 for what S5 and S5b hold).
 
 Pure: no Sublime, so every rule here is tested headless (tests/run.py's
 PURE_MODULES; tests/test_clipboard.py).
 
   * route() -- the platform's clipboard route, or None where Copy > Image is
-    not offered: Windows, and macOS where osascript exists (his decision of
-    2026-11-12: not hidden until tested; 10.13). A route is present only
-    where it can run; route_status() says why there is none, for the
-    self-check (10.13). Linux has none yet only because its route is not
-    built (S5b, 10.15), so nothing here starts a Linux process.
+    not offered: Windows, macOS where osascript exists, and Linux where a
+    display and its clipboard tool are found (his decision of 2026-11-12:
+    not hidden until tested; 10.13). A route is present only where it can
+    run; route_status() says why there is none, for the self-check (10.13).
   * the band reader -- a picture's pixels, read from a file band by band
     (a PAM of the paint on white, bottom-up), never whole (B3), and every
     read made whole however short it comes back (V11).
@@ -23,11 +22,15 @@ PURE_MODULES; tests/test_clipboard.py).
   * the macOS route -- one osascript run per read and per write, through
     the one core, never stopped and with no runner (10.15 v3); its reason
     line (tool_reason) is the one every tool route says.
+  * the Linux route -- xclip or wl-copy, exec'd by /bin/sh with its stdio
+    redirected, in a session of its own, never stopped (10.15 v3 (1),
+    S5b): _linux_route.
 
 What is said about a write is the job's (S8); this module answers how the
 write went (Result) and the line for each way it could not be made.
 """
 
+import collections
 import os
 import shutil
 import struct
@@ -222,12 +225,12 @@ _LOCK = threading.Lock()
 _OURS = [None]
 
 
-def route(platform=None, load=None, which=None):
+def route(platform=None, load=None, which=None, environ=None):
     """The clipboard route of this platform, or None (route_status)."""
-    return route_status(platform, load, which)[0]
+    return route_status(platform, load, which, environ)[0]
 
 
-def route_status(platform=None, load=None, which=None):
+def route_status(platform=None, load=None, which=None, environ=None):
     """(route, None), or (None, why) -- the reason the self-check prints as
     "Copy > Image: not available -- <why>" (10.13). A route is present only
     where it can run (10.15):
@@ -238,14 +241,22 @@ def route_status(platform=None, load=None, which=None):
         by every package in the host, whose argtypes would bind ours.
         ctypes is imported inside this branch, so a host without it has no
         route, not an ImportError (C7);
-      * Linux: none, its route is not built yet (S5b); elsewhere none."""
+      * Linux: the tool linux_tool() picks from the session's variables
+        and the tools found (`environ`, `which`); elsewhere none."""
     platform = platform or sys.platform
+    which = which or shutil.which
     if platform == "darwin":
-        if not (which or shutil.which)(OSASCRIPT):
+        if not which(OSASCRIPT):
             return None, "osascript was not found"
         return MacRoute(), None
     if platform.startswith("linux"):
-        return None, "not built for Linux yet"
+        tool, why = linux_tool(os.environ if environ is None else environ,
+                               which)
+        if tool == "xclip":
+            return XclipRoute(), None
+        if tool == "wl-copy":
+            return WlCopyRoute(), None
+        return None, why
     if platform != "win32":
         return None, "not built for %s" % platform
     try:
@@ -692,3 +703,148 @@ def _first_line(blob):
 
 def _cut(line):
     return line[:REASON_CHARS]
+
+
+# -------------------------------------------------------- the Linux route
+#
+# 10.15 v3 (1). The tool is exec'd by a shell that first points its stdio
+# away from PdfPane's pipes -- stdin its input, stdout /dev/null, stderr the
+# copy folder's tool.err -- so the pipes see EOF at the exec and master's
+# unchanged collect() waits for the launcher's exit alone, bounded. Both
+# tools leave a server behind that serves the selection until another
+# program takes it; it lives in the session of its own the run starts
+# (`session=True`, master's mode for _run_login_shell), so Sublime's SIGHUP
+# never reaches it.
+#
+# The run is never stopped: its _Started is made in _linux_route and is
+# only the receiver of its own collect(), with no runner. A stop between
+# the launcher's exit and its reap would answer rc 0 over a killed server
+# ("copied", an empty clipboard), and a stop on a hang rc -9, read as the
+# tool's failure. The only kill is collect's own timeout kill, on the
+# thread that also reaps.
+#
+# The PNG may be removed once collect returns rc 0 only because both tools
+# copy it before they signal success: xclip reads it whole before
+# XSetSelectionOwner and its fork (xclip.c doIn); wl-copy cats stdin into
+# its own temp file before it sets the selection (wl-copy.c, util/files.c).
+# That is a check for M10 on a real desktop, not a guard here.
+
+#: The shell that redirects the tool's stdio and execs it; a constant, so a
+#: test makes it fail to start.
+SH = "/bin/sh"
+#: Its script: the paths are positional parameters, never parsed as code.
+_EXEC = 'f=$1 e=$2; shift 2; exec "$@" <"$f" >/dev/null 2>"$e"'
+
+LinuxTool = collections.namedtuple("LinuxTool", "variable install argv by_path")
+#: The two tools, what each needs and how it is run (10.15 v3 (1), R3):
+#: `variable` the session variable it serves, `install` what the
+#: self-check tells a user to install, `argv` the command, and `by_path`
+#: whether the PNG is its last argument (stdin /dev/null) or its stdin.
+#:   * xclip: -selection clipboard, since its default is PRIMARY; the
+#:     target image/png; -i the PNG.
+#:   * wl-copy: --type image/png and NO positional argument, which it
+#:     would copy as text; the PNG on stdin.
+LINUX_TOOLS = {
+    "xclip": LinuxTool("DISPLAY", "xclip (X11)",
+                       ("xclip", "-selection", "clipboard", "-target",
+                        "image/png", "-i"), True),
+    "wl-copy": LinuxTool("WAYLAND_DISPLAY", "wl-clipboard (Wayland)",
+                         ("wl-copy", "--type", "image/png"), False),
+}
+#: W1's rule, pending his answer: the first tool whose session variable is
+#: set AND which is found. Its order is this one line.
+LINUX_ORDER = ("xclip", "wl-copy")
+
+
+def linux_tool(environ, which):
+    """(tool, None), or (None, the self-check's reason): the first tool of
+    LINUX_ORDER whose variable is set and which `which` finds -- so the
+    fall-through goes by the tool found, not by the variable: a Wayland
+    session with only xclip gets xclip, through XWayland. "no display"
+    only when no variable is set; else "install ..." names the tools of
+    the variables set, none of which was found, so never an installed
+    one."""
+    wanted = [name for name in LINUX_ORDER
+              if environ.get(LINUX_TOOLS[name].variable)]
+    for name in wanted:
+        if which(name):
+            return name, None
+    if not wanted:
+        return None, "no display"
+    return None, "install " + " or ".join(LINUX_TOOLS[name].install
+                                          for name in wanted)
+
+
+def _linux_route(tool, png, errfile):
+    """One run of a Linux clipboard tool on the PNG at `png`, its stderr
+    to `errfile`: (rc, None) when it exited 0 -- it took the selection,
+    xclip checks the owner before it forks and wl-copy forks only after
+    the selection is set -- else (rc, why), why by 10.15's table. `tool`
+    is a key of LINUX_TOOLS, its argv's tail the constant's (R3). Never on
+    Windows (G3)."""
+    if sys.platform == "win32":
+        raise ValueError("the Linux clipboard route on Windows")
+    spec = LINUX_TOOLS[tool]
+    argv = list(spec.argv) + ([png] if spec.by_path else [])
+    stdin = os.devnull if spec.by_path else png
+    try:
+        rc, _out, err, how, _stuck = renderer._Started(
+            [SH, "-c", _EXEC, "sh", stdin, errfile] + argv,
+            session=True).collect(CLIPBOARD_TOOL_TIMEOUT)
+    except OSError as e:
+        return None, "could not start %s (%s)" % (
+            tool, _cut("%s: %s" % (type(e).__name__, e)))
+    if how == "timeout":
+        return rc, "%s did not finish within %g s" % (
+            tool, CLIPBOARD_TOOL_TIMEOUT)
+    if how is not None:             # never: nothing stops these runs
+        return rc, "%s was stopped" % tool
+    if rc == 0:
+        return rc, None
+    return rc, tool_reason(tool, rc, err, errfile)
+
+
+class LinuxRoute:
+    """Linux: the PNG through the session's clipboard tool. X11 and
+    Wayland have no sequence number (v2 4), so there is no baseline and no
+    "changed" line; the PAM is Windows' and is not read. Its error file is
+    the copy folder's tool.err, beside the PNG. A write made says nothing
+    here, and the job says no K-8 line after it either (R1, S8's)."""
+
+    tool = None
+
+    def sequence(self):
+        return None
+
+    def write(self, png_path, pam_path, baseline, current=None):
+        if not _LOCK.acquire(blocking=False):
+            return Result(Result.OURS_BUSY)
+        try:
+            if current is not None and not current():
+                return Result(Result.CANCELLED)
+            rc, why = self._run(png_path, os.path.join(
+                os.path.dirname(png_path), renderer.COPY_ERR))
+            if why is None:
+                return Result(Result.WRITTEN)
+            return Result(Result.FAILED, reason=why,
+                          detail="%s (rc %s)" % (why, rc))
+        finally:
+            _LOCK.release()
+
+
+class XclipRoute(LinuxRoute):
+    """X11, or XWayland: xclip."""
+
+    tool = name = "xclip"
+
+    def _run(self, png, errfile):
+        return _linux_route("xclip", png, errfile)
+
+
+class WlCopyRoute(LinuxRoute):
+    """Wayland: wl-copy."""
+
+    tool = name = "wl-copy"
+
+    def _run(self, png, errfile):
+        return _linux_route("wl-copy", png, errfile)
