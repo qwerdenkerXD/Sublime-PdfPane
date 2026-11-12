@@ -327,6 +327,46 @@ class TestMoreAsShown(unittest.TestCase):
             self.assertEqual(copy.size, (copy.width, copy.height), page)
             self.assertEqual(copy.pam[:2], copy.size, page)
 
+    @staticmethod
+    def tight_fading(pdf, _photo):
+        shading = (b"<</ShadingType 2/ColorSpace/DeviceGray"
+                   b"/Coords[0 500 0 692]/Function<</FunctionType 2"
+                   b"/Domain[0 1]/C0[0]/C1[1]/N 1>>/Extend[true true]>>")
+        group = pdf.stream(
+            b"/Type/XObject/Subtype/Form/BBox[100 564 356 692]"
+            b"/Group<</S/Transparency/CS/DeviceGray>>"
+            b"/Resources<</Shading<</S " + shading + b">>>>", b"/S sh")
+        state = pdf.add(b"<</Type/ExtGState/SMask<</S/Luminosity"
+                        b"/G %d 0 R>>>>" % group)
+        return b"/ExtGState<</M %d 0 R>>" % state
+
+    def test_the_mask_s_own_rectangle_is_moved(self):
+        """Review 9's T4. MuPDF 1.23 hands the copy a soft mask's
+        beginMask with an unbounded rectangle, so moving it into the grid
+        changes nothing there -- but it is page space, as every recorded
+        call's geometry is, and a MuPDF that bounds it by the group would
+        lose the mask unmoved. So the run is made to record the bound one
+        (the BBox in page space): the copy must come out the same."""
+        content = (b"q /M gs " + BUILDER.cm(256, 0, 0, 192, 100, 500)
+                   + b"/Ph Do Q ")
+        unbounded = MadeCopy(made("tight fading.pdf", content,
+                                  self.tight_fading))
+        anchor = "\tvar found = target();\n"
+        self.assertEqual(renderer._COPY_JS.count(anchor), 1)
+        bounded = renderer._COPY_JS.replace(anchor, anchor + (
+            "\tif (found) for (var i = 0; i < found.stack.length; i++)\n"
+            "\t\tif (found.stack[i][0] == \"mask\")\n"
+            "\t\t\tfound.stack[i][1].begin[1][0] = [100, 100, 356, 228];\n"))
+        real = renderer._COPY_JS
+        renderer._COPY_JS = bounded
+        try:
+            copy = MadeCopy(made("tight fading.pdf", content,
+                                 self.tight_fading))
+        finally:
+            renderer._COPY_JS = real
+        self.assertEqual((copy.alpha, copy.rgb),
+                         (unbounded.alpha, unbounded.rgb))
+
     def test_a_tight_mask(self):
         def fading(pdf, _photo):
             shading = (b"<</ShadingType 2/ColorSpace/DeviceGray"

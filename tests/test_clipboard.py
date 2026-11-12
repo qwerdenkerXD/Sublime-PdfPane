@@ -1052,6 +1052,21 @@ class TestTheLinuxRule(unittest.TestCase):
                              (None, "no display"))
 
 
+class TestWhereTheBaselineIsRead(unittest.TestCase):
+    """Review 9's T1: each real route says where the copy job reads its
+    baseline (design v4 4.4; attack-detach R7): Windows' sequence number is
+    a plain call, read at the press; macOS's change count is an osascript
+    run, read on the job's worker, never on the UI thread; Linux has none
+    to read."""
+
+    def test_the_flags(self):
+        self.assertIs(C.WindowsRoute.READ_AT_PRESS, True)
+        self.assertIs(C.MacRoute.READ_AT_PRESS, False)
+        self.assertIs(C.XclipRoute.READ_AT_PRESS, True)
+        self.assertIs(C.WlCopyRoute.READ_AT_PRESS, True)
+        self.assertIsNone(C.XclipRoute().sequence())
+
+
 class TestTheSelfcheckLine(unittest.TestCase):
     """Design v4 S9 (C14), v4.1 10.13: the self-check prints the route and
     its status -- Windows' as tested, macOS's and Linux's as untested so
