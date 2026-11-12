@@ -452,7 +452,12 @@ job in flight — that is how the links race above was reproduced.
   page's state, the declined state's dialog (master's text, no line of
   ours), a `cp -p` (copied), the macOS baseline on the worker, a slow tool
   never stopped by a newer press, and a reload during the write (no line).
-  Row 1020 (review 10's F2, F3) is what `selfcheck.clipboard_lines()`
+  Rows 1001-1004 and 1010-1011 (review 10's F5 and m10 gap): a plugin
+  reload during the write, with the check queued, mid-paint and with the
+  copied line queued -- the held line down on the view, never standing
+  when K-8 is said -- and a line of the heir's own left standing by the
+  copy's erase, after a close and across a reload. Row 1020 (review 10's
+  F2, F3) is what `selfcheck.clipboard_lines()`
   returns in each state of the route at the start and now -- the module's
   own route_status() on a world the row makes: a platform, the tools
   found, the session's variables, a `which` that raises. Row 12:
