@@ -301,6 +301,61 @@ class TestClipsAndAlpha(unittest.TestCase):
 
 
 @needs_mupdf
+class TestMoreAsShown(unittest.TestCase):
+    """Review 8's F4 rows. C (C10): a mirrored placement and one turned
+    180 degrees are copied as the page shows them. U: on a clipped copy the
+    size the job's line says is the PNG's and the PAM's own. L: a fading
+    whose group's BBox is tight -- the picture's top two thirds: its mask
+    is re-issued with the group's rectangle moved into the grid (a
+    full-page BBox would cover the grid moved or not), so below the BBox
+    the mask is its backdrop (black: clear), above it the fading."""
+
+    def test_mirrored_and_turned_over(self):
+        for label, matrix in (("mirror", (-256, 0, 0, 192, 356, 500)),
+                              ("180", (-256, 0, 0, -192, 356, 692))):
+            copy = MadeCopy(made(label + ".pdf", b"q " + BUILDER.cm(*matrix)
+                                 + b"/Ph Do Q "))
+            shown = as_shown(copy.placement.matrix)
+            self.assertNotEqual(shown, photo_rows(), label)
+            self.assertEqual(copy.rgb, shown, label)
+
+    def test_the_size_said_is_the_outputs(self):
+        for page, z in ((PAGE["axis clip"], 0),
+                        (PAGE["circle and ellipse"], 0)):
+            copy = Copy(page, z)
+            self.assertLess(copy.size[0] * copy.size[1], PHOTO_W * PHOTO_H)
+            self.assertEqual(copy.size, (copy.width, copy.height), page)
+            self.assertEqual(copy.pam[:2], copy.size, page)
+
+    def test_a_tight_mask(self):
+        def fading(pdf, _photo):
+            shading = (b"<</ShadingType 2/ColorSpace/DeviceGray"
+                       b"/Coords[0 500 0 692]/Function<</FunctionType 2"
+                       b"/Domain[0 1]/C0[0]/C1[1]/N 1>>/Extend[true true]>>")
+            group = pdf.stream(
+                b"/Type/XObject/Subtype/Form/BBox[100 564 356 692]"
+                b"/Group<</S/Transparency/CS/DeviceGray>>"
+                b"/Resources<</Shading<</S " + shading + b">>>>", b"/S sh")
+            state = pdf.add(b"<</Type/ExtGState/SMask<</S/Luminosity"
+                            b"/G %d 0 R>>>>" % group)
+            return b"/ExtGState<</M %d 0 R>>" % state
+        copy = MadeCopy(made("tight fading.pdf", b"q /M gs "
+                             + BUILDER.cm(256, 0, 0, 192, 100, 500)
+                             + b"/Ph Do Q ", fading))
+        self.assertGreaterEqual(min(copy.alpha[0]), 250)
+        below = PHOTO_H * 2 // 3 + 1                # past the BBox's foot
+        self.assertEqual({v for row in copy.alpha[below:] for v in row}, {0})
+        self.assertGreater(min(copy.alpha[below - 3]), 50)
+        column = [row[PHOTO_W // 2] for row in copy.alpha]
+        self.assertEqual(column, sorted(column, reverse=True))
+        rows = photo_rows()
+        worst = max(abs(copy.rgb[y][i] - rows[y][i])
+                    for y in range(copy.height) for i in range(PHOTO_W * 3)
+                    if copy.alpha[y][i // 3] >= 100)
+        self.assertLessEqual(worst, 2)
+
+
+@needs_mupdf
 class TestAnAlphaMask(unittest.TestCase):
     """Review 8's F1: a picture under an /S /Alpha soft mask -- a group
     painting a rectangle at alpha 0.6 over the photo's lower-left quarter
