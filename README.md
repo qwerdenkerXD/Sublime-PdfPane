@@ -45,6 +45,8 @@ position.
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,
   `Grösse`, `Grosse` and `Groesse` all find each other
+- Copy a picture off the page: right-click it and choose *Copy ▸ Image* —
+  see [Copy ▸ Image](#copy--image)
 - Clickable cross-references: a link in the PDF jumps to its page, an
   external one opens in your browser
 - SyncTeX both ways for LaTeX: jump from a `.tex` line to the place it was
@@ -504,6 +506,29 @@ tab holds much less: about 62 MB and about 121 MB. A PDF of thousands of real pa
 Closing the tab gives it back. A tab *PdfPane: Open* makes itself, with no Sublime tab to take over, holds more on the same
 PDF: about 400 MB and 1.5 GB.
 
+### Copy ▸ Image
+
+Right-click a picture on a page and choose **Copy ▸ Image**. It goes on the
+clipboard as the file stores it: its own pixels at its own size, with its
+cut-out shape and its transparency. It is not a screenshot of the page, so
+text printed over the picture is not in the copy. It goes on as a PNG, and
+as a bitmap on white for programs that do not read PNG. A picture larger
+than 40 megapixels is scaled down, and the status bar says from what.
+
+The entry is there once PdfPane has looked at the page's pictures, a moment
+after the page appears; while the page's text is still being read, the
+menu's first line says Image follows. It needs the MuPDF backend. Some
+pages offer no Image yet: a scan built of layers (a photo with its text
+laid over it as a separate black-and-white layer), and pictures inside a
+repeating pattern.
+
+Tested on Windows. On macOS and Linux it is untested so far: if a copy fails
+or pastes wrongly there, please report it with the PdfPane line from the
+console (ctrl+`). On Linux it uses xclip or wl-clipboard, whichever your
+session has; that program keeps running in the background until the next
+copy takes the clipboard. *PdfPane: Self-check* says which one it found, or
+why there is none.
+
 ### Printing
 
 *File ▸ Print…* — or *File: Print* in the palette, or *PdfPane: Print* — in
@@ -685,8 +710,8 @@ they are not going to be fixed:
   selection across one cannot.
 
   What a press *can* do is built: right-click and **Copy** takes the word or
-  the line under the pointer, a link's address, an annotation's text, or the
-  whole page. For a passage longer than that, *PdfPane: Extract text of
+  the line under the pointer, a link's address, an annotation's text, the
+  picture under it, or the whole page. For a passage longer than that, *PdfPane: Extract text of
   current page* (or *of whole document*) opens the text in an ordinary tab
   you can select in.
 - **No forms.** PdfPane is a reader that can mark up what it reads.

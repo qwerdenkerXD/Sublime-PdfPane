@@ -1052,6 +1052,45 @@ class TestTheLinuxRule(unittest.TestCase):
                              (None, "no display"))
 
 
+class TestTheSelfcheckLine(unittest.TestCase):
+    """Design v4 S9 (C14), v4.1 10.13: the self-check prints the route and
+    its status -- Windows' as tested, macOS's and Linux's as untested so
+    far with a request to report, and with no route the reason, and that a
+    tool installed since needs PdfPane reloaded (C7)."""
+
+    def line(self, platform, variables=(), tools=()):
+        environ = {name: ":0" for name in variables}
+        m = Machine()
+        found, why = C.route_status(
+            platform, lambda: (m.ctypes, m.user32, m.kernel32),
+            lambda name: "/usr/bin/" + name if name in tools else None,
+            environ)
+        return C.status_line(found, why)
+
+    def test_each(self):
+        self.assertEqual(self.line("win32"),
+                         "Copy \u25b8 Image: Windows clipboard")
+        self.assertEqual(self.line("darwin", tools=["osascript"]),
+                         "Copy \u25b8 Image: macOS pasteboard via osascript "
+                         "-- untested so far, please report problems")
+        self.assertEqual(self.line("linux", ["DISPLAY"], ["xclip"]),
+                         "Copy \u25b8 Image: Linux clipboard via xclip (X11) "
+                         "-- untested so far, please report problems")
+        self.assertEqual(self.line("linux", ["WAYLAND_DISPLAY"], ["wl-copy"]),
+                         "Copy \u25b8 Image: Linux clipboard via wl-copy "
+                         "(Wayland) -- untested so far, please report "
+                         "problems")
+
+    def test_none_says_why(self):
+        for args, why in ((("linux",), "no display"),
+                          (("linux", ["DISPLAY"]), "install xclip (X11)"),
+                          (("darwin",), "osascript was not found")):
+            self.assertEqual(
+                self.line(*args), "Copy \u25b8 Image: not available -- %s "
+                "(looked for once, at the start: reload PdfPane after "
+                "installing a tool)" % why)
+
+
 class FakeTools:
     """The fake xclip and wl-copy (fake_clipboard_tool.py) in a folder of
     their own (with a space), which is the WHOLE PATH while a test runs:

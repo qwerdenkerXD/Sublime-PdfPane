@@ -549,6 +549,68 @@ class TestTheImageEntry(unittest.TestCase):
         self.assertIn("want_event", methods)
 
 
+class TestThePlatformWords(unittest.TestCase):
+    """Row 9.1 (copy-image design v4.1 10.13, his requirement of 2026-11-11:
+    "If we build something, but hide it for other platforms than we are
+    using, it may never be noticed again that it's missing"): the README's
+    Copy > Image section says, for macOS and for Linux, what the code and
+    VERIFY say, both ways. Where clipboard.route() is a route -- asked with
+    the platform, the session's variables and the tools patched so that one
+    can exist -- the README calls the platform "untested so far", with the
+    report pointer, while its VERIFY box (M9, M10) is open, and "tested"
+    once it is gone; where there is no route, "not available yet", never
+    untested."""
+
+    PLATFORMS = (("darwin", "macOS", "M9"), ("linux", "Linux", "M10"))
+
+    def section(self):
+        text = _read("README.md")
+        start = text.index("### Copy \u25b8 Image\n")
+        end = text.index("\n#", start + 1)
+        return " ".join(text[start:end].split())
+
+    def sentence(self, text, words):
+        found = [s for s in re.split(r"(?<=[.:;])\s+", text) if words in s]
+        return found[0] if found else ""
+
+    def built(self, platform):
+        import clipboard
+        return clipboard.route_status(
+            platform, which=lambda name: "/usr/bin/" + name,
+            environ={"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"})[0] \
+            is not None
+
+    def box_open(self, name):
+        return any(line.startswith("- [ ]") and "(%s)" % name in line
+                   for line in _read("docs/VERIFY.md").splitlines())
+
+    def test_pinned_both_ways(self):
+        text = self.section()
+        tested = self.sentence(text, "Tested on")
+        untested = self.sentence(text, "untested so far")
+        missing = self.sentence(text, "not available yet")
+        self.assertIn("Windows", tested)
+        for platform, name, box in self.PLATFORMS:
+            if not self.built(platform):
+                self.assertIn(name, missing, platform)
+                self.assertNotIn(name, untested, platform)
+            elif self.box_open(box):
+                self.assertIn(name, untested, platform)
+                self.assertNotIn(name, tested, platform)
+                self.assertIn("PdfPane line from the console", text)
+            else:
+                self.assertIn(name, tested, platform)
+                self.assertNotIn(name, untested, platform)
+
+    def test_the_instrument(self):
+        """It reads what it pins: both platforms have a route since S5b,
+        the section has its tested sentence, and a box is read as open only
+        by its own name."""
+        self.assertTrue(self.built("darwin") and self.built("linux"))
+        self.assertTrue(self.sentence(self.section(), "Tested on"))
+        self.assertFalse(self.box_open("M99"))
+
+
 class TestTheIndexingRow(unittest.TestCase):
     """M-I2 (design v4.1 10.10): the "Indexing ... page N" row is the page
     menu's first entry, named by its description() (TestMenuCaptions holds
@@ -1307,6 +1369,8 @@ class TestTheSelfCheckNamesTheFindUi(unittest.TestCase):
 
     def test_section_one_reports_it(self):
         self.assertIn("find_ui()", self.function("step_env"))
+        # Copy > Image's route and its status (copy-image design v4 S9).
+        self.assertIn("clipboard_lines()", self.function("step_env"))
 
     def test_and_the_one_liner_carries_it(self):
         self.assertIn("find_label", self.function("one_liner"))

@@ -75,6 +75,8 @@ verified nothing against a real PDF is worse than a red one.
 | `print/fid.pdf` | five pages for print fidelity: overprint (green where cyan meets yellow with `/OP`), K-only black, hairlines of 0 to 0.5 pt, layers whose print state is the opposite of their view state, a CMYK transparency group |
 | `print/userunit.pdf` | 100 × 50 units with `/UserUnit 10`: MuPDF reads 1000 × 500 pt, Poppler ignores it (a residue, pinned) |
 | `print/noprint.pdf` | AES-256, empty user password, printing not allowed: the permission refusal |
+| `pictures.pdf` | 33 pages of pictures, one case a page, for Copy ▸ Image: upright, clipped, turned, the `/Rotate 90` page, soft masks and fadings, group alpha, eight pixel formats (SMask, colour key, a stencil mask, Decode, 1-bit, indexed, CMYK, JPX with alpha), a label on a photo, an OCR'd scan, layered scans, donut clips, a letterhead, a page with no picture, and page 1 again under saved marks. `build-picture-fixtures.py` makes it, `pictures-alpha.jp2` included, and says which page is which; its photo is drawn by the builder, so a copy is checked against its own pixels |
+| `slow.pdf`, `deeparr.pdf` | three pages each, for the scan's stops: page 2 of `slow.pdf` takes seconds to read (a real kill), page 2 of `deeparr.pdf` throws (a FAILED page) |
 | `verify.pdf` | 70 pages, 116 KB, one edge case per page, each named by an outline entry: unpunctuated lists, German abbreviations and hyphens, ligatures, standalone accents on a page set without `fontenc`, a table, a figure, a blank page, two columns, links, annotations with authors and dates, roman-then-arabic page labels, landscape, `/Rotate 90`, A5 and dark paper. `verify.json` says which page is which. Page **69** is the only page in the corpus that `mutool draw` refuses while the pages either side of it draw — 65 `/Separation` colour spaces, one more than MuPDF keeps — and mutool stops at it for text as well — `stext` and `text` resume after it, leaving that page empty and marked `unreadable` |
 
 The `standalone-accents` page is the newest of those and the odd one out: the rest of `verify.tex` is set with `[T1]{fontenc}`, which has a composed glyph for every accented letter, so until 2026-09-23 no fixture in the corpus carried a standalone accent at all — the same blind spot that hid the ligature bug. That page drops back to OT1 for one group, where TeX has to build “ö” with `\accent` and the text layer really contains U+00A8 followed by `o`. Eleven of the twelve accents `pdftext.for_export` composes are on it; the twelfth, the ogonek, cannot be, because `\k` is undefined in OT1. Adding it cost no page: the padding loop pads to a fixed page number, so the document is still 70 pages and the failed page is still 69.
@@ -232,7 +234,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Thirty probes ship with it, and they are the only coverage the parts of
+Thirty-five probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -243,7 +245,15 @@ drives both find UIs -- Sublime's panel heard through where its find lands
 on a real buffer, and the prompt that is its fallback, none of it reachable
 from `tests/`; `print_probe.py` drives Print, the `html_print` it hands on
 to and the print job, with a recording delegate registered as Default's
-and the browser a recorder.
+and the browser a recorder. Three drive Copy ▸ Image through the real
+viewer and the real MuPDF scan: `picture_scan_probe.py` the scan's
+scheduling on the text worker, `route_default_probe.py` the harness's fake
+clipboard route under master's own probes, and `copy_image_probe.py` the
+menu entry's gate and the copy job, onto a clipboard stub that records each
+write, or onto the tests' fake xclip. No probe and no test can run the real
+xclip, wl-copy or osascript: `tools/harness/clipboard_guard.py` refuses any
+that is not one of the tests' fakes, because under WSLg the real ones write
+your Windows clipboard.
 
 `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to

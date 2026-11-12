@@ -715,6 +715,29 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-11-12: Copy ▸ Image is built** (branch `copy-image-2`; design
+`~/.claude-scratch/pdfpane/copy-image/design-v4.1.md` on `design-v4.md`). Right-click a
+picture, *Copy ▸ Image*: the picture as stored, its clip and transparency kept, as a PNG
+first and a bitmap on white (his answer to QN). Windows writes the clipboard itself;
+macOS runs `osascript`; Linux runs xclip or wl-copy in a session of its own, never
+stopped. Not hidden anywhere: macOS and Linux are offered and called untested (his
+decision of 2026-11-12). The open items:
+- **His ship-time tests, Copy ▸ Image on macOS and Linux:**
+  - **M9:** a cloud Mac with Sublime ≥ 4213, one paste test;
+  - **M10:** native Linux, X11 and Wayland, one paste test each. With them: does rc 0
+    come only after the tool holds the selection; is `plugin_host` a child subreaper;
+    does an image copied through XWayland (xclip) paste as `image/png` into a native
+    Wayland app (GNOME and Plasma); does wl-copy's popup, where it is used, leave
+    PdfPane's on-focus logic alone. Never under WSLg, which hands the clipboard to
+    Windows.
+  - A tested platform's README word goes from "untested so far" to "tested" when its
+    VERIFY box is ticked (test_wiring pins the two together).
+- **Pending him:** which tool runs when both `DISPLAY` and `WAYLAND_DISPLAY` are set.
+  Built as xclip first (`clipboard.LINUX_ORDER`, one line), the coordinator's
+  recommendation: Sublime prefers XWayland, and wl-copy's popup costs focus.
+- **The rig's jobs after S8:** J2, J2b (his hands), J4, J5, J6, J7, J8 and J9b, in
+  VERIFY section 12.
+
 **2026-10-25: a Split View clone its tab left behind no longer saves over the PDF — 923 tests, 27 probes**
 (`27d7abd`, an interim patch of the save net's I1 guarantee, design §14.23.17.19 part I). **Measured on master
 `7356f85`** (save-net rig, *CLOSE-SELECTED*, 3 runs per arm): master never keys a clone, and after ANY close of the
@@ -3627,8 +3650,11 @@ the fixture itself:
   the file's structure: a PDF carries no table unless it is a tagged PDF, and LaTeX output
   usually is not. It would be a heuristic — words whose left edges line up in columns
   across several rows — the kind of guess that needs real documents to judge.
-* **Copy ▸ Image** — on no list before. The gate already recognises a figure as "no text
-  here", so knowing WHERE is solved; getting the pixels out is the new part.
+* **Copy ▸ Image** — on no list before. *Built 2026-11 (see "Where 2026-09-23 left it").*
+  "Knowing WHERE is solved" was wrong: the text gate knows where text is, not where a
+  picture is, and since his decision of 2026-11-10 Image shows over text too. Where the
+  pictures are is a scan of its own: a JS device on MuPDF's display list records each
+  placement with its clip.
 * **The undo/redo system** — *"I think it can become better."* Nothing specific yet;
   worth an exploration before any design.
 
@@ -3958,6 +3984,7 @@ because the rule is stated:
 | entry | shown when | because |
 | --- | --- | --- |
 | Highlight, Copy ▸ Word/Line/Sentence/Paragraph, Open the source | there is TEXT here | they act on words |
+| Copy ▸ Image | a picture is here (with or without text in front) | it acts on that picture; text in front of it does not hide it, his decision of 2026-11-10 |
 | Back, Forward | that stack has somewhere to go | each is about this tab's history |
 | Remove this highlight | an annotation is here | it acts on that annotation |
 | Add a note here | a page is here | a sticky note goes on bare paper ON PURPOSE |

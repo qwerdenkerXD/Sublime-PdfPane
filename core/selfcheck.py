@@ -35,6 +35,7 @@ import sublime_plugin
 from . import host as sublime
 from . import findui
 from . import overlay
+from . import clipboard
 from . import printing
 from . import viewer as V
 from .renderer import encode_png, png_size, solid_png
@@ -353,6 +354,14 @@ def print_lines(back=None):
         "not defined (no html_print to hand on to when it loaded): File > "
         "Print prints the page lines, PdfPane: Print prints the pages"))
     return lines
+
+
+def clipboard_lines():
+    """Copy > Image's route and its status (design v4 S9, C14; v4.1 10.13):
+    the one the tabs use -- found once, cached -- and with none, why."""
+    route = V.clipboard_route()
+    why = None if route is not None else clipboard.route_status()[1]
+    return [clipboard.status_line(route, why)]
 
 
 def find_ui(windows=None):
@@ -1059,6 +1068,8 @@ class _Check:
                 r("  " + line)
             r.verdict("renderer", FAIL, "no PDF renderer on this machine")
         for line in print_lines(back):
+            r(line)
+        for line in clipboard_lines():
             r(line)
         self.find_label, lines = find_ui()
         for line in lines:

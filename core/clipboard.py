@@ -270,6 +270,26 @@ def route_status(platform=None, load=None, which=None, environ=None):
                       % (type(e).__name__, e))
 
 
+def status_line(route, why):
+    """The self-check's line for Copy > Image's route (design v4 S9, C14;
+    v4.1 10.13): which clipboard it writes, and how far that is tested --
+    or, with no route, why there is none. The route is found once, at the
+    start (C7), so a tool installed since is seen after PdfPane is
+    reloaded, and the line says so."""
+    if route is None:
+        return ("Copy \u25b8 Image: not available -- %s (looked for once, at "
+                "the start: reload PdfPane after installing a tool)" % why)
+    if route.name == "windows":
+        return "Copy \u25b8 Image: Windows clipboard"
+    untested = " -- untested so far, please report problems"
+    if route.name == "macos":
+        return "Copy \u25b8 Image: macOS pasteboard via osascript" + untested
+    session = "X11" if LINUX_TOOLS[route.tool].variable == "DISPLAY" \
+        else "Wayland"
+    return "Copy \u25b8 Image: Linux clipboard via %s (%s)%s" % (
+        route.tool, session, untested)
+
+
 def _load_windows():
     import ctypes
     return (ctypes, ctypes.WinDLL("user32", use_last_error=True),
