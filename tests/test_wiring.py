@@ -559,9 +559,16 @@ class TestThePlatformWords(unittest.TestCase):
     can exist -- the README calls the platform "untested so far", with the
     report pointer, while its VERIFY box (M9, M10) is open, and "tested"
     once it is gone; where there is no route, "not available yet", never
-    untested."""
+    untested. Every sentence of the section that names a platform is read,
+    whatever its case (review 10's F7): an untested platform is never also
+    called tested, not available, or not working anywhere in it."""
 
     PLATFORMS = (("darwin", "macOS", "M9"), ("linux", "Linux", "M10"))
+    #: What no sentence naming a platform with a route and an open box says.
+    NEVER_UNTESTED = (r"\btested\b", r"\bnot available\b",
+                      r"\bdoes(?: not|n't) work\b",
+                      r"\b(?:not|never|no longer)\s+untested\b")
+    POINTER = "please report it with the PdfPane line from the console"
 
     def section(self):
         text = _read("README.md")
@@ -569,9 +576,18 @@ class TestThePlatformWords(unittest.TestCase):
         end = text.index("\n#", start + 1)
         return " ".join(text[start:end].split())
 
-    def sentence(self, text, words):
-        found = [s for s in re.split(r"(?<=[.:;])\s+", text) if words in s]
-        return found[0] if found else ""
+    @staticmethod
+    def sentences(text):
+        return re.split(r"(?<=[.:;])\s+", text)
+
+    def naming(self, name):
+        """Every sentence of the section that names `name`, any case."""
+        return [s for s in self.sentences(self.section())
+                if re.search(r"\b%s\b" % re.escape(name), s, re.I)]
+
+    @staticmethod
+    def says(sentences, pattern):
+        return [s for s in sentences if re.search(pattern, s, re.I)]
 
     def built(self, platform):
         import clipboard
@@ -585,22 +601,23 @@ class TestThePlatformWords(unittest.TestCase):
                    for line in _read("docs/VERIFY.md").splitlines())
 
     def test_pinned_both_ways(self):
-        text = self.section()
-        tested = self.sentence(text, "Tested on")
-        untested = self.sentence(text, "untested so far")
-        missing = self.sentence(text, "not available yet")
-        self.assertIn("Windows", tested)
+        windows = self.naming("Windows")
+        self.assertTrue(self.says(windows, r"\btested\b"), windows)
+        self.assertFalse(self.says(windows, "untested"), windows)
         for platform, name, box in self.PLATFORMS:
+            named = self.naming(name)
             if not self.built(platform):
-                self.assertIn(name, missing, platform)
-                self.assertNotIn(name, untested, platform)
+                self.assertTrue(self.says(named, "not available yet"), named)
+                self.assertFalse(self.says(named, "untested"), named)
             elif self.box_open(box):
-                self.assertIn(name, untested, platform)
-                self.assertNotIn(name, tested, platform)
-                self.assertIn("PdfPane line from the console", text)
+                self.assertTrue(self.says(named, r"\buntested so far\b"),
+                                named)
+                for never in self.NEVER_UNTESTED:
+                    self.assertFalse(self.says(named, never), (never, named))
+                self.assertIn(self.POINTER.lower(), self.section().lower())
             else:
-                self.assertIn(name, tested, platform)
-                self.assertNotIn(name, untested, platform)
+                self.assertTrue(self.says(named, r"\btested\b"), named)
+                self.assertFalse(self.says(named, "untested"), named)
 
     def test_what_each_platform_gets(self):
         """Review 10's F1: the formats a copy goes on as, said per platform
@@ -608,7 +625,7 @@ class TestThePlatformWords(unittest.TestCase):
         (CF_DIB), macOS a PNG and a TIFF (public.png, public.tiff), Linux a
         PNG only (image/png, the one type its tools are given)."""
         import clipboard
-        parts = re.split(r"(?<=[.:;])\s+", self.section())
+        parts = self.sentences(self.section())
 
         def said(name):
             found = [part for part in parts if name in part and "PNG" in part]
@@ -625,11 +642,21 @@ class TestThePlatformWords(unittest.TestCase):
 
     def test_the_instrument(self):
         """It reads what it pins: both platforms have a route since S5b,
-        the section has its tested sentence, and a box is read as open only
-        by its own name."""
+        each platform is named in the section, a box is read as open only
+        by its own name, and each word it forbids is seen where it stands
+        and only there."""
         self.assertTrue(self.built("darwin") and self.built("linux"))
-        self.assertTrue(self.sentence(self.section(), "Tested on"))
+        for name in ("Windows", "macOS", "Linux"):
+            self.assertTrue(self.naming(name), name)
         self.assertFalse(self.box_open("M99"))
+        bad = ["It is also TESTED on Linux.", "On Linux it is not available "
+               "yet.", "On Linux it does not work at all.", "On Linux it "
+               "is not untested so far."]
+        for sentence, never in zip(bad, self.NEVER_UNTESTED):
+            self.assertTrue(self.says([sentence], never), never)
+        good = "On macOS and Linux it is untested so far:"
+        self.assertEqual([never for never in self.NEVER_UNTESTED
+                          if self.says([good], never)], [])
 
 
 class TestTheIndexingRow(unittest.TestCase):
