@@ -602,6 +602,27 @@ class TestThePlatformWords(unittest.TestCase):
                 self.assertIn(name, tested, platform)
                 self.assertNotIn(name, untested, platform)
 
+    def test_what_each_platform_gets(self):
+        """Review 10's F1: the formats a copy goes on as, said per platform
+        as its route writes them -- Windows a PNG and a bitmap on white
+        (CF_DIB), macOS a PNG and a TIFF (public.png, public.tiff), Linux a
+        PNG only (image/png, the one type its tools are given)."""
+        import clipboard
+        parts = re.split(r"(?<=[.:;])\s+", self.section())
+
+        def said(name):
+            found = [part for part in parts if name in part and "PNG" in part]
+            self.assertEqual(len(found), 1, (name, found))
+            return found[0]
+        self.assertIn("bitmap on white", said("Windows"))
+        self.assertIn("TIFF", said("macOS"))
+        self.assertIn('"public.png"', clipboard._MACOS_JS)
+        self.assertIn('"public.tiff"', clipboard._MACOS_JS)
+        self.assertIn("a PNG only", said("Linux"))
+        for tool in clipboard.LINUX_TOOLS.values():
+            self.assertEqual([arg for arg in tool.argv if "/" in arg],
+                             ["image/png"], tool)
+
     def test_the_instrument(self):
         """It reads what it pins: both platforms have a route since S5b,
         the section has its tested sentence, and a box is read as open only

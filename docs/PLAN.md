@@ -717,10 +717,10 @@ better in every one of them.
 
 **2026-11-12: Copy ▸ Image is built** (branch `copy-image-2`; design
 `~/.claude-scratch/pdfpane/copy-image/design-v4.1.md` on `design-v4.md`). Right-click a
-picture, *Copy ▸ Image*: the picture as stored, its clip and transparency kept, as a PNG
-first and a bitmap on white (his answer to QN). Windows writes the clipboard itself;
-macOS runs `osascript`; Linux runs xclip or wl-copy in a session of its own, never
-stopped. Not hidden anywhere: macOS and Linux are offered and called untested (his
+picture, *Copy ▸ Image*: the picture as stored, its clip and transparency kept. Windows
+writes the clipboard itself, a PNG first and a bitmap on white (his answer to QN); macOS
+runs `osascript`, a PNG and a TIFF with the transparency; Linux runs xclip or wl-copy in
+a session of its own, never stopped, a PNG only (`image/png`). Not hidden anywhere: macOS and Linux are offered and called untested (his
 decision of 2026-11-12). The open items:
 - **His ship-time tests, Copy ▸ Image on macOS and Linux:**
   - **M9:** a cloud Mac with Sublime ≥ 4213, one paste test;

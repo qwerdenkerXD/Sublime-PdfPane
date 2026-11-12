@@ -511,9 +511,11 @@ PDF: about 400 MB and 1.5 GB.
 Right-click a picture on a page and choose **Copy ▸ Image**. It goes on the
 clipboard as the file stores it: its own pixels at its own size, with its
 cut-out shape and its transparency. It is not a screenshot of the page, so
-text printed over the picture is not in the copy. It goes on as a PNG, and
-as a bitmap on white for programs that do not read PNG. A picture larger
-than 40 megapixels is scaled down, and the status bar says from what.
+text printed over the picture is not in the copy. On Windows it goes on as a
+PNG, and as a bitmap on white for programs that do not read PNG; on macOS as
+a PNG and a TIFF, both with the transparency; on Linux as a PNG only. A
+picture larger than 40 megapixels is scaled down, and the status bar says
+from what.
 
 The entry is there once PdfPane has looked at the page's pictures, a moment
 after the page appears; while the page's text is still being read, the
