@@ -1302,6 +1302,37 @@ class TestTheLinuxBounds(_Linux):
             self.assertTrue(tools.gone(server["pid"]))
 
 
+    def test_the_timeout_at_the_zombie(self):
+        """Review 6's C2: the timeout itself while the launcher is an
+        unreaped zombie after exit 0 -- _exited answers False once (the
+        deadline passed) when the launcher is a zombie and its server is
+        logged. The kill then takes the group, the server with it: the
+        timeout line AND no server, never a failure said while the server
+        serves the image."""
+        tools = FakeTools(self)
+        renderer = C.renderer
+        original = renderer._Started._exited
+        seen = []
+
+        def timed_out(started, end):
+            renderer._Started._exited = original            # one shot
+            stop = time.monotonic() + 5
+            while time.monotonic() < stop and not (
+                    state(started.p.pid) == "Z" and tools.servers()):
+                time.sleep(0.002)
+            seen.append(state(started.p.pid))
+            return False
+
+        renderer._Started._exited = timed_out
+        self.addCleanup(setattr, renderer._Started, "_exited", original)
+        result, _took, _said = self.write(C.XclipRoute(), tools)
+        self.assertEqual(seen, ["Z"])           # the instrument saw the edge
+        self.assertEqual(result.line, "PdfPane: could not put the image on "
+                         "the clipboard -- xclip did not finish within 1 s")
+        [server] = tools.servers()
+        self.assertTrue(tools.gone(server["pid"]), state(server["pid"]))
+
+
 class TestTheLinuxLines(_Linux):
     """Row 5.17 (10.15 v3's table, W2): each failure says its own reason,
     the tool's leading name stripped; "was not found" only for an empty
