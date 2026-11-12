@@ -312,6 +312,10 @@ SCRIPT_PREFIX = "script-"
 TINT_PREFIX = "tint-"
 # One folder per job of the picture scan, its one record file in it (W5).
 SCAN_PREFIX = "scan-"
+# One folder per Copy > Image job (copy-image 10.15, G6): at most its PNG,
+# its PAM and the Linux clipboard tool's error output, by these names.
+COPY_PREFIX = "copy-"
+COPY_PNG, COPY_PAM, COPY_ERR = "image.png", "image.pam", "tool.err"
 # tempfile's names: a prefix, eight of its characters, a suffix.
 _RANDOM = r"[a-z0-9_]{8}"
 _SCRATCH_NAME = re.compile(r"^%s%s$" % (re.escape(SCRATCH_PREFIX), _RANDOM))
@@ -321,8 +325,12 @@ _TINT_NAME = re.compile(r"^%s%s$" % (re.escape(TINT_PREFIX), _RANDOM))
 _TINT_PAGE = re.compile(r"^p\d+\.png$")          # _TINT_JS's saveAsPNG
 _SCAN_NAME = re.compile(r"^%s%s$" % (re.escape(SCAN_PREFIX), _RANDOM))
 _SCAN_FILE = re.compile(r"^%s$" % re.escape(pictures.JOB_RECORD))
+_COPY_NAME = re.compile(r"^%s%s$" % (re.escape(COPY_PREFIX), _RANDOM))
+_COPY_FILE = re.compile(r"^(%s)$" % "|".join(
+    re.escape(name) for name in (COPY_PNG, COPY_PAM, COPY_ERR)))
 # A folder of ours, by its name, and the only files it may hold.
-_PAGE_FOLDERS = ((_TINT_NAME, _TINT_PAGE), (_SCAN_NAME, _SCAN_FILE))
+_PAGE_FOLDERS = ((_TINT_NAME, _TINT_PAGE), (_SCAN_NAME, _SCAN_FILE),
+                 (_COPY_NAME, _COPY_FILE))
 
 _scratch_guard = threading.Lock()       # over the two below
 _scratch = None         # (folder, its held lock file) once made

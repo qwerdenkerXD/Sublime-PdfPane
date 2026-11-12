@@ -2007,6 +2007,30 @@ print(waited, len(made), os.listdir(os.environ["TMPDIR"]), flush=True)
             self.assertTrue(os.path.exists(os.path.join(
                 folder, "scan-abcd1234", "job.rec")), stranger)
 
+    def test_a_dead_copy_folder_goes_whole(self):
+        """Row 5.22 (copy-image 10.15, R4): a Copy > Image job's folder of
+        only its three names goes with the dead scratch folder."""
+        self.dead_folder(entries=["copy-abcd1234/image.png",
+                                  "copy-abcd1234/image.pam",
+                                  "copy-abcd1234/tool.err",
+                                  "copy-x_yz0987/image.png"])
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+
+    def test_but_never_a_copy_folder_holding_anything_else(self):
+        """Row 5.22: a fourth file keeps the whole scratch folder."""
+        for k, stranger in enumerate(("image.png.tmp", "job.rec", "p1.png",
+                                      "tool.out", "notes.txt")):
+            folder = self.dead_folder(
+                "pdfpane-mutool-incopy%02d" % k, entries=[
+                    "copy-abcd1234/image.png", "copy-abcd1234/tool.err",
+                    "copy-abcd1234/" + stranger])
+            renderer.sweep_scratch(self.tmp)
+            self.assertTrue(os.path.exists(os.path.join(
+                folder, "copy-abcd1234", stranger)), stranger)
+            self.assertTrue(os.path.exists(os.path.join(
+                folder, "copy-abcd1234", "image.png")), stranger)
+
     def test_only_our_own_names_go_and_never_through_a_link(self):
         outside = os.path.join(self.tmp, "outside")
         os.mkdir(outside)
