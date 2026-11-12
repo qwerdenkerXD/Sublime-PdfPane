@@ -65,6 +65,13 @@ class PasswordRequired(RendererError):
     """The document is encrypted and we have no password."""
 
 
+class PictureChanged(RendererError):
+    """Copy > Image's record no longer names a picture of the document
+    (design v3 3.1, B1, V10): the copy's run found no image z on the page,
+    one of another size, one placed elsewhere, or one clipped away. The job
+    says the document changed; nothing is copied."""
+
+
 class WrongPassword(PasswordRequired):
     """A password was supplied and the document refused it.
 
@@ -2763,12 +2770,16 @@ function glyphBoxes(text, ctm, each) {
 }
 // The device. `on` holds what a pass does with what it meets: image(z,
 // image, ctm, alpha) at depth 0, text(text, ctm, alpha), stencil(image,
-// ctm), and clips: whether the clip stack is kept. `on.armed` says which of
+// ctm), and clips: whether the clip stack's shapes are kept. Beside the
+// shapes, `calls` keeps each clip as it came ([name, its arguments]) and
+// each soft mask as ["mask", dev.mask] -- what a pass set there while the
+// mask was defined -- for a pass that issues the stack again (the copy). `on.armed` says which of
 // text and stencil are handled from the start; the rest are armed at the
 // page's first image (A4: a handler costs a call per op, even one that does
 // nothing). The pass's state is on the device, for its hooks to read.
 function pictureDevice(on) {
-	var dev = { z: -1, depth: 0, clips: [], alphas: [1], error: null };
+	var dev = { z: -1, depth: 0, clips: [], calls: [], mask: null, alphas: [1],
+	            error: null };
 	function guard(name, fn) {
 		return function () {
 			if (dev.error) throw STOP;
@@ -2779,7 +2790,11 @@ function pictureDevice(on) {
 			}
 		};
 	}
-	function push(clip) { dev.clips.push(on.clips ? clip : null); }
+	function push(clip, call) {
+		dev.clips.push(on.clips ? clip : null);
+		dev.calls.push(call);
+	}
+	function as(name, args) { return [name, Array.prototype.slice.call(args)]; }
 	function shape(rule, rings, half) {
 		var points = [];
 		for (var i = 0; i < rings.length; i++) points = points.concat(rings[i]);
@@ -2794,25 +2809,27 @@ function pictureDevice(on) {
 	}
 	function scale(ctm) { return Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2])); }
 	dev.clipPath = guard("clipPath", function (path, evenOdd, ctm) {
-		push(on.clips && shape(evenOdd ? "e" : "n", flatten(path, ctm), 0));
+		push(on.clips && shape(evenOdd ? "e" : "n", flatten(path, ctm), 0),
+		     as("clipPath", arguments));
 	});
 	dev.clipStrokePath = guard("clipStrokePath", function (path, stroke, ctm) {
-		push(on.clips && shape("s", flatten(path, ctm), stroke.lineWidth * scale(ctm) / 2));
+		push(on.clips && shape("s", flatten(path, ctm), stroke.lineWidth * scale(ctm) / 2),
+		     as("clipStrokePath", arguments));
 	});
 	dev.clipText = guard("clipText", function (text, ctm) {
-		push(on.clips && shape("n", textRings(text, ctm), 0));
+		push(on.clips && shape("n", textRings(text, ctm), 0), as("clipText", arguments));
 	});
 	dev.clipStrokeText = guard("clipStrokeText", function (text, stroke, ctm) {
-		push(on.clips && shape("n", textRings(text, ctm), 0));
+		push(on.clips && shape("n", textRings(text, ctm), 0), as("clipStrokeText", arguments));
 	});
 	dev.clipImageMask = guard("clipImageMask", function (image, ctm) {
-		push(on.clips && shape("n", [corners(ctm)], 0));
+		push(on.clips && shape("n", [corners(ctm)], 0), as("clipImageMask", arguments));
 	});
-	dev.popClip = guard("popClip", function () { dev.clips.pop(); });
+	dev.popClip = guard("popClip", function () { dev.clips.pop(); dev.calls.pop(); });
 	dev.beginMask = guard("beginMask", function () { dev.depth++; });
 	dev.endMask = guard("endMask", function () {
 		dev.depth--;
-		dev.clips.push(null);           // the mask's own popClip takes it (V5)
+		push(null, ["mask", dev.mask]); // the mask's own popClip takes it (V5)
 	});
 	dev.beginGroup = guard("beginGroup", function () {
 		dev.alphas.push(dev.alphas[dev.alphas.length - 1] * arguments[4]);
@@ -3064,6 +3081,155 @@ if (locked) {
 	out.save(folder + "/@JOB_RECORD@");
 }
 """.replace("@JOB_RECORD@", pictures.JOB_RECORD)
+
+# Copy > Image's paint (design v4 4.4, as v3 3.2, minus MRC; v4.1 2.3): one
+# picture of one page, its own pixels as the page shows them -- not a render
+# of the page there, so text in front of it is not in it (10.11, his
+# decision of 2026-11-10).
+#
+# One run of the display list (no annotations, as the scan's), counting z
+# with the scan's own device (_PICTURE_DEVICE_JS, V10), records the target's
+# clip stack as it stands at its fillImage: each clip as it came, and each
+# soft mask still open as its definition (V12) -- the calls between its
+# beginMask and endMask -- in the stack's place the scan's placeholder keeps
+# for it (V5). The page is not painted. The image z must be at depth 0 and
+# have the record's size and matrix; anything else is REFUSED (B1, V10).
+#
+# Then the paint, twice, each into a DrawDevice of its own: the clips and the
+# masks re-issued, the image with alpha x group alpha (V2), the clips popped.
+# The grid is T, the image's own pixels: upright as it is placed for an
+# upright or a quarter-turned placement (the orientation shown), as stored
+# for any other angle (C10). The paint's device carries no matrix: every
+# call's matrix is composed here with M = invert(m) . T, and the image's is
+# T itself. A DrawDevice carrying M resamples the image (measured: off by 1
+# on 5,435 values at 30 degrees; row 7.1). Only the box of the clip region
+# within the grid is allocated. Outputs (QN, his form of 2026-11-07: "PNG first + bitmap on
+# white"), in the job's folder:
+#   * image.png -- the paint with its alpha, top-down, for every picture;
+#   * image.pam -- the paint onto white, bottom-up, RGB, for CF_DIB (V11).
+# Above MAX_PIXELS the grid is scaled to fit it (the 40 Mpx bound), and the
+# run says the grid it painted: SIZE w h, and FROM w h when scaled.
+#
+# scriptArgs: the PDF, its password, the folder, the page (1-based), z, the
+# record's w h and a b c d e f, then MAX_PIXELS.
+_COPY_JS = _OPEN_JS + _PICTURE_DEVICE_JS + r"""
+var folder = scriptArgs[2], pageNo = parseInt(scriptArgs[3]);
+var want = parseInt(scriptArgs[4]);
+var recW = parseInt(scriptArgs[5]), recH = parseInt(scriptArgs[6]), recM = [];
+for (var i = 0; i < 6; i++) recM.push(parseFloat(scriptArgs[7 + i]));
+var MAX_PIXELS = parseFloat(scriptArgs[13]);
+// Where each call carries its matrix, and a rectangle in page space.
+var AT = { fillPath: 2, strokePath: 2, fillShade: 1, fillImage: 1,
+	fillImageMask: 1, fillText: 1, strokeText: 2, ignoreText: 1,
+	clipPath: 2, clipStrokePath: 2, clipText: 1, clipStrokeText: 2,
+	clipImageMask: 1 };
+var RECT = { beginMask: 0, beginGroup: 0 };
+var OPS = ["fillPath", "strokePath", "fillShade", "fillImage", "fillImageMask",
+	"fillText", "strokeText", "ignoreText", "clipPath", "clipStrokePath",
+	"clipText", "clipStrokeText", "clipImageMask", "popClip", "beginMask",
+	"endMask", "beginGroup", "endGroup"];
+function rectOf(r, M) {
+	var q = [tr(M, r[0], r[1]), tr(M, r[2], r[1]), tr(M, r[2], r[3]), tr(M, r[0], r[3])];
+	return boxOf(q);
+}
+// A call re-issued onto `dd`, its page-space matrix and rectangle moved by M.
+function issue(dd, call, M) {
+	var name = call[0], args = call[1].slice();
+	if (AT[name] !== undefined) args[AT[name]] = Matrix.concat(args[AT[name]], M);
+	if (RECT[name] !== undefined) args[RECT[name]] = rectOf(args[RECT[name]], M);
+	dd[name].apply(dd, args);
+}
+function target() {
+	var page = doc.loadPage(pageNo - 1);
+	var list = page.toDisplayList(false);
+	var found = null;
+	var dev = pictureDevice({ clips: true, image: function (z, image, ctm, alpha) {
+		if (z != want || found) return false;
+		found = { image: image, ctm: ctm, depth: dev.depth, stack: dev.calls.slice(),
+		          alpha: alpha * dev.groupAlpha(), clips: dev.clips.slice() };
+		return false;
+	} });
+	// A soft mask's definition: every call between the outermost beginMask
+	// and its endMask, kept as dev.mask for the device's stack to hold.
+	var own = {};
+	OPS.forEach(function (name) { own[name] = dev[name]; });
+	OPS.forEach(function (name) {
+		dev[name] = function () {
+			var call = [name, Array.prototype.slice.call(arguments)], depth = dev.depth;
+			if (name == "beginMask" && depth == 0) dev.mask = { begin: call, calls: [] };
+			else if (depth > 0 && !(name == "endMask" && depth == 1)) dev.mask.calls.push(call);
+			if (own[name]) return own[name].apply(null, arguments);
+		};
+	});
+	list.run(dev, Matrix.identity);
+	if (dev.error) throw new Error(dev.error);
+	return found;
+}
+function close(a, b) { return Math.abs(a - b) <= 0.001 * Math.max(1, Math.abs(a)); }
+function grid(m, w, h) {
+	// T: the image's unit square onto its w x h grid, rows bottom-up.
+	var a = m[0], b = m[1], c = m[2], d = m[3], tiny = 1e-6 * Math.max(Math.abs(a) + Math.abs(b), Math.abs(c) + Math.abs(d));
+	if (Math.abs(b) <= tiny && Math.abs(c) <= tiny)
+		return { W: w, H: h, T: [a > 0 ? w : -w, 0, 0, d > 0 ? -h : h, a > 0 ? 0 : w, d > 0 ? h : 0] };
+	if (Math.abs(a) <= tiny && Math.abs(d) <= tiny)
+		return { W: h, H: w, T: [0, b > 0 ? -w : w, c > 0 ? h : -h, 0, c > 0 ? 0 : h, b > 0 ? w : 0] };
+	return { W: w, H: h, T: [w, 0, 0, -h, 0, h] };
+}
+function paint(found, T, M, box, alpha, path) {
+	var pix = new Pixmap(ColorSpace.DeviceRGB, box, alpha);
+	if (alpha) pix.clear(); else pix.clear(255);
+	var dd = new DrawDevice(Matrix.identity, pix);
+	for (var i = 0; i < found.stack.length; i++) {
+		var entry = found.stack[i];
+		if (entry[0] == "mask") {
+			issue(dd, entry[1].begin, M);
+			for (var j = 0; j < entry[1].calls.length; j++) issue(dd, entry[1].calls[j], M);
+			dd.endMask();
+		} else issue(dd, entry, M);
+	}
+	dd.fillImage(found.image, T, found.alpha);
+	for (var i = 0; i < found.stack.length; i++) dd.popClip();
+	dd.close();
+	if (alpha) pix.saveAsPNG(path); else pix.saveAsPAM(path);
+}
+if (locked) {
+	reportLock();
+} else {
+	var found = target();
+	var refused = null;
+	if (!found) refused = "no image " + want;
+	else if (found.depth > 0) refused = "image " + want + " is a mask's own";
+	else if (found.image.getWidth() != recW || found.image.getHeight() != recH)
+		refused = "image " + want + " is " + found.image.getWidth() + " x " + found.image.getHeight();
+	else for (var i = 0; i < 6; i++) if (!close(found.ctm[i], recM[i])) refused = "image " + want + " moved";
+	if (refused) {
+		print("REFUSED " + refused);
+	} else {
+		var w = recW, h = recH, fromW = 0, fromH = 0;
+		if (w * h > MAX_PIXELS) {
+			var s = Math.sqrt(MAX_PIXELS / (w * h));
+			fromW = w; fromH = h;
+			w = Math.max(1, Math.floor(w * s)); h = Math.max(1, Math.floor(h * s));
+		}
+		var g = grid(found.ctm, w, h), M = Matrix.concat(Matrix.invert(found.ctm), g.T);
+		// The clip region's box within the grid, bottom-up; top-down for the PNG.
+		var box = [0, 0, g.W, g.H];
+		for (var i = 0; i < found.clips.length; i++)
+			if (found.clips[i]) box = meet(box, rectOf(found.clips[i].box, M));
+		box = [Math.floor(box[0]), Math.floor(box[1]), Math.ceil(box[2]), Math.ceil(box[3])];
+		if (box[2] <= box[0] || box[3] <= box[1]) {
+			print("REFUSED image " + want + " is clipped away");
+		} else {
+			var F = [1, 0, 0, -1, 0, g.H];
+			var down = [box[0], g.H - box[3], box[2], g.H - box[1]];
+			paint(found, Matrix.concat(g.T, F), Matrix.concat(M, F), down, true, folder + "/@PNG@");
+			paint(found, g.T, M, box, false, folder + "/@PAM@");
+			print("SIZE " + (box[2] - box[0]) + " " + (box[3] - box[1]));
+			if (fromW) print("FROM " + fromW + " " + fromH);
+		}
+	}
+}
+""".replace("@PNG@", COPY_PNG).replace("@PAM@", COPY_PAM)
 
 _OUTLINE_JS = _OPEN_JS + r"""
 function walk(items, depth) {
@@ -3817,6 +3983,46 @@ class MuPdfBackend(Backend):
                                 run_ending(rc, err, self.mode == "wsl")
                                 or "mutool stopped with no answer")
 
+    def copy_picture(self, pdf, page, placement, password=None, runner=None,
+                     timeout=120, max_pixels=MAX_RASTER_PIXELS):
+        """Copy > Image's paint of one picture (design v4 4.4, S7; see
+        _COPY_JS): `placement` is the scan's record of it on `page`
+        (1-based), whose z, size and matrix the run must find again. A
+        CopiedPicture -- the PNG and the PAM in a copy folder of their own
+        in scratch_folder() (10.15's copy-XXXXXXXX), which its release()
+        removes -- or PictureChanged when the record no longer holds.
+        `runner` is the copy job's KillableRunner, whose cancel raises
+        PrintCancelled. A locked document raises, as every call does; any
+        other failure is a RendererError, and leaves no folder."""
+        folder = _in_scratch(lambda parent: tempfile.mkdtemp(
+            prefix=COPY_PREFIX, dir=parent))
+        try:
+            w, h = placement.size
+            rc, out, err = self._run_js(
+                _COPY_JS, pdf, [self.path(folder), page, placement.z, w, h]
+                + ["%r" % v for v in placement.matrix] + [int(max_pixels)],
+                timeout=timeout, password=password, runner=runner)
+            _raise_for_stderr(err, os.path.basename(pdf), password)
+            self._raise_for_lock(out, pdf, password)
+            said = dict(line.split(" ", 1) for line in _script_lines(out)
+                        if " " in line)
+            if "REFUSED" in said:
+                raise PictureChanged(said["REFUSED"])
+            png = os.path.join(folder, COPY_PNG)
+            pam = os.path.join(folder, COPY_PAM)
+            if "SIZE" not in said or not (os.path.isfile(png)
+                                          and os.path.isfile(pam)):
+                raise RendererError(
+                    failure_reason(rc, err, self.mode == "wsl")
+                    or "mutool painted no picture")
+            size = tuple(int(v) for v in said["SIZE"].split())
+            scaled = (tuple(int(v) for v in said["FROM"].split())
+                      if "FROM" in said else None)
+            return CopiedPicture(folder, png, pam, size, scaled)
+        except BaseException:
+            _rmtree(folder)
+            raise
+
     def outline(self, pdf, password=None):
         rc, out, err = self._run_js(_OUTLINE_JS, pdf, password=password)
         _raise_for_stderr(err, os.path.basename(pdf), password)
@@ -4372,6 +4578,28 @@ class MuPdfBackend(Backend):
                 _unlink(pnm(n))
                 if n in reasons:
                     _unlink(os.path.join(out_dir, "page-%04d.part" % n))
+
+
+class CopiedPicture:
+    """What copy_picture painted (design v4 4.4): `png`, the picture with its
+    alpha, top-down; `pam`, painted onto white, bottom-up, for CF_DIB --
+    both in `folder`, a copy folder of their own -- `size`, the grid it
+    painted, (w, h), as the run said it; `scaled`, the picture's own size
+    when the 40 Mpx bound scaled it down, else None. release() removes the
+    folder once the clipboard has them."""
+
+    __slots__ = ("folder", "png", "pam", "size", "scaled")
+
+    def __init__(self, folder, png, pam, size, scaled=None):
+        self.folder, self.png, self.pam = folder, png, pam
+        self.size, self.scaled = size, scaled
+
+    def release(self):
+        _rmtree(self.folder)
+
+    def __repr__(self):
+        return "CopiedPicture(%d x %d%s)" % (self.size + (
+            ", from %d x %d" % self.scaled if self.scaled else "",))
 
 
 class PopplerBackend(Backend):
