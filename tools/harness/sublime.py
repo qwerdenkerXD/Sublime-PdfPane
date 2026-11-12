@@ -278,9 +278,11 @@ class View:
 # real tool's route. So the harness's default is a fake PRESENT route,
 # which never touches a clipboard; a row sets ROUTE[0] to None (5.12), to
 # a callable that raises (5.13), or to REAL_ROUTE[0], the module's own
-# route() (6.6, with the probe's display variables cleared). The
-# package's clipboard module is patched as it is imported -- nothing in
-# core/ knows about it. With PDFPANE_COUNT_SCANS set, each scan job the
+# route_status() (6.6, with the probe's display variables cleared), or a
+# callable of its own that asks that one on a world of its making. The
+# package's clipboard module is patched as it is imported -- its
+# route_status(), which its route() asks -- and nothing in core/ knows
+# about it. With PDFPANE_COUNT_SCANS set, each scan job the
 # viewer runs is counted, and the count printed at exit (row 5.14).
 
 import atexit as _atexit
@@ -317,20 +319,24 @@ class FakeRoute:
         return self.answer(png_path, pam_path, baseline, current)
 
 
-#: What the patched clipboard.route() answers: a route, None, or a
-#: callable whose call is the answer (it may raise).
+#: What the patched clipboard.route_status() answers: a route, None, or a
+#: callable whose call is the answer -- a route, None or (route, why) --
+#: and which may raise.
 ROUTE = [FakeRoute()]
-#: The clipboard module's own route(), kept as the patch replaces it.
+#: The clipboard module's own route_status(), kept as the patch replaces
+#: it.
 REAL_ROUTE = []
 #: Scan jobs run (Viewer._read_pictures calls), with PDFPANE_COUNT_SCANS.
 SCANS = [0]
 
 
-def _route():
+def _route_status(*_args, **_kwargs):
     answer = ROUTE[0]
     if callable(answer) and not isinstance(answer, FakeRoute):
-        return answer()
-    return answer
+        answer = answer()
+    if isinstance(answer, tuple):
+        return answer
+    return answer, None if answer is not None else "the harness's ROUTE"
 
 
 class _Patched(_abc.Loader):
@@ -346,8 +352,8 @@ class _Patched(_abc.Loader):
 
 
 def _patch_clipboard(module):
-    REAL_ROUTE[:] = [module.route]
-    module.route = _route
+    REAL_ROUTE[:] = [module.route_status]
+    module.route_status = _route_status
 
 
 def _patch_viewer(module):

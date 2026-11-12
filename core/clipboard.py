@@ -250,7 +250,7 @@ def route_status(platform=None, load=None, which=None, environ=None):
     which = which or shutil.which
     if platform == "darwin":
         if not which(OSASCRIPT):
-            return None, "osascript was not found"
+            return None, NO_OSASCRIPT
         return MacRoute(), None
     if platform.startswith("linux"):
         tool, why = linux_tool(os.environ if environ is None else environ,
@@ -270,24 +270,48 @@ def route_status(platform=None, load=None, which=None, environ=None):
                       % (type(e).__name__, e))
 
 
-def status_line(route, why):
+def status_line(route, why, found=None):
     """The self-check's line for Copy > Image's route (design v4 S9, C14;
     v4.1 10.13): which clipboard it writes, and how far that is tested --
     or, with no route, why there is none. The route is found once, at the
     start (C7), so a tool installed since is seen after PdfPane is
-    reloaded, and the line says so."""
-    if route is None:
+    reloaded: where the reason is a tool not found, the line says so, and
+    `found`, a route a look since has found, is named with the reload it
+    needs (review 10's F2)."""
+    if route is None and found is not None:
+        return ("Copy \u25b8 Image: not available -- found %s since the "
+                "start: reload PdfPane" % _route_name(found))
+    if route is None and _a_tool_missing(why):
         return ("Copy \u25b8 Image: not available -- %s (looked for once, at "
                 "the start: reload PdfPane after installing a tool)" % why)
+    if route is None:
+        return "Copy \u25b8 Image: not available -- %s" % why
     if route.name == "windows":
         return "Copy \u25b8 Image: Windows clipboard"
     untested = " -- untested so far, please report problems"
     if route.name == "macos":
         return "Copy \u25b8 Image: macOS pasteboard via osascript" + untested
+    return "Copy \u25b8 Image: Linux clipboard via %s%s" % (
+        _route_name(route), untested)
+
+
+def _route_name(route):
+    """A route as the self-check names it: the Windows clipboard,
+    osascript, or the Linux tool and its session."""
+    if route.name == "windows":
+        return "the Windows clipboard"
+    if route.name == "macos":
+        return OSASCRIPT
     session = "X11" if LINUX_TOOLS[route.tool].variable == "DISPLAY" \
         else "Wayland"
-    return "Copy \u25b8 Image: Linux clipboard via %s (%s)%s" % (
-        route.tool, session, untested)
+    return "%s (%s)" % (route.tool, session)
+
+
+def _a_tool_missing(why):
+    """Is `why` a tool not found -- one an install and a reload answer?
+    macOS's osascript, or linux_tool's "install ..."; not "no display",
+    nor a platform with none built."""
+    return why == NO_OSASCRIPT or why.startswith(INSTALL)
 
 
 def _load_windows():
@@ -579,6 +603,9 @@ REASON_CHARS = 200
 #: The macOS tool: what is run (a constant, so a test runs a fake one
 #: through the real core), and the name its lines say.
 OSASCRIPT = MAC_TOOL = "osascript"
+#: The two reasons that are a tool not found (status_line's reload tail).
+NO_OSASCRIPT = "osascript was not found"
+INSTALL = "install "
 
 # The macOS route (v2 4; 10.15 v3). One `osascript -l JavaScript` run
 # through the one core with pipes, as any tool, bounded by
@@ -811,8 +838,8 @@ def linux_tool(environ, which):
             return name, None
     if not wanted:
         return None, "no display"
-    return None, "install " + " or ".join(LINUX_TOOLS[name].install
-                                          for name in wanted)
+    return None, INSTALL + " or ".join(LINUX_TOOLS[name].install
+                                       for name in wanted)
 
 
 def _linux_route(tool, png, errfile):

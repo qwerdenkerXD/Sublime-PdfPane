@@ -1909,9 +1909,11 @@ class Place:
             window.focus_view(self.view)
 
 
-#: The clipboard route, asked once per generation (design v4.1 10.4,
-#: 10.14): [] until asked, then [route or None]. A route() that raised is
-#: None, kept, so it is never asked again (row 5.13).
+#: The clipboard route and why there is none, asked once per generation
+#: (design v4.1 10.4, 10.14): [] until asked, then [(route, None)] or
+#: [(None, why)] -- one look, so the self-check's reason is the look the
+#: tabs use (review 10's F2). A route_status() that raised is (None, its
+#: error), kept, so it is never asked again (row 5.13).
 _ROUTE = []
 
 
@@ -1968,15 +1970,21 @@ def _drop_copy_job(viewer):
     held[2].kill_all(wait=0)
 
 
-def clipboard_route():
-    """clipboard.route(), once: total, cached."""
+def clipboard_route_status():
+    """clipboard.route_status(), once: total, cached (_ROUTE)."""
     if not _ROUTE:
         try:
-            found = clipboard.route()
-        except Exception:
-            found = None
+            found = clipboard.route_status()
+        except Exception as e:
+            found = (None, "looking for one failed (%s: %s)"
+                     % (type(e).__name__, e))
         _ROUTE.append(found)
     return _ROUTE[0]
+
+
+def clipboard_route():
+    """The route the tabs use, or None (clipboard_route_status)."""
+    return clipboard_route_status()[0]
 
 
 def pictures_possible(backend):

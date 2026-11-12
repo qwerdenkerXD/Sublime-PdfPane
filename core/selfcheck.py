@@ -358,10 +358,18 @@ def print_lines(back=None):
 
 def clipboard_lines():
     """Copy > Image's route and its status (design v4 S9, C14; v4.1 10.13):
-    the one the tabs use -- found once, cached -- and with none, why."""
-    route = V.clipboard_route()
-    why = None if route is not None else clipboard.route_status()[1]
-    return [clipboard.status_line(route, why)]
+    the one the tabs use -- found once, cached, with its reason -- and with
+    none, why. Then a look now: a route found since the start is said, as
+    the tabs see it only after a reload (review 10's F2). A look that
+    raises changes nothing."""
+    route, why = V.clipboard_route_status()
+    found = None
+    if route is None:
+        try:
+            found = clipboard.route_status()[0]
+        except Exception:
+            pass
+    return [clipboard.status_line(route, why, found)]
 
 
 def find_ui(windows=None):

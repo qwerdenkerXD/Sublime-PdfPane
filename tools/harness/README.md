@@ -433,8 +433,8 @@ job in flight — that is how the links race above was reproduced.
   command, viewer and MuPDF scan on copies of pictures.pdf: Image is shown
   over a picture with or without text in front; hidden on bare paper, on
   a page not yet scanned, on a FAILED page, under an MRC layer, with no
-  clipboard route (the clipboard module's own route() with the display
-  variables cleared), and on Poppler; in a far clone and one whose title
+  clipboard route (the clipboard module's own route_status() with the
+  display variables cleared), and on Poppler; in a far clone and one whose title
   line wraps, by the clone's own rows; in a locked tab's clone, hidden
   until the password opens it; and over a label the Copy submenu shows
   Word ... Paragraph and Image together, in his order. Where the scan must
@@ -452,7 +452,10 @@ job in flight — that is how the links race above was reproduced.
   page's state, the declined state's dialog (master's text, no line of
   ours), a `cp -p` (copied), the macOS baseline on the worker, a slow tool
   never stopped by a newer press, and a reload during the write (no line).
-  Row 12:
+  Row 1020 (review 10's F2, F3) is what `selfcheck.clipboard_lines()`
+  returns in each state of the route at the start and now -- the module's
+  own route_status() on a world the row makes: a platform, the tools
+  found, the session's variables, a `which` that raises. Row 12:
   `clipboard_guard.py` is armed in the harness, so a clipboard tool that is
   not one of the tests' fakes is refused before it runs (the real xclip and
   wl-copy reach his Windows clipboard under WSLg); `sublime.py` arms it for

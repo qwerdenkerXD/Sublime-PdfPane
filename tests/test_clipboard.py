@@ -1097,13 +1097,31 @@ class TestTheSelfcheckLine(unittest.TestCase):
                          "problems")
 
     def test_none_says_why(self):
-        for args, why in ((("linux",), "no display"),
-                          (("linux", ["DISPLAY"]), "install xclip (X11)"),
+        """A tool not found asks for a reload after installing one; no
+        display, or no route built, does not (review 10's F2)."""
+        for args, why in (((("linux", ["DISPLAY"]), "install xclip (X11)")),
                           (("darwin",), "osascript was not found")):
             self.assertEqual(
                 self.line(*args), "Copy \u25b8 Image: not available -- %s "
                 "(looked for once, at the start: reload PdfPane after "
                 "installing a tool)" % why)
+        self.assertEqual(self.line("linux"),
+                         "Copy \u25b8 Image: not available -- no display")
+        self.assertEqual(self.line("sunos5"), "Copy \u25b8 Image: not "
+                         "available -- not built for sunos5")
+
+    def test_found_since_the_start(self):
+        """Review 10's F2: none at the start, one found since -- named,
+        with the reload the tabs need to use it."""
+        for tool, variable, session in (("xclip", "DISPLAY", "X11"),
+                                        ("wl-copy", "WAYLAND_DISPLAY",
+                                         "Wayland")):
+            found = C.route_status("linux", which=lambda name: name,
+                                   environ={variable: ":0"})[0]
+            self.assertEqual(
+                C.status_line(None, "install whatever", found),
+                "Copy \u25b8 Image: not available -- found %s (%s) since "
+                "the start: reload PdfPane" % (tool, session))
 
 
 class FakeTools:

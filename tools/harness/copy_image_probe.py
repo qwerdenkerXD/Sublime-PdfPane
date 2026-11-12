@@ -23,7 +23,9 @@ scan's records once released.
 
 ROW is 3-11, row 6.ROW; 12 is review 6's C4, the clipboard guard armed in
 the harness; 801-818 are S8's rows 8.1-8.18 (the copy job), and 519, 521,
-523 its rows 5.19 (run()'s half), 5.21 and 5.23 (design v4.1 10.15 v3). Row 6.1 and 6.2 are test_wiring's (the entry, its
+523 its rows 5.19 (run()'s half), 5.21 and 5.23 (design v4.1 10.15 v3);
+901-940 review 9's races (9.01-9.40), and 1001-1099 review 10's rows
+(10.1-10.99): the held line across a plugin reload, the self-check's line. Row 6.1 and 6.2 are test_wiring's (the entry, its
 place, its signatures; UNITS <-> the submenu). What a click on Image does
 is S7 and S8's.
 """
@@ -1513,6 +1515,129 @@ def _():
         world_off()
 
 
+# ------------------------------------- S9: the self-check's line (review 10)
+#
+# Review 10's F2 and F3: what selfcheck.clipboard_lines() RETURNS, for each
+# state of the route at the start and now. The route is the clipboard
+# module's own route_status() asked on a world of the row's making -- the
+# platform, the tools `which` finds (or a which that raises), the session's
+# variables -- never this machine's, and never a write. The start's look is
+# the tabs' (V.clipboard_route_status(), cached); the self-check runs
+# after the world has moved on. Each line is written out here, never
+# computed by the code under test. Reverts: lines empty; the live route
+# read in the cache's place; the cached reason replaced by a look now.
+
+class World:
+    """What route_status() sees: a platform, the tools found, the session's
+    variables, and whether `which` raises."""
+
+    def __init__(self, platform="linux", tools=(), variables=(),
+                 raises=False, load=None):
+        self.set(platform, tools, variables, raises, load)
+
+    def set(self, platform="linux", tools=(), variables=(), raises=False,
+            load=None):
+        self.platform, self.tools = platform, set(tools)
+        self.environ = {name: ":0" for name in variables}
+        self.raises, self.load = raises, load
+
+    def which(self, name):
+        if self.raises:
+            raise OSError("which broke")
+        return "/usr/bin/" + name if name in self.tools else None
+
+    def __call__(self):
+        return sublime.REAL_ROUTE[0](self.platform, self.load, self.which,
+                                     self.environ)
+
+
+def self_check_lines(start, now):
+    """clipboard_lines() after the tabs' look at `start` (a World's
+    arguments) and the world moved to `now`; or the raise, as a string."""
+    import importlib
+    world = World(**start)
+    with route_is(world):
+        V.clipboard_route_status()                  # the tabs' look
+        world.set(**now)
+        selfcheck = importlib.import_module("PdfPane.core.selfcheck")
+        try:
+            return selfcheck.clipboard_lines()
+        except Exception as e:
+            return "RAISES %r" % e
+
+
+def windows_dlls():
+    import ctypes
+    from unittest import mock
+    return ctypes, mock.MagicMock(), mock.MagicMock()
+
+
+def no_dlls():
+    raise OSError("no user32")
+
+
+IMAGE = "Copy ▸ Image: "
+UNTESTED = " -- untested so far, please report problems"
+TAIL = " (looked for once, at the start: reload PdfPane after installing a tool)"
+X11 = dict(tools=["xclip"], variables=["DISPLAY"])
+SELF_CHECK_STATES = [
+    ("xclip, X11", X11, X11,
+     IMAGE + "Linux clipboard via xclip (X11)" + UNTESTED),
+    ("wl-copy, Wayland", dict(tools=["wl-copy"], variables=["WAYLAND_DISPLAY"]),
+     dict(tools=["wl-copy"], variables=["WAYLAND_DISPLAY"]),
+     IMAGE + "Linux clipboard via wl-copy (Wayland)" + UNTESTED),
+    ("both variables, both tools",
+     dict(tools=["xclip", "wl-copy"], variables=["DISPLAY", "WAYLAND_DISPLAY"]),
+     dict(tools=["xclip", "wl-copy"], variables=["DISPLAY", "WAYLAND_DISPLAY"]),
+     IMAGE + "Linux clipboard via xclip (X11)" + UNTESTED),
+    ("both variables, only wl-copy",
+     dict(tools=["wl-copy"], variables=["DISPLAY", "WAYLAND_DISPLAY"]),
+     dict(tools=["wl-copy"], variables=["DISPLAY", "WAYLAND_DISPLAY"]),
+     IMAGE + "Linux clipboard via wl-copy (Wayland)" + UNTESTED),
+    ("no display", dict(tools=["xclip"]), dict(tools=["xclip"]),
+     IMAGE + "not available -- no display"),
+    ("no tool", dict(variables=["DISPLAY"]), dict(variables=["DISPLAY"]),
+     IMAGE + "not available -- install xclip (X11)" + TAIL),
+    ("a tool installed since the start", dict(variables=["DISPLAY"]), X11,
+     IMAGE + "not available -- found xclip (X11) since the start: reload "
+     "PdfPane"),
+    ("the tool removed since the start", X11, dict(variables=["DISPLAY"]),
+     IMAGE + "Linux clipboard via xclip (X11)" + UNTESTED),
+    ("which raises at the start", dict(X11, raises=True), X11,
+     IMAGE + "not available -- found xclip (X11) since the start: reload "
+     "PdfPane"),
+    ("which raises at the start and now", dict(X11, raises=True),
+     dict(X11, raises=True),
+     IMAGE + "not available -- looking for one failed (OSError: which "
+     "broke)"),
+    ("which raises now", dict(variables=["DISPLAY"]),
+     dict(X11, raises=True),
+     IMAGE + "not available -- install xclip (X11)" + TAIL),
+    ("macOS", dict(platform="darwin", tools=["osascript"]),
+     dict(platform="darwin", tools=["osascript"]),
+     IMAGE + "macOS pasteboard via osascript" + UNTESTED),
+    ("macOS, no osascript", dict(platform="darwin"), dict(platform="darwin"),
+     IMAGE + "not available -- osascript was not found" + TAIL),
+    ("Windows", dict(platform="win32", load=windows_dlls),
+     dict(platform="win32", load=windows_dlls),
+     IMAGE + "Windows clipboard"),
+    ("Windows, its DLLs not loaded", dict(platform="win32", load=no_dlls),
+     dict(platform="win32", load=no_dlls),
+     IMAGE + "not available -- the Windows clipboard could not be loaded "
+     "(OSError: no user32)"),
+    ("another platform", dict(platform="sunos5"), dict(platform="sunos5"),
+     IMAGE + "not available -- not built for sunos5"),
+]
+
+
+@row(1020)
+def _():
+    for label, start, now, line in SELF_CHECK_STATES:
+        got = self_check_lines(start, now)
+        check("row 10.20 the self-check's line: %s" % label, got == [line],
+              repr(got))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
@@ -1529,7 +1654,8 @@ for number in sorted(ROWS):
             "6.%d" % number if number < 100 else
             "5.%d" % (number - 500) if number < 600 else
             "8.%d" % (number - 800) if number < 900 else
-            "9.%02d" % (number - 900)), False, repr(e))
+            "9.%02d" % (number - 900) if number < 1000 else
+            "10.%d" % (number - 1000)), False, repr(e))
     for viewer in list(V.VIEWERS.values()):
         viewer.close()
 print()
