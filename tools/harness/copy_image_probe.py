@@ -28,6 +28,7 @@ place, its signatures; UNITS <-> the submenu). What a click on Image does
 is S7 and S8's.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -47,6 +48,27 @@ with open(_MODEL, encoding="utf-8") as _fh:
         "# ------------------------------------------------------------------- run\n")[0]
 exec(compile(_SOURCE, _MODEL, "exec"))
 ROWS.clear()
+
+# A closed view answers as the real one does (measured, sublime-phantom-facts
+# "A closed view object": its buffer_id is 0): its buffer has no views, so
+# no code may find a closed tab's clone through it (review 9's C2).
+_open_buffer = View.buffer
+
+
+def _buffer_of(self):
+    if self.valid:
+        return _open_buffer(self)
+
+    class _NoBuffer:
+        def views(self):
+            return []
+
+        def id(self):
+            return 0
+    return _NoBuffer()
+
+
+View.buffer = _buffer_of
 
 import PdfPane.core.pictures as pictures        # noqa: E402
 
@@ -1185,6 +1207,312 @@ def _():
           repr(STATUS[said:]))
 
 
+# ------------------------------------------- S8: the job's races (review 9)
+#
+# The reviewer's races, rows of ours (review 9's C1, C2, T2, T3, T5 and
+# 8.8's real reload): a press in another document, a close and a plugin
+# reload at each step of a job, our own save during it, the declined
+# state's Reload onto a cut file. The clipboard stub here models the
+# routes' own token check: asked before the write takes effect, CANCELLED
+# if the job is no longer current; a Gate holds the write before that check
+# or after it.
+
+CLIP = []           # what the stub's clipboard holds: (sha of png, size)
+WRITES = []         # every write that took effect
+
+
+def wait_raw(pred, seconds=30):
+    """Wait WITHOUT draining the UI queue, so a posted callback stays
+    queued."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.005)
+    return False
+
+
+def written(png):
+    with open(png, "rb") as fh:
+        data = fh.read()
+    CLIP[:] = [(hashlib.sha1(data).hexdigest()[:10], png_size(data))]
+    WRITES.append(CLIP[0])
+    return result("WRITTEN")
+
+
+def plain(png, pam, baseline, current=None):
+    if current is not None and not current():
+        return result("CANCELLED")
+    return written(png)
+
+
+class Gate:
+    """A write held before the token check (`before`) or after it."""
+
+    def __init__(self, block="after"):
+        self.block = block
+        self.entered, self.leave = threading.Event(), threading.Event()
+
+    def __call__(self, png, pam, baseline, current=None):
+        self.entered.set()
+        if self.block == "before":
+            self.leave.wait(20)
+        if current is not None and not current():
+            return result("CANCELLED")
+        if self.block == "after":
+            self.leave.wait(20)
+        return written(png)
+
+
+def fresh():
+    del CLIP[:]
+    del WRITES[:]
+
+
+def to_plain():
+    sublime.ROUTE[0] = sublime.FakeRoute(plain)
+    del V._ROUTE[:]
+
+
+def full_clone(name):
+    path, view, viewer, other = cloned_tab(name)
+    wait_for(lambda: len(viewer.pictures) == N_PAGES
+             and viewer.index_state == "complete", 120)
+    return path, view, viewer, other
+
+
+@row(901)
+def _():
+    # A in its write, before its token check, then a press in B: A's write
+    # answers CANCELLED, and A's held line comes down (U2). Reverts: the
+    # write's token check not passed from the viewer (one more write); the
+    # held line left up on a silent end (review 9's C1).
+    fresh()
+    _pa, a, va = scanned_tab("a 901.pdf")
+    _pb, b, vb = scanned_tab("b 901.pdf")
+    gate = Gate(block="before")
+    with route_is(sublime.FakeRoute(gate)):
+        click(a, press(va, a, *UPRIGHT))
+        wait_for(gate.entered.is_set, 30)
+        held = sync_line(a)
+        to_plain()
+        click(b, press(vb, b, PAGE_FORMATS, 120.0, 182.0))
+        gate.leave.set()
+        settled_copy(b, 30)
+        run_for(6000)
+    check("row 9.01 A's write cancelled by B's press: A's held line down",
+          held == V.COPYING_LINE and sync_line(a) != V.COPYING_LINE,
+          repr(sync_line(a)))
+    check("row 9.01 one write, B's (16 x 16)",
+          [w[1] for w in WRITES] == [(16, 16)], repr(WRITES))
+
+
+@row(902)
+def _():
+    # A's write past its check (it writes), B pressed meanwhile: A says
+    # nothing (R1), and its held line does not stay up. Revert: the silent
+    # end leaves it.
+    fresh()
+    _pa, a, va = scanned_tab("a 902.pdf")
+    _pb, b, vb = scanned_tab("b 902.pdf")
+    gate = Gate(block="after")
+    with route_is(sublime.FakeRoute(gate)):
+        click(a, press(va, a, *UPRIGHT))
+        wait_for(gate.entered.is_set, 30)
+        to_plain()
+        click(b, press(vb, b, PAGE_FORMATS, 120.0, 182.0))
+        settled_copy(b, 30)
+        gate.leave.set()
+        settled_copy(a, 30)
+        run_for(6000)
+    check("row 9.02 A wrote after B's press: A says nothing, its held line "
+          "down", sync_line(a) != V.COPYING_LINE and len(WRITES) == 2,
+          repr((sync_line(a), WRITES)))
+
+
+@row(911)
+def _():
+    # The paint done, its check queued, then the tab closed: no write, no
+    # folder left, the clone's (the heir's) held line down -- with a closed
+    # view answering no buffer (C2).
+    fresh()
+    path, view, viewer, other = full_clone("close 911.pdf")
+    with route_is(sublime.FakeRoute(plain)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_raw(lambda: not copy_threads(), 30)
+        close(view)
+        sublime.drain()
+        run_for(300)
+    check("row 9.11 check queued, closed: no write, no folder, the heir's "
+          "line down", WRITES == [] and copy_folders() == []
+          and sync_line(other) != V.COPYING_LINE,
+          repr((WRITES, copy_folders(), sync_line(other))))
+
+
+@row(912)
+def _():
+    # During the write, before its check, the tab closed with a clone open:
+    # no write, the heir's line down.
+    fresh()
+    path, view, viewer, other = full_clone("close 912.pdf")
+    gate = Gate(block="before")
+    with route_is(sublime.FakeRoute(gate)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_for(gate.entered.is_set, 30)
+        close(view)
+        gate.leave.set()
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(300)
+    check("row 9.12 closed in the write before its check: no write, the "
+          "heir's line down", WRITES == [] and sync_line(other)
+          != V.COPYING_LINE, repr((WRITES, sync_line(other))))
+
+
+@row(913)
+def _():
+    # During the write, past its check, the tab closed with a clone open:
+    # the write happens, nothing said (R1), the heir's line down. Revert:
+    # the silent end leaves it.
+    fresh()
+    path, view, viewer, other = full_clone("close 913.pdf")
+    gate = Gate(block="after")
+    with route_is(sublime.FakeRoute(gate)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_for(gate.entered.is_set, 30)
+        close(view)
+        gate.leave.set()
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(6000)
+    check("row 9.13 closed past the write's check: one write, the heir's "
+          "line down", len(WRITES) == 1 and sync_line(other)
+          != V.COPYING_LINE, repr(sync_line(other)))
+
+
+@row(914)
+def _():
+    # The write done, its line queued, then the tab closed with a clone:
+    # the heir's line down. Revert: say()'s silent end leaves it.
+    fresh()
+    path, view, viewer, other = full_clone("close 914.pdf")
+    with route_is(sublime.FakeRoute(plain)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_raw(lambda: not copy_threads(), 30)
+        sublime.drain()                         # the check: the write starts
+        wait_raw(lambda: not copy_threads(), 30)
+        close(view)
+        run_for(6000)
+    check("row 9.14 written, then closed: the heir's line down",
+          len(WRITES) == 1 and sync_line(other) != V.COPYING_LINE,
+          repr(sync_line(other)))
+
+
+@row(916)
+def _():
+    # Two presses in one tab, the first mid-paint: the first, cancelled,
+    # leaves the second's held line standing -- its erase is its own line's
+    # only (sync_status_gen). Revert: the erase ignores the generation.
+    fresh()
+    path, view, viewer = scanned_tab("own line 916.pdf")
+    slow = Slow(seconds=5.0, first_only=False)
+    with route_is(sublime.FakeRoute(plain)), painting(slow):
+        click(view, press(viewer, view, *UPRIGHT))
+        slow.started.wait(10)
+        slow.started.clear()
+        click(view, press(viewer, view, *UPRIGHT))
+        slow.started.wait(10)
+        ended = wait_for(lambda: slow.stopped is not None, 10)
+        run_for(500)                        # the first job's erase, queued
+        held = sync_line(view)
+    settled_copy(view, 30)
+    check("row 9.16 the plant: the first job was killed by the second press",
+          ended, repr(slow.stopped))
+    check("row 9.16 the cancelled first job leaves the second's held line",
+          held == V.COPYING_LINE, repr(held))
+
+
+@row(922)
+def _():
+    # 8.8 by a real plugin reload: the final line queued after WRITTEN, then
+    # the reload: the copied line said in K-8's place.
+    fresh()
+    path, view, viewer = scanned_tab("reload 922.pdf")
+    with route_is(sublime.FakeRoute(plain)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_raw(lambda: not copy_threads(), 30)
+        sublime.drain()                     # the check: the write starts
+        wait_raw(lambda: not copy_threads(), 30)
+        said = len(STATUS)
+        reloaded(922, "vouched", "314")
+        run_for(300)
+    check("row 8.8 a real reload after the write, its line queued: the "
+          "copied line, never K-8", len(WRITES) == 1
+          and "PdfPane: copied the image (64 x 48 px)" in STATUS[said:]
+          and V.sublime.LATE not in STATUS[said:], repr(STATUS[said:]))
+
+
+@row(931)
+def _():
+    # Our own save (ctrl+s) during the paint: kept_read's "again" copies
+    # once more, once: one write, no changed line. Revert: no rerun.
+    fresh()
+    path, view, viewer = scanned_tab("save 931.pdf")
+    mark(viewer)
+    slow = Slow(seconds=1.5)
+    with route_is(sublime.FakeRoute(plain)), painting(slow):
+        click(view, press(viewer, view, *UPRIGHT))
+        slow.started.wait(10)
+        ctrl_s(view)
+        settled_copy(view, 30)
+        run_for(300)
+    check("row 9.31 our own save mid-paint: copied once, no changed line",
+          len(WRITES) == 1 and sync_line(view)
+          == "PdfPane: copied the image (64 x 48 px)", repr(sync_line(view)))
+
+
+@row(940)
+def _():
+    # 8.17 (b): the declined state, Copy > Image, Reload, and the file cut
+    # at the reload: master's failure line only, the old document shown,
+    # the state changed, the stub never called.
+    fresh()
+    path, view, viewer = scanned_tab("declined cut 940.pdf")
+    event = press(viewer, view, *UPRIGHT)
+    world_on()
+    try:
+        viewer.view.settings().set("pdf_pane_reload_on_change", False)
+        replaced(path, PICTURES)
+        tick(viewer)
+        with open(path, "rb") as fh:
+            data = fh.read()
+        stamp = os.path.getmtime(path) + 30
+        with open(path + ".cut", "wb") as fh:
+            fh.write(data[:len(data) // 3] + b"\n%%EOF\n")
+        os.utime(path + ".cut", (stamp, stamp))
+        os.replace(path + ".cut", path)
+        tick(viewer)
+        check("row 8.17 (b) the plant: declined, the file cut",
+              viewer.disk[0] == V.declined.CHANGED, repr(viewer.disk))
+        with route_is(sublime.FakeRoute(plain)):
+            del ASKED[:]
+            ANSWERS[:] = [True]
+            said = len(STATUS)
+            click(view, event)
+            run_for(3000)
+            wait_for(lambda: viewer.disk[0] != V.declined.RELOADING, 30)
+            settled_copy(view)
+            run_for(1000)
+        now = V.for_view(view)
+        check("row 8.17 (b) a cut file at the Reload: still declined, no "
+              "write, no line of Copy > Image's", now is not None
+              and now.disk[0] == V.declined.CHANGED and WRITES == []
+              and now.n_pages() == N_PAGES    # the old document shown
+              and "image" not in (sync_line(view) or "")
+              and not any("image" in line for line in STATUS[said:]),
+              repr((sync_line(view), STATUS[said:])))
+    finally:
+        world_off()
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
@@ -1200,7 +1528,8 @@ for number in sorted(ROWS):
         check("row %s ran to its end" % (
             "6.%d" % number if number < 100 else
             "5.%d" % (number - 500) if number < 600 else
-            "8.%d" % (number - 800)), False, repr(e))
+            "8.%d" % (number - 800) if number < 900 else
+            "9.%02d" % (number - 900)), False, repr(e))
     for viewer in list(V.VIEWERS.values()):
         viewer.close()
 print()

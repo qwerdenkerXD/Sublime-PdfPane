@@ -3540,6 +3540,9 @@ class TestTheRetiredGeneration(unittest.TestCase):
             ("pdfpane.py", "sublime.set_timeout"),   # Copy as text's _show
             ("pdfpane.py", "sublime.set_timeout"),   # export: its own line
             ("selfcheck.py", "V.with_backend"),
+            # Copy > Image's cancelled job: its erase says K-8 if this
+            # generation stops first (nothing was copied).
+            ("viewer.py", "self._copy_erase"),
             ("viewer.py", "self._post"),             # the index's re-pick
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),

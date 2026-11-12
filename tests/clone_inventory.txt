@@ -456,7 +456,7 @@ core/viewer.py:3674	Viewer._run	timer.any	lambda g=gen, w=width, iv=invert, t=ti
 core/viewer.py:3721	Viewer._offer_scan	timer.any	self._wake_scan	N	the buffer's scan job: wakes the text worker, bound to no view (design v4 3.8)
 core/viewer.py:5423	Viewer._copy_paint	timer.any	check	N	the copy job's: one job for the process, bound to its Viewer and its token, no view (design v4 3.5, 3.8)
 core/viewer.py:5474	Viewer._copy_ends	timer.any	say	N	the copy job's: one job for the process, bound to its Viewer and its token, no view (design v4 3.5, 3.8)
-core/viewer.py:5496	Viewer._copy_cancelled	timer.any	erase	N	the copy job's: one job for the process, bound to its Viewer and its token, no view (design v4 3.5, 3.8)
+core/viewer.py:5496	Viewer._copy_erase	timer.any	erase	N	the copy job's: one job for the process, bound to its Viewer and its token, no view (design v4 3.5, 3.8)
 core/viewer.py:5501	Viewer._copy_views	x.view	place.view	B	every view of the buffer: the copy's held line was said on all of them, and comes down from all (design v4 3.6, v4.1 U2)
 core/viewer.py:3728	Viewer.deliver	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3918	Viewer._run_text	timer.any	lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error: s	N	not bound to a view (a window, the generation, a job, a search generation)

@@ -5441,7 +5441,9 @@ class Viewer:
             copied.release()
         if not self._copy_live(token) or \
                 result.kind == clipboard.Result.CANCELLED:
-            return
+            # Superseded or closed since: nothing said (R1), but the held
+            # line comes down (review 9's C1).
+            return self._copy_erase(held)
         self._copy_ends(token, held, result, size=copied.size,
                         scaled=copied.scaled, began=True)
 
@@ -5465,7 +5467,8 @@ class Viewer:
             if not self._copy_live(token):
                 # Superseded or closed since: a write that began says
                 # nothing (R1); one that did not comes down quietly.
-                return None if began else self._copy_cancelled(held)
+                return self._copy_erase(held) if began \
+                    else self._copy_cancelled(held)
             with _COPY_GUARD:
                 if _COPY_SLOT[0] is not None and _COPY_SLOT[0][1] == token:
                     _COPY_SLOT[0] = None
@@ -5474,13 +5477,19 @@ class Viewer:
         sublime.set_timeout(say, 0, late_line=late)
 
     def _copy_cancelled(self, held):
-        """A job that ended before its write: its held line comes down from
-        every view of the buffer, the heir's included, if no line has
-        replaced it (U2) -- on the UI thread; once this generation has
-        stopped, K-8 instead: nothing was copied (U2, 5.23)."""
+        """A job that ended before its write: its held line comes down
+        (_copy_erase); once this generation has stopped, K-8 instead:
+        nothing was copied (U2, 5.23)."""
         if sublime.retired:
             return sublime.say_late()
+        self._copy_erase(held, late_line=True)
 
+    def _copy_erase(self, held, late_line=False):
+        """The job's held line comes down from every view of the buffer,
+        the heir's included, if no line has replaced it (U2), on the UI
+        thread. A job that ended inside or after its write says nothing
+        else (R1), so it passes no late line: K-8's "nothing changed" would
+        be false for it (review 9's C1)."""
         def erase():
             if self.sync_status_gen != held:
                 return
@@ -5493,16 +5502,17 @@ class Viewer:
                         view.erase_status("pdfpane_sync")
                 except Exception:
                     pass
-        sublime.set_timeout(erase, 0, late_line=True)
+        sublime.set_timeout(erase, 0, late_line=late_line)
 
     def _copy_views(self):
         """The views the held line was said on, and every view of the
-        buffer still open beside them."""
+        buffer still open beside them -- found from the windows by the
+        buffer's key, as _erase_through_the_buffer finds them: a closed
+        view's buffer is no buffer any more (its buffer_id is 0, measured),
+        so a closed tab cannot be asked for its clone (review 9's C2)."""
         views = [place.view for place in self.live_places()]
-        for view in list(views):
-            for other in buffer_views(view):
-                if other not in views and other.is_valid():
-                    views.append(other)
+        views += [other for other in live_views(self._shared_key)
+                  if other not in views]
         return [view for view in views if view.is_valid()]
 
     def copy_page_text(self, page=None):
