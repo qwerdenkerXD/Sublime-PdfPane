@@ -661,9 +661,10 @@ class TestThePlatformWords(unittest.TestCase):
 
 class TestTheOpenList(unittest.TestCase):
     """docs/VERIFY.md is the open list only (his rule): a ticked box leaves
-    it in the same turn, so none is ticked; and the [rig] header's count is
-    the open [rig] boxes', the dev rig's [dev rig] ones apart (review 10's
-    F9: the dev rig's Copy > Image jobs, run, left the list)."""
+    it in the same turn, so none is ticked; and the header's counts are the
+    open boxes', the frozen rig's [rig] and the dev rig's [dev rig] each
+    (review 10's F9: the dev rig's Copy > Image jobs, run, left the list;
+    review 11's C2: J6's arm on pgfmanual, not run, is back)."""
 
     def test_no_box_is_ticked(self):
         ticked = [line for line in _read("docs/VERIFY.md").splitlines()
@@ -679,6 +680,16 @@ class TestTheOpenList(unittest.TestCase):
         boxes = [line for line in text.splitlines()
                  if line.startswith("- [ ]") and "[rig]" in line]
         self.assertEqual(int(said.group(1)), len(boxes))
+
+    def test_the_dev_rig_count(self):
+        text = _read("docs/VERIFY.md")
+        said = re.search(r"Boxes marked \[dev rig\] are the dev rig's"
+                         r"[^:]*:\s+(\d+) are\s+open", text)
+        self.assertIsNotNone(said)
+        boxes = [line for line in text.splitlines()
+                 if line.startswith("- [ ] [dev rig]")]
+        self.assertEqual(int(said.group(1)), len(boxes))
+        self.assertTrue(any("J6 on pgfmanual" in line for line in boxes))
 
 
 class TestTheIndexingRow(unittest.TestCase):
