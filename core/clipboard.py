@@ -274,16 +274,18 @@ def status_line(route, why, found=None):
     """The self-check's line for Copy > Image's route (design v4 S9, C14;
     v4.1 10.13): which clipboard it writes, and how far that is tested --
     or, with no route, why there is none. The route is found once, at the
-    start (C7), so a tool installed since is seen after PdfPane is
-    reloaded: where the reason is a tool not found, the line says so, and
-    `found`, a route a look since has found, is named with the reload it
-    needs (review 10's F2)."""
+    start (C7), when this generation's modules are imported, so a tool
+    installed since is seen after a restart of Sublime -- PdfPane: Reload
+    re-reads a document and leaves the route as it is (review 11's C1):
+    where the reason is a tool not found, the line says so, and `found`, a
+    route a look since has found, is named with the restart it needs
+    (review 10's F2)."""
     if route is None and found is not None:
         return ("Copy \u25b8 Image: not available -- found %s since the "
-                "start: reload PdfPane" % _route_name(found))
+                "start: restart Sublime" % _route_name(found))
     if route is None and _a_tool_missing(why):
         return ("Copy \u25b8 Image: not available -- %s (looked for once, at "
-                "the start: reload PdfPane after installing a tool)" % why)
+                "the start: restart Sublime after installing a tool)" % why)
     if route is None:
         return "Copy \u25b8 Image: not available -- %s" % why
     if route.name == "windows":
@@ -308,7 +310,7 @@ def _route_name(route):
 
 
 def _a_tool_missing(why):
-    """Is `why` a tool not found -- one an install and a reload answer?
+    """Is `why` a tool not found -- one an install and a restart answer?
     macOS's osascript, or linux_tool's "install ..."; not "no display",
     nor a platform with none built."""
     return why == NO_OSASCRIPT or why.startswith(INSTALL)
@@ -603,7 +605,7 @@ REASON_CHARS = 200
 #: The macOS tool: what is run (a constant, so a test runs a fake one
 #: through the real core), and the name its lines say.
 OSASCRIPT = MAC_TOOL = "osascript"
-#: The two reasons that are a tool not found (status_line's reload tail).
+#: The two reasons that are a tool not found (status_line's restart tail).
 NO_OSASCRIPT = "osascript was not found"
 INSTALL = "install "
 

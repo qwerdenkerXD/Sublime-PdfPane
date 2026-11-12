@@ -1783,7 +1783,8 @@ def no_dlls():
 
 IMAGE = "Copy ▸ Image: "
 UNTESTED = " -- untested so far, please report problems"
-TAIL = " (looked for once, at the start: reload PdfPane after installing a tool)"
+TAIL = (" (looked for once, at the start: restart Sublime after installing "
+        "a tool)")
 X11 = dict(tools=["xclip"], variables=["DISPLAY"])
 SELF_CHECK_STATES = [
     ("xclip, X11", X11, X11,
@@ -1804,13 +1805,13 @@ SELF_CHECK_STATES = [
     ("no tool", dict(variables=["DISPLAY"]), dict(variables=["DISPLAY"]),
      IMAGE + "not available -- install xclip (X11)" + TAIL),
     ("a tool installed since the start", dict(variables=["DISPLAY"]), X11,
-     IMAGE + "not available -- found xclip (X11) since the start: reload "
-     "PdfPane"),
+     IMAGE + "not available -- found xclip (X11) since the start: restart "
+     "Sublime"),
     ("the tool removed since the start", X11, dict(variables=["DISPLAY"]),
      IMAGE + "Linux clipboard via xclip (X11)" + UNTESTED),
     ("which raises at the start", dict(X11, raises=True), X11,
-     IMAGE + "not available -- found xclip (X11) since the start: reload "
-     "PdfPane"),
+     IMAGE + "not available -- found xclip (X11) since the start: restart "
+     "Sublime"),
     ("which raises at the start and now", dict(X11, raises=True),
      dict(X11, raises=True),
      IMAGE + "not available -- looking for one failed (OSError: which "

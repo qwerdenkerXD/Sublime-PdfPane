@@ -1103,7 +1103,7 @@ class TestTheSelfcheckLine(unittest.TestCase):
                           (("darwin",), "osascript was not found")):
             self.assertEqual(
                 self.line(*args), "Copy \u25b8 Image: not available -- %s "
-                "(looked for once, at the start: reload PdfPane after "
+                "(looked for once, at the start: restart Sublime after "
                 "installing a tool)" % why)
         self.assertEqual(self.line("linux"),
                          "Copy \u25b8 Image: not available -- no display")
@@ -1121,7 +1121,7 @@ class TestTheSelfcheckLine(unittest.TestCase):
             self.assertEqual(
                 C.status_line(None, "install whatever", found),
                 "Copy \u25b8 Image: not available -- found %s (%s) since "
-                "the start: reload PdfPane" % (tool, session))
+                "the start: restart Sublime" % (tool, session))
 
 
 class FakeTools:
