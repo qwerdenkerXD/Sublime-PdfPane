@@ -266,8 +266,15 @@ def route_status(platform=None, load=None, which=None, environ=None):
         ctypes, user32, kernel32 = (load or _load_windows)()
         return WindowsRoute(ctypes, user32, kernel32), None
     except Exception as e:
-        return None, ("the Windows clipboard could not be loaded (%s: %s)"
-                      % (type(e).__name__, e))
+        return None, ("the Windows clipboard could not be loaded (%s)"
+                      % error_text(e))
+
+
+def error_text(e):
+    """An exception as a reason says it: its name, and ": its message" only
+    when it has one -- never a dangling ": " (review 11's R11-8, review
+    12's F3)."""
+    return type(e).__name__ + (": %s" % e if str(e) else "")
 
 
 def status_line(route, why, found=None):
@@ -720,7 +727,7 @@ def _osascript(args):
             CLIPBOARD_TOOL_TIMEOUT)
     except OSError as e:
         return None, "", ("could not start %s (%s)" % (
-            MAC_TOOL, _cut("%s: %s" % (type(e).__name__, e))))
+            MAC_TOOL, _cut(error_text(e))))
     if how == "timeout":
         return rc, "", "%s did not finish within %g s" % (
             MAC_TOOL, CLIPBOARD_TOOL_TIMEOUT)
@@ -862,7 +869,7 @@ def _linux_route(tool, png, errfile):
             session=True).collect(CLIPBOARD_TOOL_TIMEOUT)
     except OSError as e:
         return None, "could not start %s (%s)" % (
-            tool, _cut("%s: %s" % (type(e).__name__, e)))
+            tool, _cut(error_text(e)))
     if how == "timeout":
         return rc, "%s did not finish within %g s" % (
             tool, CLIPBOARD_TOOL_TIMEOUT)

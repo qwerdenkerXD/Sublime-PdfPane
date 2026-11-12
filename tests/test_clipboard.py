@@ -1067,6 +1067,32 @@ class TestWhereTheBaselineIsRead(unittest.TestCase):
         self.assertIsNone(C.XclipRoute().sequence())
 
 
+class TestAnErrorWithNoMessage(unittest.TestCase):
+    """Review 12's F3: an exception with no message is said by its name
+    alone, never with a dangling ": " -- the Windows load, and a macOS or
+    Linux tool that cannot start (its _Started raising, so nothing runs)."""
+
+    def test_the_text(self):
+        self.assertEqual(C.error_text(OSError()), "OSError")
+        self.assertEqual(C.error_text(OSError("gone")), "OSError: gone")
+
+    def test_windows_cannot_load(self):
+        def broken():
+            raise OSError()
+        self.assertEqual(C.route_status("win32", broken)[1],
+                         "the Windows clipboard could not be loaded "
+                         "(OSError)")
+
+    def test_a_tool_that_cannot_start(self):
+        with mock.patch.object(C.renderer, "_Started",
+                               side_effect=OSError()):
+            self.assertEqual(C._osascript([])[2],
+                             "could not start osascript (OSError)")
+            if sys.platform != "win32":
+                self.assertEqual(C._linux_route("xclip", "/x.png", "/x.err"),
+                                 (None, "could not start xclip (OSError)"))
+
+
 class TestTheSelfcheckLine(unittest.TestCase):
     """Design v4 S9 (C14), v4.1 10.13: the self-check prints the route and
     its status -- Windows' as tested, macOS's and Linux's as untested so

@@ -1976,10 +1976,8 @@ def clipboard_route_status():
         try:
             found = clipboard.route_status()
         except Exception as e:
-            # Its name, and its message when it has one (review 11's R11-8).
-            error = type(e).__name__ + (": %s" % e if str(e) else "")
             found = (None, "looking for a clipboard tool failed (%s)"
-                     % error)
+                     % clipboard.error_text(e))
         _ROUTE.append(found)
     return _ROUTE[0]
 
