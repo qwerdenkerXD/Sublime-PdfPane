@@ -853,6 +853,23 @@ class TestTheMacRoute(unittest.TestCase):
         self.assertEqual(result.kind, C.Result.FAILED)
         self.assertEqual(fake.runs(), [])
 
+    def test_a_superseded_job_writes_nothing(self):
+        """Review 5's F3: the newer press's job writes first; the older
+        job, superseded, reaches its write after it and must not write --
+        no run, our own count left as the newer write set it."""
+        fake = FakeOsascript(self, "echo OK 9")
+        tokens = {"older": 1, "newer": 2}
+        current = [2]
+        newer = C.MacRoute().write("/x y/b.png", None, 7,
+                                   lambda: current[0] == tokens["newer"])
+        older = C.MacRoute().write("/x y/a.png", None, 7,
+                                   lambda: current[0] == tokens["older"])
+        self.assertEqual(newer.kind, C.Result.WRITTEN)
+        self.assertEqual(older.kind, C.Result.CANCELLED)
+        self.assertIsNone(older.line)
+        self.assertEqual(fake.runs(), ["3 /x y/b.png 7 "])
+        self.assertEqual(C._OURS[0], 9)
+
     def test_one_write_at_a_time(self):
         """The clipboard slot (10.15's class 3): a second write while ours
         runs is told busy, and runs nothing."""
@@ -1179,6 +1196,17 @@ class TestTheLinuxCopy(_Linux):
         time.sleep(0.3)
         self.assertTrue(alive(server["pid"]), state(server["pid"]))
         self.assertEqual(server["sha"], tools.sha)
+
+    def test_a_superseded_job_writes_nothing(self):
+        """Review 5's F3, on Linux's twin of the check: the older job,
+        superseded, reaches its write after the newer one's and runs
+        nothing."""
+        tools = FakeTools(self)
+        newer = C.XclipRoute().write(tools.png, None, None, lambda: True)
+        older = C.XclipRoute().write(tools.png, None, None, lambda: False)
+        self.assertEqual(newer.kind, C.Result.WRITTEN)
+        self.assertEqual(older.kind, C.Result.CANCELLED)
+        self.assertEqual(len(tools.records("launcher")), 1)
 
     def test_never_on_windows(self):
         """G3: the Linux route refuses to run on win32."""
