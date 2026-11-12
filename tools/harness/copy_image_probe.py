@@ -1435,21 +1435,34 @@ def _():
 @row(922)
 def _():
     # 8.8 by a real plugin reload: the final line queued after WRITTEN, then
-    # the reload: the copied line said in K-8's place.
-    fresh()
-    path, view, viewer = scanned_tab("reload 922.pdf")
-    with route_is(sublime.FakeRoute(plain)):
-        click(view, press(viewer, view, *UPRIGHT))
-        wait_raw(lambda: not copy_threads(), 30)
-        sublime.drain()                     # the check: the write starts
-        wait_raw(lambda: not copy_threads(), 30)
-        said = len(STATUS)
-        reloaded(922, "vouched", "314")
-        run_for(300)
-    check("row 8.8 a real reload after the write, its line queued: the "
-          "copied line, never K-8", len(WRITES) == 1
-          and "PdfPane: copied the image (64 x 48 px)" in STATUS[said:]
-          and V.sublime.LATE not in STATUS[said:], repr(STATUS[said:]))
+    # the reload: the copied line said in K-8's place. The queue is run only
+    # until the write starts (run_until_written), so the write's own line
+    # is still queued at the reload however fast the write is -- once with
+    # nothing else queued, once with forty slow callbacks queued after the
+    # check (review 10's R10-4, which let a whole drain() run that line
+    # before the reload: right for the product, a false failure here).
+    for slow in (0, 40):
+        fresh()
+        path, view, viewer = scanned_tab("reload 922 %d.pdf" % slow)
+        route = sublime.FakeRoute(plain)
+        with route_is(route):
+            click(view, press(viewer, view, *UPRIGHT))
+            wait_raw(lambda: not copy_threads(), 30)
+            for _k in range(slow):
+                sublime.set_timeout(lambda: time.sleep(0.005), 0)
+            run_until_written(route)        # the check: the write starts
+            wait_raw(lambda: not copy_threads(), 30)
+            held = sync_line(view)
+            said = len(STATUS)
+            reloaded(922, "vouched", "314")
+            run_for(300)
+        check("row 9.22 (%d queued) the plant: written, its line still "
+              "queued" % slow, len(WRITES) == 1 and held == V.COPYING_LINE,
+              repr((WRITES, held)))
+        check("row 8.8 (%d queued) a real reload after the write, its line "
+              "queued: the copied line, never K-8" % slow,
+              "PdfPane: copied the image (64 x 48 px)" in STATUS[said:]
+              and V.sublime.LATE not in STATUS[said:], repr(STATUS[said:]))
 
 
 @row(931)
