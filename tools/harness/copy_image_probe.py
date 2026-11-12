@@ -1662,6 +1662,64 @@ def _():
           repr((STATUS[said:], sync_line(view))))
 
 
+HEIRS_LINE = "PdfPane: a line of the heir's own"
+
+
+@row(1010)
+def _():
+    # Review 10's m10 gap: the tab closed with its clone open while the
+    # write runs past its check, and the heir says a line of its own before
+    # the write ends: the copy's erase takes down only its held line, so
+    # the heir's line stays. Revert: the erase takes any line down.
+    fresh()
+    path, view, viewer, other = full_clone("heir's line 1010.pdf")
+    gate = Gate(block="after")
+    with route_is(sublime.FakeRoute(gate)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_for(gate.entered.is_set, 30)
+        close(view)
+        heir = V.for_view(other)
+        check("row 10.10 the plant: the clone's heir, the held line on it",
+              heir is not None and heir is not viewer
+              and sync_line(other) == V.COPYING_LINE,
+              repr((heir, sync_line(other))))
+        heir._set_sync_status(HEIRS_LINE, hold=True)
+        gate.leave.set()
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(3000)
+    check("row 10.10 the copy's erase leaves the heir's own line",
+          len(WRITES) == 1 and sync_line(other) == HEIRS_LINE,
+          repr(sync_line(other)))
+
+
+@row(1011)
+def _():
+    # And across a plugin reload: the new generation's Viewer says a line
+    # of its own during the old one's write; the old job's late call takes
+    # down only its held line. Revert: any line taken down.
+    path, view, viewer = scanned_tab("heir's line reload 1011.pdf")
+    entered, leave = threading.Event(), threading.Event()
+
+    def slow_write(*_args):
+        entered.set()
+        leave.wait(10)
+        return result("WRITTEN")
+    with route_is(sublime.FakeRoute(slow_write)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_for(entered.is_set, 30)
+        reloaded(1011, "vouched", "314")
+        heir = V.for_view(view)
+        check("row 10.11 the plant: the new generation's Viewer, the held "
+              "line still up", heir is not None
+              and sync_line(view) == V.COPYING_LINE, repr(sync_line(view)))
+        heir._set_sync_status(HEIRS_LINE, hold=True)
+        leave.set()
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(3000)
+    check("row 10.11 the old job's late call leaves the heir's own line",
+          sync_line(view) == HEIRS_LINE, repr(sync_line(view)))
+
+
 # ------------------------------------- S9: the self-check's line (review 10)
 #
 # Review 10's F2 and F3: what selfcheck.clipboard_lines() RETURNS, for each
