@@ -612,6 +612,58 @@ class TestEveryPicture(unittest.TestCase):
 
 
 @needs_mupdf
+class TestARepeatingPattern(unittest.TestCase):
+    """Review 10's F8: a picture repeated as a tiling pattern is scanned as
+    one placement, the pattern's first tile: Image is offered over that
+    tile only, and copies the picture as stored; with that tile outside the
+    filled area, nowhere. README says so: one tile at most."""
+
+    @staticmethod
+    def pattern_page(name, origin):
+        def resources(pdf, photo):
+            pattern = pdf.stream(
+                b"/Type/Pattern/PatternType 1/PaintType 1/TilingType 1"
+                b"/BBox[0 0 64 48]/XStep 64/YStep 48/Matrix[1 0 0 1 %d %d]"
+                b"/Resources<</XObject<</Ph %d 0 R>>>>" % (origin + (photo,)),
+                b"q 64 0 0 48 0 0 cm /Ph Do Q")
+            return b"/Pattern<</P %d 0 R>>" % pattern
+        # The fill: 300 x 200 pt at (100, 100), many tiles.
+        return made(name, b"/Pattern cs /P scn 100 100 300 200 re f ",
+                    resources)
+
+    @staticmethod
+    def offered(path):
+        state = MUPDF.pictures(path, [1])[1]
+        return state, [(x, y) for x in range(96, 404, 4)
+                       for y in range(488, 696, 4)    # the fill, top-down
+                       if pictures.picture_at(state, x, y) is not None]
+
+    def test_the_first_tile_only(self):
+        path = self.pattern_page("pattern.pdf", (150, 150))
+        state, hits = self.offered(path)
+        self.assertEqual(len(state.placements), 1)
+        # The tile at (150, 150) up, 64 x 48: (150, 594)-(214, 642) down.
+        self.assertTrue(hits)
+        self.assertTrue(all(150 <= x <= 214 and 594 <= y <= 642
+                            for x, y in hits), hits)
+        copy = MadeCopy(path)
+        self.assertEqual(copy.rgb, photo_rows())
+
+    def test_none_when_that_tile_is_not_shown(self):
+        path = self.pattern_page("pattern out.pdf", (500, 500))
+        self.addCleanup(shutil.rmtree, os.path.dirname(path), True)
+        self.assertEqual(self.offered(path)[1], [])
+
+    def test_the_readme_says_so(self):
+        with open(os.path.join(os.path.dirname(HERE), "README.md"),
+                  encoding="utf-8") as f:
+            text = " ".join(f.read().split())
+        self.assertIn("A picture repeated as a pattern offers Image on one "
+                      "tile at most.", text)
+        self.assertNotIn("repeating pattern", text)
+
+
+@needs_mupdf
 class TestLocked(unittest.TestCase):
     """Row 7.11: an encrypted copy, with its password: the same picture;
     without one: PasswordRequired, and no folder left."""
