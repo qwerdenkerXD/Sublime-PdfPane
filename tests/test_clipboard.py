@@ -1500,6 +1500,24 @@ class TestTheGuard(unittest.TestCase):
                  == "clipboard_guard_arm.arm"]
         self.assertEqual(len(calls), 1)
 
+    def test_a_renderer_under_any_name(self):
+        """Review 8's F5: renderer.py loaded as the package's `core.renderer`
+        or under a name of its own is guarded all the same: the guard
+        knows it by its file."""
+        import clipboard_guard
+        import importlib.util
+        for name in ("core.renderer", "a renderer elsewhere"):
+            spec = importlib.util.spec_from_file_location(
+                name, os.path.join(CORE, "renderer.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertTrue(clipboard_guard.guarded(module), name)
+            folder, _path, canary = self.canary("xclip")
+            with mock.patch.dict(os.environ, {"PATH": folder}):
+                with self.assertRaises(clipboard_guard.ToolRefused):
+                    module._Started(["xclip", "-i"])
+            self.assertFalse(os.path.exists(canary), name)
+
     def test_the_fakes_pass(self):
         import clipboard_guard
         fake = os.path.join(HERE, "fake_clipboard_tool.py")

@@ -14,11 +14,15 @@ may patch (review 7's (2)).
 
 tests/run.py installs it for the suite (tests/clipboard_guard_arm.py),
 test_clipboard.py for itself when it is run directly,
-tools/harness/sublime.py for every probe, and a test's child host itself. It patches the renderer
-module as it is imported, and again at a reload, by its name -- `renderer`
-(the suite imports core/ bare) or `<package>.core.renderer` (the harness).
+tools/harness/sublime.py for every probe, and a test's child host itself.
+
+It knows the renderer by its file, never by a module's name (review 8's
+F5): every module the source loader runs -- an import, a reload, a
+package imported as `core`, a file loaded under a name of its own -- is
+guarded when its file IS renderer.py, by (device, inode), where this
+guard finds it: beside the repo's tools/harness (the suite), or in a
+probe's folder through its PdfPane link (the harness).
 """
-import importlib.abc
 import importlib.machinery
 import os
 import sys
@@ -86,37 +90,42 @@ def guarded(module):
                                            False)
 
 
-def _is_renderer(name):
-    return name == "renderer" or name.endswith(".core.renderer")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+#: Where renderer.py is, seen from this file: the repo (tools/harness/..)
+#: and a probe's folder (its PdfPane link, boot_probe's copy).
+_RENDERERS = (os.path.join(_HERE, os.pardir, os.pardir, "core", "renderer.py"),
+              os.path.join(_HERE, "PdfPane", "core", "renderer.py"))
 
 
-class _Loader(importlib.abc.Loader):
-    def __init__(self, real):
-        self.real = real
+def _identity(path):
+    try:
+        st = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        return None
+    return st.st_dev, st.st_ino
 
-    def create_module(self, spec):
-        return self.real.create_module(spec)
 
-    def exec_module(self, module):
-        self.real.exec_module(module)
+def is_renderer(module):
+    """Is `module` renderer.py, whatever it is called?"""
+    found = _identity(getattr(module, "__file__", None))
+    return found is not None and found in {
+        _identity(path) for path in _RENDERERS} - {None}
+
+
+_REAL_EXEC = []
+
+
+def _exec_module(loader, module):
+    _REAL_EXEC[0](loader, module)
+    if is_renderer(module):
         guard(module)
 
 
-class _Finder(importlib.abc.MetaPathFinder):
-    def find_spec(self, name, path, target=None):
-        if not _is_renderer(name):
-            return None
-        spec = importlib.machinery.PathFinder.find_spec(name, path, target)
-        if spec is None or spec.loader is None:
-            return spec
-        spec.loader = _Loader(spec.loader)
-        return spec
-
-
 def install():
-    """Guard every renderer module, imported now or later."""
-    if not any(isinstance(f, _Finder) for f in sys.meta_path):
-        sys.meta_path.insert(0, _Finder())
-    for name, module in list(sys.modules.items()):
-        if module is not None and _is_renderer(name):
+    """Guard every renderer module, loaded now or later, by its file."""
+    if not _REAL_EXEC:
+        _REAL_EXEC.append(importlib.machinery.SourceFileLoader.exec_module)
+        importlib.machinery.SourceFileLoader.exec_module = _exec_module
+    for module in list(sys.modules.values()):
+        if module is not None and is_renderer(module):
             guard(module)
