@@ -29,6 +29,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(os.path.dirname(HERE), "core")
 HARNESS = os.path.join(os.path.dirname(HERE), "tools", "harness")
 sys.path.insert(0, CORE)
+sys.path.insert(0, HERE)
+
+# Before clipboard is imported, and whether or not tests/run.py runs this
+# module: its routes start tools (review 7's (2)).
+import clipboard_guard_arm                      # noqa: E402
+clipboard_guard_arm.arm()
 
 import clipboard as C                   # noqa: E402
 
@@ -1453,6 +1459,46 @@ class TestTheGuard(unittest.TestCase):
             with self.assertRaises(clipboard_guard.ToolRefused):
                 C.MacRoute().sequence()
         self.assertFalse(os.path.exists(canary))
+
+    def test_a_patched_which_cannot_steer_it(self):
+        """Review 7's (2): a test that patched shutil.which -- to answer
+        nothing, or a fake's path -- cannot make a tool that is no fake
+        look like none, or like a fake."""
+        import clipboard_guard
+        folder, _path, canary = self.canary("xclip")
+        png = os.path.join(folder, "image.png")
+        with open(png, "wb") as f:
+            f.write(b"png")
+        fake = os.path.join(HERE, "fake_clipboard_tool.py")
+        for answer in (None, fake):
+            with mock.patch.dict(os.environ, {"PATH": folder}), \
+                    mock.patch("shutil.which", return_value=answer):
+                with self.assertRaises(clipboard_guard.ToolRefused):
+                    C.XclipRoute().write(png, None, None)
+            self.assertFalse(os.path.exists(canary), answer)
+
+    def test_armed_when_run_directly(self):
+        """Review 7's (2): `python3 tests/test_clipboard.py` skips
+        tests/run.py, and is guarded all the same."""
+        done = subprocess.run(
+            [sys.executable, os.path.join(HERE, "test_clipboard.py"),
+             "TestTheGuard.test_armed_in_the_suite",
+             "TestTheGuard.test_a_tool_that_is_no_fake_is_refused"],
+            cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout.decode()[-2000:])
+
+    def test_the_runner_arms_it(self):
+        """tests/run.py arms it for every module of the suite, at its top,
+        before any test module is imported."""
+        import ast
+        with open(os.path.join(HERE, "run.py"), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        calls = [node for node in tree.body if isinstance(node, ast.Expr)
+                 and isinstance(node.value, ast.Call)
+                 and ast.unparse(node.value.func)
+                 == "clipboard_guard_arm.arm"]
+        self.assertEqual(len(calls), 1)
 
     def test_the_fakes_pass(self):
         import clipboard_guard

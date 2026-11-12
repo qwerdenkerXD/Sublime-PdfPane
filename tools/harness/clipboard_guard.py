@@ -8,17 +8,19 @@ through renderer._Started -- the one core, the only place core/ starts a
 process (killable rule 6, pinned by test_wiring) -- whose argv names xclip,
 wl-copy or osascript is refused, loudly, unless the file that name resolves
 to is one of the tests' fakes, which carry FAKE_MARK. A name that resolves
-to nothing is let through: nothing can run, and the shell says so.
+to nothing is let through: nothing can run, and the shell says so. A name
+is resolved by walking the PATH here, never by shutil.which, which a test
+may patch (review 7's (2)).
 
-tests/run.py installs it for the suite, tools/harness/sublime.py for every
-probe, and a test's child host installs it itself. It patches the renderer
+tests/run.py installs it for the suite (tests/clipboard_guard_arm.py),
+test_clipboard.py for itself when it is run directly,
+tools/harness/sublime.py for every probe, and a test's child host itself. It patches the renderer
 module as it is imported, and again at a reload, by its name -- `renderer`
 (the suite imports core/ bare) or `<package>.core.renderer` (the harness).
 """
 import importlib.abc
 import importlib.machinery
 import os
-import shutil
 import sys
 
 #: The names of the clipboard tools a route runs.
@@ -32,12 +34,16 @@ class ToolRefused(RuntimeError):
 
 
 def resolve(name, environ=None):
-    """The file `name` would run: itself when it is a path, else the PATH's;
-    None when there is none."""
+    """The file `name` would run: itself when it is a path, else the first
+    executable of that name on the PATH; None when there is none."""
     if os.sep in name:
         return name if os.path.isfile(name) else None
-    return shutil.which(name, path=(environ or os.environ).get(
-        "PATH", os.defpath))
+    path = (environ or os.environ).get("PATH", os.defpath)
+    for folder in path.split(os.pathsep):
+        found = os.path.join(folder or os.curdir, name)
+        if os.path.isfile(found) and os.access(found, os.X_OK):
+            return found
+    return None
 
 
 def check(argv, environ=None):
