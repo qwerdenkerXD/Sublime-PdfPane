@@ -20,7 +20,8 @@ as the real one does (wl-copy.c); the xclip server does not.
 
 FAKE_MODE: ok (default); hang (before any fork); fork-hang (the server
 forked, then the launcher hangs); fail (FAKE_STDERR on stderr, exit
-FAKE_RC). Every process logs its own line to FAKE_LOG first.
+FAKE_RC). FAKE_DELAY: seconds the launcher takes before its fork (a slow
+tool). Every process logs its own line to FAKE_LOG first.
 """
 import hashlib
 import json
@@ -107,7 +108,9 @@ if MODE == "fail":
     sys.stderr.write(os.environ.get("FAKE_STDERR", ""))
     sys.stderr.flush()
     sys.exit(int(os.environ.get("FAKE_RC", "1")))
-fork_server(*what_it_takes(sys.argv[1:]))
+taken = what_it_takes(sys.argv[1:])
+time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
+fork_server(*taken)
 if MODE == "fork-hang":
     time.sleep(10 ** 6)
 os._exit(0)

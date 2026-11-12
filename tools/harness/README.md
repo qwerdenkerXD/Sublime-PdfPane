@@ -438,7 +438,21 @@ job in flight — that is how the links race above was reproduced.
   line wraps, by the clone's own rows; in a locked tab's clone, hidden
   until the password opens it; and over a label the Copy submenu shows
   Word ... Paragraph and Image together, in his order. Where the scan must
-  wait or raise, a stand-in does, answering with the real records. Row 12:
+  wait or raise, a stand-in does, answering with the real records. Rows
+  801-818, 519, 521 and 523 are S8's, **the copy job**: a press of Image
+  through the real viewer and its real paint, onto `sublime.FakeRoute`
+  (the clipboard stub: every write recorded, answered as the row says) or,
+  for 5.21 and 8.3, the real Linux route on the tests' fake xclip -- a file
+  swapped during the copy (master's one-shot line, no write), two presses,
+  the tab then its clone, document A then B (one write, the last press's),
+  Nein on closing the tab mid-copy and a plugin reload mid-copy (killed, no
+  write; the heir's line down; K-8), the late line after a write, every
+  line from its trigger (the scaled size the PAM's own; a Win32 error in
+  the console only), our own save (copied), the line at the click by the
+  page's state, the declined state's dialog (master's text, no line of
+  ours), a `cp -p` (copied), the macOS baseline on the worker, a slow tool
+  never stopped by a newer press, and a reload during the write (no line).
+  Row 12:
   `clipboard_guard.py` is armed in the harness, so a clipboard tool that is
   not one of the tests' fakes is refused before it runs (the real xclip and
   wl-copy reach his Windows clipboard under WSLg); `sublime.py` arms it for

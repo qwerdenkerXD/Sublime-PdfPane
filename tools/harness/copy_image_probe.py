@@ -1,5 +1,5 @@
-"""Copy > Image's gate and its entry (design v4 S6, rows 6.3-6.11, as design
-v4.1 10.4, 10.11, 10.13 and 10.14 amend them): `pdf_pane_copy {"unit":
+"""Copy > Image's gate, entry and job (design v4 S6 and S8; rows 6.3-6.11,
+as design v4.1 10.4, 10.11, 10.13 and 10.14 amend them): `pdf_pane_copy {"unit":
 "image"}`'s is_visible, against the real pdfpane.py and viewer.py, on
 savenet_probe's model of Sublime with the real MuPDF backend and its real
 scan, on copies of pictures.pdf in folders whose names have spaces. The
@@ -22,17 +22,22 @@ scan's records once released.
     cd "$D" && python3 copy_image_probe.py [ROW ...]
 
 ROW is 3-11, row 6.ROW; 12 is review 6's C4, the clipboard guard armed in
-the harness. Row 6.1 and 6.2 are test_wiring's (the entry, its
+the harness; 801-818 are S8's rows 8.1-8.18 (the copy job), and 519, 521,
+523 its rows 5.19 (run()'s half), 5.21 and 5.23 (design v4.1 10.15 v3). Row 6.1 and 6.2 are test_wiring's (the entry, its
 place, its signatures; UNITS <-> the submenu). What a click on Image does
 is S7 and S8's.
 """
 import contextlib
+import io
 import json
 import os
 import re
+import shutil
+import struct
 import subprocess
 import sys
 import threading
+import time
 import traceback
 
 _MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -189,18 +194,7 @@ def _():
               unit="image", event=press(viewer, view, *UPRIGHT)))
     check("row 6.3 with no event, nothing",
           image_entry(view).is_visible(unit="image") is False)
-    # What a click does is S7 and S8's; until then it does nothing, and
-    # never takes the text units' road (a word read and copied).
-    before, said, lines = (sublime.get_clipboard(), dict(view.status),
-                           list(STATUS))
-    image_entry(view).run(None, unit="image",
-                          event=press(viewer, view, LABEL, *on_label))
-    run_for(300)
-    check("row 6.3 a click on Image does nothing yet: no text read, nothing "
-          "copied, no line said (the status bar and status_message alike)",
-          sublime.get_clipboard() == before and view.status == said
-          and STATUS == lines,
-          repr((sublime.get_clipboard(), view.status, STATUS[len(lines):])))
+    # What a click does is S8's job: rows 801-818, 519, 521, 523.
 
 
 @row(4)
@@ -489,6 +483,708 @@ def _():
           refused and not os.path.exists(canary))
 
 
+# ------------------------------------------------------------ S8: the job
+#
+# The copy job (design v4 S8; v4.1 2.4, 10.3, 10.12, 10.15 v3): a press of
+# Image, run as the menu runs it, through the real viewer, its real paint
+# (copy_picture on the real MuPDF backend) and the harness's clipboard stub
+# (sublime.FakeRoute, which records every write and answers as the row
+# says) -- or, for 5.21, the real Linux route on the tests' fake xclip. A
+# paint that must be slow is a stand-in on the model's backend that waits on
+# a real process run through the job's own KillableRunner (so a supersede
+# or a close kills it as it kills mutool), then paints for real.
+
+def clipboard_module():
+    return sys.modules["PdfPane.core.clipboard"]
+
+
+def result(kind, **fields):
+    C = clipboard_module()
+    return C.Result(getattr(C.Result, kind), **fields)
+
+
+def stub(kind="WRITTEN", **fields):
+    """The clipboard stub, answering every write with one Result."""
+    return sublime.FakeRoute(lambda *_args: result(kind, **fields))
+
+
+def sync_line(view):
+    return view.status.get("pdfpane_sync")
+
+
+def click(view, event):
+    image_entry(view).run(None, unit="image", event=event)
+
+
+def copy_threads():
+    return [t for t in threading.enumerate() if t.name == "PdfPane copy"]
+
+
+def settled_copy(view, seconds=30):
+    """Until no copy thread runs and the queued lines are said."""
+    done = wait_for(lambda: not copy_threads(), seconds)
+    run_for(200)
+    return done
+
+
+class Slow:
+    """The paint, slowed for the press it is asked for first: it waits on a
+    real `sleep` through the job's own runner, then paints for real. Later
+    calls paint at once. `stopped` is how long the wait lasted when the
+    runner killed it, or None."""
+
+    def __init__(self, seconds=5.0, first_only=True):
+        self.seconds, self.first_only = seconds, first_only
+        self.calls = 0
+        self.stopped = None
+        self.started = threading.Event()
+
+    def __call__(self, pdf, page, placement, password=None, runner=None,
+                 **kwargs):
+        self.calls += 1
+        if self.calls == 1 or not self.first_only:
+            began = time.monotonic()
+            self.started.set()
+            try:
+                runner.run(["sleep", "%g" % self.seconds],
+                           timeout=self.seconds + 30)
+            except R.PrintCancelled:
+                self.stopped = time.monotonic() - began
+                raise
+        return REAL.copy_picture(pdf, page, placement, password=password,
+                                 runner=runner, **kwargs)
+
+
+@contextlib.contextmanager
+def painting(stand_in):
+    BACKEND.copy_picture = stand_in
+    try:
+        yield stand_in
+    finally:
+        del BACKEND.copy_picture
+
+
+def png_size(data):
+    return struct.unpack(">II", data[16:24])
+
+
+def pam_size(data):
+    head = data.split(b"ENDHDR\n", 1)[0].decode("ascii").split("\n")
+    fields = dict(line.split(" ", 1) for line in head[1:] if " " in line)
+    return int(fields["WIDTH"]), int(fields["HEIGHT"])
+
+
+def copy_folders():
+    return [name for name in os.listdir(R.scratch_folder())
+            if name.startswith(R.COPY_PREFIX)]
+
+
+@row(801)
+def _():
+    # 8.1 (B1; 10.3: the copy is one of master's one-shot readers): the
+    # file swapped by another program during the paint -> master's
+    # one-shot line, the clipboard stub never called, the paint's folder
+    # gone. Revert: a write before the check.
+    path, view, viewer = scanned_tab("swapped.pdf")
+
+    def swaps(pdf, page, placement, **kwargs):
+        copied = REAL.copy_picture(pdf, page, placement, **kwargs)
+        replaced(path)                      # another program's bytes
+        return copied
+    route = stub()
+    with route_is(route), painting(swaps):
+        click(view, press(viewer, view, *UPRIGHT))
+        settled_copy(view)
+    check("row 8.1 a file swapped during the copy: master's one-shot line",
+          sync_line(view) == V.declined.oneshot_line(path, "copied"),
+          repr(sync_line(view)))
+    check("row 8.1 and the clipboard stub never called, no folder left",
+          route.writes == [] and copy_folders() == [],
+          repr((len(route.writes), copy_folders())))
+
+
+@row(802)
+def _():
+    # 8.2 (B2): two presses -> the first job killed (its paint's process
+    # stopped at once), one write. Revert: no kill at the supersede.
+    path, view, viewer = scanned_tab("two presses.pdf")
+    slow, route = Slow(), stub()
+    with route_is(route), painting(slow):
+        click(view, press(viewer, view, *UPRIGHT))
+        slow.started.wait(10)
+        click(view, press(viewer, view, LABEL, 150.0, 300.0))
+        settled_copy(view, 30)
+    check("row 8.2 the first job's paint killed at the second press",
+          slow.stopped is not None and slow.stopped < 2.0, repr(slow.stopped))
+    check("row 8.2 one write, the second press's",
+          len(route.writes) == 1 and sync_line(view)
+          == "PdfPane: copied the image (64 x 48 px)",
+          repr((len(route.writes), sync_line(view))))
+
+
+def fake_tools():
+    """The tests' fake xclip and wl-copy, first on the PATH (the clipboard
+    guard refuses anything else), each run's processes logged."""
+    bin_ = os.path.join(folder(), "fake tools")
+    os.mkdir(bin_)
+    with open(os.path.join(REPO, "tests", "fake_clipboard_tool.py")) as fh:
+        source = fh.read()
+    for name in ("xclip", "wl-copy"):
+        tool = os.path.join(bin_, name)
+        with open(tool, "w") as fh:
+            fh.write("#!%s -SE\n%s" % (sys.executable, source))
+        os.chmod(tool, 0o755)
+    log = os.path.join(bin_, "log")
+    return bin_, log
+
+
+@contextlib.contextmanager
+def fake_path(bin_, log, **env):
+    saved = dict(os.environ)
+    os.environ.update(PATH=bin_ + os.pathsep + saved.get("PATH", ""),
+                      FAKE_LOG=log, FAKE_MODE="ok", FAKE_SERVE="20", **env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def logged(log, role=None):
+    try:
+        with open(log) as fh:
+            found = [json.loads(line) for line in fh]
+    except FileNotFoundError:
+        return []
+    return [r for r in found if role is None or r["role"] == role]
+
+
+def proc_state(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return "gone"
+
+
+def kill_logged(bin_, log):
+    """Every process the fakes started, killed by its pid once it is shown
+    to be one of theirs."""
+    for record in logged(log):
+        pid = record["pid"]
+        try:
+            with open("/proc/%d/cmdline" % pid, "rb") as fh:
+                ours = bin_.encode() in fh.read()
+        except OSError:
+            ours = False
+        if ours and proc_state(pid) not in ("gone", "Z"):
+            os.kill(pid, 9)
+
+
+@row(803)
+def _():
+    # 8.3 (V9): our clipboard slot held -> "the clipboard is busy -- try
+    # again"; let go, the same press copies -- the real Linux route on the
+    # fake xclip.
+    path, view, viewer = scanned_tab("busy.pdf")
+    bin_, log = fake_tools()
+    C = clipboard_module()
+    try:
+        with fake_path(bin_, log), route_is(C.XclipRoute()):
+            C._LOCK.acquire()
+            try:
+                click(view, press(viewer, view, *UPRIGHT))
+                settled_copy(view)
+            finally:
+                C._LOCK.release()
+            busy = sync_line(view)
+            click(view, press(viewer, view, *UPRIGHT))
+            settled_copy(view)
+        check("row 8.3 our slot held: the busy line, no tool run",
+              busy == "PdfPane: the clipboard is busy -- try again"
+              and len(logged(log, "launcher")) == 1, repr(busy))
+        check("row 8.3 let go: copied, through the fake xclip",
+              sync_line(view) == "PdfPane: copied the image (64 x 48 px)",
+              repr(sync_line(view)))
+    finally:
+        kill_logged(bin_, log)
+
+
+@row(804)
+def _():
+    # 8.4: a press in the tab, then one in its clone -> one write, the
+    # clone's (page 13's 16 px cell in the tab, page 1's photo in the clone).
+    path, view, viewer, other = cloned_tab("tab then clone.pdf")
+    wait_for(lambda: len(viewer.pictures) == N_PAGES, 120)
+    slow, route = Slow(), stub()
+    with route_is(route), painting(slow):
+        click(view, press(viewer, view, PAGE_FORMATS, 120.0, 182.0))
+        slow.started.wait(10)
+        other.y = 0.0
+        click(other, press_in_clone(viewer, other, *UPRIGHT))
+        settled_copy(view, 30)
+    check("row 8.4 one write, the clone's (64 x 48, not the tab's 16 x 16)",
+          [png_size(w[0]) for w in route.writes] == [(64, 48)],
+          repr([png_size(w[0]) for w in route.writes]))
+
+
+PAGE_FORMATS = 12                   # page 13: the pixel formats' cells
+
+
+@row(805)
+def _():
+    # 8.5 (C22): a press in document A, then one in document B -> one
+    # write, B's. Revert: a per-Viewer slot -> two writes.
+    _pa, a, va = scanned_tab("document a.pdf")
+    _pb, b, vb = scanned_tab("document b.pdf")
+    slow, route = Slow(seconds=3.0), stub()
+    with route_is(route), painting(slow):
+        click(a, press(va, a, PAGE_FORMATS, 120.0, 182.0))
+        slow.started.wait(10)
+        click(b, press(vb, b, *UPRIGHT))
+        settled_copy(b, 30)
+        run_for(4000)                       # A's wait, were it not killed
+        settled_copy(a, 30)
+    check("row 8.5 one write, B's",
+          [png_size(w[0]) for w in route.writes] == [(64, 48)],
+          repr([png_size(w[0]) for w in route.writes]))
+
+
+@row(806)
+def _():
+    # 8.6 and 8.13 (v4 3.7, U2): Nein on closing the marked tab with a clone
+    # open, mid-copy -> the job killed, no write, and the clone's (the
+    # heir's) pdfpane_sync key empty. Reverts: no kill in close(); the line
+    # erased only on the closing view.
+    path, view, viewer, other = cloned_tab("nein.pdf")
+    wait_for(lambda: len(viewer.pictures) == N_PAGES, 120)
+    mark(viewer)
+    slow, route = Slow(), stub()
+    with route_is(route), painting(slow):
+        click(view, press(viewer, view, *UPRIGHT))
+        slow.started.wait(10)
+        held = sync_line(other)
+        close(view, "nein")
+        settled_copy(other, 30)
+    check("row 8.6 the plant: the clone showed the held line",
+          held == V.COPYING_LINE, repr(held))
+    check("row 8.6 Nein mid-copy: the job killed at the close, no write",
+          slow.stopped is not None and slow.stopped < 2.0
+          and route.writes == [], repr((slow.stopped, len(route.writes))))
+    check("row 8.13 and the heir's pdfpane_sync key is empty",
+          not sync_line(other), repr(sync_line(other)))
+
+
+@row(807)
+def _():
+    # 8.7 and 8.14 (U2): a plugin reload mid-copy -> killed, no write, the
+    # K-8 line said. Reverts: no kill in close(); killed silently.
+    path, view, viewer = scanned_tab("reload mid.pdf")
+    slow, route = Slow(), stub()
+    with route_is(route), painting(slow):
+        click(view, press(viewer, view, *UPRIGHT))
+        slow.started.wait(10)
+        said = len(STATUS)
+        reloaded(807, "vouched", "314")
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(300)
+    check("row 8.7 a plugin reload mid-copy: killed, no write",
+          slow.stopped is not None and slow.stopped < 2.0
+          and route.writes == [], repr((slow.stopped, len(route.writes))))
+    check("row 8.14 and the K-8 line said",
+          V.sublime.LATE in STATUS[said:], repr(STATUS[said:]))
+
+
+@row(808)
+def _():
+    # 8.8: a plugin reload after the write -> the result line is said, not
+    # K-8: the job's last line is queued with it as its late_line (a str,
+    # host._late_line: an effect made), which host says in K-8's place if
+    # this generation stops before it runs; a job that ended before its
+    # write queues late_line True (K-8: nothing changed). Revert: late_line
+    # True after the write.
+    path, view, viewer = scanned_tab("reload after.pdf")
+    host, queued = V.sublime, []
+    real = host.set_timeout
+
+    def recording(callback, delay=0, late_line=False):
+        if getattr(callback, "__qualname__", "").endswith("_copy_ends."
+                                                          "<locals>.say"):
+            queued.append(late_line)
+        return real(callback, delay, late_line)
+    host.set_timeout = recording
+    try:
+        with route_is(stub()):
+            click(view, press(viewer, view, *UPRIGHT))
+            settled_copy(view)
+
+        def changed(*_args, **_kwargs):
+            raise R.PictureChanged("image 0 moved")
+        with route_is(stub()), painting(changed):
+            click(view, press(viewer, view, *UPRIGHT))
+            settled_copy(view)
+    finally:
+        host.set_timeout = real
+    check("row 8.8 after the write, the line's own text is its late line; "
+          "before it, K-8", queued == ["PdfPane: copied the image (64 x 48 "
+                                      "px)", True], repr(queued))
+
+
+@row(809)
+def _():
+    # 8.9 and 8.10 (v4 4.5, v4.1 2.4, U10): each line of the job's from its
+    # trigger. The scaled line's size is the output's own (the PAM's
+    # header); a Win32 error goes to the console only. Revert: a size
+    # computed in Python.
+    path, view, viewer = scanned_tab("lines.pdf")
+    event = press(viewer, view, *UPRIGHT)
+
+    def line_of(route, stand_in=None, at=None):
+        before = len(STATUS)
+        with route_is(route), painting(stand_in or REAL.copy_picture):
+            click(view, at or event)
+            settled_copy(view)
+        return sync_line(view), STATUS[before:]
+
+    slow = Slow(seconds=1.0)
+    with route_is(stub()), painting(slow):
+        click(view, event)
+        slow.started.wait(10)
+        held = sync_line(view)
+        settled_copy(view)
+    check("row 8.9 the press: the held line", held == V.COPYING_LINE,
+          repr(held))
+    text_before = sublime.get_clipboard()
+    route = stub()
+    check("row 8.9 done", line_of(route)[0]
+          == "PdfPane: copied the image (64 x 48 px)")
+    check("row 8.9 and nothing on the text clipboard (the image road only)",
+          sublime.get_clipboard() == text_before)
+
+    def scaled(pdf, page, placement, **kwargs):
+        return REAL.copy_picture(pdf, page, placement, max_pixels=1000,
+                                 **kwargs)
+    route = stub()
+    got = line_of(route, scaled)[0]
+    w, h = pam_size(route.writes[0][1]) if route.writes else (0, 0)
+    check("row 8.9 scaled: the grid painted, as the PAM's own header says",
+          got == "PdfPane: copied the image (%d x %d px, scaled down from "
+          "64 x 48)" % (w, h) and (w, h) == (36, 27), repr((got, w, h)))
+    blank = press(viewer, view, *BLANK)
+    _line, said = line_of(stub(), at=blank)
+    check("row 8.9 gone at the click: status_message's no image there",
+          V.NO_IMAGE_LINE in said, repr(said))
+
+    def changed(*_args, **_kwargs):
+        raise R.PictureChanged("image 0 moved")
+
+    def broken(*_args, **_kwargs):
+        raise R.RendererError("too many separations")
+    for label, route, stand_in, wanted in (
+            ("record changed", stub(), changed, V.PICTURE_CHANGED_LINE),
+            ("renderer failure", stub(), broken,
+             "PdfPane: could not copy the image -- too many separations"),
+            ("clipboard changed meanwhile", stub("CHANGED"), None,
+             "PdfPane: the clipboard changed while copying -- nothing was "
+             "copied"),
+            ("our slot held", stub("OURS_BUSY"), None,
+             "PdfPane: the clipboard is busy -- try again"),
+            ("another program holds it", stub("HELD", holder="notepad.exe"),
+             None, "PdfPane: notepad.exe has the clipboard open -- try again"),
+            ("one with no name", stub("HELD"), None,
+             "PdfPane: another program has the clipboard open -- try again"),
+            ("partial", stub("PNG_ONLY", detail="SetClipboardData(CF_DIB): "
+                             "WinError 5"), None,
+             "PdfPane: copied the image as PNG only -- see the console"),
+            ("a tool's reason", stub("FAILED", reason="xclip: Error: Can't "
+                                     "open display: :0"), None,
+             "PdfPane: could not put the image on the clipboard -- xclip: "
+             "Error: Can't open display: :0")):
+        got = line_of(route, stand_in)[0]
+        check("row 8.9 %s" % label, got == wanted, repr(got))
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        got = line_of(stub("FAILED", detail="SetClipboardData(PNG): "
+                           "WinError 1418"))[0]
+    check("row 8.10 a Win32 failure: see the console, the error in the "
+          "console only", got == "PdfPane: could not put the image on the "
+          "clipboard -- see the console" and "WinError 1418"
+          in printed.getvalue() and "WinError" not in got,
+          repr((got, printed.getvalue())))
+
+
+@row(811)
+def _():
+    # 8.11 (U1, 2.2): a highlight, ctrl+s through the save net, then Copy >
+    # Image on the page scanned before the save -> copied, no "changed"
+    # line. Revert: no re-stamp at the claim.
+    path, view, viewer = scanned_tab("our save.pdf")
+    before = viewer.pictures[0].version
+    mark(viewer)
+    ctrl_s(view)
+    run_for(500)
+    check("row 8.11 the plant: our own save moved the version",
+          viewer.version != before and not viewer.pending,
+          repr((before, viewer.version)))
+    route = stub()
+    with route_is(route):
+        click(view, press(viewer, view, *UPRIGHT))
+        settled_copy(view)
+    check("row 8.11 copied after our own save, no changed line",
+          sync_line(view) == "PdfPane: copied the image (64 x 48 px)"
+          and len(route.writes) == 1, repr(sync_line(view)))
+
+
+@row(812)
+def _():
+    # 8.12 (U2): a press in A, then one in B: A's views no longer show
+    # "copying the image...". Revert: a silent cancel.
+    _pa, a, va = scanned_tab("held a.pdf")
+    _pb, b, vb = scanned_tab("held b.pdf")
+    slow, route = Slow(), stub()
+    with route_is(route), painting(slow):
+        click(a, press(va, a, *UPRIGHT))
+        slow.started.wait(10)
+        held = sync_line(a)
+        click(b, press(vb, b, *UPRIGHT))
+        settled_copy(b, 30)
+    check("row 8.12 A's held line, then B's press: A's line is down",
+          held == V.COPYING_LINE and not sync_line(a),
+          repr((held, sync_line(a))))
+
+
+@row(816)
+def _():
+    # 8.16: the line at the click, by the page's state then: not scanned ->
+    # "the document changed since the menu opened"; FAILED -> its reason;
+    # scanned with nothing there -> no image there. Revert: "try again in a
+    # moment" for the page not scanned.
+    path, view, viewer = scanned_tab("states.pdf")
+    event = press(viewer, view, *UPRIGHT)
+    kept = viewer._scan.states.pop(0)
+    route = stub()
+    with route_is(route):
+        click(view, event)
+    check("row 8.16 not scanned (since the menu opened): changed since",
+          sync_line(view) == V.GONE_SINCE_MENU_LINE, repr(sync_line(view)))
+    viewer._scan.states[0] = V.pictures.Failed("the scan failed (the probe)")
+    with route_is(route):
+        click(view, event)
+    check("row 8.16 FAILED: its reason",
+          sync_line(view) == viewer._scan_failed_line(
+              0, "the scan failed (the probe)"), repr(sync_line(view)))
+    viewer._scan.states[0] = kept
+    before = len(STATUS)
+    with route_is(route):
+        click(view, press(viewer, view, *BLANK))
+    check("row 8.16 scanned, nothing there: no image there",
+          STATUS[before:] == [V.NO_IMAGE_LINE] and route.writes == [],
+          repr(STATUS[before:]))
+
+
+@row(817)
+def _():
+    # 8.17 (10.3, 10.12): the declined state -- master's dialog, its text
+    # ending "Then copy again". Cancel: nothing read or copied. Reload: the
+    # tab reloads, nothing copied, no line of Copy > Image's own. The
+    # clipboard stub is never called. Revert: a line of our own at the
+    # dialog or the reload's end.
+    path, view, viewer = scanned_tab("declined.pdf")
+    event = press(viewer, view, *UPRIGHT)
+    world_on()
+    try:
+        viewer.view.settings().set("pdf_pane_reload_on_change", False)
+        replaced(path, PICTURES)
+        tick(viewer)
+        check("row 8.17 the plant: the declined state",
+              viewer.disk[0] == V.declined.CHANGED, repr(viewer.disk))
+        route = stub()
+        with route_is(route):
+            del ASKED[:]
+            ANSWERS[:] = [False]
+            gen = viewer.doc_gen
+            click(view, event)
+            settled_copy(view)
+            asked = [text for kind, text, about in ASKED]
+            check("row 8.17 master's dialog, ending Then copy again",
+                  len(asked) == 1 and asked[0].endswith("Then copy again."),
+                  repr(asked))
+            check("row 8.17 Cancel: nothing read or copied, no line of ours",
+                  viewer.doc_gen == gen and route.writes == []
+                  and "cop" not in (sync_line(view) or ""),
+                  repr(sync_line(view)))
+            ANSWERS[:] = [True]
+            line_before = sync_line(view)
+            click(view, event)
+            reloaded_now = wait_for(lambda: V.for_view(view) is not None
+                                    and V.for_view(view).doc_gen != gen, 30)
+            settled_copy(view)
+            now = V.for_view(view)
+            check("row 8.17 Reload: the tab reloads, nothing copied, no line "
+                  "of Copy > Image's own", reloaded_now and route.writes == []
+                  and "cop" not in (sync_line(view) or ""),
+                  repr((sync_line(view), line_before,
+                        now and now.disk)))
+    finally:
+        world_off()
+
+
+@row(818)
+def _():
+    # 8.18 (Z8): a page scanned, then a `cp -p` of the same bytes over the
+    # file (a new inode, the same date and size) -> copied. A real change
+    # between scan and copy -> master's one-shot line (row 8.1). Revert:
+    # the four-field same_file check.
+    path, view, viewer = scanned_tab("cp -p.pdf")
+    twin = path + ".twin"
+    shutil.copy2(path, twin)
+    os.replace(twin, path)                  # a new inode, the same stamp
+    route = stub()
+    with route_is(route):
+        click(view, press(viewer, view, *UPRIGHT))
+        settled_copy(view)
+    check("row 8.18 after a cp -p of the same bytes: copied",
+          sync_line(view) == "PdfPane: copied the image (64 x 48 px)",
+          repr(sync_line(view)))
+
+
+class MacLike(sublime.FakeRoute):
+    """A route whose baseline is a run (READ_AT_PRESS False, as macOS's):
+    it records the thread that read it."""
+
+    READ_AT_PRESS = False
+
+    def __init__(self, baseline=7, answer=None):
+        sublime.FakeRoute.__init__(self, answer)
+        self.baseline, self.threads = baseline, []
+
+    def sequence(self):
+        self.threads.append(threading.current_thread().name)
+        value = self.baseline
+        return value() if callable(value) else value
+
+
+@row(519)
+def _():
+    # 5.19, its run() half (10.15 v3, R7): the macOS baseline is read as the
+    # job's first step, on its worker -- the UI thread never runs osascript;
+    # a baseline that could not be read is the job's line, the run's own
+    # reason; and a superseded job is cancelled even when its baseline
+    # failed (review 5's F5 note). Revert: the baseline read in run().
+    path, view, viewer = scanned_tab("baseline.pdf")
+    event = press(viewer, view, *UPRIGHT)
+    route = MacLike(answer=lambda *_a: result("WRITTEN"))
+    with route_is(route):
+        click(view, event)
+        settled_copy(view)
+    check("row 5.19 the baseline read once, on the copy's worker, not the "
+          "UI thread", route.threads == ["PdfPane copy"]
+          and route.writes and route.writes[0][2] == 7, repr(route.threads))
+    failed = result("FAILED", reason="could not start osascript "
+                    "(FileNotFoundError: [Errno 2] No such file)")
+    route = MacLike(baseline=failed)
+    with route_is(route):
+        click(view, event)
+        settled_copy(view)
+    check("row 5.19 a baseline not read: its own reason said, no write",
+          sync_line(view) == failed.line and route.writes == [],
+          repr(sync_line(view)))
+    gate = threading.Event()
+
+    def late_failure():
+        gate.wait(10)
+        return failed
+    first = MacLike(baseline=late_failure)
+    with route_is(first):
+        click(view, event)
+        wait_for(lambda: first.threads, 10)
+    with route_is(stub()):
+        click(view, event)                  # supersedes it
+        gate.set()
+        settled_copy(view)
+    check("row 5.19 superseded, its baseline failed: cancelled, its reason "
+          "never said", sync_line(view)
+          == "PdfPane: copied the image (64 x 48 px)", repr(sync_line(view)))
+
+
+@row(521)
+def _():
+    # 5.21 (10.15 v3, W3): a slow fake xclip (0.3 s before its fork), a
+    # press, then a newer press 0.1 s into the first run: the older run is
+    # never stopped -- rc 0, its server alive -- and the older job says
+    # nothing; the newer says copied. The newer job's paint is held until
+    # the older run has returned, so its write never meets our slot still
+    # held (10.15's class 3: then it would be told busy). Revert: the run
+    # routed through what the newer press kills.
+    path, view, viewer = scanned_tab("slow tool.pdf")
+    bin_, log = fake_tools()
+    C = clipboard_module()
+    older_done = threading.Event()
+    real_write = C.XclipRoute.write
+
+    def write(self, *args, **kwargs):
+        try:
+            return real_write(self, *args, **kwargs)
+        finally:
+            older_done.set()
+
+    def held(pdf, page, placement, **kwargs):
+        older_done.wait(15)
+        return REAL.copy_picture(pdf, page, placement, **kwargs)
+    try:
+        with fake_path(bin_, log, FAKE_DELAY="0.3"), \
+                route_is(C.XclipRoute()):
+            C.XclipRoute.write = write
+            try:
+                click(view, press(viewer, view, *UPRIGHT))
+                wait_for(lambda: logged(log, "launcher"), 10)
+                time.sleep(0.1)
+                lines = len(STATUS)
+                with painting(held):
+                    click(view, press(viewer, view, *UPRIGHT))
+                    settled_copy(view, 30)
+            finally:
+                C.XclipRoute.write = real_write
+        servers = logged(log, "server")
+        check("row 5.21 both runs ended with a server; the older's alive "
+              "until the newer's came", len(servers) == 2
+              and proc_state(servers[0]["pid"]) not in ("gone", "Z"),
+              repr([(r["pid"], proc_state(r["pid"])) for r in servers]))
+        check("row 5.21 the older says nothing; the newer says copied",
+              sync_line(view) == "PdfPane: copied the image (64 x 48 px)"
+              and STATUS[lines:] == [], repr((sync_line(view),
+                                              STATUS[lines:])))
+    finally:
+        kill_logged(bin_, log)
+
+
+@row(523)
+def _():
+    # 5.23 (10.15 v3, R1): a plugin reload arriving during a write that then
+    # returns WRITTEN -> no line at all; one arriving before the write
+    # started -> K-8 (row 8.14). Revert: K-8 said after the write.
+    path, view, viewer = scanned_tab("reload in write.pdf")
+    entered, leave = threading.Event(), threading.Event()
+
+    def slow_write(*_args):
+        entered.set()
+        leave.wait(10)
+        return result("WRITTEN")
+    route = sublime.FakeRoute(slow_write)
+    with route_is(route):
+        click(view, press(viewer, view, *UPRIGHT))
+        check("row 5.23 the plant: the write began",
+              wait_for(entered.is_set, 30))
+        said = len(STATUS)
+        reloaded(523, "vouched", "314")
+        leave.set()
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(300)
+    check("row 5.23 a reload during the write, which then wrote: no line "
+          "at all", len(route.writes) == 1 and STATUS[said:] == [],
+          repr(STATUS[said:]))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
@@ -501,7 +1197,10 @@ for number in sorted(ROWS):
         fn()
     except Exception as e:
         traceback.print_exc()
-        check("row 6.%d ran to its end" % number, False, repr(e))
+        check("row %s ran to its end" % (
+            "6.%d" % number if number < 100 else
+            "5.%d" % (number - 500) if number < 600 else
+            "8.%d" % (number - 800)), False, repr(e))
     for viewer in list(V.VIEWERS.values()):
         viewer.close()
 print()

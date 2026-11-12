@@ -1915,6 +1915,59 @@ class Place:
 _ROUTE = []
 
 
+# -- Copy > Image's one job (design v4 4.4, C22) ---------------------------
+#
+# There is one clipboard, so there is one copy job for the whole process: a
+# press in a tab, in its clone or in another document supersedes the job
+# running. A per-Viewer slot would let a slow copy in tab A finish after a
+# later one in tab B and pass the sequence check, the last number being our
+# own (V9). The slot holds (viewer, token, runner), read and written under
+# _COPY_GUARD; the job holds its Viewer, never a place.
+
+_COPY_GUARD = threading.Lock()
+_COPY_SLOT = [None]
+_COPY_TOKENS = [0]
+#: The held line of a copy, and the lines of its end (v4 4.5, v4.1 2.4).
+COPYING_LINE = "PdfPane: copying the image..."
+NO_IMAGE_LINE = "PdfPane: no image there"
+GONE_SINCE_MENU_LINE = ("PdfPane: the document changed since the menu "
+                        "opened -- nothing was copied")
+PICTURE_CHANGED_LINE = ("PdfPane: the document changed while copying -- "
+                        "nothing was copied")
+
+
+def _take_copy_slot(viewer):
+    """A new job's (token, runner), the job before it superseded: its
+    runner cancelled and its mutool stopped (kill_all(0) waits for
+    nothing), its token dead."""
+    with _COPY_GUARD:
+        before = _COPY_SLOT[0]
+        _COPY_TOKENS[0] += 1
+        token, runner = _COPY_TOKENS[0], R.KillableRunner()
+        _COPY_SLOT[0] = (viewer, token, runner)
+    if before is not None:
+        before[2].cancel()
+        before[2].kill_all(wait=0)
+    return token, runner
+
+
+def _copy_current(token):
+    with _COPY_GUARD:
+        return _COPY_SLOT[0] is not None and _COPY_SLOT[0][1] == token
+
+
+def _drop_copy_job(viewer):
+    """Viewer.close(): its own job, if it holds the slot, is killed, so
+    nothing is written for a Viewer that is gone (v4 3.7)."""
+    with _COPY_GUARD:
+        held = _COPY_SLOT[0]
+        if held is None or held[0] is not viewer:
+            return
+        _COPY_SLOT[0] = None
+    held[2].cancel()
+    held[2].kill_all(wait=0)
+
+
 def clipboard_route():
     """clipboard.route(), once: total, cached."""
     if not _ROUTE:
@@ -2565,8 +2618,19 @@ class Viewer:
     def stat(self, by_save=False):
         """Claim the file as it is now (0.1): our own save's post-write
         claim (`by_save`), and Save As's on its target, with nothing
-        compared."""
+        compared.
+
+        Our own save is an incremental append of annotations, and the scan
+        and the copy read the page without them (toDisplayList(false), row
+        3.20, branch A): so every picture record of the version before the
+        write takes the new one (copy-image v4.1 2.2, 10.3: U1's re-stamp,
+        rows 8.11 and 8.18). A record of any other version stays stale."""
+        before = self.version
         self._claim(_stat(self.path), by_save)
+        if by_save:
+            for state in list(self.pictures.values()):
+                if state.version == before:
+                    state.version = self.version
 
     @property
     def claim(self):
@@ -2811,6 +2875,9 @@ class Viewer:
             self._text_stopped = True
             self._preempt_scan(any_kind=True)   # its mutool too (M6)
             self.text_cond.notify_all()
+        # And its copy job, if it holds the one slot: nothing is written for
+        # a Viewer that is gone (design v4 3.7).
+        _drop_copy_job(self)
 
     def _erase_through_the_buffer(self):
         """erase_phantoms is buffer-wide (measured), so this Viewer's key
@@ -4892,14 +4959,18 @@ class Viewer:
         placement guard, T1) is scanned again after a reload too -- a new
         document, which may hold fewer pictures there -- and its line is
         said once in that doc_gen (design v4.1 10.12, R32; row 4.32)."""
+        print(self._scan_failed_line(page, reason))
+
+    def _scan_failed_line(self, page, reason):
+        """What a FAILED page's console line says, and a click on it
+        (design v4.1 8.16: "FAILED -> its reason")."""
         name = os.path.basename(self.path)
         if reason == "crowded":
-            print("PdfPane: page %d of %s has too many pictures to scan -- "
-                  "Copy \u25b8 Image is not offered there" % (page + 1, name))
-            return
-        print("PdfPane: page %d of %s could not be scanned for pictures "
-              "(%s) -- PdfPane: Reload scans it again"
-              % (page + 1, name, reason))
+            return ("PdfPane: page %d of %s has too many pictures to scan -- "
+                    "Copy \u25b8 Image is not offered there" % (page + 1, name))
+        return ("PdfPane: page %d of %s could not be scanned for pictures "
+                "(%s) -- PdfPane: Reload scans it again"
+                % (page + 1, name, reason))
 
     def _deliver_hits(self, pages, payload, error, urgent=False):
         with self.text_cond:
@@ -5252,6 +5323,187 @@ class Viewer:
                 lambda: self._copy_done(unit, found, error)))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def copy_picture_at(self, x, y):
+        """Copy > Image's press (design v4 4.4-4.5, S8; v4.1 2.4, 10.3,
+        10.15): the picture under a layout point, onto the clipboard.
+
+        The press is resolved again here (B6), by the page's state then
+        (8.16): not scanned -- it was when the menu opened -- is "the
+        document changed since the menu opened"; FAILED says its reason;
+        scanned with nothing there, "no image there". The record must be of
+        the version shown (Z8). A baseline the route reads with a plain call
+        (Windows' sequence number) is read here; macOS's is an osascript run,
+        read on the job's worker as its first step (R7). Then the one job's
+        slot: whatever job held it is superseded -- its mutool killed -- and
+        this one's held line is said on every view of the buffer."""
+        if not self.layout:
+            return
+        hit = self.layout.point_pt(x, y, self._pad)
+        if hit is None:
+            return sublime.status_message(NO_IMAGE_LINE)
+        page, x_pt, y_pt = hit
+        state = self.pictures.get(page)
+        if isinstance(state, pictures.Failed):
+            return self._set_sync_status(
+                self._scan_failed_line(page, state.reason))
+        if state is None or state.version != self.version:
+            return self._set_sync_status(GONE_SINCE_MENU_LINE)
+        placement = pictures.picture_at(state, x_pt, y_pt)
+        if placement is None:
+            return sublime.status_message(NO_IMAGE_LINE)
+        route = clipboard_route()
+        if route is None or not pictures_possible(self.backend):
+            return                      # never offered here (10.4)
+        if self.read_refused():
+            return
+        baseline = route.sequence() if route.READ_AT_PRESS else None
+        token, runner = _take_copy_slot(self)
+        version = self.version
+        self._set_sync_status(COPYING_LINE, hold=True)
+        held = self.sync_status_gen
+        job = (token, runner, route, page, placement, baseline, version,
+               held, (x, y))
+        # A daemon, as every worker is: nothing waits for a copy at an
+        # unload or a supersede (10.15 v3, W5).
+        threading.Thread(target=self._copy_paint, args=job, daemon=True,
+                         name="PdfPane copy").start()
+
+    def _copy_live(self, token):
+        """Is this job still the one job, for a Viewer still open?"""
+        return not self._closed and _copy_current(token)
+
+    def _copy_paint(self, token, runner, route, page, placement, baseline,
+                    version, held, at):
+        """The job's worker, before the clipboard: the baseline where the
+        press could not read it, then the paint (Backend.copy_picture),
+        then master's one-shot check on the UI thread (kept_read): the
+        version and the file as the press saw them, or the paint goes."""
+        if not route.READ_AT_PRESS:
+            baseline = route.sequence()         # its first step (R7)
+        # The job's own token first, so a superseded job is cancelled even
+        # when its baseline failed (review 5's F5 note).
+        if not self._copy_live(token):
+            return self._copy_cancelled(held)
+        if isinstance(baseline, clipboard.Result):
+            return self._copy_ends(token, held, baseline)
+        try:
+            copied = self.backend.copy_picture(
+                self.path, page + 1, placement, password=self.password,
+                runner=runner)
+        except R.PrintCancelled:
+            return self._copy_cancelled(held)
+        except R.PictureChanged:
+            return self._copy_ends(token, held, line=PICTURE_CHANGED_LINE)
+        except Exception as e:
+            return self._copy_ends(token, held, line=(
+                "PdfPane: could not copy the image -- %s"
+                % (str(e) or e.__class__.__name__)))
+        after = file_state(self.path)
+
+        def check():
+            if not self._copy_live(token):
+                copied.release()
+                return self._copy_cancelled(held)
+            outcome = []
+            self.kept_read(version, after, "copied",
+                           lambda: outcome.append("again"),
+                           lambda: outcome.append("keep"))
+            if outcome == ["keep"]:
+                return threading.Thread(
+                    target=self._copy_write,
+                    args=(token, route, copied, baseline, held), daemon=True,
+                    name="PdfPane copy").start()
+            copied.release()
+            if outcome == ["again"]:            # our own save: once more
+                self.copy_picture_at(*at)
+            # else kept_read's honest end said master's one-shot line
+        # Before the write: K-8 if this generation stops first (the copy
+        # never happened).
+        sublime.set_timeout(check, 0, late_line=True)
+
+    def _copy_write(self, token, route, copied, baseline, held):
+        """The job's worker at the clipboard: the route's write -- never
+        stopped, the token asked inside it -- then the folder released and
+        the line said. Once the write has begun the clipboard may hold
+        something of ours, so a job closed or superseded since says
+        nothing, never K-8's "nothing changed" (10.15 v3, R1; 5.23)."""
+        try:
+            result = route.write(copied.png, copied.pam, baseline,
+                                 lambda: self._copy_live(token))
+        except Exception as e:
+            # Past EmptyClipboard only the PNG may be there: not "nothing
+            # changed" (review 5's note); the error is the console's.
+            traceback.print_exc()
+            result = clipboard.Result(clipboard.Result.FAILED, detail=(
+                "%s: %s" % (type(e).__name__, e)))
+        finally:
+            copied.release()
+        if not self._copy_live(token) or \
+                result.kind == clipboard.Result.CANCELLED:
+            return
+        self._copy_ends(token, held, result, size=copied.size,
+                        scaled=copied.scaled, began=True)
+
+    def _copy_ends(self, token, held, result=None, line=None, size=None,
+                   scaled=None, began=False):
+        """The job's end, said: `line`, or the clipboard's `result` -- its
+        detail to the console only (8.10) -- or the copied line with the
+        grid the paint reports (2.4, U10). Said on the UI thread; once this
+        generation has stopped, a write that began says its own line
+        (late_line str: an effect made), anything else K-8."""
+        if result is not None and result.detail:
+            print("PdfPane: Copy ▸ Image: %s" % result.detail)
+        if result is not None and result.kind == clipboard.Result.WRITTEN:
+            line = "PdfPane: copied the image (%d x %d px%s)" % (size + (
+                ", scaled down from %d x %d" % scaled if scaled else "",))
+        elif result is not None:
+            line = result.line
+        late = line if began else True
+
+        def say():
+            if not self._copy_live(token):
+                # Superseded or closed since: a write that began says
+                # nothing (R1); one that did not comes down quietly.
+                return None if began else self._copy_cancelled(held)
+            with _COPY_GUARD:
+                if _COPY_SLOT[0] is not None and _COPY_SLOT[0][1] == token:
+                    _COPY_SLOT[0] = None
+            if line:
+                self._set_sync_status(line)
+        sublime.set_timeout(say, 0, late_line=late)
+
+    def _copy_cancelled(self, held):
+        """A job that ended before its write: its held line comes down from
+        every view of the buffer, the heir's included, if no line has
+        replaced it (U2) -- on the UI thread; once this generation has
+        stopped, K-8 instead: nothing was copied (U2, 5.23)."""
+        if sublime.retired:
+            return sublime.say_late()
+
+        def erase():
+            if self.sync_status_gen != held:
+                return
+            # Through every view of the buffer: a closed Viewer's heir has
+            # taken its clone's place (8.13). Only where the held line still
+            # stands, so a line of the heir's own stays.
+            for view in self._copy_views():
+                try:
+                    if view.get_status("pdfpane_sync") == COPYING_LINE:
+                        view.erase_status("pdfpane_sync")
+                except Exception:
+                    pass
+        sublime.set_timeout(erase, 0, late_line=True)
+
+    def _copy_views(self):
+        """The views the held line was said on, and every view of the
+        buffer still open beside them."""
+        views = [place.view for place in self.live_places()]
+        for view in list(views):
+            for other in buffer_views(view):
+                if other not in views and other.is_valid():
+                    views.append(other)
+        return [view for view in views if view.is_valid()]
 
     def copy_page_text(self, page=None):
         """The whole of the page being READ, on the clipboard.

@@ -4701,10 +4701,6 @@ class PdfPaneCopyCommand(PdfPaneBase):
                 return sublime.status_message("PdfPane: no link there")
             sublime.set_clipboard(uri)
             return sublime.status_message("PdfPane: copied %s" % uri)
-        if unit == "image":
-            # The entry and its gate only, so far: the copy itself is the
-            # job's (design v4 S8, copy_picture_at). Never the text path.
-            return
         if unit == "note":
             note = self._note_under(event)
             if not note:
@@ -4721,6 +4717,13 @@ class PdfPaneCopyCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception as e:
             return V.debug("copy press carried no position: %s" % e)
+        if unit == "image":
+            # The declined state's dialog is master's, its text ending
+            # "Then copy again", and its Reload adds no line of ours
+            # (design v4.1 10.3, 10.12; row 8.17).
+            if not viewer.disk_allows("copy"):
+                return
+            return viewer.copy_picture_at(x, y)
         if not viewer.disk_allows("copy text"):
             return
         viewer.copy_unit_at(x, y, unit)

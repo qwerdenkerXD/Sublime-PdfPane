@@ -3479,6 +3479,12 @@ class TestTheRetiredGeneration(unittest.TestCase):
             ("viewer.py", "self._post"),             # the index's re-pick
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),
+            ("viewer.py", "sublime.set_timeout"),
+            # Copy > Image's job (design v4 S8): its check before the write
+            # and its quiet end (K-8: nothing copied), and its last line,
+            # whose late line is its own text once the write began (8.8).
+            ("viewer.py", "sublime.set_timeout"),
+            ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout")])
 
     def test_the_password_prompt_is_shown_only_from_a_verdict(self):
@@ -4201,6 +4207,7 @@ STATE = {
     "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
                "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
+               "_COPY_SLOT": "restart", "_COPY_TOKENS": "restart",
                "VIEWERS": "restart", "VIEW_SETTINGS": "constant",
                "_PANELS": "restart", "_SHARED": "restart",
                "_backend": "carried", "_backend_error": "restart",

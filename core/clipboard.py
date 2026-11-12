@@ -313,6 +313,8 @@ class WindowsRoute:
     free; RegisterClipboardFormatW answers 0 on failure."""
 
     name = "windows"
+    #: The baseline is a plain call: the press reads it (design v4 4.4).
+    READ_AT_PRESS = True
 
     def __init__(self, ctypes, user32, kernel32, sleep=time.sleep):
         self.ctypes = ctypes
@@ -600,6 +602,9 @@ class MacRoute:
     nothing instead, the job's own rule (S8)."""
 
     name = "macos"
+    #: The baseline is an osascript run: the copy job reads it as its first
+    #: step, on its worker, never the press (attack-detach R7).
+    READ_AT_PRESS = False
 
     def sequence(self):
         """The change count; when it cannot be read, a FAILED Result with
@@ -827,6 +832,8 @@ class LinuxRoute:
     here, and the job says no K-8 line after it either (R1, S8's)."""
 
     tool = None
+    #: No sequence number to read (X11 and Wayland have none): nothing runs.
+    READ_AT_PRESS = True
 
     def sequence(self):
         return None

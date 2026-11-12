@@ -290,13 +290,31 @@ import sys as _sys
 
 
 class FakeRoute:
-    """A present clipboard route that writes nothing anywhere."""
+    """A present clipboard route that writes nothing anywhere: the clipboard
+    stub of the copy job's rows (design v4 S8). Its baseline is a plain call
+    that reads nothing (READ_AT_PRESS, None); a write is recorded --
+    `writes` holds each one's PNG and PAM bytes and its baseline, read at
+    the call -- and answered by `answer(png, pam, baseline, current)`, which
+    a row sets; with none it raises, so a write no row asked for fails
+    loudly."""
 
     name = "fake"
+    READ_AT_PRESS = True
 
-    def write(self, *args, **kwargs):
-        raise RuntimeError("the harness's fake clipboard route writes "
-                           "nothing")
+    def __init__(self, answer=None):
+        self.answer = answer
+        self.writes = []
+
+    def sequence(self):
+        return None
+
+    def write(self, png_path, pam_path, baseline, current=None):
+        with open(png_path, "rb") as png, open(pam_path, "rb") as pam:
+            self.writes.append((png.read(), pam.read(), baseline))
+        if self.answer is None:
+            raise RuntimeError("the harness's fake clipboard route writes "
+                               "nothing")
+        return self.answer(png_path, pam_path, baseline, current)
 
 
 #: What the patched clipboard.route() answers: a route, None, or a
