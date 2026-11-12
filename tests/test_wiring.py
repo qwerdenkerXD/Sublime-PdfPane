@@ -3588,19 +3588,29 @@ class TestTheRetiredGeneration(unittest.TestCase):
             ("pdfpane.py", "sublime.set_timeout"),   # Copy as text's _show
             ("pdfpane.py", "sublime.set_timeout"),   # export: its own line
             ("selfcheck.py", "V.with_backend"),
-            # Copy > Image's cancelled job: its erase says K-8 if this
-            # generation stops first (nothing was copied).
-            ("viewer.py", "self._copy_erase"),
             ("viewer.py", "self._post"),             # the index's re-pick
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),
-            # Copy > Image's job (design v4 S8): its check before the write
-            # and its quiet end (K-8: nothing copied), and its last line,
-            # whose late line is its own text once the write began (8.8).
-            ("viewer.py", "sublime.set_timeout"),
-            ("viewer.py", "sublime.set_timeout"),
+            # Copy > Image's job (design v4 S8), its one timer (_copy_ui):
+            # late, its held line down, then K-8 before the write, its own
+            # line once the write began (8.8), or nothing (review 10's F5).
             ("viewer.py", "sublime.set_timeout")])
+
+    def test_the_copy_jobs_ui_steps_go_through_one_timer(self):
+        """Review 10's F5: every step of Copy > Image's job on the UI
+        thread is queued by _copy_ui, whose late call takes the held line
+        down -- so no step's timer of a stopped generation can leave it
+        up. No other Viewer._copy_* function queues a timer."""
+        timers = sorted({name for name, node in self.VIEWER.items()
+                         if name.startswith("Viewer._copy")
+                         for call in ast.walk(node)
+                         if isinstance(call, ast.Call)
+                         and ast.unparse(call.func).endswith("set_timeout")})
+        self.assertEqual(timers, ["Viewer._copy_ui"])
+        code = _code(self.VIEWER["Viewer._copy_ui"])
+        self.assertIn("self._copy_take_down()", code)
+        self.assertIn("late_line=stopped", code)
 
     def test_the_password_prompt_is_shown_only_from_a_verdict(self):
         """pwfocus C3: the in-place prompt is shown only by _show, reached

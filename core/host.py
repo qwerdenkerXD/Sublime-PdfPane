@@ -67,10 +67,12 @@ def _live(callback, late=None):
 
 
 def _late_line(late_line):
-    """`late` for a timer: K-8 when `late_line` is True, or a function that
-    answers True when the late call comes (whether a command waits); a str
-    is the delivery's own message, said instead, for an effect already made
-    (an export written: K-8's "nothing changed" would be false)."""
+    """`late` for a timer: K-8 when `late_line` is True, or a function,
+    called when the late call comes, that answers whether K-8 is said (a
+    command waits; or the delivery's own late work done, as Copy > Image
+    takes its held line down); a str is the delivery's own message, said
+    instead, for an effect already made (an export written: K-8's "nothing
+    changed" would be false)."""
     if not late_line:
         return None
 

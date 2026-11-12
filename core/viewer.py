@@ -5428,7 +5428,7 @@ class Viewer:
             # else kept_read's honest end said master's one-shot line
         # Before the write: K-8 if this generation stops first (the copy
         # never happened).
-        sublime.set_timeout(check, 0, late_line=True)
+        self._copy_ui(check, late=True)
 
     def _copy_write(self, token, route, copied, baseline, held):
         """The job's worker at the clipboard: the route's write -- never
@@ -5460,8 +5460,9 @@ class Viewer:
         """The job's end, said: `line`, or the clipboard's `result` -- its
         detail to the console only (8.10) -- or the copied line with the
         grid the paint reports (2.4, U10). Said on the UI thread; once this
-        generation has stopped, a write that began says its own line
-        (late_line str: an effect made), anything else K-8."""
+        generation has stopped, a write that began says its own line (an
+        effect made), anything else K-8 -- the held line down first either
+        way (_copy_ui)."""
         if result is not None and result.detail:
             print("PdfPane: Copy ▸ Image: %s" % result.detail)
         if result is not None and result.kind == clipboard.Result.WRITTEN:
@@ -5469,7 +5470,6 @@ class Viewer:
                 ", scaled down from %d x %d" % scaled if scaled else "",))
         elif result is not None:
             line = result.line
-        late = line if began else True
 
         def say():
             if not self._copy_live(token):
@@ -5482,35 +5482,56 @@ class Viewer:
                     _COPY_SLOT[0] = None
             if line:
                 self._set_sync_status(line)
-        sublime.set_timeout(say, 0, late_line=late)
+        self._copy_ui(say, late=line if began else True)
 
     def _copy_cancelled(self, held):
         """A job that ended before its write: its held line comes down
-        (_copy_erase); once this generation has stopped, K-8 instead:
-        nothing was copied (U2, 5.23)."""
-        if sublime.retired:
-            return sublime.say_late()
-        self._copy_erase(held, late_line=True)
+        (_copy_erase), and once this generation has stopped, K-8 beside
+        that: nothing was copied (U2, 5.23)."""
+        self._copy_erase(held, late=True)
 
-    def _copy_erase(self, held, late_line=False):
+    def _copy_erase(self, held, late=None):
         """The job's held line comes down from every view of the buffer,
         the heir's included, if no line has replaced it (U2), on the UI
         thread. A job that ended inside or after its write says nothing
-        else (R1), so it passes no late line: K-8's "nothing changed" would
-        be false for it (review 9's C1)."""
+        else (R1), so it passes no `late`: K-8's "nothing changed" would be
+        false for it (review 9's C1)."""
         def erase():
-            if self.sync_status_gen != held:
-                return
-            # Through every view of the buffer: a closed Viewer's heir has
-            # taken its clone's place (8.13). Only where the held line still
-            # stands, so a line of the heir's own stays.
-            for view in self._copy_views():
-                try:
-                    if view.get_status("pdfpane_sync") == COPYING_LINE:
-                        view.erase_status("pdfpane_sync")
-                except Exception:
-                    pass
-        sublime.set_timeout(erase, 0, late_line=late_line)
+            if self.sync_status_gen == held:
+                self._copy_take_down()
+        self._copy_ui(erase, late=late)
+
+    def _copy_ui(self, callback, late=None):
+        """`callback` on the UI thread: every step of the copy job's that
+        runs there goes through here. Once this generation has stopped it
+        never runs (host.py), and nothing will take the held line down
+        after it -- the next generation's Viewer does not know it -- so in
+        its place the held line comes down here, then `late` is said: True,
+        K-8 (the copy never happened); a str, the job's own line (it did,
+        8.8); None, nothing (R1). A held line never outlives a plugin
+        reload, and never stands beside K-8 (review 10's F5)."""
+        def stopped():
+            self._copy_take_down()
+            if isinstance(late, str):
+                sublime.say_late(line=late)
+            return late is True
+        sublime.set_timeout(callback, 0, late_line=stopped)
+
+    def _copy_take_down(self):
+        """The held line off every view of the buffer (_copy_views) where
+        it still stands: a line of the heir's own stays. Total: it runs in
+        a late call too."""
+        try:
+            views = self._copy_views()
+        except Exception:
+            traceback.print_exc()
+            return
+        for view in views:
+            try:
+                if view.get_status("pdfpane_sync") == COPYING_LINE:
+                    view.erase_status("pdfpane_sync")
+            except Exception:
+                pass
 
     def _copy_views(self):
         """The views the held line was said on, and every view of the

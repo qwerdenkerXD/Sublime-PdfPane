@@ -822,21 +822,21 @@ def _():
 @row(808)
 def _():
     # 8.8: a plugin reload after the write -> the result line is said, not
-    # K-8: the job's last line is queued with it as its late_line (a str,
-    # host._late_line: an effect made), which host says in K-8's place if
+    # K-8: the job's last line is queued with it as its late line (a str,
+    # an effect made), which _copy_ui's late call says in K-8's place if
     # this generation stops before it runs; a job that ended before its
-    # write queues late_line True (K-8: nothing changed). Revert: late_line
-    # True after the write.
+    # write queues True (K-8: nothing changed). Revert: True after the
+    # write.
     path, view, viewer = scanned_tab("reload after.pdf")
-    host, queued = V.sublime, []
-    real = host.set_timeout
+    queued = []
+    real = V.Viewer._copy_ui
 
-    def recording(callback, delay=0, late_line=False):
+    def recording(self, callback, late=None):
         if getattr(callback, "__qualname__", "").endswith("_copy_ends."
                                                           "<locals>.say"):
-            queued.append(late_line)
-        return real(callback, delay, late_line)
-    host.set_timeout = recording
+            queued.append(late)
+        return real(self, callback, late)
+    V.Viewer._copy_ui = recording
     try:
         with route_is(stub()):
             click(view, press(viewer, view, *UPRIGHT))
@@ -848,7 +848,7 @@ def _():
             click(view, press(viewer, view, *UPRIGHT))
             settled_copy(view)
     finally:
-        host.set_timeout = real
+        V.Viewer._copy_ui = real
     check("row 8.8 after the write, the line's own text is its late line; "
           "before it, K-8", queued == ["PdfPane: copied the image (64 x 48 "
                                       "px)", True], repr(queued))
@@ -1513,6 +1513,140 @@ def _():
               repr((sync_line(view), STATUS[said:])))
     finally:
         world_off()
+
+
+# ------------------------------- the held line across a reload (review 10)
+#
+# Review 10's F5: a plugin reload at each step of a job. A stopped
+# generation's timers never run (host.py), and the next generation's
+# Viewer does not know the old one's held line, so the job's late call
+# takes it down: after the write (nothing said, R1), with the check
+# queued (K-8), mid-paint (K-8), the line queued after the write (the
+# copied line). Read on the view once the new generation has settled, and
+# at each K-8 line said: the held line is never beside it. Revert: the
+# late call says its line and leaves the held line up.
+
+@contextlib.contextmanager
+def k8_beside(view):
+    """Each K-8 line said meanwhile, with the view's sync line at that
+    moment: [(held line then)]."""
+    seen, real = [], sublime.status_message
+
+    def recording(message):
+        if message == V.sublime.LATE:
+            seen.append(sync_line(view))
+        return real(message)
+    sublime.status_message = recording
+    try:
+        yield seen
+    finally:
+        sublime.status_message = real
+
+
+def run_until_written(route, limit=400):
+    """The UI queue run one callback at a time until the copy's write has
+    begun -- its check ran and started it -- and no further: the write's
+    own line, queued by its thread, stays queued. A whole drain() can run
+    that too, once the write is fast (review 10's F6)."""
+    for _ in range(limit):
+        if route.writes or copy_threads():
+            return True
+        if not sublime.drain(limit=1):
+            time.sleep(0.005)
+    return False
+
+
+@row(1001)
+def _():
+    # R10-1: the reload during the write, which then writes: no line, and
+    # the held line down.
+    path, view, viewer = scanned_tab("reload in write 1001.pdf")
+    entered, leave = threading.Event(), threading.Event()
+
+    def slow_write(*_args):
+        entered.set()
+        leave.wait(10)
+        return result("WRITTEN")
+    route = sublime.FakeRoute(slow_write)
+    with route_is(route):
+        click(view, press(viewer, view, *UPRIGHT))
+        check("row 10.1 the plant: the write began, the held line up",
+              wait_for(entered.is_set, 30)
+              and sync_line(view) == V.COPYING_LINE, repr(sync_line(view)))
+        said = len(STATUS)
+        reloaded(1001, "vouched", "314")
+        leave.set()
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(3000)
+    check("row 10.1 a reload during the write, which wrote: the held line "
+          "down, nothing said", len(route.writes) == 1
+          and sync_line(view) != V.COPYING_LINE and STATUS[said:] == [],
+          repr((sync_line(view), STATUS[said:])))
+
+
+@row(1002)
+def _():
+    # R10-2: the reload with the check queued: K-8, no write, and the held
+    # line down before K-8 is said.
+    path, view, viewer = scanned_tab("reload check queued 1002.pdf")
+    route = sublime.FakeRoute(plain)
+    with route_is(route), k8_beside(view) as k8:
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_raw(lambda: not copy_threads(), 30)
+        check("row 10.2 the plant: the check queued, the held line up",
+              sync_line(view) == V.COPYING_LINE and not route.writes,
+              repr(sync_line(view)))
+        reloaded(1002, "vouched", "314")
+        run_for(3000)
+    check("row 10.2 a reload with the check queued: K-8 once, no write, "
+          "the held line down", k8 and route.writes == []
+          and sync_line(view) != V.COPYING_LINE,
+          repr((k8, sync_line(view))))
+    check("row 10.2 and never beside K-8", V.COPYING_LINE not in k8,
+          repr(k8))
+
+
+@row(1003)
+def _():
+    # 8.7's flow, the reload mid-paint: K-8, and the held line down before
+    # it is said.
+    path, view, viewer = scanned_tab("reload mid paint 1003.pdf")
+    slow, route = Slow(), stub()
+    with route_is(route), painting(slow), k8_beside(view) as k8:
+        click(view, press(viewer, view, *UPRIGHT))
+        slow.started.wait(10)
+        reloaded(1003, "vouched", "314")
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(3000)
+    check("row 10.3 a reload mid-paint: K-8, no write, the held line down "
+          "and never beside K-8", k8 and V.COPYING_LINE not in k8
+          and route.writes == [] and sync_line(view) != V.COPYING_LINE,
+          repr((k8, sync_line(view))))
+
+
+@row(1004)
+def _():
+    # 8.8's flow by a real reload: the write done, its line queued, then
+    # the reload: the copied line said, the held line down.
+    fresh()
+    path, view, viewer = scanned_tab("reload line queued 1004.pdf")
+    route = sublime.FakeRoute(plain)
+    with route_is(route):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_raw(lambda: not copy_threads(), 30)
+        run_until_written(route)
+        wait_raw(lambda: not copy_threads(), 30)
+        check("row 10.4 the plant: written, its line queued, the held line "
+              "up", len(WRITES) == 1 and sync_line(view) == V.COPYING_LINE,
+              repr(sync_line(view)))
+        said = len(STATUS)
+        reloaded(1004, "vouched", "314")
+        run_for(3000)
+    check("row 10.4 a reload with the copied line queued: that line, the "
+          "held line down", STATUS[said:] == ["PdfPane: copied the image "
+                                             "(64 x 48 px)"]
+          and sync_line(view) != V.COPYING_LINE,
+          repr((STATUS[said:], sync_line(view))))
 
 
 # ------------------------------------- S9: the self-check's line (review 10)
