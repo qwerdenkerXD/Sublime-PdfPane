@@ -27,6 +27,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(os.path.dirname(HERE), "core")
+HARNESS = os.path.join(os.path.dirname(HERE), "tools", "harness")
 sys.path.insert(0, CORE)
 
 import clipboard as C                   # noqa: E402
@@ -729,7 +730,8 @@ class FakeOsascript:
         self.log = os.path.join(self.folder, "runs")
         self.path = os.path.join(self.folder, "osascript")
         with open(self.path, "w") as f:
-            f.write('#!/bin/sh\n[ "$1 $2 $3" = "-l JavaScript -e" ] || '
+            f.write('#!/bin/sh\n# PdfPane test fake: never the real tool\n'
+                    '[ "$1 $2 $3" = "-l JavaScript -e" ] || '
                     'exit 99\nshift 4\necho "$# $*" >> "%s"\n%s\n'
                     % (self.log, body))
         os.chmod(self.path, 0o755)
@@ -1195,9 +1197,10 @@ class TestTheLinuxCopy(_Linux):
         tools = FakeTools(self)
         host = subprocess.Popen(
             [sys.executable, "-c", "import sys, time; sys.path.insert(0, %r)"
-             "\nimport clipboard\nprint(clipboard.XclipRoute().write(%r, "
-             "None, None).kind, flush=True)\ntime.sleep(60)"
-             % (CORE, tools.png)],
+             "\nsys.path.insert(0, %r)\nimport clipboard_guard\n"
+             "clipboard_guard.install()\nimport clipboard\n"
+             "print(clipboard.XclipRoute().write(%r, None, None).kind, "
+             "flush=True)\ntime.sleep(60)" % (CORE, HARNESS, tools.png)],
             stdout=subprocess.PIPE, start_new_session=True)
         self.addCleanup(lambda: host.poll() is None and host.kill())
         self.addCleanup(host.stdout.close)
@@ -1407,6 +1410,57 @@ class TestTheLinuxLines(_Linux):
         line = self.line(tools=tools)
         self.assertTrue(line.startswith(self.PREFIX + "xclip: sh: "), line)
         self.assertIn("not found", line)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX tools")
+class TestTheGuard(unittest.TestCase):
+    """Review 6's C4: the real clipboard tools can never run from the
+    suite. tests/run.py arms clipboard_guard for this process, so a start
+    naming xclip, wl-copy or osascript whose file is not one of the tests'
+    fakes is refused before anything runs. The stand-ins below are
+    canaries of our own -- never the real tools -- that would leave a file
+    if they ran."""
+
+    def canary(self, name):
+        folder = tempfile.mkdtemp(prefix="not a fake ")
+        self.addCleanup(shutil.rmtree, folder, True)
+        canary = os.path.join(folder, "it ran")
+        path = os.path.join(folder, name)
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\ntouch "%s"\n' % canary)
+        os.chmod(path, 0o755)
+        return folder, path, canary
+
+    def test_armed_in_the_suite(self):
+        import clipboard_guard
+        self.assertTrue(clipboard_guard.guarded(C.renderer))
+
+    def test_a_tool_that_is_no_fake_is_refused(self):
+        import clipboard_guard
+        folder, _path, canary = self.canary("xclip")
+        png = os.path.join(folder, "image.png")
+        with open(png, "wb") as f:
+            f.write(b"png")
+        with mock.patch.dict(os.environ, {"PATH": folder}):
+            with self.assertRaises(clipboard_guard.ToolRefused):
+                C.XclipRoute().write(png, None, None)
+        self.assertFalse(os.path.exists(canary))
+
+    def test_and_on_macos_too(self):
+        import clipboard_guard
+        _folder, path, canary = self.canary("osascript")
+        with mock.patch.object(C, "OSASCRIPT", path):
+            with self.assertRaises(clipboard_guard.ToolRefused):
+                C.MacRoute().sequence()
+        self.assertFalse(os.path.exists(canary))
+
+    def test_the_fakes_pass(self):
+        import clipboard_guard
+        fake = os.path.join(HERE, "fake_clipboard_tool.py")
+        clipboard_guard.check([fake.replace("fake_clipboard_tool.py",
+                                            "xclip")])     # not there: let be
+        FakeTools(self)                                     # on the PATH
+        clipboard_guard.check(["xclip", "wl-copy"])         # the fakes
 
 
 class TestTheDefaultSource(unittest.TestCase):

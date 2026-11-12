@@ -359,5 +359,10 @@ class _Finder(_abc.MetaPathFinder):
 
 _sys.meta_path.insert(0, _Finder())
 
+# And the real clipboard tools never run from a probe: under WSLg they reach
+# his Windows clipboard (clipboard_guard.py, review 6's C4).
+import clipboard_guard as _clipboard_guard  # noqa: E402
+_clipboard_guard.install()
+
 if os.environ.get("PDFPANE_COUNT_SCANS"):
     _atexit.register(lambda: print("harness: %d scan job(s)" % SCANS[0]))

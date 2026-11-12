@@ -35,6 +35,23 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "core"))
 sys.path.insert(0, HERE)
 
+
+def _guard_the_clipboard():
+    """The real xclip, wl-copy or osascript never run from the suite: under
+    WSLg they reach his Windows clipboard, and here route() is a real route
+    (tools/harness/clipboard_guard.py, review 6's C4). Loaded by its path:
+    tools/harness holds a `sublime` the suite must not import."""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "harness", "clipboard_guard.py")
+    spec = importlib.util.spec_from_file_location("clipboard_guard", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sys.modules["clipboard_guard"] = module
+    module.install()
+
+
+_guard_the_clipboard()
+
 # The two modules that must stay importable outside the plugin host. A
 # `import sublime` in either one turns the whole suite into an ImportError
 # traceback, which is a much worse message than the one below.

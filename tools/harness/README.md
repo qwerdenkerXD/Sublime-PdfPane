@@ -438,7 +438,11 @@ job in flight — that is how the links race above was reproduced.
   line wraps, by the clone's own rows; in a locked tab's clone, hidden
   until the password opens it; and over a label the Copy submenu shows
   Word ... Paragraph and Image together, in his order. Where the scan must
-  wait or raise, a stand-in does, answering with the real records.
+  wait or raise, a stand-in does, answering with the real records. Row 12:
+  `clipboard_guard.py` is armed in the harness, so a clipboard tool that is
+  not one of the tests' fakes is refused before it runs (the real xclip and
+  wl-copy reach his Windows clipboard under WSLg); `sublime.py` arms it for
+  every probe, and tests/run.py for the suite.
 
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an

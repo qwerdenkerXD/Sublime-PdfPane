@@ -21,7 +21,8 @@ scan's records once released.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 copy_image_probe.py [ROW ...]
 
-ROW is 3-11, row 6.ROW. Row 6.1 and 6.2 are test_wiring's (the entry, its
+ROW is 3-11, row 6.ROW; 12 is review 6's C4, the clipboard guard armed in
+the harness. Row 6.1 and 6.2 are test_wiring's (the entry, its
 place, its signatures; UNITS <-> the submenu). What a click on Image does
 is S7 and S8's.
 """
@@ -451,6 +452,38 @@ def _():
     drawn = submenu(view, press(viewer, view, *UPRIGHT))
     check("row 6.11 and over page 1's image, no text: Image alone",
           drawn == ["-", "Image", "All text on this page"], repr(drawn))
+
+
+@row(12)
+def _():
+    # Review 6's C4: the real clipboard tools never run from a probe.
+    # sublime.py arms clipboard_guard, so a start naming xclip whose file is
+    # not one of the tests' fakes is refused before it runs -- tried with a
+    # canary of our own named xclip, never the real tool.
+    import clipboard_guard
+    renderer = sys.modules["PdfPane.core.renderer"]
+    check("guard: armed in the harness", clipboard_guard.guarded(renderer))
+    where = folder()
+    canary = os.path.join(where, "it ran")
+    stand_in = os.path.join(where, "xclip")
+    with open(stand_in, "w") as fh:
+        fh.write('#!/bin/sh\ntouch "%s"\n' % canary)
+    os.chmod(stand_in, 0o755)
+    png = os.path.join(where, "image.png")
+    with open(png, "wb") as fh:
+        fh.write(b"png")
+    clipboard = sys.modules["PdfPane.core.clipboard"]
+    saved = os.environ.get("PATH")
+    os.environ["PATH"] = where
+    try:
+        clipboard.XclipRoute().write(png, None, None)
+        refused = False
+    except clipboard_guard.ToolRefused:
+        refused = True
+    finally:
+        os.environ["PATH"] = saved
+    check("guard: an xclip that is no fake is refused, and never ran",
+          refused and not os.path.exists(canary))
 
 
 # ------------------------------------------------------------------------ run

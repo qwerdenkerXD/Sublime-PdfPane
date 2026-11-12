@@ -1,4 +1,6 @@
 """A fake Linux clipboard tool, for tests/test_clipboard.py's Linux rows
+-- PdfPane test fake: never the real tool (the mark clipboard_guard.py
+looks for; without it the suite refuses to run a file of this name).
 (copy-image design v4.1 10.15 v3, 5.15-5.17). The test copies this file
 into a folder of its own as `xclip` and as `wl-copy`, and that folder is
 the whole PATH of the run, so the real tools are never found: under WSLg
