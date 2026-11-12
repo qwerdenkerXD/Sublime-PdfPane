@@ -602,20 +602,28 @@ class MacRoute:
     name = "macos"
 
     def sequence(self):
-        """The change count; None when it cannot be read. It is an
-        osascript run, so the copy job reads it as its first step, on its
-        worker -- never on the UI thread in run(), where a run per press
-        would stall the editor (attack-detach R7); route() runs nothing.
-        Windows' baseline is a plain call and is read at the press."""
+        """The change count; when it cannot be read, a FAILED Result with
+        the run's own reason (review 5's F5: "could not start osascript
+        (...)", its stderr, its timeout), which write() answers as it is,
+        so the job says why. It is an osascript run, so the copy job reads
+        it as its first step, on its worker -- never on the UI thread in
+        run(), where a run per press would stall the editor
+        (attack-detach R7); route() runs nothing. Windows' baseline is a
+        plain call and is read at the press."""
         rc, said, why = _osascript([])
         if why is None and said.startswith("COUNT "):
-            return _count(said[len("COUNT "):])
-        return None
+            count = _count(said[len("COUNT "):])
+            if count is not None:
+                return count
+        why = why or "osascript gave no answer"
+        return Result(Result.FAILED, reason=why, detail=(
+            "the change count: %s (rc %s, said %r)" % (why, rc, said[:80])))
 
     def write(self, png_path, pam_path, baseline, current=None):
         """As WindowsRoute.write: the PNG (the PAM is Windows' CF_DIB and is
         not read here), `baseline` the change count the job read first
-        (sequence()), `current()` the job's token check, asked before the
+        (sequence()) -- or the Result it answered instead, which is the
+        answer -- `current()` the job's token check, asked before the
         run. A write made says nothing here, and the job says no K-8 line
         after it either: the image is on the clipboard (attack-detach R1;
         S8's)."""
@@ -624,6 +632,8 @@ class MacRoute:
         try:
             if current is not None and not current():
                 return Result(Result.CANCELLED)
+            if isinstance(baseline, Result):
+                return baseline             # why the count was not read
             if baseline is None:
                 return Result(Result.FAILED, reason="the pasteboard's change "
                               "count could not be read")

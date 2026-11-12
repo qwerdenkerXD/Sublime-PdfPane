@@ -844,9 +844,26 @@ class TestTheMacRoute(unittest.TestCase):
         self.assertEqual(C.MacRoute().sequence(), 41)
         self.assertEqual(fake.runs(), ["0 "])
         FakeOsascript(self, "echo boom >&2; exit 1")
-        self.assertIsNone(C.MacRoute().sequence())
+        self.assertEqual(C.MacRoute().sequence().reason, "osascript: boom")
         FakeOsascript(self, "echo COUNT x")
-        self.assertIsNone(C.MacRoute().sequence())
+        self.assertEqual(C.MacRoute().sequence().reason,
+                         "osascript gave no answer")
+
+    def test_the_counts_reason_is_said(self):
+        """Review 5's F5: a baseline run that failed keeps its reason, and
+        the write answers it -- so 10.15's "could not start osascript
+        (<the error>)" can be said -- and runs nothing more."""
+        fake = FakeOsascript(self, "echo OK 9")
+        C.OSASCRIPT = os.path.join(fake.folder, "missing")
+        baseline = C.MacRoute().sequence()
+        self.assertEqual(baseline.kind, C.Result.FAILED)
+        C.OSASCRIPT = fake.path
+        line = C.MacRoute().write("/tmp/x.png", None, baseline).line
+        self.assertTrue(line.startswith(
+            "PdfPane: could not put the image on the clipboard -- could not "
+            "start osascript (FileNotFoundError: "), line)
+        self.assertEqual(fake.runs(), [])
+        self.assertIsNone(C._OURS[0])
 
     def test_no_count_no_run(self):
         result, fake = self.write("echo OK 9", baseline=None)
