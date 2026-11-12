@@ -5125,7 +5125,9 @@ class TestTheSessionPin(unittest.TestCase):
         clipboard._linux_route;
       * (R3b) every mention of _Started or _linux_route is a direct call's
         func -- no alias, subclass, getattr or value passed -- and neither
-        name is a string;
+        name is a string, nor imported by name (`from renderer import
+        _Started as Tool` would hide every use behind another name;
+        review 6's C1);
       * _linux_route is called only in clipboard.py, by its bare name, with
         a literal key of LINUX_TOOLS;
       * (W3) neither _linux_route nor MacRoute takes a runner, and every
@@ -5166,6 +5168,11 @@ class TestTheSessionPin(unittest.TestCase):
                 if (isinstance(node, ast.Constant)
                         and node.value in self.NAMES):
                     found.append((where, "%s as a string" % node.value))
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        if alias.name in self.NAMES:
+                            found.append((where, "%s imported by name"
+                                          % alias.name))
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
                         and (node.name == "_linux_route"
                              or scope[-1:] == ("MacRoute",)):
@@ -5217,6 +5224,23 @@ class TestTheSessionPin(unittest.TestCase):
 
     def test_the_pin(self):
         self.assertEqual(self.findings(_core_trees()), [])
+
+    def test_an_import_by_name_is_caught(self):
+        """Review 6's C1: `from renderer import _Started as Tool` -- every
+        use of Tool is then a call of a name the pin does not know: a run
+        stored and stopped, a third session site by position."""
+        trees = _core_trees()
+        trees["core/clipboard.py"] = ast.parse(
+            ast.unparse(trees["core/clipboard.py"]) + """
+from renderer import _Started as Tool
+def _sneak(argv):
+    t = Tool(argv, True)
+    t.stop()
+    return t.collect(1)
+""", "core/clipboard.py")
+        found = self.findings(trees)
+        self.assertIn("_Started imported by name",
+                      [what for _where, what in found], found)
 
     def test_the_keys_are_read(self):
         """The instrument sees what it guards: both tools' keys, and both
