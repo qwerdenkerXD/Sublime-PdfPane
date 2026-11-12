@@ -362,6 +362,29 @@ class TestTheTwoOutputs(unittest.TestCase):
                     self.assertEqual(rows[y][3 * x:3 * x + 3],
                                      copy.rgb[y][3 * x:3 * x + 3])
 
+    def test_the_bitmap_is_the_png_on_white(self):
+        """Review 8's F2: the bitmap is the very paint the PNG holds, laid
+        onto white -- never a second paint: exact where the PNG is opaque
+        or clear, within 1 where it is partly transparent (the PNG's alpha
+        is straight, MuPDF's premultiplied)."""
+        for page, z in ((PAGE["circle and ellipse"], 0), (PAGE["fading"], 0),
+                        (PAGE["rotated clip"], 0), (PAGE["formats"], 1),
+                        (PAGE["group alpha"], 0)):
+            copy = Copy(page, z)
+            width, height, _depth, rows = copy.pam
+            self.assertEqual((width, height), (copy.width, copy.height))
+            rows = rows[::-1]                       # top-down, as the PNG
+            for y in range(copy.height):
+                for x in range(copy.width):
+                    a = copy.alpha[y][x]
+                    for k in range(3):
+                        v = copy.rgb[y][3 * x + k]
+                        want = (v * a + 255 * (255 - a) + 127) // 255
+                        got = rows[y][3 * x + k]
+                        self.assertLessEqual(
+                            abs(got - want), 0 if a in (0, 255) else 1,
+                            (page, z, x, y, k, a, v, got))
+
     def test_an_opaque_picture_has_its_png_too(self):
         copy = Copy(PAGE["upright"])
         self.assertEqual(copy.channels, 4)

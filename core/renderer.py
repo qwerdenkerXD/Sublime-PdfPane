@@ -3095,7 +3095,7 @@ if (locked) {
 # for it (V5). The page is not painted. The image z must be at depth 0 and
 # have the record's size and matrix; anything else is REFUSED (B1, V10).
 #
-# Then the paint, twice, each into a DrawDevice of its own: the clips and the
+# Then the paint, once, into a DrawDevice of its own: the clips and the
 # masks re-issued, the image with alpha x group alpha (V2), the clips popped.
 # The grid is T, the image's own pixels: upright as it is placed for an
 # upright or a quarter-turned placement (the orientation shown), as stored
@@ -3106,7 +3106,8 @@ if (locked) {
 # within the grid is allocated. Outputs (QN, his form of 2026-11-07: "PNG first + bitmap on
 # white"), in the job's folder:
 #   * image.png -- the paint with its alpha, top-down, for every picture;
-#   * image.pam -- the paint onto white, bottom-up, RGB, for CF_DIB (V11).
+#   * image.pam -- that same paint laid onto white, bottom-up, RGB, for
+#     CF_DIB (V11): the bitmap is the PNG on white, never a second paint.
 # Above MAX_PIXELS the grid is scaled to fit it (the 40 Mpx bound), and the
 # run says the grid it painted: SIZE w h, and FROM w h when scaled.
 #
@@ -3179,9 +3180,9 @@ function grid(m, w, h) {
 		return { W: h, H: w, T: [0, b > 0 ? -w : w, c > 0 ? h : -h, 0, c > 0 ? 0 : h, b > 0 ? w : 0] };
 	return { W: w, H: h, T: [w, 0, 0, -h, 0, h] };
 }
-function paint(found, T, M, box, alpha, path) {
-	var pix = new Pixmap(ColorSpace.DeviceRGB, box, alpha);
-	if (alpha) pix.clear(); else pix.clear(255);
+function paint(found, T, M, box) {
+	var pix = new Pixmap(ColorSpace.DeviceRGB, box, true);
+	pix.clear();
 	var dd = new DrawDevice(Matrix.identity, pix);
 	for (var i = 0; i < found.stack.length; i++) {
 		var entry = found.stack[i];
@@ -3194,7 +3195,19 @@ function paint(found, T, M, box, alpha, path) {
 	dd.fillImage(found.image, T, found.alpha);
 	for (var i = 0; i < found.stack.length; i++) dd.popClip();
 	dd.close();
-	if (alpha) pix.saveAsPNG(path); else pix.saveAsPAM(path);
+	return pix;
+}
+// The bitmap: the paint itself, laid onto white with its rows turned over
+// -- never a second paint, so CF_DIB is the PNG on white exactly (review
+// 8's F2).
+function onWhite(pix, box) {
+	var white = new Pixmap(ColorSpace.DeviceRGB, box, false);
+	white.clear(255);
+	var dd = new DrawDevice(Matrix.identity, white);
+	var w = box[2] - box[0], h = box[3] - box[1];
+	dd.fillImage(new Image(pix), [w, 0, 0, -h, box[0], box[3]], 1);
+	dd.close();
+	return white;
 }
 if (locked) {
 	reportLock();
@@ -3226,8 +3239,9 @@ if (locked) {
 		} else {
 			var F = [1, 0, 0, -1, 0, g.H];
 			var down = [box[0], g.H - box[3], box[2], g.H - box[1]];
-			paint(found, Matrix.concat(g.T, F), Matrix.concat(M, F), down, true, folder + "/@PNG@");
-			paint(found, g.T, M, box, false, folder + "/@PAM@");
+			var pix = paint(found, Matrix.concat(g.T, F), Matrix.concat(M, F), down);
+			pix.saveAsPNG(folder + "/@PNG@");
+			onWhite(pix, box).saveAsPAM(folder + "/@PAM@");
 			print("SIZE " + (box[2] - box[0]) + " " + (box[3] - box[1]));
 			if (fromW) print("FROM " + fromW + " " + fromH);
 		}
