@@ -444,6 +444,22 @@ class TestTheConventions(_Route):
                and c[1] == C.CF_DIB][0][2]
         self.assertEqual(m.freed, [dib])
 
+    def test_the_png_refused_is_bitmap_only(self):
+        """Review 5's F1: the PNG refused but CF_DIB taken -- the clipboard
+        holds our bitmap, so it is said as PNG_ONLY is, never as a
+        failure."""
+        m = Machine(refuse=[0xC0DE])
+        result = self.write(m)
+        self.assertEqual(result.kind, C.Result.BITMAP_ONLY)
+        self.assertEqual(result.line, "PdfPane: copied the image as a "
+                         "bitmap only -- see the console")
+        self.assertIn("SetClipboardData(PNG): WinError 5", result.detail)
+        self.assertEqual(sorted(m.data), [C.CF_DIB])
+        png = [c for c in m.calls if c[0] == "SetClipboardData"
+               and c[1] == 0xC0DE][0][2]
+        self.assertEqual(m.freed, [png])
+        self.assertEqual(C._OURS[0], m.seq)
+
     def test_both_refused_is_a_failure(self):
         m = Machine(refuse=[C.CF_DIB, 0xC0DE])
         result = self.write(m)

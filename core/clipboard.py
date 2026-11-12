@@ -178,9 +178,9 @@ class Result:
     the job's line names the size (S8). `detail` is the API and its error,
     for the console only, by print's rule."""
 
-    WRITTEN, PNG_ONLY, OURS_BUSY, HELD, CHANGED, CANCELLED, FAILED = (
-        "written", "png only", "ours busy", "held", "changed", "cancelled",
-        "failed")
+    (WRITTEN, PNG_ONLY, BITMAP_ONLY, OURS_BUSY, HELD, CHANGED, CANCELLED,
+     FAILED) = ("written", "png only", "bitmap only", "ours busy", "held",
+                "changed", "cancelled", "failed")
 
     def __init__(self, kind, holder=None, detail=None, reason=None):
         self.kind = kind
@@ -192,6 +192,9 @@ class Result:
     def line(self):
         if self.kind == Result.PNG_ONLY:
             return "PdfPane: copied the image as PNG only -- see the console"
+        if self.kind == Result.BITMAP_ONLY:
+            return ("PdfPane: copied the image as a bitmap only -- see the "
+                    "console")
         if self.kind == Result.OURS_BUSY:
             return "PdfPane: the clipboard is busy -- try again"
         if self.kind == Result.HELD:
@@ -487,6 +490,8 @@ class WindowsRoute:
                 if why is not None)
             if png_on:
                 return Result(Result.PNG_ONLY, detail=detail)
+            if dib_on:                          # our bitmap is there (F1)
+                return Result(Result.BITMAP_ONLY, detail=detail)
             return Result(Result.FAILED, detail=detail)
         finally:
             u.DestroyWindow(hwnd)
