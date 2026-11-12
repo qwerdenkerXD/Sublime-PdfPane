@@ -4422,7 +4422,10 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
     units are shown, and rightly, because their clicks read the page
     themselves. So the row names only what WAITS for the index, and on
     this build that is the source lookup alone, whose click says "that page
-    is not indexed yet". Naming nothing, it says only the page.
+    is not indexed yet". And Copy > Image, which waits for the page's
+    scan, and the scan for the page's index chunk: named where
+    `pictures_possible()` (design v4.1 10.10). Naming nothing, it says
+    only the page.
 
     The editor draws a disabled context-menu row greyed, with its
     `description()` re-read at every open and handed the press's event
@@ -4465,6 +4468,8 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
                else "%s page %d" % (self.WORDING, page + 1))
         viewer = self.viewer()
         waiting = []
+        if viewer is not None and V.pictures_possible(viewer.backend):
+            waiting.append("Image")
         if viewer is not None and viewer.sync_usable():
             waiting.append("source lookup")
         if not waiting:
@@ -4583,8 +4588,8 @@ class PdfPaneCopyCommand(PdfPaneBase):
     placeholder would have been the worse answer.
     """
 
-    UNITS = ("word", "line", "sentence", "paragraph", "note", "link",
-             "page")
+    UNITS = ("word", "line", "sentence", "paragraph", "note", "image",
+             "link", "page")
 
     def want_event(self):
         return True
@@ -4631,10 +4636,28 @@ class PdfPaneCopyCommand(PdfPaneBase):
             return None
         return viewer.text_of(annot).strip() or None
 
+    def _picture_under(self, event):
+        """The picture under the press, or None: Copy > Image's gate
+        (design v4 4.3 as v4.1 10.11 left it, his decision of 2026-11-10):
+        the backend scans pictures and the platform has a clipboard route
+        (`pictures_possible`, total and cached, 10.4); the pressed page is
+        scanned; a picture is under the point with no layer over it. Text
+        in front does not hide it: Image and the text entries do not block
+        each other. Read through `_point`, so a clone's press is mapped by
+        its own rows (Place.window_to_layout)."""
+        viewer, page, x_pt, y_pt = self._point(event)
+        if viewer is None or page is None:
+            return None
+        if not V.pictures_possible(viewer.backend):
+            return None
+        return viewer.picture_at(page, x_pt, y_pt)
+
     def is_visible(self, unit="word", event=None):
         viewer = self.viewer()
         if viewer is None:
             return False
+        if unit == "image":
+            return self._picture_under(event) is not None
         if unit == "page":
             # Always, and that is its job: it is what keeps the submenu
             # from opening onto nothing.
@@ -4678,6 +4701,10 @@ class PdfPaneCopyCommand(PdfPaneBase):
                 return sublime.status_message("PdfPane: no link there")
             sublime.set_clipboard(uri)
             return sublime.status_message("PdfPane: copied %s" % uri)
+        if unit == "image":
+            # The entry and its gate only, so far: the copy itself is the
+            # job's (design v4 S8, copy_picture_at). Never the text path.
+            return
         if unit == "note":
             note = self._note_under(event)
             if not note:

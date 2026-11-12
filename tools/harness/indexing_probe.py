@@ -397,6 +397,11 @@ check("M-I1 the fixture: pages 12 and 13 are indexed with no text ([])",
       repr((v.line_boxes.get(11), v.line_boxes.get(12))))
 check("M-I1 and the document has no SyncTeX", not v.sync_usable())
 
+# Copy > Image's wait is named only where it can show (design v4.1 10.10,
+# pictures_possible); the master rows below have no clipboard route, as on
+# master. The harness's default fake route comes back for 10.10's rows.
+sublime.ROUTE[0] = None
+del V._ROUTE[:]
 shown, enabled, text = row(event_on(65))
 check("M-I1 an unindexed page while building: the row is shown", shown)
 check("M-I1 naming the pressed page, 1-based, and nothing waiting",
@@ -419,6 +424,20 @@ v.sync_usable = lambda: True
 check("M-I1 with SyncTeX usable it names the source lookup",
       row(event_on(65))[2]
       == "Indexing … page 66: source lookup follows",
+      repr(row(event_on(65))[2]))
+v.sync_usable = real_sync
+
+sublime.ROUTE[0] = sublime.FakeRoute()
+del V._ROUTE[:]
+check("10.10 with a clipboard route on MuPDF it names Image, which waits "
+      "for the page's scan",
+      V.pictures_possible(v.backend)
+      and row(event_on(65))[2] == "Indexing … page 66: Image follows",
+      repr(row(event_on(65))[2]))
+v.sync_usable = lambda: True
+check("10.10 and Image before the source lookup",
+      row(event_on(65))[2]
+      == "Indexing … page 66: Image and source lookup follow",
       repr(row(event_on(65))[2]))
 v.sync_usable = real_sync
 

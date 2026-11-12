@@ -362,7 +362,8 @@ job in flight — that is how the links race above was reproduced.
   chunk 0 once, the old read coming back before the geometry lands and
   after. Then `pdf_pane_index_note` over synthetic presses, verify.pdf's
   second chunk held in flight: shown on an unindexed page, naming it and
-  what waits; not on the blank pages 12 and 13 of the delivered chunk
+  what waits -- Copy ▸ Image where it can show (a clipboard route on
+  MuPDF), then the source lookup; not on the blank pages 12 and 13 of the delivered chunk
   (an empty array is indexed), an indexed page, off the paper, after a
   failed index, before one starts, once complete or on Poppler; never
   enabled.
@@ -425,6 +426,19 @@ job in flight — that is how the links race above was reproduced.
   their scenarios; it runs the four unchanged and counts their jobs
   (`PDFPANE_COUNT_SCANS`). Rows 5.12 and 5.13 (no route; a route() that
   raises) are `picture_scan_probe.py 512 513`.
+
+- `copy_image_probe.py` — **Copy ▸ Image's gate and its entry**
+  (copy-image design v4 S6, rows 6.3-6.11 as v4.1 10.11 and 10.14 amend
+  them; `copy_image_probe.py 8 9` runs those only). Through the real
+  command, viewer and MuPDF scan on copies of pictures.pdf: Image is shown
+  over a picture with or without text in front; hidden on bare paper, on
+  a page not yet scanned, on a FAILED page, under an MRC layer, with no
+  clipboard route (the clipboard module's own route() with the display
+  variables cleared), and on Poppler; in a far clone and one whose title
+  line wraps, by the clone's own rows; in a locked tab's clone, hidden
+  until the password opens it; and over a label the Copy submenu shows
+  Word ... Paragraph and Image together, in his order. Where the scan must
+  wait or raise, a stand-in does, answering with the real records.
 
 - `extract_probe.py` — **Extract Text on an encrypted document.** Through
   the real command, Viewer and MuPDF backend, on slides.pdf and on an

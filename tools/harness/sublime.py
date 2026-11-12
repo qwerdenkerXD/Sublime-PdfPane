@@ -271,11 +271,14 @@ class View:
 # -- Copy > Image's clipboard route, in the harness (copy-image design v4.1
 # 10.14, rows 5.12-5.14) -------------------------------------------------
 #
-# core/clipboard.route() is None off Windows by design, so headless every
-# probe would run with no scan at all, and the suite would no longer show
-# the scan living beside find, SyncTeX and scrolling (G3). So the harness's
-# default is a fake PRESENT route, which never touches a clipboard; a row
-# sets ROUTE[0] to None (5.12) or to a callable that raises (5.13). The
+# core/clipboard.route() is None wherever no route can run -- on a
+# headless Linux host there is no display -- so every probe would run with
+# no scan at all, and the suite would no longer show the scan living beside
+# find, SyncTeX and scrolling (G3); where a display is set it would be a
+# real tool's route. So the harness's default is a fake PRESENT route,
+# which never touches a clipboard; a row sets ROUTE[0] to None (5.12), to
+# a callable that raises (5.13), or to REAL_ROUTE[0], the module's own
+# route() (6.6, with the probe's display variables cleared). The
 # package's clipboard module is patched as it is imported -- nothing in
 # core/ knows about it. With PDFPANE_COUNT_SCANS set, each scan job the
 # viewer runs is counted, and the count printed at exit (row 5.14).
@@ -299,6 +302,8 @@ class FakeRoute:
 #: What the patched clipboard.route() answers: a route, None, or a
 #: callable whose call is the answer (it may raise).
 ROUTE = [FakeRoute()]
+#: The clipboard module's own route(), kept as the patch replaces it.
+REAL_ROUTE = []
 #: Scan jobs run (Viewer._read_pictures calls), with PDFPANE_COUNT_SCANS.
 SCANS = [0]
 
@@ -323,6 +328,7 @@ class _Patched(_abc.Loader):
 
 
 def _patch_clipboard(module):
+    REAL_ROUTE[:] = [module.route]
     module.route = _route
 
 

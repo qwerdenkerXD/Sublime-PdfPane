@@ -6201,6 +6201,15 @@ class Viewer:
         if index is not None:
             return self._follow_link(page, index, place)
 
+    def picture_at(self, page, x_pt, y_pt):
+        """The picture a press on `page` at (x_pt, y_pt) means, or None:
+        none until the page is scanned, none on a FAILED page, none where
+        a layer covers the point -- else the topmost placement whose
+        clipped shape holds it, text in front or not (pictures.picture_at;
+        design v4.1 10.11). The buffer's records, so a clone's press reads
+        the same ones as the tab's."""
+        return pictures.picture_at(self.pictures.get(page), x_pt, y_pt)
+
     def _link_at(self, page, x_pt, y_pt):
         """Index of the document's own link under a point, or None.
 

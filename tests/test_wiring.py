@@ -506,6 +506,49 @@ class TestMenuCaptions(unittest.TestCase):
             self.assertIn("caption", entry, entry["command"])
 
 
+class TestTheImageEntry(unittest.TestCase):
+    """Row 6.1 (copy-image design v4 4.5, S6; v4.1 10.11's order): Copy >
+    Image is the entry `pdf_pane_copy {"unit": "image"}` with the static
+    caption Image, after the text entries and their separator, above Link
+    address: Word, Line, Sentence, Paragraph, Note | Image, Link address,
+    All text on this page. Every method the menu calls on the command
+    takes `unit` and `event`, so the image's press reaches each of them.
+    Row 6.2 is TestMenuCaptions' UNITS <-> submenu pin."""
+
+    def copy_children(self):
+        with open(src("PdfPane Context.sublime-menu"),
+                  encoding="utf-8") as fh:
+            menu = json.loads(strip_comments(fh.read()))
+        return next(entry for entry in menu
+                    if entry.get("id") == "pdfpane_copy_menu")["children"]
+
+    def test_the_entry(self):
+        children = self.copy_children()
+        self.assertIn({"caption": "Image", "command": "pdf_pane_copy",
+                       "args": {"unit": "image"}}, children)
+
+    def test_its_place(self):
+        self.assertEqual([entry["caption"] for entry in self.copy_children()],
+                         ["Word", "Line", "Sentence", "Paragraph", "Note",
+                          "-", "Image", "Link address",
+                          "All text on this page"])
+
+    def test_unit_and_event_in_every_signature(self):
+        with open(src("pdfpane.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), "pdfpane.py")
+        command = next(node for node in ast.walk(tree)
+                       if isinstance(node, ast.ClassDef)
+                       and command_name(node.name) == "pdf_pane_copy")
+        methods = {node.name: [arg.arg for arg in node.args.args]
+                   for node in command.body
+                   if isinstance(node, ast.FunctionDef)}
+        for name in ("is_visible", "is_enabled", "run"):
+            self.assertIn(name, methods)
+            self.assertIn("unit", methods[name], name)
+            self.assertIn("event", methods[name], name)
+        self.assertIn("want_event", methods)
+
+
 class TestTheIndexingRow(unittest.TestCase):
     """M-I2 (design v4.1 10.10): the "Indexing ... page N" row is the page
     menu's first entry, named by its description() (TestMenuCaptions holds

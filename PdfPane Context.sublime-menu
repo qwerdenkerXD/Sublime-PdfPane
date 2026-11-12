@@ -89,6 +89,13 @@
 				"command": "pdf_pane_copy", "args": {"unit": "note"}
 			},
 			{ "caption": "-", "id": "pdfpane_copy_units" },
+			// The picture under the pointer, as stored: shown only where
+			// the page is scanned and a picture is under the point, with
+			// or without text in front of it (design v4.1 10.11).
+			{
+				"caption": "Image",
+				"command": "pdf_pane_copy", "args": {"unit": "image"}
+			},
 			{
 				"caption": "Link address",
 				"command": "pdf_pane_copy", "args": {"unit": "link"}
