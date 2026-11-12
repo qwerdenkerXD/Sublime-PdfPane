@@ -841,7 +841,8 @@ your hands.
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI
-      line, which `findui_probe.py` runs.
+      line, which `findui_probe.py` runs, and its Copy ▸ Image line, which
+      `copy_image_probe.py` row 10.20 runs.
 - [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
       File children carry no `id` to anchor against.
 
