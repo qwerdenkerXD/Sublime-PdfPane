@@ -29,10 +29,13 @@ anything needing your eye, anything about your keymap or your packages — is
 written down in `docs/PLAN.md`, and what is left in this file is in one of
 those classes or waiting for a sitting.
 
-**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 36 of
-them, each answerable by a run on its clean profile once its next build step
-(stage 1b) is in. Its first batch (2026-10-10) answered five, narrowed two, and
-found that a PDF tab never wears a project's scheme.
+**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 29 are
+left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
+2026-10-14) on its clean profile once its next build step (stage 1b) is in.
+Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
+tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
+(`../PdfPane-DevRig`), the small rig agents drive while building: Copy ▸
+Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
 decision, not a check, and is in `docs/PLAN.md`, item 3.
@@ -815,8 +818,9 @@ Escape, and Split View with marks.
 
 Built on Windows and offered on macOS and Linux as untested. The first two are
 yours, at ship time; when one is ticked, the README's word for that platform
-goes from "untested so far" to "tested" in the same turn. The rest are the
-rig's (J2 to J9b of the design), J2b with your hands.
+goes from "untested so far" to "tested" in the same turn. The dev rig ran J2
+and J4 to J9b of the design on 2026-11-12 (*Answered*); J2b is left, with
+your hands.
 
 - [ ] **On a Mac (M9).** A cloud Mac with Sublime 4213 or later. Right-click a
       picture, *Copy ▸ Image*, paste into Preview and into a browser.
@@ -831,29 +835,8 @@ rig's (J2 to J9b of the design), J2b with your hands.
       wl-copy's popup, where it shows, does not make PdfPane think it lost
       focus. Say whether `plugin_host` is a child subreaper, and send the
       self-check's Copy ▸ Image line with it.
-- [ ] [rig] **J2: what goes on the clipboard.** Real right clicks, *Image* picked
-      by its caption, on the SMask picture and an opaque one: PNG then CF_DIB and
-      nothing else, CF_DIB's bytes as the reference, no hang after a text copy,
-      the data still there after the window is destroyed and the worker ended.
 - [ ] **J2b: pasted, against Paint's own copy** (your hands, the design's §9.2:
       one copy and two pastes in Paint, Snipping Tool once).
-- [ ] [rig] **J4: a 24 Mpx copy with a ctrl+c on text during it.** **Working:**
-      "the clipboard changed while copying", and the text stays on the
-      clipboard.
-- [ ] [rig] **J5: no window flashes** during a copy (recording and frames).
-- [ ] [rig] **J6: the cost.** Time and plugin-host memory at 1.6 and 24 Mpx, on
-      pgfmanual too; typing and scrolling in another view during a copy;
-      click to clipboard at 1.6 Mpx with the renderer in WSL.
-- [ ] [rig] **J7: the transfer.** The picture's pixels at 24 Mpx read through a
-      file over 9p and through WSL `/tmp` by `\\wsl.localhost`: the faster becomes
-      the default.
-- [ ] [rig] **J8: where the entry appears.** Real right clicks on `pictures.pdf`: a
-      picture, a label on it, plain text, blank paper, an OCR'd scan with a
-      footer, a layered scan, a picture in a far clone; the time to Image after
-      open, a recompile and a jump; the menu over a figure 0.5, 1 and 2 s after
-      each.
-- [ ] [rig] **J9b: right after a ctrl+c elsewhere,** with WSLg running, 20 tries.
-      **Working:** no busy line.
 
 ## 7. Before release (M5), and only then
 
@@ -1008,6 +991,13 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Does a written annotation show in other readers? | Yes — confirmed in another reader 2026-08-27, so what PdfPane writes carries a usable appearance stream and nothing has to build `/AP` by hand. |
 | Is the build floor high enough for the mousemap `"context"` key? | Not needed. `Example.sublime-mousemap` is a file to copy, not shipped behaviour, and it carries the caveat: the key needs build 4151, and a reader on 4107–4150 is told to bind an unused gesture. |
 | §8f's `[rig]` box: a project window with its own scheme, and a PDF tab in a second window without it — does each wear its own window's scheme, with no repaint on switching? | **Yes, with box 25** (landed 2026-10-15): on the dev rig, the project window's PDF tab wears Monokai's pair file and the plain window's Mariana's, in every read over three window switches, 3 runs of 3; the recording shows each window change once, when it is raised, then no repaint for 5 s. 47589c7 wore Mariana in the project window. `docs/PLAN.md`, item 1, step 4, *"Box 25"*. |
+| Copy ▸ Image's J2 (the dev rig, 2026-11-12): what goes on the clipboard? | **PNG, then CF_DIB, then Windows' own CF_BITMAP and CF_DIBV5; no text** — the opaque picture exact, the soft-masked one within premultiplied rounding; the data stays after the window and the worker are gone; no hang after a text copy. |
+| J4: a ctrl+c on text during a 24 Mpx copy? | **"the clipboard changed while copying"**, and the text stays on the clipboard, 8 of 8. |
+| J5: does a window flash during a copy? | **No** — no window of any program, no pixel changed, 10 of 10. |
+| J6: the cost? | **1.6 Mpx in under 1 s, 24 Mpx in 8–9 s**, about 150 MB more memory at 24 Mpx, given back; scrolling unaffected; typing stalls ~0.5 s now and then as a 24 Mpx image reaches this machine's clipboard, without PdfPane's code too. |
+| J7: the transfer at 24 Mpx, 9p or WSL `/tmp`? | **WSL `/tmp` is ~1 s faster** (6.4–6.9 s against 7.9–8.5 s), neither under 3 s; the built one (9p) stays until decided. |
+| J8: where does Image appear? | **Where the gate says, 28 of 28**, the far clone included; after a recompile ~0.8 s after the page is drawn, up to 3.5 s far into a long document. |
+| J9b: right after a ctrl+c elsewhere, WSLg running? | **Copied 20 of 20**, no busy line. |
 
 ## Standing platform facts
 

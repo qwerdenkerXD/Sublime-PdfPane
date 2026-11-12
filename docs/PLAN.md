@@ -735,8 +735,26 @@ decision of 2026-11-12). The open items:
 - **Pending him:** which tool runs when both `DISPLAY` and `WAYLAND_DISPLAY` are set.
   Built as xclip first (`clipboard.LINUX_ORDER`, one line), the coordinator's
   recommendation: Sublime prefers XWayland, and wl-copy's popup costs focus.
-- **The rig's jobs after S8:** J2, J2b (his hands), J4, J5, J6, J7, J8 and J9b, in
-  VERIFY section 12.
+- **The dev rig's jobs, run on a417901 (2026-11-12, builds 4215 and 4213; the record is
+  `~/.claude-scratch/pdfpane/copy-image/rig/README.txt`, "Copy Image jobs on a417901"):**
+  - J2: PNG, then CF_DIB, then Windows' own CF_BITMAP and CF_DIBV5, no text; the opaque
+    picture exact, the SMask one within premultiplied rounding (≤ 4 in colour, alpha 1
+    low at the faintest), so design 6.1's "bit-exact" holds for opaque pictures only; the
+    data outlives the window and the worker; no hang after a text copy.
+  - J4: a ctrl+c on text during a 24 Mpx copy says "the clipboard changed while
+    copying" and the text stays, 8 of 8.
+  - J5: no window of any program and no flash during a copy, 10 of 10.
+  - J6: 1.6 Mpx in 0.8–0.95 s, 24 Mpx in 8.1–9.2 s, +150 MB plug-in host memory at
+    24 Mpx, given back; scrolling unaffected; a ~0.5 s typing stall as a 24 Mpx image
+    reaches the clipboard, reproduced without PdfPane's code (not ours).
+  - J7: 24 Mpx through WSL `/tmp` by `\\wsl.localhost` is ~1 s faster than over 9p
+    (6.4–6.9 s against 7.9–8.5 s), neither under 3 s: the built 9p path stays, the
+    choice his.
+  - J8: Image where the gate says, 28 of 28, the far clone included; after a recompile
+    ~0.8 s after the page's paint, 2–3.5 s far into a 338-page document (his 10.5
+    answer, "Hide stands", covers it).
+  - J9b: right after a ctrl+c elsewhere, WSLg running: copied 20 of 20, no busy line.
+  - Left: J2b, his paste test against Paint (VERIFY section 12).
 
 **2026-10-25: a Split View clone its tab left behind no longer saves over the PDF — 923 tests, 27 probes**
 (`27d7abd`, an interim patch of the save net's I1 guarantee, design §14.23.17.19 part I). **Measured on master

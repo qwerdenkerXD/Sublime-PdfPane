@@ -659,6 +659,28 @@ class TestThePlatformWords(unittest.TestCase):
                           if self.says([good], never)], [])
 
 
+class TestTheOpenList(unittest.TestCase):
+    """docs/VERIFY.md is the open list only (his rule): a ticked box leaves
+    it in the same turn, so none is ticked; and the [rig] header's count is
+    the open [rig] boxes', the dev rig's [dev rig] ones apart (review 10's
+    F9: the dev rig's Copy > Image jobs, run, left the list)."""
+
+    def test_no_box_is_ticked(self):
+        ticked = [line for line in _read("docs/VERIFY.md").splitlines()
+                  if re.match(r"\s*- \[[xX]\]", line)]
+        self.assertEqual(ticked, [])
+
+    def test_the_rig_count(self):
+        text = _read("docs/VERIFY.md")
+        said = re.search(r"\*\*Boxes marked \[rig\] are the rig's, not yours"
+                         r"\*\* \(classed 2026-09-29\): (\d+) are\s+left",
+                         text)
+        self.assertIsNotNone(said)
+        boxes = [line for line in text.splitlines()
+                 if line.startswith("- [ ]") and "[rig]" in line]
+        self.assertEqual(int(said.group(1)), len(boxes))
+
+
 class TestTheIndexingRow(unittest.TestCase):
     """M-I2 (design v4.1 10.10): the "Indexing ... page N" row is the page
     menu's first entry, named by its description() (TestMenuCaptions holds
