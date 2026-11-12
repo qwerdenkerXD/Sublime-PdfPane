@@ -746,8 +746,11 @@ decision of 2026-11-12). The open items:
   - J5: no window of any program and no flash during a copy, 10 of 10.
   - J6: 1.6 Mpx in 0.8–0.95 s, 24 Mpx in 8.1–9.2 s, +150 MB plug-in host memory at
     24 Mpx, given back; scrolling unaffected; a ~0.5 s typing stall as a 24 Mpx image
-    reaches the clipboard, reproduced without PdfPane's code (not ours). Its arm on
-    pgfmanual (design v4.1 §6) was not run: open in VERIFY section 12.
+    reaches the clipboard, reproduced without PdfPane's code (not ours). On pgfmanual
+    (708d22f, rig README "J6 on pgfmanual (708d22f)", verdict A): its own pictures
+    (0.13 Mpx; it has none larger) copy in 0.7–0.87 s, plugin host +0.5–2.8 MB; a
+    1.6 Mpx picture on a labelled stand-in (pgfmanual + big16's page) in 1.25–1.5 s,
+    +10.5–13.9 MB; no typing or scroll stall over ~100 ms on 4215 or 4213.
   - J7: 24 Mpx through WSL `/tmp` by `\\wsl.localhost` is ~1 s faster than over 9p
     (6.4–6.9 s against 7.9–8.5 s), neither under 3 s: the built 9p path stays, the
     choice his.

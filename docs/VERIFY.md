@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 11 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 10 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -819,8 +819,8 @@ Escape, and Split View with marks.
 Built on Windows and offered on macOS and Linux as untested. The first two are
 yours, at ship time; when one is ticked, the README's word for that platform
 goes from "untested so far" to "tested" in the same turn. The dev rig ran J2
-and J4 to J9b of the design on 2026-11-12 (*Answered*) but for J6's arm on
-pgfmanual, which is its box; J2b is left, with your hands.
+and J4 to J9b of the design on 2026-11-12 (*Answered*); J2b is left, with
+your hands.
 
 - [ ] **On a Mac (M9).** A cloud Mac with Sublime 4213 or later. Right-click a
       picture, *Copy ▸ Image*, paste into Preview and into a browser.
@@ -835,9 +835,6 @@ pgfmanual, which is its box; J2b is left, with your hands.
       wl-copy's popup, where it shows, does not make PdfPane think it lost
       focus. Say whether `plugin_host` is a child subreaper, and send the
       self-check's Copy ▸ Image line with it.
-- [ ] [dev rig] **J6 on pgfmanual.** Time from the click to the clipboard
-      written, and plugin-host memory, on a picture near 1.6 Mpx and on its
-      largest one (24 Mpx class), the renderer in WSL.
 - [ ] **J2b: pasted, against Paint's own copy** (your hands, the design's §9.2:
       one copy and two pastes in Paint, Snipping Tool once).
 
@@ -998,7 +995,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Copy ▸ Image's J2 (the dev rig, 2026-11-12): what goes on the clipboard? | **PNG, then CF_DIB, then Windows' own CF_BITMAP and CF_DIBV5; no text** — the opaque picture exact, the soft-masked one within premultiplied rounding; the data stays after the window and the worker are gone; no hang after a text copy. |
 | J4: a ctrl+c on text during a 24 Mpx copy? | **"the clipboard changed while copying"**, and the text stays on the clipboard, 8 of 8. |
 | J5: does a window flash during a copy? | **No** — no window of any program, no pixel changed, 10 of 10. |
-| J6: the cost? | **1.6 Mpx in under 1 s, 24 Mpx in 8–9 s**, about 150 MB more memory at 24 Mpx, given back; scrolling unaffected; typing stalls ~0.5 s now and then as a 24 Mpx image reaches this machine's clipboard, without PdfPane's code too. Its arm on pgfmanual is not run yet (§12). |
+| J6: the cost? | **1.6 Mpx in under 1 s, 24 Mpx in 8–9 s**, about 150 MB more memory at 24 Mpx, given back; scrolling unaffected; typing stalls ~0.5 s now and then as a 24 Mpx image reaches this machine's clipboard, without PdfPane's code too. |
+| J6 on pgfmanual (the dev rig, 708d22f)? | **No stall** — its own pictures (0.13 Mpx, it has none larger) copy in 0.7–0.87 s with the plugin host +0.5–2.8 MB; a 1.6 Mpx picture in a document of its size (a stand-in: pgfmanual with a 1.6 Mpx page added) in 1.25–1.5 s, +10.5–13.9 MB; typing and scrolling during a copy never over ~100 ms, on 4215 and 4213. |
 | J7: the transfer at 24 Mpx, 9p or WSL `/tmp`? | **WSL `/tmp` is ~1 s faster** (6.4–6.9 s against 7.9–8.5 s), neither under 3 s; the built one (9p) stays until decided. |
 | J8: where does Image appear? | **Where the gate says, 28 of 28**, the far clone included; after a recompile ~0.8 s after the page is drawn, up to 3.5 s far into a long document. |
 | J9b: right after a ctrl+c elsewhere, WSLg running? | **Copied 20 of 20**, no busy line. |

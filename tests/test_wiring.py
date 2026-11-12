@@ -663,8 +663,8 @@ class TestTheOpenList(unittest.TestCase):
     """docs/VERIFY.md is the open list only (his rule): a ticked box leaves
     it in the same turn, so none is ticked; and the header's counts are the
     open boxes', the frozen rig's [rig] and the dev rig's [dev rig] each
-    (review 10's F9: the dev rig's Copy > Image jobs, run, left the list;
-    review 11's C2: J6's arm on pgfmanual, not run, is back)."""
+    (review 10's F9 and review 11's C2: the dev rig's Copy > Image jobs,
+    run, left the list)."""
 
     def test_no_box_is_ticked(self):
         ticked = [line for line in _read("docs/VERIFY.md").splitlines()
@@ -689,7 +689,6 @@ class TestTheOpenList(unittest.TestCase):
         boxes = [line for line in text.splitlines()
                  if line.startswith("- [ ] [dev rig]")]
         self.assertEqual(int(said.group(1)), len(boxes))
-        self.assertTrue(any("J6 on pgfmanual" in line for line in boxes))
 
 
 class TestTheIndexingRow(unittest.TestCase):
