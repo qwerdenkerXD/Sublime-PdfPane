@@ -208,7 +208,15 @@ class Machine:
     """A Windows clipboard, faked: global blocks, a clipboard that may be
     held by another program for some tries, a sequence number that moves
     as J3 measured (+1 at EmptyClipboard, +1 per SetClipboardData, +2 at
-    CloseClipboard), and a holder with or without a window (J9a)."""
+    CloseClipboard), and a holder with or without a window (J9a).
+
+    Strict where the route could be wrong unseen (review 5's F2, F4): a
+    block is written only while it is locked -- GlobalUnlock takes its
+    address away -- and OpenClipboard opens only for the window the route
+    made and has not destroyed; any other owner, NULL included, is
+    refused."""
+
+    WINDOW = 0x42
 
     BASE = 0x7FF0_0000_0000     # addresses past 32 bits
 
@@ -225,9 +233,11 @@ class Machine:
         self.refuse = set(refuse)   # formats SetClipboardData refuses
         self.last_error = 0
         self.open = False
+        self.window = None          # the live window the route made
         self.next = 1
         self.user32 = FakeDLL(self.calls, {
-            "CreateWindowExW": 0x42, "DestroyWindow": 1,
+            "CreateWindowExW": self.create_window,
+            "DestroyWindow": self.destroy_window,
             "OpenClipboard": self.open_clipboard,
             "CloseClipboard": self.close_clipboard,
             "EmptyClipboard": self.empty,
@@ -258,6 +268,8 @@ class Machine:
         return handle + 0x10
 
     def unlock(self, handle):
+        for address in [a for a, h in self.addresses.items() if h == handle]:
+            del self.addresses[address]     # no write after this (F4)
         self.last_error = 0         # unlocked: 0, and no error (C2)
         return 0
 
@@ -272,9 +284,21 @@ class Machine:
                 offset = address - base
                 block[offset:offset + len(data)] = data
                 return
-        raise AssertionError("memmove outside every block")
+        raise AssertionError("memmove outside every locked block")
+
+    def create_window(self, *args):
+        self.window = self.WINDOW
+        return self.WINDOW
+
+    def destroy_window(self, hwnd):
+        if hwnd == self.window:
+            self.window = None
+        return 1
 
     def open_clipboard(self, hwnd):
+        if not hwnd or hwnd != self.window:     # never NULL (F2)
+            self.last_error = 1400              # ERROR_INVALID_WINDOW_HANDLE
+            return 0
         if self.held_tries:
             self.held_tries -= 1
             return 0
@@ -383,6 +407,33 @@ class TestTheOpenSection(_Route):
         self.assertEqual(create[9], C.HWND_MESSAGE)
         self.assertLess(names.index("CreateWindowExW"), opened)
         self.assertGreater(names.index("DestroyWindow"), closed)
+
+
+class TestTheOpener(_Route):
+    """Review 5's F2 and F4, on the strict fakes: the clipboard is opened
+    for the message-only window the route made, never NULL, on every try;
+    and no block is written once it is unlocked."""
+
+    def test_opened_for_our_window(self):
+        m = Machine(held_tries=2)
+        self.assertEqual(self.write(m).kind, C.Result.WRITTEN)
+        opens = [c for c in m.calls if c[0] == "OpenClipboard"]
+        self.assertEqual(opens, [("OpenClipboard", Machine.WINDOW)] * 3)
+        names = m.names()
+        self.assertLess(names.index("CreateWindowExW"),
+                        names.index("OpenClipboard"))
+        self.assertEqual(m.calls[-1], ("DestroyWindow", Machine.WINDOW))
+
+    def test_the_fake_refuses_another_opener(self):
+        """The instrument could see it: NULL is refused."""
+        m = Machine()
+        self.assertEqual(m.open_clipboard(None), 0)
+        self.assertRaises(AssertionError, m.poke, 0x10, b"x")
+
+    def test_every_write_lands_while_locked(self):
+        m = Machine()
+        self.assertEqual(self.write(m).kind, C.Result.WRITTEN)
+        self.assertEqual(m.addresses, {})       # every block unlocked
 
 
 class TestTheSequenceGuard(_Route):
