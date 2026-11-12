@@ -642,8 +642,8 @@ class TestTheRoute(unittest.TestCase):
     """Row 5.20, its Windows and macOS half (10.13, 10.15): a route is
     present only where it can run -- Windows' when its libraries load,
     macOS's when osascript is found -- and otherwise route() is None with
-    the reason the self-check prints. Linux has no route yet (S5b), and no
-    Linux process is started. And v3 step 8: private WinDLLs, ctypes.windll
+    the reason the self-check prints. Linux's half is TestTheLinuxRule
+    (S5b). And v3 step 8: private WinDLLs, ctypes.windll
     never touched (C1); a host where ctypes cannot be imported has no route
     (C7); 64-bit handles (c_void_p)."""
 

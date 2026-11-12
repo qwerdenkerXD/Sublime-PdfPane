@@ -8,13 +8,16 @@ evidence that the scan lives beside scrolling, SyncTeX, find and its UI
 Each of scroll_probe, synctex_probe, hits_probe and findui_probe runs
 unchanged in a child, here, with PDFPANE_COUNT_SCANS set: sublime.py then
 counts the viewer's scan jobs and prints the count at exit. Each must pass
-and run at least one.
+and run at least one. The children run with DISPLAY and WAYLAND_DISPLAY
+cleared, so that the real route() is None there, as on any headless host:
+where a display is set (WSLg sets both) the real route is present, and the
+revert below would pass unseen.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 route_default_probe.py [PROBE ...]
 
-Revert: the harness default left at the real route() (None off Windows)
--> 0 scan jobs in all four.
+Revert: the harness default left at the real route() (None with no
+display) -> 0 scan jobs in all four.
 """
 import os
 import re
@@ -37,6 +40,8 @@ def check(label, ok, detail=""):
 def run(name):
     env = dict(os.environ, PDFPANE_COUNT_SCANS="1",
                TMPDIR=tempfile.mkdtemp(prefix="route default %s " % name))
+    for variable in ("DISPLAY", "WAYLAND_DISPLAY"):
+        env.pop(variable, None)
     try:
         done = subprocess.run([sys.executable, name + ".py"], cwd=HERE,
                               env=env, stdout=subprocess.PIPE,
