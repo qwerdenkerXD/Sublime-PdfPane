@@ -191,13 +191,16 @@ def _():
           image_entry(view).is_visible(unit="image") is False)
     # What a click does is S7 and S8's; until then it does nothing, and
     # never takes the text units' road (a word read and copied).
-    before, said = sublime.get_clipboard(), dict(view.status)
+    before, said, lines = (sublime.get_clipboard(), dict(view.status),
+                           list(STATUS))
     image_entry(view).run(None, unit="image",
                           event=press(viewer, view, LABEL, *on_label))
     run_for(300)
     check("row 6.3 a click on Image does nothing yet: no text read, nothing "
-          "copied", sublime.get_clipboard() == before and view.status == said,
-          repr((sublime.get_clipboard(), view.status)))
+          "copied, no line said (the status bar and status_message alike)",
+          sublime.get_clipboard() == before and view.status == said
+          and STATUS == lines,
+          repr((sublime.get_clipboard(), view.status, STATUS[len(lines):])))
 
 
 @row(4)
