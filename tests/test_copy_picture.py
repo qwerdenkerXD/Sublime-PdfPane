@@ -453,6 +453,19 @@ class TestTheBound(unittest.TestCase):
         self.assertEqual(copy.pam[:2], (36, 27))
         self.assertEqual(copy_folders(), [])
 
+    def test_the_bound_is_the_box_s(self):
+        """Review 8's F3: the bound is on what is allocated, the clip's box,
+        and "from" is that box unscaled. Page 2's clip leaves 31 x 25 of
+        the photo's 64 x 48: under a bound of 1000 it is not scaled at all;
+        under 400 it is, from 31 x 25 -- never from the whole 64 x 48."""
+        whole = Copy(PAGE["axis clip"], max_pixels=1000)
+        self.assertEqual((whole.size, whole.scaled), ((31, 25), None))
+        cut = Copy(PAGE["axis clip"], max_pixels=400)
+        self.assertEqual(cut.scaled, (31, 25))
+        self.assertLessEqual(cut.size[0] * cut.size[1], 400)
+        self.assertEqual(cut.size, (cut.width, cut.height))
+        self.assertEqual(cut.pam[:2], cut.size)
+
     def test_not_scaled_below_it(self):
         copy = Copy(PAGE["upright"])
         self.assertIsNone(copy.scaled)

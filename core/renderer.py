@@ -3108,8 +3108,10 @@ if (locked) {
 #   * image.png -- the paint with its alpha, top-down, for every picture;
 #   * image.pam -- that same paint laid onto white, bottom-up, RGB, for
 #     CF_DIB (V11): the bitmap is the PNG on white, never a second paint.
-# Above MAX_PIXELS the grid is scaled to fit it (the 40 Mpx bound), and the
-# run says the grid it painted: SIZE w h, and FROM w h when scaled.
+# Where the box would hold more than MAX_PIXELS the grid is scaled so that
+# it does not (the 40 Mpx bound, on what is allocated), and the run says
+# the box it painted: SIZE w h, and FROM w h -- the box unscaled -- when
+# scaled.
 #
 # scriptArgs: the PDF, its password, the folder, the page (1-based), z, the
 # record's w h and a b c d e f, then MAX_PIXELS.
@@ -3209,6 +3211,16 @@ function onWhite(pix, box) {
 	dd.close();
 	return white;
 }
+// The grid of a w x h paint, its matrix, and the clip region's box within
+// it, bottom-up (top-down for the PNG: F below), cut to whole pixels.
+function placed(found, w, h) {
+	var g = grid(found.ctm, w, h), M = Matrix.concat(Matrix.invert(found.ctm), g.T);
+	var box = [0, 0, g.W, g.H];
+	for (var i = 0; i < found.clips.length; i++)
+		if (found.clips[i]) box = meet(box, rectOf(found.clips[i].box, M));
+	return { g: g, M: M, box: [Math.floor(box[0]), Math.floor(box[1]),
+	                           Math.ceil(box[2]), Math.ceil(box[3])] };
+}
 if (locked) {
 	reportLock();
 } else {
@@ -3222,18 +3234,22 @@ if (locked) {
 	if (refused) {
 		print("REFUSED " + refused);
 	} else {
-		var w = recW, h = recH, fromW = 0, fromH = 0;
-		if (w * h > MAX_PIXELS) {
-			var s = Math.sqrt(MAX_PIXELS / (w * h));
-			fromW = w; fromH = h;
-			w = Math.max(1, Math.floor(w * s)); h = Math.max(1, Math.floor(h * s));
+		// The bound is the box's, what is allocated, and so is "from": a
+		// clip that cuts the picture down is never scaled for the rest of
+		// it, and the line never mixes a cut size with a whole one (review
+		// 8's F3).
+		var at = placed(found, recW, recH), fromW = 0, fromH = 0;
+		var area = (at.box[2] - at.box[0]) * (at.box[3] - at.box[1]);
+		if (area > MAX_PIXELS) {
+			fromW = at.box[2] - at.box[0]; fromH = at.box[3] - at.box[1];
+			var s = Math.sqrt(MAX_PIXELS / area);
+			do {
+				at = placed(found, Math.max(1, Math.floor(recW * s)),
+				            Math.max(1, Math.floor(recH * s)));
+				s *= 0.995;
+			} while ((at.box[2] - at.box[0]) * (at.box[3] - at.box[1]) > MAX_PIXELS);
 		}
-		var g = grid(found.ctm, w, h), M = Matrix.concat(Matrix.invert(found.ctm), g.T);
-		// The clip region's box within the grid, bottom-up; top-down for the PNG.
-		var box = [0, 0, g.W, g.H];
-		for (var i = 0; i < found.clips.length; i++)
-			if (found.clips[i]) box = meet(box, rectOf(found.clips[i].box, M));
-		box = [Math.floor(box[0]), Math.floor(box[1]), Math.ceil(box[2]), Math.ceil(box[3])];
+		var g = at.g, M = at.M, box = at.box;
 		if (box[2] <= box[0] || box[3] <= box[1]) {
 			print("REFUSED image " + want + " is clipped away");
 		} else {
