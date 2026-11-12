@@ -157,6 +157,44 @@ def copy_folders():
             if name.startswith(renderer.COPY_PREFIX)]
 
 
+def made(name, content, resources=None, extra=b""):
+    """A one-page PDF made here with the fixture builder's own writer: the
+    photograph as /Ph, the page's `content`, and any more resources
+    (`resources` builds them, given the Pdf and the photo's object). Its
+    path, in a folder of its own."""
+    pdf = BUILDER.Pdf()
+    photo = BUILDER.image(pdf, PHOTO_W, PHOTO_H, PHOTO)
+    more = resources(pdf, photo) if resources else b""
+    pdf.page(content, b"<</XObject<</Ph %d 0 R>>%s>>" % (photo, more), extra)
+    folder = tempfile.mkdtemp(prefix="made copy ")
+    path = os.path.join(folder, name)
+    pdf.save(path)
+    return path
+
+
+def placement_of(path, z=0, page=1):
+    state = MUPDF.pictures(path, [page])[page]
+    return next(p for p in state.placements if p.z == z)
+
+
+class MadeCopy(Copy):
+    """A Copy of a page made here."""
+
+    def __init__(self, path, z=0, **kwargs):
+        self.placement = placement_of(path, z)
+        copied = MUPDF.copy_picture(path, 1, self.placement, **kwargs)
+        try:
+            with open(copied.png, "rb") as f:
+                self.width, self.height, self.channels, self.rows = \
+                    decode_png(f.read())
+            self.pam = read_pam(copied.pam)
+            self.size, self.scaled = copied.size, copied.scaled
+        finally:
+            copied.release()
+            shutil.rmtree(os.path.dirname(path), True)
+        self.rgb, self.alpha = rgb_of(self.rows), alpha_of(self.rows)
+
+
 @needs_mupdf
 class TestAsStored(unittest.TestCase):
     """Row 7.1: bit-exact -- upright; a quarter turn as the page shows it
@@ -260,6 +298,41 @@ class TestClipsAndAlpha(unittest.TestCase):
                          (PHOTO_W // 2, PHOTO_H // 2))
         self.assertEqual(copy.opaque_share(), 1.0)
         self.assertIsNotNone(self.offset_in_photo(copy))
+
+
+@needs_mupdf
+class TestAnAlphaMask(unittest.TestCase):
+    """Review 8's F1: a picture under an /S /Alpha soft mask -- a group
+    painting a rectangle at alpha 0.6 over the photo's lower-left quarter
+    -- is offered, and copies: the mask's beginMask comes with no colour
+    space, which the copy must give it. 0.6 x 255 = 153 there, 0 outside,
+    the photo's own pixels under it within 2 (MuPDF keeps them
+    premultiplied, so a straight PNG rounds them back: up to 255/153)."""
+
+    def test_it_copies(self):
+        def mask(pdf, _photo):
+            group = pdf.stream(
+                b"/Type/XObject/Subtype/Form/BBox[0 0 612 792]"
+                b"/Group<</S/Transparency>>"
+                b"/Resources<</ExtGState<</H<</ca 0.6>>>>>>",
+                b"/H gs 0 0 1 rg 100 500 128 96 re f")
+            state = pdf.add(b"<</Type/ExtGState/SMask<</S/Alpha/G %d 0 R>>>>"
+                            % group)
+            return b"/ExtGState<</M %d 0 R>>" % state
+        copy = MadeCopy(made("alpha mask.pdf", b"q /M gs "
+                             + BUILDER.cm(256, 0, 0, 192, 100, 500)
+                             + b"/Ph Do Q ", mask))
+        rows = photo_rows()
+        for y in range(PHOTO_H):
+            for x in range(PHOTO_W):
+                inside = x < PHOTO_W // 2 and y >= PHOTO_H // 2
+                self.assertEqual(copy.alpha[y][x], 153 if inside else 0,
+                                 (x, y))
+                if inside:
+                    self.assertLessEqual(max(
+                        abs(a - b) for a, b in zip(
+                            copy.rgb[y][3 * x:3 * x + 3],
+                            rows[y][3 * x:3 * x + 3])), 2, (x, y))
 
 
 @needs_mupdf

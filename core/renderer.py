@@ -3137,6 +3137,10 @@ function issue(dd, call, M) {
 	var name = call[0], args = call[1].slice();
 	if (AT[name] !== undefined) args[AT[name]] = Matrix.concat(args[AT[name]], M);
 	if (RECT[name] !== undefined) args[RECT[name]] = rectOf(args[RECT[name]], M);
+	// An /S /Alpha soft mask comes with no colour space and no backdrop:
+	// MuPDF's own device takes none, the binding wants both (review 8's
+	// F1). An alpha mask reads no colour, so any grey will do.
+	if (name == "beginMask" && !args[2]) { args[2] = ColorSpace.DeviceGray; args[3] = [0]; }
 	dd[name].apply(dd, args);
 }
 function target() {
