@@ -193,8 +193,8 @@ def _run_row(loader, order, row):
         shutil.copytree(repo, os.path.join(folder, PKG), symlinks=True,
                         ignore=shutil.ignore_patterns(".git", "docs",
                                                       "__pycache__"))
-        shutil.copy(os.path.join(repo, "tools", "harness", "sublime.py"),
-                    folder)
+        for name in ("sublime.py", "clipboard_guard.py"):
+            shutil.copy(os.path.join(repo, "tools", "harness", name), folder)
         shutil.copy(loader, os.path.join(folder, "sublime_plugin.py"))
         shutil.copy(os.path.abspath(__file__), folder)
         env = dict(os.environ, TMPDIR=folder, PYTHONDONTWRITEBYTECODE="1")
