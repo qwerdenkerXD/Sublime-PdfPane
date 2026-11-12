@@ -1734,7 +1734,8 @@ def _():
 
 class World:
     """What route_status() sees: a platform, the tools found, the session's
-    variables, and whether `which` raises."""
+    variables, and whether `which` raises (True: an OSError; or the
+    exception to raise)."""
 
     def __init__(self, platform="linux", tools=(), variables=(),
                  raises=False, load=None):
@@ -1747,8 +1748,10 @@ class World:
         self.raises, self.load = raises, load
 
     def which(self, name):
-        if self.raises:
+        if self.raises is True:
             raise OSError("which broke")
+        if self.raises:
+            raise self.raises
         return "/usr/bin/" + name if name in self.tools else None
 
     def __call__(self):
@@ -1814,8 +1817,12 @@ SELF_CHECK_STATES = [
      "Sublime"),
     ("which raises at the start and now", dict(X11, raises=True),
      dict(X11, raises=True),
-     IMAGE + "not available -- looking for one failed (OSError: which "
-     "broke)"),
+     IMAGE + "not available -- looking for a clipboard tool failed "
+     "(OSError: which broke)"),
+    ("an error with no message, at the start and now",
+     dict(X11, raises=RuntimeError()), dict(X11, raises=RuntimeError()),
+     IMAGE + "not available -- looking for a clipboard tool failed "
+     "(RuntimeError)"),
     ("which raises now", dict(variables=["DISPLAY"]),
      dict(X11, raises=True),
      IMAGE + "not available -- install xclip (X11)" + TAIL),
