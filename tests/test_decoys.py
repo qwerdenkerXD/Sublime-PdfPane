@@ -732,9 +732,52 @@ class TestDecide(unittest.TestCase):
         for extra in ({}, {"typed": True}, {"command": "find_next"}):
             got = scene.decide([landing], PLAIN, **extra)
             self.assertEqual(got.flags, PLAIN, extra)
-            self.assertTrue(got.anomaly, extra)
             self.assertFalse(got.stray, extra)
         self.assertEqual(scene.decide([landing], PLAIN).verb, "research")
+
+    def test_a_press_landing_in_the_current_set_is_an_anomaly(self):
+        """A toggle's re-search, a button or a key's find kept inside the
+        park: what the wiring says "In selection" on (2026-09-23)."""
+        scene = self.scene
+        landing = scene.lands(Flags(case=True), scene.current_start)
+        for extra in ({}, {"command": "find_next"},
+                      {"command": "find_next", "typed": True}):
+            self.assertTrue(scene.decide([landing], PLAIN, **extra).anomaly,
+                            extra)
+
+    def test_a_keystroke_s_landing_in_the_current_set_is_no_anomaly(self):
+        """Measured on 4213 and 4215 (the dev rig, 2026-11-13): with In
+        Selection off, every keystroke after the first lands in the current
+        set -- the second copy of a variant as well as the first -- so it is
+        find-as-you-type's own: a re-search, the options kept, no anomaly,
+        and no start that could predict it (`predicted` None, which tells
+        the wiring rule 1 cannot judge it). Before, it was flagged, and the
+        bar said "the search stayed inside the selection" on every query of
+        two letters or more."""
+        scene = self.scene
+        for placed in scene.layout.current.variants:
+            landing = scene.at(placed)
+            for stored in (PLAIN, Flags(case=True), Flags(whole_word=True)):
+                got = scene.decide([landing], stored, typed=True,
+                                   origin=scene.suffix_start,
+                                   last_landing=(scene.suffix_start,
+                                                 scene.suffix_start))
+                self.assertEqual(
+                    (got.verb, got.flags, got.stray, got.anomaly,
+                     got.predicted, got.continued),
+                    ("research", stored, False, False, None, False),
+                    (placed, stored))
+
+    def test_a_keystroke_s_landing_elsewhere_is_read_as_before(self):
+        """Only the current set changed: a typed landing in the prev set
+        still reads the options and says whether rule 1 predicts it."""
+        scene = self.scene
+        landing = scene.lands(Flags(case=True), scene.suffix_start)
+        self.assertEqual(scene.where(landing)[0], PREV)
+        got = scene.decide([landing], PLAIN, typed=True,
+                           origin=scene.suffix_start)
+        self.assertEqual((got.verb, got.flags, got.anomaly, got.predicted),
+                         ("research", Flags(case=True), False, True))
 
     def test_a_space_on_the_host_space_tells_no_options(self):
         """What is left of rule 9: a re-search from the buffer's start

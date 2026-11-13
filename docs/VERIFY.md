@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 10 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 11 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -233,7 +233,22 @@ ctrl+f.
       are on. The keys (enter, F3, shift+F3) do step, because PdfPane sees
       their names first. Turned off, no message and the toggles work as
       before. **Log:** a `landing …` line whose reason says `the current
-      set`, and no `fallback to the prompt` line.
+      set`, and no `fallback to the prompt` line. Typing says nothing of
+      the kind, the option on or off (since 2026-11-14): a keystroke's
+      landing in the park is find-as-you-type's own (the box below).
+- [ ] [dev rig] **Typing says no "In selection"** (new, 2026-11-14; job
+      fa-isel's arms on the fix, 4215 and 4213, 3 runs each). In Selection
+      off: a query typed at a human pace into an empty field, the previous
+      query typed over, ctrl+a and a burst, a burst without it, a paste
+      over it, and the previous query with Enter. **Working:** no *"the
+      search stayed inside the selection"* in any arm (a39b3cb posted it
+      2 to 4 times per query), each query searched, and the decisions log
+      `C` landings with no `!`. Then the positive control the 2026-11-13
+      run could not make: In Selection on, Find's and Find Prev's buttons,
+      and a toggle. **Working:** the line, once per press. **Log:** the
+      `landing …` lines: a keystroke's reads `right after a keystroke; the
+      current set, where find-as-you-type lands …` with `anomaly=False
+      predicted=None`.
 - [ ] [rig] **ctrl+h** in a PDF tab — your note was *"nothing in status bar"*.
       Sublime's own *"N characters selected"* took the line as soon as the
       decoys were parked, so it is on the tab's own keyed status now.

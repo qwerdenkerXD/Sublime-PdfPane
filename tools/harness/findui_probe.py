@@ -347,8 +347,9 @@ class FakeFind:
     Find searches forward from the selection's larger end, Find Prev back
     from its smaller; a toggle re-searches forward from rule 1's origin,
     which Sublime records at show_panel and moves through edits; typing
-    searches from the origin the first time and from the previous hit's
-    start after (step 0, item 9); a folded match is unfolded to show it
+    searches from the origin the first time (step 0, item 9) and from inside
+    the parked current set after a typed landing (the rig, 2026-11-13; see
+    type()); a folded match is unfolded to show it
     (rule 2), and the found line is centred and the match scrolled across
     to (rules 3 and 4). Nothing here knows what PdfPane is.
     """
@@ -359,6 +360,7 @@ class FakeFind:
         self.options = T.PLAIN
         self.landings = 0
         self.fresh = True
+        self.typed_landed = False       # a typed landing since show_panel
         self.late = 0                   # ticks before a landing is reported
         self.applied_late = False       # the landing itself waits that long
         self.drop_events = 0            # landings whose event never comes
@@ -399,8 +401,9 @@ class FakeFind:
 
     # Where as-you-type starts after a find of Sublime's own -- our
     # calibration, a button -- is unmeasured. False: still from rule 1's
-    # origin, until a typed landing; True: from that find's hit, as later
-    # keystrokes do (review of step 6, R4 and R5).
+    # origin, until a typed landing; True: from that find's hit, the
+    # plan's "previous hit" start (review of step 6, R4 and R5). After a
+    # typed landing, typing searches from the park either way (type()).
     typing_from_last = False
 
     def land(self, regions):
@@ -439,6 +442,7 @@ class FakeFind:
         if view is not None:
             view.points["origin"] = view.selection[0].b
         self.fresh = True
+        self.typed_landed = False
 
     def find(self, name):
         """Find, Find Prev or Find All: a key's command, a button, the Find
@@ -486,11 +490,28 @@ class FakeFind:
             return
         if not lands:
             return                      # the first keystroke never landed
-        start = view.points["origin"] if self.fresh \
-            else view.points.get("last", view.points["origin"])
+        if self.fresh:
+            start = view.points["origin"]
+        elif self.typed_landed:
+            # After a typed landing, as measured on 4213 and 4215 (the dev
+            # rig, 2026-11-13, job fa-isel, 4 runs): every later keystroke
+            # -- at a human pace, in a burst, after ctrl+a, or a paste --
+            # landed in the parked CURRENT set, never where the previous
+            # hit's start puts it. Sublime's real start is a point it moved
+            # through our rewrite of the suffix by diffing the text (step 0,
+            # item 19), which nothing here models; the selection's smaller
+            # end, the park's, lands in the current set as measured, though
+            # on its first matching copy where the rig saw second copies
+            # too ("th" on (66, 68)).
+            sel = view.selection[0]
+            start = min(sel.a, sel.b)
+        else:
+            # A find of Sublime's own came first (typing_from_last).
+            start = view.points.get("last", view.points["origin"])
         found = self.search(start)
         if found:
             self.fresh = False
+            self.typed_landed = True
             self.land([found])
 
 
@@ -2617,11 +2638,15 @@ check("the second letter searched from the park's end: the signal, and no "
       "step (B1)", F.fell_back(s.view)
       and not any(c[0] == "step" for c in s.v.calls), repr(s.v.calls))
 # A current-set landing has TWO causes, and the wiring cannot tell them
-# apart: "In Selection" clamping the search (routine), and Sublime really
-# starting the typed search at the park's caret (the violation the signal
-# is for). Both are checked here, and the line the reader gets has to be
-# true of both -- which is why it says what was SEEN and offers the option
-# as the explanation rather than asserting it (his decision, 2026-09-23).
+# apart: "In Selection" clamping the search, and Sublime starting the typed
+# search inside the park -- which the dev rig measured on 2026-11-13 as
+# what EVERY keystroke after the first does on 4213 and 4215, the option
+# off. Both are checked here. The line says what was SEEN and offers the
+# option as the explanation (his decision, 2026-09-23), and for a keystroke
+# it is said for neither: with the option off it would be false on every
+# query of two letters or more, and either way the search a keystroke makes
+# is PdfPane's coalesced one, which no selection constrains. A press's
+# landing there still says it (the "(1) and (3)" checks below).
 check("the line says what was seen, and does not claim the option is on",
       F.IN_SELECTION.startswith("PdfPane: ")
       and "stayed inside the selection" in F.IN_SELECTION
@@ -2644,8 +2669,9 @@ for cause in ("In Selection on", "the park's caret, the option OFF"):
           not F.fell_back(s.view) and not FALLBACKS
           and not any(c[0] == "step" for c in s.v.calls),
           "%s %r" % (outcome(s), s.v.calls))
-    check("and the reader is told what was seen (%s)" % cause,
-          BAR.reads(F.IN_SELECTION, s.view),
+    check("and nothing says In selection: a keystroke is no press (%s)"
+          % cause, F.IN_SELECTION not in STATUS
+          and not BAR.reads(F.IN_SELECTION, s.view),
           "showing=%r messages=%r" % (BAR.showing, STATUS[-2:]))
     # And the tab's ONE rule-1 shot is not spent on a landing that says
     # nothing: with the option off for the next keystroke, a landing the
@@ -3131,10 +3157,134 @@ check("a KEYSTROKE with In Selection on lands in the current set",
       landed_area(s) == D.CURRENT, landed_area(s))
 check("and rule 1 does not read that as the typed fallback signal",
       not F.fell_back(s.view) and not FALLBACKS, repr(FALLBACKS))
-check("the coalesced search's own line does not paint over it",
-      BAR.reads(F.IN_SELECTION, s.view),
+# Not "In selection": a keystroke's landing in the park is find-as-you-
+# type's own with the option off too (the rig, 2026-11-13), so the line
+# would be a guess, and the search the reader sees is the coalesced one.
+check("and it says the coalesced search's own line, not In selection",
+      BAR.showing == "PdfPane: no match for 'lo'"
+      and F.IN_SELECTION not in STATUS,
       "showing=%r said=%r" % (BAR.showing, STATUS[-2:]))
 
+
+# Typing, In Selection OFF (the dev rig, 2026-11-13, job fa-isel, on 4213
+# and 4215): every keystroke after the first lands in the parked current
+# set, and master said "the search stayed inside the selection" 2 to 4
+# times per query -- a lie, class 1. Each way a query reaches the field is
+# run here, and each must (a) really land in the current set at least once,
+# or the check below it proves nothing; (b) say no In selection; and (c)
+# search what was typed, from the reader's page, with the options kept.
+class Areas:
+    """decoys.decide, recorded: the area of each landing it was asked about,
+    and whether it came right after a keystroke."""
+
+    def __init__(self):
+        self.real, self.seen = D.decide, []
+        D.decide = self
+
+    def __call__(self, find, layout, suffix_start, selection, *args, **kw):
+        a, b = selection[0]
+        self.seen.append((D.classify(layout, (a - suffix_start,
+                                              b - suffix_start)).area,
+                          kw.get("typed")))
+        return self.real(find, layout, suffix_start, selection, *args, **kw)
+
+    def typed_current(self):
+        return sum(1 for area, typed in self.seen
+                   if typed and area == D.CURRENT)
+
+    def close(self):
+        D.decide = self.real
+
+
+def human(s, texts):
+    for text in texts:                  # each keystroke's search runs
+        s.fake.type(text)
+        settle()
+
+
+def burst(s, texts):
+    for text in texts:                  # a tick apart, inside 180 ms
+        s.fake.type(text)
+        sublime.drain()
+    settle()
+
+
+TYPINGS = (
+    # name, the field's query when the panel opens, the query typed before
+    # (searched and settled, not checked here), and the typing checked;
+    # ctrl+a only selects the field's text, which changes nothing
+    ("typed at a human pace into an empty field", "", [],
+     lambda s: human(s, ["l", "lo", "lor"])),
+    ("typed in a burst into an empty field", "", [],
+     lambda s: burst(s, ["l", "lo", "lor"])),
+    ("typed at a human pace over the previous query", "lorem", [],
+     lambda s: human(s, ["i", "ip", "ips"])),
+    ("typed in a burst after ctrl+a, a query typed before", "", ["d", "do"],
+     lambda s: burst(s, ["l", "lo", "lor", "lore"])),
+    ("pasted after ctrl+a, a query typed before", "", ["d", "do"],
+     lambda s: human(s, ["ipsum"])),
+)
+for name, query, before, typing in TYPINGS:
+    s = Scene(query=query)
+    searches_out_loud(s)
+    stored = F.options(s.window)
+    with contextlib.redirect_stdout(io.StringIO()):
+        human(s, before)
+    areas = Areas()
+    del STATUS[:]
+    del FALLBACKS[:]
+    with contextlib.redirect_stdout(io.StringIO()):
+        typing(s)
+    areas.close()
+    final = s.widget.text
+    check("%s: a keystroke landed in the current set" % name,
+          areas.typed_current() >= 1, repr(areas.seen))
+    check("%s: and nothing says In selection" % name,
+          F.IN_SELECTION not in STATUS
+          and not BAR.reads(F.IN_SELECTION, s.view), repr(STATUS))
+    check("%s: the query is searched from the reader's page, the "
+          "options kept, and no fallback" % name,
+          s.v.calls and s.v.calls[-1] == ("start", final, stored, READER)
+          and not any(c[0] == "step" for c in s.v.calls)
+          and F.options(s.window) == stored
+          and BAR.showing == "PdfPane: no match for %r" % final
+          and not FALLBACKS and not F.fell_back(s.view),
+          "%r %r %r" % (s.v.calls[-2:], BAR.showing, FALLBACKS))
+
+# The positive controls: with In Selection ON, a press -- Find and Find
+# Prev from the panel's buttons, which carry no name, the keys, and a
+# toggle -- still lands in the park and says so; and so it does right after
+# typing, in the same panel session.
+PRESSES = (
+    ("Find's button", lambda s: s.fake.button("find_next")),
+    ("Find Prev's button", lambda s: s.fake.button("find_prev")),
+    ("Find's key", lambda s: s.window.run_command("find_next")),
+    ("Find Prev's key", lambda s: s.window.run_command("find_prev")),
+    ("a toggle", lambda s: s.fake.toggle("case")),
+)
+for after_typing in (False, True):
+    for name, press in PRESSES:
+        s = Scene().walking()
+        searches_out_loud(s)
+        with contextlib.redirect_stdout(io.StringIO()):
+            if after_typing:
+                human(s, ["i", "ip", "ips"])
+                del s.v.calls[:]
+            s.fake.in_selection = True
+            areas = Areas()
+            del STATUS[:]
+            BAR.clear()
+            press(s)
+            settle()
+            areas.close()
+        check("In Selection on, %s%s: lands in the park and says In "
+              "selection" % (name, ", after typing" if after_typing else ""),
+              any(area == D.CURRENT and not typed
+                  for area, typed in areas.seen)
+              and F.IN_SELECTION in STATUS
+              and BAR.reads(F.IN_SELECTION, s.view),
+              "%r %r showing=%r" % (areas.seen, STATUS, BAR.showing))
+        s.fake.in_selection = False
 
 # (1, second half): a note whose search never ran must not sit on the
 # window. landed() returns without act() when the landing was typed or a
@@ -3142,14 +3292,21 @@ check("the coalesced search's own line does not paint over it",
 # prompt -- so the note could still be on the window when the reader ran
 # something else, which then said "the search stayed inside the selection"
 # instead of its own line.
+#
+# A keystroke's landing sets no note since 2026-11-13, so the note comes
+# from Find's key pressed inside the typing window, In Selection on: its
+# landing is decided by the key's name, lands in the park, and is still
+# typed, so landed() returns without act() as well.
 s = Scene(query="")
 listener.on_activated(s.widget)
 searches_out_loud(s)
 with contextlib.redirect_stdout(io.StringIO()):
     s.fake.type("l", lands=False)
     settle()
+    s.fake.type("lo")
     s.fake.in_selection = True
-    s.fake.type("lo")                   # lands in the park; the note is set
+    s.window.run_command("find_next")   # lands in the park; the note is set
+    noted = F._state(s.window).note == F.IN_SELECTION
     # Escape before the coalescing timer runs: the search it belonged to is
     # dropped and never happens.
     s.window.run_command("hide_panel", {"cancel": True})
@@ -3160,7 +3317,8 @@ del s.v.calls[:]
 F.act(s.window, "next")                 # ... and, much later, Find
 settle()
 check("a landing's note does not outlive the search it belonged to",
-      BAR.showing == "PdfPane: match 3 of 9", BAR.showing)
+      noted and BAR.showing == "PdfPane: match 3 of 9",
+      "noted=%r showing=%r" % (noted, BAR.showing))
 
 s = Scene().walking()
 with contextlib.redirect_stdout(io.StringIO()):

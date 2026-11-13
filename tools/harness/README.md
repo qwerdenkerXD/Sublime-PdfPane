@@ -148,7 +148,9 @@ job in flight — that is how the links race above was reproduced.
   in every delivery mode, and nothing the harness knows to be benign does
   (strays, calibration, clones, two windows, a reload); what a tab on the
   prompt then does, and the palette entry that brings the panel back;
-  below build 4149 and a vim mode; a landing in the current set; the
+  below build 4149 and a vim mode; a landing in the current set, which a
+  press says "In selection" on and typing never does (the fake types as
+  the dev rig measured on 2026-11-13, later letters into the park); the
   replace panel, find_under and friends, the fold commands, copy and cut;
   Edit > Undo from the menu repaired and the decoys laid again, clones in
   one window and in two; and a restored suffix, folded or not. And the

@@ -247,8 +247,9 @@ rather than doing nothing:
 
 - **In selection** — PdfPane cannot see the option (its button dispatches
   nothing) and Sublime keeps the search inside the selection while it is on,
-  so a landing there says what it saw: *"the search stayed inside the
-  selection; if In selection is on, that is why"*.
+  so Find, Find Prev or a toggle that lands there says what it saw: *"the
+  search stayed inside the selection; if In selection is on, that is why"*.
+  Typing never says it: the search a keystroke makes is PdfPane's own.
 - **`ctrl+h`** opens the find panel, not the replace panel: *"this is a
   reader; nothing to replace"*.
 - **A replace or incremental find panel left open** over another tab is

@@ -141,15 +141,18 @@ Decoded.__doc__ = """What one landing means.
     verb       "next", "prev", "all" or "research"; None when stray
     flags      the options to search with, a pdftext.Flags
     stray      Sublime's find did not put it there: refold, re-park, no act
-    anomaly    a landing no rule predicts (the current set), for the self-check
+    anomaly    a landing no rule predicts (the current set, but for a
+               keystroke's own, see decide()): what the wiring says "In
+               selection" on
     reason     one line for the console
     predicted  for a typed landing, whether the typing starts (rule 1's
                origin, the previous hit) reproduce it. False on the first
                typed landing after show_panel is the fallback's signal of
                a landing away from where rule 1 predicts it (step 6); on a
                later one, whose start is unmeasured, it is only traced.
-               None when not typed, or when no single landing was read
-               (Find All).
+               None when not typed, when no single landing was read (Find
+               All), or for a typed landing in the current set, whose
+               start no rule models, so it can say nothing about rule 1.
     continued  decoded as a search going on from Sublime's own last hit
                (round 9), not from our park: for the self-check's log, since
                rounds 10 to 21 never showed one again
@@ -528,7 +531,9 @@ def starts(layout, suffix_start, origin=None, last_landing=None):
       typed           as-you-type: the first keystroke from rule 1's origin
                       tracked through our splices, later ones from the
                       previous hit's start, so the same match grows (step 0
-                      item 9; round 2)
+                      item 9; round 2). On 4213 and 4215 the later ones
+                      land in the current set instead (decide()), which
+                      no start here reproduces
     """
     current_start = suffix_start + layout.current.start
     current_end = suffix_start + layout.current.end
@@ -669,11 +674,16 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
     `origin` is rule 1's origin, absolute, moved through our splices with
     moved(). `last_landing` is Sublime's previous landing, absolute, for
     round 9's searches that go on from it and for typing's "previous hit".
-    What the wiring can pass there after a keystroke is open: every
-    keystroke replaces the whole suffix, moved() then sends a landing inside
-    it to the suffix's start, and Sublime moves its own points through a
-    replace by diffing the text (step 0 item 19), which moved() does not
-    model. The typed start after a keystroke needs a measurement in step 5.
+    What the wiring can pass there after a keystroke is not where Sublime
+    starts: every keystroke replaces the whole suffix, moved() then sends a
+    landing inside it to the suffix's start, and Sublime moves its own
+    points through a replace by diffing the text (step 0 item 19), which
+    moved() does not model. The measurement (the dev rig, 2026-11-13, 4213
+    and 4215, job fa-isel): after the first letter, which lands in the prev
+    set, every keystroke's landing lies in the CURRENT set, In Selection
+    off, typed at any pace, after ctrl+a or pasted. So a typed landing
+    there is find-as-you-type's own: a re-search with the options kept, no
+    anomaly, and `predicted` None, since no start reproduces it.
     `caret` says the selection the search started from was a caret at the
     current set's end, what a closed panel leaves: a landing only "prev end"
     reproduces is then a plain step back, and In Selection's otherwise.
@@ -681,8 +691,9 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
 
     The handler's table, in the probe's order: a key's name decides the verb
     wherever it landed; several regions are Find All; a keystroke makes a
-    re-search wherever it landed; then the position decides, checked by
-    which kinds of search reproduce the landing (rule 10).
+    re-search wherever it landed, and in the current set it is no anomaly;
+    then the position decides, checked by which kinds of search reproduce
+    the landing (rule 10).
     """
     if not layout.text or not selection:
         return _stray(stored, "no decoys laid" if not layout.text
@@ -715,6 +726,8 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
         return Decoded("all", stored, False, False,
                        "%d regions: Find All" % len(selection), None, False)
     if typed:
+        if where.area == CURRENT:
+            return _typed_in_park(stored)
         from_typing = reproduced("typed")
         return _read("research", "right after a keystroke", where, stored,
                      from_typing or reproduced("research"),
@@ -778,15 +791,17 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
 def _read(verb, why, where, stored, reproduced, predicted, continued):
     """The Decoded for a verb, with the options its landing reads."""
     if where.area == CURRENT:
-        # No rule predicts a landing here -- `predicted` stays whatever it
-        # was, and the caller must not read this False as "not where the
-        # search would have gone" (findui.landed) -- and "In selection"
-        # makes such landings routinely: it clamps the search to the parked
-        # current set (round 21, step 0 item 24, for a toggle's re-search;
-        # his 2026-09-23 run on 4213 found Find, Find Prev and enter
-        # clamped the same way, so round 21's "Find lands normally with it
-        # on" is false). The decoder read whole word and regex from one,
-        # and the misread stuck for the rest of the session. So a landing
+        # No rule predicts a landing here -- a keystroke's, which the
+        # 2026-11-13 measurement does, never gets here (_typed_in_park) --
+        # and `predicted` stays whatever it was, and the caller must not
+        # read this False as "not where the search would have gone"
+        # (findui.landed). "In selection" makes such landings routinely:
+        # it clamps the search to the parked current set (round 21, step 0
+        # item 24, for a toggle's re-search; his 2026-09-23 run on 4213
+        # found Find, Find Prev and enter clamped the same way, so round
+        # 21's "Find lands normally with it on" is false). The decoder
+        # read whole word and regex from one, and the misread stuck for
+        # the rest of the session. So a landing
         # here never writes the options, whatever caused it.
         return Decoded(verb, stored, False, True,
                        "%s; the current set, which no rule predicts, so "
@@ -794,6 +809,28 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
     flags, note = closest(stored, reproduced)
     return Decoded(verb, flags, False, False, "%s; %s" % (why, note),
                    predicted, continued)
+
+
+def _typed_in_park(stored):
+    """A keystroke's landing in the current set: find-as-you-type's own.
+
+    Measured on 4213 and 4215 (the dev rig, 2026-11-13, job fa-isel): with
+    In Selection off, every keystroke after the first landed here, at a
+    human pace, in a burst, after ctrl+a and pasted. With it on, that run's
+    typing landed nowhere; a keystroke that landed here in his 2026-09-23
+    run was read as the option's. So the landing cannot tell the option,
+    and says nothing about rule 1 either: Sublime's start is a point it
+    moved through our rewrite of the suffix (decide()), which nothing
+    models, so `predicted` is None rather than a False no start could have
+    made True. And no anomaly, which the wiring says "In selection" on: the
+    search a keystroke makes is PdfPane's own coalesced re-search, which no
+    selection constrains. The options stay, as for every landing here
+    (_read).
+    """
+    return Decoded("research", stored, False, False,
+                   "right after a keystroke; the current set, where "
+                   "find-as-you-type lands after the first letter, so the "
+                   "options stay", None, False)
 
 
 def _from_end(where, reproduced):

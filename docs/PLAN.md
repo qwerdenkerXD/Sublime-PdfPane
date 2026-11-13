@@ -715,6 +715,25 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-11-14: typing no longer says "In selection"** (branch `insel-fix`). The dev rig
+measured on a39b3cb (2026-11-13, job fa-isel, 4213 and 4215, the record is
+`~/.claude-scratch/pdfpane/find-all/rig/README.txt`, "In-selection line on a39b3cb"): with
+In Selection OFF, every keystroke after the first lands in the parked current set —
+typed at any pace, after ctrl+a or not, or pasted — and `decoys.decide` called that an
+anomaly, so the bar said *"the search stayed inside the selection; if In selection is
+on, that is why"* 2 to 4 times on every query of two letters or more: a lying line,
+class 1. Sublime's start for it is a point it moves through our rewrite of the suffix by
+diffing the text (step 0 item 19), which nothing models. **The fix models the fact, not
+the start:** a typed landing in the current set is find-as-you-type's own, decoded as a
+re-search with the options kept, no anomaly, and `predicted` None
+(`decoys._typed_in_park`); `landed()` keeps it out of rule 1 exactly as before. The line
+stays for a press's landing there (Find, Find Prev, a toggle, In Selection on), and is
+never said for a keystroke, the option on or off: the search a keystroke makes is
+PdfPane's coalesced one, which no selection constrains. The harness's FakeFind now types
+as measured (later keystrokes from the park); its old model never landed in the current
+set, which kept the lie green. Open: the rig's box in VERIFY §8c, with the positive
+control 2026-11-13 could not make.
+
 **2026-11-12: Copy ▸ Image is built** (branch `copy-image-2`; design
 `~/.claude-scratch/pdfpane/copy-image/design-v4.1.md` on `design-v4.md`). Right-click a
 picture, *Copy ▸ Image*: the picture as stored, its clip and transparency kept. Windows
@@ -2349,8 +2368,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      a landing that changes no option either way), and a **typed** landing in the current
      set is not a fallback signal — `landed()` was still treating `predicted=False` there
      as one, and sent the tab to the prompt on the first keystroke with the option on
-     (fixed 2026-09-23). Giving "In selection" a real meaning waits for text selection on
-     a page, a follow-up.
+     (fixed 2026-09-23). Nor does a typed one say the line: with the option off, every
+     keystroke after the first lands there (the dev rig, 2026-11-13; fixed 2026-11-14).
+     Giving "In selection" a real meaning waits for text selection on a page, a follow-up.
    - **ctrl+i and shift+ctrl+i** (incremental find), and their macOS keys, are bound in a
      PDF tab to the command ctrl+f runs: one panel to support, not two.
    - **The replace panel.** Its `show_panel` is replaced by the find panel and *"PdfPane:
@@ -2443,8 +2463,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        every PDF tab's activation, and the message names the package.
      - **A current-set landing:** it says what was seen — *"the search stayed inside the
        selection; if In selection is on, that is why"* (the honest wording of 2026-09-23;
-       nothing here can read the option) — never writes the options, and is acted on. It
-       is also **not** a fallback signal, typed or not: `landed()` was still reading its
+       nothing here can read the option) — never writes the options, and is acted on. A
+       keystroke's landing there says nothing: it is find-as-you-type's own (2026-11-14).
+       It is also **not** a fallback signal, typed or not: `landed()` was still reading its
        `predicted=False` as one until 2026-09-23. **Deviation, judged sound in review:**
        In Selection's Find Prev decodes as `prev`, not as the re-search this bullet says.
        Since step 5's `"prev end"` start, the decoder knows that press. (Round 21 read it

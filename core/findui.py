@@ -825,8 +825,13 @@ _STEP = {"next": 1, "prev": -1}
 # cannot read the In Selection option -- its button dispatches nothing --
 # so the old line, "In selection means nothing in a PDF", told the reader
 # their option was on even when the landing had another cause, which is a
-# confident lie on the bar. The observation is always true; the cause is
-# offered.
+# confident lie on the bar. The cause is offered; the observation holds
+# only where a press of the reader's, Find, Find Prev or a toggle, was
+# kept inside the park (decoys' `anomaly`). A KEYSTROKE's landing there is
+# find-as-you-type's own, In Selection off (the dev rig, 2026-11-13), and
+# its search is PdfPane's coalesced one, which no selection constrains: on
+# every query of two letters or more this line was a lie, posted two to
+# four times, until decoys.decide stopped calling that landing an anomaly.
 IN_SELECTION = ("PdfPane: the search stayed inside the selection; if In "
                 "selection is on, that is why")
 
@@ -1404,19 +1409,22 @@ def landed(view):
         # landing, searched from the park: the signal (B1).
         typed = False
     # The typed start, rule 1's origin for the first keystroke and the
-    # previous hit for later ones, is the plan's and UNMEASURED after a
-    # keystroke: every keystroke replaces the whole suffix, decoys.moved()
-    # sends a landing inside it to the suffix's start, and Sublime moves
-    # its own points through a replace by diffing the text (step 0, item
-    # 19). docs/VERIFY.md asks for it; `predicted` in the trace says which.
+    # previous hit for later ones, is the plan's, and after a keystroke it
+    # is not Sublime's: every keystroke replaces the whole suffix,
+    # decoys.moved() sends a landing inside it to the suffix's start, and
+    # Sublime moves its own points through a replace by diffing the text
+    # (step 0, item 19). Measured where they land instead (the dev rig,
+    # 2026-11-13): in the current set, after the first letter, every time;
+    # decide() reads that as the keystroke's own, with `predicted` None.
     # The selection the find started from was ours; a caret at the current
     # set's end is what a closed panel leaves, and only from there does
     # Find Previous land on the current set's last copy without meaning
     # In Selection (review of 2026-09-13).
     current_end = region.begin() + viewer.decoys.current.end
+    command = None if calibrating else state.expect
     decoded = decoys.decide(
         _finder(view), viewer.decoys, region.begin(), selection, state.options,
-        command=None if calibrating else state.expect, typed=typed,
+        command=command, typed=typed,
         origin=tab.origin, last_landing=tab.last_landing,
         caret=place.selected_by_us == [(current_end, current_end)])
     trace("landing %s: %s -- %s (anomaly=%s predicted=%s continued=%s)%s"
@@ -1574,13 +1582,20 @@ def landed(view):
         # unmeasured, so rule 1 no longer predicts it (review of step 6,
         # R4 and R5).
         tab.rule1 = False
-    if typed and tab.rule1 and not decoded.anomaly:
+    # A landing in the current set says nothing about rule 1: In
+    # Selection's (`anomaly`), or a keystroke's own, which decide() reads
+    # with no anomaly and `predicted` None -- the only typed reading with no
+    # key's name behind it that has None there.
+    in_park = decoded.anomaly or (
+        typed and command is None and decoded.predicted is None)
+    if typed and tab.rule1 and not in_park:
         # The shot is spent only on a landing this can actually read. A
         # landing in the current set is never predicted BY CONSTRUCTION
-        # (decoys._read), so it says nothing either way -- and disarming
-        # rule 1 on it threw the tab's ONE chance away: In Selection on for
-        # one keystroke and off for the next left a genuine violation
-        # unseen for the rest of that tab's life (review, 2026-09-23).
+        # (decoys._read, decoys._typed_in_park), so it says nothing either
+        # way -- and disarming rule 1 on it threw the tab's ONE chance away:
+        # In Selection on for one keystroke and off for the next left a
+        # genuine violation unseen for the rest of that tab's life (review,
+        # 2026-09-23).
         tab.rule1 = False
         if decoded.predicted is False:
             # The fallback's typed signal (step 6): the first keystroke's
@@ -1591,13 +1606,14 @@ def landed(view):
             # A landing in the parked current set never gets this far
             # (the guard above): it is never predicted BY CONSTRUCTION --
             # decoys._read returns predicted=False for that area whatever
-            # reproduced it -- and "In selection" makes such landings
-            # routinely. Step 6 decided on 2026-09-13 that they are no
-            # fallback signal (docs/PLAN.md, "A landing in the current
-            # set"); `decide` was changed then and this branch was not, so
-            # a keystroke with In Selection on sent the tab to the prompt
-            # (2026-09-23). It falls through to the current-set branch
-            # below, as a landing that was not typed already does -- and
+            # reproduced it, and a keystroke's own there has None -- and
+            # "In selection" makes such landings routinely. Step 6 decided
+            # on 2026-09-13 that they are no fallback signal (docs/PLAN.md,
+            # "A landing in the current set"); `decide` was changed then
+            # and this branch was not, so a keystroke with In Selection on
+            # sent the tab to the prompt (2026-09-23). It falls through to
+            # the current-set branch below, as a landing that was not
+            # typed already does -- and
             # rule 1 stays armed, so if Sublime really is starting the
             # typed search at the park's caret the NEXT keystroke says so.
             view.set_viewport_position((0.0, view.viewport_position()[1]),
@@ -1618,7 +1634,10 @@ def landed(view):
         # clamped inside the park with the option on, not only a toggle's
         # re-search as round 21 read it (step 0, item 24). Not a signal;
         # decoys.decide has kept the options, and the verb is still acted
-        # on (step 6).
+        # on (step 6). Never a keystroke's landing: find-as-you-type lands
+        # in the current set by itself after the first letter (measured
+        # 2026-11-13), and decide() gives that no anomaly, since the line
+        # would be a lie there (IN_SELECTION).
         #
         # Posted AND remembered: act() below, and a keystroke's coalesced
         # search, run at +0 ms and _perform's own line would be the last

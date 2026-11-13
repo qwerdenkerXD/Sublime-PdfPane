@@ -307,6 +307,16 @@ behind the kinder version.
 - When Sublime reports a selection change is unmeasured, so the checks that
   depend on it run in every delivery mode: during the call that caused it,
   on the next tick, two ticks later, and applied late.
+- `findui_probe.py`'s FakeFind types the way the dev rig measured 4213 and
+  4215 typing (2026-11-13): the first letter searches from rule 1's origin
+  and lands in the prev set, every later one lands in the parked current
+  set. Its first version searched later letters from the previous hit,
+  never landed in the current set, and so kept green the line that said
+  "the search stayed inside the selection" on every query typed in the
+  editor. The rows "typed … / pasted …: a keystroke landed in the current
+  set" prove each typing route reached that set before the next row says
+  it posted no such line; the "In Selection on, …" rows are the positive
+  control, a press that does post it.
 
 **Where the find panel's measurements came from.** Not from this
 repository: a throwaway package, NativeFindProbe, put the decoy line into
