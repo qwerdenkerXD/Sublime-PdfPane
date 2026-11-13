@@ -4464,24 +4464,33 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         # row that informs (rig job J-I, measured on 4215 and 4213).
         return False
 
+    @staticmethod
+    def _waiting(viewer, page):
+        """What waits on `page`, by the predicates that show the row, asked
+        again now: the scan is booked on the text worker and can land
+        between is_visible and description (review 13's F1), and the row
+        must never name what no longer waits -- it then says the page
+        alone. While the page waits for its index chunk: Image where it
+        can show (pictures_possible), and the source lookup where SyncTeX
+        is usable; once indexed, with its scan still to come, Image alone;
+        else nothing."""
+        if viewer is None or page is None:
+            return []
+        if viewer.indexing(page):
+            return ((["Image"] if V.pictures_possible(viewer.backend)
+                     else [])
+                    + (["source lookup"] if viewer.sync_usable() else []))
+        if viewer.scan_coming(page):
+            return ["Image"]
+        return []
+
     def description(self, event=None):
         page = self._pressed_page(event)
         if page is None:
             page = _MENU_TARGET.get(("index_note", self.view.id()))
         row = (self.WORDING if page is None
                else "%s page %d" % (self.WORDING, page + 1))
-        viewer = self.viewer()
-        waiting = []
-        if viewer is not None and V.pictures_possible(viewer.backend):
-            waiting.append("Image")
-        # The source lookup waits for the index only: on a page indexed,
-        # whose scan is still to come, Image alone waits.
-        only_the_scan = (viewer is not None and page is not None
-                         and not viewer.indexing(page)
-                         and viewer.scan_coming(page))
-        if viewer is not None and viewer.sync_usable() \
-                and not only_the_scan:
-            waiting.append("source lookup")
+        waiting = self._waiting(self.viewer(), page)
         if not waiting:
             return row
         return "%s: %s %s" % (row, V.Viewer._and_list(waiting),

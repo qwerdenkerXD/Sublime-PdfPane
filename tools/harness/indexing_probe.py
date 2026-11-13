@@ -587,7 +587,24 @@ check("scan row: not on a page the render failed, which is never scanned",
       row(event_on(25))[0] is False)
 v._scan.render_failed = frozenset()
 
+# Review 13's F1: the scan is booked on the text worker, so it can land
+# between the menu's is_visible and its description. The row was shown;
+# the scan lands with the UI thread still in the menu (no drain); the
+# description then names nothing that no longer waits -- the page alone.
+# Revert: the names by possibility (pictures_possible, sync_usable).
+v.sync_usable = lambda: True
+shown_then = note.is_visible(event=event_on(0))
 held.release.set()
+deadline = time.time() + 30
+while time.time() < deadline and 0 not in v.pictures:
+    kick(v)                 # the worker only: the UI queue is not run
+    time.sleep(0.01)
+text_now = note.description(event=event_on(0))
+check("scan row: the plant -- shown, then the scan booked mid-menu",
+      shown_then is True and 0 in v.pictures, repr(shown_then))
+check("scan row: so the description names nothing (the page alone)",
+      text_now == "Indexing … page 1", repr(text_now))
+del v.sync_usable
 check("scan row: the scan lands", settle(v, lambda: 0 in v.pictures
                                          and v._scan.running is None))
 check("scan row: gone once the page is scanned",
