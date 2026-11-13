@@ -750,15 +750,18 @@ decision of 2026-11-12). The open items:
     (708d22f, rig README "J6 on pgfmanual (708d22f)", verdict A): its own pictures
     (0.13 Mpx; it has none larger) copy in 0.7–0.87 s, plugin host +0.5–2.8 MB; a
     1.6 Mpx picture on a labelled stand-in (pgfmanual + big16's page) in 1.25–1.5 s,
-    +10.5–13.9 MB; no typing or scroll stall over ~100 ms on 4215 or 4213.
+    +10.5–13.9 MB; no typing or scroll stall over ~100 ms on 4215 (4213: time, memory and
+    heartbeats only).
   - J7: 24 Mpx through WSL `/tmp` by `\\wsl.localhost` is ~1 s faster than over 9p
     (6.4–6.9 s against 7.9–8.5 s), neither under 3 s: the built 9p path stays, the
     choice his.
   - J8: Image where the gate says, 28 of 28, the far clone included; after a recompile
-    ~0.8 s after the page's paint, 2–3.5 s far into a 338-page document (his 10.5
-    answer, "Hide stands", covers it).
+    ~0.8 s after the page's paint, 2–3.5 s far into a 338-page document (his Q5 answer
+    "Hide", as kept by design §10.5).
   - J9b: right after a ctrl+c elsewhere, WSLg running: copied 20 of 20, no busy line.
-  - Left: J2b, his paste test against Paint (VERIFY section 12).
+  - J2b (2026-11-13, on the rig with his go): pasted onto a blue canvas in Paint, ours and
+    Paint's own copy agree within 1 level on all 256 pixels; RichEdit, WinForms and WPF read
+    both the same. Snipping Tool and Win+V not tried.
 
 **2026-10-25: a Split View clone its tab left behind no longer saves over the PDF — 923 tests, 27 probes**
 (`27d7abd`, an interim patch of the save net's I1 guarantee, design §14.23.17.19 part I). **Measured on master
