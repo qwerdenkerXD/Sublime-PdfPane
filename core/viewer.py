@@ -6556,10 +6556,12 @@ class Viewer:
         "indexing" for as long as the later chunks build. And nothing is
         waited for after a failed index, before one starts, or on a backend
         that reads no structured text, whose index can only fail. Nor while
-        the reads gate is closed -- the declined state, or paused: nothing
-        reads the file then, so the index does not move, and the row would
-        promise what does not come (the coordinator's call under his
-        severity rule, 2026-11-13); it is said again once reads resume.
+        the reads gate is closed -- every state of the declined-reload rule
+        but `claimed` (`changed`, `writing`, `reloading`, `gone`), and
+        paused: nothing reads the file then, so the index does not move,
+        and the row would promise what does not come (the coordinator's
+        call under his severity rule, 2026-11-13); it is said again once
+        reads resume.
         """
         return (self.reads_open
                 and self.backend.supports_stext
@@ -6573,8 +6575,9 @@ class Viewer:
         while it holds -- the scan's queue's own rule (ScanQueue.eligible,
         take) for the page:
           * Image can show here at all (pictures_possible), and this Viewer
-            is open with its reads gate open: no scan runs in the declined
-            state, while paused or once closed (_scan_claimed);
+            is open with its reads gate open: no scan runs in `changed`,
+            `writing`, `reloading` or `gone`, while paused, or once closed
+            (_scan_claimed);
           * the page's index chunk has landed, or the index failed (the
             queue takes every page then); a page still waiting for its
             chunk is indexing()'s;

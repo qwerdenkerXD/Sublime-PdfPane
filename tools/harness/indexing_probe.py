@@ -620,7 +620,9 @@ v.close()
 # ----------------------------------------------------------------------
 # The index's half of the row while the reads gate is closed (the
 # coordinator's decision of 2026-11-13, his severity rule): nothing reads
-# the file in the declined state or while paused, so no index moves, and
+# the file while the reads gate is closed -- `changed`, `writing`,
+# `reloading`, `gone`, or paused; here `changed` and paused -- so no index
+# moves, and
 # "Indexing ... page N" is not said there; it is said again once reads
 # resume -- the put-back, and the declined state's Reload, which re-reads
 # the document and builds its index again. A real tab of verify.pdf, its
