@@ -4414,18 +4414,22 @@ class PdfPanePageClickCommand(PdfPaneBase):
 class PdfPaneIndexNoteCommand(PdfPaneBase):
     """The menu's first row while the pressed page waits for the index:
     "Indexing ... page 900: source lookup follows" (design v4.1 10.10, his
-    choice of "one at the top").
+    choice of "one at the top") -- or for its picture scan, which to him
+    is indexing too (his decision of 2026-11-13): "Indexing ... page 900:
+    Image follows", the same row and the same word.
 
     Information, not an action, and said only while it is true -- see
-    `Viewer.indexing`. The entries below it keep their own gating: while a
-    page is unindexed `text_near` answers None, so Highlight and the Copy
-    units are shown, and rightly, because their clicks read the page
-    themselves. So the row names only what WAITS for the index, and on
-    this build that is the source lookup alone, whose click says "that page
-    is not indexed yet". And Copy > Image, which waits for the page's
-    scan, and the scan for the page's index chunk: named where
-    `pictures_possible()` (design v4.1 10.10). Naming nothing, it says
-    only the page.
+    `Viewer.indexing` and `Viewer.scan_coming`. The entries below it keep
+    their own gating: while a page is unindexed `text_near` answers None,
+    so Highlight and the Copy units are shown, and rightly, because their
+    clicks read the page themselves. So the row names only what WAITS.
+    While the page waits for its index chunk, that is the source lookup,
+    whose click says "that page is not indexed yet", and Copy > Image,
+    which waits for the page's scan, and the scan for the page's index
+    chunk: named where `pictures_possible()` (design v4.1 10.10). Once the
+    chunk has landed and the scan is still to come, Image alone: the
+    source lookup answers by then. Naming nothing, it says only the
+    page.
 
     The editor draws a disabled context-menu row greyed, with its
     `description()` re-read at every open and handed the press's event
@@ -4447,7 +4451,7 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         viewer = self.viewer()
         page = self._pressed_page(event)
         shown = (viewer is not None and page is not None
-                 and viewer.indexing(page))
+                 and (viewer.indexing(page) or viewer.scan_coming(page)))
         # For description(), which may be handed no event -- see
         # _MENU_TARGET. Only a call that HAS one says what was pressed.
         if event is not None:
@@ -4470,7 +4474,13 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         waiting = []
         if viewer is not None and V.pictures_possible(viewer.backend):
             waiting.append("Image")
-        if viewer is not None and viewer.sync_usable():
+        # The source lookup waits for the index only: on a page indexed,
+        # whose scan is still to come, Image alone waits.
+        only_the_scan = (viewer is not None and page is not None
+                         and not viewer.indexing(page)
+                         and viewer.scan_coming(page))
+        if viewer is not None and viewer.sync_usable() \
+                and not only_the_scan:
             waiting.append("source lookup")
         if not waiting:
             return row

@@ -6562,6 +6562,34 @@ class Viewer:
                 and self.index_state == "building"
                 and page not in self.line_boxes)
 
+    def scan_coming(self, page):
+        """Is `page`'s picture scan still to come, its index in hand? The
+        truth behind the menu's "Indexing ... page N: Image follows" (his
+        decision of 2026-11-13: to him the scan is indexing too), said only
+        while it holds -- the scan's queue's own rule (ScanQueue.eligible,
+        take) for the page:
+          * Image can show here at all (pictures_possible), and this Viewer
+            is open with its reads gate open: no scan runs in the declined
+            state, while paused or once closed (_scan_claimed);
+          * the page's index chunk has landed, or the index failed (the
+            queue takes every page then); a page still waiting for its
+            chunk is indexing()'s;
+          * the page is neither scanned nor FAILED (pictures), nor one the
+            render failed, which the scan never takes;
+          * and its chunk is wanted: a page of it is in some view's window
+            (the queue's order), as the pressed page is.
+        Read on the UI thread, as indexing() is."""
+        if self._closed or not self.reads_open \
+                or not pictures_possible(self.backend):
+            return False
+        if page not in self.line_boxes and self.index_state != "failed":
+            return False
+        scan = self._scan
+        if page in scan.states or page in scan.render_failed:
+            return False
+        chunk = page // scan.chunk
+        return any(wanted // scan.chunk == chunk for wanted in scan.order)
+
     def inverse_search_at(self, page, x_pt, y_pt):
         """A press at a point in stext units: open the .tex that made it.
 

@@ -13,6 +13,9 @@ Design v4.1 10.10 and his Q-R answer (2026-11-09), rows M-R1, M-R2, M-I1.
     once -- whether the old read comes back before the reload's geometry
     lands or after it. (A find step during the geometry read reads nothing
     since index-order v2: index_order_probe.py, row I8.)
+  * The same row while the pressed page's picture scan is still to come
+    (his decision of 2026-11-13): "Indexing ... page N: Image follows",
+    only while that scan will come, gone once it has landed.
   * M-I1: `pdf_pane_index_note`, the menu's first row, through the real
     command over synthetic presses, while verify.pdf's second chunk is held
     in flight: shown on an unindexed page and naming it, NOT shown on the
@@ -481,6 +484,112 @@ v.index_state = "complete"
 del v.line_boxes[65]
 check("M-I1 not when complete, even on a page missing from the boxes",
       row(event_on(65))[0] is False)
+v.close()
+
+
+# ----------------------------------------------------------------------
+# The row while the pressed page's picture scan is still to come (his
+# decision of 2026-11-13: "for the user there is no difference between
+# images and text. Both are scanned ... So same wording, but also
+# appearing during image scan"). pictures.pdf, its index complete, the
+# scan of its screen pages held in flight: the row says "Indexing ...
+# page N: Image follows" -- Image alone, the source lookup answers by then
+# -- and only while that scan will come: not without a route, not on a
+# backend that scans no pictures, not in the declined state, not on a
+# FAILED page, not on a page the render failed; and gone once the scan has
+# landed. (Both waiting, "Image and source lookup follow", is 10.10's
+# check above.) Reverts: is_visible without scan_coming; each condition
+# of scan_coming dropped; the source lookup named in the scan's arm.
+# ----------------------------------------------------------------------
+
+class HeldScan:
+    """The backend's pictures(), wrapped: every scan job held until
+    released, then answered by the real scan."""
+
+    def __init__(self, backend):
+        self.real = backend.pictures
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        backend.pictures = self
+
+    def __call__(self, path, pages, **kw):
+        self.entered.set()
+        self.release.wait(60)
+        return self.real(path, pages, **kw)
+
+
+PICTURES = os.path.join(FIX, "pictures.pdf")
+sublime.ROUTE[0] = sublime.FakeRoute()
+del V._ROUTE[:]
+pback = detect_backend("mupdf")
+held = HeldScan(pback)
+view = FakeView()
+view.settings().set("pdf_pane", True)
+v = V.Viewer(view, PICTURES, pback)
+V.VIEWERS[view.id()] = v
+v.layout = Layout(pback.geometry(PICTURES), chrome=24.0)
+v.layout.set_width(WIDTH)
+v.width = WIDTH
+v.tab_place.visible = (0, 2)
+v._ranges = [v.tab_place.visible]
+note = P.PdfPaneIndexNoteCommand(view)
+v.start_index()
+check("scan row: the plant -- pictures.pdf indexed, nothing scanned",
+      settle(v, lambda: v.index_state == "complete") and not v.pictures
+      and V.pictures_possible(v.backend), v.index_state)
+check("scan row: before the scan is offered, no row (no view wants it)",
+      row(event_on(0))[0] is False)
+v._offer_scan([0, 1, 2], [(0, 2)], set())
+check("scan row: the plant -- the screen job held in flight",
+      settle(v, held.entered.is_set) and not v.pictures)
+shown, enabled, text = row(event_on(0))
+check("scan row: indexed, its scan to come: shown, Image alone",
+      shown and enabled is False and text == "Indexing … page 1: Image "
+      "follows", repr((shown, text)))
+check("scan row: and on a page of the chunk off screen",
+      row(event_on(20))[:1] == (True,), repr(row(event_on(20))))
+v.sync_usable = lambda: True
+check("scan row: with SyncTeX usable still Image alone (the lookup answers)",
+      row(event_on(0))[2] == "Indexing … page 1: Image follows",
+      repr(row(event_on(0))[2]))
+del v.sync_usable
+
+sublime.ROUTE[0] = None
+del V._ROUTE[:]
+check("scan row: not without a clipboard route", row(event_on(0))[0] is False)
+sublime.ROUTE[0] = sublime.FakeRoute()
+del V._ROUTE[:]
+v.backend.supports_pictures = False
+check("scan row: not on a backend that scans no pictures",
+      row(event_on(0))[0] is False)
+del v.backend.supports_pictures
+check("scan row: the plant -- shown again with both",
+      row(event_on(0))[0] is True)
+
+claim = v.claim
+v._enter(V.declined.CHANGED, V.file_state(PICTURES))
+check("scan row: not in the declined state (no scan runs there)",
+      v.reads_open is False and row(event_on(0))[0] is False,
+      repr((v.disk, row(event_on(0)))))
+v._enter(V.declined.CLAIMED, claim)
+check("scan row: the plant -- claimed again, shown again",
+      v.reads_open and row(event_on(0))[0] is True)
+
+with v.text_cond:
+    v._scan.fail([20], "the probe's FAILED page")
+check("scan row: not on a FAILED page", row(event_on(20))[0] is False)
+check("scan row: the plant -- its neighbour still shown",
+      row(event_on(21))[0] is True)
+v._scan.render_failed = frozenset([25])
+check("scan row: not on a page the render failed, which is never scanned",
+      row(event_on(25))[0] is False)
+v._scan.render_failed = frozenset()
+
+held.release.set()
+check("scan row: the scan lands", settle(v, lambda: 0 in v.pictures
+                                         and v._scan.running is None))
+check("scan row: gone once the page is scanned",
+      row(event_on(0))[0] is False, repr(row(event_on(0))))
 v.close()
 
 print()

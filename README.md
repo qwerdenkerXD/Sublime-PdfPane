@@ -518,8 +518,8 @@ picture larger than 40 megapixels is scaled down, and the status bar says
 from what.
 
 The entry is there once PdfPane has looked at the page's pictures, a moment
-after the page appears; while the page's text is still being read, the
-menu's first line says Image follows. It needs the MuPDF backend. Some
+after the page appears; until then the menu's first line says the page is
+being indexed and Image follows. It needs the MuPDF backend. Some
 pages offer no Image yet: a scan built of layers (a photo with its text
 laid over it as a separate black-and-white layer). A picture repeated as a
 pattern offers Image on one tile at most.
