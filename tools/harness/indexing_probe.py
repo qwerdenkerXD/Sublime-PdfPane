@@ -24,7 +24,10 @@ Design v4.1 10.10 and his Q-R answer (2026-11-09), rows M-R1, M-R2, M-I1.
     blank pages 12 and 13 of the delivered first chunk (they hold an empty
     array: indexed, with no text), nor on an indexed page, off the paper,
     after a failed index, before one starts, once complete, or on a backend
-    with no structured text. Never enabled, and its run does nothing.
+    with no structured text -- in a fake that never offers a scan, so no
+    page's picture scan is to come there; the scan's arm, a failed index's
+    included, is the "scan row" and "gate" rows'. Never enabled, and its
+    run does nothing.
 
 Everything is the shipped code with the real MuPDF backend (and Poppler for
 its arm); only `sublime` and the views are fakes, and the backend's stext
@@ -471,7 +474,9 @@ reads.fail_held = True
 reads.release.set()
 check("M-I1 the held chunk fails the index",
       settle(v, lambda: v.index_state == "failed"), v.index_state)
-check("M-I1 not after a failed index", row(event_on(65))[0] is False)
+check("M-I1 not after a failed index while no view wants a scan (this "
+      "fake offers none; the scan's arm after a failed index is the gate "
+      "rows')", row(event_on(65))[0] is False)
 
 v._drop_text()
 check("M-I1 not before an index starts (absent)",
@@ -643,6 +648,15 @@ try:
           settle(tab, greads.entered.is_set) and tab.reads_open
           and tab.index_state == "building" and 65 not in tab.line_boxes
           and gshown(), repr((tab.index_state, tab.reads_open)))
+    # Review 13's F2 (a): a page still waiting for its index chunk is
+    # indexing()'s, never scan_coming()'s -- even with its chunk wanted by
+    # a view, as a far jump makes it. Revert: scan_coming without its
+    # index condition.
+    tab._offer_scan([65], [(65, 65)], set())
+    check("gate: an unindexed page, its chunk wanted: indexing, not "
+          "scan_coming", tab.indexing(65) is True
+          and tab.scan_coming(65) is False,
+          repr((tab.indexing(65), tab.scan_coming(65))))
     claim = tab.claim
     tab._pause()
     check("gate: not while paused (the reads gate closed)",
@@ -671,7 +685,25 @@ try:
           repr((landed[0], tab.disk[0], tab.index_state)))
     check("gate: shown again once the tab is reloaded and indexing resumes",
           gshown() is True)
+    # Review 13's F2 (b): the index fails with page 66 unindexed; the scan
+    # queue then takes every page, so its scan still comes, and the row
+    # says so until it lands. Revert: scan_coming not after a failed index.
+    gheld = HeldScan(gback)
+    tab._offer_scan([65], [(65, 65)], set())
+    greads.fail_held = True
     greads.release.set()
+    check("gate: the plant -- the index failed, page 66 unindexed",
+          settle(tab, lambda: tab.index_state == "failed")
+          and 65 not in tab.line_boxes and 65 not in tab.pictures,
+          tab.index_state)
+    check("gate: after a failed index, its scan to come: shown, Image alone",
+          gshown() is True and gnote.description(event={})
+          == "Indexing … page 66: Image follows",
+          repr(gnote.description(event={})))
+    gheld.release.set()
+    check("gate: the scan lands after the failed index",
+          settle(tab, lambda: 65 in tab.pictures), repr(sorted(tab.pictures)))
+    check("gate: and the row is gone", gshown() is False)
     tab.close()
 finally:
     shutil.rmtree(gate_tmp, True)
