@@ -13,6 +13,8 @@ Design v4.1 10.10 and his Q-R answer (2026-11-09), rows M-R1, M-R2, M-I1.
     once -- whether the old read comes back before the reload's geometry
     lands or after it. (A find step during the geometry read reads nothing
     since index-order v2: index_order_probe.py, row I8.)
+  * Not while the reads gate is closed (declined, paused), and again once
+    reads resume -- the put-back and the declined state's Reload.
   * The same row while the pressed page's picture scan is still to come
     (his decision of 2026-11-13): "Indexing ... page N: Image follows",
     only while that scan will come, gone once it has landed.
@@ -591,6 +593,71 @@ check("scan row: the scan lands", settle(v, lambda: 0 in v.pictures
 check("scan row: gone once the page is scanned",
       row(event_on(0))[0] is False, repr(row(event_on(0))))
 v.close()
+
+
+# ----------------------------------------------------------------------
+# The index's half of the row while the reads gate is closed (the
+# coordinator's decision of 2026-11-13, his severity rule): nothing reads
+# the file in the declined state or while paused, so no index moves, and
+# "Indexing ... page N" is not said there; it is said again once reads
+# resume -- the put-back, and the declined state's Reload, which re-reads
+# the document and builds its index again. A real tab of verify.pdf, its
+# second index chunk held in flight; page 66 the unindexed page pressed.
+# Revert: indexing() without the reads gate.
+# ----------------------------------------------------------------------
+
+gate_tmp = tempfile.mkdtemp(prefix="indexing gate ")
+try:
+    gback = detect_backend("mupdf")
+    gbox = [None]
+    greads = Reads(gback, gbox)
+    greads.hold_from = V.INDEX_CHUNK + 1
+    gdoc = os.path.join(gate_tmp, "the declined document.pdf")
+    replace(gdoc, VERIFY, NOW - 3600)
+    tab, landed = open_tab(gdoc, gback)
+    gbox[0] = tab
+    gnote = P.PdfPaneIndexNoteCommand(tab.view)
+    # The press resolved to page 66 (the menu's mapping is M-I1's above).
+    gnote._pressed_page = lambda event: 65
+
+    def gshown():
+        return gnote.is_visible(event={})
+    check("gate: the plant -- chunk 1 held, page 66 unindexed, shown",
+          settle(tab, greads.entered.is_set) and tab.reads_open
+          and tab.index_state == "building" and 65 not in tab.line_boxes
+          and gshown(), repr((tab.index_state, tab.reads_open)))
+    claim = tab.claim
+    tab._pause()
+    check("gate: not while paused (the reads gate closed)",
+          tab.reads_open is False and gshown() is False)
+    tab._enter(V.declined.CLAIMED, claim)
+    check("gate: shown again once reads resume (claimed)",
+          tab.reads_open and gshown() is True)
+    replace(gdoc, VERIFY, NOW - 60)         # the file changes on disk
+    tab._enter(V.declined.CHANGED, V.file_state(gdoc))
+    check("gate: not in the declined state, page 66 still unindexed",
+          tab.disk[0] == V.declined.CHANGED and tab.index_state == "building"
+          and 65 not in tab.line_boxes and gshown() is False,
+          repr((tab.disk[0], tab.index_state)))
+    # The declined state's Reload: the document read again, its index built
+    # again, chunk 1 held once more.
+    first = greads.release
+    greads.entered, greads.release = threading.Event(), threading.Event()
+    greads.hold_from = V.INDEX_CHUNK + 1
+    first.set()
+    before = landed[0]
+    tab.reload()
+    check("gate: the Reload lands and the index builds again, chunk 1 held",
+          settle(tab, lambda: landed[0] > before and greads.entered.is_set())
+          and tab.disk[0] == V.declined.CLAIMED
+          and tab.index_state == "building" and 65 not in tab.line_boxes,
+          repr((landed[0], tab.disk[0], tab.index_state)))
+    check("gate: shown again once the tab is reloaded and indexing resumes",
+          gshown() is True)
+    greads.release.set()
+    tab.close()
+finally:
+    shutil.rmtree(gate_tmp, True)
 
 print()
 print("FAILED: %s" % FAIL if FAIL else "all passed")

@@ -6555,10 +6555,14 @@ class Viewer:
         would call every blank or scanned page of a delivered chunk
         "indexing" for as long as the later chunks build. And nothing is
         waited for after a failed index, before one starts, or on a backend
-        that reads no structured text, whose index can only fail. (When the
-        changed-on-disk rule lands, only in its `claimed` state too.)
+        that reads no structured text, whose index can only fail. Nor while
+        the reads gate is closed -- the declined state, or paused: nothing
+        reads the file then, so the index does not move, and the row would
+        promise what does not come (the coordinator's call under his
+        severity rule, 2026-11-13); it is said again once reads resume.
         """
-        return (self.backend.supports_stext
+        return (self.reads_open
+                and self.backend.supports_stext
                 and self.index_state == "building"
                 and page not in self.line_boxes)
 
