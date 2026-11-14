@@ -10624,6 +10624,10 @@ def attach(view, password=None, unlockable=True, on_error=None):
         name_tab(view, path)            # its caption too, as a save's
     if not os.path.isfile(path):
         say_missing(view, path)
+        # An heir with its file gone gets no Viewer: the lists its original
+        # parked for it are told the PDF closed, not left parked with
+        # their last line for good (review 4).
+        lists_parked_closed(view)
         return None
     if _backend is None:
         message = ("PdfPane: no renderer yet for %s -- see the "
@@ -11465,6 +11469,20 @@ TEXT_FREE_KINDS = frozenset((
 #: (path, [listing.Subscription]), taken by the heir's Viewer as it loads
 #: (Viewer._lists_adopt, L22).
 _LIST_HEIRS = {}
+
+
+def lists_parked_closed(view):
+    """The lists parked in _LIST_HEIRS for `view`'s buffer, told the PDF
+    closed and let go: no Viewer of the buffer will adopt them."""
+    parked = _LIST_HEIRS.pop(_buffer_key(view), None)
+    if parked is None:
+        return
+    for sub in parked[1]:
+        sub.said = listing.gone_status(sub, listing.CLOSED)
+        try:
+            sub.sink.list_status(sub.said)
+        except Exception:
+            traceback.print_exc()
 
 
 def list_release(token, cause, keep=None, sink=None):

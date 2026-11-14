@@ -1464,6 +1464,45 @@ def _r45(arm):
         done_closing(v)
 
 
+@row("r4-heir")
+def _():
+    """Review 4: the file gone when the original closes, so the heir's
+    attach returns at say_missing with no Viewer: the parked list is told
+    the PDF closed, and nothing stays parked -- also after the heir closes
+    too. Revert: the early return tells nothing."""
+    path = copy_of("heir missing.pdf")
+    view, v, _backend = open_tab(path)
+    saved = V._backend
+    try:
+        sink, _sub = listed(v, "w1", "the")
+        settle(v, sink.finished, 30)
+        heir = view.clone()
+        heir.extent = (900.0, 60000.0)
+        sublime.made(heir)
+        os.replace(path, path + ".away")
+        V._backend = Counting()
+        P.PdfPaneListener().on_pre_close(view)
+        view.close()
+        pump(v, 0.3)
+        P.PdfPaneListener().on_pre_close(heir)
+        heir.close()
+        try:
+            P.PdfPaneListener().on_close(heir)
+        except Exception:
+            pass
+        pump(v, 0.3)
+        parked = sum(len(subs) for _p, subs in V._LIST_HEIRS.values())
+        check("r4-heir the heir's file gone: the list told closed, none "
+              "parked", parked == 0 and sink.last.state == listing.CLOSED,
+              "parked=%d %s %r" % (parked, sink.last.state, sink.last.line))
+    finally:
+        V._backend = saved
+        V._LIST_HEIRS.clear()
+        if os.path.exists(path + ".away"):
+            os.replace(path + ".away", path)
+        done_closing(v)
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:
