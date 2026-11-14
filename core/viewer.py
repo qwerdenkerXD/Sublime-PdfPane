@@ -2650,7 +2650,7 @@ class Viewer:
         r, g, b = parse_color(style.get("background"))
         return (r + g + b) / 3.0 < 110
 
-    def stat(self, by_save=False):
+    def stat(self, by_save=False, text_kept=True):
         """Claim the file as it is now (0.1): our own save's post-write
         claim (`by_save`), and Save As's on its target, with nothing
         compared.
@@ -2661,7 +2661,7 @@ class Viewer:
         write takes the new one (copy-image v4.1 2.2, 10.3: U1's re-stamp,
         rows 8.11 and 8.18). A record of any other version stays stale."""
         before = self.version
-        self._claim(_stat(self.path), by_save)
+        self._claim(_stat(self.path), by_save, text_kept)
         if by_save:
             for state in list(self.pictures.values()):
                 if state.version == before:
@@ -2676,7 +2676,7 @@ class Viewer:
     def claim_gen(self):
         return self.version[0]
 
-    def _claim(self, st, by_save=False):
+    def _claim(self, st, by_save=False, text_kept=True):
         """Claim the file `st` describes (an os.stat_result, or None for
         one that was not there): the version moves -- claim_gen bumped, the
         claim and its counter replaced as one tuple -- and the state is
@@ -2687,10 +2687,16 @@ class Viewer:
         claim = _state_of(st)
         before = self.version[1]
         self.version = (self.version[0] + 1, claim)
-        if by_save:
+        if by_save and text_kept:
             # Our own save of his marks: the text is the one every list
             # read, so their rows stay valid on the new claim.
             self._lists_rebase(before)
+        elif by_save:
+            # A save that added, removed or edited a mark whose appearance
+            # may draw text (a FreeText, a stamp): the page's text is not
+            # the one the lists read, so they are told it changed (review 2,
+            # F3), as a reload of another version tells them.
+            self._lists_changed(before)
         # Whether our own save made this claim: Export's and Print's line
         # say "was saved" for that, "changed on disk" for anything else.
         self.claim_by_save = bool(by_save)
@@ -6125,7 +6131,8 @@ class Viewer:
             # reloads the whole document against our own write -- and the
             # identity with it, or a rename after this save is not followed.
             # Its geometry is the same: the stamp follows (C-5').
-            self.stat(by_save=True)
+            self.stat(by_save=True, text_kept=not any(
+                m.annot.kind not in TEXT_FREE_KINDS for m in marks))
             self.geometry_stamp = self.claim
             # The raster is now stale: mutool draws annotations INTO the
             # page image, so the page has to be rendered again to show what
@@ -7802,6 +7809,15 @@ class Viewer:
         for sub in self._lists.values():
             if sub.identity.claim == before:
                 sub.identity = sub.identity._replace(claim=self.claim)
+
+    def _lists_changed(self, before):
+        """Every list of the claim `before` is told its rows describe the
+        version read before (CHANGED), and let go here."""
+        for token, sub in list(self._lists.items()):
+            if sub.identity.claim == before:
+                del self._lists[token]
+                self._list_gone(sub, listing.CHANGED)
+        self._list_refresh()
 
     def _list_heir(self):
         """The clone that inherits this document as the Viewer closes:
@@ -11395,6 +11411,14 @@ def follow_rename(view, new):
                             savenet.identity_text(savenet.identity(st)))
     return True
 
+
+#: The annotation kinds whose appearance draws no text into the page's
+#: structured text, so a save that writes, removes or edits only these
+#: leaves every Find All list's rows true (review 2, F3). Any other kind --
+#: a FreeText, a stamp, a widget, one we do not know -- may change the text.
+TEXT_FREE_KINDS = frozenset((
+    "Highlight", "Underline", "StrikeOut", "Squiggly", "Text", "Ink",
+    "Square", "Circle", "Line", "Polygon", "PolyLine", "Popup", "Link"))
 
 #: Find All's lists a closing original handed its clone, by buffer key:
 #: (path, [listing.Subscription]), taken by the heir's Viewer as it loads

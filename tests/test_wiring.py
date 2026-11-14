@@ -2720,7 +2720,7 @@ class TestTheSaveNet(unittest.TestCase):
                       _code(self.VIEWER["say_missing"]))
         self.assertIn("V.name_tab(view, path)",
                       _code(self.PDFPANE["PdfPaneListener._undivert"]))
-        self.assertIn("self._claim(_stat(self.path), by_save)",
+        self.assertIn("self._claim(_stat(self.path), by_save, text_kept)",
                       _code(self.VIEWER["Viewer.stat"]))
         self.assertIn("'pdf_pane_identity'",
                       _code(self.VIEWER["Viewer._claim"]))

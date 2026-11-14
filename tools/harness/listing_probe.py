@@ -555,6 +555,62 @@ def _():
             done_closing(v)
 
 
+FREE_TEXT_JS = r"""
+var doc = Document.openDocument(scriptArgs[0]);
+var page = doc.loadPage(0);
+var a = page.createAnnotation("FreeText");
+a.setRect([100,100,400,160]);
+a.setContents("zebraword appears here");
+a.update();
+doc.save(scriptArgs[1], "incremental");
+"""
+
+
+@row("F3")
+def _():
+    """Review 2, F3: our own save that removes a FreeText (its appearance
+    draws words into the page's text) tells the list its rows describe the
+    version before; one that writes a highlight keeps it live (L9c's
+    rebase). Revert: the rebase on every save of ours."""
+    folder = tempfile.mkdtemp(prefix="f3 ", dir=TMP)
+    script = os.path.join(folder, "free text.js")
+    with open(script, "w") as f:
+        f.write(FREE_TEXT_JS)
+    path = os.path.join(folder, "free text.pdf")
+    subprocess.run(["mutool", "run", script, SLIDES, path], check=True,
+                   capture_output=True)
+    view, v, backend = open_tab(path)
+    try:
+        settle(v, lambda: bool(v.annots_by_page.get(0)), 10)
+        pump(v, 0.3)
+        sink, _sub = listed(v, "w1", "zebraword")
+        settle(v, sink.finished, 30)
+        listed_rows = len(sink.rows)
+        free = [a for a in (v.annots_by_page.get(0) or ())
+                if a.kind == "FreeText"]
+        v.remove_annotation(free[0])
+        v.flush_pending()
+        pump(v, 0.3)
+        cold = cold_rows(v, "zebraword")
+        check("F3 a save that removed a FreeText: the list told it changed",
+              listed_rows == 1 and cold == [] and not v.list_live("w1")
+              and sink.last.state == listing.CHANGED,
+              "rows=%d cold=%d said=%s" % (listed_rows, len(cold),
+                                           sink.last.state))
+        sink, _sub = listed(v, "w2", "slide")
+        settle(v, sink.finished, 30)
+        rect = (50.0, 50.0, 120.0, 70.0)
+        v.add_pending(R.PageAnnotation(0, "Highlight", [rect], "",
+                                       V.HIGHLIGHT_COLOUR))
+        v.flush_pending()
+        pump(v, 0.3)
+        check("F3 a save that wrote a highlight: the list stays live",
+              v.list_live("w2") and sink.last.state == listing.DONE,
+              "said=%s" % sink.last.state)
+    finally:
+        done_closing(v)
+
+
 @row("L4")
 def _():
     """Zero matches: "... in this document", and the note on pages whose
