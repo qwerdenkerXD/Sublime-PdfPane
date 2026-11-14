@@ -7640,6 +7640,22 @@ class Viewer:
         before it lets go of one or looks a link up."""
         return self._lists.get(token)
 
+    def list_rebind(self, token):
+        """Find All asks again for a finished list under a new session of
+        the same query and flags, on the same file (0.1's same list): the
+        list becomes live on that session, reading nothing, so its preview
+        sets the cursor and F3 goes on from it (review 3, 2: U5). True if
+        it did."""
+        sub = self._lists.get(token)
+        session = self.search
+        if sub is None or sub.final is None or session is None \
+                or not listing.same_list(sub.identity, self.path,
+                                         self.claim, session.query,
+                                         session.flags):
+            return False
+        sub.identity = self._list_identity()
+        return True
+
     def list_live(self, token):
         """Is `token`'s list live (0.1): its preview sets the cursor."""
         sub = self._lists.get(token)
@@ -7983,6 +7999,21 @@ class Viewer:
                 self._stepping = place
                 self.reveal_hit(row.page, hits[row.ordinal])
                 return self._describe_hit(session, row.page)
+            # A page this session has not read yet (a finished list made
+            # live on a new session, list_rebind): the row's own band, the
+            # cursor on it, and the page read now, so F3 goes on from it
+            # with the page's later matches known (review 3, 2).
+            self.preview_hit(place, token, row)
+            with self.text_cond:
+                if row.page not in self._xml_urgent \
+                        and row.page not in self._xml_inflight:
+                    self._xml_urgent.append(row.page)
+                    self._text_wake = True
+                    self.text_cond.notify()
+            self._ensure_text_worker()
+            return self._set_search_status(
+                "PdfPane: %r -- page %d, match %d on this page"
+                % (session.query, row.page + 1, row.ordinal + 1))
         self.preview_hit(place, token, row)
         return self._set_search_status(listing.follow_line(
             query, row.page, session.query if session is not None else None))

@@ -270,11 +270,16 @@ class List:
     def again(self, view, viewer):
         """Find All for the same list (L18, 0.1): shown and focused; one
         stopped for a reason that is not final continues from its frontier
-        with its rows (C41, C42); a finished one reads nothing."""
+        with its rows (C41, C42); a finished one reads nothing, and under a
+        new session of the same query becomes live on it."""
         self.pdf_view_id = view.id()
         sub = self.sub
         state = self.status.state if self.status is not None else None
         finished = state in (listing.DONE, listing.CAPPED)
+        if finished and not viewer.list_live(self.token):
+            # A new session of the same query: live on it, nothing read
+            # (review 3, 2).
+            viewer.list_rebind(self.token)
         if not finished and not viewer.list_live(self.token):
             frontier = sub.frontier if sub is not None else 0
             count = sub.count if sub is not None else len(self.rows)

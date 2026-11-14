@@ -1840,6 +1840,77 @@ def _():
         s.close()
 
 
+@row("R3-2")
+def _():
+    """Review 3, 2 (U5): a finished list, the search cleared and the same
+    word searched again, Find All: the list is live on the new session
+    without reading anything; a follow says the match, and F3 goes on
+    from the followed one. Revert: no rebind (not live; F3 from the
+    session's own cursor)."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        s.v.clear_search()
+        s.v.start_search("needle")
+        settle(s.v, lambda: s.v.search is not None, 5)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        pump(s.v, 0.3)
+        sub = s.v.list_subscription(lst.token)
+        check("R3-2 Find All on the finished list: the same list, live, "
+              "nothing read for it", s.lst() is lst
+              and s.v.list_live(lst.token) and sub.final == listing.DONE
+              and not s.v._listing and not s.v._xml_list,
+              "live=%s final=%s listing=%s" % (s.v.list_live(lst.token),
+                                               sub.final, s.v._listing))
+        s.focus(s.panel())
+        at_row(s, 1)
+        at_row(s, 2)
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        line = s.view._st.get("pdfpane_find") or ""
+        settle(s.v, lambda: False, 0.3)
+        s.v.step_search(1, s.v.tab_place)
+        settle(s.v, lambda: s.v._pending_step is None, 5)
+        nxt = lst.rows[3]
+        check("R3-2 the follow names the match; F3 goes on from it",
+              "now searches" not in line and "match" in line
+              and s.v.search.cursor == (nxt.page, nxt.ordinal),
+              "%r cursor=%s want %s" % (line, s.v.search.cursor,
+                                        (nxt.page, nxt.ordinal)))
+    finally:
+        s.close()
+
+
+@row("R3-2b")
+def _():
+    """Review 3, 2: a follow on a live list whose row's page the session
+    has not read yet (a finished list made live on a new session): the
+    row's band and the cursor on it, a line naming the match, and the page
+    read at once, so F3 knows its later matches. Revert: the old fall to
+    the not-live line."""
+    s = Scene(needles={1: 1, 3: 1, 5: 3, 8: 1})
+    try:
+        lst = s.lst()
+        row = [r for r in lst.rows if r.page == 5][0]
+        s.v.search.resolved.pop(5, None)      # not read by this session
+        s.focus(s.panel())
+        at_row(s, lst.rows.index(row))
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        line = s.view._st.get("pdfpane_find") or ""
+        read = settle(s.v, lambda: 5 in s.v.search.resolved, 5)
+        check("R3-2b an unread page: the cursor on the row, the line names "
+              "it, the page read", s.v.search.cursor == (5, 0)
+              and line == "PdfPane: 'needle' -- page 6, match 1 on this page"
+              and read, "%r cursor=%s read=%s" % (line, s.v.search.cursor,
+                                                 read))
+        s.v.step_search(1, s.v.tab_place)
+        settle(s.v, lambda: s.v._pending_step is None, 5)
+        check("R3-2b then F3 goes to the page's next match",
+              s.v.search.cursor == (5, 1), repr(s.v.search.cursor))
+    finally:
+        s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:
