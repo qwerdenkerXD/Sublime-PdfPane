@@ -1988,6 +1988,34 @@ def _():
         s.close()
 
 
+@row("R3-6")
+def _():
+    """Review 3, 6: a regex holding a newline that matches on one line
+    (an alternation): the header stays one line, the newline shown as
+    \\n, and the caret on row 0's line previews row 0. Revert: the query
+    written as it is."""
+    s = Scene(press=False, needles={1: 2, 3: 1, 5: 3})
+    try:
+        query = "needle|\nzzz"
+        F._state(s.window).options = pdftext.Flags(True, False, False)
+        field(s.window, query)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 10)
+        lst = s.lst()
+        lines = s.panel().text.split("\n")
+        s.focus(s.panel())
+        at_row(s, 0)
+        check("R3-6 a newline in the query: one header line, row 0 on its "
+              "line and previewed", lines[0] == 'Find All  "needle|\\nzzz"  '
+              "in fake doc.pdf  [regex]" and lst.rows[0].text in lines[2]
+              and s.v._previewed is not None
+              and s.v._previewed[1] == lst.rows[0].page, repr(lines[:3]))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:

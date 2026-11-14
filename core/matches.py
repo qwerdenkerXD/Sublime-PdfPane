@@ -162,6 +162,13 @@ def _when(mtime_ns):
                                 stamp.tm_hour, stamp.tm_min)
 
 
+def _one_line(text):
+    """A query as the header's one line: a newline in a regex shown as
+    \\n, or the header takes two lines and every row sits one line below
+    where the caret's row is read (review 3, 6)."""
+    return text.replace("\r", "\\r").replace("\n", "\\n")
+
+
 def _escape(text):
     return html.escape(text, quote=True)
 
@@ -341,7 +348,8 @@ class List:
                 traceback.print_exc()
         _clear(panel)
         self.header = 'Find All  "%s"  in %s%s' % (
-            self.query, os.path.basename(self.path), _flag_words(self.flags))
+            _one_line(self.query), os.path.basename(self.path),
+            _flag_words(self.flags))
         self._write(self.header + "\n\n", clear=True)
         self._caret(len(self.header) + 1)
         self.drawn = True
