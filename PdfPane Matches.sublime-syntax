@@ -1,0 +1,30 @@
+%YAML 1.2
+---
+# The syntax Find All's list wears (core/matches.py; design find-all v3.5,
+# section 7). It scopes two things, with the scopes Sublime's own Find
+# Results use, so every colour scheme already colours them:
+#
+#   Find All  "anchor"  in pgfmanual.pdf  [regex]
+#                          ^^^^^^^^^^^^^ entity.name.filename.find-in-files
+#   p. 126:  [parent anchor=east,child anchor=west,grow=east,
+#   ^^^^^^^ constant.numeric.line-number.match.find-in-files
+#
+# The match scope, not the context-line one: Monokai dims the context
+# scope, and Mariana and Breakers colour only the match one (M8). The
+# match itself is outlined by a region (region.yellowish), not by a scope.
+#
+# core/matches.py assigns it by resource path, found through
+# find_resources, as viewer.page_syntax() does for the page lines.
+# `hidden: true` keeps it out of the syntax menu and the command palette.
+
+name: PdfPane Matches
+hidden: true
+scope: text.pdfpane.matches
+
+contexts:
+  main:
+    - match: '^(Find All  ".*"  in )(.+?)(  \[[^\]]*\])?$'
+      captures:
+        2: entity.name.filename.find-in-files
+    - match: '^p\. [0-9]+(?: \(old\))?:'
+      scope: constant.numeric.line-number.match.find-in-files

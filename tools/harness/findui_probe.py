@@ -51,6 +51,11 @@ import PdfPane.core.findui as F
 import PdfPane.core.pdfpane as P
 import PdfPane.core.decoys as D
 import PdfPane.core.pdftext as T
+
+# Find All is the live search and then its list (core/matches.py, find-all
+# step 3), whose own probe is matches_probe.py: here the list's opening is
+# recorded on the tab's viewer, as the count was.
+F.matches.open = lambda window, view, v: v.calls.append(("list",)) or ""
 from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import detect_backend
 
@@ -570,10 +575,7 @@ def tab(window, clone_of=None):
         v.reveal_hit(HIT[direction], "a hit")   # text_rects, where set
         return ""
 
-    def count():
-        v.calls.append(("count",))
-        return ""
-    v.start_search, v.step_search, v.count_all = start, step, count
+    v.start_search, v.step_search = start, step
     return view, v
 
 
@@ -903,7 +905,7 @@ s = Scene().walking()
 s.window.run_command("find_all")
 settle()
 check("find_all runs and lands; its name makes it Find All",
-      s.v.calls == [("count",)]
+      s.v.calls == [("list",)]
       and any("find_all command preceded it" in t for t in F.TRACE[-8:]),
       repr(s.v.calls))
 check("find_next, find_prev and find_all are no longer replaced",
@@ -2189,7 +2191,7 @@ for _ in range(1000):                   # Find All Under from the Find menu
 s.fake.land(spans)
 settle()
 check("from the Find menu it lands, and several regions count as Find All",
-      s.v.calls == [("count",)], repr(s.v.calls))
+      s.v.calls == [("list",)], repr(s.v.calls))
 other = BufferView()
 other._window = s.window
 s.window._views.append(other)
@@ -2710,8 +2712,8 @@ del s.v.calls[:]
 s.fake.button("find_all")
 with contextlib.redirect_stdout(io.StringIO()):
     settle()
-check("Find All clicked before the first keystroke landed counts (B2)",
-      ("count",) in s.v.calls and not F.fell_back(s.view), repr(s.v.calls))
+check("Find All clicked before the first keystroke landed lists (B2)",
+      ("list",) in s.v.calls and not F.fell_back(s.view), repr(s.v.calls))
 
 # B3, B4: Sublime undoing every set of ours, re-showing the selection --
 # wherever the step has taken it -- or keeping its own x.

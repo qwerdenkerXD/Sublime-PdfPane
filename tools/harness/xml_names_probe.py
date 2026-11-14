@@ -6,8 +6,9 @@ its stext XML unescaped, and writes a character XML forbids as a reference
 all the same. Each made every page of a document unparseable, and a search
 then found nothing on it. Here a real tab opens each case through the real
 start(), the real workers and the real MuPDF backend, searches it (the walk
-and then Find All's count), and has to say what it says on the same pages
-set plainly: the same status line, the same hits, no page unreadable.
+and then Find All's list, which replaced the count in find-all step 3), and
+has to say what it says on the same pages set plainly: the same lines, the
+same hits, no page unreadable.
 
   N1-N7  a copy of slides.pdf under an odd name, in a folder whose name has
          a space and an "&": &, & and ", <page, ', a space, non-ASCII, and
@@ -22,8 +23,8 @@ set plainly: the same status line, the same hits, no page unreadable.
          with a plain "A"; and the line as Copy hands it over, U+FFFD and
          all, finds its own page too.
   X1-X3  page 2's XML read fails (a timeout, XML that does not parse, a
-         page number that does not pair): the walk's and the count's
-         "no match" name page 2 (viewer._unreadable_note).
+         page number that does not pair): the walk's "no match" and the
+         list's name page 2 (viewer._unreadable_note, listing.status).
 
 Revert pdftext.well_formed (parse_xml back to ET.fromstring(data)) and
 N1-N8, F1 and G1-G4 fail; revert the squash() change alone and G1-G4's
@@ -107,14 +108,40 @@ def open_tab(path, backend=REAL):
     return view, v
 
 
+class Sink:
+    """Find All's list, as the Viewer's driver feeds it: its last line."""
+
+    def __init__(self):
+        self.last = None
+
+    def list_rows(self, rows):
+        pass
+
+    def list_status(self, status):
+        self.last = status
+
+    def finished(self):
+        return self.last is not None and self.last.state in ("done",
+                                                            "capped")
+
+
+def find_all(v):
+    """Find All's list of the live search, read to its end: its line."""
+    sink = Sink()
+    v.list_open("xml names", sink)
+    settle(sink.finished)
+    return sink.last.line if sink.last is not None else None
+
+
 def search(v, query):
-    """The walk, then Find All's count: (status, {page: hits}, failed)."""
+    """The walk, then Find All's list: ("walk | list" lines, {page: hits},
+    failed)."""
     v.start_search(query, page=0)
     settle(lambda: v._pending_step is None)
-    v.count_all()
-    settle(lambda: not v._counting)
+    walk = v.view._st.get("pdfpane_find")
+    listed = find_all(v)
     session = v.search
-    return (v.view._st.get("pdfpane_find"),
+    return ("%s | %s" % (walk, listed),
             {page: hits for page, hits in session.resolved.items() if hits},
             sorted(session.failed | set(v.unreadable_pages)))
 
@@ -286,7 +313,7 @@ class FailingXml:
 
 def run_failed_reads():
     """X1-X3: a candidate page whose XML read fails. Its hit is lost, and
-    the walk's and the count's last line have to say which page that was,
+    the walk's last line and the list's have to say which page that was,
     as they say it for a page the index could not read. Revert: the note
     reads unreadable_pages alone, and both lines say a bare "no match"."""
     path = mapped("failing.pdf", "0041")
@@ -295,16 +322,16 @@ def run_failed_reads():
         v.start_search("needle", page=0)
         settle(lambda: v._pending_step is None)
         walk = view._st.get("pdfpane_find") or ""
-        v.count_all()
-        settle(lambda: not v._counting)
-        count = view._st.get("pdfpane_find") or ""
+        listed = find_all(v) or ""
         failed = sorted(v.search.failed)
         close(v)
         check("%s %s: page 2 failed, its hit lost" % (row, mode),
               failed == [1], repr(failed))
-        for kind, line in (("walk", walk), ("count", count)):
+        for kind, line, said in (("walk", walk, "no match for 'needle'"),
+                                 ("list", listed,
+                                  'no match for "needle" in this document')):
             check("%s %s: the %s's line names page 2" % (row, mode, kind),
-                  "no match for 'needle'" in line
+                  said in line
                   and "page 2's text could not be read" in line, repr(line))
 
 

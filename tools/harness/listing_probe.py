@@ -427,14 +427,12 @@ def _():
     v.start()
     settle(v, lambda: v.locked, 20)
     search_line = v.start_search("anchor")
-    count_line = v.count_all()
+    # Master's count said "search first, then Find All counts them" here;
+    # the count went with step 3 (L17), and the list says what Find says.
     check("B4 (a) a locked tab: Viewer.locked, no layout", v.locked
           and v.layout is None, "locked=%s" % v.locked)
     check("B4 (a) today: a search on it says \"nothing loaded\"",
           search_line == "PdfPane: nothing loaded", repr(search_line))
-    check("B4 (a) today: a count on it says \"search first\"",
-          count_line == "PdfPane: search first, then Find All counts them",
-          repr(count_line))
     sub, line = v.list_open("w1", Sink())
     check("L7 a locked tab: Find All lists nothing and says what Find says",
           sub is None and line == search_line, repr(line))
@@ -455,13 +453,8 @@ def _():
           "needle" in json_text and not xml_reads, repr(json_text))
     view, v, backend = open_tab(path)
     try:
-        v.start_search("needle")
-        v.count_all()
-        settle(v, lambda: not v._counting, 20)
-        line = find_line(v)
-        check("B4 (b) today: the count says no match, and nothing of page 2",
-              line == "PdfPane: no match for 'needle'" and
-              1 in v.search.failed, "%r failed=%s" % (line, v.search.failed))
+        # Master's count said "no match for 'needle'" here and nothing of
+        # page 2 (recorded at ebd830b); the count went with step 3 (L17).
         sink, _sub = listed(v, "w1", "needle")
         settle(v, sink.finished, 20)
         check("L21 real: the list's zero line names page 2",

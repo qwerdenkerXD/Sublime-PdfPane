@@ -28,6 +28,7 @@ import traceback
 
 from . import host as sublime
 from . import decoys
+from . import matches
 from . import pdftext
 from . import viewer as V
 
@@ -1172,6 +1173,10 @@ def _perform(window, verb, query, note=None):
     state = _state(window)
     trace("act %s: viewer=%s" % (verb, viewer is not None))
     if viewer is None:
+        if verb == "all" and viewer_of(window) is not None:
+            # A tab whose document is not loaded -- locked, loading: Find
+            # All says what a search there says (L7).
+            sublime.status_message("PdfPane: nothing loaded")
         return
     if query is None:
         query = field_query(window)
@@ -1212,7 +1217,16 @@ def _perform(window, verb, query, note=None):
     elif verb in _STEP:
         messages.append(viewer.step_search(_STEP[verb], viewer.place(view)))
     if verb == "all":
-        messages.append(viewer.count_all())
+        # The list of every match, only when the live search is the find
+        # field's (U14): a regex that does not compile leaves the old
+        # session in place, and its line is the one said; an empty field
+        # lists nothing.
+        session = viewer.search
+        if not query:
+            messages.append("PdfPane: search first, then Find All lists them")
+        elif session is not None and session.query == query \
+                and session.flags == flags:
+            messages.append(matches.open(window, view, viewer))
     message = next((m for m in reversed(messages) if m), "")
     if note:
         # The landing's note wins: it says why the search behaved oddly,
@@ -2241,6 +2255,10 @@ class Prompt:
         self.gen = 0
         self.open_panel = False
         self.widget = None
+        # Which showing of the input panel is up (open), and the one Find
+        # All closed, whose late on_cancel is not Escape (U1).
+        self.shown = 0
+        self.listed = None
 
     # Key, flag, and the word for it. One table, so the caption, the
     # legend and the toggle command cannot drift apart.
@@ -2283,8 +2301,11 @@ class Prompt:
             text = viewer.search.query if viewer.search \
                 else viewer.last_query or ""
         self.release()                  # the mark, off whatever held it
+        self.shown += 1
+        shown = self.shown
         self.widget = sublime.show_input_panel(
-            self.window, self.caption(), text, self.done, self.typed, self.cancelled)
+            self.window, self.caption(), text, self.done, self.typed,
+            lambda: self.cancelled(shown))
         if self.widget is not None:
             settings = self.widget.settings()
             for key, value in self.SETTINGS.items():
@@ -2494,6 +2515,46 @@ class Prompt:
             sublime.status_message(message)
         return True
 
+    def find_all(self, view=None):
+        """Find All on a tab on the prompt (U1, his Q4): the prompt closes as
+        done() closes it -- no clear_search, no focus handed back -- its
+        query is searched with its options if that is not the live search
+        already, and the list opens. The input panel's late on_cancel, 10-23
+        ms after the list's panel replaces it [mem: 4213], then finds the
+        prompt closed and does nothing (cancelled)."""
+        was_open = self.open_panel and self.widget is not None
+        text = self.text() if was_open else None
+        if was_open:
+            self.listed = self.shown
+        self.open_panel = False
+        self.release()
+        self.gen += 1                       # any pending coalesced search
+        if view is not None:
+            self.target_id = view.id()
+        target = self.target()
+        viewer = self.viewer()
+        if viewer is None or target is None or not viewer.layout:
+            sublime.status_message("PdfPane: nothing loaded")
+            return
+        flags = options(self.window)
+        if text is None:
+            text = viewer.search.query if viewer.search is not None \
+                else viewer.last_query or ""
+        if not text:
+            sublime.status_message(
+                "PdfPane: search first, then Find All lists them")
+            return
+        live = viewer.search
+        message = ""
+        if live is None or live.query != text or live.flags != flags:
+            message = viewer.start_search(text, flags,
+                                          *self._from_here(viewer))
+        live = viewer.search
+        if live is not None and live.query == text and live.flags == flags:
+            message = matches.open(self.window, target, viewer) or message
+        if message:
+            sublime.status_message(message)
+
     def done(self, text):
         """on_done: enter, IF the binding above did not take it first.
 
@@ -2518,13 +2579,20 @@ class Prompt:
             sublime.status_message(message)
         self.hand_focus_back()
 
-    def cancelled(self):
+    def cancelled(self, shown=None):
         """on_cancel: escape. Dismisses the prompt AND clears the bands.
 
         The first version left them up, on the reasoning that f3 could still
         walk them. That is not what escape means to anyone: it means put it
         back the way it was.
+
+        Not for the panel Find All closed: the list's panel replaces it, and
+        its on_cancel comes 10-23 ms later (U1). The search it would clear
+        is the list's. `shown` is which showing of the input panel this
+        on_cancel belongs to (open).
         """
+        if shown is not None and shown == self.listed:
+            return
         self.open_panel = False
         self.gen += 1
         self.release()

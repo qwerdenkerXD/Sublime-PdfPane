@@ -19,6 +19,7 @@ import sublime_plugin
 from . import host as sublime
 from . import viewer as V
 from . import findui
+from . import matches
 from . import renderer as R
 from . import pdftext
 from . import declined
@@ -1023,6 +1024,57 @@ class PdfPaneSpliceCommand(sublime_plugin.TextCommand):
             view.set_read_only(True)
 
 
+class PdfPaneMatchesWriteCommand(sublime_plugin.TextCommand):
+    """Internal: one write of Find All's list (core/matches.py, design 0.5):
+    `text` appended at the panel's end, or with `clear` in place of all of
+    it. The caller lifts read-only around it and clears the undo stack."""
+
+    def run(self, edit, text, clear=False):
+        view = self.view
+        if clear:
+            view.replace(edit, sublime.Region(0, view.size()), text)
+        else:
+            view.insert(edit, view.size(), text)
+
+
+class PdfPaneMatchesFollowCommand(sublime_plugin.TextCommand):
+    """Enter, keypad Enter and the double-click in Find All's list: the
+    row under the caret, followed into its PDF (design 4.3, 4.4)."""
+
+    def run(self, edit):
+        matches.follow(self.view)
+
+    def is_enabled(self):
+        return True
+
+
+class PdfPaneMatchesEscapeCommand(sublime_plugin.TextCommand):
+    """Escape in Find All's panel: the PDF put back where it was before
+    the list moved it, and the panel closed (4.4, U6). Bound on
+    setting.pdf_pane_matches_panel, which the results tab never carries."""
+
+    def run(self, edit):
+        if not matches.escape(self.view):
+            window = self.view.window() or sublime.active_window()
+            if window is not None:
+                window.run_command("hide_panel", {"cancel": True})
+
+    def is_enabled(self):
+        return True
+
+
+class PdfPaneMatchesHandoffCommand(sublime_plugin.TextCommand):
+    """A find key pressed in Find All's panel (4.3, L28, C20): the keyboard
+    goes to the list's PDF view, and there the key's own PdfPane command
+    runs -- `command` with `args`, a window command when `window`."""
+
+    def run(self, edit, command, args=None, window=False):
+        matches.handoff(self.view, command, args, window)
+
+    def is_enabled(self, command=None, args=None, window=False):
+        return True
+
+
 # ------------------------------------------------------------------ opening
 
 OPEN_ENTRY, TEXT_ENTRY = "open", "text"
@@ -1478,6 +1530,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # declined-reload rule, 1.5): the ask's own state, nothing more.
         V.close_hook(window, command_name)
         self._find_passing(window, command_name, args, view)
+        instead = self._matches_instead(view, command_name, args)
+        if instead is not None:
+            return instead
         refuse = self._refuse_save(view, command_name, "pdf_pane_refuse_save")
         if refuse is not None:
             return refuse
@@ -1514,6 +1569,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if instead is not None:
             return instead
         return self._zoom_instead(view, command_name, "pdf_pane_zoom_window")
+
+    @staticmethod
+    def _matches_instead(view, command_name, args):
+        """A double-click in Find All's list follows its row (4.3): its
+        second press arrives as drag_select {"by": "words"} from the list's
+        view, and the first, an ordinary click, has previewed [rig: R4]."""
+        if command_name == "drag_select" and view is not None \
+                and (args or {}).get("by") == "words" \
+                and view.settings().get(matches.SETTING):
+            return ("pdf_pane_matches_follow", {})
+        return None
 
     def _refuse_save(self, view, command_name, replacement):
         """Never let a save reach a PdfPane tab. Both hooks, because
@@ -1855,6 +1921,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         whether it came in one of our modals."""
         findui.note_inactive(view)
         V.deactivated(view)
+        # Leaving Find All's list (0.6 (a)): a preview goes on Back.
+        matches.deactivated(view)
 
     def on_deactivated_async(self, view):
         """The declined-reload rule (1.5 b): the view's oldest deactivation
@@ -1862,8 +1930,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.deactivated_async(view)
 
     def on_pre_close_window(self, window):
-        """A window closing ends its close scope (F8)."""
+        """A window closing ends its close scope (F8), and its Find All
+        list lets go of its Viewer."""
         V.window_closing(window)
+        matches.window_closed(window)
 
     def on_post_window_command(self, window, command_name, args):
         self._seen(window, "on_post_window_command", command_name)
@@ -1878,6 +1948,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         PdfPane tab -- how the find panel's buttons are heard (findui.py)."""
         self._seen_effect(view, "selection moved in")
         findui.landed(view)
+        # A row change in Find All's list previews it (4.3).
+        matches.selection_modified(view)
 
     def on_query_context(self, view, key, operator, operand, match_all):
         """Context keys, so escape is only ours when it means something.
@@ -1900,10 +1972,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         ignored. So a command reached by a key binding has TWO gates, the
         context and is_enabled, and the second one is easy to forget.
         """
-        if key != "pdfpane_searching":
+        if key == "pdfpane_matches_shown":
+            # Find All's panel is up in this window: Escape in the PDF tab
+            # closes it first, through Default's hide_panel (0.2, U13).
+            value = matches.shown(view.window() if view is not None
+                                  else None)
+        elif key == "pdfpane_searching":
+            viewer = V.viewer_of(view)
+            value = viewer is not None and viewer.search is not None
+        else:
             return None
-        viewer = V.viewer_of(view)
-        value = viewer is not None and viewer.search is not None
         if operator == sublime.OP_EQUAL:
             return value == bool(operand)
         if operator == sublime.OP_NOT_EQUAL:
@@ -3451,6 +3529,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.CLOSED.add(view.id())
         V.drop_carry(view)              # a carry never taken (C-10)
         V.view_closed(view)             # its deactivations' FIFO (V8-6)
+        # Find All's panel moves to another view of the PDF in its window,
+        # or goes with the last one (L14).
+        try:
+            matches.view_closed(view)
+        except Exception:
+            traceback.print_exc()
 
 
 # --------------------------------------------------------- viewer commands
@@ -3907,15 +3991,32 @@ class PdfPaneFindStepCommand(sublime_plugin.TextCommand):
         return True
 
 
+def _find_all(window, view):
+    """Find All from the palette or a menu: the list of every match, through
+    findui.act like every find action. A tab on the prompt lists its own
+    search (U1, his Q4: Prompt.find_all); a PdfPane tab with no document
+    loaded says what Find says there (L7)."""
+    if findui.act(window, "all"):
+        return
+    target = findui.target_of(window)
+    if target is not None and findui.fallback_reason(target):
+        findui.bar_for(window, create=True).find_all(target)
+        return
+    here = view if view is not None and view.settings().get("pdf_pane_path") \
+        else (window.active_view() if window is not None else None)
+    if here is not None and (here.settings().get("pdf_pane_path")
+                             or V.viewer_of(here) is not None):
+        sublime.status_message("PdfPane: still loading...")
+        return
+    sublime.status_message(
+        "PdfPane: Find All lists the matches in a PDF -- open one first")
+
+
 class PdfPaneFindAllCommand(sublime_plugin.TextCommand):
-    """Find All: count every match in the document."""
+    """Find All: list every match in the document (core/matches.py)."""
 
     def run(self, edit):
-        window = self.view.window() or sublime.active_window()
-        if not findui.act(window, "all"):
-            sublime.status_message(
-                "PdfPane: Find All counts the matches in a PDF -- open one "
-                "first")
+        _find_all(self.view.window() or sublime.active_window(), self.view)
 
     def is_enabled(self):
         return True
@@ -4164,7 +4265,9 @@ class PdfPaneMenuFindCommand(sublime_plugin.TextCommand):
             elif not findui.act(window, "next" if arg else "prev"):
                 sublime.status_message("PdfPane: no PDF behind this panel")
         elif kind == "all":
-            if not findui.act(window, "all"):
+            if prompt is not None:
+                prompt.find_all()
+            elif not findui.act(window, "all"):
                 sublime.status_message("PdfPane: no PDF behind this panel")
         elif kind == "toggle":
             if prompt is not None:
@@ -5794,7 +5897,7 @@ def carry_out(vouched=False):
     _leave_open_saves."""
     out = {"format": V.HANDOFF_FORMAT}
     parts = [("views", lambda: V.carry_out(vouched)),
-             ("closed", V.carry_closed)]
+             ("closed", V.carry_closed), ("matches", matches.carry_out)]
     if vouched:
         parts += [("kept", V.carry_kept), ("fallback", findui.carry_fallback),
                   ("reading", V.carry_reading), ("backend", V.carry_backend)]
@@ -5819,7 +5922,8 @@ def plugin_loaded(handoff=None):
     for name, take in (("views", V.carry_in), ("kept", V.take_kept),
                        ("fallback", findui.take_fallback),
                        ("reading", V.take_reading), ("closed", V.take_closed),
-                       ("backend", V.take_backend)):
+                       ("backend", V.take_backend),
+                       ("matches", matches.carry_in)):
         try:
             take(handoff.get(name))
         except Exception:
@@ -6019,6 +6123,9 @@ def plugin_unloaded():
     # exits.
     V.settings().clear_on_change("pdfpane")
     sublime.load_settings(PREFERENCES).clear_on_change("pdfpane")
+    # Find All's lists were carried (carry_out, before this): none acts on
+    # what the Viewers' close tells it now.
+    matches.shutdown()
     V.shutdown()
     # The self-check's own probe phantoms, which outlive the report tab.
     try:

@@ -96,6 +96,28 @@ def settle(v, until, timeout=30.0):
     return False
 
 
+class Sink:
+    """Find All's list, as the Viewer's driver sees it (core/matches.py is
+    its real one): the rows and statuses it was given."""
+
+    def __init__(self):
+        self.rows, self.statuses = [], []
+
+    def list_rows(self, rows):
+        self.rows.extend(rows)
+
+    def list_status(self, status):
+        self.statuses.append(status)
+
+    @property
+    def last(self):
+        return self.statuses[-1] if self.statuses else None
+
+    def finished(self):
+        return self.last is not None and self.last.state in ("done",
+                                                            "capped")
+
+
 def find_line(v):
     return v.view._st.get("pdfpane_find") if hasattr(v.view, "_st") \
         else v.view._status.get("pdfpane_find")
@@ -620,16 +642,24 @@ def find_all_in_the_window():
             reload_to(v, doc, INHERITED, geometry)
             if arm == "a new query":
                 v.start_search("the", page=65)    # findui's "all": both
-            v.count_all()
-            line = find_line(v)
-            check("I9 Find All in the window, %s: counting, 0 of 70" % arm,
-                  line == "PdfPane: counting -- 0 of 70 pages indexed"
-                  and v._counting, "%r counting=%s" % (line, v._counting))
-            settle(v, lambda: not v._counting)
-            line = find_line(v) or ""
-            check("I9 after _reloaded the count is the new document's (%s)"
-                  % arm, re.match(r"PdfPane: 'the' -- \d+ matches on 21 "
-                                  r"pages$", line) is not None, repr(line))
+            sink = Sink()
+            sub, line = v.list_open("w", sink)
+            check("I9 Find All in the window, %s: a list that waits for the "
+                  "reload" % arm, sub is not None
+                  and sink.last.state == "waiting"
+                  and "is being read again -- listing waits at page 1 of 70"
+                  in sink.last.line,
+                  "%r" % (sink.last and sink.last.line or line))
+            settle(v, lambda: sink.last.state == "changed")
+            settle(v, lambda: v.index_state == "complete")
+            again = Sink()
+            v.list_open("w", again)
+            settle(v, again.finished)
+            line = again.last.line if again.last else ""
+            check("I9 after _reloaded the list is told, and a new one is the "
+                  "new document's (%s)" % arm, sink.last.state == "changed"
+                  and re.match(r"\d+ matches on 21 pages$", line)
+                  is not None, repr(line))
         finally:
             v.close()
 
@@ -645,22 +675,22 @@ def a_failed_reload():
             del reads.calls[:]
             reload_to(v, doc, INHERITED, geometry, fail=True)
             v.start_search("the", page=65)
-            if arm == "count":
-                v.count_all()
             settle(v, lambda: v._reload_hold == "failed")
+            listed = None
+            if arm == "count":
+                listed = v.list_open("w", Sink())
             settle(v, lambda: False, timeout=0.5)
             check("I10 real, geometry failed (%s): nothing read after it"
                   % arm, reads.calls == [] and v.index_state == "failed",
                   "%r, %s" % (reads.calls, v.index_state))
-            line = find_line(v)
-            # The count arm is findui's Find All: the count supersedes the
-            # step start_search took, so no step is left behind it (I18).
+            line = find_line(v) if arm == "find" else listed[1]
+            # The count arm is findui's Find All, a list now: it opens
+            # nothing on a failed index, and no step is left parked (I18).
             check("I10 the %s says the failed line, nothing left parked"
                   % arm, line == (SEARCH_FAILED if arm == "find"
                                   else COUNT_FAILED)
-                  and v._pending_step is None and not v._counting,
-                  "%r pending=%s counting=%s"
-                  % (line, v._pending_step, v._counting))
+                  and v._pending_step is None,
+                  "%r pending=%s" % (line, v._pending_step))
             v.start_search("page", page=0)
             settle(v, lambda: False, timeout=0.3)
             check("I10 a new query (%s arm) reads nothing, and says so" % arm,
@@ -929,11 +959,16 @@ def failed_then_save_as():
               "%r pending=%s" % (find_line(v), v._pending_step))
         if v.index_state != "building":
             v.index_state = "absent"
-        v.count_all()
+        sink = Sink()
+        _sub, line = v.list_open("w", sink)
         settle(v, lambda: False, timeout=0.3)
-        check("I17 and Find All: the failed line",
-              find_line(v) == COUNT_FAILED and not v._counting,
-              "%r counting=%s" % (find_line(v), v._counting))
+        said = line or (sink.last.line if sink.last else "")
+        # The list says the reads state the failed reload left (it read
+        # nothing of the file); master's count said the failed line.
+        check("I17 and Find All: no list reads, its line says why",
+              said and "reading" not in said and (
+                  "could not be" in said or "changed on disk" in said),
+              repr(said))
         check("I17 and nothing was read", reads.calls == [],
               repr(reads.calls))
     finally:
@@ -952,21 +987,22 @@ def find_all_then_a_reload():
         v.tab_place.goto(30, remember=False)
         v.sync_wanted()
         v.start_search("the", page=29)      # findui's Find All: both
-        v.count_all()
-        settle(v, lambda: not v._counting)
-        counted = find_line(v) or ""
-        check("I18 real: Find All on p. 30 counts, and leaves no step",
-              re.match(r"PdfPane: 'the' -- \d+ matches on \d+ pages",
-                       counted) is not None and v._pending_step is None
+        sink = Sink()
+        v.list_open("w", sink)
+        settle(v, sink.finished)
+        counted = find_line(v)
+        check("I18 real: Find All on p. 30 lists, and leaves no step",
+              sink.finished() and v._pending_step is None
               and v.tab_place.current_page() == 29,
-              "%r pending=%s p. %d" % (counted, v._pending_step,
+              "%r pending=%s p. %d" % (sink.last and sink.last.line,
+                                       v._pending_step,
                                        v.tab_place.current_page() + 1))
         reload_to(v, doc, VERIFY, geometry)
         settle(v, lambda: v.index_state == "complete")
         settle(v, lambda: False, timeout=0.5)
         v.sync_wanted()                     # the poll reads where it is
-        check("I18 then a reload: the view stays on p. 30, the count's line "
-              "shown", v.tab_place.current_page() == 29
+        check("I18 then a reload: the view stays on p. 30, the find line "
+              "unchanged", v.tab_place.current_page() == 29
               and find_line(v) == counted,
               "p. %d, %r" % (v.tab_place.current_page() + 1, find_line(v)))
     finally:

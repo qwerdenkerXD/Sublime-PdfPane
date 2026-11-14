@@ -477,7 +477,7 @@ job in flight — that is how the links race above was reproduced.
 
 - `xml_names_probe.py` — **search through the stext XML mutool does not
   write as XML.** Through the real start(), workers and MuPDF backend, the
-  walk and Find All's count: copies of slides.pdf named with &, & and ",
+  walk and Find All's list: copies of slides.pdf named with &, & and ",
   <page, ', a space and non-ASCII, in a folder named with & (N1-N7),
   verify.pdf named with <page, read in a batch holding the page mutool
   stops at (N8, renderer._join_xml), a font
@@ -488,7 +488,7 @@ job in flight — that is how the links race above was reproduced.
   it, and the line as Copy hands it over finds its own page. Every one of
   those pages was unreadable until 2026-11-14 (pdftext.well_formed). And
   when page 2's XML read fails (a timeout, XML that does not parse, a page
-  number that does not pair: X1-X3), the walk's and the count's "no match"
+  number that does not pair: X1-X3), the walk's and the list's "no match"
   name the page, where they used to say nothing about it.
 
 - `listing_probe.py` — **Find All's list driver in the Viewer**
@@ -508,6 +508,27 @@ job in flight — that is how the links race above was reproduced.
   under one token; F3 while listing. B4 records master's lines first, on a
   locked tab and on a PDF written here whose page 2 maps a glyph to
   U+FFFF, so its XML fails where its JSON reads.
+
+- `matches_probe.py` — **Find All's list in the bottom panel** (find-all
+  design v3.5, build step 3; rows L1-L3f, L6, L7, L11, L13-L16, L19,
+  L25-L30, S1-S3, S5-S8, S10, T8b, T18 and the panel's half of T19;
+  `matches_probe.py L3 S2` runs those only). Through the real
+  core/matches.py, findui.py's Find All, pdfpane.py's commands and
+  listener and the Viewer's list driver, on a fake backend (L2 on
+  verify.pdf with MuPDF), in a Sublime built from what the rig measured on
+  4215 and 4213: a second create_output_panel empties the panel and
+  collapses its phantoms to 0 (R2); show_panel does not focus, focus_view
+  does (R1); every API insert fires one selection event inside the write
+  and an API caret move none (RT3); a phantom or region at size() stays
+  put while a caret there follows the insert (R5); a status set on the
+  panel view is never shown (R3); a sheet covered by another tab of its
+  group is not in sight (RT1); and a key reaches the last binding of the
+  shipped keymap whose contexts match, else Sublime's own. The routes,
+  preview and follow, Escape's put-back, leaving by deactivation and by a
+  viewport move, writes that move nothing, the find keys' handoff, the
+  links (on screen, one at a time; hostile paths escaped and opened with
+  their drive colon; declined, stale and frozen labels), a re-list after
+  the PDF changed with the caret kept, and a plugin reload's carry.
 
 ## Why this is not in `tests/`
 

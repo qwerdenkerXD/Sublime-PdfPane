@@ -1120,7 +1120,9 @@ class TestOneEntryPointForFind(unittest.TestCase):
     through act. viewer.py defines them and is left out.
     """
 
-    SEARCH = ("start_search", "step_search", "count_all")
+    # count_all went with Find All's list (find-all step 3, L17): Find All
+    # is start_search and then the list, which reads the live search.
+    SEARCH = ("start_search", "step_search")
 
     def tree(self, module):
         with open(src(module), encoding="utf-8") as f:
@@ -3454,8 +3456,8 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
     """G-7: core/host.py is how core/ reaches Sublime, so that a stopped
     generation's late callbacks can be made inert in one place."""
 
-    FIVE = ("findui.py", "pdfpane.py", "printing.py", "selfcheck.py",
-            "viewer.py")
+    FIVE = ("findui.py", "matches.py", "pdfpane.py", "printing.py",
+            "selfcheck.py", "viewer.py")
 
     def test_only_host_imports_sublime_in_core(self):
         import run
@@ -3965,6 +3967,17 @@ class TestTheHandOff(unittest.TestCase):
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "serial", "op", "text", "base",
+                 "stale"]},
+        # Find All's panel lists cross, every unload (find-all C34, L16).
+        3: {
+        "parts": ["views", "closed", "matches", "kept", "fallback",
+                  "reading", "backend"],
+        "tab": ["path", "undone", "made", "unfit", "boxes", "stamp",
+                "claim", "claim_gen", "disk",
+                "password_needed", "renderer", "query", "flags"],
+        "vouched": ["password"],
+        "mark": ["page", "kind", "rects", "contents", "colour", "author",
+                 "when", "obj", "record", "serial", "op", "text", "base",
                  "stale"]}}
 
     def fields(self, name):
@@ -4343,6 +4356,9 @@ STATE = {
                "_TOGGLE_COMMANDS": "constant", "_TOGGLE_IGNORED": "constant",
                "_TOLD": "carried", "_WIDGETS": "restart",
                "_WINDOWS": "restart", "_vim": "restart"},
+    # Find All's panel lists ride the hand-over (C34, L16); what a reload
+    # handed this generation waits in _CARRIED for each list's Viewer.
+    "matches": {"_LISTS": "carried", "_CARRIED": "carried"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
                 "_declined": "restart",
@@ -4855,7 +4871,11 @@ class TestAdoptInPlace(unittest.TestCase):
         sites = [(module, name) for module in _core_files()
                  for name, node in _defs(_tree(module)).items()
                  if "clear_undo_stack" in _refs(node)]
-        self.assertEqual(sites, [("pdfpane.py", "adopt_loaded")])
+        # And Find All's panel, after each write of its own (find-all 0.5,
+        # M3): undo cannot reach a read-only panel, and the cleared stack
+        # is the insurance for the moment each write lifts read-only.
+        self.assertEqual(sites, [("matches.py", "List._write"),
+                                 ("pdfpane.py", "adopt_loaded")])
 
     def test_an_adoption_names_no_tab_and_reads_nothing_back(self):
         refs = _refs(self.PANE["adopt_loaded"])
@@ -5023,7 +5043,10 @@ class TestClones(unittest.TestCase):
 
     def test_one_set_of_pages_made_in_one_place(self):
         """A second set would lay every page twice: no PhantomSet and no
-        add_phantom but the Viewer's own and the self-check's."""
+        add_phantom but the Viewer's own and the self-check's -- and Find
+        All's list, whose phantoms go on its own panel and never on a view
+        of a PDF (find-all 0.3, 8.2): every one of its add_phantom calls is
+        on `panel` or `self.panel`."""
         made = []
         for folder in (ROOT, CORE):
             for name in sorted(os.listdir(folder)):
@@ -5043,8 +5066,16 @@ class TestClones(unittest.TestCase):
                     if isinstance(call, ast.Attribute) and call.attr \
                             in ("PhantomSet", "add_phantom"):
                         made.append((name,))
-        self.assertEqual(sorted(set(made)),
-                         [("viewer.py",), ("viewer.py", "Viewer", "__init__")])
+        self.assertEqual(sorted(set(made)), [
+            ("matches.py",), ("matches.py", "List", "_draw_link"),
+            ("matches.py", "List", "_foot"), ("matches.py", "List", "_say"),
+            ("viewer.py",), ("viewer.py", "Viewer", "__init__")])
+        on = {ast.unparse(node.func.value)
+              for node in ast.walk(_tree("matches.py"))
+              if isinstance(node, ast.Call)
+              and isinstance(node.func, ast.Attribute)
+              and node.func.attr == "add_phantom"}
+        self.assertEqual(on, {"panel", "self.panel"})
 
     def test_attach_makes_no_second_live_viewer_of_a_buffer(self):
         code = _code(self.VIEWER["attach"])
@@ -5648,3 +5679,93 @@ class TestThePictureScan(unittest.TestCase):
         self.assertEqual([a.arg for a in defs["_resume_short"].args.args],
                          ["wanted", "fetch", "count", "opens"])
         self.assertNotIn("_resume_short", _code(defs["MuPdfBackend.pictures"]))
+
+
+class TestFindAllIsAList(unittest.TestCase):
+    """Find All's list (find-all design v3.5, step 3; L17, L27, L28, T6,
+    T7): the count is gone, its captions say what Find All does now, and
+    the keys of the list are bound on the contexts the design names, in
+    all three keymaps."""
+
+    MAPS = ("Default (Linux).sublime-keymap",
+            "Default (Windows).sublime-keymap",
+            "Default (OSX).sublime-keymap")
+    HANDOFF = {"Linux": ["ctrl+f", "ctrl+i", "ctrl+shift+i", "ctrl+h", "f3",
+                         "shift+f3", "alt+f3"],
+               "OSX": ["super+f", "super+i", "super+shift+i", "super+alt+f",
+                       "f3", "shift+f3", "ctrl+super+g"]}
+
+    @staticmethod
+    def keymap(name):
+        with open(src(name), encoding="utf-8") as f:
+            return json.loads(strip_comments(f.read()))
+
+    def test_no_count_command_is_left(self):
+        """L17: no caption counts, and the Viewer has no count."""
+        for name in os.listdir(ROOT):
+            if name.endswith((".sublime-commands", ".sublime-menu")):
+                self.assertNotIn("Count every match", _read(name), name)
+        viewer = _defs(_tree("viewer.py"))
+        for gone in ("Viewer.count_all", "Viewer._drive_count"):
+            self.assertNotIn(gone, viewer)
+        self.assertNotIn("_counting", _read("viewer.py"))
+
+    def test_the_captions_say_list(self):
+        with open(src("Default.sublime-commands"), encoding="utf-8") as f:
+            palette = json.loads(strip_comments(f.read()))
+        self.assertIn({"caption": "PdfPane: List every match (Find All)",
+                       "command": "pdf_pane_find_all"}, palette)
+        with open(src("Widget Context.sublime-menu"), encoding="utf-8") as f:
+            menu = json.loads(strip_comments(f.read()))
+        self.assertIn({"caption": "PdfPane: List every match",
+                       "command": "pdf_pane_menu_find",
+                       "args": {"do": "all"}}, menu)
+
+    def test_the_list_keys_in_every_keymap(self):
+        for name in self.MAPS:
+            platform = name.split("(")[1].split(")")[0]
+            bindings = self.keymap(name)
+
+            def bound(command):
+                return [b for b in bindings if b["command"] == command]
+            follow = sorted(b["keys"][0]
+                            for b in bound("pdf_pane_matches_follow"))
+            self.assertEqual(follow, ["enter", "keypad_enter"], name)
+            for b in bound("pdf_pane_matches_follow"):
+                self.assertEqual(b["context"], [
+                    {"key": "setting.pdf_pane_matches", "operand": True}])
+            escape = bound("pdf_pane_matches_escape")
+            # F2: the panel's Escape on the panel's own setting only.
+            self.assertEqual([(b["keys"], b["context"]) for b in escape],
+                             [(["escape"], [{"key":
+                                             "setting.pdf_pane_matches_panel",
+                                             "operand": True}])], name)
+            handoff = bound("pdf_pane_matches_handoff")
+            keys = self.HANDOFF["OSX" if platform == "OSX" else "Linux"]
+            self.assertEqual([b["keys"][0] for b in handoff], keys, name)
+            for b in handoff:
+                self.assertEqual(b["context"], [
+                    {"key": "setting.pdf_pane_matches_panel",
+                     "operand": True}], name)
+            clear = bound("pdf_pane_find_clear")
+            self.assertEqual(len(clear), 1, name)
+            self.assertIn({"key": "pdfpane_matches_shown", "operand": False},
+                          clear[0]["context"], name)
+
+    def test_the_handoff_runs_what_the_key_runs_in_a_tab(self):
+        """C20: each handoff names the command its key has in a PDF tab
+        (ctrl+h: the window command the replace panel is swapped for)."""
+        for name in self.MAPS:
+            bindings = self.keymap(name)
+            in_tab = {b["keys"][0]: b["command"] for b in bindings
+                      if b.get("context") == [{"key": "setting.pdf_pane_view",
+                                               "operand": True}]}
+            for b in bindings:
+                if b["command"] != "pdf_pane_matches_handoff":
+                    continue
+                key, args = b["keys"][0], b["args"]
+                if args.get("window"):
+                    self.assertEqual(args["command"], "pdf_pane_no_replace")
+                else:
+                    self.assertEqual(args["command"], in_tab[key],
+                                     "%s %s" % (name, key))

@@ -1,0 +1,1812 @@
+"""Find All's list in the bottom panel (find-all design v3.5, build step 3;
+rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
+T18 and T19, the panel's halves). `matches_probe.py L3 S2` runs those rows.
+
+The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
+the Viewer's list driver; the Sublime around them is a fake built from what
+the dev rig measured on 4215 and 4213 (find-all rig/README.txt) and nothing
+kinder:
+
+  * the panel (FakePanel) is a real buffer (buffer_view's): a second
+    create_output_panel empties it, drops its regions and collapses its
+    phantoms to Region(0, 0), keeping its settings (R2); show_panel does
+    not focus it, focus_view does (R1); it is read-only, and a write to it
+    while read-only is refused, as Sublime refuses one;
+  * every API insert fires ONE on_selection_modified, synchronously, inside
+    the write, reporting the caret unchanged; an API caret move fires none
+    (RT3). A keypress (`press`) fires one, as the editor does;
+  * a phantom or a region at size() stays put through an append; only a
+    caret there follows the insert (R5);
+  * undo is the buffer's own history, which clear_undo_stack empties (R3:
+    the history exists, read-only blocks it);
+  * a status set on the panel view never shows: it is recorded so a check
+    can say it was set at all (R3, px);
+  * a window has groups of views and selected sheets per group: a sheet
+    covered by another tab of its group is not in sight (RT1);
+  * key bindings are chosen from the shipped keymap by their contexts, the
+    last matching one winning, as Sublime's last-loaded rule does (M7);
+    no match is Sublime's own key (`keys`).
+
+Where the fake is unreal: no layout, no pixels, no scroll event; clicks on
+the PDF's paper are not modelled (0.6 says they raise nothing). What only
+the rig can say is in the README's R9, RT10, RT13 and RT14.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 matches_probe.py [ROW ...]
+"""
+import html
+import json
+import ntpath
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+from buffer_view import BufferView, RealPhantom, BAR
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+import PdfPane.core.findui as F
+import PdfPane.core.matches as M
+from PdfPane.core import declined, listing, pdftext
+from PdfPane.core import renderer as R
+from PdfPane.core.layout import Layout
+
+sublime.Phantom = RealPhantom
+PKG = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(
+    __file__)), "PdfPane"))
+FIX = os.path.join(PKG, "tests", "fixtures")
+VERIFY = os.path.join(FIX, "verify.pdf")
+ONLY = set(sys.argv[1:])
+FAIL = []
+TMP = tempfile.mkdtemp(prefix="matches probe ")      # a space, on purpose
+listener = P.PdfPaneListener()
+
+
+def check(label, ok, detail=""):
+    print("%-72s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+ROWS = []
+
+
+def row(name):
+    def register(function):
+        ROWS.append((name, function))
+        return function
+    return register
+
+
+def kick(v):
+    with v.text_cond:
+        v._text_wake = True
+        v.text_cond.notify()
+
+
+def settle(v, until, timeout=30.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        sublime.drain()
+        if until():
+            return True
+        kick(v)
+        time.sleep(0.002)
+    sublime.drain()
+    return until()
+
+
+def pump(v, seconds):
+    settle(v, lambda: False, timeout=seconds)
+
+
+# ----------------------------------------------------------------------
+# The fake Sublime: a window, its panel, its keymap
+# ----------------------------------------------------------------------
+
+class FakePanel(BufferView):
+    """The output panel `Find All (PdfPane)`, as R1-R6 and RT3 measured it."""
+
+    def __init__(self, window):
+        BufferView.__init__(self)
+        sublime._made.remove(self)          # not in any window's views
+        self._window = window
+        self.regions = {}                   # key -> [(a, b)]
+        self.region_args = {}               # key -> (scope, icon, flags)
+        self.phantom_info = {}              # id -> (key, content, layout, nav)
+        self.syntax = None
+        self.panel_status = {}              # set_status on the panel: unseen
+        self.undo_clears = 0
+        self.writes = 0
+        self.top = 0                        # the first visible line
+        self.height = 5                     # lines visible (R6: 4-5 rows)
+
+    def element(self): return "output:output"
+    def sheet_id(self): return 0
+    def sheet(self): return None
+
+    def set_status(self, key, value):
+        self.panel_status[key] = value      # R3: never shown
+
+    def erase_status(self, key):
+        self.panel_status.pop(key, None)
+
+    def assign_syntax(self, path): self.syntax = path
+
+    def clear_undo_stack(self):
+        self.undo_clears += 1
+        del self.edits[:]
+
+    def rowcol(self, point):
+        return (self.text.count("\n", 0, point),
+                point - (self.text.rfind("\n", 0, point) + 1))
+
+    def visible_region(self):
+        starts = self.line_starts()
+        first = min(self.top, len(starts) - 1)
+        last = min(self.top + self.height, len(starts) - 1)
+        end = starts[last] if last + 1 < len(starts) or self.top + \
+            self.height < len(starts) else len(self.text)
+        return sublime.Region(starts[first], max(starts[first], end - 1))
+
+    # -- regions, phantoms
+
+    def add_regions(self, key, regions, scope="", icon="", flags=0):
+        self.regions[key] = [(r.begin(), r.end()) for r in regions]
+        self.region_args[key] = (scope, icon, flags)
+
+    def get_regions(self, key):
+        return [sublime.Region(a, b) for a, b in self.regions.get(key, [])]
+
+    def erase_regions(self, key):
+        self.regions.pop(key, None)
+
+    def add_phantom(self, key, region, content, layout, on_navigate=None):
+        phantom_id = BufferView.add_phantom(self, key, region, content,
+                                            layout, on_navigate)
+        self.phantom_info[phantom_id] = (key, content, layout, on_navigate)
+        return phantom_id
+
+    def erase_phantom_by_id(self, phantom_id):
+        BufferView.erase_phantom_by_id(self, phantom_id)
+        self.phantom_info.pop(phantom_id, None)
+
+    def erase_phantoms(self, key):
+        for phantom_id, info in list(self.phantom_info.items()):
+            if info[0] == key:
+                self.erase_phantom_by_id(phantom_id)
+
+    def phantoms(self, key=None):
+        """(id, point, content, nav) of every phantom of `key`."""
+        return [(i, self.phantom_at.get(i), info[1], info[3])
+                for i, info in sorted(self.phantom_info.items())
+                if key is None or info[0] == key]
+
+    # -- writes: RT3, R5
+
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_matches_write":
+            self.writes += 1
+            P.PdfPaneMatchesWriteCommand(self).run(None, **(args or {}))
+            return
+        BufferView.run_command(self, name, args)
+
+    def _edit(self, a, b, text, undoable=True):
+        size = len(self.text)
+        at_end = a == b == size
+        kept = {i: p for i, p in self.phantom_at.items() if p == size} \
+            if at_end else {}
+        regions_before = {k: list(v) for k, v in self.regions.items()}
+        BufferView._edit(self, a, b, text, undoable)
+        self.phantom_at.update(kept)
+        delta = len(text) - (b - a)
+
+        def moved(point):
+            if at_end:
+                return point            # R5: at size() it stays put
+            if point <= a:
+                return point
+            if point >= b:
+                return point + delta
+            return a
+        self.regions = {k: [(moved(x), moved(y)) for x, y in v]
+                        for k, v in regions_before.items()}
+        # RT3: one selection event per API insert, inside the write, the
+        # caret reported unchanged.
+        listener.on_selection_modified(self)
+
+    def press(self, line):
+        """The reader moves the caret to `line` (a key, a click): one
+        selection event, as ↓ and PageDown gave (R3)."""
+        point = self.text_point(line, 0)
+        self.selection[:] = [sublime.Region(point)]
+        listener.on_selection_modified(self)
+
+    def caret_line(self):
+        return self.rowcol(self.selection[-1].b)[0]
+
+
+def unwrap(view):
+    """The fake behind a fresh handle (sublime.Fresh)."""
+    if isinstance(view, sublime.Fresh):
+        return object.__getattribute__(view, "_target")
+    return view
+
+
+class FakeWindow:
+    _next = [70]
+
+    def __init__(self):
+        self._id = FakeWindow._next[0]
+        FakeWindow._next[0] += 1
+        self.groups = {0: []}               # group -> [view]
+        self.selected = {0: set()}          # group -> view ids in sight
+        self.panels = {}                    # name -> FakePanel
+        self.created = []
+        self.destroyed = []
+        self.panel = None
+        self.focused = None
+        self.commands = []
+        self.opened = []
+        self.shows = 0
+        sublime._windows.append(self)
+
+    def id(self): return self._id
+
+    def add(self, view, group=0, select=True):
+        view._window = self
+        self.groups.setdefault(group, []).append(view)
+        self.selected.setdefault(group, set())
+        if select:
+            self.selected[group] = {view.id()}
+        return view
+
+    def remove(self, view):
+        for group, views in self.groups.items():
+            if view in views:
+                views.remove(view)
+                self.selected[group].discard(view.id())
+
+    def views(self, include_transient=False):
+        return [sublime.fresh(v) for g in sorted(self.groups)
+                for v in self.groups[g]]
+
+    def get_view_index(self, view):
+        for group, views in self.groups.items():
+            for index, other in enumerate(views):
+                if other.id() == view.id():
+                    return group, index
+        return -1, -1
+
+    def selected_sheets_in_group(self, group):
+        return [v.sheet() for v in self.groups.get(group, [])
+                if v.id() in self.selected.get(group, set())]
+
+    def active_view(self):
+        if self.focused is not None and not isinstance(self.focused,
+                                                       FakePanel):
+            return sublime.fresh(self.focused)
+        for views in self.groups.values():
+            for v in views:
+                return sublime.fresh(v)
+        return None
+
+    def active_panel(self): return self.panel
+
+    def active_sheet(self):
+        view = self.active_view()
+        return view.sheet() if view is not None and view.sheet_id() else None
+
+    def active_group(self): return 0
+    def num_groups(self): return len(self.groups)
+
+    def find_output_panel(self, name):
+        panel = self.panels.get(name)
+        return sublime.fresh(panel) if panel is not None else None
+
+    def create_output_panel(self, name, unlisted=False):
+        self.created.append(name)
+        panel = self.panels.get(name)
+        if panel is None:
+            panel = self.panels[name] = FakePanel(self)
+        else:
+            # R2: emptied, regions gone, phantoms collapsed to 0, settings
+            # and read-only kept, the caret at 0.
+            panel.text = ""
+            panel._starts = None
+            panel.regions = {}
+            for phantom_id in panel.phantom_at:
+                panel.phantom_at[phantom_id] = 0
+            panel.selection[:] = [sublime.Region(0)]
+        return sublime.fresh(panel)
+
+    def destroy_output_panel(self, name):
+        self.destroyed.append(name)
+        panel = self.panels.pop(name, None)
+        if panel is not None:
+            panel.valid = False
+            if self.panel == "output." + name:
+                self.panel = None
+
+    def focus_view(self, view):
+        target = unwrap(view)
+        before = self.focused
+        if before is not None and before is not target:
+            listener.on_deactivated(sublime.fresh(before))
+        self.focused = target
+        if not isinstance(target, FakePanel):
+            group, _index = self.get_view_index(target)
+            if group >= 0 and target.id() not in self.selected[group]:
+                self.selected[group] = {target.id()}
+        if before is not target:
+            listener.on_activated(sublime.fresh(target))
+
+    def run_command(self, name, args=None):
+        self.commands.append((name, args))
+        if name == "show_panel":
+            self.panel = args["panel"]
+            self.shows += 1
+        elif name == "hide_panel":
+            was = self.panel
+            self.panel = None
+            if was == M.PANEL and isinstance(self.focused, FakePanel):
+                # The panel hidden: the keyboard goes back to the view.
+                self.focus_view(self.active_view())
+
+    def open_file(self, name, flags=0):
+        self.opened.append((name, flags))
+
+    def show_input_panel(self, caption, initial, done, change, cancel):
+        self.panel = "input"
+        widget = Widget(self, initial)
+        widget.callbacks = (done, change, cancel)
+        self.input = widget
+        return widget
+
+
+class Widget:
+    """An input panel's view: the prompt's."""
+    _next = [600]
+
+    def __init__(self, window, text=""):
+        self._window, self.text = window, text
+        self._id = Widget._next[0]
+        Widget._next[0] += 1
+        self._s = sublime._Settings()
+        self._s.set("is_widget", True)
+        self.selection = [sublime.Region(0, len(text))]
+
+    def id(self): return self._id
+    def buffer_id(self): return 10000 + self._id
+    def sheet_id(self): return 0
+    def sheet(self): return None
+    def window(self): return self._window
+    def is_valid(self): return True
+    def element(self): return "input:input"
+    def settings(self): return self._s
+    def size(self): return len(self.text)
+    def substr(self, region): return self.text[region.begin():region.end()]
+    def sel(self): return self.selection
+    def file_name(self): return None
+    def is_read_only(self): return False
+    def is_loading(self): return False
+
+
+# The keymap: the binding a key reaches, by its contexts.
+
+def _keymap(platform="Linux"):
+    path = os.path.join(PKG, "Default (%s).sublime-keymap" % platform)
+    text = open(path, encoding="utf-8").read()
+    text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
+    text = re.sub(r",(\s*[\]}])", r"\1", text)
+    return json.loads(text)
+
+
+def keys(view, key, platform="Linux", panel_visible=False):
+    """The command `key` runs in `view`: PdfPane's last matching binding
+    (the last loaded wins, M7), else "sublime" -- Default's own."""
+    found = None
+    for binding in _keymap(platform):
+        if binding["keys"] != [key]:
+            continue
+        ok = True
+        for context in binding.get("context", []):
+            name = context["key"]
+            operand = context.get("operand", True)
+            if name.startswith("setting."):
+                value = view.settings().get(name[len("setting."):])
+                ok = (value == operand)
+            elif name == "panel_visible":
+                ok = (panel_visible == operand)
+            elif name in ("panel", "panel_has_focus"):
+                ok = False              # never the find panel here
+            else:
+                answer = listener.on_query_context(
+                    view, name, sublime.OP_EQUAL, operand, True)
+                ok = bool(answer)
+            if not ok:
+                break
+        if ok:
+            found = binding
+    return (found["command"], found.get("args")) if found else ("sublime",
+                                                                  None)
+
+
+# ----------------------------------------------------------------------
+# PDF tabs
+# ----------------------------------------------------------------------
+
+class Box:
+    def __init__(self):
+        self.w_pt, self.h_pt = 600.0, 800.0
+
+
+class FakeBackend:
+    """listing_probe's: `needles` page -> how many times it says needle."""
+    name = "mupdf"
+    supports_stext = True
+    supports_invert = True
+    supports_outline = True
+    supports_annotations = True
+    supports_links = True
+    supports_pictures = False
+    speed_factor = 1.0
+
+    def __init__(self, needles=None, delay=0.001):
+        self.needles = dict(needles or {})
+        self.delay = delay
+        self.reads = []
+        self.renders = 0
+
+    def xml_pages(self):
+        return [p for form, first, last in self.reads if form == "xml"
+                for p in range(first, last + 1)]
+
+    def stext(self, path, pages, form="json", page_count=None,
+              password=None):
+        first, last = pages[0] - 1, pages[-1] - 1
+        self.reads.append((form, first, last))
+        time.sleep(self.delay)
+        if form == "json":
+            return '{"pages":[%s]}' % ",".join(self._json(p - 1)
+                                               for p in pages)
+        out = []
+        for p in pages:
+            text = self._text(p - 1)
+            chars = "".join('<char quad="%d 0 %d 0 %d 12 %d 12" c="%s"/>'
+                            % (i * 6, i * 6 + 6, i * 6, i * 6 + 6,
+                               html.escape(c, quote=True))
+                            for i, c in enumerate(text))
+            out.append('<page id="page%d" width="600" height="800"><block>'
+                       '<line>%s</line></block></page>' % (p, chars))
+        return "<document>%s</document>" % "".join(out)
+
+    def _text(self, page):
+        n = self.needles.get(page, 0)
+        return " ".join(["needle"] * n + ["hay"]) if n else "hay"
+
+    def _json(self, page):
+        return ('{"blocks":[{"type":"text","bbox":{"x":0,"y":0,"w":10,'
+                '"h":10},"lines":[{"bbox":{"x":0,"y":0,"w":10,"h":10},'
+                '"text":"%s"}]}]}' % self._text(page))
+
+    def render(self, *a, **k):
+        self.renders += 1
+        raise RuntimeError("no renders here")
+
+    def links(self, path, password=None):
+        return []
+
+    def annotations(self, path, password=None):
+        return []
+
+    def outline(self, path, password=None):
+        return []
+
+
+class PdfTab(BufferView):
+    def file_name(self): return None
+    def erase_phantoms(self, key): pass
+    def assign_syntax(self, syntax): pass
+
+    def clone(self):
+        return PdfTab(self.store)
+
+    def run_command(self, name, args=None):
+        self.commands = getattr(self, "commands", [])
+        self.commands.append((name, args))
+        if name in RECORDED:
+            return                      # a find key's command: recorded
+        return BufferView.run_command(self, name, args)
+
+
+RECORDED = {"pdf_pane_find", "pdf_pane_find_next", "pdf_pane_find_first"}
+
+
+def fake_tab(window, n_pages, backend, name="fake doc.pdf", group=0,
+             select=True):
+    view = PdfTab()
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_view", True)
+    path = os.path.join(TMP, name)
+    if not os.path.exists(path):
+        with open(path, "wb") as f:
+            f.write(b"%PDF-1.4 the fake backend reads nothing here\n%%EOF\n")
+        os.utime(path, (1731593520, 1731593520))    # 14 Nov 2024 14:12 UTC
+    view.settings().set("pdf_pane_path", path)
+    v = V.Viewer(view, path, backend)
+    V.VIEWERS[view.id()] = v
+    v.layout = Layout([Box() for _ in range(n_pages)], chrome=24.0)
+    v.layout.set_width(800)
+    v.width = 800
+    view.extent = (800.0, v.layout.total_height())
+    v.write_buffer()
+    v._claim(os.stat(path))
+    window.add(view, group, select)
+    v.tab_place.goto(1, remember=False)
+    v.sync_wanted()
+    return view, v
+
+
+def new_version(v):
+    """The PDF rewritten (its mtime a minute on) and claimed, as a reload's
+    _claim does: the Viewer's file is another version, and its poll would
+    see nothing moving."""
+    st = os.stat(v.path)
+    os.utime(v.path, ns=(st.st_mtime_ns + 60 * 10 ** 9,
+                         st.st_mtime_ns + 60 * 10 ** 9))
+    v._claim(os.stat(v.path))
+
+
+def clone_of(window, view, group=0, select=True):
+    """A Split View clone whose rows lay out as the tab's Layout."""
+    clone = view.clone()
+    clone.extent = view.extent
+    offsets = V.for_view(view).layout.offsets()
+    clone.row_tops = lambda row: offsets[min(row, len(offsets) - 1)]
+    window.add(clone, group, select)
+    return clone
+
+
+def done_closing(*viewers):
+    for v in viewers:
+        try:
+            v.close()
+        except Exception:
+            pass
+
+
+class Scene:
+    """A window with one PDF tab whose pages say "needle" `needles` times,
+    the find field holding `query`, and Find All pressed (act)."""
+
+    def __init__(self, needles=None, n_pages=12, query="needle",
+                 flags=pdftext.PLAIN, press=True, window=None):
+        self.window = window or FakeWindow()
+        self.backend = FakeBackend(needles if needles is not None
+                                   else {1: 2, 3: 1, 5: 3, 8: 1})
+        self.view, self.v = fake_tab(self.window, n_pages, self.backend)
+        self.query = query
+        F._state(self.window).options = flags
+        self.focus(self.view)
+        if press:
+            self.find_all()
+
+    def focus(self, view):
+        self.window.focus_view(view)
+
+    def find_all(self, query=None):
+        if query is not None:
+            self.query = query
+        F.act(self.window, "all")
+        settle(self.v, lambda: not F._state(self.window).queue
+               and not F._state(self.window).drain_armed, 5)
+        settle(self.v, self.finished, 20)
+
+    def lst(self):
+        return M._LISTS.get(self.window.id())
+
+    def panel(self):
+        return self.window.panels.get(M.NAME)
+
+    def finished(self):
+        lst = self.lst()
+        return lst is not None and lst.status is not None and \
+            lst.status.state in (listing.DONE, listing.CAPPED)
+
+    def close(self):
+        lst = self.lst()
+        if lst is not None:
+            lst.retire(destroy=True)
+        done_closing(self.v)
+
+
+_FIELD = {}
+F.field_query = lambda window: _FIELD.get(window.id(), Scene.current)
+F.field_text = lambda window: _FIELD.get(window.id(), Scene.current)
+F._ensure_suffix = lambda *a: None
+Scene.current = "needle"
+
+
+def field(window, query):
+    _FIELD[window.id()] = query
+
+
+def caret_tick():
+    """The 0 ms timer a selection event arms: one tick of the editor."""
+    sublime.drain()
+
+
+def rows_text(panel):
+    return panel.text.split("\n")
+
+
+# ----------------------------------------------------------------------
+# The rows
+# ----------------------------------------------------------------------
+
+@row("L1")
+def _():
+    """Each route opens the list once; a re-show finds the panel, never
+    creates it again, and focuses it. Reverts: create_output_panel on
+    re-show (the fake empties the text); focus_view removed."""
+    for route in ("act", "palette", "menu"):
+        s = Scene(press=False)
+        field(s.window, "needle")
+        try:
+            if route == "act":
+                F.act(s.window, "all")
+            elif route == "palette":
+                P.PdfPaneFindAllCommand(s.view).run(None)
+            else:
+                widget = Widget(s.window, "needle")
+                widget.element = lambda: "find:input"
+                s.window.focused = widget
+                F.note_active(widget)
+                P.PdfPaneMenuFindCommand(widget).run(None, do="all")
+            settle(s.v, s.finished, 20)
+            panel = s.panel()
+            check("L1 %s: the list opened once, shown and focused" % route,
+                  s.window.created == [M.NAME] and panel is not None
+                  and s.window.panel == M.PANEL
+                  and s.window.focused is panel and s.finished(),
+                  "created=%s panel=%s focused=%s" % (
+                      s.window.created, s.window.panel,
+                      type(s.window.focused).__name__))
+            text = panel.text
+            s.focus(s.view)
+            s.window.run_command("hide_panel", {"panel": M.PANEL})
+            F.act(s.window, "all")
+            sublime.drain()
+            check("L1 %s: a re-show finds it, the text intact, focused"
+                  % route, s.window.created == [M.NAME]
+                  and panel.text == text and s.window.panel == M.PANEL
+                  and s.window.focused is panel,
+                  "created=%s same=%s" % (s.window.created,
+                                          panel.text == text))
+        finally:
+            field(s.window, "needle")
+            s.close()
+
+
+@row("L2")
+def _():
+    """Rows in page, line and offset order, one per match, labels padded to
+    one width, each outline exactly its row's match; on a real document,
+    verify.pdf's ligatures and accents. Revert: the outline's offset not
+    counting the label's padding."""
+    path = os.path.join(tempfile.mkdtemp(prefix="a real ", dir=TMP),
+                        "verify doc.pdf")
+    # Not a name with & or ": mutool writes the file's name into its XML
+    # unescaped, and no page of such a PDF parses -- master's search too
+    # (reported with step 3, not this row's).
+    shutil.copy(VERIFY, path)
+    window = FakeWindow()
+    view = PdfTab()
+    view.extent = (900.0, 60000.0)
+    for key in ("pdf_pane", "pdf_pane_view"):
+        view.settings().set(key, True)
+    view.settings().set("pdf_pane_path", path)
+    window.add(view)
+    v = V.Viewer(view, path, R.detect_backend("mupdf"))
+    V.VIEWERS[view.id()] = v
+    v.start()
+    try:
+        settle(v, lambda: v.layout is not None, 30)
+        settle(v, lambda: v.index_state == "complete", 60)
+        window.focus_view(view)
+        field(window, "fi")
+        F.act(window, "all")
+        lst = None
+
+        def done():
+            current = M._LISTS.get(window.id())
+            return current is not None and current.status is not None \
+                and current.status.state == listing.DONE
+        settle(v, done, 60)
+        lst = M._LISTS.get(window.id())
+        panel = window.panels[M.NAME]
+        lines = rows_text(panel)[2:-1]
+        outlines = [r for key in sorted(panel.regions, key=lambda k: int(
+            k[len(M.REGION_PREFIX):])) for r in panel.regions[key]]
+        order = [(r.page, r.ordinal) for r in lst.rows]
+        width = len("p. %d:" % v.n_pages())
+        widths = {len(line) - len(r.text) for line, r in zip(lines,
+                                                            lst.rows)}
+        check("L2 real: rows in page and match order, one line each",
+              order == sorted(order) and len(lines) == len(lst.rows)
+              and len(lst.rows) > 10, "%d rows" % len(lst.rows))
+        check("L2 labels padded to one width, the snippet after two "
+              "spaces", widths == {width + 2} and all(
+                  line == ("p. %d:" % (r.page + 1)).ljust(width) + "  "
+                  + r.text for line, r in zip(lines, lst.rows)),
+              repr(sorted(widths)))
+        good = [panel.text[a:b] == r.text[r.start:r.end] and
+                r.text[r.start:r.end].lower().startswith("fi")
+                for (a, b), r in zip(outlines, lst.rows)]
+        check("L2 each outline is its row's match, as exported",
+              len(outlines) == len(lst.rows) and all(good),
+              "%d of %d" % (sum(good), len(good)))
+        lig = [r for r in lst.rows if "ﬁ" in r.text]
+        check("L2 no ligature left in a row (for_export ran)", not lig,
+              repr(lig[:1]))
+    finally:
+        field(window, "needle")
+        lst = M._LISTS.get(window.id())
+        if lst is not None:
+            lst.retire(destroy=True)
+        done_closing(v)
+
+
+def at_row(s, index):
+    """The caret onto row `index`, as a key moves it, and the tick."""
+    s.panel().press(index + M.List.FIRST_ROW_LINE)
+    caret_tick()
+
+
+@row("L3")
+def _():
+    """A row change previews: the place scrolls, _previewed is the row's,
+    a live list sets the cursor; nothing pushes Back or moves the hidden
+    line. Reverts: goto(remember=True); reveal_hit in preview."""
+    s = Scene()
+    try:
+        place = s.v.tab_place
+        back = list(place.back)
+        host = s.v.host_page
+        before = s.view.viewport_position()
+        at_row(s, 2)
+        lst = s.lst()
+        target = lst.rows[2]
+        check("L3 a preview scrolls the PDF and marks the row's match",
+              s.view.viewport_position() != before
+              and s.v._previewed is not None
+              and s.v._previewed[1] == target.page
+              and s.v._previewed[3] == target.rects,
+              repr(s.v._previewed and s.v._previewed[:2]))
+        check("L3 a live list's preview sets the cursor",
+              s.v.search.cursor == (target.page, target.ordinal),
+              repr(s.v.search.cursor))
+        check("L3 nothing pushed on Back, the hidden line unmoved",
+              place.back == back and s.v.host_page == host,
+              "back %d -> %d host %s -> %s" % (len(back), len(place.back),
+                                               host, s.v.host_page))
+    finally:
+        s.close()
+
+
+@row("L3b")
+def _():
+    """Escape after previews: the reader's position back exactly, the
+    cursor back (same session), the panel hidden. Revert: put_back
+    removed."""
+    s = Scene()
+    try:
+        s.view.set_viewport_position((0.0, 1234.0))
+        s.v.search.cursor = None
+        s.focus(s.panel())
+        was = s.view.viewport_position()
+        at_row(s, 1)
+        at_row(s, 3)
+        moved = s.view.viewport_position()
+        command, _args = keys(s.panel(), "escape")
+        P.PdfPaneMatchesEscapeCommand(s.panel()).run(None)
+        check("L3b Escape's binding in the panel is the list's",
+              command == "pdf_pane_matches_escape", command)
+        check("L3b Escape puts the PDF back exactly", moved != was
+              and s.view.viewport_position() == was,
+              "%s -> %s -> %s" % (was, moved, s.view.viewport_position()))
+        check("L3b the cursor back, the band gone, the panel hidden",
+              s.v.search.cursor is None and s.v._previewed is None
+              and s.window.panel is None,
+              "cursor=%s panel=%s" % (s.v.search.cursor, s.window.panel))
+    finally:
+        s.close()
+
+
+@row("L3c")
+def _():
+    """Enter, keypad Enter and the double-click hook follow: Back returns
+    to the anchor, the PDF has the keyboard, F3 goes on from the match.
+    Revert: no push_history."""
+    for how in ("enter", "keypad_enter", "double-click"):
+        s = Scene()
+        try:
+            s.view.set_viewport_position((0.0, 777.0))
+            anchor = s.v.tab_place.reader_anchor()
+            s.focus(s.panel())
+            at_row(s, 1)
+            at_row(s, 2)
+            panel = s.panel()
+            if how == "double-click":
+                instead = listener.on_text_command(
+                    sublime.fresh(panel), "drag_select",
+                    {"by": "words", "event": {"x": 1, "y": 1}})
+                command = instead[0] if instead else None
+            else:
+                command, _args = keys(panel, how)
+            P.PdfPaneMatchesFollowCommand(panel).run(None)
+            target = s.lst().rows[2]
+            check("L3c %s follows: the PDF has the keyboard" % how,
+                  command == "pdf_pane_matches_follow"
+                  and s.window.focused is s.view
+                  and s.v.search.cursor == (target.page, target.ordinal),
+                  "command=%s cursor=%s" % (command, s.v.search.cursor))
+            s.v.step_search(1, s.v.tab_place)
+            settle(s.v, lambda: s.v._pending_step is None, 5)
+            nxt = s.lst().rows[3]
+            check("L3c %s: F3 goes on from the match" % how,
+                  s.v.search.cursor == (nxt.page, nxt.ordinal),
+                  repr(s.v.search.cursor))
+            s.v.tab_place.go_back()
+            check("L3c %s: Back returns to the anchor" % how,
+                  s.v.tab_place.reader_anchor() == anchor,
+                  "%s vs %s" % (s.v.tab_place.reader_anchor(), anchor))
+        finally:
+            s.close()
+
+
+@row("L3d")
+def _():
+    """Leaving: (a) the panel's deactivation, (b) a move of the PDF's
+    viewport that no preview made. The anchor goes on Back, the band
+    stays; after (b) Escape only closes. Revert: (b) not watched."""
+    for arm in ("a", "b"):
+        s = Scene()
+        try:
+            s.view.set_viewport_position((0.0, 555.0))
+            anchor = s.v.tab_place.reader_anchor()
+            s.focus(s.panel())
+            at_row(s, 2)
+            back = len(s.v.tab_place.back)
+            if arm == "a":
+                s.focus(s.view)             # a tab switch, a click
+            else:
+                y = s.view.viewport_position()[1]
+                s.view.set_viewport_position((0.0, y + 300.0))   # the wheel
+                M.tick()
+            check("L3d (%s) leaving: the anchor on Back, the band stays"
+                  % arm, len(s.v.tab_place.back) == back + 1
+                  and s.v.tab_place.back[-1] == anchor
+                  and s.v._previewed is not None,
+                  "back %d -> %d" % (back, len(s.v.tab_place.back)))
+            if arm == "b":
+                where = s.view.viewport_position()
+                P.PdfPaneMatchesEscapeCommand(s.panel()).run(None)
+                check("L3d (b) then Escape only closes", s.view
+                      .viewport_position() == where and s.window.panel
+                      is None, "%s" % (s.view.viewport_position(),))
+        finally:
+            s.close()
+
+
+@row("L3e")
+def _():
+    """50 caret moves inside one tick preview once, the last row; an event
+    inside the list's own write previews nothing; the re-list's caret
+    restore previews nothing. Revert: no busy flag (the next insert's
+    synchronous event reports the restored row, RT3)."""
+    s = Scene(needles={p: 2 for p in range(40)}, n_pages=40)
+    try:
+        panel = s.panel()
+        calls = []
+        real = s.v.preview_hit
+
+        def counted(place, token, row):
+            calls.append((row.page, row.ordinal))
+            return real(place, token, row)
+        s.v.preview_hit = counted
+        for index in range(50):
+            panel.selection[:] = [sublime.Region(panel.text_point(
+                index + 2, 0))]
+            listener.on_selection_modified(panel)
+        caret_tick()
+        last = s.lst().rows[49]
+        check("L3e 50 moves in one tick: one preview, the last row",
+              calls == [(last.page, last.ordinal)], repr(calls[:3]))
+        del calls[:]
+        s.lst().list_rows([s.lst().rows[0]._replace(page=39)])
+        caret_tick()
+        check("L3e an append's own selection event previews nothing",
+              calls == [], repr(calls))
+        # A re-list: the PDF changed while the panel is shown.
+        at_row(s, 30)
+        del calls[:]
+        keep = s.lst().rows[30]
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        settle(s.v, s.finished, 20)
+        caret_tick()
+        check("L3e the re-list's caret restore previews nothing",
+              calls == [] and s.lst().rows[panel.caret_line() - 2][:2]
+              == keep[:2], "calls=%s line=%d" % (calls, panel.caret_line()))
+    finally:
+        s.close()
+
+
+@row("L3f")
+def _():
+    """The caret starts on the blank line under the header; one ↓
+    previews the first row (U4). Revert: the caret left at 0."""
+    s = Scene()
+    try:
+        panel = s.panel()
+        check("L3f the caret starts on the blank line", panel.caret_line()
+              == 1, "line %d" % panel.caret_line())
+        panel.press(panel.caret_line() + 1)     # ↓
+        caret_tick()
+        first = s.lst().rows[0]
+        check("L3f one ↓ previews the first row", s.v._previewed is not None
+              and s.v._previewed[1] == first.page, repr(s.v._previewed
+                                                         and s.v._previewed[:2]))
+    finally:
+        s.close()
+
+
+@row("L6")
+def _():
+    """Poppler: no list, and list_open's own line (no backend text) is the
+    one said; a scanned PDF's list says its line. Revert: the backend gate
+    removed (a panel opens)."""
+    s = Scene(press=False)
+    try:
+        s.backend.supports_stext = False
+        s.backend.name = "poppler"
+        BAR.clear()
+        F.act(s.window, "all")
+        sublime.drain()
+        said = BAR.messages[-1] if BAR.messages else None
+        check("L6 Poppler: no panel, the backend's line",
+              s.panel() is None and said == "PdfPane: the poppler backend "
+              "cannot locate text, so search is unavailable", repr(said))
+    finally:
+        s.close()
+    s = Scene(needles={})
+    try:
+        lst = s.lst()
+        check("L6 no match: the list says so, no rows", lst.rows == []
+              and lst.status.state == listing.DONE
+              and "no match" in lst.status.line, repr(lst.status.line))
+        s.v.has_text = False
+        s.v._lists_say()
+        check("L6 a scanned PDF: its line", lst.status.line == "no text "
+              "layer (probably scanned), so it cannot be searched",
+              repr(lst.status.line))
+    finally:
+        s.close()
+
+
+@row("L7")
+def _():
+    """A locked tab: no list; Find All says what a search there says.
+    A tab with no Viewer says what Find says there. Revert: the line."""
+    window = FakeWindow()
+    view = PdfTab()
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_view", True)
+    window.add(view)
+    v = V.Viewer(view, os.path.join(TMP, "locked doc.pdf"), FakeBackend())
+    V.VIEWERS[view.id()] = v
+    window.focus_view(view)
+    try:
+        searched = v.start_search("needle")
+        BAR.clear()
+        F.act(window, "all")
+        sublime.drain()
+        said = BAR.messages[-1] if BAR.messages else None
+        check("L7 a locked tab: no panel, Find's own line",
+              window.panels == {} and said == searched
+              == "PdfPane: nothing loaded", "%r / %r" % (said, searched))
+        V.VIEWERS.pop(view.id())
+        view.settings().set("pdf_pane_path", "/x/locked doc.pdf")
+        BAR.clear()
+        P.PdfPaneFindAllCommand(view).run(None)
+        said = BAR.messages[-1] if BAR.messages else None
+        check("L7 no Viewer: what Find says there, never 'open one first'",
+              said == "PdfPane: still loading...", repr(said))
+    finally:
+        done_closing(v)
+
+
+@row("L11")
+def _():
+    """Regex, case, whole word: the header names the flags on."""
+    flags = pdftext.Flags(regex=True, case=True, whole_word=True)
+    s = Scene(flags=flags, query="needle")
+    try:
+        header = rows_text(s.panel())[0]
+        check("L11 the header names the flags",
+              header == 'Find All  "needle"  in fake doc.pdf  [regex, case, '
+              "whole word]", repr(header))
+    finally:
+        s.close()
+
+
+@row("L13")
+def _():
+    """Another tab in front of the PDF: a caret move does not scroll it,
+    the line says so on the PDF tab's find key; Enter brings it forward
+    and follows. Revert: the in-sight test removed."""
+    s = Scene()
+    try:
+        other = PdfTab()
+        s.window.add(other)                 # covers the PDF in group 0
+        s.focus(s.panel())
+        y = s.view.viewport_position()
+        at_row(s, 2)
+        line = s.view._st.get("pdfpane_find")
+        check("L13 a covered PDF is not scrolled; the line says why",
+              s.view.viewport_position() == y and s.v._previewed is None
+              and line == "PdfPane: fake doc.pdf is not in front -- Enter "
+              "brings it", repr(line))
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        target = s.lst().rows[2]
+        check("L13 Enter brings it forward and follows",
+              s.window.focused is s.view
+              and s.view.id() in s.window.selected[0]
+              and s.v.search.cursor == (target.page, target.ordinal),
+              "cursor=%s" % (s.v.search.cursor,))
+    finally:
+        s.close()
+
+
+@row("L14")
+def _():
+    """From a clone: preview and follow move that view only; the clone
+    closed, the list goes to the tab; the last view in the window closed,
+    the panel is destroyed. Revert: tab_place used."""
+    s = Scene(press=False)
+    try:
+        clone = clone_of(s.window, s.view, group=1)
+        s.focus(clone)
+        s.find_all()
+        tab_y = s.view.viewport_position()
+        s.focus(s.panel())
+        clone_y = clone.viewport_position()
+        at_row(s, 3)
+        check("L14 a preview from the clone moves the clone only",
+              clone.viewport_position() != clone_y
+              and s.view.viewport_position() == tab_y,
+              "clone %s tab %s" % (clone.viewport_position(),
+                                   s.view.viewport_position()))
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        check("L14 follow: the clone has the keyboard, the tab unmoved",
+              s.window.focused is clone
+              and s.view.viewport_position() == tab_y,
+              type(s.window.focused).__name__)
+        s.window.remove(clone)
+        V.CLOSED.add(clone.id())
+        M.view_closed(clone)
+        check("L14 the clone closed: the list is the tab's",
+              s.lst() is not None and s.lst().pdf_view_id == s.view.id(),
+              "")
+        s.window.remove(s.view)
+        V.CLOSED.add(s.view.id())
+        M.view_closed(s.view)
+        check("L14 the last view in the window closed: the panel destroyed",
+              s.window.destroyed == [M.NAME] and s.lst() is None,
+              repr(s.window.destroyed))
+    finally:
+        s.close()
+
+
+@row("L15")
+def _():
+    """A tab on the prompt (U1): the menu, the palette and
+    Prompt.find_all() open the list; the input panel's late on_cancel,
+    20 ms after the show, leaves the search and the list running. Revert:
+    the cancelled() path (clear_search, the list stopped)."""
+    for route in ("prompt", "menu", "palette"):
+        s = Scene(press=False, needles={p: 1 for p in range(30)},
+                  n_pages=30)
+        try:
+            F._FALLBACK[s.view.id()] = "the probe's"
+            F.note_active(s.view)
+            bar = F.bar_for(s.window, create=True)
+            bar.open(s.view, s.v, "needle")
+            widget = s.window.input
+            if route == "prompt":
+                bar.find_all()
+            elif route == "menu":
+                F._BARS[s.window.id()] = bar
+                P.PdfPaneMenuFindCommand(widget).run(None, do="all")
+            else:
+                P.PdfPaneFindAllCommand(s.view).run(None)
+            sublime.drain()
+            opened = s.panel() is not None and s.window.panel == M.PANEL
+            cancel = widget.callbacks[2]
+            cancel()                        # Sublime's late on_cancel
+            settle(s.v, s.finished, 20)
+            check("L15 %s: the list opens on the prompt's search" % route,
+                  opened and s.v.search is not None
+                  and s.v.search.query == "needle" and s.finished()
+                  and len(s.lst().rows) == 30,
+                  "opened=%s search=%s rows=%d" % (
+                      opened, s.v.search and s.v.search.query,
+                      len(s.lst().rows) if s.lst() else -1))
+        finally:
+            F._FALLBACK.pop(s.view.id(), None)
+            s.close()
+
+
+@row("L16")
+def _():
+    """A plugin reload carries the panel's List (C34): rows kept, the old
+    generation's phantoms erased by id and drawn again, a reading list
+    stopped with its line; Find All continues from the frontier. A panel
+    with no carried list is destroyed. Revert: the carry removed."""
+    s = Scene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 5 < len(s.lst().rows)
+               < 40, 20)
+        lst = s.lst()
+        panel = s.panel()
+        text = panel.text
+        old = [i for i, _p, _c, _n in panel.phantoms()]
+        data = V._require_plain(M.carry_out(), "matches")
+        M.shutdown()
+
+        s.v.list_close(lst.token)       # the generation's Viewer goes
+        M.carry_in(json.loads(json.dumps(data)))
+        new = M._LISTS.get(s.window.id())
+        check("L16 the panel's List carried: rows and text kept",
+              new is not None and new is not lst and len(new.rows) ==
+              len(lst.rows) and panel.text == text
+              and s.window.destroyed == [], "rows=%s"
+              % (len(new.rows) if new else None))
+        left = [i for i in old if i in panel.phantom_info]
+        check("L16 the old phantoms erased by id, drawn again",
+              left == [] and new.head_id in panel.phantom_info
+              and new.foot_id in panel.phantom_info, repr(left))
+        check("L16 a reading list says it stopped, and how to finish it",
+              "PdfPane was reloaded" in new._foot_text()
+              and "Find All again to finish it" in new._foot_text(),
+              new._foot_text())
+        M.tick()
+        check("L16 adopted by its Viewer at the next poll, not reading",
+              s.v.list_subscription(new.token) is new.sub
+              and new.sub is not None and not new.sub.reading, "")
+        frontier = new.sub.frontier
+        before = len(s.backend.xml_pages())
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 30)
+        again = s.backend.xml_pages()[before:]
+        check("L16 Find All continues it from the frontier",
+              s.lst() is new and len(new.rows) == 60
+              and min(again) >= frontier, "frontier %d, read from %s"
+              % (frontier, min(again) if again else None))
+        # And a panel no list was carried for.
+        M.shutdown()
+        M.carry_in({})
+        check("L16 a panel with no carried list is destroyed",
+              s.window.destroyed == [M.NAME], repr(s.window.destroyed))
+    finally:
+        s.close()
+
+
+@row("L19")
+def _():
+    """An empty field, a bad regex: no panel, today's lines (U14)."""
+    s = Scene(press=False)
+    try:
+        field(s.window, "")
+        BAR.clear()
+        F.act(s.window, "all")
+        sublime.drain()
+        check("L19 an empty field: no panel, the line",
+              s.panel() is None and BAR.messages[-1:] ==
+              ["PdfPane: search first, then Find All lists them"],
+              repr(BAR.messages[-1:]))
+        field(s.window, "needle")
+        s.v.start_search("needle")
+        F._state(s.window).options = pdftext.Flags(regex=True)
+        field(s.window, "nee(dle")
+        BAR.clear()
+        F.act(s.window, "all")
+        sublime.drain()
+        check("L19 a bad regex: no panel, its line, the old search left",
+              s.panel() is None and BAR.messages
+              and "not a regular expression" in BAR.messages[-1]
+              and s.v.search.query == "needle", repr(BAR.messages[-1:]))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+@row("L25")
+def _():
+    """After every write the panel is read-only again and its undo stack
+    empty. Revert: set_read_only(True) dropped."""
+    s = Scene(needles={p: 1 for p in range(30)}, n_pages=30)
+    try:
+        panel = s.panel()
+        check("L25 read-only after every write, the stack cleared each time",
+              panel.read_only and panel.writes > 3
+              and panel.undo_clears == panel.writes and panel.edits == [],
+              "writes=%d clears=%d" % (panel.writes, panel.undo_clears))
+        before = panel.text
+        refused = panel.refused_edits
+        panel.insert(None, 0, "typed")
+        check("L25 a keystroke reaches no row", panel.text == before
+              and panel.refused_edits == refused + 1, "")
+    finally:
+        s.close()
+
+
+@row("L26")
+def _():
+    """A caret on the last row's end stays there through an append (rows
+    end in "\\n"); link phantoms and outlines stay on their rows. Revert:
+    rows written as "\\n" + row."""
+    s = Scene(press=False, needles={p: 1 for p in range(20)}, n_pages=20)
+    try:
+        s.backend.delay = 0.03
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and len(s.lst().rows) >= 3,
+               20)
+        lst = s.lst()
+        panel = s.panel()
+        n = len(lst.rows)
+        end = panel.line(lst.starts[n - 1]).end()
+        panel.selection[:] = [sublime.Region(end)]
+        lst.sources[n - 1] = ("source", "/a/b.tex", 3, 1, False)
+        lst._draw_link(n - 1)
+        link = lst.links[n - 1]
+        outline = panel.regions[M.REGION_PREFIX + str(lst.batches)][-1]
+        settle(s.v, s.finished, 20)
+        check("L26 more rows came", len(lst.rows) > n, "%d -> %d"
+              % (n, len(lst.rows)))
+        check("L26 the caret stays on the end of its row",
+              panel.selection[-1].b == end, "%d vs %d"
+              % (panel.selection[-1].b, end))
+        check("L26 the link and the outline stay on the row",
+              panel.phantom_at.get(link) == end
+              and outline in [r for v in panel.regions.values() for r in v]
+              and panel.text[outline[0]:outline[1]] == "needle",
+              "link at %s" % panel.phantom_at.get(link))
+    finally:
+        s.close()
+
+
+@row("L27")
+def _():
+    """Escape in the PDF tab while the list is shown: the list closes
+    (Default's hide_panel), the search stays; a second Escape clears.
+    Revert: the context removed (the first Escape clears)."""
+    s = Scene()
+    try:
+        s.focus(s.view)
+        first, _a = keys(s.view, "escape", panel_visible=True)
+        check("L27 the first Escape in the tab is Sublime's hide_panel",
+              first == "sublime", first)
+        s.window.run_command("hide_panel", {"panel": M.PANEL})
+        second, _a = keys(s.view, "escape")
+        check("L27 the second Escape clears", second == "pdf_pane_find_clear"
+              and s.v.search is not None, second)
+        for platform in ("Windows", "OSX"):
+            s.window.run_command("show_panel", {"panel": M.PANEL})
+            got, _a = keys(s.view, "escape", platform)
+            check("L27 %s keymap: the same" % platform, got == "sublime",
+                  got)
+    finally:
+        s.close()
+
+
+@row("L28")
+def _():
+    """Each find key in the panel hands off: the PDF view has the
+    keyboard, then that key's PdfPane command runs there; a preview before
+    the key is on Back. In a results tab the keys stay Sublime's (T7's
+    half). Reverts: the bindings removed (the key is Sublime's, R2's dead
+    panel); bound on setting.pdf_pane_matches (a tab hands off)."""
+    table = {"Linux": [("ctrl+f", "pdf_pane_find"),
+                       ("ctrl+i", "pdf_pane_find"),
+                       ("ctrl+shift+i", "pdf_pane_find"),
+                       ("ctrl+h", "pdf_pane_no_replace"),
+                       ("f3", "pdf_pane_find_next"),
+                       ("shift+f3", "pdf_pane_find_next"),
+                       ("alt+f3", "pdf_pane_find_first")],
+             "OSX": [("super+f", "pdf_pane_find"),
+                     ("super+i", "pdf_pane_find"),
+                     ("super+shift+i", "pdf_pane_find"),
+                     ("super+alt+f", "pdf_pane_no_replace"),
+                     ("f3", "pdf_pane_find_next"),
+                     ("shift+f3", "pdf_pane_find_next"),
+                     ("ctrl+super+g", "pdf_pane_find_first")]}
+    table["Windows"] = table["Linux"]
+    for platform, entries in table.items():
+        for key, command in entries:
+            s = Scene()
+            try:
+                panel = s.panel()
+                s.focus(panel)
+                at_row(s, 1)
+                back = len(s.v.tab_place.back)
+                bound, args = keys(panel, key, platform)
+                ok = bound == "pdf_pane_matches_handoff" \
+                    and args["command"] == command
+                if ok:
+                    P.PdfPaneMatchesHandoffCommand(panel).run(None, **args)
+                    focused = s.window.focused is s.view
+                    sublime.drain()
+                    ran = (command in [c for c, _a in s.window.commands]
+                           if args.get("window")
+                           else command in [c for c, _a in
+                                            getattr(s.view, "commands", [])])
+                    ok = focused and ran and \
+                        len(s.v.tab_place.back) == back + 1 \
+                        and F.target_of(s.window).id() == s.view.id()
+                tab = PdfTab()
+                tab.settings().set("pdf_pane_matches", True)
+                tab.settings().set("pdf_pane_matches_tab", True)
+                in_tab, _a = keys(tab, key, platform)
+                check("L28 %s %s: hands off to the PDF, runs %s; a tab's is "
+                      "Sublime's" % (platform, key, command),
+                      ok and in_tab == "sublime",
+                      "bound=%s tab=%s" % (bound, in_tab))
+            finally:
+                s.close()
+    s = Scene()
+    try:
+        panel = s.panel()
+        enter, _a = keys(panel, "enter")
+        tab = PdfTab()
+        tab.settings().set("pdf_pane_matches", True)
+        tab.settings().set("pdf_pane_matches_tab", True)
+        check("L28/T6 Enter follows in both forms; the panel's Escape does "
+              "not match in a tab", enter == "pdf_pane_matches_follow"
+              and keys(tab, "enter")[0] == "pdf_pane_matches_follow"
+              and keys(tab, "escape")[0] != "pdf_pane_matches_escape", "")
+    finally:
+        s.close()
+
+
+@row("L29")
+def _():
+    """The follow, not-live, not-in-front and stale lines go on the PDF
+    tab's pdfpane_find key; nothing is set on the panel view (T19, the
+    panel's half). Revert: set on the panel view."""
+    s = Scene()
+    try:
+        panel = s.panel()
+        s.focus(panel)
+        at_row(s, 1)
+        P.PdfPaneMatchesFollowCommand(panel).run(None)
+        follow = s.view._st.get("pdfpane_find")
+        s.v.start_search("hay")             # the list is not live now
+        s.focus(panel)
+        at_row(s, 2)
+        P.PdfPaneMatchesFollowCommand(panel).run(None)
+        not_live = s.view._st.get("pdfpane_find")
+        other = PdfTab()
+        s.window.add(other)
+        s.focus(panel)
+        at_row(s, 3)
+        front = s.view._st.get("pdfpane_find")
+        check("L29 the follow line on the PDF tab's find key",
+              follow is not None and "match" in follow, repr(follow))
+        check("L29 a list that is not live says whose its rows are",
+              not_live == 'PdfPane: "needle" (the list) -- page %d; the find '
+              'panel now searches "hay"' % (s.lst().rows[2].page + 1),
+              repr(not_live))
+        check("L29 not in front, on the PDF tab's key",
+              front == "PdfPane: fake doc.pdf is not in front -- Enter "
+              "brings it", repr(front))
+        check("L29 nothing set on the panel view", panel.panel_status == {},
+              repr(panel.panel_status))
+    finally:
+        s.close()
+
+
+@row("L30")
+def _():
+    """A new list erases the previous list's phantoms by id and its
+    pdfpane_m_* keys before writing (R2: a create would collapse them to
+    0). Revert: the erasing left to create_output_panel."""
+    s = Scene()
+    try:
+        panel = s.panel()
+        lst = s.lst()
+        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
+        lst._draw_link(0)
+        old_ids = [i for i, _p, _c, _n in panel.phantoms()]
+        old_keys = [k for k in panel.regions]
+        s.focus(s.view)
+        field(s.window, "hay")
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 20)
+        gone = [r.a for r in panel.query_phantoms(old_ids)]
+        check("L30 the old list's phantoms erased by id",
+              s.lst() is not lst and all(a == -1 for a in gone),
+              repr(gone))
+        check("L30 its outline keys erased, the new list's alone",
+              all(k not in panel.regions or panel.regions[k] !=
+                  [] and s.lst().batches >= int(k[len(M.REGION_PREFIX):])
+                  for k in old_keys)
+              and all(panel.text[a:b] == "hay" for v in
+                      panel.regions.values() for a, b in v),
+              repr(sorted(panel.regions)))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+# -- links
+
+class Lookups:
+    """source_of_hit, answered on demand: every ask recorded."""
+
+    def __init__(self, v, answer=None):
+        self.v = v
+        self.asked = []
+        self.pending = []
+        self.answer = answer
+        v.sync_usable = lambda: True
+        V.synctex_tool = lambda: "synctex"
+
+    def install(self):
+        real = self.v.source_of_hit
+
+        def ask(token, row, done):
+            self.asked.append((row.page, row.ordinal))
+            if not self.v.reads_open:
+                return "waiting"
+            self.pending.append(done)
+            return None
+        self.v.source_of_hit = ask
+        self.real = real
+        return self
+
+    def answer_all(self, answer):
+        while self.pending:
+            self.pending.pop(0)(answer)
+
+
+REAL_TOOL = V.synctex_tool
+
+
+@row("S1")
+def _():
+    """No sidecar: no column, no note. No tool: no column, the note.
+    Revert: the column drawn without a sidecar."""
+    s = Scene()
+    try:
+        M.tick()
+        check("S1 no sidecar: no link column, no note", s.lst().links == {}
+              and "synctex" not in s.lst()._head_text(), "")
+        s.v.sync_usable = lambda: True
+        V.synctex_tool = lambda: None
+        M.tick()
+        check("S1 no tool: no column, the header says why",
+              s.lst().links == {} and "the synctex tool was not found"
+              in s.lst()._head_text(), s.lst()._head_text())
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("S2")
+def _():
+    """The panel looks up only the rows on screen, one at a time, newest
+    viewport first; rows scrolled away before their turn are dropped.
+    Revert: the whole list looked up."""
+    s = Scene(needles={p: 1 for p in range(40)}, n_pages=40)
+    try:
+        look = Lookups(s.v).install()
+        panel = s.panel()
+        M.tick()
+        visible = s.lst().visible_rows()
+        check("S2 one lookup at a time, the first row on screen",
+              look.asked == [(s.lst().rows[visible[0]].page, 0)]
+              and len(visible) < 10, "asked=%s visible=%s"
+              % (look.asked, visible))
+        waiting = set(s.lst().waiting)
+        panel.top = 30                      # scrolled away
+        look.answer_all(("source", "/a/x.tex", 1, 1, False))
+        M.tick()
+        on_screen = set(s.lst().visible_rows())
+        check("S2 rows scrolled away before their turn are dropped",
+              not (s.lst().waiting - on_screen - {s.lst().asked})
+              and (waiting - {visible[0]}) & set(s.lst().links) == set(),
+              "waiting=%s" % sorted(s.lst().waiting))
+        for _ in range(20):
+            look.answer_all(("source", "/a/x.tex", 1, 1, False))
+            M.tick()
+        asked_pages = {page for page, _o in look.asked}
+        check("S2 never the whole list", len(look.asked) < 15
+              and all(s.lst().rows[i].page in asked_pages
+                      for i in s.lst().visible_rows()),
+              "%d asked of %d" % (len(look.asked), len(s.lst().rows)))
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+HOSTILE = ["/home/x/Git Repos/ch 1.tex",
+           "C:\\Users\\x\\Git Repos\\ch 1.tex",
+           "/home/x/a & \"b\".tex"]
+
+
+@row("S3")
+def _():
+    """A link press opens path:line:col with ENCODED_POSITION, for a folder
+    with a space, a Windows path with its drive colon, a name with & and
+    "; the label and the title are escaped. Revert: the escape removed."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        panel = s.panel()
+        for index, path in enumerate(HOSTILE):
+            lst.sources[index] = ("source", path, 12, 1, False)
+            lst._draw_link(index)
+            phantom = lst.links[index]
+            content = panel.phantom_info[phantom][1]
+            nav = panel.phantom_info[phantom][3]
+            title = re.search(r'title="([^"]*)"', content)
+            label = re.search(r'<a [^>]*>([^<]*)</a>', content)
+            base = ntpath.basename(path) if "\\" in path \
+                else os.path.basename(path)
+            check("S3 %s: the title and label survive the markup" % base,
+                  title is not None and html.unescape(title.group(1))
+                  .startswith(path) and label is not None
+                  and html.unescape(label.group(1)).startswith(base + ":"),
+                  content)
+            del s.window.opened[:]
+            nav("src/%d" % index)
+            check("S3 %s: the press opens path:12:1, encoded" % base,
+                  s.window.opened == [("%s:12:1" % path,
+                                       sublime.ENCODED_POSITION)],
+                  repr(s.window.opened))
+    finally:
+        s.close()
+
+
+@row("S5")
+def _():
+    """Declined: no new lookups; a waiting row says `source after a
+    Reload`; a found link opens directly, labelled (build of ...); rows
+    preview and follow with no dialog, nothing read (T18, C27). Revert: a
+    lookup in the declined state."""
+    s = Scene(needles={p: 1 for p in range(20)}, n_pages=20)
+    try:
+        look = Lookups(s.v).install()
+        lst = s.lst()
+        lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
+        lst._draw_link(0)
+        s.v._enter(declined.CHANGED, s.v.disk[1])
+        M.tick()
+        content = s.panel().phantom_info[lst.links[0]][1]
+        waiting = [s.panel().phantom_info[lst.links[i]][1]
+                   for i in lst.waiting if i in lst.links]
+        check("S5 declined: no lookup", look.asked == [], repr(look.asked))
+        check("S5 a found link reads (build of 14 Nov ...)",
+              "b.tex:7 (build of " in content and 'href="src/0"' in content,
+              content)
+        check("S5 a waiting row says source after a Reload",
+              waiting and all("source after a Reload" in w for w in waiting),
+              repr(waiting[:1]))
+        reads = len(s.backend.reads)
+        renders = s.backend.renders
+        asked = []
+        P.sublime.ok_cancel_dialog = lambda *a, **k: asked.append(a) or True
+        s.focus(s.panel())
+        at_row(s, 3)
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        lst.navigate("src/0")
+        check("T18 changed: a row previews and follows, the link opens, "
+              "no dialog, nothing read", asked == []
+              and len(s.backend.reads) == reads
+              and s.backend.renders == renders
+              and s.window.opened[-1][0] == "/a/b.tex:7:1"
+              and s.window.focused is s.view, "reads %d -> %d opened %s"
+              % (reads, len(s.backend.reads), s.window.opened[-1:]))
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("S6")
+def _():
+    """A stale sidecar: the header says so once, and links are drawn dim.
+    Revert: the note only in a title."""
+    s = Scene()
+    try:
+        look = Lookups(s.v).install()
+        M.tick()
+        look.answer_all(("source", "/a/b.tex", 3, 1, True))
+        M.tick()
+        lst = s.lst()
+        content = s.panel().phantom_info[lst.links[0]][1]
+        check("S6 the header says the SyncTeX data is older",
+              "older than the PDF -- links may be off; rebuild it"
+              in lst._head_text(), lst._head_text())
+        check("S6 the links are dim", "<a href" in content
+              and M.DIM in content, content)
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("T8b")
+def _():
+    """His Q2, the panel: the PDF changed while shown -> re-listed, the
+    caret kept by (page, ordinal); while hidden -> stale, links with no
+    href, a caret move previews nothing (S7), re-listed when the poll sees
+    it shown, nothing read until then. Revert: the poll check removed."""
+    s = Scene(needles={p: 1 for p in range(20)}, n_pages=20)
+    try:
+        look = Lookups(s.v).install()
+        M.tick()
+        look.answer_all(("source", "/a/b.tex", 3, 1, False))
+        lst = s.lst()
+        s.focus(s.panel())
+        at_row(s, 5)
+        keep = lst.rows[5][:2]
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        settle(s.v, s.finished, 20)
+        check("T8b shown: re-listed, the caret on the same page and match",
+              s.lst() is lst and lst.claim == s.v.claim
+              and lst.rows[s.panel().caret_line() - 2][:2] == keep,
+              "line %d" % s.panel().caret_line())
+        # Hidden at the change.
+        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
+        lst._draw_link(0)
+        s.focus(s.view)
+        s.window.run_command("hide_panel", {"panel": M.PANEL})
+        reads = len(s.backend.xml_pages())
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        pump(s.v, 0.2)
+        M.tick()
+        content = s.panel().phantom_info[lst.links[0]][1]
+        check("S7 stale: the links have no href", lst.stale
+              and "href" not in content and "b.tex:3" in content, content)
+        y = s.view.viewport_position()
+        s.panel().press(4)
+        caret_tick()
+        check("S7 a caret move on a stale row previews nothing",
+              s.view.viewport_position() == y, "")
+        check("T8b hidden: nothing read until it is shown",
+              len(s.backend.xml_pages()) == reads, "%d -> %d"
+              % (reads, len(s.backend.xml_pages())))
+        s.window.run_command("show_panel", {"panel": M.PANEL})
+        M.tick()                        # the poll sees it shown (switcher)
+        settle(s.v, s.finished, 20)
+        check("T8b shown from the switcher: re-listed at the poll",
+              not lst.stale and lst.claim == s.v.claim
+              and len(s.backend.xml_pages()) > reads, "")
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("S8")
+def _():
+    """The link's HTML: the 24 px gap on a wrapper outside the <a>; the
+    waiting "..." has the same padding. Revert: the padding inside the
+    <a>."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
+        link = lst.link_html(0)
+        lst.waiting.add(1)
+        waiting = lst.link_html(1)
+        check("S8 the gap is on the wrapper, outside the <a>",
+              re.search(r'<span style="padding-left: 24px"><a href', link)
+              is not None and "padding" not in re.search(
+                  r"<a [^>]*>", link).group(0), link)
+        check("S8 the waiting row has the same gap",
+              "padding-left: 24px" in waiting and "…" in waiting, waiting)
+    finally:
+        s.close()
+
+
+@row("S10")
+def _():
+    """Every phantom's colours are var(--...): the link, the dim "...",
+    `no source`, the status phantoms, the header. Revert: a literal
+    colour. (A scheme switch redrawing them is RT14's.)"""
+    s = Scene()
+    try:
+        lst = s.lst()
+        lst.sources[0] = ("source", "/a/b.tex", 3, 1, True)
+        lst.notes["stale"] = "  (stale)"
+        lst.sources[1] = ("none", "SyncTeX could not place that line")
+        lst.waiting.add(2)
+        for index in range(3):
+            lst._draw_link(index)
+        contents = [c for _i, _p, c, _n in s.panel().phantoms()]
+        literal = [c for c in contents
+                   if re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|color: *[a-z]+;",
+                                c)]
+        check("S10 every phantom's colour is a var(--...)",
+              len(contents) >= 5 and not literal
+              and all("var(--" in c for c in contents if "color" in c),
+              repr(literal[:1]))
+    finally:
+        s.close()
+
+
+@row("T18")
+def _():
+    """In every reads state a found link opens, a live row's follow goes,
+    with no dialog and nothing read; the label says (build of ...) outside
+    claimed and not inside, both ways across a put-back. Revert: the state
+    check kept for links."""
+    for state in ("changed", "writing", "reloading", "gone", "paused"):
+        s = Scene()
+        try:
+            lst = s.lst()
+            lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
+            lst._draw_link(0)
+            plain = s.panel().phantom_info[lst.links[0]][1]
+            if state == "paused":
+                s.v._pause()
+            else:
+                s.v._enter(state, s.v.disk[1])
+            M.tick()
+            out = s.panel().phantom_info[lst.links[0]][1]
+            reads = len(s.backend.reads)
+            lst.navigate("src/0")
+            s.focus(s.panel())
+            at_row(s, 1)
+            P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+            s.v._enter(declined.CLAIMED, s.v.disk[1])
+            M.tick()
+            back = s.panel().phantom_info[lst.links[0]][1]
+            check("T18 %s: the link opens, the row follows, nothing read; "
+                  "(build of ...) and back" % state,
+                  s.window.opened and s.window.opened[-1][0] ==
+                  "/a/b.tex:7:1" and len(s.backend.reads) == reads
+                  and "(build of" not in plain and "(build of 14 Nov" in out
+                  and "(build of" not in back and s.window.focused is s.view,
+                  "%s | %s" % (re.sub(r"<[^>]+>", "", out),
+                               re.sub(r"<[^>]+>", "", back)))
+        finally:
+            s.close()
+
+
+try:
+    for name, function in ROWS:
+        if not ONLY or name in ONLY:
+            try:
+                function()
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                check("%s raised" % name, False, repr(e))
+finally:
+    shutil.rmtree(TMP, ignore_errors=True)
+
+print()
+print("FAILED: %s" % FAIL if FAIL else "all passed")
+sys.exit(1 if FAIL else 0)

@@ -1352,6 +1352,11 @@ def _tick():
             viewer.poll()
         except Exception as e:
             print("PdfPane: poll failed:", e)
+    # Find All's panel lists ride this poll (find-all 8.2, T8b): their
+    # links, a stale panel shown from the switcher, a viewport his own.
+    matches = getattr(_package, "matches", None)
+    if matches is not None and matches.listing_now():
+        sublime.set_timeout(matches.tick, 0)
     with _tick_lock:
         if not VIEWERS:
             _ticking = False
@@ -2254,11 +2259,6 @@ class Viewer:
         # the same words with "regex" newly on is a different search, and a
         # delivery carrying the old flags would record the wrong hits.
         self._text_flags = pdftext.PLAIN
-        # A count-every-match walk in progress. Find All, in other words --
-        # the expensive thing this viewer refuses to do on its own, because
-        # a total means reading the structured text of every page that might
-        # match. Pressing a button called Find All is asking for it.
-        self._counting = False
         # Link rectangles: one pass for the whole document, kept for the
         # life of the tab. Started at load rather than on first search --
         # every other text job is search-driven, and a reader who clicks a
@@ -7437,8 +7437,7 @@ class Viewer:
             if self._index_taken is not None:
                 return
         waiting = None
-        if (self._pending_step is not None and self.search is not None
-                and not self._counting):
+        if self._pending_step is not None and self.search is not None:
             # Computed from the live session, never stored: after a reload
             # its numbering is the new document's (A1), and a step parked
             # on a candidate's XML still waits here (A3).
@@ -7495,7 +7494,6 @@ class Viewer:
             self.clear_search()
             return ""
         previous = set(self.text_rects)
-        self._counting = False              # a new query is a new question
         # A list still reading stops, its rows kept (find-all 5, C8); the
         # preview band is the old search's.
         self._lists_stop(listing.SEARCH_CHANGED)
@@ -7543,84 +7541,8 @@ class Viewer:
         """`place`: the view that steps, and is scrolled to the hit (2.6b);
         the tab's by default. Kept for a step that waits for text."""
         self._stepping = place
-        self._counting = False              # a walk cancels a count
         self._ensure_text_worker()
         return self._drive_search(direction)
-
-    def count_all(self):
-        """Every match in the document, counted. What Find All means here.
-
-        The one thing the status line has always refused to say -- see
-        PdfPaneFindCommand -- because a total means reading the structured
-        text of every candidate page, and for a common word that is the
-        whole document: 68 MB and six seconds on a 338-page manual against
-        6.7 MB and two for the index that proposes the candidates.
-
-        Refusing to do it on every keystroke is right. Refusing to do it
-        when someone presses a button labelled Find All is not: they asked,
-        and the cost is theirs to spend. It runs in the same batches as the
-        walk, so the editor stays responsive and the status line counts up.
-        """
-        if self.search is None:
-            return "PdfPane: search first, then Find All counts them"
-        # A count supersedes a walk still parked, as a walk cancels a count.
-        # Find All is start_search and then this, and the step the search
-        # took could stay parked behind the count for good: a reload, which
-        # re-drives a parked step (B3), then scrolled the view to a hit.
-        self._pending_step = None
-        self._counting = True
-        self._ensure_text_worker()
-        return self._drive_count()
-
-    def _drive_count(self):
-        session = self.search
-        if session is None or not self._counting:
-            return ""
-        if self.index_state == "absent":
-            # Started, as a find step starts it (F6). During a reload's
-            # geometry read it declines and the count waits, truthfully:
-            # _reloaded starts the index, and its first delivery resumes
-            # the count (A2).
-            self._begin_index()
-        if self.index_state == "failed":
-            self._counting = False
-            return self._set_search_status(
-                "PdfPane: the text of this document could not be read")
-        if self.index_state != "complete":
-            # Candidates are still arriving, so any total now would be a
-            # lower bound presented as an answer.
-            return self._find_stopped(session.first_unread(1)) \
-                or self._set_search_status(
-                    "PdfPane: counting -- %d of %d pages indexed"
-                    % (len(session.indexed), session.n_pages))
-        wanted = [page for page in sorted(session.candidates)
-                  if page not in session.resolved
-                  and page not in session.failed]
-        if wanted:
-            with self.text_cond:
-                for page in wanted[:XML_BATCH]:
-                    if (page not in self._xml_urgent
-                            and page not in self._xml_inflight):
-                        self._xml_urgent.append(page)
-                self._preempt_scan(any_kind=True)
-                self._text_wake = True
-                self.text_cond.notify()
-            read = len(session.candidates) - len(wanted)
-            return self._find_stopped(wanted[0]) or self._set_search_status(
-                "PdfPane: counting every match -- %d of %d pages read"
-                % (read, len(session.candidates)))
-        self._counting = False
-        total = sum(len(hits) for hits in session.resolved.values())
-        pages = sum(1 for hits in session.resolved.values() if hits)
-        if not total:
-            return self._set_search_status("PdfPane: no match for %r"
-                                           % session.query
-                                           + self._unreadable_note(session))
-        return self._set_search_status(
-            "PdfPane: %r -- %d match%s on %d page%s"
-            % (session.query, total, "" if total == 1 else "es",
-               pages, "" if pages == 1 else "s")
-            + self._unreadable_note(session))
 
     # -- Find All's lists (design find-all v3.5: 0.1-0.4, 5, 6) -----------
     # The driver: each list subscribes with its token and a sink, and is
@@ -7659,10 +7581,9 @@ class Viewer:
         if self.index_state == "failed" and not session.indexed:
             return None, "PdfPane: the text of this document could not be read"
         identity = self._list_identity()
-        # I18 (F8): the step Find All's own start_search parked goes, as
-        # count_all's did, or a reload after it scrolls the view to a hit.
+        # I18 (F8): the step Find All's own start_search parked goes, or a
+        # reload after it scrolls the view to a hit.
         self._pending_step = None
-        self._counting = False
         held = self._lists.get(token)
         if held is not None and resume is None and held.identity == identity \
                 and held.stopped is None:
@@ -7694,11 +7615,46 @@ class Viewer:
         sub = self._lists.get(token)
         return sub.said if sub is not None else None
 
+    def list_subscription(self, token):
+        """`token`'s subscription here, or None: what core/matches.py asks
+        before it lets go of one or looks a link up."""
+        return self._lists.get(token)
+
     def list_live(self, token):
         """Is `token`'s list live (0.1): its preview sets the cursor."""
         sub = self._lists.get(token)
         return sub is not None and listing.live(sub.identity, self,
                                                 self.claim)
+
+    def list_adopt(self, token, sink, carried):
+        """A list a plugin reload carried (C34, C41), subscribed under
+        `token` again so its links can be looked up: its rows are the
+        caller's, and nothing is read for it. `carried` is the plain data
+        core/matches.py kept: path, claim, query, flags, frontier, count,
+        pages, final, stopped. It is never live -- no session of this
+        Viewer is the one it read -- and one that was still reading stops
+        with RELOADED, which Find All continues from its frontier. Rows of
+        another version are told so (CHANGED). Returns the subscription,
+        or None."""
+        claim = tuple(carried["claim"]) if carried.get("claim") else None
+        identity = listing.Identity(
+            carried["path"], claim, self, self.doc_gen, None,
+            carried["query"], pdftext.Flags(*carried["flags"]))
+        sub = listing.Subscription(token, sink, identity, carried["frontier"],
+                                   carried["count"], carried["pages"])
+        sub.final = carried.get("final")
+        sub.stopped = carried.get("stopped")
+        if carried["path"] != self.path \
+                or not listing.rows_valid(identity, self.claim):
+            self._list_gone(sub, listing.CHANGED)
+            return None
+        if sub.reading:
+            sub.stopped = listing.RELOADED
+        list_release(token, listing.REPLACED, keep=self)
+        self._lists[token] = sub
+        self._list_refresh()
+        self._list_say(sub, again=True)
+        return sub
 
     def _list_reads(self, sub):
         """Does `sub` read the session this Viewer has now?"""
@@ -7902,6 +7858,24 @@ class Viewer:
                 token is None or self._previewed[0] == token):
             self.repaint_pages(self._preview_drop())
 
+    def preview_put_back(self, token, session, cursor):
+        """Escape's put-back (4.4): `token`'s preview band goes, and the
+        search's cursor is `cursor` again when `session` is still the live
+        one -- the session the list's anchor was taken under."""
+        pages = set()
+        if self._previewed is not None and self._previewed[0] == token:
+            pages |= self._preview_drop()
+        if session is not None and session is self.search:
+            was = getattr(self, "_cursor_page", None)
+            if was is not None:
+                pages.add(was)
+            session.cursor = cursor
+            self._cursor_page = cursor[0] if cursor is not None else None
+            if cursor is not None:
+                pages.add(cursor[0])
+        if pages:
+            self.repaint_pages(pages)
+
     def preview_hit(self, place, token, row):
         """Find All's preview of `row` (a listing.Row) in `place` (4.4):
         the row's own rect marked as the current match (0.2), the view
@@ -8002,11 +7976,7 @@ class Viewer:
         and yank the viewport, so scrolling a document with a live search
         would fight the reader.
         """
-        if self._counting:
-            # A count is its own kind of outstanding walk, and it must not
-            # move the viewport: it answers "how many", not "where".
-            self._drive_count()
-        elif self._pending_step is not None:
+        if self._pending_step is not None:
             direction = self._pending_step
             self._pending_step = None
             self._drive_search(direction)
@@ -8248,7 +8218,6 @@ class Viewer:
         # and the use. index_probes deliberately survives -- the index is a
         # property of the document, and throwing it away here would make the
         # next search re-read the whole file.
-        self._counting = False
         with self.text_cond:
             self.search = None
             self.search_gen += 1
@@ -8834,7 +8803,7 @@ class Viewer:
         pages = set(self.text_rects)
         self.text_rects = {}
         self._hits_capped = {}
-        # _pending_step is KEPT, as _counting is: a step parked before a
+        # _pending_step is KEPT: a step parked before a
         # reload is re-driven at the first delivery after it (B3). Clearing
         # it left its "searching" line up with nothing outstanding.
         if self.search is not None:
@@ -12432,7 +12401,7 @@ def _require_plain(value, where):
 #: change of shape without a bump fails there. A load that finds another
 #: number drops the hand-over with one line (boot.py): the password is asked
 #: and the undo is lost, as at a restart.
-HANDOFF_FORMAT = 2
+HANDOFF_FORMAT = 3
 #: renderer.py as this generation imported it, (mtime_ns, size): what read
 #: the boxes a reload carries, and what discovered its backend (C-5', C-3').
 RENDERER_STAMP = file_state(R.__file__)

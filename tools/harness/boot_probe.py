@@ -3622,7 +3622,7 @@ elif ROUTE == "13b":
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     with_undo(TAB1)
-    plant("core/viewer.py", "HANDOFF_FORMAT = 2\n", "HANDOFF_FORMAT = 3\n")
+    plant("core/viewer.py", "HANDOFF_FORMAT = 3\n", "HANDOFF_FORMAT = 4\n")
     said = console(lambda: (reload_boot(), settle(loaded)))
     check("the line: from another version", "from another version" in said)
     check("the undo is empty", not live().viewer.VIEWERS[TAB1.id()].undone)

@@ -51,6 +51,7 @@ SEARCH_CHANGED = "the search changed"
 SEARCH_CLEARED = "the search was cleared"
 REPLACED = "another list took its place"
 MOVED = "the PDF moved to its other view"
+RELOADED = "PdfPane was reloaded"
 # Why a list's rows no longer describe an open PDF (0.1's rows valid).
 CHANGED = "changed"
 CLOSED = "closed"

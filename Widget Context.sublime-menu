@@ -34,7 +34,7 @@
 		"command": "pdf_pane_menu_find", "args": {"do": "prev"}
 	},
 	{
-		"caption": "PdfPane: Count every match",
+		"caption": "PdfPane: List every match",
 		"command": "pdf_pane_menu_find", "args": {"do": "all"}
 	},
 	// These three are STATES, and without a tick they read as actions:

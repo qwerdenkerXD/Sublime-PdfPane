@@ -753,3 +753,19 @@ core/viewer.py:7916	Viewer.preview_hit	field.on.other	place._scroll_to	P	the pla
 core/viewer.py:7983	Viewer.source_of_hit	timer.any	lambda: answer(result)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:8215	Viewer._match_position	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
 core/viewer.py:11383	list_release	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/matches.py:1148	handoff	timer.any	run	N	not bound to a view (a window, the generation, a job, a search generation)
+core/matches.py:1160	view_closed	id.keyed	in V.CLOSED	P	Find All's panel: another view of the buffer in the window, never a closed one (L14)
+core/matches.py:1170	window_closed	id.keyed	_LISTS.get	N	a window's (or a widget's) state, not a view's
+core/matches.py:1216	carry_in	id.keyed	_LISTS[id]	N	a window's (or a widget's) state, not a view's
+core/matches.py:1218	carry_in	id.keyed	_CARRIED[id]	N	a window's (or a widget's) state, not a view's
+core/matches.py:181	open	id.keyed	_LISTS.get	N	a window's (or a widget's) state, not a view's
+core/matches.py:202	open	id.keyed	_LISTS[id]	N	a window's (or a widget's) state, not a view's
+core/matches.py:524	List.selection_moved	timer.any	self._caret_tick	N	not bound to a view (a window, the generation, a job, a search generation)
+core/matches.py:542	List._take_anchor	field.on.other	place.reader_position	P	Find All's preview: the place of the view the list was asked from (4.4)
+core/matches.py:601	List.follow	field.on.other	place.push_history	P	Find All's preview: the place of the view the list was asked from (4.4)
+core/matches.py:604	List.follow	field.on.other	place.take_focus	P	Find All's preview: the place of the view the list was asked from (4.4)
+core/matches.py:633	List.leaving	field.on.other	anchor['place'].push_history	P	Find All's anchor: the place it was taken in (0.6)
+core/pdfpane.py:4005	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:4006	_find_all	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
+core/pdfpane.py:4007	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:1359	_tick	timer.any	matches.tick	N	not bound to a view (a window, the generation, a job, a search generation)

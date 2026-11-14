@@ -227,10 +227,15 @@
         // rewrote this entry into the alt+w binding below, and its message
         // does not list it among what came out -- so for three weeks escape
         // cleared the highlights only while the prompt was open.
+        //
+        // Not while Find All's list is shown in the window: Escape there is
+        // Sublime's habit, closing the panel (Default's hide_panel), and a
+        // second Escape clears (find-all design 0.2, U13).
         "keys": ["escape"], "command": "pdf_pane_find_clear",
         "context": [
             {"key": "setting.pdf_pane_view", "operand": true},
-            {"key": "pdfpane_searching", "operand": true}
+            {"key": "pdfpane_searching", "operand": true},
+            {"key": "pdfpane_matches_shown", "operand": false}
         ]
     },
     {
@@ -321,6 +326,67 @@
             {"key": "panel", "operand": "find"},
             {"key": "panel_has_focus"}
         ]
+    },
+
+    // -- Find All's list ----------------------------------------------------
+    // The list of every match (core/matches.py, find-all design 4.3). Enter
+    // and keypad Enter follow the row under the caret, in the bottom panel
+    // and in a results tab alike: setting.pdf_pane_matches is on both. A
+    // double-click follows too, through PdfPane's command hook.
+    {
+        "keys": ["enter"], "command": "pdf_pane_matches_follow",
+        "context": [{"key": "setting.pdf_pane_matches", "operand": true}]
+    },
+    {
+        "keys": ["keypad_enter"], "command": "pdf_pane_matches_follow",
+        "context": [{"key": "setting.pdf_pane_matches", "operand": true}]
+    },
+    // The panel's Escape puts the PDF back where it was before the list
+    // moved it, and closes the panel. setting.pdf_pane_matches_panel is on
+    // the panel only: a results tab is never closed by Escape (C29).
+    {
+        "keys": ["escape"], "command": "pdf_pane_matches_escape",
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
+    },
+    // The find keys in the panel hand off to the list's PDF view and run
+    // there what they run in a PDF tab (C20, L28): a find panel opened over
+    // the list would search nothing PdfPane owns (the rig's R2). The panel
+    // only -- in a results tab they are Sublime's own find, a search of the
+    // findings. ctrl+h goes to the find panel's replace swap.
+    {
+        "keys": ["ctrl+f"], "command": "pdf_pane_matches_handoff",
+        "args": {"command": "pdf_pane_find"},
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+i"], "command": "pdf_pane_matches_handoff",
+        "args": {"command": "pdf_pane_find"},
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+shift+i"], "command": "pdf_pane_matches_handoff",
+        "args": {"command": "pdf_pane_find"},
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+h"], "command": "pdf_pane_matches_handoff",
+        "args": {"command": "pdf_pane_no_replace", "window": true},
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
+    },
+    {
+        "keys": ["f3"], "command": "pdf_pane_matches_handoff",
+        "args": {"command": "pdf_pane_find_next", "args": {"forward": true, "from_key": true}},
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
+    },
+    {
+        "keys": ["shift+f3"], "command": "pdf_pane_matches_handoff",
+        "args": {"command": "pdf_pane_find_next", "args": {"forward": false, "from_key": true}},
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
+    },
+    {
+        "keys": ["alt+f3"], "command": "pdf_pane_matches_handoff",
+        "args": {"command": "pdf_pane_find_first"},
+        "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
     },
 
     // -- PdfPane's find prompt ---------------------------------------------

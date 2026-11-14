@@ -990,17 +990,31 @@ def _():
             viewer.pictures.pop(0, None)
             viewer.pictures.pop(1, None)
         before = len(started)
-        viewer.count_all()
+        said = []
+
+        class Sink:
+            def list_rows(self, rows):
+                pass
+
+            def list_status(self, status):
+                said.append(status.state)
+        viewer.list_open("scan", Sink())
         deadline = time.time() + 120
-        while time.time() < deadline and viewer._counting:
+        while time.time() < deadline and "done" not in said:
             sublime.drain()
             time.sleep(0.01)
         batches = jobs.kinds().count("xml")
         check("row 4.23 Find All read its batches", batches >= 30,
               "%d batches" % batches)
-        check("row 4.23 during them the on-screen job started once at most",
-              len(started) - before <= 1, "%d starts in %d batches"
-              % (len(started) - before, batches))
+        # The list's XML (find-all step 3) kills no on-screen job, as the
+        # count's urgent queue did once: the two popped pages' jobs each
+        # run once to their end. The owed-delivery wait's revert is ~38.
+        check("row 4.23 during them the on-screen job is never killed, each "
+              "page's started once at most", len(started) - before <= 2
+              and not any(r.cancelled for r in started[before:]),
+              "%d starts in %d batches, cancelled %s"
+              % (len(started) - before, batches,
+                 [r.cancelled for r in started[before:]]))
 
 
 @row(24)

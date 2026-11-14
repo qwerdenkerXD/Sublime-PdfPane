@@ -49,11 +49,12 @@
     {"caption": "PdfPane: Try the native find panel again",
      "command": "pdf_pane_find_native_again"},
 
-    // What the find panel's Find All button does over a PDF. It reads the
-    // text of every page that might match, which is the one thing the
-    // status line otherwise refuses to do -- so it is asked for, never
-    // assumed, and it counts up in the status bar while it works.
-    {"caption": "PdfPane: Count every match (Find All)",
+    // What the find panel's Find All button does over a PDF: the list of
+    // every match, in the bottom panel (core/matches.py). It reads the text
+    // of every page that might match, which the status line otherwise
+    // refuses to do -- so it is asked for, never assumed, and the list says
+    // how far it has read.
+    {"caption": "PdfPane: List every match (Find All)",
      "command": "pdf_pane_find_all"},
 
     // What the find plumbing heard and did: every landing on the find

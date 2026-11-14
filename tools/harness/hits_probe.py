@@ -294,12 +294,24 @@ check("a miss admits to the unreadable page",
 v5.start_search("Padding page")
 wait(v5, lambda: "page" in v5.view._st.get("pdfpane_find", "")
      and "match" in v5.view._st.get("pdfpane_find", ""))
-v5.count_all()
-wait(v5, lambda: "match" in v5.view._st.get("pdfpane_find", "")
-     and "on " in v5.view._st.get("pdfpane_find", "")
-     and "counting" not in v5.view._st.get("pdfpane_find", ""))
-total = v5.view._st.get("pdfpane_find", "")
-check("and so does Find All's total", "could not be read" in total, total)
+
+
+class _Sink:
+    """Find All's list, as the Viewer's driver feeds it."""
+    statuses = []
+
+    def list_rows(self, rows):
+        pass
+
+    def list_status(self, status):
+        self.statuses.append(status)
+
+
+sink5 = _Sink()
+v5.list_open("hits", sink5)
+wait(v5, lambda: sink5.statuses and sink5.statuses[-1].state == "done")
+total = sink5.statuses[-1].line if sink5.statuses else ""
+check("and so does Find All's list", "could not be read" in total, total)
 
 # A document whose every page mutool stopped at has no text either, and the
 # "no text layer (probably scanned)" answer would be confidently wrong about
