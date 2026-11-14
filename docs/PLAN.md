@@ -718,21 +718,26 @@ better in every one of them.
 **2026-11-14: typing no longer says "In selection"** (branch `insel-fix`). The dev rig
 measured on a39b3cb (2026-11-13, job fa-isel, 4213 and 4215, the record is
 `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, "In-selection line on a39b3cb"): with
-In Selection OFF, every keystroke after the first lands in the parked current set —
-typed at any pace, after ctrl+a or not, or pasted — and `decoys.decide` called that an
+In Selection OFF, a first letter lands in the prev set and any change that leaves two
+characters or more lands in the parked current set — typed at any pace, after ctrl+a or
+not, or pasted, a first-change paste included — and `decoys.decide` called that an
 anomaly, so the bar said *"the search stayed inside the selection; if In selection is
 on, that is why"* 2 to 4 times on every query of two letters or more: a lying line,
 class 1. Sublime's start for it is a point it moves through our rewrite of the suffix by
 diffing the text (step 0 item 19), which nothing models. **The fix models the fact, not
 the start:** a typed landing in the current set is find-as-you-type's own, decoded as a
-re-search with the options kept, no anomaly, and `predicted` None
+re-search with the options kept, no anomaly, `predicted` None and `typed_park` True
 (`decoys._typed_in_park`); `landed()` keeps it out of rule 1 exactly as before. The line
 stays for a press's landing there (Find, Find Prev, a toggle, In Selection on), and is
 never said for a keystroke, the option on or off: the search a keystroke makes is
-PdfPane's coalesced one, which no selection constrains. The harness's FakeFind now types
-as measured (later keystrokes from the park); its old model never landed in the current
-set, which kept the lie green. Open: the rig's box in VERIFY §8c, with the positive
-control 2026-11-13 could not make.
+PdfPane's coalesced one, which no selection constrains. **Declared (class 3):** a Find or
+Find Prev button or a toggle pressed within 0.18 s of a keystroke says nothing either,
+since its landing reads as the keystroke's; rare, and nothing false is said. The
+harness's FakeFind now types from the park after a typed landing; its old model never
+landed in the current set, which kept the lie green. The rig re-ran the arms on the fix
+(fa-isel2, 2026-11-14): 0 lines in every typing and paste arm, master 2 to 4; the line's
+true case could not be produced live, since with In Selection on Sublime landed nowhere
+(*"Unable to find … in selection"*). Open: the rig's box in VERIFY §8c.
 
 **2026-11-12: Copy ▸ Image is built** (branch `copy-image-2`; design
 `~/.claude-scratch/pdfpane/copy-image/design-v4.1.md` on `design-v4.md`). Right-click a

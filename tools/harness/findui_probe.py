@@ -349,9 +349,10 @@ class FakeFind:
     which Sublime records at show_panel and moves through edits; typing
     searches from the origin the first time (step 0, item 9) and from inside
     the parked current set after a typed landing (the rig, 2026-11-13; see
-    type()); a folded match is unfolded to show it
-    (rule 2), and the found line is centred and the match scrolled across
-    to (rules 3 and 4). Nothing here knows what PdfPane is.
+    type() for where that falls short of the measurement); a folded match is
+    unfolded to show it (rule 2), and the found line is centred and the
+    match scrolled across to (rules 3 and 4). Nothing here knows what
+    PdfPane is.
     """
 
     def __init__(self, window, widget):
@@ -493,16 +494,22 @@ class FakeFind:
         if self.fresh:
             start = view.points["origin"]
         elif self.typed_landed:
-            # After a typed landing, as measured on 4213 and 4215 (the dev
-            # rig, 2026-11-13, job fa-isel, 4 runs): every later keystroke
-            # -- at a human pace, in a burst, after ctrl+a, or a paste --
-            # landed in the parked CURRENT set, never where the previous
-            # hit's start puts it. Sublime's real start is a point it moved
-            # through our rewrite of the suffix by diffing the text (step 0,
-            # item 19), which nothing here models; the selection's smaller
-            # end, the park's, lands in the current set as measured, though
-            # on its first matching copy where the rig saw second copies
-            # too ("th" on (66, 68)).
+            # Measured on 4213 and 4215 (the dev rig, 2026-11-13, fa-isel,
+            # 4 runs; 2026-11-14, fa-isel2): a first letter lands in the
+            # prev set, and ANY change that leaves two characters or more
+            # in the field lands in the parked CURRENT set -- at a human
+            # pace, in a burst, after ctrl+a, or a paste, a paste as the
+            # first change after the panel opened included -- never where
+            # the previous hit's start puts it. Sublime's real start is a
+            # point it moved through our rewrite of the suffix by diffing
+            # the text (step 0, item 19), which nothing here models. This
+            # fake keys the park on a typed landing, not on the length, so
+            # a first change of two characters or more still searches from
+            # the origin here; the rows that need that route ("a paste as
+            # the first change") search from the park with type_from().
+            # The selection's smaller end, the park's, lands in the current
+            # set as measured, though on its first matching copy where the
+            # rig saw second copies too ("th" on (66, 68)).
             sel = view.selection[0]
             start = min(sel.a, sel.b)
         else:
@@ -3250,6 +3257,62 @@ for name, query, before, typing in TYPINGS:
           and BAR.showing == "PdfPane: no match for %r" % final
           and not FALLBACKS and not F.fell_back(s.view),
           "%r %r %r" % (s.v.calls[-2:], BAR.showing, FALLBACKS))
+
+# A paste as the FIRST change after the panel opened on the previous query
+# (the calibration's landing just made): measured landing in the current
+# set too (fa-isel's arm c, fa-isel2), a route this fake's type() does not
+# take by itself, so the search starts from the park here.
+s = Scene(query="lorem")
+searches_out_loud(s)
+stored = F.options(s.window)
+areas = Areas()
+del STATUS[:]
+del FALLBACKS[:]
+with contextlib.redirect_stdout(io.StringIO()):
+    type_from(s, "ipsum", lambda s: min(s.park()[0]))
+    settle()
+areas.close()
+check("a paste as the first change, from the park: it landed in the "
+      "current set", areas.typed_current() == 1, repr(areas.seen))
+check("and nothing says In selection, the paste is searched from the "
+      "reader's page, the options kept, and no fallback",
+      F.IN_SELECTION not in STATUS
+      and s.v.calls == [("start", "ipsum", stored, READER)]
+      and BAR.showing == "PdfPane: no match for 'ipsum'"
+      and not FALLBACKS and not F.fell_back(s.view),
+      "%r %r %r" % (STATUS, s.v.calls, FALLBACKS))
+
+# The guard's other half: a KEY's landing inside the typing window is not a
+# keystroke's own, even though it is typed and reads no `predicted` either,
+# so it spends rule 1's shot as it always did. The route (review of the
+# insel fix, F1): a keystroke lands in the park, which leaves rule 1 armed;
+# Find's key, inside the 180 ms, lands in the next set; then a keystroke
+# searched from the park's end. Read as a keystroke's own, the key's
+# landing would keep rule 1 armed, and that last keystroke would send the
+# tab to the prompt.
+s = Scene(query="")
+searches_out_loud(s)
+del FALLBACKS[:]
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("l", lands=False)
+    sublime.drain()
+    type_from(s, "lo", lambda s: min(s.park()[0]))
+    sublime.drain()
+    armed_before = s.tab_state().rule1
+    areas = Areas()
+    s.window.run_command("find_next")   # the key, inside the typing window
+    areas.close()
+    armed_after = s.tab_state().rule1
+    settle()
+    type_from(s, "lox", lambda s: max(s.park()[0]))
+    settle()
+check("Find's key inside the typing window, after a keystroke in the park: "
+      "it lands in the next set, typed",
+      armed_before is True and areas.seen == [(D.NEXT, True)],
+      "%r %r" % (armed_before, areas.seen))
+check("and spends rule 1, so the next keystroke is no fallback",
+      armed_after is False and not FALLBACKS and not F.fell_back(s.view),
+      "%r %r %s" % (armed_after, FALLBACKS, outcome(s)))
 
 # The positive controls: with In Selection ON, a press -- Find and Find
 # Prev from the panel's buttons, which carry no name, the keys, and a

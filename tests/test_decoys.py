@@ -742,8 +742,9 @@ class TestDecide(unittest.TestCase):
         landing = scene.lands(Flags(case=True), scene.current_start)
         for extra in ({}, {"command": "find_next"},
                       {"command": "find_next", "typed": True}):
-            self.assertTrue(scene.decide([landing], PLAIN, **extra).anomaly,
-                            extra)
+            got = scene.decide([landing], PLAIN, **extra)
+            self.assertEqual((got.anomaly, got.typed_park), (True, False),
+                             extra)
 
     def test_a_keystroke_s_landing_in_the_current_set_is_no_anomaly(self):
         """Measured on 4213 and 4215 (the dev rig, 2026-11-13): with In
@@ -764,8 +765,8 @@ class TestDecide(unittest.TestCase):
                                                  scene.suffix_start))
                 self.assertEqual(
                     (got.verb, got.flags, got.stray, got.anomaly,
-                     got.predicted, got.continued),
-                    ("research", stored, False, False, None, False),
+                     got.predicted, got.continued, got.typed_park),
+                    ("research", stored, False, False, None, False, True),
                     (placed, stored))
 
     def test_a_keystroke_s_landing_elsewhere_is_read_as_before(self):
@@ -776,8 +777,9 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(scene.where(landing)[0], PREV)
         got = scene.decide([landing], PLAIN, typed=True,
                            origin=scene.suffix_start)
-        self.assertEqual((got.verb, got.flags, got.anomaly, got.predicted),
-                         ("research", Flags(case=True), False, True))
+        self.assertEqual((got.verb, got.flags, got.anomaly, got.predicted,
+                          got.typed_park),
+                         ("research", Flags(case=True), False, True, False))
 
     def test_a_space_on_the_host_space_tells_no_options(self):
         """What is left of rule 9: a re-search from the buffer's start

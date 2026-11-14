@@ -245,7 +245,11 @@ ctrl+f.
       2 to 4 times per query), each query searched, and the decisions log
       `C` landings with no `!`. Then the positive control the 2026-11-13
       run could not make: In Selection on, Find's and Find Prev's buttons,
-      and a toggle. **Working:** the line, once per press. **Log:** the
+      and a toggle. **Working:** the line per press, posted twice: at the
+      landing, and again by the press's own search. Not producible live so
+      far: on fa-isel2 (2026-11-14, 4215 and 4213) Sublime landed nowhere
+      with In Selection on (*"Unable to find … in selection"*), so the
+      line's true case stands on the harness's positive controls. **Log:** the
       `landing …` lines: a keystroke's reads `right after a keystroke; the
       current set, where find-as-you-type lands …` with `anomaly=False
       predicted=None`.

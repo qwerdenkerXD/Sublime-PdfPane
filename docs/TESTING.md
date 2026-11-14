@@ -307,10 +307,13 @@ behind the kinder version.
 - When Sublime reports a selection change is unmeasured, so the checks that
   depend on it run in every delivery mode: during the call that caused it,
   on the next tick, two ticks later, and applied late.
-- `findui_probe.py`'s FakeFind types the way the dev rig measured 4213 and
-  4215 typing (2026-11-13): the first letter searches from rule 1's origin
-  and lands in the prev set, every later one lands in the parked current
-  set. Its first version searched later letters from the previous hit,
+- `findui_probe.py`'s FakeFind types close to the way the dev rig measured
+  4213 and 4215 typing (2026-11-13 and -14): a first letter lands in the
+  prev set, and any change that leaves two characters or more lands in the
+  parked current set, a paste as the first change included. The fake keys
+  the park on a typed landing rather than on the length, so the row "a
+  paste as the first change" searches from the park itself. Its first
+  version searched later letters from the previous hit,
   never landed in the current set, and so kept green the line that said
   "the search stayed inside the selection" on every query typed in the
   editor. The rows "typed … / pasted …: a keystroke landed in the current

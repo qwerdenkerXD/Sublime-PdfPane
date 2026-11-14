@@ -1414,8 +1414,10 @@ def landed(view):
     # decoys.moved() sends a landing inside it to the suffix's start, and
     # Sublime moves its own points through a replace by diffing the text
     # (step 0, item 19). Measured where they land instead (the dev rig,
-    # 2026-11-13): in the current set, after the first letter, every time;
-    # decide() reads that as the keystroke's own, with `predicted` None.
+    # 2026-11-13): a first letter in the prev set, and any change that
+    # leaves two characters or more in the current set, a paste as the
+    # first change included; decide() reads that as the keystroke's own
+    # (`typed_park`).
     # The selection the find started from was ours; a caret at the current
     # set's end is what a closed panel leaves, and only from there does
     # Find Previous land on the current set's last copy without meaning
@@ -1583,11 +1585,10 @@ def landed(view):
         # R4 and R5).
         tab.rule1 = False
     # A landing in the current set says nothing about rule 1: In
-    # Selection's (`anomaly`), or a keystroke's own, which decide() reads
-    # with no anomaly and `predicted` None -- the only typed reading with no
-    # key's name behind it that has None there.
-    in_park = decoded.anomaly or (
-        typed and command is None and decoded.predicted is None)
+    # Selection's (`anomaly`), or a keystroke's own (`typed_park`, which
+    # decide() reads with no anomaly). A key's landing inside the typing
+    # window is neither, and spends the shot as before.
+    in_park = decoded.anomaly or decoded.typed_park
     if typed and tab.rule1 and not in_park:
         # The shot is spent only on a landing this can actually read. A
         # landing in the current set is never predicted BY CONSTRUCTION
@@ -1606,16 +1607,16 @@ def landed(view):
             # A landing in the parked current set never gets this far
             # (the guard above): it is never predicted BY CONSTRUCTION --
             # decoys._read returns predicted=False for that area whatever
-            # reproduced it, and a keystroke's own there has None -- and
-            # "In selection" makes such landings routinely. Step 6 decided
-            # on 2026-09-13 that they are no fallback signal (docs/PLAN.md,
-            # "A landing in the current set"); `decide` was changed then
-            # and this branch was not, so a keystroke with In Selection on
-            # sent the tab to the prompt (2026-09-23). It falls through to
-            # the current-set branch below, as a landing that was not
-            # typed already does -- and
-            # rule 1 stays armed, so if Sublime really is starting the
-            # typed search at the park's caret the NEXT keystroke says so.
+            # reproduced it, and a keystroke's own there is typed_park --
+            # and "In selection" makes such landings routinely. Step 6
+            # decided on 2026-09-13 that they are no fallback signal
+            # (docs/PLAN.md, "A landing in the current set"); `decide` was
+            # changed then and this branch was not, so a keystroke with In
+            # Selection on sent the tab to the prompt (2026-09-23). It
+            # falls through to the current-set branch below, as a landing
+            # that was not typed already does -- and rule 1 stays armed,
+            # so if Sublime really is starting the typed search at the
+            # park's caret the NEXT keystroke says so.
             view.set_viewport_position((0.0, view.viewport_position()[1]),
                                        False)
             fall_back(view, "a typed landing at %r, which rule 1's origin "

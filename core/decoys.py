@@ -135,7 +135,9 @@ DecoySet = collections.namedtuple("DecoySet", "start end variants")
 Where = collections.namedtuple("Where", "area name copy")
 
 Decoded = collections.namedtuple(
-    "Decoded", "verb flags stray anomaly reason predicted continued")
+    "Decoded",
+    "verb flags stray anomaly reason predicted continued typed_park",
+    defaults=(False,))
 Decoded.__doc__ = """What one landing means.
 
     verb       "next", "prev", "all" or "research"; None when stray
@@ -151,11 +153,14 @@ Decoded.__doc__ = """What one landing means.
                a landing away from where rule 1 predicts it (step 6); on a
                later one, whose start is unmeasured, it is only traced.
                None when not typed, when no single landing was read (Find
-               All), or for a typed landing in the current set, whose
-               start no rule models, so it can say nothing about rule 1.
+               All), or for a typed landing in the current set (typed_park).
     continued  decoded as a search going on from Sublime's own last hit
                (round 9), not from our park: for the self-check's log, since
                rounds 10 to 21 never showed one again
+    typed_park a keystroke's own landing in the current set, decoded as
+               typed with no key's name behind it (_typed_in_park): no
+               anomaly, and no start models it, so it says nothing about
+               rule 1 either. False everywhere else
 """
 
 
@@ -683,7 +688,8 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
     set, every keystroke's landing lies in the CURRENT set, In Selection
     off, typed at any pace, after ctrl+a or pasted. So a typed landing
     there is find-as-you-type's own: a re-search with the options kept, no
-    anomaly, and `predicted` None, since no start reproduces it.
+    anomaly, `predicted` None, since no start reproduces it, and
+    `typed_park` True.
     `caret` says the selection the search started from was a caret at the
     current set's end, what a closed panel leaves: a landing only "prev end"
     reproduces is then a plain step back, and In Selection's otherwise.
@@ -814,11 +820,14 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
 def _typed_in_park(stored):
     """A keystroke's landing in the current set: find-as-you-type's own.
 
-    Measured on 4213 and 4215 (the dev rig, 2026-11-13, job fa-isel): with
-    In Selection off, every keystroke after the first landed here, at a
-    human pace, in a burst, after ctrl+a and pasted. With it on, that run's
-    typing landed nowhere; a keystroke that landed here in his 2026-09-23
-    run was read as the option's. So the landing cannot tell the option,
+    Measured on 4213 and 4215 (the dev rig, 2026-11-13, job fa-isel; again
+    on 2026-11-14, fa-isel2): with In Selection off, a first letter lands
+    in the prev set, and any change that leaves two characters or more in
+    the field lands here -- typed at a human pace or in a burst, after
+    ctrl+a or not, or pasted, a paste as the first change after the panel
+    opened included. With it on, typing landed nowhere ("Unable to find
+    ... in selection"); a keystroke that landed here in his 2026-09-23 run
+    was read as the option's. So the landing cannot tell the option,
     and says nothing about rule 1 either: Sublime's start is a point it
     moved through our rewrite of the suffix (decide()), which nothing
     models, so `predicted` is None rather than a False no start could have
@@ -830,7 +839,7 @@ def _typed_in_park(stored):
     return Decoded("research", stored, False, False,
                    "right after a keystroke; the current set, where "
                    "find-as-you-type lands after the first letter, so the "
-                   "options stay", None, False)
+                   "options stay", None, False, typed_park=True)
 
 
 def _from_end(where, reproduced):
