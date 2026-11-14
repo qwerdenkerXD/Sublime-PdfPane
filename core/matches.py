@@ -254,6 +254,7 @@ class List:
         self.asked_under = None     # (Viewer, doc_gen) it was asked under
         self.notes = {}             # header notes: "tool", "stale"
         self.claimed = None         # the reads state the labels were drawn in
+        self.front_note = None      # the not-in-front line, on the foot
         self.header = ""
         self.generation = 0         # bumped by _reset: late answers check it
 
@@ -491,11 +492,22 @@ class List:
         panel = self.panel
         if self.foot_id is not None:
             panel.erase_phantom_by_id(self.foot_id)
+        note = "" if self.front_note is None else \
+            "<br>" + _escape(self.front_note)
         self.foot_id = panel.add_phantom(
             FOOT_KEY, sublime.Region(panel.size()),
-            '<body id="pdfpane-matches-foot"><span style="color: %s">%s'
-            '</span></body>' % (SOFT, _escape(self._foot_text())),
+            '<body id="pdfpane-matches-foot"><span style="color: %s">%s%s'
+            '</span></body>' % (SOFT, _escape(self._foot_text()), note),
             sublime.LAYOUT_BLOCK)
+
+    def _front(self, note):
+        """The not-in-front line on the status phantom too (section 1):
+        the status bar shows the PDF tab's key only while that tab is the
+        window's active view, and a tab covering it is not (review 3, 3).
+        None takes it down."""
+        if note != self.front_note:
+            self.front_note = note
+            self._foot()
 
     def _line(self, text):
         """A one-shot line on the PDF tab's own find key, which the status
@@ -571,9 +583,12 @@ class List:
             return
         if not _in_sight(view):
             # A view not in sight is never scrolled (C28): L13.
-            self._line("PdfPane: %s is not in front -- Enter brings it"
-                       % os.path.basename(self.path))
+            line = ("PdfPane: %s is not in front -- Enter brings it"
+                    % os.path.basename(self.path))
+            self._line(line)
+            self._front(line[len("PdfPane: "):])
             return
+        self._front(None)
         if self.anchor is None or self.anchor["viewer"] is not viewer \
                 or self.anchor["place"] is not place \
                 or self.anchor["doc_gen"] != viewer.doc_gen:
@@ -604,6 +619,7 @@ class List:
             self._take_anchor(viewer, place)    # TAB-8
         anchor, self.anchor = self.anchor, None
         self.previewed = False
+        self._front(None)
         place.push_history(anchor["anchor"])
         viewer.follow_hit(place, self.token, self.rows[index], self.query)
         self.last_row = index
@@ -1073,6 +1089,7 @@ class List:
         self.asked_under = None
         self.notes = {}
         self.claimed = None
+        self.front_note = None
         self.header = ""
         self.generation = 0
 

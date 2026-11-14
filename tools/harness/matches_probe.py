@@ -1911,6 +1911,32 @@ def _():
         s.close()
 
 
+@row("R3-3")
+def _():
+    """Review 3, 3: the PDF covered by another tab that is the window's
+    active view, the keyboard in the panel: the not-in-front line is on
+    the status phantom (the bar shows the covering tab's keys), and goes
+    when Enter brings the PDF forward. Revert: the line on the tab's key
+    only."""
+    s = Scene()
+    try:
+        other = PdfTab()
+        s.window.add(other)
+        s.focus(other)
+        s.focus(s.panel())
+        at_row(s, 2)
+        foot = s.panel().phantom_info[s.lst().foot_id][1]
+        check("R3-3 not in front: the line on the status phantom",
+              "fake doc.pdf is not in front -- Enter brings it" in foot,
+              re.sub(r"<[^>]+>", " ", foot))
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        foot = s.panel().phantom_info[s.lst().foot_id][1]
+        check("R3-3 Enter brought it forward: the line goes",
+              "not in front" not in foot, re.sub(r"<[^>]+>", " ", foot))
+    finally:
+        s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:
