@@ -481,7 +481,8 @@ job in flight — that is how the links race above was reproduced.
   <page, ', a space and non-ASCII, in a folder named with & (N1-N7),
   verify.pdf named with <page, read in a batch holding the page mutool
   stops at (N8, renderer._join_xml), a font
-  named `A&B"C<D` (F1), and a glyph mapped to U+FFFF, U+FFFE, a lone
+  named `A&B"C<D` (F1) and one holding mutool's own `" size="9">` and a
+  line end (F2), and a glyph mapped to U+FFFF, U+FFFE, a lone
   surrogate and U+0001 U+FFFF (G1-G4) say what the same pages set plainly
   say, with nothing unreadable, the band on "here" where the plain page has
   it, and the line as Copy hands it over finds its own page. Every one of

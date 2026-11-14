@@ -704,7 +704,10 @@ class TestWhatMutoolDoesNotEscape(unittest.TestCase):
         for name in ("Q&A.pdf", 'a & "b".pdf', 'x<page id="page9">.pdf',
                      "it's.pdf", "a b.pdf", "Größe – naïve.pdf",
                      "/home/u/R&D/<draft>.pdf", 'nl\n<page id="page7">.pdf',
-                     "a\">b.pdf", "&#xffff;.pdf"):
+                     "a\">b.pdf", "&#xffff;.pdf",
+                     # `">` inside the name, then markup: the path runs to
+                     # the `">` that ends the LINE, not the first one.
+                     'x">y&z.pdf', 'd">/a&b.pdf', 'x">y"<z.pdf'):
             data = self.doc(name)
             self.assertEqual(self.read(data), "hi!", repr(name))
             self.assertEqual(page_numbers(data), [1], repr(name))
@@ -727,7 +730,13 @@ class TestWhatMutoolDoesNotEscape(unittest.TestCase):
         mutool writes it unescaped too (measured on a /BaseFont of
         /A#26B#22C#3CD, see TestBrokenTextLayersAgainstMutool)."""
         for font in ('A&B"C<D', "AT&T", 'X" size="9', "two\nlines",
-                     '<page id="page4">'):
+                     '<page id="page4">',
+                     # A newline in the name, then markup: the cut has to
+                     # cross lines.
+                     "A\nB&C", 'A">\n<x&y',
+                     # The size attribute and a line end inside the name:
+                     # the cut runs to the one a <char> follows.
+                     'X" size="9">\n<&', 'X" size="9">\n</font>\n&'):
             data = self.doc(font=font)
             self.assertEqual(self.read(data), "hi!", repr(font))
             self.assertEqual(page_numbers(data), [1], repr(font))
@@ -772,6 +781,14 @@ class TestWhatMutoolDoesNotEscape(unittest.TestCase):
         self.assertFalse(pdftext._is_xml_char(0xFFFF))
         self.assertTrue(pdftext._is_xml_char(0x10FFFF))
 
+    def test_what_the_crafted_font_name_still_breaks(self):
+        """The one name the cut cannot tell from mutool's own markup -- see
+        _FONT_NAME. Pinned so that the limit is the one the comment names;
+        the page reads as unreadable, and the search says so."""
+        import xml.etree.ElementTree as ET
+        with self.assertRaises(ET.ParseError):
+            parse_xml(self.doc(font='X" size="9">\n<char &'))
+
     def test_an_escaped_reference_is_text(self):
         """"&amp;#xffff;" is the text "&#xffff;", which XML allows."""
         data = self.doc(c="&amp;#xffff;")
@@ -812,6 +829,27 @@ class TestBrokenTextLayersAgainstMutool(unittest.TestCase):
     def lines(self, pages):
         return [[(l.text, l.box, l.chars) for l in p.lines] + [p.blocks]
                 + [(p.width, p.height, p.unreadable)] for p in pages]
+
+    def test_the_cut_takes_the_names_and_nothing_else(self):
+        """A cut that ran past a name's end would take characters with it,
+        silently: here, on mutool's own output for every fixture page read,
+        it is exactly a removal of each name attribute, and every element
+        is still there."""
+        import re
+        fixtures = os.path.join(HERE, "fixtures")
+        for name, pages in (("slides.pdf", [1, 2, 3, 4]),
+                            ("inherited-box.pdf", list(range(1, 22))),
+                            ("rotated-and-large.pdf", list(range(105, 120))),
+                            ("verify.pdf", list(range(1, 69))),
+                            ("pictures.pdf", list(range(1, 34)))):
+            raw = MUPDF.stext(os.path.join(fixtures, name), pages, "xml",
+                              page_count=max(pages))
+            expected = re.sub(r'<font name="[^"<>&]*" size=', "<font size=",
+                              re.sub(r'<document name="[^"<>&]*">',
+                                     "<document>", raw))
+            self.assertEqual(pdftext.without_names(raw), expected, name)
+            self.assertEqual(pdftext.well_formed(raw), expected, name)
+            self.assertGreater(raw.count("<font name="), 0, name)
 
     def test_odd_file_names_read_as_the_plain_one(self):
         control = os.path.join(HERE, "fixtures", "slides.pdf")

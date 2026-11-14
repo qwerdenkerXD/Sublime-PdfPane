@@ -699,13 +699,23 @@ _PAGE_ID = re.compile(r'<page\b[^>]*\bid="page(\d+)"')
 # here, so both are cut out before the parse rather than repaired: there is
 # no reliable repair of a string whose closing quote may be inside it.
 #
-# Each runs to the `">` that ends its line, because mutool ends both tags
+# The path runs to the `">` that ends its line, because mutool ends the tag
 # with a newline and the rest of the document is escaped text -- so only a
-# name holding `">` and then a newline can still break it, which no Windows
-# file name can. A font keeps its size, the attribute mutool writes after
-# the name.
+# file name holding `">` and then a newline can still break it, which no
+# Windows file name can.
+#
+# A font's name runs to its `" size="N">` at the end of a line that a <char>
+# follows, because mutool opens a font only for the character it writes next
+# (measured on mutool 1.23.10: every <font> in the fixtures). Unlike a path,
+# a font's name is the PDF's to choose on every system, any byte but NUL, so
+# a crafted one holding `" size="1">`, a newline and "<char" can still break
+# its page; that page then reads as one whose text could not be read, and
+# the search says so (viewer._unreadable_note). The font keeps its size.
+# The suite holds the cut to the fixtures' output: it removes the names and
+# not one element.
 _DOCUMENT_NAME = re.compile(r'<document name=".*?">(?=\r?\n)', re.S)
-_FONT_NAME = re.compile(r'<font name=".*?" size="([^"]*)">(?=\r?\n)', re.S)
+_FONT_NAME = re.compile(
+    r'<font name=".*?" size="([^"]*)">(?=\r?\n<char\b)', re.S)
 
 
 def without_names(data):

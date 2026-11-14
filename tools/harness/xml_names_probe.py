@@ -16,6 +16,7 @@ set plainly: the same status line, the same hits, no page unreadable.
   N8     verify.pdf named with "<page", where page 69 is the one mutool
          stops at: the same pages read, the same one unreadable.
   F1     a font whose /BaseFont is "A&B"C<D" (mkpdf.mapped_glyph).
+  F2     a font whose name holds `" size="9">`, a line end and "<&".
   G1-G4  a glyph mapped to U+FFFF, U+FFFE, a lone surrogate, and U+0001
          U+FFFF: "needle" is found once, on page 2, its band where it is
          with a plain "A"; and the line as Copy hands it over, U+FFFD and
@@ -218,6 +219,15 @@ def run_glyphs():
     close(v)
     check("F1 a font named 'A&B\"C<D': as the control", got == plain,
           repr(got[0]))
+
+    # The name holds mutool's own end of the tag and a line end: the cut
+    # runs to the end a <char> follows.
+    view, v = open_tab(mapped("font2.pdf", "0041",
+                              "/X#22#20size#3D#229#22#3E#0A#3C#26"))
+    got = search(v, "needle")
+    close(v)
+    check("F2 a font named 'X\" size=\"9\">\\n<&': as the control",
+          got == plain, repr(got[0]))
 
     for row, utf16_hex in (("G1", "FFFF"), ("G2", "FFFE"), ("G3", "D800"),
                            ("G4", "0001FFFF")):
