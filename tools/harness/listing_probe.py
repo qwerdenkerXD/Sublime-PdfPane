@@ -437,31 +437,46 @@ def _():
     check("L7 a locked tab: Find All lists nothing and says what Find says",
           sub is None and line == search_line, repr(line))
     done_closing(v)
-    # (b) An XML-only failure: page 2's XML fails while its JSON reads.
+    # (b) An XML-only failure. The PDF written here, whose page 2 maps a
+    # glyph to U+FFFF, was one until master b4a6f3b made such XML parse
+    # (pdftext.well_formed): it reads now, and the list finds its needle.
     path = os.path.join(tempfile.mkdtemp(prefix="a ffff ", dir=TMP),
                         "ffff doc.pdf")
     write_ffff_pdf(path)
-    raw_json = REAL.stext(path, [2], "json", page_count=3)
-    raw_xml = REAL.stext(path, [2], "xml", page_count=3)
-    try:
-        pdftext.parse_xml(raw_xml)
-        xml_reads = True
-    except Exception:
-        xml_reads = False
-    json_text = pdftext.parse_json(raw_json)[0].lines[0].text
-    check("B4 (b) the PDF: page 2's JSON reads, its XML does not",
-          "needle" in json_text and not xml_reads, repr(json_text))
     view, v, backend = open_tab(path)
     try:
-        # Master's count said "no match for 'needle'" here and nothing of
-        # page 2 (recorded at ebd830b); the count went with step 3 (L17).
         sink, _sub = listed(v, "w1", "needle")
         settle(v, sink.finished, 20)
-        check("L21 real: the list's zero line names page 2",
-              sink.last.line == 'no match for "needle" in this document  '
-              "(page 2's text could not be read)", repr(sink.last.line))
+        check("B4 (b) since b4a6f3b the U+FFFF page reads: listed, nothing "
+              "unreadable", sink.last.line == "1 match on 1 page"
+              and [r.page for r in sink.rows] == [1], repr(sink.last.line))
     finally:
         done_closing(v)
+    # So the failure is made, as master's xml_names_probe X2 makes it: the
+    # real backend, but page 2's XML does not parse; its JSON reads.
+    view, v, backend = open_tab(path, FailingXml(REAL))
+    try:
+        sink, _sub = listed(v, "w1", "needle")
+        settle(v, sink.finished, 20)
+        check("L21 real: page 2's XML fails, the list's zero line names it",
+              sink.last.line == 'no match for "needle" in this document  '
+              "(page 2's text could not be read)" and 1 in v.search.failed,
+              repr(sink.last.line))
+    finally:
+        done_closing(v)
+
+
+class FailingXml(Counting):
+    """The real backend, every XML read holding page 2 answered with XML
+    that does not parse (xml_names_probe's X2)."""
+
+    def stext(self, path, pages, form="json", *a, **k):
+        if form == "xml" and 2 in list(pages):
+            self.calls["stext.xml"] += 1
+            return ('<document>\n<page id="page2" width="612" '
+                    'height="792">\n<block>&</block>\n</page>\n'
+                    '</document>\n')
+        return Counting.stext(self, path, pages, form, *a, **k)
 
 
 # ----------------------------------------------------------------------
@@ -1500,6 +1515,29 @@ def _():
         V._LIST_HEIRS.clear()
         if os.path.exists(path + ".away"):
             os.replace(path + ".away", path)
+        done_closing(v)
+
+
+@row("M-R1")
+def _():
+    """Master's race R1 (xml-fix review), against the list: a late failure
+    for a page already in session.failed, after the list finished. Master's
+    walk line is overwritten by "the text of page N could not be read --
+    searching the rest"; the list's own status is not: it is said only when
+    it changes, and the page was already in its note. A pin, not a fix."""
+    backend = FakeBackend(needles={1: 1, 5: 2, 8: 1}, xml_fails={5})
+    v = fake_tab(12, backend)
+    try:
+        sink, _sub = listed(v, "w1", "needle")
+        settle(v, sink.finished, 20)
+        said = list(sink.statuses)
+        v._deliver_hits([5], None, "a late failure")
+        pump(v, 0.2)
+        check("M-R1 a late failure of a failed page: the list says nothing "
+              "new, its line still names the page",
+              sink.statuses == said and "(page 6's text could not be read)"
+              in sink.last.line, repr(sink.last.line))
+    finally:
         done_closing(v)
 
 

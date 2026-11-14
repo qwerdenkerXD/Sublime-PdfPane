@@ -711,10 +711,9 @@ def _():
     verify.pdf's ligatures and accents. Revert: the outline's offset not
     counting the label's padding."""
     path = os.path.join(tempfile.mkdtemp(prefix="a real ", dir=TMP),
-                        "verify doc.pdf")
-    # Not a name with & or ": mutool writes the file's name into its XML
-    # unescaped, and no page of such a PDF parses -- master's search too
-    # (reported with step 3, not this row's).
+                        "verify & \"doc\".pdf")
+    # A name with & and ": mutool writes it into its XML unescaped, which
+    # master's search reads since b4a6f3b (pdftext.well_formed).
     shutil.copy(VERIFY, path)
     window = FakeWindow()
     view = PdfTab()

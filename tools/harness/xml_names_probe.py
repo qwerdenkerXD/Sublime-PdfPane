@@ -195,7 +195,7 @@ def run_names():
         except Exception as e:
             return repr(e)
         return {page: (len(hits), rects)
-                for page, (_width, hits, rects) in read.items()}
+                for page, (_width, hits, rects, *_snippets) in read.items()}
 
     view, v = open_tab(place("plain", "verify.pdf", VERIFY))
     expected = search(v, "the")
