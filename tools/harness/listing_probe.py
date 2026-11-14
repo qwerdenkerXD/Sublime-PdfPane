@@ -468,6 +468,42 @@ def _():
 # The rows
 # ----------------------------------------------------------------------
 
+@row("F1")
+def _():
+    """Review 2, F1: a plugin reload (shutdown closes every Viewer) does not
+    tell the lists their PDF was closed: a list still reading stops with
+    C41's line, a finished one is told nothing. Revert: the retired branch
+    removed (each is told CLOSED)."""
+    done_backend = FakeBackend(needles={1: 1})
+    a = fake_tab(6, done_backend)
+    gate = threading.Event()
+    reading_backend = FakeBackend(needles={p: 1 for p in range(30)})
+    reading_backend.xml_gate = gate
+    b = fake_tab(30, reading_backend)
+    try:
+        done_sink, _sub = listed(a, "f1 a", "needle")
+        settle(a, done_sink.finished, 10)
+        said_before = len(done_sink.statuses)
+        reading_sink, _sub = listed(b, "f1 b", "needle")
+        pump(b, 0.2)
+        V.shutdown()
+        gate.set()
+        check("F1 a plugin reload: a finished list is told nothing",
+              len(done_sink.statuses) == said_before,
+              repr(done_sink.statuses[said_before:]))
+        check("F1 a reading list stops with C41's line, never 'closed'",
+              reading_sink.last.state == listing.STOPPED
+              and reading_sink.last.line.startswith("stopped at page 1: "
+                                                    "PdfPane was reloaded")
+              and reading_sink.last.line.endswith("Find All again to finish "
+                                                  "it"),
+              repr(reading_sink.last.line))
+    finally:
+        V.sublime.retired = False
+        done_closing(a)
+        done_closing(b)
+
+
 @row("L4")
 def _():
     """Zero matches: "... in this document", and the note on pages whose

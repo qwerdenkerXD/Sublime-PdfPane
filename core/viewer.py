@@ -7815,6 +7815,21 @@ class Viewer:
         subs = list(self._lists.values())
         self._lists = {}
         self._list_refresh()
+        if sublime.retired:
+            # A plugin reload (review 2, F1): the PDF is not closed, and the
+            # next generation carries the lists (C34, C41). A list still
+            # reading stops with how to finish it; a finished one is told
+            # nothing.
+            facts = self._list_facts()
+            for sub in subs:
+                if sub.reading:
+                    sub.stopped = listing.RELOADED
+                    sub.said = listing.status(sub, None, facts)
+                    try:
+                        sub.sink.list_status(sub.said)
+                    except Exception:
+                        traceback.print_exc()
+            return
         if self._list_heir() is not None:
             facts = self._list_facts()
             for sub in subs:
