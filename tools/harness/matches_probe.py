@@ -1937,6 +1937,30 @@ def _():
         s.close()
 
 
+@row("R3-4")
+def _():
+    """Review 3, 4: re-listed while shown, the caret to be kept on row 40;
+    he moves to row 2 before row 40 is listed again: his move stands.
+    Revert: the keep kept past his move (the caret thrown to row 40)."""
+    s = Scene(needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        lst = s.lst()
+        s.focus(s.panel())
+        at_row(s, 40)
+        s.backend.delay = 0.03
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        settle(s.v, lambda: 3 < len(lst.rows) < 30, 20)
+        at_row(s, 2)
+        mine = s.panel().caret_line()
+        settle(s.v, s.finished, 30)
+        check("R3-4 his own row change is not undone by the re-list",
+              s.panel().caret_line() == mine and s.finished(),
+              "line %d -> %d" % (mine, s.panel().caret_line()))
+    finally:
+        s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:

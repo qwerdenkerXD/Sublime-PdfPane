@@ -549,6 +549,9 @@ class List:
         if index == self.last_row:
             return
         self.last_row = index
+        # His own row change: a re-list's caret restore still owed would
+        # undo it (review 3, 4).
+        self.keep = None
         if index is not None:
             self.preview(index)
 
