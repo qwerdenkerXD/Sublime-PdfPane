@@ -20,6 +20,9 @@ set plainly: the same status line, the same hits, no page unreadable.
          U+FFFF: "needle" is found once, on page 2, its band where it is
          with a plain "A"; and the line as Copy hands it over, U+FFFD and
          all, finds its own page too.
+  X1-X3  page 2's XML read fails (a timeout, XML that does not parse, a
+         page number that does not pair): the walk's and the count's
+         "no match" name page 2 (viewer._unreadable_note).
 
 Revert pdftext.well_formed (parse_xml back to ET.fromstring(data)) and
 N1-N8, F1 and G1-G4 fail; revert the squash() change alone and G1-G4's
@@ -88,13 +91,13 @@ class Tab(BufferView):
     def assign_syntax(self, syntax): pass
 
 
-def open_tab(path):
+def open_tab(path, backend=REAL):
     view = Tab(path)
     view.extent = (900.0, 60000.0)
     view.settings().set("pdf_pane", True)
     view.settings().set("pdf_pane_path", path)
     view.settings().set("pdf_pane_view", True)
-    v = V.Viewer(view, path, REAL)
+    v = V.Viewer(view, path, backend)
     V.VIEWERS[view.id()] = v
     v.start()
     if not settle(lambda: v.layout is not None):
@@ -245,8 +248,58 @@ def run_glyphs():
         close(v)
 
 
+class FailingXml:
+    """The real backend, except that every XML read holding page 2 fails
+    the way `mode` says: mutool's timeout, XML that does not parse, or a
+    page whose number does not pair (_read_hits refuses the batch)."""
+
+    def __init__(self, real, mode):
+        self.real, self.mode = real, mode
+
+    def stext(self, pdf, pages, form="json", page_count=None, password=None):
+        pages = list(pages)
+        if form == "xml" and 2 in pages:
+            if self.mode == "timeout":
+                raise R.RendererError("mutool timed out after 120 s")
+            if self.mode == "parse":
+                return ('<document>\n<page id="page2" width="612" '
+                        'height="792">\n<block>&</block>\n</page>\n'
+                        '</document>\n')
+            return ('<document>\n<page width="612" height="792">\n'
+                    '</page>\n</document>\n')
+        return self.real.stext(pdf, pages, form, page_count=page_count,
+                               password=password)
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+def run_failed_reads():
+    """X1-X3: a candidate page whose XML read fails. Its hit is lost, and
+    the walk's and the count's last line have to say which page that was,
+    as they say it for a page the index could not read. Revert: the note
+    reads unreadable_pages alone, and both lines say a bare "no match"."""
+    path = mapped("failing.pdf", "0041")
+    for row, mode in (("X1", "timeout"), ("X2", "parse"), ("X3", "pairing")):
+        view, v = open_tab(path, FailingXml(REAL, mode))
+        v.start_search("needle", page=0)
+        settle(lambda: v._pending_step is None)
+        walk = view._st.get("pdfpane_find") or ""
+        v.count_all()
+        settle(lambda: not v._counting)
+        count = view._st.get("pdfpane_find") or ""
+        failed = sorted(v.search.failed)
+        close(v)
+        check("%s %s: page 2 failed, its hit lost" % (row, mode),
+              failed == [1], repr(failed))
+        for kind, line in (("walk", walk), ("count", count)):
+            check("%s %s: the %s's line names page 2" % (row, mode, kind),
+                  "no match for 'needle'" in line
+                  and "page 2's text could not be read" in line, repr(line))
+
+
 try:
-    for part in (run_names, run_glyphs):
+    for part in (run_names, run_glyphs, run_failed_reads):
         try:
             part()
         except Exception as e:

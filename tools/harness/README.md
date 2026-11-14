@@ -485,7 +485,10 @@ job in flight — that is how the links race above was reproduced.
   surrogate and U+0001 U+FFFF (G1-G4) say what the same pages set plainly
   say, with nothing unreadable, the band on "here" where the plain page has
   it, and the line as Copy hands it over finds its own page. Every one of
-  those pages was unreadable until 2026-11-14 (pdftext.well_formed).
+  those pages was unreadable until 2026-11-14 (pdftext.well_formed). And
+  when page 2's XML read fails (a timeout, XML that does not parse, a page
+  number that does not pair: X1-X3), the walk's and the count's "no match"
+  name the page, where they used to say nothing about it.
 
 ## Why this is not in `tests/`
 

@@ -7527,12 +7527,12 @@ class Viewer:
         if not total:
             return self._set_search_status("PdfPane: no match for %r"
                                            % session.query
-                                           + self._unreadable_note())
+                                           + self._unreadable_note(session))
         return self._set_search_status(
             "PdfPane: %r -- %d match%s on %d page%s"
             % (session.query, total, "" if total == 1 else "es",
                pages, "" if pages == 1 else "s")
-            + self._unreadable_note())
+            + self._unreadable_note(session))
 
     def _resume_step(self):
         """Re-enter the walk only if one is actually outstanding.
@@ -7621,7 +7621,7 @@ class Viewer:
                 "it cannot be searched")
         return self._set_search_status("PdfPane: no match for %r"
                                        % session.query
-                                       + self._unreadable_note())
+                                       + self._unreadable_note(session))
 
     def _find_stopped(self, page):
         """A walk that needs pages it cannot read in the declined state says
@@ -7634,7 +7634,7 @@ class Viewer:
             self.path, (page if page is not None else 0) + 1,
             self.n_pages()))
 
-    def _unreadable_note(self):
+    def _unreadable_note(self, session=None):
         """What a search admits to about pages whose text could not be read.
 
         Bounded, because it shares one status line with the answer: one page
@@ -7643,8 +7643,17 @@ class Viewer:
         bar". Said only where the missing pages could change the answer, a
         "no match" or a total, never on a hit, where the reader has already
         found what they were looking for.
+
+        Two kinds, one note: the pages the index could not read
+        (unreadable_pages), and the candidates of `session` whose XML could
+        not be read (session.failed) -- a parse error, a page count that
+        did not pair, mutool's own error or its timeout. Until 2026-11-14
+        only the first were named, so a search whose every hit sat on a
+        page of the second kind ended on a bare "no match".
         """
-        pages = sorted(page + 1 for page in self.unreadable_pages)
+        failed = session.failed if session is not None else ()
+        pages = sorted(page + 1
+                       for page in set(self.unreadable_pages) | set(failed))
         if not pages:
             return ""
         if len(pages) == 1:
