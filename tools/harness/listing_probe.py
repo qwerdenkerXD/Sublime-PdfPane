@@ -677,8 +677,12 @@ def _():
               and sink.last.line == "7 matches on 4 pages",
               "%s %r" % ([(r.page, r.ordinal) for r in sink.rows],
                          sink.last.line))
-        check("L5 the out-of-order chunk: the frontier's first, the screen's "
-              "next", backend.json_reads()[:2] == [0, CHUNK * 3],
+        # Either chunk may be read first: the search's step and the list
+        # both ask, and which the worker takes first is the threads' race
+        # (review 2, F6: fixed, this failed 5 runs of 5 alone). Out of
+        # order either way: the screen's chunk before chunks 1 and 2.
+        check("L5 the out-of-order chunk: the frontier's and the screen's "
+              "first", sorted(backend.json_reads()[:2]) == [0, CHUNK * 3],
               str(backend.json_reads()))
     finally:
         done_closing(v)
