@@ -2529,6 +2529,98 @@ def _():
         s.close()
 
 
+def label_of(lst, v, index=0):
+    """Row `index`'s link as drawn outside `claimed` (the declined state),
+    where its label says `(build of ...)`: a found source planted."""
+    lst.sources[index] = ("source", os.path.join(TMP, "ch 1", "trees.tex"),
+                          12, 1, False)
+    real = v.reading_state
+    v.reading_state = lambda: "changed"
+    try:
+        return lst.link_html(index)
+    finally:
+        v.reading_state = real
+
+
+def listed_now(s, query, flags=pdftext.PLAIN):
+    """Find All for `query` with `flags` from the PDF tab: the List."""
+    field(s.window, query)
+    F._state(s.window).options = flags
+    s.v.start_search(query, flags)
+    settle(s.v, lambda: s.v._pending_step is None, 5)
+    s.focus(s.view)
+    F.act(s.window, "all")
+    settle(s.v, s.finished, 20)
+    return s.lst()
+
+
+@row("I7")
+def _():
+    """The label after our own save (ID-1): the links of a list that
+    existed at the save, of one created after it (another word, a toggled
+    flag) and after a FreeText save (not text-kept) all say the build's
+    time, not the save's; after a re-list because the PDF changed, the new
+    build's. [the attack's id_built.py: build 15:12, save 16:12.] The
+    resumed list's arm is I11. Revert: creation reading the claim's mtime
+    again -> the new list says the save's time."""
+    s = Scene()
+    try:
+        build = s.v.claim[0]
+        want = "(build of %s)" % M._when(build)
+        before = s.lst()
+        our_save(s.v)
+        saved = "(build of %s)" % M._when(s.v.claim[0])
+        labels = {"at the save": label_of(before, s.v)}
+        labels["another word"] = label_of(listed_now(s, "hay"), s.v)
+        labels["a toggled flag"] = label_of(
+            listed_now(s, "needle", pdftext.Flags(case=True)), s.v)
+        st = os.stat(s.v.path)
+        later = st.st_mtime_ns + 60 * 10 ** 9
+        os.utime(s.v.path, ns=(later, later))
+        s.v._claim(os.stat(s.v.path), by_save=True, text_kept=False)
+        labels["after a FreeText save"] = label_of(
+            listed_now(s, "needle"), s.v)
+        bad = {k: v for k, v in labels.items() if want not in v}
+        check("I7 every list after our save labels the build's time",
+              not bad and saved != want, "want %s, not %s: %r"
+              % (want, saved, bad))
+        s.window.panel = M.PANEL            # shown: a change re-lists it
+        lst = s.lst()
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        settle(s.v, s.finished, 20)
+        check("I7 a re-list after the PDF changed: the new build's time",
+              s.lst() is lst and lst.identity.built == s.v.claim[0]
+              and lst.identity.built != build,
+              "%s vs claim %s" % (lst.identity.built, s.v.claim[0]))
+    finally:
+        field(s.window, "needle")
+        F._state(s.window).options = pdftext.PLAIN
+        s.close()
+
+
+@row("I18")
+def _():
+    """No claim (the file gone, _claim(None)): a list created then has
+    built None and draws no `(build of ...)` label; nothing raises.
+    Revert: `built` taken whatever the claim -> a label on rows of no
+    file's build."""
+    s = Scene(press=False)
+    try:
+        s.v._claim(None)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        pump(s.v, 0.3)
+        lst = s.lst()
+        html_ = label_of(lst, s.v) if lst is not None else ""
+        check("I18 no claim: built None, no build label",
+              lst is not None and lst.identity.claim is None
+              and lst.identity.built is None and "(build of" not in html_
+              and "trees.tex:12" in html_, repr(lst and lst.identity.built))
+    finally:
+        s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:

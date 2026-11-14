@@ -1365,6 +1365,8 @@ def _():
     path = copy_of("handed over.pdf")
     view, v, _backend = open_tab(path)
     heir_viewer = None
+    saved = V._backend
+    V._backend = Counting()             # the heir's maker finds a renderer
     try:
         sink, _sub = listed(v, "w1", "the")
         settle(v, sink.finished, 30)
@@ -1403,9 +1405,114 @@ def _():
         again, _sub = heir_viewer.list_open("w1", sink)
         check("I5 Find All makes it live", heir_viewer.list_live("w1"), "")
     finally:
+        V._backend = saved
         if heir_viewer is not None:
             done_closing(heir_viewer)
         done_closing(v)
+
+
+def our_save(v, minutes=60):
+    """Our own text-free save of his marks, `minutes` after the build."""
+    st = os.stat(v.path)
+    later = st.st_mtime_ns + minutes * 60 * 10 ** 9
+    os.utime(v.path, ns=(later, later))
+    v._claim(os.stat(v.path), by_save=True, text_kept=True)
+
+
+@row("I16")
+def _():
+    """The heir of a hand-over gets the Viewer's build time: after a marks
+    save, a list created on the heir says the build's time, not the save's.
+    Revert: `pdf_pane_built` not among the hand-over's keys -> the heir's
+    new lists say the save's time."""
+    path = copy_of("heir after a save.pdf")
+    view, v, _backend = open_tab(path)
+    heir_viewer = None
+    saved = V._backend
+    V._backend = Counting()             # the heir's maker finds a renderer
+    try:
+        build = v.built_ns
+        our_save(v)
+        heir = view.clone()
+        heir.extent = (900.0, 60000.0)
+        sublime.made(heir)
+        P.PdfPaneListener().on_pre_close(view)
+        view.close()
+        heir_viewer = V.for_view(heir)
+        settle(v, lambda: heir_viewer is not None
+               and heir_viewer.layout is not None, 30)
+        pump(v, 0.2)
+        sink, _sub = listed(heir_viewer, "w2", "the")
+        check("I16 the heir keeps the build's time; its new list says it",
+              build == v.claim[0] - 3600 * 10 ** 9
+              and heir_viewer.built_ns == build
+              and sink.identity.built == build
+              and heir_viewer.claim[0] != build,
+              "build %s heir %s list %s" % (build, heir_viewer.built_ns,
+                                            sink.identity.built))
+    finally:
+        V._backend = saved
+        if heir_viewer is not None:
+            done_closing(heir_viewer)
+        done_closing(v)
+
+
+def restarted(view, path):
+    """A restart: a new view with the keys the session kept, and a new
+    Viewer that reads the file (no carry)."""
+    kept = {key: view.settings().get(key) for key in (
+        "pdf_pane", "pdf_pane_path", "pdf_pane_view", "pdf_pane_identity",
+        "pdf_pane_built")}
+    again = Tab(path)
+    again.extent = (900.0, 60000.0)
+    for key, value in kept.items():
+        if value is not None:
+            again.settings().set(key, value)
+    sublime.made(again)
+    v = V.Viewer(again, path, Counting())
+    V.VIEWERS[again.id()] = v
+    v.start()
+    if not settle(v, lambda: v.layout is not None):
+        raise RuntimeError("load: %s" % path)
+    settle(v, lambda: v.index_state == "complete", 30)
+    return again, v
+
+
+@row("I17")
+def _():
+    """A restart: `pdf_pane_built` (digits) is read while
+    `pdf_pane_identity` still matches the file, so a list created after
+    the restart says the build's time; the file rebuilt while closed, the
+    claim's mtime. Revert: `pdf_pane_built` not stored -> after a save and
+    a restart every new list says the save's time."""
+    path = copy_of("restarted.pdf")
+    view, v, _backend = open_tab(path)
+    viewers = [v]
+    try:
+        build = v.built_ns
+        our_save(v)
+        stored = view.settings().get("pdf_pane_built")
+        check("I17 kept as digits beside the identity",
+              stored == str(build), repr(stored))
+        done_closing(v)
+        again, v2 = restarted(view, path)
+        viewers.append(v2)
+        sink, _sub = listed(v2, "w1", "the")
+        check("I17 after a restart: the build's time",
+              v2.built_ns == build and sink.identity.built == build
+              and v2.claim[0] != build,
+              "%s / %s vs build %s" % (v2.built_ns, sink.identity.built,
+                                       build))
+        done_closing(v2)
+        rebuilt = os.stat(path).st_mtime_ns + 7200 * 10 ** 9
+        os.utime(path, ns=(rebuilt, rebuilt))
+        _third, v3 = restarted(again, path)
+        viewers.append(v3)
+        check("I17 the file rebuilt while closed: the claim's mtime",
+              v3.built_ns == rebuilt, "%s vs %s" % (v3.built_ns, rebuilt))
+    finally:
+        for each in viewers:
+            done_closing(each)
 
 
 @row("L23")

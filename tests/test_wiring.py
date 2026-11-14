@@ -3968,12 +3968,13 @@ class TestTheHandOff(unittest.TestCase):
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "serial", "op", "text", "base",
                  "stale"]},
-        # Find All's panel lists cross, every unload (find-all C34, L16).
+        # Find All's panel lists cross, every unload (find-all C34, L16);
+        # and the build's time (find-all 0.1, ID-1).
         3: {
         "parts": ["views", "closed", "matches", "kept", "fallback",
                   "reading", "backend"],
         "tab": ["path", "undone", "made", "unfit", "boxes", "stamp",
-                "claim", "claim_gen", "disk",
+                "claim", "claim_gen", "disk", "built",
                 "password_needed", "renderer", "query", "flags"],
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
@@ -4074,13 +4075,15 @@ class TestTheHandOff(unittest.TestCase):
         """C-5': the carried boxes, read again when renderer.py differs (the
         renderer arm); the declined-reload rule's carry (v5 0.1, A4): the
         claim, its counter and the state, so a file that is not the claim is
-        decided by poll's tick like any change."""
+        decided by poll's tick like any change; and the build's time
+        (find-all 0.1, ID-1)."""
         start = _code(self.VIEWER["Viewer._start_carried"])
         self.assertNotIn("geometry", start)
         for part in ("claim = stamp or carried.get('claim')",
                      "claim_gen = int(carried.get('claim_gen') or 0)",
                      "state = carried.get('disk')",
-                     "carried=(claim_gen, claim, state)",
+                     "built = _built_of_text(carried.get('built'))",
+                     "carried=(claim_gen, claim, state, built)",
                      "RENDERER_STAMP is None",
                      "carried.get('renderer') != RENDERER_STAMP",
                      "self._renderer_stale = True"):

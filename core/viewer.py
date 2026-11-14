@@ -2104,6 +2104,13 @@ class Viewer:
         # tab can be followed: recorded at every claim, and at start(). See
         # follow_rename.
         self.identity = None
+        # The time of the build the document's text and its SyncTeX data
+        # come from, mtime_ns (find-all 0.1, ID-1): what a Find All link's
+        # `(build of ...)` says and what a sidecar is stale against.
+        # Our own saves never move it; `_built_claim` is the claim it is
+        # known to hold for (_keep_built).
+        self.built_ns = None
+        self._built_claim = None
         self.warning = ""
         self.last_extent = None
         self.last_layout = None
@@ -2365,6 +2372,15 @@ class Viewer:
         # claim with, read before anything here claims (0.5).
         self._stored_identity = savenet.identity_of_text(
             settings.get("pdf_pane_identity"))
+        # The build's time the same record kept (find-all 0.1, ID-1): it
+        # holds while the file is the one recorded -- a restart, a
+        # hand-over (the heir takes both keys), an adoption -- which the
+        # first claim decides (_keep_built).
+        built = _built_of_text(settings.get("pdf_pane_built"))
+        stored = self._stored_identity
+        if built is not None and stored is not None:
+            self.built_ns = built
+            self._built_claim = (stored[3], stored[2])
         # A Viewer's birth: a hot-exit-restored declined setting never
         # outlives a restart (v4 0.4). A carried declined tab sets it again.
         settings.erase("pdf_pane_disk_changed")
@@ -2444,9 +2460,10 @@ class Viewer:
         except (TypeError, ValueError):
             claim_gen = 0
         state = carried.get("disk")
+        built = _built_of_text(carried.get("built"))
         self._loaded(self.generation, boxes, "", None, False, on_ready,
                      on_error, stamp, None,
-                     carried=(claim_gen, claim, state))
+                     carried=(claim_gen, claim, state, built))
         if RENDERER_STAMP is None \
                 or carried.get("renderer") != RENDERER_STAMP:
             self._renderer_stale = True
@@ -2681,6 +2698,7 @@ class Viewer:
         claim = _state_of(st)
         before = self.version[1]
         self.version = (self.version[0] + 1, claim)
+        self._keep_built(claim, by_save)
         if by_save and text_kept:
             # Our own save of his marks: the text is the one every list
             # read, so their rows stay valid on the new claim.
@@ -2706,6 +2724,9 @@ class Viewer:
                     self.view.settings().set(
                         "pdf_pane_identity",
                         savenet.identity_text(self.identity))
+                    if self.built_ns is not None:
+                        self.view.settings().set("pdf_pane_built",
+                                                 str(int(self.built_ns)))
             except Exception as e:
                 print("PdfPane: could not keep the identity of %s on its "
                       "tab (%s)" % (os.path.basename(self.path), e))
@@ -2713,11 +2734,31 @@ class Viewer:
         self._enter(declined.CLAIMED if claim is not None
                     else declined.GONE, claim)
 
-    def _claim_carried(self, claim_gen, claim, state):
+    def _keep_built(self, claim, by_save):
+        """The build's time across the claim `claim` (find-all 0.1, ID-1):
+        our own save (`by_save`, text kept or not -- a FreeText save is no
+        build either) never moves it; another claim of the file it is
+        known to hold for keeps it (a Reload of the unchanged file, and a
+        restart's or an heir's first claim of the file the stored record
+        names); any other claim is a build of its own, at its mtime. No
+        claim (the file gone) leaves it, and a list made then has none."""
+        if claim is None:
+            return
+        if self.built_ns is None or (not by_save
+                                     and claim != self._built_claim):
+            self.built_ns = claim[0]
+        self._built_claim = claim
+
+    def _claim_carried(self, claim_gen, claim, state, built=None):
         """The claim of the generation before this one, its counter and its
         state (v5 0.1): declined stays declined; anything else is claimed on
-        the carried claim, and poll's tick decides a file that is not it."""
+        the carried claim, and poll's tick decides a file that is not it.
+        `built`, the build's time it carried (find-all 0.1, ID-1)."""
         self.version = (max(claim_gen, self.version[0]), claim)
+        if built is not None and claim is not None:
+            self.built_ns, self._built_claim = built, claim
+        else:
+            self._keep_built(claim, False)
         if self.identity is None and self._stored_identity is not None:
             self.identity = self._stored_identity
         if state == declined.CHANGED and claim is not None:
@@ -7572,7 +7613,7 @@ class Viewer:
         claim = self.claim
         return listing.Identity(
             self.view.buffer_id(), self.path, claim,
-            claim[0] if claim is not None else None,
+            self.built_ns if claim is not None else None,
             self, self.doc_gen, self.search_gen,
             session.query if session is not None else None,
             session.flags if session is not None else None)
@@ -10719,7 +10760,7 @@ SAVE_STATUS = "pdfpane_save"
 # What a clone takes from the original closing on it, besides the keys and
 # the marks.
 _HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert",
-           "pdf_pane_identity", "pdf_pane_saveas_copy",
+           "pdf_pane_identity", "pdf_pane_built", "pdf_pane_saveas_copy",
            "pdf_pane_saveas_kept", "pdf_pane_warned")
 
 
@@ -11379,6 +11420,16 @@ def clear_save_status(view):
     for other in buffer_views(view):
         other.erase_status(SAVE_STATUS)
         other.settings().erase("pdf_pane_save_reason")
+
+
+def _built_of_text(value):
+    """A build's time as `pdf_pane_built` keeps it, decimal digits
+    (savenet.identity_text's rule: past 2**53), or as the carry keeps it,
+    an int, read back; None for anything else."""
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def own_name(view, name, path):
@@ -12564,6 +12615,8 @@ _CARRY = (
     ("claim", lambda v: list(v.claim) if v.claim is not None else None),
     ("claim_gen", lambda v: v.claim_gen),
     ("disk", lambda v: v.disk[0]),
+    # The build's time (find-all 0.1, ID-1).
+    ("built", lambda v: v.built_ns),
     ("password_needed", lambda v: v.password is not None),
     ("renderer", lambda v: RENDERER_STAMP),
     ("query", lambda v: v.search.query if v.search is not None
