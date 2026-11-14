@@ -2727,6 +2727,49 @@ class TestSnippet(unittest.TestCase):
             self.assertEqual([pdftext.snippet(page, hit) for hit in hits],
                              self.unwindowed(page, hits), size)
 
+    def test_a_window_of_decomposed_letters_grows_until_it_holds_a_row(self):
+        """Review 1, F1: three code points a letter (a, U+0323, U+0302)
+        export to one, so 180 of them made 60 characters: the row for
+        "end" began with two bare marks and no cut, and the row for
+        "start" ended in a letter without its circumflex."""
+        letter = "a\u0323\u0302"
+        self.assertEqual(len(for_export(letter)), 1)
+        line = "start " + (letter * 100 + " ") * 4 + " end"
+        page = self.page([line])
+        for query in ("end", "start"):
+            hits = search_page(page, query, 0)
+            rows = [pdftext.snippet(page, hit) for hit in hits]
+            self.assertEqual(rows, self.unwindowed(page, hits), query)
+            for text, start, end in rows:
+                self.assertFalse(unicodedata.combining(text[0]), query)
+                self.assertEqual(for_export(text), text, query)
+                self.assertEqual(text[start:end], query)
+        row = self.only(page, "end")
+        self.assertTrue(row[0].startswith("\u2026"), row)
+        self.assertTrue(self.only(page, "start")[0].endswith("\u2026"))
+
+    def test_a_line_of_spaced_letters_exports_a_window_not_the_line(self):
+        """Review 1, F2: a window mostly whitespace fell back to squeezing
+        the whole line, per hit: 15 s for the 10,000 hits of a 100,000-
+        character line. The window doubles instead, as far as a row needs."""
+        line = ("a" + " " * 9) * 10000 + "a"
+        page = self.page([line])
+        hits = search_page(page, "a", 0)
+        squeezed = []
+        real = pdftext._WHITESPACE
+
+        class Counting:
+            def sub(self, repl, text):
+                squeezed.append(len(text))
+                return real.sub(repl, text)
+        pdftext._WHITESPACE = Counting()
+        try:
+            rows = [pdftext.snippet(page, hit) for hit in hits[::500]]
+        finally:
+            pdftext._WHITESPACE = real
+        self.assertLessEqual(max(squeezed), 8 * pdftext.SNIPPET_REACH)
+        self.assertEqual(rows, self.unwindowed(page, hits[::500]))
+
     def test_the_page_is_not_changed(self):
         page = self.page(["Aliquam eget pu-", "rus sed diam"])
         texts = [l.text for l in page.lines]

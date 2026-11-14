@@ -1560,7 +1560,7 @@ def scale_rects(rects, page_width, target_width_px, pad=0.0):
 SNIPPET_WIDTH = 90      # characters of text, not counting a cut's "…"
 SNIPPET_BEFORE = 30     # at most this much of it before the match
 SNIPPET_SHORT = 40      # a line shorter than this borrows its neighbours
-SNIPPET_REACH = 2 * SNIPPET_WIDTH   # what is exported on either side
+SNIPPET_REACH = 2 * SNIPPET_WIDTH   # the first window either side
 ELLIPSIS = "\u2026"
 
 
@@ -1609,16 +1609,14 @@ def snippet(page, hit):
         start -= 1
     while end < len(text) and _one_glyph(text, end - 1):
         end += 1
-    before = _squeezed(text[:start], near_end=True).lstrip()
-    match = _WHITESPACE.sub(" ", text[start:end])
-    after = _squeezed(text[end:], near_end=False).rstrip()
+    before = _side(text[:start], near_end=True).lstrip()
+    match = for_export(_WHITESPACE.sub(" ", text[start:end]))
+    after = _side(text[end:], near_end=False).rstrip()
     # A run of whitespace across the match's edge is one space, the match's.
     if match[:1] == " " and before[-1:] == " ":
         before = before[:-1]
     if match[-1:] == " " and after[:1] == " ":
         after = after[1:]
-    before, match, after = for_export(before), for_export(match), \
-        for_export(after)
 
     head = tail = ""
     if len(before) + len(match) + len(after) > SNIPPET_WIDTH:
@@ -1643,27 +1641,31 @@ def snippet(page, hit):
     return head + before + match + after + tail, start, start + len(match)
 
 
-def _squeezed(text, near_end):
-    """`text` with each whitespace run made one space, and of that only the
-    SNIPPET_REACH characters nearest the match: its end (`near_end`) or its
-    start.
+def _side(text, near_end):
+    """One side of a match as the row shows it: each whitespace run one
+    space, through for_export -- of `text` only the part nearest the match,
+    its end (`near_end`) or its start, while that part is enough.
 
-    Only that much can show, and the export walks its text a character at a
-    time: a line of thousands of characters with a match every few was
-    exported whole for every match on it. So the runs are made single in a
-    window twice that size, which gives the same last (or first)
-    SNIPPET_REACH characters whenever it comes out longer than that; a
-    window that is mostly whitespace falls back to the whole text.
+    Only that much can show, and the export walks its text a character at
+    a time: a line of thousands of characters with a match every few was
+    exported whole for every match on it. So a window of SNIPPET_REACH
+    characters is taken, and doubled while what it exports is too short
+    for a row and it does not hold the whole side yet. Counting the window
+    in exported characters, not in the characters it starts as, is the
+    point: whitespace collapses, and NFC can make one letter of three
+    (decomposed text with two marks a letter), so a window counted before
+    the export could come out shorter than the row and with its cut inside
+    a letter. The row reads one character past what it keeps, and the
+    window's far end may part one letter from its marks, hence the two
+    over SNIPPET_WIDTH.
     """
-    window = 2 * SNIPPET_REACH
-    part = text[-window:] if near_end else text[:window]
-    squeezed = _WHITESPACE.sub(" ", part)
-    if len(part) < len(text) and len(squeezed) <= SNIPPET_REACH:
-        squeezed = _WHITESPACE.sub(" ", text)
-    if len(squeezed) <= SNIPPET_REACH:
-        return squeezed
-    return squeezed[-SNIPPET_REACH:] if near_end else \
-        squeezed[:SNIPPET_REACH]
+    window = SNIPPET_REACH
+    while True:
+        part = text[-window:] if near_end else text[:window]
+        side = for_export(_WHITESPACE.sub(" ", part))
+        if len(part) == len(text) or len(side) >= SNIPPET_WIDTH + 2:
+            return side
+        window *= 2
 
 
 def _one_glyph(text, index):
