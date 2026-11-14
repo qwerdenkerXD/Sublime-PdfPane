@@ -259,7 +259,9 @@ class TestTheStatus(unittest.TestCase):
         doc = Doc(10, {0})
         sub = sub_for()
         status = listing.status(sub, doc.session, facts(10, index="building"))
-        self.assertIn("no page listed yet, of 10", status.line)
+        # Review 2, F4: not "no page listed yet, of 10 so far".
+        self.assertEqual(status.line, "reading -- page 1 is not indexed yet; "
+                         "no page of 10 listed yet")
         self.assertNotIn("1–0", status.line)
 
     def test_done(self):
@@ -322,6 +324,26 @@ class TestTheStatus(unittest.TestCase):
                          "be indexed (mutool timed out) -- listed pages "
                          "1–50 of 100, 1 match")
 
+    def test_the_index_failing_names_the_chunk_it_stopped_at(self):
+        """Review 2, F4: the page a list stops at can lie far before the
+        chunk the index failed on, and is not broken itself: the line says
+        where the index stopped. A list stopped there (F5) says the same,
+        and no way on that cannot work."""
+        doc = Doc(640, {3})
+        doc.index(*range(64))
+        doc.read(3, 1)
+        sub = sub_for()
+        listing.advance(sub, doc.session, doc.store)
+        failed = facts(640, index="failed", error="chunk 193-256 failed")
+        failed = failed._replace(index_failed_at=(192, 255))
+        line = "stopped at page 65: the index stopped at pages 193–256, " \
+            "whose text could not be read (chunk 193-256 failed) -- " \
+            "listed pages 1–64 of 640, 1 match"
+        self.assertEqual(listing.status(sub, doc.session, failed).line, line)
+        sub.stopped = listing.INDEX_FAILED
+        self.assertEqual(listing.status(sub, doc.session, failed).line, line)
+        self.assertFalse(sub.reading)
+
     def test_an_index_failing_ahead_of_the_frontier_says_where_it_stops(self):
         """The list is behind the index: at the failure it still lists the
         pages before the gap, and says where it will stop."""
@@ -335,8 +357,15 @@ class TestTheStatus(unittest.TestCase):
         self.assertEqual(status.state, listing.READING)
         self.assertEqual(status.line, "reading -- listed pages 1\u20133 of "
                          "100, 0 matches so far; the text could not be "
-                         "indexed from page 51 on (boom), so the list stops "
-                         "there")
+                         "indexed (boom), so the list stops at page 51")
+        # With the chunk the index failed on (review 2, F4).
+        status = listing.status(sub, doc.session, facts(
+            100, index="failed", error="boom")._replace(
+                index_failed_at=(64, 99)))
+        self.assertEqual(status.line, "reading -- listed pages 1\u20133 of "
+                         "100, 0 matches so far; the index stopped at pages "
+                         "65\u2013100, whose text could not be read (boom), "
+                         "so the list stops at page 51")
 
     def test_the_reads_states(self):
         """L8: each reads state's own line, where the list stands."""

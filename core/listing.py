@@ -52,6 +52,9 @@ SEARCH_CLEARED = "the search was cleared"
 REPLACED = "another list took its place"
 MOVED = "the PDF moved to its other view"
 RELOADED = "PdfPane was reloaded"
+#: A list that reached a page the failed index could not read (review 2,
+#: F5): not reading any more, and a reload of the file goes on with it.
+INDEX_FAILED = "the index failed"
 # Why a list's rows no longer describe an open PDF (0.1's rows valid).
 CHANGED = "changed"
 CLOSED = "closed"
@@ -196,7 +199,7 @@ def _count(n, one, many):
 def _listed(sub, n_pages):
     """`listed pages 1–339 of 1321, 2,880 matches`."""
     if sub.frontier <= 0:
-        return "no page listed yet, of %s" % "{:,}".format(n_pages)
+        return "no page of %s listed yet" % "{:,}".format(n_pages)
     return "listed pages 1–%s of %s, %s" % (
         "{:,}".format(sub.frontier), "{:,}".format(n_pages),
         _count(sub.count, "match", "matches"))
@@ -207,12 +210,16 @@ def _base(path):
 
 
 Facts = collections.namedtuple(
-    "Facts", "path n_pages reads index index_error has_text unreadable")
+    "Facts", "path n_pages reads index index_error has_text unreadable "
+    "index_failed_at")
+Facts.__new__.__defaults__ = (None,)
 Facts.__doc__ = """What the Viewer knows when a status is said:
 `reads` its reading_state() (None, "changed", "writing", "reloading",
 "gone" or "paused"), `index` its index_state, `index_error` why the index
 failed, `has_text` whether any page has text, `unreadable` the 0-based
-pages whose text could not be read (the index's and the XML's)."""
+pages whose text could not be read (the index's and the XML's),
+`index_failed_at` the 0-based (first, last) pages of the chunk the index
+failed on, when it did."""
 
 Status = collections.namedtuple(
     "Status", "state header line valid frontier count pages")
@@ -259,6 +266,13 @@ def status(sub, session, facts):
                        _count(sub.count, "match", "matches"),
                        "{:,}".format(CAP), listed_note))
     at = sub.frontier + 1
+    # "listed pages 1–339 of 1,321, 2,880 matches so far"; before any page,
+    # "no page of 1,321 listed yet" stands alone (review 2, F4).
+    so_far = " so far" if sub.frontier > 0 else ""
+    if sub.stopped == INDEX_FAILED:
+        return made(STOPPED, STOPPED, "stopped at page %d: %s -- %s%s"
+                    % (at, _index_failure(facts), _listed(sub, n_pages),
+                       listed_note))
     if sub.stopped is not None:
         return made(STOPPED, STOPPED,
                     'stopped at page %d: %s -- %s%s -- search "%s" and Find '
@@ -288,25 +302,35 @@ def status(sub, session, facts):
                     % (at, _listed(sub, n_pages), listed_note, query))
     if facts.index == "failed":
         if sub.frontier not in session.indexed:
-            return made(STOPPED, STOPPED,
-                        "stopped at page %d: the text could not be indexed "
-                        "(%s) -- %s%s" % (at, facts.index_error or "no data",
-                                          _listed(sub, n_pages), listed_note))
+            return made(STOPPED, STOPPED, "stopped at page %d: %s -- %s%s"
+                        % (at, _index_failure(facts), _listed(sub, n_pages),
+                           listed_note))
         # The list is behind the index, so it still lists the pages up to
         # the first one the index could not read, and says where it stops.
         gap = next((page for page in range(sub.frontier, n_pages)
                     if page not in session.indexed), None)
         if gap is not None:
             return made(READING, READING,
-                        "reading -- %s so far%s; the text could not be "
-                        "indexed from page %d on (%s), so the list stops "
-                        "there" % (_listed(sub, n_pages), listed_note,
-                                   gap + 1, facts.index_error or "no data"))
+                        "reading -- %s%s%s; %s, so the list stops at page %d"
+                        % (_listed(sub, n_pages), so_far, listed_note,
+                           _index_failure(facts), gap + 1))
     waits = ("page %d is not indexed yet; " % at
              if sub.frontier not in session.indexed else "")
     return made(READING, READING,
-                "reading -- %s%s so far%s"
-                % (waits, _listed(sub, n_pages), listed_note))
+                "reading -- %s%s%s%s"
+                % (waits, _listed(sub, n_pages), so_far, listed_note))
+
+
+def _index_failure(facts):
+    """Why a failed index stops a list: the chunk it could not read, when
+    the Viewer knows it -- the page a list stops at can lie far before it,
+    and is not itself broken (review 2, F4)."""
+    why = facts.index_error or "no data"
+    if facts.index_failed_at is None:
+        return "the text could not be indexed (%s)" % why
+    first, last = facts.index_failed_at
+    return ("the index stopped at pages %d–%d, whose text could not be read "
+            "(%s)" % (first + 1, last + 1, why))
 
 
 def gone_status(sub, cause):

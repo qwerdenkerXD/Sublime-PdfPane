@@ -1192,18 +1192,27 @@ def _():
         settle(v, lambda: v.index_state == "failed", 10)
         at_failure = sink.last
         check("L20 the index failing while listing: said at the failure, "
-              "where the list will stop", "the text could not be indexed "
-              "from page %d on (chunk" % (CHUNK * 6 + 1) in at_failure.line,
+              "where the list will stop", "the index stopped at pages "
+              "%d–%d, whose text could not be read (chunk" % (
+                  CHUNK * 6 + 1, CHUNK * 7) in at_failure.line
+              and at_failure.line.endswith(
+                  "so the list stops at page %d" % (CHUNK * 6 + 1)),
               repr(at_failure.line))
         settle(v, lambda: sink.state() == listing.STOPPED, 20)
         rows = list(sink.rows)
         pump(v, 0.2)
         expected = [p for p in sorted(backend.needles) if p < CHUNK * 6]
         check("L20 then stopped at the failed page, with its reason",
-              sink.last.line.startswith("stopped at page %d: the text could "
-                                        "not be indexed (chunk"
-                                        % (CHUNK * 6 + 1)),
+              sink.last.line.startswith("stopped at page %d: the index "
+                                        "stopped at pages %d–%d"
+                                        % (CHUNK * 6 + 1, CHUNK * 6 + 1,
+                                           CHUNK * 7)),
               repr(sink.last.line))
+        # Review 2, F5: it reads no more, and no snippet is made for it.
+        check("L20 the stopped list reads no more, no snippets made",
+              not v._lists["w1"].reading and not v._listing,
+              "reading=%s listing=%s" % (v._lists["w1"].reading,
+                                         v._listing))
         check("L20 the rows kept: every page before it listed",
               [r.page for r in rows] == expected and sink.rows == rows,
               "%d rows of %d" % (len(rows), len(expected)))

@@ -2229,6 +2229,7 @@ class Viewer:
         self._list_store = {}
         self._previewed = None
         self._index_error = None
+        self._index_failed_at = None
         # Copy > Image's scan (design v4.1 10.1): its queue and its take
         # rule (pictures.ScanQueue), and `pictures`, where each page's
         # pictures are: 0-based page -> pictures.Scanned or Failed, absent
@@ -4903,6 +4904,7 @@ class Viewer:
             # that pair would queue a chunk, fail, re-queue and spin.
             self.index_state = "failed"
             self._index_error = error or "no data"
+            self._index_failed_at = (lo, hi)
             self._set_search_status("PdfPane: could not index the text (%s)"
                                     % (error or "no data"))
             self._abandon_step()
@@ -4916,6 +4918,7 @@ class Viewer:
             self.index_state = "failed"
             self._index_error = ("it came back short for pages %d-%d"
                                  % (lo + 1, hi + 1))
+            self._index_failed_at = (lo, hi)
             self._set_search_status(
                 "PdfPane: text index came back short for pages %d-%d"
                 % (lo + 1, hi + 1))
@@ -7752,7 +7755,8 @@ class Viewer:
             self.path, self.n_pages(), self.reading_state(),
             self.index_state, self._index_error, self.has_text,
             self.unreadable_pages
-            | (session.failed if session is not None else set()))
+            | (session.failed if session is not None else set()),
+            self._index_failed_at if self.index_state == "failed" else None)
 
     def _list_say(self, sub, again=False):
         """Say `sub`'s status if it changed (`again`: in any case)."""
@@ -7765,7 +7769,16 @@ class Viewer:
                                   and identity.viewer is self
                                   and identity.search_gen == self.search_gen) \
             else None
-        status = listing.status(sub, session, self._list_facts())
+        facts = self._list_facts()
+        status = listing.status(sub, session, facts)
+        if status.state == listing.STOPPED and sub.reading \
+                and facts.index == "failed":
+            # The list reached what the failed index could not read: it
+            # reads no more, and no snippet is made for it (review 2, F5).
+            # A reload of the file goes on with it (_lists_reclaimed).
+            sub.stopped = listing.INDEX_FAILED
+            status = listing.status(sub, session, facts)
+            self._list_refresh()
         if status == sub.said and not again:
             return
         sub.said = status
@@ -7797,6 +7810,8 @@ class Viewer:
             if listing.rows_valid(sub.identity, self.claim):
                 if sub.identity.viewer is self:
                     sub.identity = sub.identity._replace(doc_gen=self.doc_gen)
+                if sub.stopped == listing.INDEX_FAILED:
+                    sub.stopped = None      # the index is read again
             else:
                 del self._lists[token]
                 self._list_gone(sub, listing.CHANGED)
@@ -8866,6 +8881,7 @@ class Viewer:
         # is an edge, said below).
         self._list_store = {}
         self._index_error = None
+        self._index_failed_at = None
         pages |= self._preview_drop()
         with self.text_cond:
             self._index_want = None
