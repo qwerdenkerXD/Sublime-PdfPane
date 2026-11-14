@@ -2231,6 +2231,36 @@ def _():
         s.close()
 
 
+@row("R4-1")
+def _():
+    """Review 4, N1: the not-in-front note leaves the foot once the PDF is
+    in front -- he clicks its tab himself and comes back without moving,
+    or runs Find All again from it on the same finished list. Reverts: not
+    cleared when seen; not cleared in again()."""
+    for how in ("his click", "Find All again"):
+        s = Scene()
+        try:
+            other = PdfTab()
+            s.window.add(other)
+            s.focus(other)
+            s.focus(s.panel())
+            at_row(s, 2)
+            before = s.panel().phantom_info[s.lst().foot_id][1]
+            s.focus(s.view)
+            if how == "his click":
+                s.focus(s.panel())
+                caret_tick()
+            else:
+                F.act(s.window, "all")
+                pump(s.v, 0.2)
+            after = s.panel().phantom_info[s.lst().foot_id][1]
+            check("R4-1 %s: the note goes once the PDF is in front" % how,
+                  "not in front" in before and "not in front" not in after,
+                  re.sub(r"<[^>]+>", " ", after))
+        finally:
+            s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:

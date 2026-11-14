@@ -281,6 +281,10 @@ class List:
         with its rows (C41, C42); a finished one reads nothing, and under a
         new session of the same query becomes live on it."""
         self.pdf_view_id = view.id()
+        # Asked from the PDF: the note goes if it is in sight. The view's
+        # activation has usually taken it already; kept so a Find All never
+        # shows a stale note until the next poll (review 4, N1).
+        self._front_seen()
         sub = self.sub
         state = self.status.state if self.status is not None else None
         finished = state in (listing.DONE, listing.CAPPED)
@@ -507,6 +511,13 @@ class List:
             '<body id="pdfpane-matches-foot"><span style="color: %s">%s%s'
             '</span></body>' % (SOFT, _escape(self._foot_text()), note),
             sublime.LAYOUT_BLOCK)
+
+    def _front_seen(self):
+        """The not-in-front note goes once the PDF is in sight again, by
+        whatever means -- his click on its tab, a Find All from it (review
+        4, N1): at the poll and at a view's activation."""
+        if self.front_note is not None and _in_sight(self.pdf_view()):
+            self._front(None)
 
     def _front(self, note):
         """The not-in-front line on the status phantom too (section 1):
@@ -972,6 +983,7 @@ class List:
             return
         if self.sub is None and not self.inert and not self.stale:
             self._adopt()
+        self._front_seen()
         # A reads state that changed under a finished list says no new
         # status, so the labels follow it here as well (T18).
         self._labels_follow()
@@ -1147,6 +1159,17 @@ def selection_modified(view):
     lst = list_of(view)
     if lst is not None:
         lst.selection_moved()
+
+
+def activated(view):
+    """A view activated: a list whose PDF is in sight now drops its
+    not-in-front note (review 4, N1)."""
+    for lst in list(_LISTS.values()):
+        try:
+            if not lst.retired and lst.panel is not None:
+                lst._front_seen()
+        except Exception:
+            traceback.print_exc()
 
 
 def deactivated(view):

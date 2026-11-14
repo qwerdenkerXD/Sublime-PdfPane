@@ -1893,6 +1893,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if findui.stale_mark(view):
             findui.trace("a find-prompt mark outlived its prompt -- erased")
             findui.unmark(view)
+        # Find All's not-in-front note, once its PDF is in sight (N1).
+        matches.activated(view)
         # `focus`, and a release of a pending ask (the declined-reload
         # rule, 1.5): a box of Sublime's closing, his return from another
         # program. Last, after every repair above.
