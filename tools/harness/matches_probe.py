@@ -1961,6 +1961,33 @@ def _():
         s.close()
 
 
+@row("R3-5")
+def _():
+    """Review 3, 5: the PDF tab closed while its only clone is in another
+    window (a hand-over): this window's panel is destroyed, and no
+    subscription is left parked for the heir to read for a retired list.
+    Revert: retire lets go only of the subscription in its Viewer."""
+    s = Scene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows),
+               20)
+        lst = s.lst()
+        s.v._list_heir = lambda: object()       # a clone elsewhere inherits
+        s.window.remove(s.view)
+        s.v.close()                             # on_pre_close's hand-over
+        M.view_closed(sublime.fresh(s.view))
+        dead = [sub for _key, (_path, subs) in V._LIST_HEIRS.items()
+                for sub in subs if sub.sink is lst]
+        check("R3-5 the panel destroyed, no subscription parked for it",
+              lst.retired and M.NAME in s.window.destroyed and not dead,
+              "%d parked" % len(dead))
+    finally:
+        V._LIST_HEIRS.clear()
+        s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:

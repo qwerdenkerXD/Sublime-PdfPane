@@ -11473,14 +11473,19 @@ TEXT_FREE_KINDS = frozenset((
 _LIST_HEIRS = {}
 
 
-def list_release(token, cause, keep=None):
+def list_release(token, cause, keep=None, sink=None):
     """`token`'s list, in any Viewer but `keep` or waiting for an heir,
-    gives way to another (0.4): a list still reading says `cause`."""
+    gives way to another (0.4): a list still reading says `cause`. With
+    `sink`, only the subscriptions that feed it: a list that ends lets go
+    of its own, wherever they are, and of no newer list's (review 3, 5)."""
+    def ours(sub):
+        return sub.token == token and (sink is None or sub.sink is sink)
     for viewer in list(VIEWERS.values()):
-        if viewer is not keep and token in viewer._lists:
+        if viewer is not keep and token in viewer._lists \
+                and ours(viewer._lists[token]):
             viewer.list_close(token, cause)
     for key, (path, subs) in list(_LIST_HEIRS.items()):
-        kept = [sub for sub in subs if sub.token != token]
+        kept = [sub for sub in subs if not ours(sub)]
         if len(kept) != len(subs):
             _LIST_HEIRS[key] = (path, kept)
 

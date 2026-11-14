@@ -746,8 +746,10 @@ class List:
         viewer = self.viewer()
         if viewer is not None and self.sub is not None \
                 and viewer.list_subscription(self.token) is self.sub:
-            viewer.list_close(self.token)
             viewer.preview_clear(self.token)
+        # Its subscriptions, in any Viewer or parked for an heir in another
+        # window (review 3, 5); a newer list under the token keeps its own.
+        V.list_release(self.token, None, sink=self)
         if _LISTS.get(self.window_id) is self:
             del _LISTS[self.window_id]
         if destroy:
