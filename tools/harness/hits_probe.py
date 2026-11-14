@@ -22,6 +22,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.core.viewer as V
+from PdfPane.core import listing
 from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import RendererError, detect_backend
 
@@ -296,7 +297,7 @@ wait(v5, lambda: "page" in v5.view._st.get("pdfpane_find", "")
      and "match" in v5.view._st.get("pdfpane_find", ""))
 
 
-class _Sink:
+class _Sink(listing.Holder):
     """Find All's list, as the Viewer's driver feeds it."""
     statuses = []
 

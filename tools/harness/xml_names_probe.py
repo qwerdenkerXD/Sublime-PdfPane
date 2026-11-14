@@ -45,7 +45,7 @@ import sublime
 from buffer_view import BufferView, RealPhantom
 import PdfPane.core.viewer as V
 import PdfPane.core.renderer as R
-from PdfPane.core import pdftext
+from PdfPane.core import listing, pdftext
 
 sublime.Phantom = RealPhantom
 FIX = os.path.join(os.path.realpath(os.path.join(
@@ -108,7 +108,7 @@ def open_tab(path, backend=REAL):
     return view, v
 
 
-class Sink:
+class Sink(listing.Holder):
     """Find All's list, as the Viewer's driver feeds it: its last line."""
 
     def __init__(self):

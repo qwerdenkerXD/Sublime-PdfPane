@@ -7615,8 +7615,9 @@ class Viewer:
     def buffer_id(self):
         """The buffer this document is in: "the same PDF" to a Find All
         list (0.1, ID-3), which a rename, a Save As, a case adopt, a
-        hand-over (a clone shares it) and a plugin reload keep."""
-        return self.view.buffer_id()
+        hand-over (a clone shares it) and a plugin reload keep. The id of
+        its _shared_key (_buffer_key): a view's buffer_id()."""
+        return self._shared_key[1]
 
     def set_path(self, new):
         """The one place the document's path changes: follow_rename, Save

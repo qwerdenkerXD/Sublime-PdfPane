@@ -41,6 +41,7 @@ exec(compile(_SOURCE, _MODEL, "exec"))
 ROWS.clear()
 
 import PdfPane.core.pictures as pictures        # noqa: E402
+from PdfPane.core import listing                # noqa: E402
 import subprocess                               # noqa: E402
 
 PICTURES = os.path.join(REPO, "tests", "fixtures", "pictures.pdf")
@@ -992,7 +993,7 @@ def _():
         before = len(started)
         said = []
 
-        class Sink:
+        class Sink(listing.Holder):
             def list_rows(self, rows):
                 pass
 

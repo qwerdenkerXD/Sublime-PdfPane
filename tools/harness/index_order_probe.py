@@ -56,7 +56,7 @@ import sublime
 from buffer_view import BufferView, RealPhantom
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
-from PdfPane.core import pdftext
+from PdfPane.core import listing, pdftext
 from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import detect_backend
 
@@ -96,7 +96,7 @@ def settle(v, until, timeout=30.0):
     return False
 
 
-class Sink:
+class Sink(listing.Holder):
     """Find All's list, as the Viewer's driver sees it (core/matches.py is
     its real one): the rows and statuses it was given."""
 

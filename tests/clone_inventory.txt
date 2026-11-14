@@ -384,6 +384,7 @@ core/viewer.py:2302	Viewer._initial_invert	settings.key	pdf_pane_invert	B	docume
 core/viewer.py:2302	Viewer._initial_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:2335	Viewer._claim	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:2336	Viewer._claim	settings.key	pdf_pane_identity	B	document state on the keyed view
+core/viewer.py:2728	Viewer._claim	settings.key	pdf_pane_built	B	document state on the keyed view
 core/viewer.py:2336	Viewer._claim	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:2353	Viewer.close	VIEWERS.direct	VIEWERS.pop	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
 core/viewer.py:2353	Viewer.close	id.keyed	VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
