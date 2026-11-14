@@ -46,11 +46,13 @@ import time
 import zlib
 
 try:
-    from . import pictures          # inside the package
+    from . import pdftext           # inside the package
+    from . import pictures
     from . import printout
     from . import savenet
 except ImportError:
-    import pictures                 # the headless suite imports us bare
+    import pdftext                  # the headless suite imports us bare
+    import pictures
     import printout
     import savenet
 
@@ -1416,6 +1418,10 @@ def _split_text_pages(text, count):
 # Until 2026-09-11 nothing did, and the page took the rest of its batch with
 # it: the index then refused the short chunk -- rightly, since the JSON form
 # carries no page numbers -- and search was off for the whole document.
+#
+# Counted and cut with the names mutool does not escape taken out first
+# (pdftext.without_names): the path it was given is in the XML as it is, so
+# a file name holding "<page" was a page more, and _join_xml cut from it.
 _XML_PAGE = re.compile(r"<page\b")
 _UNREADABLE_XML = ('<page id="page%d" width="0" height="0" unreadable="1">'
                    "\n</page>\n")
@@ -1514,6 +1520,7 @@ def _join_xml(parts, unreadable):
     pairs page_numbers() with the parsed pages and refuses a mismatch."""
     body = []
     for i, (numbers, out) in enumerate(parts):
+        out = pdftext.without_names(out)
         start, end = out.find("<page"), out.rfind("</page>")
         if numbers and start >= 0 and end >= 0:
             body.append(out[start:end + len("</page>")] + "\n")
@@ -3956,7 +3963,8 @@ class MuPdfBackend(Backend):
             return out, err
 
         count = (_json_page_count if form == "json"
-                 else lambda out: len(_XML_PAGE.findall(out)))
+                 else lambda out: len(_XML_PAGE.findall(
+                     pdftext.without_names(out))))
         parts, unreadable = _resume_short(
             wanted, fetch, count,
             lambda: self.geometry(pdf, password=password))

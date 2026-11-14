@@ -32,3 +32,27 @@ def build(path, pages, extra_objs=None, catalog_extra=""):
     out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (mx + 1, x)
     with open(path, "wb") as f:
         f.write(out)
+
+
+# The three pages of mapped_glyph(): "needle A here" on the second, where
+# the "A" is the glyph whose text the font's /ToUnicode decides.
+MAPPED_GLYPH_PAGES = ("page one hay", "needle A here", "page three")
+
+
+def mapped_glyph(path, utf16_hex, base_font="/Helvetica"):
+    """Three pages in Helvetica, whose /ToUnicode maps the "A" on page 2
+    to `utf16_hex` (UTF-16BE, so "FFFF" is U+FFFF and "0001FFFF" two
+    characters) -- the text layer a broken font gives mutool. `base_font`
+    is the font's /BaseFont, a PDF name: "/A#26B" is "A&B"."""
+    cmap = ("/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+            "/CMapName /X def 1 begincodespacerange <00> <FF> "
+            "endcodespacerange 1 beginbfchar <41> <%s> endbfchar endcmap "
+            "CMapName currentdict /CMap defineresource pop end end"
+            % utf16_hex)
+    fonts = {1000: "<< /Length %d >>\nstream\n%s\nendstream"
+                   % (len(cmap), cmap),
+             1001: "<< /Type /Font /Subtype /Type1 /BaseFont %s "
+                   "/ToUnicode 1000 0 R >>" % base_font}
+    build(path, [{"media": "0 0 612 792", "res": "/Font << /F1 1001 0 R >>",
+                  "content": "BT /F1 24 Tf 72 700 Td (%s) Tj ET" % text}
+                 for text in MAPPED_GLYPH_PAGES], fonts)

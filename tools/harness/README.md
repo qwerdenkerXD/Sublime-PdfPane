@@ -475,6 +475,16 @@ job in flight — that is how the links race above was reproduced.
   plain file's text. The command dropped the password until 2026-10-19
   and failed on every encrypted document.
 
+- `xml_names_probe.py` — **search through the stext XML mutool does not
+  write as XML.** Through the real start(), workers and MuPDF backend, the
+  walk and Find All's count: copies of slides.pdf named with &, & and ",
+  <page, ', a space and non-ASCII, in a folder named with & (N1-N7), a font
+  named `A&B"C<D` (F1), and a glyph mapped to U+FFFF, U+FFFE, a lone
+  surrogate and U+0001 U+FFFF (G1-G4) say what the same pages set plainly
+  say, with nothing unreadable, the band on "here" where the plain page has
+  it, and the line as Copy hands it over finds its own page. Every one of
+  those pages was unreadable until 2026-11-14 (pdftext.well_formed).
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

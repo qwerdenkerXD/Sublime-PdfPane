@@ -416,6 +416,11 @@ class Hit:
 
 _WHITESPACE = re.compile(r"\s+")
 
+# The characters XML forbids (see well_formed), and the run of U+FFFD that
+# squash() makes of them.
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+_STAND_INS = re.compile("\ufffd{2,}")
+
 
 def squash(text, digraph=False):
     """Folded, with all whitespace removed. For the index only.
@@ -426,10 +431,20 @@ def squash(text, digraph=False):
     nothing -- it is a filter, and ignoring spaces can only widen it -- and
     removed 3 of 10 measured misses.
 
+    And a character XML forbids is U+FFFD here, with every run of U+FFFD
+    one. The XML has U+FFFD wherever mutool wrote such a character (see
+    well_formed), but the JSON keeps it: U+FFFF as itself, a control as
+    itself, and a lone surrogate as three bytes that decode to three U+FFFD.
+    Without this, a query holding the U+FFFD that Copy hands over from that
+    line missed its own page. Making one of a run keeps the filter a
+    filter: a run inside the query is inside a run of the line, so the
+    query's single U+FFFD lands inside the line's.
+
     `digraph` is fold()'s second form, and the filter needs it for the same
     reason the exact pass does -- see probe_forms().
     """
-    return _WHITESPACE.sub("", fold(text, digraph=digraph)[0])
+    folded = _NOT_XML.sub("\ufffd", fold(text, digraph=digraph)[0])
+    return _STAND_INS.sub("\ufffd", _WHITESPACE.sub("", folded))
 
 
 def probe_forms(text):
@@ -676,6 +691,76 @@ def span_at(boxes, x, y, snap=SNAP):
 # that was plainly on the page.
 _PAGE_ID = re.compile(r'<page\b[^>]*\bid="page(\d+)"')
 
+# And the path is written WITHOUT escaping, as is every font's name: mutool
+# 1.23.10 prints both with a bare %s. So a PDF called "Q&A.pdf", or any PDF
+# in a folder called "R&D", or any page set in a font a PDF names "A&B",
+# was not XML at all -- every page failed to parse, and search called them
+# unreadable and found nothing on them. Neither name is read by anything
+# here, so both are cut out before the parse rather than repaired: there is
+# no reliable repair of a string whose closing quote may be inside it.
+#
+# Each runs to the `">` that ends its line, because mutool ends both tags
+# with a newline and the rest of the document is escaped text -- so only a
+# name holding `">` and then a newline can still break it, which no Windows
+# file name can. A font keeps its size, the attribute mutool writes after
+# the name.
+_DOCUMENT_NAME = re.compile(r'<document name=".*?">(?=\r?\n)', re.S)
+_FONT_NAME = re.compile(r'<font name=".*?" size="([^"]*)">(?=\r?\n)', re.S)
+
+
+def without_names(data):
+    """mutool's stext XML with the document's and the fonts' names cut out,
+    the two strings it does not escape. Everything else is unchanged."""
+    data = _DOCUMENT_NAME.sub("<document>", data, count=1)
+    return _FONT_NAME.sub(r'<font size="\1">', data)
+
+
+# XML 1.0 forbids some characters even as a reference, and mutool writes
+# every character outside printable ASCII as one: a glyph a font maps to
+# U+FFFF came out as "&#xffff;" and the whole page failed to parse, while
+# the JSON index read it -- so a search through it said "no match" with
+# nothing about the page. Measured on mutool 1.23.10: U+FFFE, U+FFFF, a lone
+# surrogate, and a C0 control inside a multi-character mapping all reach
+# the XML this way.
+#
+# Each becomes U+FFFD, one character for one: the char element keeps its
+# quad, so Line.text and Line.chars stay one-to-one and every hit offset and
+# rect after it is where it was. Dropping it would leave a box with no
+# character and shift every highlight after it on the line. The index holds
+# a different character at that spot, which squash() makes not matter.
+#
+# The hex references are matched only when forbidden, because mutool writes
+# every non-ASCII character as one. Measured 2026-11-14 on eight pages of
+# rotated-and-large.pdf with their letters made CJK references (1.5 MB,
+# 7,513 of them, parse_xml ~75 ms): a callback for every reference took
+# 9.9 ms, this 4.8 ms. The ranges, after any leading zeros:
+# 0-8, B, C, E-1F (one or two digits), D800-DFFF, FFFE, FFFF, and anything
+# past 10FFFF. mutool never writes a decimal one; those are judged one by
+# one. The suite holds the pattern to _is_xml_char at every code point.
+_FORBIDDEN_REF = re.compile(
+    r"&#(?:[xX]0*(?:[0-8bcefBCEF]|1[0-9a-fA-F]|[dD][89a-fA-F][0-9a-fA-F]{2}"
+    r"|[fF]{3}[eEfF]|(?:1[1-9a-fA-F]|[2-9a-fA-F][0-9a-fA-F])[0-9a-fA-F]{4}"
+    r"|[1-9a-fA-F][0-9a-fA-F]{6,})|([0-9]+));")
+
+
+def _is_xml_char(code):
+    return (code in (0x9, 0xA, 0xD) or 0x20 <= code <= 0xD7FF
+            or 0xE000 <= code <= 0xFFFD or 0x10000 <= code <= 0x10FFFF)
+
+
+def _stand_in(match):
+    decimal = match.group(1)
+    if decimal is not None and _is_xml_char(int(decimal)):
+        return match.group(0)
+    return "&#xfffd;"
+
+
+def well_formed(data):
+    """mutool's stext XML as a parser will take it: without_names, and each
+    character reference XML forbids made U+FFFD. Nothing parse_xml reads
+    changes in a document that was well-formed already."""
+    return _FORBIDDEN_REF.sub(_stand_in, without_names(data))
+
 
 def _box_from_quad(quad):
     """A char quad is four corners; rotated text makes them non-axis-aligned,
@@ -785,7 +870,7 @@ def parse_xml(data):
     """
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
-    root = ET.fromstring(data)
+    root = ET.fromstring(well_formed(data))
     pages = []
     for page_el in root.iter("page"):
         merged = []
@@ -836,7 +921,7 @@ def page_numbers(data):
     """
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
-    return [int(m.group(1)) for m in _PAGE_ID.finditer(data)]
+    return [int(m.group(1)) for m in _PAGE_ID.finditer(without_names(data))]
 
 
 # ---------------------------------------------------------------- searching

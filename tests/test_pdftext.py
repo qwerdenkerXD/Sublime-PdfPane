@@ -21,6 +21,7 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
+sys.path.insert(0, os.path.join(HERE, "fixtures"))
 
 import pdftext
 from pdftext import (BadPattern, Flags, Hit, Line, Page, candidate_pages,
@@ -671,6 +672,263 @@ class TestParseXml(unittest.TestCase):
                 '<block><line><char quad="0 0 1 0 0 1 1 1" c="page9"/>'
                 '</line></block></page></document>')
         self.assertEqual(page_numbers(text), [5])
+
+
+class TestWhatMutoolDoesNotEscape(unittest.TestCase):
+    """mutool 1.23.10's stext XML is not always XML, and parse_xml took
+    every page of such a document for unreadable: search found nothing on
+    it. Two causes: the path and the fonts' names are written unescaped,
+    and a character XML forbids is written as a reference all the same.
+    Each test here fails with a ParseError under a revert of
+    pdftext.well_formed (or without_names, for page_numbers)."""
+
+    BODY = ('<page id="page1" width="200" height="100">\n<block>\n<line>\n'
+            '<font name="%s" size="12">\n'
+            '<char quad="0 0 10 0 0 12 10 12" x="0" y="10" c="h"/>\n'
+            '<char quad="10 0 20 0 10 12 20 12" x="10" y="10" c="%s"/>\n'
+            '<char quad="20 0 30 0 20 12 30 12" x="20" y="10" c="!"/>\n'
+            '</font>\n</line>\n</block>\n</page>\n')
+
+    def doc(self, name="a.pdf", font="Helvetica", c="i", newline="\n"):
+        text = ('<?xml version="1.0"?>\n<document name="%s">\n' % name
+                + self.BODY % (font, c) + "</document>\n")
+        return text.replace("\n", newline)
+
+    def read(self, data):
+        page = parse_xml(data)[0]
+        line = page.lines[0]
+        self.assertEqual(len(line.text), len(line.chars))
+        return line.text
+
+    def test_a_path_with_markup_in_it(self):
+        for name in ("Q&A.pdf", 'a & "b".pdf', 'x<page id="page9">.pdf',
+                     "it's.pdf", "a b.pdf", "Größe – naïve.pdf",
+                     "/home/u/R&D/<draft>.pdf", 'nl\n<page id="page7">.pdf',
+                     "a\">b.pdf", "&#xffff;.pdf"):
+            data = self.doc(name)
+            self.assertEqual(self.read(data), "hi!", repr(name))
+            self.assertEqual(page_numbers(data), [1], repr(name))
+
+    def test_a_windows_path(self):
+        """The name is the path mutool was given: a Windows mutool gets the
+        Windows path, and through WSL it is the /mnt/c one. Neither can
+        hold < or ", but either can hold & -- in the file's name or in any
+        folder above it. Windows line ends too, should mutool write them."""
+        for name in (r"C:\Users\Some One\R&D\Q&A.pdf",
+                     r"\\server\share\Tom & Jerry's\x.pdf",
+                     "/mnt/c/Users/Some One/R&D/Größe & Co's.pdf"):
+            for newline in ("\n", "\r\n"):
+                data = self.doc(name, newline=newline)
+                self.assertEqual(self.read(data), "hi!", repr(name))
+                self.assertEqual(page_numbers(data), [1], repr(name))
+
+    def test_a_font_name_with_markup_in_it(self):
+        """A font's name comes from the PDF, so the PDF's author chose it;
+        mutool writes it unescaped too (measured on a /BaseFont of
+        /A#26B#22C#3CD, see TestBrokenTextLayersAgainstMutool)."""
+        for font in ('A&B"C<D', "AT&T", 'X" size="9', "two\nlines",
+                     '<page id="page4">'):
+            data = self.doc(font=font)
+            self.assertEqual(self.read(data), "hi!", repr(font))
+            self.assertEqual(page_numbers(data), [1], repr(font))
+
+    def test_a_forbidden_reference_is_one_stand_in(self):
+        """One character for one, so the char keeps its box and the "!"
+        after it keeps its own: Line.text and Line.chars stay one-to-one."""
+        for ref in ("&#xffff;", "&#xfffe;", "&#xd800;", "&#xdfff;",
+                    "&#x1;", "&#x0;", "&#x8;", "&#xb;", "&#xc;", "&#xe;",
+                    "&#x1f;", "&#x110000;", "&#XFFFF;", "&#x0000ffff;",
+                    "&#65535;", "&#0;", "&#55296;"):
+            self.assertEqual(self.read(self.doc(c=ref)), "h\ufffd!", ref)
+
+    def test_an_allowed_reference_is_left_alone(self):
+        for ref, char in (("&#x9;", "\t"), ("&#xa;", "\n"), ("&#xd;", "\r"),
+                          ("&#x20;", " "), ("&#x7f;", "\x7f"),
+                          ("&#x80;", "\x80"), ("&#xd7ff;", "\ud7ff"),
+                          ("&#xe000;", "\ue000"), ("&#xfdd0;", "\ufdd0"),
+                          ("&#xfffd;", "\ufffd"), ("&#x1f600;", "😀"),
+                          ("&#x1ffff;", "\U0001ffff"),
+                          ("&#x10ffff;", "\U0010ffff"), ("&#233;", "é"),
+                          ("&amp;", "&"), ("&quot;", '"'), ("&lt;", "<"),
+                          ("&gt;", ">"), ("&apos;", "'")):
+            self.assertEqual(self.read(self.doc(c=ref)), "h%s!" % char, ref)
+
+    def test_the_pattern_is_the_rule_at_every_code_point(self):
+        """_FORBIDDEN_REF matches the hex references XML forbids, so that
+        the ones it allows -- every non-ASCII character mutool writes --
+        cost no callback. Held to _is_xml_char, which is XML 1.0's Char
+        production, at every code point and past the end."""
+        pattern = pdftext._FORBIDDEN_REF
+        wrong = []
+        for code in list(range(0x110000)) + [0x110000, 0x10FFFFF, 0xFFFFFFF]:
+            forbidden = not pdftext._is_xml_char(code)
+            forms = ["&#x%x;" % code]
+            if code % 7 == 0 or code < 0x100 or forbidden:
+                forms += ["&#X%X;" % code, "&#x000%x;" % code]
+            for form in forms:
+                if bool(pattern.fullmatch(form)) != forbidden:
+                    wrong.append(form)
+        self.assertEqual(wrong[:10], [])
+        self.assertFalse(pdftext._is_xml_char(0xFFFF))
+        self.assertTrue(pdftext._is_xml_char(0x10FFFF))
+
+    def test_an_escaped_reference_is_text(self):
+        """"&amp;#xffff;" is the text "&#xffff;", which XML allows."""
+        data = self.doc(c="&amp;#xffff;")
+        self.assertEqual(parse_xml(data)[0].lines[0].text, "h&#xffff;!")
+
+    def test_a_document_without_names_is_untouched(self):
+        """_join_xml's form, and every hand-built document in this suite."""
+        data = TestParseXml.XML
+        self.assertEqual(pdftext.well_formed(data), data)
+        self.assertEqual(pdftext.without_names(data), data)
+
+
+@needs_mupdf
+class TestBrokenTextLayersAgainstMutool(unittest.TestCase):
+    """The same, end to end through the real backend: real files under the
+    names, real fonts with the broken maps (tests/fixtures/mkpdf.py's
+    mapped_glyph). Names Windows cannot hold are skipped where the file
+    system refuses them."""
+
+    NAMES = ("Q&A.pdf", 'a & "b".pdf', 'x<page id="page9">.pdf',
+             "it's.pdf", "a b.pdf", "Größe – naïve.pdf")
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        self.tmp = tempfile.mkdtemp(prefix="pdfpane names R&D ")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def copy(self, source, name):
+        import shutil
+        path = os.path.join(self.tmp, name)
+        try:
+            shutil.copyfile(source, path)
+        except OSError:
+            return None
+        return path
+
+    def lines(self, pages):
+        return [[(l.text, l.box, l.chars) for l in p.lines] + [p.blocks]
+                + [(p.width, p.height, p.unreadable)] for p in pages]
+
+    def test_odd_file_names_read_as_the_plain_one(self):
+        control = os.path.join(HERE, "fixtures", "slides.pdf")
+        wanted = [1, 2, 3, 4]
+        expected = parse_xml(MUPDF.stext(control, wanted, "xml"))
+        hits = [len(search_page(p, "Parallelization", i))
+                for i, p in enumerate(expected)]
+        self.assertEqual(sum(hits), 4)
+        word = pdftext.word_at(expected[1], 200.0, 60.0)
+        tried = 0
+        for name in self.NAMES:
+            path = self.copy(control, name)
+            if path is None:
+                continue
+            tried += 1
+            raw = MUPDF.stext(path, wanted, "xml")
+            got = parse_xml(raw)
+            self.assertEqual(self.lines(got), self.lines(expected), name)
+            self.assertEqual(page_numbers(raw), wanted, name)
+            self.assertEqual([len(search_page(p, "Parallelization", i))
+                              for i, p in enumerate(got)], hits, name)
+            self.assertEqual(pdftext.word_at(got[1], 200.0, 60.0), word,
+                             name)
+            self.assertEqual(
+                candidate_pages(parse_json(MUPDF.stext(path, wanted,
+                                                       "json")),
+                                "Parallelization"), [0, 1, 2, 3], name)
+        self.assertGreaterEqual(tried, 4)
+
+    def mapped(self, utf16_hex, base_font="/Helvetica"):
+        import mkpdf
+        path = os.path.join(self.tmp, "mapped %s.pdf" % utf16_hex)
+        mkpdf.mapped_glyph(path, utf16_hex, base_font)
+        return (parse_json(MUPDF.stext(path, [1, 2, 3], "json")),
+                parse_xml(MUPDF.stext(path, [1, 2, 3], "xml")))
+
+    def test_a_font_name_with_markup_in_it(self):
+        _index, pages = self.mapped("0041", "/A#26B#22C#3CD")
+        self.assertEqual([l.text for l in pages[1].lines],
+                         ["needle A here"])
+
+    # Each map, and what mutool 1.23.10 puts in the XML for it.
+    BROKEN = (("FFFF", "&#xffff;"), ("FFFE", "&#xfffe;"),
+              ("D800", "&#xd800;"), ("0001FFFF", "&#x1;"))
+
+    def test_a_glyph_xml_cannot_hold_reads_as_a_stand_in(self):
+        """The page parses, the glyph is U+FFFD (two of them for the
+        two-character map), and every hit keeps the box it has on the
+        same page set with an ordinary "A"."""
+        _index, plain = self.mapped("0041")
+        here = hit_rects(plain[1], search_page(plain[1], "here", 1)[0])
+        for utf16_hex, written in self.BROKEN:
+            path = os.path.join(self.tmp, "mapped %s.pdf" % utf16_hex)
+            _index, pages = self.mapped(utf16_hex)
+            with open(path, "rb"):
+                pass
+            self.assertIn(written, MUPDF.stext(path, [2], "xml"), utf16_hex)
+            line = pages[1].lines[0]
+            stand_ins = 2 if utf16_hex == "0001FFFF" else 1
+            self.assertEqual(line.text,
+                             "needle " + "\ufffd" * stand_ins + " here",
+                             utf16_hex)
+            self.assertEqual(len(line.text), len(line.chars))
+            self.assertEqual([len(search_page(p, "needle", i))
+                              for i, p in enumerate(pages)], [0, 1, 0],
+                             utf16_hex)
+            hit = search_page(pages[1], "here", 1)[0]
+            self.assertEqual(hit_rects(pages[1], hit), here, utf16_hex)
+
+    def test_the_index_proposes_what_the_stand_in_matches(self):
+        """The index reads the JSON, which keeps the character (U+FFFF as
+        itself, a control as itself, a lone surrogate as three U+FFFD), so
+        the text Copy hands over from the line -- with its U+FFFD -- missed
+        its own page and the search said "no match". Every slice of the
+        line across the stand-in must make page 2 a candidate."""
+        for utf16_hex, _written in self.BROKEN:
+            index, pages = self.mapped(utf16_hex)
+            text = for_export(pages[1].lines[0].text)
+            at = text.index("\ufffd")
+            for start in range(0, at + 1):
+                for end in range(at + 1, len(text) + 1):
+                    query = text[start:end]
+                    if not query.strip("\ufffd "):
+                        continue
+                    self.assertEqual(candidate_pages(index, query), [1],
+                                     "%s: %r" % (utf16_hex, query))
+                    self.assertTrue(search_page(pages[1], query, 1),
+                                    "%s: %r" % (utf16_hex, query))
+            self.assertEqual(candidate_pages(index, "\ufffd"), [1],
+                             utf16_hex)
+
+
+class TestTheIndexAndTheStandIn(unittest.TestCase):
+    """squash(), pure: what the index makes of the characters XML forbids."""
+
+    def test_a_forbidden_character_is_the_stand_in(self):
+        for char in ("\uffff", "\ufffe", "\ud800", "\x01", "\x0b", "\x1f"):
+            self.assertEqual(pdftext.squash("a%sb" % char), "a\ufffdb",
+                             repr(char))
+
+    def test_a_run_of_them_is_one(self):
+        self.assertEqual(pdftext.squash("a\ufffd\ufffd\ufffdb"), "a\ufffdb")
+        self.assertEqual(pdftext.squash("a\x01\uffff b"), "a\ufffdb")
+        self.assertEqual(pdftext.squash("a\ufffd \ufffd b"), "a\ufffdb")
+
+    def test_the_filter_still_only_widens(self):
+        """A substring of a line stays a substring of it, squashed: the
+        property candidate_pages rests on."""
+        line = "x\ufffd\ufffdy \x01\uffffz\ufffd"
+        for start in range(len(line)):
+            for end in range(start + 1, len(line) + 1):
+                needle = pdftext.squash(line[start:end])
+                self.assertIn(needle, pdftext.squash(line),
+                              repr(line[start:end]))
+
+    def test_ordinary_text_is_as_it_was(self):
+        self.assertEqual(pdftext.squash("Größe  und  Weite"), "grosseundweite")
 
 
 @needs_mupdf

@@ -3178,6 +3178,24 @@ class TestVerifyFixture(unittest.TestCase):
                          [l.text for l in alone.lines])
 
     @needs_mupdf
+    def test_a_file_name_holding_page_is_not_a_page(self):
+        """mutool writes the path it was given into the XML unescaped. A
+        name holding "<page" was counted as a page, so the batch around the
+        failed page lost the page after it and named the wrong one
+        unreadable, and _join_xml cut the name in as a page of its own."""
+        tmp = tempfile.mkdtemp(prefix="pdfpane-test-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, 'x<page id="page9">.pdf')
+        try:
+            shutil.copyfile(VERIFY, path)
+        except OSError:
+            self.skipTest("this file system refuses < and \" in a name")
+        raw = MUPDF.stext(path, self.batch(), "xml", page_count=self.pages)
+        self.assertEqual(pdftext.page_numbers(raw), self.batch())
+        self.assertEqual([p.unreadable for p in pdftext.parse_xml(raw)],
+                         [n == self.failed for n in self.batch()])
+
+    @needs_mupdf
     def test_plain_text_resumes_after_the_failed_page(self):
         """Extract text and "All text on this page". The page after the
         failed one used to be lost; it now reads as it does alone."""
