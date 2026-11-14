@@ -2466,6 +2466,13 @@ class Viewer:
             else:
                 self.say("pdfpane", "PdfPane: %s" % error)
             print("PdfPane: %s: %s" % (self.path, error))
+            # Lists parked for this heir: its load failed, so no Viewer of
+            # this buffer takes them (review 2, F2).
+            try:
+                self._lists_unparked()
+                self._lists_closing()
+            except Exception:
+                traceback.print_exc()
             if on_error:
                 on_error(error)
             return
@@ -2867,8 +2874,11 @@ class Viewer:
         self.generation += 1
         self.doc_gen += 1
         # Find All's lists: handed to the clone that inherits the document,
-        # or told the PDF closed (find-all 4.5.4, L22).
+        # or told the PDF closed (find-all 4.5.4, L22) -- the lists parked
+        # for this Viewer as an heir too, when it closes before its load
+        # took them (review 2, F2).
         try:
+            self._lists_unparked()
             self._lists_closing()
         except Exception:
             traceback.print_exc()
@@ -7844,6 +7854,18 @@ class Viewer:
             return
         for sub in subs:
             self._list_gone(sub, listing.CLOSED)
+
+    def _lists_unparked(self):
+        """The lists a closing original parked for this buffer's heir, taken
+        into this Viewer as they are, for _lists_closing to hand on or tell
+        the PDF closed: an heir that closes or fails to load before its
+        _loaded never adopts them (review 2, F2: they kept their last line
+        for good)."""
+        parked = _LIST_HEIRS.pop(self._shared_key, None)
+        if parked is None:
+            return
+        for sub in parked[1]:
+            self._lists.setdefault(sub.token, sub)
 
     def _lists_adopt(self):
         """The lists a closing original handed this heir (L22): rows of the

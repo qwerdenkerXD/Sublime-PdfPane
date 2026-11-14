@@ -504,6 +504,57 @@ def _():
         done_closing(b)
 
 
+@row("F2")
+def _():
+    """Review 2, F2: lists parked for an heir that closes before its load
+    are told the PDF closed, finished (R5) or still reading (R5b) -- never
+    left saying their last line. Revert: nothing takes the parked lists."""
+    for arm in ("finished", "reading"):
+        path = copy_of("f2 %s.pdf" % arm)
+        backend = Counting()
+        view, v, _backend = open_tab(path, backend)
+        gate = threading.Event()
+        try:
+            sink = Sink()
+            if arm == "reading":
+                real = backend.stext
+
+                def gated(path, pages, form="json", *a, **k):
+                    if form == "xml":
+                        gate.wait(30)
+                    return real(path, pages, form, *a, **k)
+                backend.stext = gated
+            v.start_search("the")
+            v.list_open("w1", sink)
+            if arm == "finished":
+                settle(v, sink.finished, 30)
+            else:
+                pump(v, 0.3)
+            heir = view.clone()
+            heir.extent = (900.0, 60000.0)
+            sublime.made(heir)
+            V._backend = Counting()
+            P.PdfPaneListener().on_pre_close(view)
+            view.close()
+            P.PdfPaneListener().on_pre_close(heir)
+            heir.close()
+            try:
+                P.PdfPaneListener().on_close(heir)
+            except Exception:
+                pass
+            gate.set()
+            pump(v, 0.5)
+            alive = [x for x in V.VIEWERS.values() if x.path == path]
+            check("F2 heir closed before its load, the list %s: told closed"
+                  % arm, not alive and sink.last.state == listing.CLOSED
+                  and not V._LIST_HEIRS,
+                  "%s %r parked=%s" % (sink.last.state, sink.last.line,
+                                       list(V._LIST_HEIRS)))
+        finally:
+            gate.set()
+            done_closing(v)
+
+
 @row("L4")
 def _():
     """Zero matches: "... in this document", and the note on pages whose
