@@ -374,7 +374,7 @@ def _mtime(path):
 STALE_SLACK = 2.0
 
 
-def staleness(pdf_path, sidecar=None):
+def staleness(pdf_path, sidecar=None, built_ns=None):
     """(is_stale, seconds_behind) for a PDF's synctex data.
 
     synctex compares nothing at all: pairing a rebuilt document's PDF with
@@ -382,11 +382,19 @@ def staleness(pdf_path, sidecar=None):
     exit 0 and no warning. So this is a correctness check, not a nicety --
     but a warning rather than a refusal, because a reader whose build system
     is one step behind still wants the approximate jump.
+
+    `built_ns` is the time of the build the open document comes from (the
+    Viewer's built_ns), which the sidecar is compared with when it is
+    known: PdfPane's own save of the reader's marks moves the PDF's mtime
+    and is no build, and against the mtime the build's own sidecar read as
+    stale after every such save (find-all ID-6). Without it, the PDF's
+    mtime as it is now.
     """
     sidecar = sidecar or newest_sidecar(pdf_path)
     if not sidecar:
         return False, 0.0
-    behind = _mtime(pdf_path) - _mtime(sidecar)
+    built = built_ns / 1e9 if built_ns is not None else _mtime(pdf_path)
+    behind = built - _mtime(sidecar)
     return behind > STALE_SLACK, behind
 
 

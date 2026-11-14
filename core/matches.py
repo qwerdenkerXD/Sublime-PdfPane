@@ -901,9 +901,11 @@ class List(listing.Holder):
             self.asked = None
 
     def _stale_note(self, viewer):
+        """How far the sidecar is behind the build the rows come from (the
+        Viewer's built_ns: our own marks save is no build, S11)."""
         try:
-            behind = os.path.getmtime(viewer.path) \
-                - os.path.getmtime(viewer.sync_sidecar)
+            behind = V.synctex.staleness(viewer.path, viewer.sync_sidecar,
+                                         viewer.built_ns)[1]
         except (OSError, TypeError):
             behind = 0.0
         return ("  (SyncTeX data is %s older than the PDF -- links may be "

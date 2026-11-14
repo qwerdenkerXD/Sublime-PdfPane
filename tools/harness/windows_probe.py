@@ -86,7 +86,8 @@ V._synctex_spec, V._synctex_probed, V._synctex_distro = SPEC, True, "Ubuntu"
 with mock.patch.object(V.os, "path", ntpath), \
         mock.patch.object(synctex, "newest_sidecar",
                           lambda p: ntpath.splitext(p)[0] + ".synctex.gz"), \
-        mock.patch.object(synctex, "staleness", lambda p, s=None: (False, 0.0)):
+        mock.patch.object(synctex, "staleness",
+                          lambda p, s=None, built_ns=None: (False, 0.0)):
     viewer._run_forward(viewer.doc_gen, TEX, 951, 1, retry=False)
     viewer._run_inverse(viewer.doc_gen, 0, 106.15, 114.60)
 

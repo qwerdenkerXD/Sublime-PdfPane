@@ -438,6 +438,30 @@ class TestSidecarsAndStaleness(unittest.TestCase):
             self.assertTrue(stale)
             self.assertEqual(behind, 8000.0)
 
+    def test_against_the_build_not_our_own_save(self):
+        """S11 (find-all ID-6): the sidecar is compared with the build's
+        time when it is known. Our own marks save, 33 minutes after the
+        build, moves the PDF's mtime and is no build: not stale (against
+        the PDF's mtime it read 1980 s behind). A real rebuild without a
+        new sidecar is a build of its own: stale."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            pdf = os.path.join(d, "main.pdf")
+            side = os.path.join(d, "main.synctex.gz")
+            for path in (side, pdf):
+                open(path, "wb").close()
+            build = 1731593520
+            os.utime(side, (build, build))
+            os.utime(pdf, (build + 1980, build + 1980))     # our save
+            self.assertEqual(synctex.staleness(pdf, side, build * 10 ** 9),
+                             (False, 0.0))
+            self.assertEqual(synctex.staleness(pdf, side), (True, 1980.0),
+                             "without the build: the PDF's mtime, as before")
+            rebuilt = (build + 3600) * 10 ** 9
+            stale, behind = synctex.staleness(pdf, side, rebuilt)
+            self.assertTrue(stale)
+            self.assertEqual(behind, 3600.0)
+
     def test_no_sidecar_is_not_stale(self):
         # "No data at all" is a different message from "data is old", and
         # conflating them would tell someone to rebuild a file they have

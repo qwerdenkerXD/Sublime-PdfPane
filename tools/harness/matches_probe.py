@@ -446,6 +446,9 @@ def keys(view, key, platform="Linux", panel_visible=False):
 class Box:
     def __init__(self):
         self.w_pt, self.h_pt = 600.0, 800.0
+        # An upright page at the MediaBox's corner (renderer.PageBox's
+        # fields a SyncTeX probe point reads, S11).
+        self.rot, self.ox_pt, self.oy_pt = 0, 0.0, 0.0
 
 
 class FakeBackend:
@@ -2860,6 +2863,76 @@ def _():
     finally:
         s.close()
         s.v.path = os.path.join(TMP, "fake doc.pdf")
+
+
+@row("S11")
+def _():
+    """Staleness against the build (ID-6): after our own marks save, the
+    build's own sidecar is not stale -- the list's header has no note and
+    its links are not dim, and master's inverse search says no "SyncTeX
+    data is ... older"; after a real rebuild of the PDF with no new
+    sidecar, both warn. [the attack's id_stale.py: (True, 1980.0) before]
+    Revert: staleness against the PDF's current mtime."""
+    import types
+    s = Scene()
+    sidecar = os.path.join(TMP, "fake doc.synctex.gz")
+    tex = os.path.join(TMP, "fake doc.tex")
+    real = (V.synctex_tool, V.run_synctex)
+    edit_out = ("SyncTeX result begin\nOutput:x\nInput:%s\nLine:12\n"
+                "Column:-1\nSyncTeX result end\n" % tex)
+
+    def looked_up(lst):
+        for _ in range(200):
+            M.tick()
+            pump(s.v, 0.02)
+            if lst.sources:
+                return True
+        return False
+
+    def inverse():
+        found = s.v._lookup_source(0, 10.0, 10.0)
+        s.v._inverse_done(*found[1:])
+        return found[4], s.view._st.get("pdfpane_sync") or ""
+
+    try:
+        with open(sidecar, "wb") as f:
+            f.write(b"x")
+        with open(tex, "w") as f:
+            f.write("x\n")
+        build = s.v.built_ns
+        os.utime(sidecar, ns=(build, build))
+        s.v.sync_usable = lambda: True
+        s.v.sync_sidecar = sidecar
+        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+                                                       argv=["synctex"])
+        V.run_synctex = lambda spec, args, timeout=20: (edit_out, "")
+        our_save(s.v, minutes=33)
+        lst = s.lst()
+        answered = looked_up(lst)
+        content = s.panel().phantom_info[lst.links[0]][1] \
+            if 0 in lst.links else ""
+        stale, line = inverse()
+        check("S11 after our save: no stale note, links not dim, inverse "
+              "search does not warn", answered and "stale" not in lst.notes
+              and "<a href" in content and M.DIM not in content
+              and not stale and "older" not in line and "fake doc.tex:12"
+              in line, "%r | %r" % (lst._head_text(), line))
+        s.window.panel = M.PANEL            # shown: the rebuild re-lists
+        new_version(s.v)                    # a real rebuild, no new sidecar
+        s.v._lists_reclaimed()
+        settle(s.v, s.finished, 20)
+        answered = looked_up(lst)
+        stale, line = inverse()
+        check("S11 after a real rebuild with no new sidecar: both warn",
+              answered and "older than the PDF" in lst._head_text()
+              and stale and "older than the PDF" in line,
+              "%r | %r" % (lst._head_text(), line))
+    finally:
+        V.synctex_tool, V.run_synctex = real
+        for path in (sidecar, tex):
+            if os.path.exists(path):
+                os.remove(path)
+        s.close()
 
 
 try:

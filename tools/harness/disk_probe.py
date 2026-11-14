@@ -893,7 +893,8 @@ def _():
     real_sidecar = V.synctex.newest_sidecar
     V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
     real_stale = V.synctex.staleness
-    V.synctex.staleness = lambda pdf, sidecar: (False, 0.0)
+    V.synctex.staleness = lambda pdf, sidecar=None, built_ns=None: (
+        False, 0.0)
     try:
         v.forward_search(os.path.join(ROOT, "main.tex"), 3)
         settle(lambda: runs, 5)
@@ -1025,7 +1026,8 @@ def _():
     real_sidecar = V.synctex.newest_sidecar
     V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
     real_stale = V.synctex.staleness
-    V.synctex.staleness = lambda pdf, sidecar: (False, 0.0)
+    V.synctex.staleness = lambda pdf, sidecar=None, built_ns=None: (
+        False, 0.0)
     tex = os.path.join(ROOT, "main.tex")
     try:
         entered, release = backend.hold("geometry")
@@ -1070,7 +1072,8 @@ class _Fwd:
                                                        argv=["synctex"])
         V.run_synctex = run
         V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
-        V.synctex.staleness = lambda pdf, sidecar: (False, 0.0)
+        V.synctex.staleness = lambda pdf, sidecar=None, built_ns=None: (
+            False, 0.0)
         real_done = v._forward_done
 
         def done(tex_path, line, *rest):

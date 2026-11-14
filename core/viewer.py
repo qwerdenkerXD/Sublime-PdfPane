@@ -7032,7 +7032,8 @@ class Viewer:
             sidecar = synctex.newest_sidecar(self.path)
             if sidecar is None:
                 return self._post(gen, lambda: self._sync_no_data(loud))
-            stale, behind = synctex.staleness(self.path, sidecar)
+            stale, behind = synctex.staleness(self.path, sidecar,
+                                              self.built_ns)
             out, error = run_synctex(
                 spec, ["view",
                        "-i", synctex.view_argument(line, column,
@@ -7395,7 +7396,7 @@ class Viewer:
             return ("tool",)
         if synctex.newest_sidecar(self.path) is None:
             return ("data",)
-        stale, behind = synctex.staleness(self.path)
+        stale, behind = synctex.staleness(self.path, None, self.built_ns)
         out, error = run_synctex(
             spec, ["edit", "-o",
                    synctex.edit_argument(page + 1, x_pt, y_pt,

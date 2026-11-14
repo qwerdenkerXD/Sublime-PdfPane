@@ -5888,3 +5888,18 @@ class TestOneSourceForIdentity(unittest.TestCase):
                       _code(defs["Viewer.flush_pending"]))
         self.assertIn("sub.sink.move_identity(path=new)",
                       _code(defs["Viewer.set_path"]))
+
+    def test_staleness_is_against_the_build_everywhere(self):
+        """S11 (v3.7, ID-6): every caller of synctex.staleness -- forward
+        search, inverse search and Find All's lookups, the SyncTeX check,
+        Find All's stale note -- passes the build's time: our own marks
+        save is no build, at any of them."""
+        calls = []
+        for name in ("viewer.py", "pdfpane.py", "matches.py"):
+            for node in ast.walk(_tree(name)):
+                if isinstance(node, ast.Call) and ast.unparse(
+                        node.func).endswith("synctex.staleness"):
+                    calls.append((name, ast.unparse(node)))
+        self.assertEqual(len(calls), 4, calls)
+        for name, call in calls:
+            self.assertIn("built_ns", call, name)
