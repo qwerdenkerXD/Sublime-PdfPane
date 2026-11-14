@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 11 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 10 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -235,24 +235,7 @@ ctrl+f.
       before. **Log:** a `landing …` line whose reason says `the current
       set`, and no `fallback to the prompt` line. Typing says nothing of
       the kind, the option on or off (since 2026-11-14): a keystroke's
-      landing in the park is find-as-you-type's own (the box below).
-- [ ] [dev rig] **Typing says no "In selection"** (new, 2026-11-14; job
-      fa-isel's arms on the fix, 4215 and 4213, 3 runs each). In Selection
-      off: a query typed at a human pace into an empty field, the previous
-      query typed over, ctrl+a and a burst, a burst without it, a paste
-      over it, and the previous query with Enter. **Working:** no *"the
-      search stayed inside the selection"* in any arm (a39b3cb posted it
-      2 to 4 times per query), each query searched, and the decisions log
-      `C` landings with no `!`. Then the positive control the 2026-11-13
-      run could not make: In Selection on, Find's and Find Prev's buttons,
-      and a toggle. **Working:** the line per press, posted twice: at the
-      landing, and again by the press's own search. Not producible live so
-      far: on fa-isel2 (2026-11-14, 4215 and 4213) Sublime landed nowhere
-      with In Selection on (*"Unable to find … in selection"*), so the
-      line's true case stands on the harness's positive controls. **Log:** the
-      `landing …` lines: a keystroke's reads `right after a keystroke; the
-      current set, where find-as-you-type lands …` with `anomaly=False
-      predicted=None`.
+      landing in the park is find-as-you-type's own (*Answered*).
 - [ ] [rig] **ctrl+h** in a PDF tab — your note was *"nothing in status bar"*.
       Sublime's own *"N characters selected"* took the line as soon as the
       decoys were parked, so it is on the tab's own keyed status now.
@@ -1017,6 +1000,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | J8: where does Image appear? | **Where the gate says, 28 of 28**, the far clone included; after a recompile ~0.8 s after the page is drawn, up to 3.5 s far into a long document. |
 | J9b: right after a ctrl+c elsewhere, WSLg running? | **Copied 20 of 20**, no busy line. |
 | J2b (the dev rig, 2026-11-13): does the transparent picture paste like Paint's own copy? | **Yes** — pasted onto a blue canvas in Paint, ours and Paint's agree within 1 level on all 256 pixels, faint where the picture is faint, no white or black; RichEdit, WinForms and WPF read both the same (on white). Snipping Tool and Win+V not tried. |
+| Typing says no "In selection" (the dev rig, fa-isel2, 2026-11-14, 4215 and 4213)? | **Yes** — no line in any typed or pasted query with In selection off (a39b3cb posted it 2 to 4 times per query, the same keys); each query searched. The line's true case could not be produced live: with In selection on, Sublime landed nowhere (*"Unable to find … in selection"*), so it stands on the harness's positive controls. |
 
 ## Standing platform facts
 
