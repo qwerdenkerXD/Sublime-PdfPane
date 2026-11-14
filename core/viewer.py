@@ -2467,13 +2467,6 @@ class Viewer:
             else:
                 self.say("pdfpane", "PdfPane: %s" % error)
             print("PdfPane: %s: %s" % (self.path, error))
-            # Lists parked for this heir: its load failed, so no Viewer of
-            # this buffer takes them (review 2, F2).
-            try:
-                self._lists_unparked()
-                self._lists_closing()
-            except Exception:
-                traceback.print_exc()
             if on_error:
                 on_error(error)
             return
@@ -2883,7 +2876,8 @@ class Viewer:
         # Find All's lists: handed to the clone that inherits the document,
         # or told the PDF closed (find-all 4.5.4, L22) -- the lists parked
         # for this Viewer as an heir too, when it closes before its load
-        # took them (review 2, F2).
+        # took them (review 2, F2). An heir whose load fails is closed here
+        # too: finish_hand_over's on_error ends in _kept (review 3, r45).
         try:
             self._lists_unparked()
             self._lists_closing()

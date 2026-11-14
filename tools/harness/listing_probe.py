@@ -1423,6 +1423,47 @@ def _():
         done_closing(v)
 
 
+@row("r45")
+def _():
+    """Review 3's gap r45 (F2's second site): the heir's load fails, so no
+    Viewer of the buffer adopts the parked lists: they are told the PDF
+    closed. An heir's failed load always ends in _kept (finish_hand_over's
+    on_error), which closes its Viewer, and close() takes the parked lists
+    (F2): that is the one site. Revert: close() takes nothing."""
+    _r45("kept")
+
+
+def _r45(arm):
+    path = copy_of("r45 heir fails %s.pdf" % arm)
+    view, v, _backend = open_tab(path, Counting())
+    saved = V._backend
+
+    class Failing(Counting):
+        def geometry(self, *a, **k):
+            raise RuntimeError("the heir's load fails on purpose")
+    try:
+        sink = Sink()
+        v.start_search("the")
+        v.list_open("w1", sink)
+        settle(v, sink.finished, 30)
+        heir = view.clone()
+        heir.extent = (900.0, 60000.0)
+        sublime.made(heir)
+        V._backend = Failing()
+        P.PdfPaneListener().on_pre_close(view)
+        view.close()
+        settle(v, lambda: sink.last.state == listing.CLOSED, 10)
+        check("r45 the heir's load failed (%s): the parked list told "
+              "closed" % arm,
+              sink.last.state == listing.CLOSED and not V._LIST_HEIRS,
+              "%s %r parked=%s" % (sink.last.state, sink.last.line,
+                                   list(V._LIST_HEIRS)))
+    finally:
+        V._backend = saved
+        V._LIST_HEIRS.clear()
+        done_closing(v)
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:
