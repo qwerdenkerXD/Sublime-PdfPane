@@ -2914,6 +2914,18 @@ def _():
                   and not lst.inert and len(s.backend.xml_pages()) == reads,
                   "%s read=%d" % (lst and lst.status and lst.status.state,
                                   len(s.backend.xml_pages()) - reads))
+            if arm != "before the reload":
+                # Its path is the carried one, the Viewer's the new one: the
+                # same list all the same (the buffer).
+                s.focus(s.view)
+                F.act(s.window, "all")
+                pump(s.v, 0.3)
+                check("I14 then Find All: the same List, nothing read",
+                      s.lst() is lst and lst.identity.path != s.v.path
+                      and len(s.backend.xml_pages()) == reads,
+                      "same=%s read=%d" % (s.lst() is lst,
+                                           len(s.backend.xml_pages())
+                                           - reads))
         finally:
             s.close()
             if os.path.exists(os.path.join(TMP, "renamed doc.pdf")):
