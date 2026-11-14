@@ -2261,6 +2261,40 @@ def _():
             s.close()
 
 
+@row("R4-2")
+def _():
+    """Review 4's gap (eb5c348's sink filter): Find All for "needle", then
+    for "hay" in the same window while the first still reads on a slow
+    document. The old list retires after the new one subscribed under
+    the same token; the new list reads to its end. Revert: list_release
+    without the sink filter (the retiring list takes the new one's
+    subscription with it)."""
+    s = Scene(press=False, needles={p: 1 for p in range(40)}, n_pages=40)
+    try:
+        s.backend.delay = 0.03
+        field(s.window, "needle")
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and len(s.lst().rows) > 2,
+               20)
+        first = s.lst()
+        field(s.window, "hay")
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not first, 10)
+        done = settle(s.v, s.finished, 40)
+        new = s.lst()
+        sub = s.v.list_subscription(new.token)
+        check("R4-2 a second Find All while the first reads: the new list "
+              "reads to its end", done and first.retired
+              and sub is not None and sub.sink is new,
+              "finished=%s state=%s rows=%d" % (
+                  done, new.status and new.status.state, len(new.rows)))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:
