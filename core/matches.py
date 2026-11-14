@@ -193,8 +193,11 @@ def open(window, view, viewer):
                 and ident.query == session.query \
                 and ident.flags == session.flags:
             # A panel of an older version: re-listed, its caret kept (T8b).
+            # Asked from the PDF: its not-in-front note goes now if it is in
+            # sight, as again() does (review 5, N-b).
             held.pdf_view_id = view.id()
             held.stale, held.inert = True, False
+            held._front_seen()
             held.show()
             return ""
         if held.same(viewer, session.query, session.flags):
@@ -542,8 +545,12 @@ class List(listing.Holder):
 
     def _front_seen(self):
         """The not-in-front note goes once the PDF is in sight again, by
-        whatever means -- his click on its tab, a Find All from it (review
-        4, N1): at the poll and at a view's activation."""
+        whatever means (review 4, N1), at each of three arms: a view's
+        activation -- his click on its tab, Ctrl+Tab (`activated`; row
+        R4-1); the Viewers' poll, for a PDF uncovered with no activation,
+        say the covering tab closed in an unfocused group (`tick`; row
+        N-a); and a Find All from it, on the same list (`again`) or on a
+        stale or inert one (`open`) (rows R4-1, N-b)."""
         if self.front_note is not None and _in_sight(self.pdf_view()):
             self._front(None)
 

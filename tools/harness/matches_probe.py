@@ -2239,9 +2239,12 @@ def _():
 @row("R4-1")
 def _():
     """Review 4, N1: the not-in-front note leaves the foot once the PDF is
-    in front -- he clicks its tab himself and comes back without moving,
-    or runs Find All again from it on the same finished list. Reverts: not
-    cleared when seen; not cleared in again()."""
+    in front. List._front_seen has three arms, each with its row: a view's
+    activation -- he clicks its tab himself and comes back without moving
+    (here); the poll, the PDF uncovered with no activation (N-a); a Find
+    All from it -- on the same finished list (here, again()) or on a stale
+    or inert one (N-b, open()). Reverts: not cleared at an activation; not
+    cleared in again()."""
     for how in ("his click", "Find All again"):
         s = Scene()
         try:
@@ -2264,6 +2267,79 @@ def _():
                   re.sub(r"<[^>]+>", " ", after))
         finally:
             s.close()
+
+
+def covered(s):
+    """The PDF covered by another tab of its group, a row previewed from
+    the panel: the not-in-front note on the foot. The covering tab."""
+    other = PdfTab()
+    s.window.add(other)
+    s.focus(other)
+    s.focus(s.panel())
+    at_row(s, 2)
+    return other
+
+
+def foot_of(s):
+    return re.sub(r"<[^>]+>", " ",
+                  s.panel().phantom_info[s.lst().foot_id][1])
+
+
+@row("N-a")
+def _():
+    """R4-1's poll arm (review 5): the PDF uncovered with no activation (the
+    covering tab closed in an unfocused group); the note stays until the
+    Viewers' next poll, and goes at it. Revert: the poll's _front_seen
+    removed -> the note stays."""
+    s = Scene()
+    try:
+        other = covered(s)
+        s.window.remove(other)
+        s.window.selected[0] = {s.view.id()}
+        before = foot_of(s)
+        M.tick()
+        after = foot_of(s)
+        check("N-a uncovered with no activation: the note goes at the poll, "
+              "not before", "not in front" in before
+              and "not in front" not in after, after)
+    finally:
+        s.close()
+
+
+@row("N-b")
+def _():
+    """Find All through the stale / inert branch of matches.open (a panel
+    of an older version, listed again on show), from a Split View clone in
+    sight in another group while the original stays covered: the sight
+    check runs on the view asked from before the panel is shown, and the
+    note is gone at Find All, before any poll. Showing the panel focuses
+    it, and the panel's own activation checks too (measured: R1, its
+    on_activated fires inside focus_view), so the order is what this row
+    pins. Revert: no sight check on that branch -> the first check is the
+    one inside show()."""
+    s = Scene()
+    try:
+        covered(s)
+        lst = s.lst()
+        lst.inert = True
+        clone = clone_of(s.window, s.view, group=1)
+        s.focus(clone)
+        stays = "not in front" in foot_of(s)
+        calls = []
+        real_seen, real_show = lst._front_seen, lst.show
+        lst._front_seen = lambda: calls.append(
+            ("seen", lst.pdf_view_id == clone.id())) or real_seen()
+        lst.show = lambda: calls.append(("show", None)) or real_show()
+        F.act(s.window, "all")
+        sublime.drain()
+        foot = foot_of(s) if s.lst().foot_id is not None else "(no foot)"
+        check("N-b inert branch: the sight check on the clone before the "
+              "panel is shown; the note gone at Find All, before the poll",
+              stays and s.lst() is lst and calls[:2] == [("seen", True),
+                                                        ("show", None)]
+              and "not in front" not in foot, "%s %s" % (calls, foot))
+    finally:
+        s.close()
 
 
 @row("R4-2")
@@ -2752,7 +2828,7 @@ def _():
 
 @row("I13")
 def _():
-    """A case adopt (own_name, the filesystem's "same file" answer as
+    r"""A case adopt (own_name, the filesystem's "same file" answer as
     Windows and macOS give it) and a drive letter's case (`c:\` against
     `C:\`, savenet.names_the_pdf through ntpath): Find All gives the same
     List. [the attack's id_path.py, id_drive.py] Revert: as I12."""
