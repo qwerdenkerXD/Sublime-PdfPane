@@ -2600,6 +2600,69 @@ def _():
         s.close()
 
 
+@row("I11")
+def _():
+    """Resume (ID-2): a reading list stops on a search change; our own
+    save; the same word searched again and Find All: the same List,
+    move_identity moved viewer, doc_gen and search_gen and nothing else;
+    claim, built, buffer, path, query, flags as they were; it continues
+    from its frontier, and its links say the build's time (I7's resumed
+    arm). [the attack's id_resume.py] Revert: resume through a value made
+    afresh (_set_identity) -> no move recorded. (With the build's time on
+    the Viewer, ID-1, a value made afresh has the same fields: the spy is
+    what tells.)"""
+    s = Scene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None
+               and 5 < len(s.lst().rows) < 40, 20)
+        lst = s.lst()
+        build = lst.identity.built
+        s.v.start_search("hay")
+        pump(s.v, 0.2)
+        stopped = lst.status.state == listing.STOPPED
+        our_save(s.v)
+        kept = lst.identity
+        frontier = s.v.list_subscription(lst.token)
+        frontier = frontier.frontier if frontier is not None else \
+            lst.status.frontier
+        moves = []
+        real = lst.move_identity
+        lst.move_identity = lambda **changes: moves.append(
+            sorted(changes)) or real(**changes)
+        s.v.start_search("needle")
+        settle(s.v, lambda: s.v._pending_step is None, 5)
+        before = len(s.backend.reads)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 30)
+        listed = [p for form, first, last in s.backend.reads[before:]
+                  if form == "xml" for p in range(first, last + 1)]
+        ident = lst.identity
+        check("I11 resume: the same List, moved viewer, doc_gen, "
+              "search_gen only", stopped and s.lst() is lst
+              and ["doc_gen", "search_gen", "viewer"] in moves
+              and ident.viewer is s.v and ident.doc_gen == s.v.doc_gen
+              and ident.search_gen == s.v.search_gen,
+              "stopped=%s moves=%s" % (stopped, moves))
+        check("I11 claim, built, buffer, path, query, flags unchanged",
+              all(getattr(ident, f) == getattr(kept, f) for f in (
+                  "claim", "built", "buffer", "path", "query", "flags"))
+              and ident.built == build and ident.claim == s.v.claim,
+              repr([f for f in kept._fields
+                    if getattr(ident, f) != getattr(kept, f)]))
+        check("I11 it continues from its frontier, 60 rows",
+              len(lst.rows) == 60 and listed and min(listed) >= frontier,
+              "frontier %d, read from %s" % (frontier, min(listed)
+                                             if listed else None))
+        check("I7 a resumed list's link says the build's time",
+              "(build of %s)" % M._when(build) in label_of(lst, s.v),
+              label_of(lst, s.v))
+    finally:
+        s.close()
+
+
 @row("I18")
 def _():
     """No claim (the file gone, _claim(None)): a list created then has

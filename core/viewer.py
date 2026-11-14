@@ -7646,9 +7646,9 @@ class Viewer:
 
         The same live list asked again is given back as it is: nothing is
         read again (L18). Any other list under `token`, here or in another
-        Viewer, gives way: a panel shows one list (0.4). The list's
+        Viewer, gives way: a panel shows one list (0.4). A new list's
         identity is made here and put in its one slot (0.1): `sink` is a
-        listing.Holder."""
+        listing.Holder; a resumed one's moves (mover 7)."""
         if not self.layout:
             return None, "PdfPane: nothing loaded"
         if not self.backend.supports_stext:
@@ -7669,7 +7669,14 @@ class Viewer:
             self._list_say(held, again=True)
             return held, ""
         list_release(token, listing.REPLACED, keep=self)
-        sink._set_identity(identity)
+        if resume is None:
+            sink._set_identity(identity)
+        else:
+            # Resume (0.1's mover 7, ID-2): the caller found it the same
+            # list (List.same), so only what reads moves -- this Viewer, its
+            # doc_gen, the session; its claim and its build stay.
+            sink.move_identity(viewer=self, doc_gen=self.doc_gen,
+                               search_gen=self.search_gen)
         sub = listing.Subscription(token, sink, *(resume or ()))
         self._lists[token] = sub
         self.repaint_pages(self._preview_drop())
