@@ -13,6 +13,8 @@ set plainly: the same status line, the same hits, no page unreadable.
          a space and an "&": &, & and ", <page, ', a space, non-ASCII, and
          a plain name in a folder named "R&D". The control is "plain.pdf"
          in a plain folder.
+  N8     verify.pdf named with "<page", where page 69 is the one mutool
+         stops at: the same pages read, the same one unreadable.
   F1     a font whose /BaseFont is "A&B"C<D" (mkpdf.mapped_glyph).
   G1-G4  a glyph mapped to U+FFFF, U+FFFE, a lone surrogate, and U+0001
          U+FFFF: "needle" is found once, on page 2, its band where it is
@@ -20,8 +22,9 @@ set plainly: the same status line, the same hits, no page unreadable.
          all, finds its own page too.
 
 Revert pdftext.well_formed (parse_xml back to ET.fromstring(data)) and
-N1-N3, F1 and G1-G4 fail; revert the squash() change alone and G1-G4's
-copied-line rows fail.
+N1-N8, F1 and G1-G4 fail; revert the squash() change alone and G1-G4's
+copied-line rows fail; the renderer's page count and _join_xml back to
+the raw output, and N8 fails.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 xml_names_probe.py
@@ -47,6 +50,7 @@ sys.path.insert(0, FIX)
 import mkpdf
 
 SLIDES = os.path.join(FIX, "slides.pdf")
+VERIFY = os.path.join(FIX, "verify.pdf")
 QUERY = "Parallelization"
 FAIL = []
 ROOT = tempfile.mkdtemp(prefix="xml names probe ")
@@ -150,9 +154,42 @@ def run_names():
               got == expected, repr(got[0]) + (
                   "" if got == expected else " unreadable %r" % (got[2],)))
 
+    # Around the page mutool stops at: the count, and the cut, of resumed
+    # batches (renderer._join_xml) read past the name too. The index never
+    # proposes the unreadable page, so the walk alone never reads a batch
+    # holding it; the visible pages' batch does, through _read_hits.
+    def around_69(v):
+        try:
+            read = v._read_hits([66, 67, 68, 69], "the")
+        except Exception as e:
+            return repr(e)
+        return {page: (len(hits), rects)
+                for page, (_width, hits, rects) in read.items()}
+
+    view, v = open_tab(place("plain", "verify.pdf", VERIFY))
+    expected = search(v, "the")
+    expected_batch = around_69(v)
+    close(v)
+    check("N8 the control: verify.pdf's page 69 alone unreadable",
+          expected[2] == [68] and expected[1], repr(expected[0]))
+    check("N8 the control: pages 67-70 read in one batch",
+          isinstance(expected_batch, dict)
+          and sorted(expected_batch) == [66, 67, 68, 69]
+          and expected_batch[68][0] == 0,
+          repr(sorted(expected_batch))[:60])
+    view, v = open_tab(place("odd R&D x", 'x<page id="page9">.pdf', VERIFY))
+    got = search(v, "the")
+    got_batch = around_69(v)
+    close(v)
+    check("N8 verify.pdf as 'x<page id=\"page9\">.pdf': as the control",
+          got == expected, repr(got[0]) + (
+              "" if got == expected else " unreadable %r" % (got[2],)))
+    check("N8 ... and pages 67-70 read in one batch as the control",
+          got_batch == expected_batch, repr(got_batch)[:60])
+
 
 def mapped(name, utf16_hex, base_font="/Helvetica"):
-    folder = os.path.join(ROOT, "glyphs & fonts")
+    folder = os.path.join(ROOT, "glyphs and fonts")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, name)
     mkpdf.mapped_glyph(path, utf16_hex, base_font)
