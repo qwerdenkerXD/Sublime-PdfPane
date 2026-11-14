@@ -855,8 +855,10 @@ class List:
         def done(answer, index=index, gen=self.generation):
             if self.retired or gen != self.generation:
                 return
-            if self.asked == index:
-                self.asked = None
+            # Only the row in flight answers: the Viewer drops an answer
+            # under another doc_gen or Viewer (source_of_hit), so no late
+            # one lands on a newer ask (C22: no test for it, review 4).
+            self.asked = None
             self.waiting.discard(index)
             self.sources[index] = answer
             if answer[0] == "source" and answer[4] \

@@ -7639,13 +7639,12 @@ class Viewer:
         the same query and flags, on the same file (0.1's same list): the
         list becomes live on that session, reading nothing, so its preview
         sets the cursor and F3 goes on from it (review 3, 2: U5). True if
-        it did."""
+        it did. The caller has found it the same list (matches.List.same,
+        the only caller); a second test here never decided anything (C22,
+        review 4)."""
         sub = self._lists.get(token)
         session = self.search
-        if sub is None or sub.final is None or session is None \
-                or not listing.same_list(sub.identity, self.path,
-                                         self.claim, session.query,
-                                         session.flags):
+        if sub is None or sub.final is None or session is None:
             return False
         sub.identity = self._list_identity()
         return True
@@ -7982,8 +7981,11 @@ class Viewer:
         """Find All's follow of `row` (4.4, without Back, which the list
         pushes): on a live list the walk's own reveal -- cursor, hidden
         line, the status line's "match k of n"; on any other the row's
-        band, the scroll and the list's own line (0.2), no cursor. Reads
-        nothing and asks nothing, in every reads state (C27). Returns the
+        band, the scroll and the list's own line (0.2), no cursor. Asks
+        nothing, in every reads state (C27), and reads nothing but this: a
+        live row whose page the session has not read yet (a list made live
+        on a new session, list_rebind) queues that one page as urgent XML,
+        which the text worker reads only while reads are open. Returns the
         line."""
         session = self.search
         if self.list_live(token):
