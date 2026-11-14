@@ -527,7 +527,6 @@ core/viewer.py:6291	Viewer._set_search_status	viewer.self.view	is_valid	T	the Vi
 core/viewer.py:6335	Viewer.reveal_hit	field.on.other	place.suffix_watcher	P	the place that stepped: its host-line move and its scroll (2.6b)
 core/viewer.py:6336	Viewer.reveal_hit	field.on.other	place.suffix_watcher	P	the place that stepped: its host-line move and its scroll (2.6b)
 core/viewer.py:6346	Viewer.reveal_hit	x.view	place.view	P	the place that stepped: its host-line move and its scroll (2.6b)
-core/viewer.py:6353	Viewer.reveal_hit	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
 core/viewer.py:6364	Viewer.reveal_hit	field.on.other	place._scroll_to	P	the place of the view acted in (or each live place)
 core/viewer.py:6396	Viewer.repaint_pages	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:6659	Viewer.restore_anchor	field.on.other	place.restore_anchor	P	the place of the view acted in (or each live place)
@@ -746,3 +745,11 @@ core/viewer.py:10480	post_refused	timer.any	lambda r=record: ask_reload_after_sa
 core/viewer.py:10491	release_asks	timer.any	lambda r=record: ask_reload_after_save(r)	B	a refused save's record is the buffer's (V8-8)
 core/viewer.py:10502	take_pending_asks	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
 core/viewer.py:10585	_answered	field.on.viewer	viewer.tab_place._set_sync_status	T	the tab's own place, on purpose: the ask is the document's
+core/viewer.py:7835	Viewer._list_heir	id.keyed	in CLOSED	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:7835	Viewer._list_heir	viewer.self.view	id	T	the keyed view's id: the Viewer's key
+core/viewer.py:7836	Viewer._list_heir	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:7837	Viewer._list_heir	for_view	for_view(other)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:7916	Viewer.preview_hit	field.on.other	place._scroll_to	P	the place of the view acted in (or each live place)
+core/viewer.py:7983	Viewer.source_of_hit	timer.any	lambda: answer(result)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:8215	Viewer._match_position	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
+core/viewer.py:11383	list_release	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design

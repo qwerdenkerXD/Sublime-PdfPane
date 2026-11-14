@@ -1,0 +1,1269 @@
+"""Find All's list driver in the Viewer (find-all design v3.5, build step 2;
+rows L4-L12b, L18-L24, and B4).
+
+The list's surface is core/matches.py's (step 3), so every row here drives
+the Viewer through a fake subscriber: an object with list_rows and
+list_status that records what it was told, as matches.List will be. What a
+row checks is what the Viewer does -- the rows it feeds, when, the lines it
+says, what it reads -- never what a panel draws.
+
+  * B4: today's lines, recorded before the build: Find and Find All on a
+    locked tab, and Find All's count on a PDF whose XML fails where its
+    JSON reads (generated here: a glyph mapped to U+FFFF, which mutool's
+    XML writes as `&#xffff;` and no XML parser accepts).
+  * L4 zero matches; L5 the frontier; L5b `waiting`; L5c the list below
+    the index; L6 Poppler, a failed index, a scanned PDF; L7 a locked tab;
+    L8 the reads states; L9 a reload; L10 the cap; L11 the flags; L12 and
+    L12b a search that changed; L18 the same list again; L19 no search;
+    L20 a failed index; L21 a page whose XML failed; L22 a hand-over; L23
+    two lists, one token; L24 F3 while listing.
+
+The rows marked "real" run the shipped Viewer on the real MuPDF backend
+(Poppler for L6) and real files in folders whose names have spaces; the
+others run a fake backend that records every read and fails on request.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 listing_probe.py [ROW ...]
+"""
+import collections
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+from buffer_view import BufferView, RealPhantom
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+from PdfPane.core import declined, listing, pdftext
+from PdfPane.core import renderer as R
+from PdfPane.core.layout import Layout
+
+sublime.Phantom = RealPhantom
+FIX = os.path.join(os.path.realpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests",
+    "fixtures")
+VERIFY = os.path.join(FIX, "verify.pdf")              # 70 pages
+OUTLINE = os.path.join(FIX, "outline.pdf")
+SLIDES = os.path.join(FIX, "slides.pdf")
+SCANNED = os.path.join(FIX, "scanned.pdf")
+CHUNK = V.INDEX_CHUNK
+ONLY = set(sys.argv[1:])
+FAIL = []
+TMP = tempfile.mkdtemp(prefix="listing probe ")      # a space, on purpose
+
+
+def check(label, ok, detail=""):
+    print("%-72s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+ROWS = []
+
+
+def row(name):
+    def register(function):
+        ROWS.append((name, function))
+        return function
+    return register
+
+
+def kick(v):
+    with v.text_cond:
+        v._text_wake = True
+        v.text_cond.notify()
+
+
+def settle(v, until, timeout=30.0):
+    """Drain the UI queue as Sublime's would (every 2 ms) until `until`."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        sublime.drain()
+        if until():
+            return True
+        kick(v)
+        time.sleep(0.002)
+    sublime.drain()
+    return until()
+
+
+def find_line(v):
+    """The PDF tab's find status (pdfpane_find)."""
+    return getattr(v.view, "_st", None) and v.view._st.get("pdfpane_find") \
+        or getattr(v.view, "_status", {}).get("pdfpane_find")
+
+
+def pump(v, seconds):
+    settle(v, lambda: False, timeout=seconds)
+
+
+class Sink:
+    """What matches.List will be to the driver: it records."""
+
+    def __init__(self):
+        self.rows = []
+        self.batches = []
+        self.statuses = []
+
+    def list_rows(self, rows):
+        self.rows.extend(rows)
+        self.batches.append(list(rows))
+
+    def list_status(self, status):
+        self.statuses.append(status)
+
+    @property
+    def last(self):
+        return self.statuses[-1] if self.statuses else None
+
+    def state(self):
+        return self.last.state if self.last else None
+
+    def finished(self):
+        return self.state() in (listing.DONE, listing.CAPPED)
+
+
+# ----------------------------------------------------------------------
+# The fake backend and its tab
+# ----------------------------------------------------------------------
+
+class Box:
+    def __init__(self):
+        self.w_pt, self.h_pt = 600.0, 800.0
+
+
+class FakeBackend:
+    """Records every read, 0-based, in order. `needles`: page -> how many
+    times the page says "needle"; `false`: pages whose index says it and
+    whose XML does not; `unreadable`: pages the index marks unreadable;
+    `xml_fails`: pages whose XML read raises, alone or in a batch;
+    `fail_json_at`: the first page of a json read that fails."""
+    name = "mupdf"
+    supports_stext = True
+    supports_invert = True
+    supports_outline = True
+    supports_annotations = True
+    supports_links = True
+    supports_pictures = False
+    speed_factor = 1.0
+
+    def __init__(self, needles=None, false=(), unreadable=(), xml_fails=(),
+                 delay=0.002):
+        self.needles = dict(needles or {})
+        self.false = set(false)
+        self.unreadable = set(unreadable)
+        self.xml_fails = set(xml_fails)
+        self.delay = delay
+        self.reads = []                 # (form, first, last)
+        self.hold = {}                  # json read's first page -> Event
+        self.fail_json_at = None
+        self.xml_gate = None            # an Event every xml read waits on
+
+    def json_reads(self):
+        return [first for form, first, _last in self.reads if form == "json"]
+
+    def xml_pages(self):
+        return [p for form, first, last in self.reads if form == "xml"
+                for p in range(first, last + 1)]
+
+    def stext(self, path, pages, form="json", page_count=None,
+              password=None):
+        first, last = pages[0] - 1, pages[-1] - 1
+        self.reads.append((form, first, last))
+        if form == "json":
+            if self.hold.get(first) is not None:
+                self.hold[first].wait(60)
+            if self.fail_json_at == first:
+                raise RuntimeError("chunk %d-%d failed on purpose"
+                                   % (first + 1, last + 1))
+        elif self.xml_gate is not None:
+            self.xml_gate.wait(60)
+        time.sleep(self.delay)
+        if form == "json":
+            return '{"pages":[%s]}' % ",".join(self._json(p - 1)
+                                               for p in pages)
+        if any(p - 1 in self.xml_fails for p in pages):
+            raise RuntimeError("xml of pages %d-%d failed on purpose"
+                               % (first + 1, last + 1))
+        out = []
+        for p in pages:
+            text = self._text(p - 1, xml=True)
+            chars = "".join('<char quad="%d 0 %d 0 %d 12 %d 12" c="%s"/>'
+                            % (i * 6, i * 6 + 6, i * 6, i * 6 + 6, c)
+                            for i, c in enumerate(text))
+            out.append('<page id="page%d" width="600" height="800"><block>'
+                       '<line>%s</line></block></page>' % (p, chars))
+        return "<document>%s</document>" % "".join(out)
+
+    def _text(self, page, xml):
+        n = self.needles.get(page, 0)
+        if not xml and page in self.false:
+            n = max(n, 1)
+        return " ".join(["needle"] * n + ["hay"]) if n else "hay"
+
+    def _json(self, page):
+        if page in self.unreadable:
+            return '{"blocks":[],"unreadable":true}'
+        return ('{"blocks":[{"type":"text","bbox":{"x":0,"y":0,"w":10,'
+                '"h":10},"lines":[{"bbox":{"x":0,"y":0,"w":10,"h":10},'
+                '"text":"%s"}]}]}' % self._text(page, xml=False))
+
+    def links(self, path, password=None):
+        return []
+
+    def annotations(self, path, password=None):
+        return []
+
+    def outline(self, path, password=None):
+        return []
+
+
+def fake_tab(n_pages, backend, page=1):
+    view = BufferView()
+    view.settings().set("pdf_pane", True)
+    v = V.Viewer(view, os.path.join(TMP, "fake doc.pdf"), backend)
+    V.VIEWERS[view.id()] = v
+    v.layout = Layout([Box() for _ in range(n_pages)], chrome=24.0)
+    v.layout.set_width(800)
+    v.width = 800
+    view.extent = (800.0, v.layout.total_height())
+    v.write_buffer()
+    v.reveal_hit = lambda page, hit: None
+    v.tab_place.goto(page, remember=False)
+    v.sync_wanted()
+    return v
+
+
+def done_closing(v):
+    try:
+        v.close()
+    except Exception:
+        pass
+
+
+# ----------------------------------------------------------------------
+# The real backend and its tab
+# ----------------------------------------------------------------------
+
+REAL = R.detect_backend("mupdf")
+
+
+class Counting:
+    """The real backend, every read counted: stext by its form, renders."""
+
+    def __init__(self, real=REAL):
+        self.real = real
+        self.calls = collections.Counter()
+        self.xml = []                   # 1-based pages of every xml read
+
+    def stext(self, path, pages, form="json", *a, **k):
+        self.calls["stext." + form] += 1
+        if form == "xml":
+            self.xml.extend(pages)
+        return self.real.stext(path, pages, form, *a, **k)
+
+    def render(self, *a, **k):
+        self.calls["render"] += 1
+        return self.real.render(*a, **k)
+
+    def render_tinted(self, *a, **k):
+        self.calls["render"] += 1
+        return self.real.render_tinted(*a, **k)
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+class Tab(BufferView):
+    """A PdfPane tab that names its file (disk_probe's)."""
+
+    def __init__(self, path=None, buffer=None):
+        BufferView.__init__(self, buffer)
+        self.path = path
+        self.scratch = True
+
+    def file_name(self): return self.path
+    def retarget(self, name): self.path = name
+    def set_name(self, name): pass
+    def name(self): return os.path.basename(self.path or "")
+    def set_scratch(self, flag): self.scratch = flag
+    def is_scratch(self): return self.scratch
+    def is_dirty(self): return self.dirty or not self.scratch
+    def clone(self): return Tab(None, self.store)
+    def erase_phantoms(self, key): pass
+    def assign_syntax(self, syntax): pass
+
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_touch":
+            return None
+        return BufferView.run_command(self, name, args)
+
+
+def copy_of(name, source=VERIFY):
+    folder = tempfile.mkdtemp(prefix="a case ", dir=TMP)
+    path = os.path.join(folder, name)
+    shutil.copy(source, path)
+    return path
+
+
+def open_tab(path, backend=None):
+    backend = backend or Counting()
+    view = Tab(path)
+    view.extent = (900.0, 60000.0)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    view.settings().set("pdf_pane_view", True)
+    sublime.made(view)
+    v = V.Viewer(view, path, backend)
+    V.VIEWERS[view.id()] = v
+    v.start()
+    if not settle(v, lambda: v.layout is not None):
+        raise RuntimeError("load: %s" % path)
+    settle(v, lambda: v.index_state == "complete", 30)
+    pump(v, 0.2)
+    return view, v, backend
+
+
+def listed(v, token, query, flags=None, sink=None):
+    """Search `query` and list it under `token`: (sink, subscription)."""
+    v.start_search(query, flags)
+    sink = sink or Sink()
+    sub, line = v.list_open(token, sink)
+    if sub is None:
+        raise RuntimeError("list_open said %r" % line)
+    return sink, sub
+
+
+def cold_rows(v, query, flags=pdftext.PLAIN):
+    """Every match of `query` read straight from the backend: what the
+    list must end with (page, ordinal, text, start, end)."""
+    raw = REAL.stext(v.path, list(range(1, v.n_pages() + 1)), "xml",
+                     page_count=v.n_pages())
+    out = []
+    for number, page in zip(pdftext.page_numbers(raw), pdftext.parse_xml(raw)):
+        for k, hit in enumerate(pdftext.search_page(page, query, number - 1,
+                                                    flags)):
+            out.append((number - 1, k) + pdftext.snippet(page, hit))
+    return out
+
+
+def as_cold(rows):
+    return [(r.page, r.ordinal, r.text, r.start, r.end) for r in rows]
+
+
+def write_ffff_pdf(path):
+    """Three pages; page 2 says "needle ? here" with its glyph mapped to
+    U+FFFF: mutool's JSON reads the page, its XML writes &#xffff; and the
+    XML parser refuses the page (B4's PDF)."""
+    cmap = ("/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+            "/CMapName /X def 1 begincodespacerange <00> <FF> "
+            "endcodespacerange 1 beginbfchar <41> <FFFF> endbfchar endcmap "
+            "CMapName currentdict /CMap defineresource pop end end").encode()
+    objs = []
+
+    def add(body):
+        objs.append(body)
+        return len(objs)
+    cm = add(b"<< /Length %d >>\nstream\n" % len(cmap) + cmap
+             + b"\nendstream")
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+               b"/ToUnicode %d 0 R >>" % cm)
+    pages_id = len(objs) + 1
+    objs.append(None)
+    kids = []
+    for text in (b"(page one hay) Tj", b"(needle A here) Tj",
+                 b"(page three) Tj"):
+        stream = b"BT /F1 24 Tf 72 700 Td " + text + b" ET"
+        content = add(b"<< /Length %d >>\nstream\n" % len(stream) + stream
+                      + b"\nendstream")
+        kids.append(add(b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 "
+                        b"792] /Resources << /Font << /F1 %d 0 R >> >> "
+                        b"/Contents %d 0 R >>" % (pages_id, font, content)))
+    objs[pages_id - 1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
+        b" ".join(b"%d 0 R" % k for k in kids), len(kids))
+    catalog = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += (b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objs) + 1, catalog, xref))
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+# ----------------------------------------------------------------------
+# B4: today's lines, recorded first
+# ----------------------------------------------------------------------
+
+@row("B4")
+def _():
+    """What master says, recorded before the list existed: kept as the
+    lines the list must answer to (L7, L21)."""
+    # (a) A locked tab: the open fails asking for a password, no Viewer is
+    # left for the find panel (viewer_of None), so findui.act hands the
+    # press back to Sublime; a Viewer without a layout says "nothing
+    # loaded" to a search and "search first" to a count.
+    locked = os.path.join(tempfile.mkdtemp(prefix="a lock ", dir=TMP),
+                          "locked doc.pdf")
+    subprocess.run(["mutool", "clean", "-E", "aes-128", "-U", "swordfish",
+                    SLIDES, locked], capture_output=True, check=True)
+    view = Tab(locked)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", locked)
+    sublime.made(view)
+    v = V.Viewer(view, locked, REAL)
+    V.VIEWERS[view.id()] = v
+    v.start()
+    settle(v, lambda: v.locked, 20)
+    search_line = v.start_search("anchor")
+    count_line = v.count_all()
+    check("B4 (a) a locked tab: Viewer.locked, no layout", v.locked
+          and v.layout is None, "locked=%s" % v.locked)
+    check("B4 (a) today: a search on it says \"nothing loaded\"",
+          search_line == "PdfPane: nothing loaded", repr(search_line))
+    check("B4 (a) today: a count on it says \"search first\"",
+          count_line == "PdfPane: search first, then Find All counts them",
+          repr(count_line))
+    sub, line = v.list_open("w1", Sink())
+    check("L7 a locked tab: Find All lists nothing and says what Find says",
+          sub is None and line == search_line, repr(line))
+    done_closing(v)
+    # (b) An XML-only failure: page 2's XML fails while its JSON reads.
+    path = os.path.join(tempfile.mkdtemp(prefix="a ffff ", dir=TMP),
+                        "ffff doc.pdf")
+    write_ffff_pdf(path)
+    raw_json = REAL.stext(path, [2], "json", page_count=3)
+    raw_xml = REAL.stext(path, [2], "xml", page_count=3)
+    try:
+        pdftext.parse_xml(raw_xml)
+        xml_reads = True
+    except Exception:
+        xml_reads = False
+    json_text = pdftext.parse_json(raw_json)[0].lines[0].text
+    check("B4 (b) the PDF: page 2's JSON reads, its XML does not",
+          "needle" in json_text and not xml_reads, repr(json_text))
+    view, v, backend = open_tab(path)
+    try:
+        v.start_search("needle")
+        v.count_all()
+        settle(v, lambda: not v._counting, 20)
+        line = find_line(v)
+        check("B4 (b) today: the count says no match, and nothing of page 2",
+              line == "PdfPane: no match for 'needle'" and
+              1 in v.search.failed, "%r failed=%s" % (line, v.search.failed))
+        sink, _sub = listed(v, "w1", "needle")
+        settle(v, sink.finished, 20)
+        check("L21 real: the list's zero line names page 2",
+              sink.last.line == 'no match for "needle" in this document  '
+              "(page 2's text could not be read)", repr(sink.last.line))
+    finally:
+        done_closing(v)
+
+
+# ----------------------------------------------------------------------
+# The rows
+# ----------------------------------------------------------------------
+
+@row("L4")
+def _():
+    """Zero matches: "... in this document", and the note on pages whose
+    text could not be read. Revert: the note not appended."""
+    backend = FakeBackend(unreadable={3})
+    v = fake_tab(12, backend)
+    try:
+        sink, _sub = listed(v, "w1", "xyzzy")
+        settle(v, sink.finished)
+        check("L4 zero matches: the line names the document and page 4",
+              sink.last.state == listing.DONE and sink.last.line
+              == 'no match for "xyzzy" in this document  (page 4\'s text '
+              "could not be read)" and sink.rows == [], repr(sink.last))
+    finally:
+        done_closing(v)
+
+
+@row("L5")
+def _():
+    """The frontier with an out-of-order chunk: no row past it at any time;
+    "so far" counts the rows shown; the end equals a cold full read.
+    Revert: rows shown as pages arrive."""
+    n = CHUNK * 4
+    needles = {2: 1, CHUNK + 5: 2, CHUNK * 3 + 1: 1, CHUNK * 3 + 7: 3}
+    backend = FakeBackend(needles=needles, false={CHUNK * 2 + 3})
+    v = fake_tab(n, backend, page=CHUNK * 3 + 2)   # the screen: chunk 3
+    log = []
+
+    class Ordered(Sink):
+        def list_rows(self, rows):
+            Sink.list_rows(self, rows)
+            # Every row given lies before the frontier it was given at.
+            log.append(("rows", len(self.rows),
+                        max(r.page for r in rows), sub_of().frontier))
+
+        def list_status(self, status):
+            Sink.list_status(self, status)
+            log.append(("status", status.count))
+
+    def sub_of():
+        return v._lists["w1"]
+    try:
+        sink = Ordered()
+        v.start_search("needle")
+        v.list_open("w1", sink)
+        settle(v, sink.finished)
+        given, counts_ok, past = 0, True, []
+        for entry in log:
+            if entry[0] == "rows":
+                given = entry[1]
+                if entry[2] >= entry[3]:
+                    past.append(entry)
+            elif entry[1] != given:
+                counts_ok = False
+        pages = [r.page for r in sink.rows]
+        check("L5 rows come in page order, none past the frontier",
+              pages == sorted(pages) and not past, "past=%s" % past)
+        check("L5 \"so far\" counts the rows shown, at every status",
+              counts_ok and any(e[0] == "status" for e in log), str(log[:6]))
+        expected = [(p, k) for p in sorted(needles)
+                    for k in range(needles[p])]
+        check("L5 the end equals a cold full read",
+              [(r.page, r.ordinal) for r in sink.rows] == expected
+              and sink.last.line == "7 matches on 4 pages",
+              "%s %r" % ([(r.page, r.ordinal) for r in sink.rows],
+                         sink.last.line))
+        check("L5 the out-of-order chunk: the frontier's first, the screen's "
+              "next", backend.json_reads()[:2] == [0, CHUNK * 3],
+              str(backend.json_reads()))
+    finally:
+        done_closing(v)
+
+
+@row("L5b")
+def _():
+    """`waiting` is the parked step's page when a step is parked, else the
+    frontier (U12). Read where it is computed, with no worker running, so
+    no chunk is taken under the row: next_index_chunk records what it was
+    asked. Revert: the frontier always -> F3 from p. 900 waits on 1-899."""
+    n = CHUNK * 30
+    screen = CHUNK * 25 + 4
+    backend = FakeBackend(needles={1: 1, screen + 3: 1})
+    v = fake_tab(n, backend, page=screen + 1)
+    v._ensure_text_worker = lambda: None
+    asked = []
+    real_next = V.next_index_chunk
+
+    def recording(n_pages, size, read, ranges, waiting=None):
+        asked.append(waiting)
+        return real_next(n_pages, size, read, ranges, waiting)
+    V.next_index_chunk = recording
+    try:
+        v.start_search("needle")
+        v.list_open("w1", Sink())
+        check("L5b no step parked: waiting is the list's frontier",
+              v._pending_step is None and asked[-1:] == [0], str(asked))
+        v._pending_step = 1                 # F3 from the screen, parked
+        v._queue_index_chunk()
+        check("L5b a step parked: waiting is the step's first unread page",
+              asked[-1] == v.search.first_unread(1) == screen,
+              "%s, step's %s" % (asked[-1:], v.search.first_unread(1)))
+    finally:
+        V.next_index_chunk = real_next
+        done_closing(v)
+
+
+@row("L5c")
+def _():
+    """Listing an unindexed 1,321-page document: the screen's chunk is
+    indexed within one chunk of the frontier's, and F3 from the screen
+    lands on the screen's match (F1). Revert: the list on _xml_urgent."""
+    n = 1321
+    screen = 900
+    needles = {p: 1 for p in range(1, n, 7)}
+    backend = FakeBackend(needles=needles, delay=0.001)
+    v = fake_tab(n, backend, page=screen + 1)
+    landed = []
+    v.reveal_hit = lambda page, hit: landed.append(page)
+    try:
+        v.start_search("needle")
+        sink = Sink()
+        v.list_open("w1", sink)
+        screen_chunk = (screen // CHUNK) * CHUNK
+        settle(v, lambda: screen_chunk in backend.json_reads(), 30)
+        reads = backend.json_reads()
+        position = reads.index(screen_chunk)
+        check("L5c the screen's chunk is read within one chunk of the "
+              "frontier's", position <= 1, "read %d-th: %s"
+              % (position + 1, reads[:5]))
+        v.step_search(1, v.tab_place)
+        settle(v, lambda: landed, 30)
+        check("L5c F3 from the screen lands on the screen's match",
+              landed[:1] and landed[0] >= screen, str(landed[:3]))
+        settle(v, sink.finished, 60)
+        check("L5c the list still ends complete",
+              len(sink.rows) == len(needles), "%d of %d"
+              % (len(sink.rows), len(needles)))
+    finally:
+        done_closing(v)
+
+
+@row("L6")
+def _():
+    """Poppler: today's line, no list; a failed index at the start: no
+    list; a scanned PDF: the list with its line. Revert: the backend gate
+    removed -> "search first" on Poppler, which can never search."""
+    poppler = R.detect_backend("poppler")
+    path = copy_of("poppler doc.pdf", SLIDES)
+    view = Tab(path)
+    view.extent = (900.0, 60000.0)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    sublime.made(view)
+    v = V.Viewer(view, path, poppler)
+    V.VIEWERS[view.id()] = v
+    v.start()
+    settle(v, lambda: v.layout is not None)
+    try:
+        search_line = v.start_search("anchor")
+        sub, line = v.list_open("w1", Sink())
+        check("L6 real Poppler: no list, the backend's own line",
+              sub is None and line == search_line
+              and "cannot locate text" in line, repr(line))
+    finally:
+        done_closing(v)
+    backend = FakeBackend(needles={1: 1})
+    backend.fail_json_at = 0
+    v = fake_tab(30, backend)
+    try:
+        v.start_search("needle")
+        settle(v, lambda: v.index_state == "failed", 10)
+        sub, line = v.list_open("w1", Sink())
+        check("L6 a failed index at the start: no list, today's line",
+              sub is None and line
+              == "PdfPane: the text of this document could not be read",
+              repr(line))
+    finally:
+        done_closing(v)
+    path = copy_of("scanned doc.pdf", SCANNED)
+    view, v, backend = open_tab(path)
+    try:
+        sink, _sub = listed(v, "w1", "anchor")
+        settle(v, sink.finished, 20)
+        check("L6 real scanned: the list, its no-text line, no rows",
+              sink.last.line == "no text layer (probably scanned), so it "
+              "cannot be searched" and not sink.rows, repr(sink.last.line))
+    finally:
+        done_closing(v)
+
+
+@row("L8")
+def _():
+    """Each reads state while reading: its line at the edge, before any
+    delivery; no stext read; rows kept; a put-back resumes. In `changed`
+    a follow goes with no dialog and nothing read. Revert: the say in
+    _enter removed -> "reading" stays."""
+    for state in ("changed", "writing", "reloading", "gone", "paused"):
+        path = copy_of("states %s.pdf" % state)
+        view, v, backend = open_tab(path)
+        try:
+            gate = threading.Event()
+            real_stext = backend.stext
+
+            def slow(path_, pages, form="json", *a, **k):
+                if form == "xml" and v._listing:
+                    gate.wait(30)
+                return real_stext(path_, pages, form, *a, **k)
+            backend.stext = slow
+            sink, _sub = listed(v, "w1", "the")
+            settle(v, lambda: len(sink.rows) > 0 or v._xml_inflight, 10)
+            claim = v.claim
+            if state == "paused":
+                v._pause()
+            else:
+                v._enter(state, claim if state != "gone" else None)
+            at_edge = sink.last
+            xml_before = backend.calls["stext.xml"]
+            gate.set()
+            pump(v, 0.4)
+            after_pump = backend.calls["stext.xml"]
+            rows_kept = list(sink.rows)
+            expected_state = (listing.STOPPED if state == "changed"
+                              else listing.WAITING)
+            check("L8 %s while reading: its line at the edge" % state,
+                  at_edge.state == expected_state and
+                  "page %d of 70" % (at_edge.frontier + 1) in at_edge.line,
+                  repr(at_edge.line))
+            check("L8 %s: no stext read after the edge" % state,
+                  after_pump - xml_before <= 1,
+                  "%d -> %d" % (xml_before, after_pump))
+            if state == "changed" and rows_kept:
+                asked = []
+                v.disk_allows = lambda *a, **k: asked.append(a) or False
+                renders = backend.calls["render"]
+                xml = backend.calls["stext.xml"]
+                line = v.follow_hit(v.tab_place, "w1", rows_kept[0], "the")
+                pump(v, 0.2)
+                check("L8 changed: a follow goes, no dialog, nothing read",
+                      not asked and backend.calls["stext.xml"] == xml
+                      and backend.calls["render"] == renders and line,
+                      "asked=%s line=%r" % (asked, line))
+            v._enter(declined.CLAIMED, claim)
+            settle(v, sink.finished, 30)
+            check("L8 %s: a put-back resumes, the rows kept" % state,
+                  sink.finished() and sink.rows[:len(rows_kept)] == rows_kept,
+                  repr(sink.last.line if sink.last else None))
+        finally:
+            done_closing(v)
+
+
+@row("L9")
+def _():
+    """His Q2 on the driver's side: a reload bringing another claim tells
+    the list its rows describe another version; a re-open lists the new
+    one; a reload of the unchanged file re-lists nothing (C35). Revert:
+    the claim test removed -> told "changed" after every reload."""
+    path = copy_of("reload doc.pdf")
+    view, v, backend = open_tab(path)
+    try:
+        sink, _sub = listed(v, "w1", "the")
+        settle(v, sink.finished, 30)
+        rows = len(sink.rows)
+        xml = len(backend.xml)
+        statuses = len(sink.statuses)
+        v.reload()
+        settle(v, lambda: v.index_state == "complete"
+               and v.reading_state() is None, 30)
+        pump(v, 0.3)
+        told = [s.state for s in sink.statuses[statuses:]]
+        # The search's own XML of the pages on screen is read again after
+        # every reload (its highlights); the list reads none.
+        first, last = v.tab_place.visible
+        again = backend.xml[xml:]
+        check("L9 real an unchanged file reloaded: nothing re-listed",
+              listing.CHANGED not in told and v._lists.get("w1") is not None
+              and all(first + 1 <= p <= last + 1 for p in again)
+              and len(sink.rows) == rows,
+              "told=%s xml pages after: %s (screen %d-%d)"
+              % (told, again, first + 1, last + 1))
+        stamp = os.path.getmtime(path) + 30
+        shutil.copyfile(OUTLINE, path + ".new")
+        os.utime(path + ".new", (stamp, stamp))
+        os.replace(path + ".new", path)
+        v.reload()
+        settle(v, lambda: sink.state() == listing.CHANGED, 30)
+        check("L9 real another claim: the list is told its rows are of "
+              "the version before", sink.last.state == listing.CHANGED
+              and not sink.last.valid and "w1" not in v._lists,
+              repr(sink.last))
+        settle(v, lambda: v.index_state == "complete", 30)
+        again, _sub = listed(v, "w1", "the")
+        settle(v, again.finished, 30)
+        check("L9 real a re-open lists the new version",
+              as_cold(again.rows) == cold_rows(v, "the"),
+              "%d rows" % len(again.rows))
+    finally:
+        done_closing(v)
+
+
+@row("L10")
+def _():
+    """The cap: reading stops at the end of the page where the rows reach
+    it; the line gives the real count; Find All again reads nothing.
+    Revert: the real count replaced by the cap; resume past the cap."""
+    backend = FakeBackend(needles={p: 7 for p in range(40)})
+    v = fake_tab(40, backend)
+    cap = listing.CAP
+    listing.CAP = 50
+    try:
+        sink, sub = listed(v, "w1", "needle")
+        settle(v, sink.finished, 20)
+        check("L10 the cap: the page that reaches it is listed whole",
+              sink.last.state == listing.CAPPED and len(sink.rows) == 56
+              and sink.last.frontier == 8, repr(sink.last))
+        check("L10 the line gives the real count",
+              "at 56 matches (the limit is 50)" in sink.last.line,
+              repr(sink.last.line))
+        reads = len(backend.xml_pages())
+        again, line = v.list_open("w1", sink)
+        pump(v, 0.3)
+        check("L10 Find All again reads nothing more",
+              again is sub and len(backend.xml_pages()) == reads
+              and len(sink.rows) == 56, "%d -> %d"
+              % (reads, len(backend.xml_pages())))
+    finally:
+        listing.CAP = cap
+        done_closing(v)
+
+
+@row("L11")
+def _():
+    """Regex, case, whole word: rows equal search_page's. Revert: flags
+    not passed."""
+    path = copy_of("flags doc.pdf")
+    view, v, backend = open_tab(path)
+    try:
+        for query, flags in (("Th[a-z]+", pdftext.Flags(regex=True)),
+                             ("The", pdftext.Flags(case=True)),
+                             ("the", pdftext.Flags(whole_word=True))):
+            sink, _sub = listed(v, "w1", query, flags)
+            settle(v, sink.finished, 30)
+            cold = cold_rows(v, query, flags)
+            check("L11 real %r %s: the rows are search_page's"
+                  % (query, "regex" if flags.regex else "case"
+                     if flags.case else "whole word"),
+                  as_cold(sink.rows) == cold and cold
+                  and sub_flags(v, "w1") == flags,
+                  "%d vs %d" % (len(sink.rows), len(cold)))
+    finally:
+        done_closing(v)
+
+
+def sub_flags(v, token):
+    return v._lists[token].identity.flags
+
+
+@row("L12")
+def _():
+    """A new query, a toggle or the search cleared while reading: stopped,
+    its own line; rows keep previewing (own band) and following (own
+    line, no cursor, no _describe_hit). Revert: _describe_hit on a list
+    that is not live."""
+    for change in ("query", "toggle", "clear"):
+        path = copy_of("changed %s.pdf" % change)
+        view, v, backend = open_tab(path)
+        try:
+            gate = threading.Event()
+            real_stext = backend.stext
+
+            def slow(path_, pages, form="json", *a, **k):
+                if form == "xml" and v._listing and len(sink.rows) > 0:
+                    gate.wait(30)
+                return real_stext(path_, pages, form, *a, **k)
+            backend.stext = slow
+            sink, _sub = listed(v, "w1", "the")
+            settle(v, lambda: len(sink.rows) > 0, 20)
+            if change == "query":
+                v.start_search("node")
+            elif change == "toggle":
+                v.start_search("the", pdftext.Flags(case=True))
+            else:
+                v.clear_search()
+            gate.set()
+            pump(v, 0.3)
+            why = {"query": listing.SEARCH_CHANGED,
+                   "toggle": listing.SEARCH_CHANGED,
+                   "clear": listing.SEARCH_CLEARED}[change]
+            check("L12 real %s while reading: stopped with its own line"
+                  % change, sink.last.state == listing.STOPPED and why
+                  in sink.last.line and "Find All again to finish it"
+                  in sink.last.line, repr(sink.last.line))
+            described = []
+            real_describe = v._describe_hit
+            v._describe_hit = lambda *a: described.append(a) or \
+                real_describe(*a)
+            cursor = v.search.cursor if v.search is not None else None
+            target = sink.rows[0]
+            position = v.preview_hit(v.tab_place, "w1", target)
+            check("L12 %s: a preview marks the row's own band, no cursor"
+                  % change, v._previewed is not None
+                  and v._previewed[1] == target.page and position is not None
+                  and (v.search.cursor if v.search is not None else None)
+                  == cursor, "previewed=%s" % (v._previewed,))
+            try:
+                line = v.follow_hit(v.tab_place, "w1", target, "the")
+                raised = None
+            except Exception as e:
+                line, raised = None, e
+            now = {"query": '"node"', "toggle": '"the"',
+                   "clear": "the search was cleared"}[change]
+            check("L12 %s: a follow writes the list's own line, no "
+                  "_describe_hit" % change, raised is None
+                  and not described and line and '"the" (the list)' in line
+                  and now in line, "%r %r" % (line, raised))
+        finally:
+            done_closing(v)
+
+
+@row("L12b")
+def _():
+    """The preview band after a new query marks exactly the row's rect,
+    not the session's k-th. Revert: the band drawn from search.cursor."""
+    path = copy_of("band doc.pdf")
+    view, v, backend = open_tab(path)
+    try:
+        sink, _sub = listed(v, "w1", "the")
+        settle(v, sink.finished, 30)
+        target = next(r for r in sink.rows if r.ordinal > 0)
+        v.start_search("of")
+        settle(v, lambda: v.search.cursor is not None, 20)
+        v.preview_hit(v.tab_place, "w1", target)
+        w, h = v.layout.page_size(target.page)
+        bands, _hrefs, _titles = v.page_bands(target.page, w, h)
+        current = [b[:4] for b in bands if b[4] == v.bands["current"]]
+        wanted = pdftext.scale_rects(list(target.rects), target.width_pt, w,
+                                     pad=0.5)
+        check("L12b real the current band is the row's rect, only it",
+              current == [tuple(r) for r in wanted],
+              "current=%s wanted=%s" % (current, wanted))
+        v.step_search(1, v.tab_place)
+        check("L12b real a walk step (F3) ends the preview band",
+              v._previewed is None, str(v._previewed))
+    finally:
+        done_closing(v)
+
+
+@row("L9b2")
+def _():
+    """(L9's other half) A reload of the unchanged file while the list is
+    still reading: it is not told its rows changed, and it goes on from its
+    frontier to the rows of a cold full read, no row twice. Revert: the
+    claim test removed."""
+    path = copy_of("reload reading.pdf")
+    view, v, backend = open_tab(path)
+    try:
+        gate = threading.Event()
+        real_stext = backend.stext
+
+        def slow(path_, pages, form="json", *a, **k):
+            if form == "xml" and v._listing and sink.rows:
+                gate.wait(30)
+            return real_stext(path_, pages, form, *a, **k)
+        backend.stext = slow
+        sink, _sub = listed(v, "w1", "the")
+        settle(v, lambda: len(sink.rows) > 0, 20)
+        frontier = v._lists["w1"].frontier
+        v.reload()
+        gate.set()
+        settle(v, sink.finished, 60)
+        told = [s.state for s in sink.statuses]
+        check("L9 real the unchanged file reloaded mid-read: the list goes "
+              "on, equal to a cold read, never said stopped",
+              listing.CHANGED not in told and listing.STOPPED not in told
+              and as_cold(sink.rows) == cold_rows(v, "the"),
+              "frontier then %d, %d rows, told %s"
+              % (frontier, len(sink.rows), sorted(set(told))))
+    finally:
+        done_closing(v)
+
+
+@row("L9c")
+def _():
+    """(beyond the rows) Our own save of his marks claims the file anew:
+    the text is the one the list read, so it stays live and is not told
+    its rows changed. Revert: no rebase at a save's claim."""
+    path = copy_of("saved doc.pdf")
+    view, v, backend = open_tab(path)
+    try:
+        sink, _sub = listed(v, "w1", "the")
+        settle(v, sink.finished, 30)
+        live_before = v.list_live("w1")
+        stamp = os.path.getmtime(path) + 5
+        os.utime(path, (stamp, stamp))      # the save wrote the file
+        v._claim(V._stat(path), by_save=True)
+        check("L9c real our own save: the list stays live, its rows valid",
+              live_before and v.list_live("w1")
+              and listing.rows_valid(v._lists["w1"].identity, v.claim),
+              "before=%s after=%s" % (live_before, v.list_live("w1")))
+    finally:
+        done_closing(v)
+
+
+@row("L18")
+def _():
+    """Find All again for the same live search: the same list, nothing
+    read, the rows intact. Revert: list_open always clears and re-lists."""
+    path = copy_of("again doc.pdf")
+    view, v, backend = open_tab(path)
+    try:
+        sink, sub = listed(v, "w1", "the")
+        settle(v, sink.finished, 30)
+        rows = list(sink.rows)
+        xml = backend.calls["stext.xml"]
+        again, line = v.list_open("w1", sink)
+        pump(v, 0.3)
+        check("L18 real the same list again: nothing read, rows intact",
+              again is sub and backend.calls["stext.xml"] == xml
+              and sink.rows == rows and line == "",
+              "xml %d -> %d" % (xml, backend.calls["stext.xml"]))
+    finally:
+        done_closing(v)
+
+
+@row("L19")
+def _():
+    """No search (an empty field cleared it): no list, the line. (A regex
+    that does not compile leaves the old session: _perform's own check,
+    step 3.)"""
+    backend = FakeBackend(needles={1: 1})
+    v = fake_tab(10, backend)
+    try:
+        v.start_search("needle")
+        v.start_search("")
+        sub, line = v.list_open("w1", Sink())
+        check("L19 an empty field: no list, \"search first\"",
+              sub is None and line
+              == "PdfPane: search first, then Find All lists them",
+              repr(line))
+    finally:
+        done_closing(v)
+
+
+@row("L20")
+def _():
+    """The index fails at chunk 6 while listing: the stopped line at the
+    failure, the rows kept. Revert: no say in _deliver_index."""
+    n = CHUNK * 10
+    backend = FakeBackend(needles={p: 1 for p in range(0, n, 3)})
+    hold = threading.Event()
+    backend.hold[CHUNK * 6] = hold
+    v = fake_tab(n, backend)
+    try:
+        sink, _sub = listed(v, "w1", "needle")
+        settle(v, lambda: CHUNK * 6 in backend.json_reads(), 20)
+        backend.fail_json_at = CHUNK * 6
+        hold.set()
+        settle(v, lambda: v.index_state == "failed", 10)
+        at_failure = sink.last
+        check("L20 the index failing while listing: said at the failure, "
+              "where the list will stop", "the text could not be indexed "
+              "from page %d on (chunk" % (CHUNK * 6 + 1) in at_failure.line,
+              repr(at_failure.line))
+        settle(v, lambda: sink.state() == listing.STOPPED, 20)
+        rows = list(sink.rows)
+        pump(v, 0.2)
+        expected = [p for p in sorted(backend.needles) if p < CHUNK * 6]
+        check("L20 then stopped at the failed page, with its reason",
+              sink.last.line.startswith("stopped at page %d: the text could "
+                                        "not be indexed (chunk"
+                                        % (CHUNK * 6 + 1)),
+              repr(sink.last.line))
+        check("L20 the rows kept: every page before it listed",
+              [r.page for r in rows] == expected and sink.rows == rows,
+              "%d rows of %d" % (len(rows), len(expected)))
+    finally:
+        done_closing(v)
+
+
+@row("L21")
+def _():
+    """A candidate whose XML read fails alone: the note names it on the
+    status whose range holds it. Revert: the note over unreadable_pages
+    only."""
+    backend = FakeBackend(needles={1: 1, 5: 2, 9: 1}, xml_fails={5})
+    v = fake_tab(12, backend)
+    try:
+        sink, _sub = listed(v, "w1", "needle")
+        settle(v, sink.finished, 20)
+        check("L21 a page whose XML failed is named on the status",
+              5 in v.search.failed and sink.last.line == "2 matches on 2 "
+              "pages  (page 6's text could not be read)",
+              repr(sink.last.line))
+    finally:
+        done_closing(v)
+
+
+@row("L22")
+def _():
+    """Closing the PDF tab with a Split View clone left (a hand-over): with
+    the claim unchanged the list carries to the heir Viewer, previews, and
+    is not live until Find All; with another claim it is told so; with no
+    clone, the PDF closed. Revert: the claim test removed in the adoption
+    -> rows carried onto a changed file."""
+    for variant in ("same", "changed", "reading", "no clone"):
+        path = copy_of("handed %s.pdf" % variant)
+        view, v, backend = open_tab(path)
+        heir_viewer = None
+        try:
+            gate = threading.Event()
+            if variant == "reading":
+                real_stext = backend.stext
+
+                def slow(path_, pages, form="json", *a, **k):
+                    if form == "xml" and v._listing and sink.rows:
+                        gate.wait(30)
+                    return real_stext(path_, pages, form, *a, **k)
+                backend.stext = slow
+            sink, _sub = listed(v, "w1", "the")
+            if variant == "reading":
+                settle(v, lambda: len(sink.rows) > 0, 20)
+            else:
+                settle(v, sink.finished, 30)
+            rows = list(sink.rows)
+            heir = None
+            if variant != "no clone":
+                heir = view.clone()
+                heir.extent = (900.0, 60000.0)
+                sublime.made(heir)
+            if variant == "changed":
+                stamp = os.path.getmtime(path) + 30
+                shutil.copyfile(VERIFY, path + ".new")
+                with open(path + ".new", "ab") as f:
+                    f.write(b"\n% one more line\n")
+                os.utime(path + ".new", (stamp, stamp))
+                os.replace(path + ".new", path)
+            V._backend = Counting()
+            P.PdfPaneListener().on_pre_close(view)
+            view.close()
+            gate.set()
+            at_close = sink.last
+            if heir is None:
+                check("L22 real no clone: the list is told the PDF closed",
+                      at_close.state == listing.CLOSED and not at_close.valid,
+                      repr(at_close))
+                continue
+            heir_viewer = V.for_view(heir)
+            settle(v, lambda: heir_viewer is not None
+                   and heir_viewer.layout is not None, 30)
+            pump(v, 0.2)
+            if variant == "changed":
+                check("L22 real another claim: the list is told it changed",
+                      sink.last.state == listing.CHANGED
+                      and "w1" not in heir_viewer._lists, repr(sink.last))
+                continue
+            carried = "w1" in heir_viewer._lists
+            check("L22 real %s: the list carries to the heir, not live"
+                  % variant, carried and not heir_viewer.list_live("w1")
+                  and sink.rows == rows, "carried=%s live=%s"
+                  % (carried, carried and heir_viewer.list_live("w1")))
+            if variant == "reading":
+                check("L22 real reading: it stopped, the way on said",
+                      at_close.state == listing.STOPPED
+                      and listing.MOVED in at_close.line, repr(at_close.line))
+            position = heir_viewer.preview_hit(heir_viewer.tab_place, "w1",
+                                               rows[0])
+            check("L22 real %s: it previews on the heir" % variant,
+                  position is not None
+                  and heir_viewer._previewed[1] == rows[0].page,
+                  str(position))
+            heir_viewer.start_search("the")
+            again, _sub = heir_viewer.list_open("w1", sink)
+            check("L22 real %s: Find All makes it live" % variant,
+                  heir_viewer.list_live("w1"), "")
+        finally:
+            if heir_viewer is not None:
+                done_closing(heir_viewer)
+
+
+@row("L23")
+def _():
+    """Find All on PDF A, then on PDF B under the same token while A reads:
+    no row of A after, A's reading stops with its line, a late SyncTeX
+    answer for A writes nothing; two tokens on one live search both grow.
+    Revert: a single callback -> A's rows under B's header."""
+    path_a = copy_of("list a.pdf")
+    path_b = copy_of("list b.pdf")
+    view_a, a, backend_a = open_tab(path_a)
+    view_b, b, backend_b = open_tab(path_b)
+    try:
+        gate = threading.Event()
+        real_stext = backend_a.stext
+
+        def slow(path_, pages, form="json", *x, **k):
+            if form == "xml" and a._listing and sink_a.rows:
+                gate.wait(30)
+            return real_stext(path_, pages, form, *x, **k)
+        backend_a.stext = slow
+        sink_a, _sub = listed(a, "w1", "the")
+        settle(a, lambda: len(sink_a.rows) > 0, 20)
+        # A late SyncTeX answer for A, asked now.
+        answered = []
+        release = threading.Event()
+        a.sync_usable = lambda: True
+        orig_tool = V.synctex_tool
+        V.synctex_tool = lambda: ("native", "synctex")
+        a._lookup_source = lambda page, x, y: (release.wait(10) and None) or \
+            ("found", None, None, "no data", False, 0.0)
+        asked = a.source_of_hit("w1", sink_a.rows[0], answered.append)
+        rows_a = len(sink_a.rows)
+        sink_b, _sub = listed(b, "w1", "the")
+        gate.set()
+        release.set()
+        xml_a = backend_a.calls["stext.xml"]
+        settle(b, sink_b.finished, 30)
+        pump(a, 0.3)
+        V.synctex_tool = orig_tool
+        check("L23 real B under A's token: no row of A after it",
+              len(sink_a.rows) == rows_a and "w1" not in a._lists,
+              "%d -> %d" % (rows_a, len(sink_a.rows)))
+        check("L23 real A stops with \"another list took its place\"",
+              sink_a.last.state == listing.STOPPED
+              and listing.REPLACED in sink_a.last.line,
+              repr(sink_a.last.line))
+        check("L23 real A reads nothing more", backend_a.calls["stext.xml"]
+              <= xml_a + 1, "%d -> %d" % (xml_a, backend_a.calls["stext.xml"]))
+        check("L23 real a late SyncTeX answer for A writes nothing",
+              asked is None and answered == [], "asked=%r answered=%s"
+              % (asked, answered))
+        # Two tokens (two windows) on one live search: both fed.
+        sink_1, _ = listed(b, "w1", "the")
+        sink_2 = Sink()
+        sub_2, _line = b.list_open("w2", sink_2)
+        settle(b, lambda: sink_1.finished() and sink_2.finished(), 30)
+        check("L23 real two windows on one live search: both grow",
+              len(sink_1.rows) == len(sink_2.rows) > 0
+              and as_cold(sink_1.rows) == as_cold(sink_2.rows),
+              "%d / %d" % (len(sink_1.rows), len(sink_2.rows)))
+    finally:
+        done_closing(a)
+        done_closing(b)
+
+
+@row("L24")
+def _():
+    """F3 while listing answers at once; the list goes on; I18: the step
+    Find All's own search parked is dropped. Revert: _resume_step drives
+    only the list -> F3 parked."""
+    n = CHUNK * 4
+    needles = {p: 2 for p in range(0, n, 2)}
+    backend = FakeBackend(needles=needles, delay=0.01)
+    v = fake_tab(n, backend, page=CHUNK * 3)
+    landed = []
+    v.reveal_hit = lambda page, hit: landed.append(page)
+    try:
+        v.start_search("needle")
+        check("L24 I18: the search's own first step is parked",
+              v._pending_step is not None, str(v._pending_step))
+        sink = Sink()
+        v.list_open("w1", sink)
+        check("L24 I18: Find All dropped it", v._pending_step is None,
+              str(v._pending_step))
+        settle(v, lambda: v.index_state == "complete"
+               and len(sink.rows) > 4, 20)
+        landed[:] = []
+        v.step_search(1, v.tab_place)
+        settle(v, lambda: landed, 10)
+        listed_then = len(sink.rows)
+        check("L24 F3 while listing lands", landed and landed[0] >= CHUNK * 3,
+              "landed=%s rows then %d of %d" % (landed[:2], listed_then,
+                                               2 * len(needles)))
+        settle(v, sink.finished, 30)
+        check("L24 the list goes on to the end",
+              len(sink.rows) == 2 * len(needles), "%d" % len(sink.rows))
+    finally:
+        done_closing(v)
+
+
+try:
+    for name, function in ROWS:
+        if not ONLY or name in ONLY:
+            try:
+                function()
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                check("%s raised" % name, False, repr(e))
+finally:
+    shutil.rmtree(TMP, ignore_errors=True)
+
+print()
+print("FAILED: %s" % FAIL if FAIL else "all passed")
+sys.exit(1 if FAIL else 0)

@@ -137,7 +137,7 @@ for p in range(v.n_pages()):
     n = len(v._read_hits([p], "e")[p][1])
     if n > hits_here:
         dense, hits_here = p, n
-width_pt, _hits, rects = v._read_hits([dense], "e")[dense]
+width_pt, _hits, rects = v._read_hits([dense], "e")[dense][:3]
 v.cache[dense] = v.placeholder
 v.tab_place.visible = (dense, dense)
 v._ranges = [v.tab_place.visible]

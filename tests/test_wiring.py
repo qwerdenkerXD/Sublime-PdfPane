@@ -805,7 +805,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
     """
 
     OURS = ("renderer", "layout", "pdftext", "overlay", "synctex", "viewer",
-            "findui", "pdfpane", "pictures", "clipboard")
+            "findui", "pdfpane", "pictures", "clipboard", "listing")
 
     def _imported_names(self, tree):
         """{name: module} for `from .x import name` at any depth."""
@@ -837,7 +837,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
         for name in ("pdfpane.py", "viewer.py", "findui.py", "selfcheck.py",
                      "renderer.py", "pdftext.py", "layout.py", "overlay.py",
                      "synctex.py", "decoys.py", "pictures.py",
-                     "clipboard.py"):
+                     "clipboard.py", "listing.py"):
             path = src(name)
             with open(path, encoding="utf-8") as handle:
                 tree = ast.parse(handle.read())
@@ -2133,6 +2133,14 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
         import run
         self.assertIn("core/pictures.py", run.PURE_MODULES)
         self.assertEqual(run.sublime_imports(src("pictures.py")), [])
+
+    def test_listing_is_pure(self):
+        """Find All's frontier, identity and status lines (find-all design
+        v3.5, 0.1-0.4, 6): headless, so every rule is tested without
+        Sublime."""
+        import run
+        self.assertIn("core/listing.py", run.PURE_MODULES)
+        self.assertEqual(run.sublime_imports(src("listing.py")), [])
 
     def test_clipboard_is_pure(self):
         """Copy > Image's clipboard (design v4 S5): headless, so every rule
@@ -4393,7 +4401,10 @@ STATE = {
                # plugin_loaded from what each view kept (SOFL_HELD).
                "U_OWED": "restart", "SOFL_VIEWS": "restart",
                # review4 E4: a generation's own unload under its box.
-               "_UNLOADED": "restart"},
+               "_UNLOADED": "restart",
+               # Find All's lists waiting for a clone's Viewer: one
+               # on_pre_close to the heir's load (3b carries the Lists).
+               "_LIST_HEIRS": "restart"},
 }
 
 

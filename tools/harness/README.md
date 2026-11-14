@@ -491,6 +491,24 @@ job in flight — that is how the links race above was reproduced.
   number that does not pair: X1-X3), the walk's and the count's "no match"
   name the page, where they used to say nothing about it.
 
+- `listing_probe.py` — **Find All's list driver in the Viewer**
+  (find-all design v3.5, build step 2; rows B4, L4-L12b, L18-L24, and L9c,
+  `listing_probe.py L5 L9` runs those only). The list's surface is step
+  3's, so each row drives the Viewer through a fake subscriber that
+  records the rows and statuses it is given: rows only up to the
+  frontier, in page order, equal to a cold full read; `waiting` the parked
+  step's page, else the frontier; the list's XML below the index; Poppler,
+  a failed index, a scanned PDF, a locked tab; each reads state said at
+  its edge, nothing read in it, a put-back resuming; a reload of the
+  unchanged file re-listing nothing and another claim telling the list;
+  the cap's real count; the flags; a new search stopping a list with its
+  line while its rows still preview and follow on their own band; the same
+  list again reading nothing; an index failing and a page whose XML
+  failed, each said; a hand-over carrying the list to the heir; two lists
+  under one token; F3 while listing. B4 records master's lines first, on a
+  locked tab and on a PDF written here whose page 2 maps a glyph to
+  U+FFFF, so its XML fails where its JSON reads.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

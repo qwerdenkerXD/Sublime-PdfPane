@@ -54,6 +54,7 @@ import sublime_plugin
 from . import host as sublime
 from . import overlay
 from . import declined
+from . import listing
 from . import pdftext
 from . import clipboard
 from . import pictures
@@ -2208,7 +2209,21 @@ class Viewer:
         # one page mutool cannot parse used to condemn the seven it was
         # asked for alongside.
         self._xml_solo = []
+        # Find All's XML (design find-all 6.2): the pages the lists' frontier
+        # needs, below the index and the screen's XML, above the idle scan.
+        self._xml_list = []
         self._xml_inflight = set()
+        # Find All's lists, by token (their surface: a panel's window, a
+        # tab's buffer), each a listing.Subscription fed by _drive_list
+        # (0.4); the rows of pages read for them that some frontier has not
+        # passed yet, page -> (width_pt, rects per hit, snippet per hit);
+        # the preview band, (token, page, width_pt, rects) or None (0.2);
+        # and why the index failed, for a list's stopped line (0.3).
+        self._lists = {}
+        self._listing = False       # some list reads: snippets are made
+        self._list_store = {}
+        self._previewed = None
+        self._index_error = None
         # Copy > Image's scan (design v4.1 10.1): its queue and its take
         # rule (pictures.ScanQueue), and `pictures`, where each page's
         # pictures are: 0-based page -> pictures.Scanned or Failed, absent
@@ -2476,6 +2491,11 @@ class Viewer:
             # The claim is the stat just before the read (0.1): a change
             # during the read is the next tick's, never swallowed.
             self._claim(claim_st)
+        # Find All's lists a closing original handed this heir (L22).
+        try:
+            self._lists_adopt()
+        except Exception:
+            traceback.print_exc()
         self.refresh_placeholder()
         self.apply_width()
         self.write_buffer()
@@ -2658,7 +2678,12 @@ class Viewer:
         view only here (0.1, A one-liner): the stored record is the claim,
         which a restart compares (0.5)."""
         claim = _state_of(st)
+        before = self.version[1]
         self.version = (self.version[0] + 1, claim)
+        if by_save:
+            # Our own save of his marks: the text is the one every list
+            # read, so their rows stay valid on the new claim.
+            self._lists_rebase(before)
         # Whether our own save made this claim: Export's and Print's line
         # say "was saved" for that, "changed on disk" for anything else.
         self.claim_by_save = bool(by_save)
@@ -2721,6 +2746,9 @@ class Viewer:
         self._say_disk()
         if self.reads_open and not was_open:
             self._reads_resumed()
+        # Every edge of the reads state is said on Find All's lists at once,
+        # not at a delivery that never comes (find-all 0.3, F2).
+        self._lists_say()
         for step in kept:
             try:
                 step()
@@ -2769,6 +2797,8 @@ class Viewer:
             if start is not None:
                 start()
         self._wake_workers()
+        # A list that waited goes on (find-all 0.1: not a final stop).
+        self._drive_list()
 
     def _wake_workers(self):
         """Both workers, under their locks."""
@@ -2784,6 +2814,7 @@ class Viewer:
         starts until the next decide (0.2). Only poll's tick decides."""
         self.paused = True
         self.reads_open = False
+        self._lists_say()
 
     def reading_state(self):
         """What an explicit action meets (v4 1.1, v5 0.2): None when it may
@@ -2835,6 +2866,12 @@ class Viewer:
         self._closed = True
         self.generation += 1
         self.doc_gen += 1
+        # Find All's lists: handed to the clone that inherits the document,
+        # or told the PDF closed (find-all 4.5.4, L22).
+        try:
+            self._lists_closing()
+        except Exception:
+            traceback.print_exc()
         # Then what Sublime itself calls back into, each on its own, so no
         # raise below can leave it up: the phantoms (their on_navigate) and
         # the tab's settings callback, the scheme record and, once its
@@ -4514,6 +4551,14 @@ class Viewer:
             del self._xml_want[:len(pages)]
             self._xml_inflight.update(pages)
             return ("xml", pages, "want")
+        # Find All's pages, below the index: not while a chunk is wanted,
+        # even one held back by a delivery owed, so a walk's pages, the
+        # screen's chunk and then the list is the order (find-all 6.2, F1).
+        if self._xml_list and self._index_want is None:
+            pages = self._xml_list[:XML_BATCH]
+            del self._xml_list[:len(pages)]
+            self._xml_inflight.update(pages)
+            return ("xml", pages, "list")
         # Last, and only when the index is not building: the idle scan,
         # work most readers never use (C30). Any text job queued while it
         # runs kills it (_preempt_scan).
@@ -4578,6 +4623,8 @@ class Viewer:
                 job = self._next_text_job()
                 doc_gen, search_gen = self.doc_gen, self.search_gen
                 query, flags = self._text_query, self._text_flags
+                # Snippets only while a list reads (find-all 7, F9).
+                listing_now = self._listing
                 version = self.version      # what this job reads (0.2)
             if not job:
                 continue
@@ -4598,7 +4645,8 @@ class Viewer:
                 elif job[0] == "pictures":
                     payload = self._read_pictures(job[1], job[2])
                 else:
-                    payload = self._read_hits(job[1], query, flags)
+                    payload = self._read_hits(job[1], query, flags,
+                                              listing_now)
             except Exception as e:
                 error = str(e) or e.__class__.__name__
             after = file_state(self.path)   # one stat after the read (0.2)
@@ -4667,12 +4715,15 @@ class Viewer:
                                 % (lo + 1, hi + 1))
         return pdftext.parse_json(raw)
 
-    def _read_hits(self, pages, query, flags=pdftext.PLAIN):
-        """Exact hits and rects for `pages`, in stext units.
+    def _read_hits(self, pages, query, flags=pdftext.PLAIN, snippets=False):
+        """Exact hits and rects for `pages`, in stext units, and with
+        `snippets` each hit's row of text for Find All (pdftext.snippet):
+        {page: (width_pt, hits, rects, snippets or None)}.
 
         Matching and rect building happen here rather than on delivery: a
         page of dense text is thousands of character quads, and the UI thread
-        already loses 7 ms per tick to rebuilding phantoms.
+        already loses 7 ms per tick to rebuilding phantoms. The snippet needs
+        the parsed page too, which only this thread ever holds.
         """
         raw = self.backend.stext(self.path, [p + 1 for p in pages], "xml",
                                  page_count=self.n_pages(),
@@ -4694,7 +4745,9 @@ class Viewer:
             index = number - 1
             hits = pdftext.search_page(page, query, index, flags)
             out[index] = (page.width, hits,
-                          [pdftext.hit_rects(page, hit) for hit in hits])
+                          [pdftext.hit_rects(page, hit) for hit in hits],
+                          [pdftext.snippet(page, hit) for hit in hits]
+                          if snippets else None)
         return out
 
     def deliver_text(self, doc_gen, search_gen, job, payload, error,
@@ -4808,7 +4861,7 @@ class Viewer:
                 self._queue_index_chunk()
         elif kind == "xml":
             origin = {"solo": self._xml_solo, "urgent": self._xml_urgent,
-                      "want": self._xml_want}.get(
+                      "want": self._xml_want, "list": self._xml_list}.get(
                           job[2] if len(job) > 2 else "want")
             with self.text_cond:
                 self._xml_inflight.difference_update(job[1])
@@ -4818,6 +4871,8 @@ class Viewer:
                 if again:
                     self._text_wake = True
                     self.text_cond.notify()
+        # A drop is an edge of reading: a list says its state now (0.3).
+        self._lists_say()
         return False
 
     def _deliver_index(self, lo, hi, pages, error):
@@ -4828,9 +4883,11 @@ class Viewer:
             # search", and a chunk that fails will fail the same way, so
             # that pair would queue a chunk, fail, re-queue and spin.
             self.index_state = "failed"
+            self._index_error = error or "no data"
             self._set_search_status("PdfPane: could not index the text (%s)"
                                     % (error or "no data"))
             self._abandon_step()
+            self._lists_say()
             return
         # parse_json has no page numbers in it, so a short chunk would shift
         # every later page's probes by one and quietly point the search at
@@ -4838,10 +4895,13 @@ class Viewer:
         # the raster path falls back to per-page rendering for exactly this.
         if len(pages) != hi - lo + 1:
             self.index_state = "failed"
+            self._index_error = ("it came back short for pages %d-%d"
+                                 % (lo + 1, hi + 1))
             self._set_search_status(
                 "PdfPane: text index came back short for pages %d-%d"
                 % (lo + 1, hi + 1))
             self._abandon_step()
+            self._lists_say()
             return
         # Retained on the viewer, so a later query -- or a search started
         # after this one was cleared -- can derive its candidates without
@@ -5033,13 +5093,15 @@ class Viewer:
                 self.text_rects.pop(page, None)
                 self._hits_capped.pop(page, None)
                 continue
-            width_pt, hits, rects = got
+            width_pt, hits, rects, snippets = got
             session.record_page(page, hits)
             if hits:
                 self.text_rects[page] = (width_pt, rects)
             else:
                 self.text_rects.pop(page, None)
                 self._hits_capped.pop(page, None)
+            if snippets is not None and hits and self._listing:
+                self._list_store[page] = (width_pt, rects, snippets)
             touched.append(page)
         if touched:
             self.repaint_pages(touched)
@@ -7265,31 +7327,44 @@ class Viewer:
                      len(self.line_boxes.get(page, ())) // 4,
                      "yes" if page in self.cache else "NO"))
 
+    def _lookup_source(self, page, x_pt, y_pt):
+        """One `synctex edit` at a point of `page` (0-based), on the
+        caller's thread: ("tool",) with no synctex, ("data",) with no
+        sidecar, else ("found", hit, path, error, stale, behind). Raises
+        what the tool's plumbing raises. Inverse search's and Find All's."""
+        spec = synctex_tool()
+        if spec is None:
+            return ("tool",)
+        if synctex.newest_sidecar(self.path) is None:
+            return ("data",)
+        stale, behind = synctex.staleness(self.path)
+        out, error = run_synctex(
+            spec, ["edit", "-o",
+                   synctex.edit_argument(page + 1, x_pt, y_pt,
+                                         to_tool(spec, self.path))])
+        records = synctex.parse_edit(out)
+        hit = records[0] if records else None
+        path = None
+        if hit is not None:
+            path = synctex.input_path(from_tool(spec, hit.path), self.path)
+        return ("found", hit, path, error, stale, behind)
+
     def _run_inverse(self, gen, page, x_pt, y_pt):
         # Guarded for the same reason as _run_forward, and more urgently:
         # from_tool() raises for a source file that lives inside WSL when the
         # distro is unknown, and a click that produces a console traceback
         # and nothing else is indistinguishable from a dead hotspot.
         try:
-            spec = synctex_tool()
-            if spec is None:
-                return self._post(gen, self._sync_missing_tool)
-            if synctex.newest_sidecar(self.path) is None:
-                return self._post(gen, self._sync_no_data)
-            stale, behind = synctex.staleness(self.path)
-            out, error = run_synctex(
-                spec, ["edit", "-o",
-                       synctex.edit_argument(page + 1, x_pt, y_pt,
-                                             to_tool(spec, self.path))])
-            records = synctex.parse_edit(out)
-            hit = records[0] if records else None
-            path = None
-            if hit is not None:
-                path = synctex.input_path(from_tool(spec, hit.path), self.path)
+            found = self._lookup_source(page, x_pt, y_pt)
         except Exception as e:
             message = str(e) or e.__class__.__name__
             return self._post(gen, lambda: self._set_sync_status(
                 "PdfPane: SyncTeX failed -- %s" % message))
+        if found[0] == "tool":
+            return self._post(gen, self._sync_missing_tool)
+        if found[0] == "data":
+            return self._post(gen, self._sync_no_data)
+        _kind, hit, path, error, stale, behind = found
         self._post(gen, lambda: self._inverse_done(hit, path, error, stale,
                                                    behind))
 
@@ -7365,6 +7440,10 @@ class Viewer:
             # its numbering is the new document's (A1), and a step parked
             # on a candidate's XML still waits here (A3).
             waiting = self.search.first_unread(self._pending_step)
+        elif self.search is not None:
+            # Else a list's frontier (find-all 6.2, U12): F3 never waits on
+            # the list's order, and the list waits on its own first page.
+            waiting = self._list_frontier()
         chunk = next_index_chunk(self.n_pages(), INDEX_CHUNK,
                                  self._index_read, self._ranges, waiting)
         if chunk is None:
@@ -7414,6 +7493,10 @@ class Viewer:
             return ""
         previous = set(self.text_rects)
         self._counting = False              # a new query is a new question
+        # A list still reading stops, its rows kept (find-all 5, C8); the
+        # preview band is the old search's.
+        self._lists_stop(listing.SEARCH_CHANGED)
+        previous |= self._preview_drop()
         session = pdftext.SearchSession(
             query, self.n_pages(),
             (place or self.tab_place).current_page() if page is None
@@ -7438,7 +7521,9 @@ class Viewer:
             del self._xml_urgent[:]
             del self._xml_want[:]
             del self._xml_solo[:]
+            del self._xml_list[:]
             self._xml_inflight.clear()
+        self._list_store = {}
         if previous:
             self.repaint_pages(previous)
         self._ensure_text_worker()
@@ -7534,6 +7619,379 @@ class Viewer:
                pages, "" if pages == 1 else "s")
             + self._unreadable_note(session))
 
+    # -- Find All's lists (design find-all v3.5: 0.1-0.4, 5, 6) -----------
+    # The driver: each list subscribes with its token and a sink, and is
+    # fed rows up to its frontier and its status at every edge. What a
+    # list draws is core/matches.py's; what it reads and says is here and
+    # in core/listing.py. UI thread only.
+
+    def _list_identity(self):
+        """What a list opened now reads (0.1)."""
+        session = self.search
+        return listing.Identity(
+            self.path, self.claim, self, self.doc_gen, self.search_gen,
+            session.query if session is not None else None,
+            session.flags if session is not None else None)
+
+    def list_open(self, token, sink, resume=None):
+        """List every match of the live search for `sink` (an object with
+        list_rows(rows) and list_status(status)) under `token`, its surface.
+        `resume`, (frontier, count, pages), continues a list stopped for a
+        reason that is not final from its frontier: its rows before it are
+        the caller's (4.5.2, 5). Returns (subscription, ""), or (None, the
+        line Find says) when there is nothing to list -- nothing loaded, no
+        structured text, no search, an index that failed before any page.
+
+        The same live list asked again is given back as it is: nothing is
+        read again (L18). Any other list under `token`, here or in another
+        Viewer, gives way: a panel shows one list (0.4)."""
+        if not self.layout:
+            return None, "PdfPane: nothing loaded"
+        if not self.backend.supports_stext:
+            return None, ("PdfPane: the %s backend cannot locate text, so "
+                          "search is unavailable" % self.backend.name)
+        session = self.search
+        if session is None:
+            return None, "PdfPane: search first, then Find All lists them"
+        if self.index_state == "failed" and not session.indexed:
+            return None, "PdfPane: the text of this document could not be read"
+        identity = self._list_identity()
+        # I18 (F8): the step Find All's own start_search parked goes, as
+        # count_all's did, or a reload after it scrolls the view to a hit.
+        self._pending_step = None
+        self._counting = False
+        held = self._lists.get(token)
+        if held is not None and resume is None and held.identity == identity \
+                and held.stopped is None:
+            self._list_say(held, again=True)
+            return held, ""
+        list_release(token, listing.REPLACED, keep=self)
+        sub = listing.Subscription(token, sink, identity, *(resume or ()))
+        self._lists[token] = sub
+        self.repaint_pages(self._preview_drop())
+        self._list_refresh()
+        self._drive_list()
+        self._list_say(sub)
+        return sub, ""
+
+    def list_close(self, token, cause=None):
+        """`token`'s list lets go. A list still reading says it stopped,
+        with `cause` (0.4: nothing keeps saying "reading"). A Viewer whose
+        lists all let go reads nothing more for them."""
+        sub = self._lists.pop(token, None)
+        if sub is None:
+            return
+        if cause is not None and sub.reading:
+            sub.stopped = cause
+            self._list_say(sub)
+        self._list_refresh()
+
+    def list_status(self, token):
+        """The status `token`'s list was last told, or None."""
+        sub = self._lists.get(token)
+        return sub.said if sub is not None else None
+
+    def list_live(self, token):
+        """Is `token`'s list live (0.1): its preview sets the cursor."""
+        sub = self._lists.get(token)
+        return sub is not None and listing.live(sub.identity, self,
+                                                self.claim)
+
+    def _list_reads(self, sub):
+        """Does `sub` read the session this Viewer has now?"""
+        identity = sub.identity
+        return self.search is not None and identity.viewer is self \
+            and identity.search_gen == self.search_gen \
+            and identity.doc_gen == self.doc_gen
+
+    def _list_refresh(self):
+        """After any change to the lists: whether snippets are made, and
+        nothing queued or kept for lists that no longer read."""
+        self._listing = any(sub.reading for sub in self._lists.values())
+        if not self._listing:
+            self._list_store = {}
+            with self.text_cond:
+                del self._xml_list[:]
+
+    def _list_frontier(self):
+        """The first page a reading list waits on, or None."""
+        frontiers = [sub.frontier for sub in self._lists.values()
+                     if sub.reading and self._list_reads(sub)]
+        return min(frontiers) if frontiers else None
+
+    def _drive_list(self):
+        """Feed every reading list the rows up to its frontier, queue the
+        XML its frontier needs, and say every status that changed. Called
+        from _resume_step, after the walk (F8), and where reads resume."""
+        if not self._lists:
+            return
+        session = self.search
+        for sub in list(self._lists.values()):
+            if not sub.reading or not self._list_reads(sub):
+                continue
+            rows = listing.advance(sub, session, self._list_store)
+            if rows:
+                try:
+                    sub.sink.list_rows(rows)
+                except Exception:
+                    traceback.print_exc()
+        self._list_refresh()
+        frontier = self._list_frontier()
+        if frontier is not None:
+            for page in [p for p in self._list_store if p < frontier]:
+                del self._list_store[page]
+            pages = listing.needed(session, frontier, self._list_store,
+                                   XML_BATCH)
+            added = False
+            with self.text_cond:
+                queued = set(self._xml_urgent) | set(self._xml_want) \
+                    | set(self._xml_solo) | set(self._xml_list) \
+                    | self._xml_inflight
+                for page in pages:
+                    if page not in queued:
+                        self._xml_list.append(page)
+                        added = True
+                if added:
+                    self._text_wake = True
+                    self.text_cond.notify()
+            if added:
+                self._ensure_text_worker()
+            if self.index_state == "absent":
+                self._begin_index()
+            elif self.index_state == "building":
+                self._queue_index_chunk()
+        self._lists_say()
+
+    def _lists_stop(self, cause):
+        """Every list still reading stops with `cause`, its rows kept."""
+        for sub in list(self._lists.values()):
+            if sub.reading:
+                sub.stopped = cause
+                self._list_say(sub)
+        self._list_refresh()
+
+    def _list_facts(self):
+        session = self.search
+        return listing.Facts(
+            self.path, self.n_pages(), self.reading_state(),
+            self.index_state, self._index_error, self.has_text,
+            self.unreadable_pages
+            | (session.failed if session is not None else set()))
+
+    def _list_say(self, sub, again=False):
+        """Say `sub`'s status if it changed (`again`: in any case)."""
+        # The session the list reads, also while a reload of its file has
+        # moved doc_gen on and not yet claimed it again (the session is
+        # kept across a reload): the list is not fed then, but its status
+        # stays the reading one, never a stop it did not make.
+        identity = sub.identity
+        session = self.search if (self.search is not None
+                                  and identity.viewer is self
+                                  and identity.search_gen == self.search_gen) \
+            else None
+        status = listing.status(sub, session, self._list_facts())
+        if status == sub.said and not again:
+            return
+        sub.said = status
+        try:
+            sub.sink.list_status(status)
+        except Exception:
+            traceback.print_exc()
+
+    def _lists_say(self):
+        """Every list's status, at an edge of reading (0.3)."""
+        for sub in list(self._lists.values()):
+            self._list_say(sub)
+
+    def _list_gone(self, sub, cause):
+        """`sub`'s rows no longer describe an open PDF: told once, and let
+        go here. matches re-lists a panel and freezes a tab (Q2)."""
+        status = listing.gone_status(sub, cause)
+        sub.said = status
+        try:
+            sub.sink.list_status(status)
+        except Exception:
+            traceback.print_exc()
+
+    def _lists_reclaimed(self):
+        """A reload has claimed a file (his Q2, C35): lists that read this
+        same file keep their rows and go on reading from their frontiers
+        on the version read again; the others are told it changed."""
+        for token, sub in list(self._lists.items()):
+            if listing.rows_valid(sub.identity, self.claim):
+                if sub.identity.viewer is self:
+                    sub.identity = sub.identity._replace(doc_gen=self.doc_gen)
+            else:
+                del self._lists[token]
+                self._list_gone(sub, listing.CHANGED)
+        self._list_refresh()
+        self._lists_say()
+
+    def _lists_rebase(self, before):
+        """Our own save of his marks claimed the file anew: the text every
+        list read is the same, so their rows stay valid."""
+        for sub in self._lists.values():
+            if sub.identity.claim == before:
+                sub.identity = sub.identity._replace(claim=self.claim)
+
+    def _list_heir(self):
+        """The clone that inherits this document as the Viewer closes:
+        keyed by hand_over already, not closed, with no Viewer yet."""
+        try:
+            for other in live_views(self._shared_key):
+                if (other.id() != self.view.id() and other.id() not in CLOSED
+                        and other.settings().get("pdf_pane_path") == self.path
+                        and for_view(other) is None):
+                    return other
+        except Exception:
+            traceback.print_exc()
+        return None
+
+    def _lists_closing(self):
+        """The Viewer closes. With an heir (a hand-over), its lists wait for
+        the heir's Viewer, a list still reading stopped (C42); without one
+        each is told its PDF closed (4.5.4)."""
+        if not self._lists:
+            return
+        subs = list(self._lists.values())
+        self._lists = {}
+        self._list_refresh()
+        if self._list_heir() is not None:
+            facts = self._list_facts()
+            for sub in subs:
+                if sub.reading:
+                    sub.stopped = listing.MOVED
+                    sub.said = listing.status(sub, None, facts)
+                    try:
+                        sub.sink.list_status(sub.said)
+                    except Exception:
+                        traceback.print_exc()
+            _LIST_HEIRS[self._shared_key] = (self.path, subs)
+            return
+        for sub in subs:
+            self._list_gone(sub, listing.CLOSED)
+
+    def _lists_adopt(self):
+        """The lists a closing original handed this heir (L22): rows of the
+        same file carry over, not live until Find All (0.1); rows of another
+        version are told it changed."""
+        parked = _LIST_HEIRS.pop(self._shared_key, None)
+        if parked is None:
+            return
+        path, subs = parked
+        for sub in subs:
+            if path == self.path and sub.token not in self._lists \
+                    and listing.rows_valid(sub.identity, self.claim):
+                self._lists[sub.token] = sub
+            else:
+                self._list_gone(sub, listing.CHANGED)
+        self._list_refresh()
+        self._lists_say()
+
+    def _preview_drop(self):
+        """Drop the list's preview band; the page it was on, to repaint."""
+        was, self._previewed = self._previewed, None
+        return {was[1]} if was is not None else set()
+
+    def preview_clear(self, token=None):
+        """Escape's put-back and a list's end: the preview band goes."""
+        if self._previewed is not None and (
+                token is None or self._previewed[0] == token):
+            self.repaint_pages(self._preview_drop())
+
+    def preview_hit(self, place, token, row):
+        """Find All's preview of `row` (a listing.Row) in `place` (4.4):
+        the row's own rect marked as the current match (0.2), the view
+        scrolled as reveal_hit scrolls, and on a live list the search's
+        cursor set, so F3 goes on from it. The hidden line does not move
+        and Back is not pushed. Returns the position it scrolled to, which
+        tells the list's own scroll from his (0.6 (b))."""
+        was = self._preview_drop()
+        self._previewed = (token, row.page, row.width_pt, row.rects)
+        pages = was | {row.page}
+        if self.list_live(token):
+            cursor_page = getattr(self, "_cursor_page", None)
+            if cursor_page is not None:
+                pages.add(cursor_page)
+            self.search.cursor = (row.page, row.ordinal)
+            self._cursor_page = row.page
+        self.repaint_pages(pages)
+        if not self.layout:
+            return None
+        position = self._match_position(place, row.page, row.width_pt,
+                                        row.rects)
+        place._scroll_to(position)
+        return position
+
+    def follow_hit(self, place, token, row, query):
+        """Find All's follow of `row` (4.4, without Back, which the list
+        pushes): on a live list the walk's own reveal -- cursor, hidden
+        line, the status line's "match k of n"; on any other the row's
+        band, the scroll and the list's own line (0.2), no cursor. Reads
+        nothing and asks nothing, in every reads state (C27). Returns the
+        line."""
+        session = self.search
+        if self.list_live(token):
+            hits = session.resolved.get(row.page)
+            if hits and 0 <= row.ordinal < len(hits):
+                session.cursor = (row.page, row.ordinal)
+                self._stepping = place
+                self.reveal_hit(row.page, hits[row.ordinal])
+                return self._describe_hit(session, row.page)
+        self.preview_hit(place, token, row)
+        return self._set_search_status(listing.follow_line(
+            query, row.page, session.query if session is not None else None))
+
+    def source_of_hit(self, token, row, done):
+        """The .tex line of `row`'s match, from `synctex edit`, on its own
+        thread; `done(answer)` on the UI thread, only while `token`'s list
+        is still here and the document the same (0.4: a late answer for a
+        list that gave way writes nothing). `answer` is ("source", path,
+        line, column, stale) or ("none", why). Returns None when asked,
+        else why not: "not listed", "no sidecar", "no tool" or "waiting"
+        (reads closed: the sidecar may be the next build's)."""
+        if token not in self._lists:
+            return "not listed"
+        if not self.sync_usable() or not self.layout:
+            return "no sidecar"
+        if synctex_tool() is None:
+            return "no tool"
+        if not self.reads_open:
+            return "waiting"
+        rect = row.rects[0]
+        box = self.layout.boxes[row.page]
+        sx, sy = synctex.probe_point_at(box, rect, (rect[0] + rect[2]) / 2.0,
+                                        (rect[1] + rect[3]) / 2.0)
+        gen = self.doc_gen
+
+        def answer(result):
+            if gen == self.doc_gen and not self._closed \
+                    and token in self._lists:
+                done(result)
+
+        def run():
+            try:
+                found = self._lookup_source(row.page, sx, sy)
+            except Exception as e:
+                found = ("failed", str(e) or e.__class__.__name__)
+            if found[0] == "found":
+                _kind, hit, path, error, stale, _behind = found
+                if error or hit is None or path is None:
+                    result = ("none", error or (
+                        "SyncTeX could not place that line" if hit is None
+                        else "%s is not on this machine" % hit.path))
+                else:
+                    result = ("source", path, hit.line,
+                              hit.column if hit.column > 0 else 1, stale)
+            else:
+                result = ("none", {"tool": "the synctex tool was not found",
+                                   "data": "no SyncTeX data"}.get(
+                                       found[0], found[-1]))
+            sublime.set_timeout(lambda: answer(result), 0)
+
+        threading.Thread(target=run, daemon=True).start()
+        return None
+
     def _resume_step(self):
         """Re-enter the walk only if one is actually outstanding.
 
@@ -7545,11 +8003,13 @@ class Viewer:
             # A count is its own kind of outstanding walk, and it must not
             # move the viewport: it answers "how many", not "where".
             self._drive_count()
-            return
-        if self._pending_step is not None:
+        elif self._pending_step is not None:
             direction = self._pending_step
             self._pending_step = None
             self._drive_search(direction)
+        # Then Find All's lists (find-all 5, F8): F3 while a list reads is
+        # answered first, and the list goes on.
+        self._drive_list()
 
     def _abandon_step(self):
         """Give up on an outstanding walk, without pretending to answer.
@@ -7652,16 +8112,8 @@ class Viewer:
         page of the second kind ended on a bare "no match".
         """
         failed = session.failed if session is not None else ()
-        pages = sorted(page + 1
-                       for page in set(self.unreadable_pages) | set(failed))
-        if not pages:
-            return ""
-        if len(pages) == 1:
-            return "  (page %d's text could not be read)" % pages[0]
-        if len(pages) <= 3:
-            return ("  (the text of pages %s could not be read)"
-                    % self._and_list(str(page) for page in pages))
-        return "  (the text of %d pages could not be read)" % len(pages)
+        return listing.unreadable_note(set(self.unreadable_pages)
+                                       | set(failed))
 
     def _describe_hit(self, session, page):
         total = len(session.resolved.get(page) or [])
@@ -7719,6 +8171,9 @@ class Viewer:
         was = getattr(self, "_cursor_page", None)
         self._cursor_page = page
         pages = set(p for p in (was, page) if p is not None)
+        # A walk step ends a list's preview (find-all 0.2): the current
+        # band is the session's again.
+        pages |= self._preview_drop()
         if pages:
             # The current hit is drawn in a different colour from the rest,
             # so both the page being left and the page being entered change.
@@ -7739,25 +8194,14 @@ class Viewer:
             self.set_suffix(page, self._host[1])
             if self._host is not None and place.suffix_watcher is not None:
                 place.suffix_watcher.moved()
-        y = self.layout.offsets()[page]
+        width_pt, match = None, None
         rects = self.text_rects.get(page)
         if rects and hit is not None:
             width_pt, per_hit = rects
             index = self.search.cursor[1] if self.search.cursor else 0
             if 0 <= index < len(per_hit):
-                w, _h = self.layout.page_size(page)
-                scaled = pdftext.scale_rects(per_hit[index], width_pt, w)
-                if scaled:
-                    y += self.layout.chrome + scaled[0][1]
-        height = place.viewport_extent()[1]
-        # Clamped at the bottom as well as the top: scroll_past_end is off,
-        # so the view stops at the layout's height less the viewport's. A
-        # target past that is one Sublime never reaches, and a pending
-        # restore's check would read it as lost (review of 2026-09-13).
-        bottom = max(0.0, place.layout_extent()[1] - height)
-        position = (place.reader_position()[0],
-                    min(max(0.0, place.from_layout(y) - height / 3.0),
-                        bottom))
+                match = per_hit[index]
+        position = self._match_position(place, page, width_pt, match)
         # A pending restore puts back the hit, not the view from before the
         # landing: the reveal is where the reader is now (step 0, item 4).
         # And with none pending the hit is the remembered viewport from now
@@ -7768,8 +8212,29 @@ class Viewer:
         # lines were the precedent the rest of them were missing.
         place._scroll_to(position)
 
+    def _match_position(self, place, page, width_pt, rects):
+        """Where `place` scrolls to show a match: its first rect (stext
+        units, on a page `width_pt` wide) a third down the viewport, or the
+        page's top without one. reveal_hit's and preview_hit's."""
+        y = self.layout.offsets()[page]
+        if rects:
+            w, _h = self.layout.page_size(page)
+            scaled = pdftext.scale_rects(rects, width_pt, w)
+            if scaled:
+                y += self.layout.chrome + scaled[0][1]
+        height = place.viewport_extent()[1]
+        # Clamped at the bottom as well as the top: scroll_past_end is off,
+        # so the view stops at the layout's height less the viewport's. A
+        # target past that is one Sublime never reaches, and a pending
+        # restore's check would read it as lost (review of 2026-09-13).
+        bottom = max(0.0, place.layout_extent()[1] - height)
+        return (place.reader_position()[0],
+                min(max(0.0, place.from_layout(y) - height / 3.0), bottom))
+
     def clear_search(self):
         pages = set(self.text_rects)
+        self._lists_stop(listing.SEARCH_CLEARED)
+        pages |= self._preview_drop()
         self.text_rects = {}
         self._hits_capped = {}
         self._pending_step = None
@@ -7789,7 +8254,9 @@ class Viewer:
             del self._xml_urgent[:]
             del self._xml_want[:]
             del self._xml_solo[:]
+            del self._xml_list[:]
             self._xml_inflight.clear()
+        self._list_store = {}
         if pages:
             self.repaint_pages(pages)
         self._set_search_status("")
@@ -7908,15 +8375,23 @@ class Viewer:
                     rank=BAND_RANK_PROBE)
 
         entry = self.text_rects.get(page)
+        previewed = self._previewed
         if entry and self.search is not None:
             width_pt, per_hit = entry
             cursor = self.search.cursor
             current = cursor[1] if (cursor and cursor[0] == page) else -1
             shown = self._capped_hits(page, per_hit, width_pt, current)
             for i in shown:
+                # A list's preview hides the session's own current band
+                # (find-all 0.2): what is marked current is the row's match.
                 add(per_hit[i], width_pt,
-                    self.bands["current"] if i == current
+                    self.bands["current"]
+                    if i == current and previewed is None
                     else self.bands["all"], None, rank=BAND_RANK_HIT)
+        if previewed is not None and previewed[1] == page:
+            _token, _page, width_pt, rects = previewed
+            add(rects, width_pt, self.bands["current"], None,
+                rank=BAND_RANK_HIT)
 
         # Annotations. NOT painted -- mutool draws them into the page
         # image already, so a band of ours would double the ink and shift
@@ -8272,6 +8747,10 @@ class Viewer:
         before, marks = getattr(self, "_before_reload", (None, False))
         self._renderer_stale = False
         self._claim(claim_st)
+        # Find All's lists (his Q2): rows read of this very file carry on,
+        # a list still reading from its frontier; rows of another version
+        # are told so, and matches re-lists a panel and freezes a tab.
+        self._lists_reclaimed()
         self.update_status()
         self.sync_wanted()
         self.start_links()
@@ -8357,12 +8836,19 @@ class Viewer:
         # it left its "searching" line up with nothing outstanding.
         if self.search is not None:
             self.search.forget()
+        # Find All's lists keep their rows and frontiers; what was read for
+        # them describes the version going (find-all 0.3: a reload's start
+        # is an edge, said below).
+        self._list_store = {}
+        self._index_error = None
+        pages |= self._preview_drop()
         with self.text_cond:
             self._index_want = None
             self._index_taken = None
             del self._xml_urgent[:]
             del self._xml_want[:]
             del self._xml_solo[:]
+            del self._xml_list[:]
             self._xml_inflight.clear()
             # And the pictures, all of the scan's queue, and its job: the
             # delivery in flight lands on the old doc_gen and is dropped,
@@ -8372,6 +8858,7 @@ class Viewer:
             self._scan.forget()
         for page in pages:
             self._html.pop(page, None)
+        self._lists_say()
 
     # What a reduced backend costs, in the order a reader would miss it.
     # `supports_stext` is the one everything is built on: no structured
@@ -10898,6 +11385,24 @@ def follow_rename(view, new):
         view.settings().set("pdf_pane_identity",
                             savenet.identity_text(savenet.identity(st)))
     return True
+
+
+#: Find All's lists a closing original handed its clone, by buffer key:
+#: (path, [listing.Subscription]), taken by the heir's Viewer as it loads
+#: (Viewer._lists_adopt, L22).
+_LIST_HEIRS = {}
+
+
+def list_release(token, cause, keep=None):
+    """`token`'s list, in any Viewer but `keep` or waiting for an heir,
+    gives way to another (0.4): a list still reading says `cause`."""
+    for viewer in list(VIEWERS.values()):
+        if viewer is not keep and token in viewer._lists:
+            viewer.list_close(token, cause)
+    for key, (path, subs) in list(_LIST_HEIRS.items()):
+        kept = [sub for sub in subs if sub.token != token]
+        if len(kept) != len(subs):
+            _LIST_HEIRS[key] = (path, kept)
 
 
 def hand_over(view):
