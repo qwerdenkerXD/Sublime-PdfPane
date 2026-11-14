@@ -251,6 +251,7 @@ class List:
         self.sources = {}           # row index -> ("source", ...)/("none", why)
         self.waiting = set()        # rows showing the dim "..."
         self.asked = None           # the row in flight
+        self.asked_under = None     # (Viewer, doc_gen) it was asked under
         self.notes = {}             # header notes: "tool", "stale"
         self.claimed = None         # the reads state the labels were drawn in
         self.header = ""
@@ -785,6 +786,13 @@ class List:
             if index not in self.sources and index not in self.waiting:
                 self.waiting.add(index)
                 self._draw_link(index)
+        if self.asked is not None and self.asked_under != (viewer,
+                                                           viewer.doc_gen):
+            # The Viewer drops an answer read under another version (a
+            # Reload of the same file moves doc_gen) or another Viewer (a
+            # hand-over): the row is asked again, never waited on for good
+            # (review 3, 1).
+            self.asked = None
         if self.asked is not None or why == "waiting":
             # Reads closed: no lookup (the sidecar may be the next
             # build's); a declined tab's rows say "source after a Reload".
@@ -796,12 +804,14 @@ class List:
 
     def _ask(self, viewer, index):
         self.asked = index
+        self.asked_under = (viewer, viewer.doc_gen)
         row = self.rows[index]
 
         def done(answer, index=index, gen=self.generation):
             if self.retired or gen != self.generation:
                 return
-            self.asked = None
+            if self.asked == index:
+                self.asked = None
             self.waiting.discard(index)
             self.sources[index] = answer
             if answer[0] == "source" and answer[4] \
@@ -1055,6 +1065,7 @@ class List:
         self.head_id = self.foot_id = None
         self.links, self.sources, self.waiting = {}, {}, set()
         self.asked = None
+        self.asked_under = None
         self.notes = {}
         self.claimed = None
         self.header = ""

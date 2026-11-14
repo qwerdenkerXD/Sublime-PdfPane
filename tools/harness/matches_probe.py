@@ -42,6 +42,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1793,6 +1794,50 @@ def _():
                                re.sub(r"<[^>]+>", "", back)))
         finally:
             s.close()
+
+
+@row("R3-1")
+def _():
+    """Review 3, 1: a lookup in flight when doc_gen moves with the claim
+    unchanged (a Reload or Revert of the same file) has its answer dropped
+    by the Viewer; the list asks again, and the rows get their links.
+    Revert: no re-ask (every row the dim "..." for good)."""
+    s = Scene(needles={p: 1 for p in range(20)}, n_pages=20)
+    gate = threading.Event()
+    real_probe = V.synctex.probe_point_at
+    try:
+        s.v.sync_usable = lambda: True
+        V.synctex_tool = lambda: "synctex"
+        calls = []
+
+        class Hit:
+            line, column, path = 3, 1, "/a/b.tex"
+
+        def lookup(page, sx, sy):
+            calls.append(page)
+            gate.wait(10)
+            return ("found", Hit(), "/a/b.tex", None, False, 0)
+        s.v._lookup_source = lookup
+        V.synctex.probe_point_at = lambda *a: (0.0, 0.0)
+        lst = s.lst()
+        M.tick()
+        settle(s.v, lambda: calls, 3)
+        s.v.doc_gen += 1            # reload() -> _drop_text(), same claim
+        gate.set()
+        pump(s.v, 0.2)
+        dropped = len(calls)
+        for _ in range(6):
+            M.tick()
+            pump(s.v, 0.1)
+        found = [i for i, a in lst.sources.items() if a[0] == "source"]
+        check("R3-1 a dropped lookup is asked again; the rows get links",
+              len(calls) > dropped and found,
+              "calls %d -> %d, found %s" % (dropped, len(calls), found))
+    finally:
+        gate.set()
+        V.synctex.probe_point_at = real_probe
+        V.synctex_tool = REAL_TOOL
+        s.close()
 
 
 try:
