@@ -1551,6 +1551,136 @@ def scale_rects(rects, page_width, target_width_px, pad=0.0):
     return out
 
 
+# ------------------------------------------------------------ Find All rows
+
+# The numbers are pgfmanual's, whose 79,335 lines (mutool 1.23.10) have a
+# median of 29 characters, a 90th percentile of 101 and a longest of 125: most
+# lines fit whole, a short one says too little on its own, and 90 leaves a
+# panel row room for its page label and its source link.
+SNIPPET_WIDTH = 90      # characters of text, not counting a cut's "…"
+SNIPPET_BEFORE = 30     # at most this much of it before the match
+SNIPPET_SHORT = 40      # a line shorter than this borrows its neighbours
+SNIPPET_REACH = 2 * SNIPPET_WIDTH   # what is exported on either side
+ELLIPSIS = "\u2026"
+
+
+def snippet(page, hit):
+    """A match as one row of text: (text, start, end), where text[start:end]
+    is the match as it reads, so an outline drawn over that span covers
+    exactly the match.
+
+    The text is the match's own line. A line under SNIPPET_SHORT characters
+    borrows the row before it and the row after it, only from its own stext
+    block -- a heading never borrows the paragraph under it -- joined by
+    join_rows, so a word the typesetter hyphenated across the rows reads
+    whole. The row after is not borrowed when joining would take away a
+    hyphen the match itself covers: then the line keeps its hyphen, which is
+    the page's text. Every run of whitespace becomes one space, so a row has
+    no newline and no tab in it. A match edge that falls between a letter
+    and its accent moves out to take both.
+
+    The part before the match, the match and the part after it go through
+    for_export separately. Exporting the joined text once and outlining the
+    raw offsets would put the outline off by one character for every
+    ligature spelled out or accent put back before the match. The cut comes
+    after the export, so the limits count what the row shows: a row longer
+    than SNIPPET_WIDTH characters is cut to that, with at most
+    SNIPPET_BEFORE of them before the match, each cut made at a space where
+    one is in reach, and a "…" at a cut end. The match is never cut: a match
+    longer than SNIPPET_WIDTH is the whole row, longer than the limit.
+    """
+    line = page.lines[hit.line].text
+    first, last = hit.line, hit.line + 1
+    if len(line) < SNIPPET_SHORT:
+        block_start, block_end = _block_range(page, hit.line)
+        first = max(block_start, first - 1)
+        last = min(block_end, last + 1)
+    text, offsets = join_rows(page.lines[first:last])
+    start = offsets[hit.line - first] + hit.start
+    end = start + (hit.end - hit.start)
+    if last > hit.line + 1 and text[start:end] != line[hit.start:hit.end]:
+        # The join dropped the hyphen the match ends on.
+        last -= 1
+        text, offsets = join_rows(page.lines[first:last])
+    # An edge never parts a letter from its accent: the export would put the
+    # two together, and a row reading "¨Uber" outlined as "Uber" shows
+    # neither the page nor the match. The outline takes the pair.
+    while start > 0 and _one_glyph(text, start - 1):
+        start -= 1
+    while end < len(text) and _one_glyph(text, end - 1):
+        end += 1
+    before = _squeezed(text[:start], near_end=True).lstrip()
+    match = _WHITESPACE.sub(" ", text[start:end])
+    after = _squeezed(text[end:], near_end=False).rstrip()
+    # A run of whitespace across the match's edge is one space, the match's.
+    if match[:1] == " " and before[-1:] == " ":
+        before = before[:-1]
+    if match[-1:] == " " and after[:1] == " ":
+        after = after[1:]
+    before, match, after = for_export(before), for_export(match), \
+        for_export(after)
+
+    head = tail = ""
+    if len(before) + len(match) + len(after) > SNIPPET_WIDTH:
+        room = max(0, min(SNIPPET_BEFORE, SNIPPET_WIDTH - len(match)))
+        if len(before) > room:
+            cut = len(before) - room
+            kept = before[cut:]
+            if before[cut - 1] != " ":
+                space = kept.find(" ")      # start at the next word
+                if space != -1:
+                    kept = kept[space + 1:]
+            before, head = kept, ELLIPSIS
+        room = max(0, SNIPPET_WIDTH - len(before) - len(match))
+        if len(after) > room:
+            kept = after[:room]
+            if after[room] != " ":
+                space = kept.rfind(" ")     # end with the last whole word
+                if space != -1:
+                    kept = kept[:space]
+            after, tail = kept.rstrip(), ELLIPSIS
+    start = len(head) + len(before)
+    return head + before + match + after + tail, start, start + len(match)
+
+
+def _squeezed(text, near_end):
+    """`text` with each whitespace run made one space, and of that only the
+    SNIPPET_REACH characters nearest the match: its end (`near_end`) or its
+    start.
+
+    Only that much can show, and the export walks its text a character at a
+    time: a line of thousands of characters with a match every few was
+    exported whole for every match on it. So the runs are made single in a
+    window twice that size, which gives the same last (or first)
+    SNIPPET_REACH characters whenever it comes out longer than that; a
+    window that is mostly whitespace falls back to the whole text.
+    """
+    window = 2 * SNIPPET_REACH
+    part = text[-window:] if near_end else text[:window]
+    squeezed = _WHITESPACE.sub(" ", part)
+    if len(part) < len(text) and len(squeezed) <= SNIPPET_REACH:
+        squeezed = _WHITESPACE.sub(" ", text)
+    if len(squeezed) <= SNIPPET_REACH:
+        return squeezed
+    return squeezed[-SNIPPET_REACH:] if near_end else \
+        squeezed[:SNIPPET_REACH]
+
+
+def _one_glyph(text, index):
+    """Do text[index] and the character after it read as one letter?
+
+    A combining mark belongs to the character before it, and a standalone
+    accent to the letter after it when for_export composes the two.
+    """
+    following = text[index + 1:index + 2]
+    if not following:
+        return False
+    if unicodedata.combining(following):
+        return True
+    return text[index] in _COMBINING and \
+        len(for_export(text[index] + following)) == 1
+
+
 # ---------------------------------------------------------------- navigation
 
 # advance() outcomes.

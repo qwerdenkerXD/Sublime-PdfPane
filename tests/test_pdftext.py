@@ -14,7 +14,9 @@ wrong line while the count stays right.
 """
 
 import array
+import collections
 import os
+import re
 import sys
 import unittest
 import unicodedata
@@ -2335,3 +2337,529 @@ class TestSentenceAndParagraphAt(unittest.TestCase):
             got = reader(page, x, y)[0]
             self.assertIn(word, got)
             self.assertGreaterEqual(len(got), len(word))
+
+
+# ------------------------------------------------------------ Find All rows
+
+def _collapsed(text):
+    """Every whitespace run as one space: the snippet's rule, said again."""
+    return re.sub(r"\s+", " ", text)
+
+
+class TestSnippet(unittest.TestCase):
+    """A match as Find All's row: the text and where the outline goes.
+
+    N1: the outline covers exactly the match as it reads. N2: a short line
+    borrows from its own block, with join_rows' hyphen rule. N3: at most 90
+    characters, whitespace collapsed, no newline. Built by hand here, so
+    each rule has a page made to break it; TestSnippetAgainstTheFixtures
+    runs the same checks over real pages.
+    """
+
+    def page(self, *blocks):
+        """Blocks of rows -> a Page with their block ranges."""
+        lines, ranges = [], []
+        for rows in blocks:
+            ranges.append((len(lines), len(lines) + len(rows)))
+            for text in rows:
+                y = 12.0 * len(lines)
+                lines.append(Line(text, (0.0, y, 6.0 * len(text), y + 10.0)))
+        return Page(lines, width=612.0, height=792.0, blocks=ranges)
+
+    def rows(self, page, query, flags=pdftext.PLAIN):
+        hits = search_page(page, query, 0, flags)
+        self.assertTrue(hits, "the premise: %r is on the page" % query)
+        return [pdftext.snippet(page, hit) for hit in hits]
+
+    def only(self, page, query, flags=pdftext.PLAIN):
+        rows = self.rows(page, query, flags)
+        self.assertEqual(len(rows), 1, rows)
+        return rows[0]
+
+    def outlined(self, row):
+        text, start, end = row
+        return text[start:end]
+
+    def body(self, row):
+        """The row's text without a cut's "…" at either end."""
+        text = row[0]
+        if text.startswith(pdftext.ELLIPSIS):
+            text = text[1:]
+        if text.endswith(pdftext.ELLIPSIS):
+            text = text[:-1]
+        return text
+
+    def before(self, row):
+        text, start, _end = row
+        return text[:start].lstrip(pdftext.ELLIPSIS)
+
+    # --- N1: the outline is the match as it reads
+
+    def test_the_outline_is_the_match_after_ligatures_before_it(self):
+        """Ligatures spelled out before "the" move it right; outlining the
+        raw offsets landed on "f t" and "not"."""
+        page = self.page(["The \ufb01rst \ufb02ow of the \ufb01ne \ufb01eld "
+                          "is not the last one we will see here today"])
+        rows = self.rows(page, "the")
+        self.assertEqual([self.outlined(r) for r in rows], ["The", "the",
+                                                            "the"])
+        for row in rows:
+            self.assertEqual(row[0], "The first flow of the fine field is "
+                             "not the last one we will see here today")
+
+    def test_the_outline_is_the_match_after_accents_before_it(self):
+        """The OT1 page's spelling: each accent put back is one character
+        fewer before the match."""
+        page = self.page(["Die Gr¨oße der Maße in "
+                          "F¨ußen."])
+        row = self.only(page, "maße")
+        self.assertEqual(self.outlined(row), "Maße")
+        self.assertEqual(row[0], "Die Größe der Maße in Füßen.")
+        self.assertEqual(self.outlined(self.only(page, "füßen")), "Füßen")
+
+    def test_a_match_that_is_itself_rewritten_is_outlined_whole(self):
+        """One glyph on the page, two letters in the row: the outline
+        covers both."""
+        page = self.page(["the \ufb01eld"])
+        row = self.only(page, "fi")
+        self.assertEqual(self.outlined(row), "fi")
+        self.assertEqual(row[0], "the field")
+
+    def test_an_accent_in_front_of_the_match_goes_into_the_outline(self):
+        """Search's hit for "über" on "¨Uber" starts at the U, after its
+        accent. Exported apart, the row read "¨Uber" with "Uber" outlined:
+        neither the page nor the word searched for."""
+        page = self.page(["G¨anse, ¨Uber, ¨Apfel, na¨ıve."])
+        for query, wanted in (("über", "Über"), ("uber", "Über"),
+                              ("apfel", "Äpfel")):
+            row = self.only(page, query)
+            self.assertEqual(self.outlined(row), wanted)
+            self.assertEqual(row[0], "Gänse, Über, Äpfel, naïve.")
+
+    def test_a_combining_mark_stays_with_its_letter(self):
+        """A backend that hands an accent over decomposed: a match ending
+        on the base letter takes the mark after it, and NFC makes one
+        character of the two."""
+        page = self.page(["gegenu\u0308ber dru\u0308ben"])
+        for row in self.rows(page, "u"):
+            self.assertEqual(self.outlined(row), "ü")
+            self.assertEqual(row[0], "gegenüber drüben")
+
+    def test_an_accent_that_composes_with_nothing_is_left_alone(self):
+        page = self.page(["5´ end and ¨z stay"])
+        self.assertEqual(self.outlined(self.only(page, "end")), "end")
+        row = self.only(page, "stay")
+        self.assertEqual(row[0], "5´ end and ¨z stay")
+
+    # --- N2: borrowing, from the block only
+
+    def test_a_heading_does_not_borrow_the_paragraph_under_it(self):
+        page = self.page(["Anchors"],
+                         ["Every shape has anchors, and a node is placed",
+                          "by one of them."])
+        self.assertEqual(self.rows(page, "anchors")[0][0], "Anchors")
+
+    def test_a_short_line_borrows_the_row_before_and_the_row_after(self):
+        page = self.page(["row zero",
+                          "the row before",
+                          "short match",
+                          "the row after",
+                          "row four"])
+        row = self.only(page, "match")
+        self.assertEqual(row[0], "the row before short match the row after")
+        self.assertEqual(self.outlined(row), "match")
+
+    def test_at_the_block_edge_only_the_side_it_has(self):
+        page = self.page(["first short", "second row"], ["other block"])
+        self.assertEqual(self.only(page, "first")[0], "first short second row")
+        self.assertEqual(self.only(page, "second")[0], "first short second row")
+        self.assertEqual(self.only(page, "other")[0], "other block")
+
+    def test_a_line_of_forty_borrows_nothing(self):
+        line = "x" * 33 + " anchor"
+        self.assertEqual(len(line), pdftext.SNIPPET_SHORT)
+        page = self.page(["above it", line, "below it"])
+        self.assertEqual(self.only(page, "anchor")[0], line)
+        shorter = line[1:]
+        page = self.page(["above it", shorter, "below it"])
+        self.assertEqual(self.only(page, "anchor")[0],
+                         "above it " + shorter + " below it")
+
+    def test_a_word_hyphenated_across_the_rows_reads_whole(self):
+        page = self.page(["Aliquam eget pu-", "rus sed diam"])
+        row = self.only(page, "eget")
+        self.assertEqual(row[0], "Aliquam eget purus sed diam")
+        self.assertEqual(self.outlined(row), "eget")
+
+    def test_a_real_hyphen_stays_in_the_row(self):
+        page = self.page(["Fragen per E-", "Mail an uns"])
+        self.assertEqual(self.only(page, "fragen")[0],
+                         "Fragen per E-Mail an uns")
+
+    def test_a_hyphen_the_match_covers_keeps_the_line_as_it_is(self):
+        """Joined, "pu-" + "rus" is "purus", and the match "pu-" would be
+        outlined as "pur". The row after is not borrowed instead."""
+        page = self.page(["Aliquam eget pu-", "rus sed diam"])
+        for query in ("pu-", "-"):
+            row = self.only(page, query)
+            self.assertEqual(row[0], "Aliquam eget pu-")
+            self.assertEqual(self.outlined(row), query)
+
+    def test_a_hyphen_at_a_line_end_that_borrowed_nothing_stays(self):
+        line = "here, and it occurs nowhere else: the survey was extra-"
+        self.assertGreaterEqual(len(line), pdftext.SNIPPET_SHORT)
+        page = self.page([line, "ordinarily thorough."])
+        self.assertEqual(self.only(page, "survey")[0], line)
+
+    def test_a_page_without_block_ranges_borrows_nothing(self):
+        page = Page([Line("above", (0, 0, 1, 1)), Line("short", (0, 0, 1, 1)),
+                     Line("below", (0, 0, 1, 1))], blocks=None)
+        self.assertEqual(self.only(page, "short")[0], "short")
+
+    # --- N3: the length, the cut and the whitespace
+
+    LONG = ("The \\node command gives you fine control over where nodes "
+            "should be placed, what text they should use, and what they "
+            "should look like")
+
+    def test_a_long_line_is_cut_around_the_match_at_spaces(self):
+        self.assertGreater(len(self.LONG), 120)
+        row = self.only(self.page([self.LONG]), "placed")
+        text, start, end = row
+        self.assertTrue(text.startswith("…") and text.endswith("…"), text)
+        self.assertLessEqual(len(self.body(row)), pdftext.SNIPPET_WIDTH)
+        self.assertLessEqual(len(self.before(row)), pdftext.SNIPPET_BEFORE)
+        self.assertEqual(self.outlined(row), "placed")
+        # Both cuts fell at a space: what is kept starts and ends a word.
+        kept = self.body(row)
+        self.assertIn(" " + kept + " ", " " + self.LONG + " ")
+
+    def test_a_match_at_the_line_start_has_no_cut_before_it(self):
+        row = self.only(self.page([self.LONG]), "\\node")
+        self.assertEqual(row[1], 4)
+        self.assertTrue(row[0].startswith("The \\node command"))
+        self.assertTrue(row[0].endswith("…"))
+        self.assertLessEqual(len(self.body(row)), pdftext.SNIPPET_WIDTH)
+
+    def test_a_match_at_the_line_end_has_no_cut_after_it(self):
+        row = self.only(self.page([self.LONG]), "look like")
+        self.assertTrue(row[0].endswith("look like"), row)
+        self.assertEqual(row[2], len(row[0]))
+        self.assertTrue(row[0].startswith("…"))
+        self.assertLessEqual(len(self.before(row)), pdftext.SNIPPET_BEFORE)
+
+    def test_several_matches_on_one_line_each_outline_their_own(self):
+        line = "[parent anchor=east,child anchor=west,grow=east,"
+        rows = self.rows(self.page([line]), "anchor")
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([r[0] for r in rows], [line, line])
+        self.assertEqual([r[1] for r in rows],
+                         [line.index("anchor"), line.rindex("anchor")])
+        for row in rows:
+            self.assertEqual(self.outlined(row), "anchor")
+
+    def test_many_matches_on_a_long_line_stay_in_bounds(self):
+        rows = self.rows(self.page([self.LONG]), "e")
+        self.assertGreater(len(rows), 10)
+        for row in rows:
+            self.assertEqual(self.outlined(row), "e")
+            self.assertLessEqual(len(self.body(row)), pdftext.SNIPPET_WIDTH)
+            self.assertLessEqual(len(self.before(row)),
+                                 pdftext.SNIPPET_BEFORE)
+
+    def test_whitespace_collapses_to_single_spaces(self):
+        page = self.page(["a\tb  c\u00a0\u00a0d\u2003e  anchor \t f"])
+        row = self.only(page, "anchor")
+        self.assertEqual(row[0], "a b c d e anchor f")
+        self.assertEqual(self.outlined(row), "anchor")
+
+    def test_a_match_with_whitespace_in_it_collapses_the_same_way(self):
+        page = self.page(["one  \t two\tthree"])
+        row = self.only(page, r"one\s+two",
+                        Flags(regex=True, case=False, whole_word=False))
+        self.assertEqual(row[0], "one two three")
+        self.assertEqual(self.outlined(row), "one two")
+
+    def test_a_whitespace_run_across_the_match_edge_is_one_space(self):
+        """The run is split between the parts; collapsed apart, the row
+        read "lead  x" with two spaces, one of them outside the outline."""
+        flags = Flags(regex=True, case=False, whole_word=False)
+        page = self.page(["lead   \t  x   tail"])
+        for query, outline in ((r"\s+x", " x"), (r"x\s+", "x "),
+                               (r"\s+x\s+", " x "), (r" x", " x")):
+            row = self.only(page, query, flags)
+            self.assertEqual(row[0], "lead x tail", query)
+            self.assertEqual(self.outlined(row), outline, query)
+
+    def test_a_match_of_only_whitespace_is_one_outlined_space(self):
+        flags = Flags(regex=True, case=False, whole_word=False)
+        page = self.page(["left  \t right"])
+        row = self.only(page, r"\s+", flags)
+        self.assertEqual(row, ("left right", 4, 5))
+
+    def test_no_row_holds_a_newline_or_a_tab(self):
+        page = self.page(["short\t one", "next\nrow  here"])
+        for row in self.rows(page, "one") + self.rows(page, "here"):
+            for ch in "\n\t\r\x0b\x0c\u2028\u2029\x85":
+                self.assertNotIn(ch, row[0])
+            self.assertNotIn("  ", row[0])
+            self.assertEqual(row[0], row[0].strip())
+
+    def test_a_word_too_long_for_a_space_is_cut_hard(self):
+        url = "https://example.org/" + "a" * 60 + "anchor" + "b" * 80
+        row = self.only(self.page([url]), "anchor")
+        self.assertEqual(len(self.before(row)), pdftext.SNIPPET_BEFORE)
+        self.assertEqual(len(self.body(row)), pdftext.SNIPPET_WIDTH)
+        self.assertEqual(self.outlined(row), "anchor")
+
+    def test_a_long_match_leaves_less_room_before_it(self):
+        line = ("word " * 10) + "start " + ("m" * 60) + " end " + "tail " * 6
+        row = self.only(self.page([line]), "start " + "m" * 60 + " end")
+        self.assertLessEqual(len(self.body(row)), pdftext.SNIPPET_WIDTH)
+        self.assertEqual(self.outlined(row), "start " + "m" * 60 + " end")
+
+    def test_a_match_longer_than_the_width_is_never_cut(self):
+        """The one row longer than SNIPPET_WIDTH: an outline over part of
+        the match would say it matched less than it did."""
+        row = self.only(self.page([self.LONG]), r"gives.+look",
+                        Flags(regex=True, case=False, whole_word=False))
+        self.assertEqual(self.outlined(row),
+                         self.LONG[self.LONG.index("gives"):
+                                   self.LONG.rindex("look") + 4])
+        self.assertGreater(len(self.outlined(row)), pdftext.SNIPPET_WIDTH)
+        self.assertEqual(row[0], "…" + self.outlined(row) + "…")
+
+    def test_non_latin_and_astral_characters_count_as_one_each(self):
+        line = ("漢字の行 " * 8 + "\U0001d400\U0001d401 "
+                "anchor \U0001f600 " + "αβγ " * 20)
+        row = self.only(self.page([line]), "anchor")
+        self.assertEqual(self.outlined(row), "anchor")
+        self.assertLessEqual(len(self.body(row)), pdftext.SNIPPET_WIDTH)
+        self.assertLessEqual(len(self.before(row)), pdftext.SNIPPET_BEFORE)
+        self.assertIn("\U0001d400\U0001d401 anchor \U0001f600", row[0])
+
+    def test_right_to_left_text_is_kept_in_logical_order(self):
+        """The index holds a line's characters as mutool hands them over;
+        the row keeps their order and only counts them."""
+        hebrew = "שלום עולם"
+        arabic = "مرحبا بالع" \
+                 "الم"
+        page = self.page([hebrew + ", " + arabic + " and some Latin"])
+        for query in ("עולם",
+                      "بالعالم"):
+            row = self.only(page, query)
+            self.assertEqual(self.outlined(row), query)
+            self.assertEqual(row[0], hebrew + ", " + arabic +
+                             " and some Latin")
+        long_line = (hebrew + " ") * 12 + "סוף"
+        row = self.only(self.page([long_line]), "סוף")
+        self.assertTrue(row[0].startswith("…"))
+        self.assertLessEqual(len(self.before(row)), pdftext.SNIPPET_BEFORE)
+
+    VERY_LONG = ("Lorem ipsum dolor sit amet, consectetur adipiscing elit, "
+                 "sed do eiusmod tempor ") * 125
+
+    def test_a_very_long_line_keeps_every_row_in_bounds(self):
+        page = self.page([self.VERY_LONG])
+        rows = self.rows(page, "e")
+        self.assertEqual(len(rows), 1000)
+        for row in rows:
+            self.assertEqual(self.outlined(row), "e")
+            self.assertLessEqual(len(self.body(row)), pdftext.SNIPPET_WIDTH)
+            self.assertLessEqual(len(self.before(row)), pdftext.SNIPPET_BEFORE)
+        self.assertFalse(rows[0][0].startswith("…"))
+        self.assertTrue(rows[0][0].endswith("…"))
+        self.assertTrue(rows[500][0].startswith("…"))
+        self.assertTrue(rows[500][0].endswith("…"))
+        self.assertTrue(rows[-1][0].endswith("tempor"))
+        # Cut at spaces, so every row is a run of whole words of the line.
+        for row in rows[1:-1]:
+            self.assertIn(" " + self.body(row) + " ", self.VERY_LONG)
+
+    def unwindowed(self, page, hits):
+        """The rows as they are with the whole line exported."""
+        reach = pdftext.SNIPPET_REACH
+        pdftext.SNIPPET_REACH = 10 ** 9
+        try:
+            return [pdftext.snippet(page, hit) for hit in hits]
+        finally:
+            pdftext.SNIPPET_REACH = reach
+
+    def test_a_very_long_line_exports_only_what_can_show(self):
+        """1,000 matches on a 10,000-character line took 1.5 s when each
+        exported the whole line; only the reach around the match is, and
+        the rows are the same."""
+        seen = []
+        real = pdftext.for_export
+
+        def recording(text):
+            seen.append(len(text))
+            return real(text)
+
+        page = self.page([self.VERY_LONG])
+        hits = search_page(page, "e", 0)
+        pdftext.for_export = recording
+        try:
+            rows = [pdftext.snippet(page, hit) for hit in hits]
+        finally:
+            pdftext.for_export = real
+        self.assertLessEqual(max(seen), pdftext.SNIPPET_REACH)
+        self.assertEqual(rows, self.unwindowed(page, hits))
+
+    def test_a_long_run_of_whitespace_is_read_whole(self):
+        """A window of nothing but spaces must not hide the word before it
+        behind a cut it never needed."""
+        for gap in (" " * 800, "\t \n" * 300, " " * 359, " " * 361):
+            page = self.page(["start" + gap + "anchor" + gap + "end"])
+            hits = search_page(page, "anchor", 0)
+            self.assertEqual([pdftext.snippet(page, hit) for hit in hits],
+                             [("start anchor end", 6, 12)])
+            self.assertEqual(self.unwindowed(page, hits),
+                             [("start anchor end", 6, 12)])
+
+    def test_the_window_changes_no_row(self):
+        """Lines just around the window's edges, words and whitespace
+        mixed: every row is what exporting the whole line gives."""
+        words = ("a\u00a8o word, lorem  \t ipsum \ufb01ne " * 40)
+        for size in (170, 180, 181, 359, 360, 361, 720, len(words)):
+            page = self.page([words[:size] + " anchor " + words[:size]])
+            hits = search_page(page, "o", 0)
+            self.assertEqual([pdftext.snippet(page, hit) for hit in hits],
+                             self.unwindowed(page, hits), size)
+
+    def test_the_page_is_not_changed(self):
+        page = self.page(["Aliquam eget pu-", "rus sed diam"])
+        texts = [l.text for l in page.lines]
+        self.rows(page, "eget")
+        self.assertEqual([l.text for l in page.lines], texts)
+
+
+def _assert_rows_hold(case, page, hits, where):
+    """N1 and N3 for every hit on a real page: the outline reads as the
+    match, the row reads as exported text, and it keeps the limits. Counts
+    the rows that took each path, so a caller can prove the page reached
+    them."""
+    cut = pdftext.ELLIPSIS
+    seen = collections.Counter()
+    for hit in hits:
+        text, start, end = pdftext.snippet(page, hit)
+        raw = page.lines[hit.line].text[hit.start:hit.end]
+        label = "%s %r: %r" % (where, hit, text)
+        outline = text[start:end]
+        # N1. A match edge beside an accent the export joins to it is the
+        # one place the outline is wider than the raw hit.
+        line = page.lines[hit.line].text
+        accent = pdftext._COMBINING
+        widened = (hit.start > 0 and line[hit.start - 1] in accent) \
+            or unicodedata.combining(line[hit.start]) \
+            or (hit.end < len(line) and (line[hit.end - 1] in accent or
+                                         unicodedata.combining(line[hit.end])))
+        seen["widened" if widened else "plain"] += 1
+        if not widened:
+            case.assertEqual(outline, for_export(_collapsed(raw)), label)
+        case.assertIn(pdftext.fold(raw)[0], pdftext.fold(outline)[0], label)
+        case.assertEqual(for_export(text), text, label)
+        # N3.
+        body = text[1:] if text.startswith(cut) else text
+        body = body[:-1] if body.endswith(cut) else body
+        if len(outline) <= pdftext.SNIPPET_WIDTH:
+            case.assertLessEqual(len(body), pdftext.SNIPPET_WIDTH, label)
+        if text.startswith(cut):
+            case.assertLessEqual(len(text[1:start]), pdftext.SNIPPET_BEFORE,
+                                 label)
+        for ch in "\n\t\r":
+            case.assertNotIn(ch, text, label)
+        case.assertNotIn("  ", text, label)
+        case.assertEqual(body, body.strip(), label)
+        if body != text:
+            seen["cut"] += 1
+        if body not in for_export(_collapsed(line).strip()):
+            seen["borrowed"] += 1
+    return seen
+
+
+@needs_mupdf
+class TestSnippetAgainstTheFixtures(unittest.TestCase):
+    """The rows of real pages: verify.pdf whole, for N1's queries and the
+    pages made for hyphens, accents and blocks; pgfmanual's sample where it
+    is installed."""
+
+    QUERIES = ("the", "node", "e")
+
+    @classmethod
+    def setUpClass(cls):
+        manifest = verify_manifest()
+        cls.cases = manifest["cases"]
+        count = manifest["pages"]
+        raw = MUPDF.stext(VERIFY, list(range(1, count + 1)), "xml",
+                          page_count=count)
+        cls.pages = dict(zip(page_numbers(raw), parse_xml(raw)))
+
+    def hits(self, number, query):
+        return search_page(self.pages[number], query, number - 1)
+
+    def test_every_row_of_verify_holds(self):
+        seen = collections.Counter()
+        for number, page in sorted(self.pages.items()):
+            for query in self.QUERIES:
+                seen += _assert_rows_hold(self, page, self.hits(number, query),
+                                          "p. %d" % number)
+        # The instrument reached every path it vouches for.
+        self.assertGreater(seen["plain"], 500, seen)
+        for path in ("widened", "cut", "borrowed"):
+            self.assertGreater(seen[path], 0, seen)
+
+    def test_the_accent_page_moves_the_outline(self):
+        """Pin the premise: on this page the export shortens the text
+        before a match, so outlining raw offsets would miss."""
+        number = self.cases["standalone-accents"]
+        page = self.pages[number]
+        hits = self.hits(number, "maße")
+        self.assertEqual(len(hits), 1)
+        text, start, end = pdftext.snippet(page, hits[0])
+        line = page.lines[hits[0].line].text
+        self.assertLess(start, line.index("Ma"))
+        self.assertEqual(text[start:end], "Maße")
+        hits = self.hits(number, "über")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(self.outlined(page, hits[0]), "Über")
+
+    def outlined(self, page, hit):
+        text, start, end = pdftext.snippet(page, hit)
+        return text[start:end]
+
+    def test_the_word_hyphenated_across_a_row_reads_whole(self):
+        number = self.cases["hyphen-search"]
+        hits = self.hits(number, "thorough")
+        self.assertEqual(len(hits), 1)
+        text = pdftext.snippet(self.pages[number], hits[0])[0]
+        self.assertIn("survey was extraordinarily thorough.", text)
+
+    def test_a_heading_on_a_real_page_borrows_nothing(self):
+        number = self.cases["sentences"]
+        page = self.pages[number]
+        hits = self.hits(number, "Nordufer")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(pdftext.snippet(page, hits[0])[0],
+                         "Messung am Nordufer")
+        # "hinaus" ends its block; the block under it is another paragraph.
+        hits = self.hits(number, "hinaus")
+        text = pdftext.snippet(page, hits[0])[0]
+        self.assertTrue(text.endswith("hinaus"), text)
+        self.assertNotIn("endet", text)
+
+    PGFMANUAL = "/usr/share/doc/texlive-doc/generic/pgf/pgfmanual.pdf"
+
+    @unittest.skipUnless(os.path.exists(PGFMANUAL),
+                         "pgfmanual.pdf is not installed (texlive-doc)")
+    def test_a_pgfmanual_sample_holds(self):
+        raw = MUPDF.stext(self.PGFMANUAL, list(range(120, 131)), "xml")
+        seen = collections.Counter()
+        for number, page in zip(page_numbers(raw), parse_xml(raw)):
+            for query in self.QUERIES + ("anchor",):
+                hits = search_page(page, query, number - 1)
+                seen += _assert_rows_hold(self, page, hits,
+                                          "pgf p. %d" % number)
+        self.assertGreater(seen["plain"], 3000, seen)
+        for path in ("cut", "borrowed"):
+            self.assertGreater(seen[path], 0, seen)
