@@ -1,7 +1,7 @@
 """Find All's parts that need no editor: what a list has read, how far it
 may show rows, and what its status says.
 
-The design is `find-all/design.md` (v3.5): identity is 0.1, the status 0.3,
+The design is `find-all/design.md` (v3.7): identity is 0.1, the status 0.3,
 subscriptions 0.4, the frontier and the cap 6.2-6.4. The Viewer's list
 driver (core/viewer.py) runs these against its search session and its
 text worker; core/matches.py draws what they return. Nothing here reads a
@@ -12,11 +12,14 @@ file or a view, so tests/test_listing.py runs every rule headless.
     its snippet (pdftext.snippet) with the match's span in it. The list
     keeps its own copy, so a row previews and follows whatever the search
     is now (0.2).
-  * **Identity** -- what a list read: the PDF's path and claim, the Viewer
-    and its doc_gen, the session's search_gen, the query and its flags.
-    Three tests use it: rows_valid, live and same_list (0.1).
+  * **Identity** -- what a list read: the PDF's buffer, path and claim,
+    the build's time, the Viewer and its doc_gen, the session's search_gen,
+    the query and its flags. One immutable value in one slot on the list
+    (`Holder`), which every reader reads and only `Holder.move_identity`
+    replaces. Three tests use it: rows_valid, live and same_list (0.1).
   * **Subscription** -- one list's progress: its frontier (the first page
-    not listed), its count, and how it ended or stopped.
+    not listed), its count, and how it ended or stopped. It has no identity
+    of its own: it reads its sink's.
   * **advance** -- rows from the frontier up to the first page not
     settled; **needed** -- the pages the list's XML queue reads next.
   * **status** -- the header's state and the full status line, one function
@@ -38,10 +41,42 @@ outline's region, and whether Sublime's points count a character outside
 the BMP (U+1D400's math letters) as one is unmeasured -- the one place
 this data depends on it."""
 
-#: `viewer` is the Viewer object itself: a Viewer handed over to a clone is
-#: a new object whose doc_gen starts again, so only the object tells (0.1).
 Identity = collections.namedtuple(
-    "Identity", "path claim viewer doc_gen search_gen query flags")
+    "Identity", "buffer path claim built viewer doc_gen search_gen query "
+    "flags")
+Identity.__doc__ = """What a list read (0.1), one immutable value.
+`buffer` the PDF's buffer id, which is "the same PDF"; `path` for labels
+only; `claim` the (mtime_ns, size) the rows describe; `built` the build's
+time in ns, which the links' `(build of ...)` says, None with no claim;
+`viewer` the Viewer object itself (a Viewer handed over to a clone is a new
+object whose doc_gen starts again, so only the object tells); its
+`doc_gen`; the session's `search_gen`; `query` and `flags`."""
+
+
+class Holder:
+    """The one slot a list's identity lives in (0.1): `identity`, set only
+    by `_set_identity`, at creation and through `move_identity`. Everything
+    else reads it, the list's subscription included."""
+
+    identity = None
+
+    def _set_identity(self, value):
+        """The one assignment (0.1, ID-10): creation and every move."""
+        self.identity = value
+
+    def _mirror(self, value):
+        """Where a form that keeps a copy of the identity outside memory
+        writes it -- the results tab's view setting (3b). Before the slot,
+        so a raise here leaves the old value in both (I10). The panel
+        keeps none."""
+
+    def move_identity(self, **changes):
+        """The one way a list's identity moves (0.1's eight movers): the
+        new value built, the mirror written, then the slot assigned, which
+        cannot raise (I10)."""
+        value = self.identity._replace(**changes)
+        self._mirror(value)
+        self._set_identity(value)
 
 # How a list ended, for good (final) ...
 DONE = "done"
@@ -90,21 +125,25 @@ def same_list(identity, path, claim, query, flags):
 
 class Subscription:
     """One list's progress through the session it reads. Mutable, and
-    touched on the UI thread only."""
+    touched on the UI thread only. Its identity is its sink's (0.1)."""
 
-    __slots__ = ("token", "sink", "identity", "frontier", "count", "pages",
-                 "final", "stopped", "said")
+    __slots__ = ("token", "sink", "frontier", "count", "pages", "final",
+                 "stopped", "said")
 
-    def __init__(self, token, sink, identity, frontier=0, count=0, pages=0):
+    def __init__(self, token, sink, frontier=0, count=0, pages=0):
         self.token = token
         self.sink = sink
-        self.identity = identity
         self.frontier = frontier    # the first page not listed, 0-based
         self.count = count          # rows listed
         self.pages = pages          # pages with at least one row
         self.final = None           # DONE or CAPPED
         self.stopped = None         # a cause above, for a stop that is not
         self.said = None            # the last Status given to the sink
+
+    @property
+    def identity(self):
+        """The list's one slot: no copy here (0.1, review 5)."""
+        return self.sink.identity
 
     @property
     def reading(self):

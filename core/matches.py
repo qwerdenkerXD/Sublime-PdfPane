@@ -187,10 +187,11 @@ def open(window, view, viewer):
     the window's list (0.4)."""
     held = _LISTS.get(window.id())
     session = viewer.search
-    if held is not None and session is not None \
-            and held.path == viewer.path and held.query == session.query \
-            and held.flags == session.flags:
-        if held.stale or held.inert:
+    if held is not None and session is not None:
+        ident = held.identity
+        if (held.stale or held.inert) and ident.path == viewer.path \
+                and ident.query == session.query \
+                and ident.flags == session.flags:
             # A panel of an older version: re-listed, its caret kept (T8b).
             held.pdf_view_id = view.id()
             held.stale, held.inert = True, False
@@ -212,9 +213,12 @@ def open(window, view, viewer):
     return ""
 
 
-class List:
+class List(listing.Holder):
     """One window's panel list: the Viewer's sink, the panel's text, its
-    phantoms and outlines, the reader's anchor."""
+    phantoms and outlines, the reader's anchor. Its identity is the one
+    slot `identity` (0.1): made by the Viewer's list_open (a new list, a
+    re-list) or by `carried`, moved only by `move_identity`, and read by
+    everything here, its subscription included."""
 
     FIRST_ROW_LINE = 2          # the header, a blank line, then the rows
 
@@ -224,12 +228,6 @@ class List:
         self.token = "panel:%d" % self.window_id
         self.panel = None
         self.pdf_view_id = view.id()
-        self.buffer_id = view.buffer_id()
-        session = viewer.search
-        self.path = viewer.path
-        self.claim = viewer.claim
-        self.query = session.query if session is not None else ""
-        self.flags = session.flags if session is not None else pdftext.PLAIN
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
         self.sub = None
@@ -267,13 +265,16 @@ class List:
 
     # -- identity
 
+    @property
+    def buffer_id(self):
+        """The PDF's buffer, from the slot."""
+        return self.identity.buffer
+
     def same(self, viewer, query, flags):
         """0.1's "the same list": rows valid, the same path, query and
         flags."""
-        identity = listing.Identity(self.path, self.claim, None, None, None,
-                                    self.query, self.flags)
-        return listing.same_list(identity, viewer.path, viewer.claim, query,
-                                 flags)
+        return listing.same_list(self.identity, viewer.path, viewer.claim,
+                                 query, flags)
 
     def again(self, view, viewer):
         """Find All for the same list (L18, 0.1): shown and focused; one
@@ -351,9 +352,10 @@ class List:
             except Exception:
                 traceback.print_exc()
         _clear(panel)
+        ident = self.identity
         self.header = 'Find All  "%s"  in %s%s' % (
-            _one_line(self.query), os.path.basename(self.path),
-            _flag_words(self.flags))
+            _one_line(ident.query), os.path.basename(ident.path),
+            _flag_words(ident.flags))
         self._write(self.header + "\n\n", clear=True)
         self._caret(len(self.header) + 1)
         self.drawn = True
@@ -478,7 +480,7 @@ class List:
         if self.inert:
             return ('the PDF changed -- these rows are the version read '
                     'before; search "%s" and Find All again to list the '
-                    'current one' % self.query)
+                    'current one' % self.identity.query)
         if self.stale:
             return ("the PDF changed -- these rows are the version read "
                     "before; they are listed again when this panel is shown")
@@ -590,7 +592,7 @@ class List:
         """None when the rows may preview and follow, else why not."""
         if self.inert or self.stale:
             return ("PdfPane: the PDF changed since this list read it -- "
-                    'search "%s" and Find All again' % self.query) \
+                    'search "%s" and Find All again' % self.identity.query) \
                 if self.inert else ("PdfPane: the PDF changed -- the list "
                                     "is listed again now it is shown")
         return None
@@ -606,7 +608,7 @@ class List:
         if not _in_sight(view):
             # A view not in sight is never scrolled (C28): L13.
             line = ("PdfPane: %s is not in front -- Enter brings it"
-                    % os.path.basename(self.path))
+                    % os.path.basename(self.identity.path))
             self._line(line)
             self._front(line[len("PdfPane: "):])
             return
@@ -643,7 +645,8 @@ class List:
         self.previewed = False
         self._front(None)
         place.push_history(anchor["anchor"])
-        viewer.follow_hit(place, self.token, self.rows[index], self.query)
+        viewer.follow_hit(place, self.token, self.rows[index],
+                          self.identity.query)
         self.last_row = index
         place.take_focus()
 
@@ -699,8 +702,8 @@ class List:
         view, viewer, place = self.live_viewer()
         self.stale = False
         session = viewer.search if viewer is not None else None
-        if session is None or session.query != self.query \
-                or session.flags != self.flags:
+        if session is None or session.query != self.identity.query \
+                or session.flags != self.identity.flags:
             self.inert = True
             self._redraw_links()
             self._say()
@@ -708,8 +711,6 @@ class List:
         index = self.row_at_caret()
         self.keep = (self.rows[index].page, self.rows[index].ordinal) \
             if index is not None else None
-        self.claim = viewer.claim
-        self.path = viewer.path
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
         self._reset()
@@ -927,8 +928,9 @@ class List:
         label = "%s:%d" % (listing._base(path), line)
         title = "%s, line %d" % (path, line)
         claimed = viewer is not None and viewer.reading_state() is None
-        if not claimed and self.claim is not None:
-            when = _when(self.claim[0])
+        built = self.identity.built
+        if not claimed and built is not None:
+            when = _when(built)
             label += " (build of %s)" % when
             title = ("%s: line %d in the build of %s; your edits since may "
                      "have moved it" % (path, line, when))
@@ -1017,9 +1019,7 @@ class List:
         status = self.status
         return {
             "window": self.window_id, "view": self.pdf_view_id,
-            "buffer": self.buffer_id, "path": self.path,
-            "claim": list(self.claim) if self.claim is not None else None,
-            "query": self.query, "flags": list(self.flags),
+            "identity": _identity_out(self.identity),
             "n_pages": self.n_pages,
             "rows": [[row.page, row.ordinal, row.width_pt,
                       [list(rect) for rect in row.rects], row.text,
@@ -1076,7 +1076,7 @@ class List:
                 line = ('stopped at page %d: %s -- search "%s" and Find All '
                         'again to finish it'
                         % (data["frontier"] + 1, listing.RELOADED,
-                           self.query))
+                           self.identity.query))
             self.status = listing.Status(
                 listing.STOPPED if stopped else state[0],
                 listing.STOPPED if stopped else state[1], line,
@@ -1094,11 +1094,9 @@ class List:
         self.token = "panel:%d" % self.window_id
         self.panel = None
         self.pdf_view_id = data["view"]
-        self.buffer_id = data["buffer"]
-        self.path = data["path"]
-        self.claim = tuple(data["claim"]) if data["claim"] else None
-        self.query = data["query"]
-        self.flags = pdftext.Flags(*data["flags"])
+        # Creation (0.1): the slot from the carry, no Viewer until
+        # list_adopt moves it there.
+        self._set_identity(_identity_in(data["identity"]))
         self.n_pages = data["n_pages"]
         self.width = len("p. %d:" % max(1, self.n_pages))
         self.sub = None
@@ -1119,6 +1117,27 @@ class List:
         self.front_note = None
         self.header = ""
         self.generation = 0
+
+
+def _identity_out(identity):
+    """A list's identity as plain data, for a plugin reload (C34): what
+    stays true across it -- buffer, path, claim, build, query, flags. The
+    Viewer, its doc_gen and the session's search_gen mean nothing in the
+    next generation (0.1)."""
+    claim = identity.claim
+    return {"buffer": identity.buffer, "path": identity.path,
+            "claim": list(claim) if claim is not None else None,
+            "built": identity.built, "query": identity.query,
+            "flags": list(identity.flags)}
+
+
+def _identity_in(data):
+    """_identity_out's value read back: an identity with no Viewer."""
+    claim = data["claim"]
+    return listing.Identity(
+        data["buffer"], data["path"], tuple(claim) if claim else None,
+        data["built"], None, None, None, data["query"],
+        pdftext.Flags(*data["flags"]))
 
 
 def _clear(panel):

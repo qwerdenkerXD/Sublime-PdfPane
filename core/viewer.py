@@ -7565,10 +7565,15 @@ class Viewer:
     # in core/listing.py. UI thread only.
 
     def _list_identity(self):
-        """What a list opened now reads (0.1)."""
+        """What a list opened now reads (0.1): a new value, made here and
+        given to a list only at its creation (list_open). Every later
+        change is one of the list's movers (List.move_identity)."""
         session = self.search
+        claim = self.claim
         return listing.Identity(
-            self.path, self.claim, self, self.doc_gen, self.search_gen,
+            self.view.buffer_id(), self.path, claim,
+            claim[0] if claim is not None else None,
+            self, self.doc_gen, self.search_gen,
             session.query if session is not None else None,
             session.flags if session is not None else None)
 
@@ -7583,7 +7588,9 @@ class Viewer:
 
         The same live list asked again is given back as it is: nothing is
         read again (L18). Any other list under `token`, here or in another
-        Viewer, gives way: a panel shows one list (0.4)."""
+        Viewer, gives way: a panel shows one list (0.4). The list's
+        identity is made here and put in its one slot (0.1): `sink` is a
+        listing.Holder."""
         if not self.layout:
             return None, "PdfPane: nothing loaded"
         if not self.backend.supports_stext:
@@ -7599,12 +7606,13 @@ class Viewer:
         # reload after it scrolls the view to a hit.
         self._pending_step = None
         held = self._lists.get(token)
-        if held is not None and resume is None and held.identity == identity \
-                and held.stopped is None:
+        if held is not None and resume is None and held.sink is sink \
+                and held.identity == identity and held.stopped is None:
             self._list_say(held, again=True)
             return held, ""
         list_release(token, listing.REPLACED, keep=self)
-        sub = listing.Subscription(token, sink, identity, *(resume or ()))
+        sink._set_identity(identity)
+        sub = listing.Subscription(token, sink, *(resume or ()))
         self._lists[token] = sub
         self.repaint_pages(self._preview_drop())
         self._list_refresh()
@@ -7646,7 +7654,8 @@ class Viewer:
         session = self.search
         if sub is None or sub.final is None or session is None:
             return False
-        sub.identity = self._list_identity()
+        sub.sink.move_identity(viewer=self, doc_gen=self.doc_gen,
+                               search_gen=self.search_gen)
         return True
 
     def list_live(self, token):
@@ -7658,25 +7667,23 @@ class Viewer:
     def list_adopt(self, token, sink, carried):
         """A list a plugin reload carried (C34, C41), subscribed under
         `token` again so its links can be looked up: its rows are the
-        caller's, and nothing is read for it. `carried` is the plain data
-        core/matches.py kept: path, claim, query, flags, frontier, count,
-        pages, final, stopped. It is never live -- no session of this
-        Viewer is the one it read -- and one that was still reading stops
-        with RELOADED, which Find All continues from its frontier. Rows of
-        another version are told so (CHANGED). Returns the subscription,
-        or None."""
-        claim = tuple(carried["claim"]) if carried.get("claim") else None
-        identity = listing.Identity(
-            carried["path"], claim, self, self.doc_gen, None,
-            carried["query"], pdftext.Flags(*carried["flags"]))
-        sub = listing.Subscription(token, sink, identity, carried["frontier"],
+        caller's, and nothing is read for it. Its identity is the slot
+        List.carried rebuilt from the carry; `carried` gives its progress:
+        frontier, count, pages, final, stopped. The identity moves to this
+        Viewer (0.1's plugin-reload mover) and is never live -- no session
+        of this Viewer is the one it read -- and one that was still reading
+        stops with RELOADED, which Find All continues from its frontier.
+        Rows of another version are told so (CHANGED). Returns the
+        subscription, or None."""
+        sub = listing.Subscription(token, sink, carried["frontier"],
                                    carried["count"], carried["pages"])
         sub.final = carried.get("final")
         sub.stopped = carried.get("stopped")
-        if carried["path"] != self.path \
-                or not listing.rows_valid(identity, self.claim):
+        if sink.identity.path != self.path \
+                or not listing.rows_valid(sink.identity, self.claim):
             self._list_gone(sub, listing.CHANGED)
             return None
+        sink.move_identity(viewer=self, doc_gen=self.doc_gen, search_gen=None)
         if sub.reading:
             sub.stopped = listing.RELOADED
         list_release(token, listing.REPLACED, keep=self)
@@ -7818,7 +7825,7 @@ class Viewer:
         for token, sub in list(self._lists.items()):
             if listing.rows_valid(sub.identity, self.claim):
                 if sub.identity.viewer is self:
-                    sub.identity = sub.identity._replace(doc_gen=self.doc_gen)
+                    sub.sink.move_identity(doc_gen=self.doc_gen)
                 if sub.stopped == listing.INDEX_FAILED:
                     sub.stopped = None      # the index is read again
             else:
@@ -7832,7 +7839,7 @@ class Viewer:
         list read is the same, so their rows stay valid."""
         for sub in self._lists.values():
             if sub.identity.claim == before:
-                sub.identity = sub.identity._replace(claim=self.claim)
+                sub.sink.move_identity(claim=self.claim)
 
     def _lists_changed(self, before):
         """Every list of the claim `before` is told its rows describe the
@@ -7909,8 +7916,9 @@ class Viewer:
 
     def _lists_adopt(self):
         """The lists a closing original handed this heir (L22): rows of the
-        same file carry over, not live until Find All (0.1); rows of another
-        version are told it changed."""
+        same file carry over, their identity moved to this Viewer (0.1's
+        hand-over mover), not live until Find All; rows of another version
+        are told it changed."""
         parked = _LIST_HEIRS.pop(self._shared_key, None)
         if parked is None:
             return
@@ -7918,6 +7926,8 @@ class Viewer:
         for sub in subs:
             if path == self.path and sub.token not in self._lists \
                     and listing.rows_valid(sub.identity, self.claim):
+                sub.sink.move_identity(viewer=self, doc_gen=self.doc_gen,
+                                       search_gen=None)
                 self._lists[sub.token] = sub
             else:
                 self._list_gone(sub, listing.CHANGED)

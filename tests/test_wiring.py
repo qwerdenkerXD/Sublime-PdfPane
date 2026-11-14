@@ -5769,3 +5769,84 @@ class TestFindAllIsAList(unittest.TestCase):
                 else:
                     self.assertEqual(args["command"], in_tab[key],
                                      "%s %s" % (name, key))
+
+
+class TestOneSourceForIdentity(unittest.TestCase):
+    """Find All's identity in one slot (find-all design v3.6, v3.7: 0.1,
+    I8): in core/matches.py and core/listing.py nothing assigns a list's
+    identity or a field of it but listing.Holder._set_identity; creation
+    and every move go through it; matches.open's reuse test is List.same
+    alone. viewer.py is out of scope on purpose: its own `self.identity`
+    is the savenet file identity, another thing (ID-10)."""
+
+    FIELDS = {"identity", "claim", "path", "query", "flags", "built",
+              "buffer"}
+    SETTER = "_set_identity"
+
+    def assignments(self, name):
+        """(owner, attribute) of every assignment to a field attribute in
+        `name`, its owner the def it is in."""
+        found = []
+
+        def visit(node, owner):
+            for child in ast.iter_child_nodes(node):
+                inner = child.name if isinstance(
+                    child, (ast.FunctionDef, ast.ClassDef)) else owner
+                targets = []
+                if isinstance(child, ast.Assign):
+                    targets = child.targets
+                elif isinstance(child, (ast.AugAssign, ast.AnnAssign)):
+                    targets = [child.target]
+                for target in targets:
+                    for sub in ast.walk(target):
+                        if isinstance(sub, ast.Attribute) \
+                                and sub.attr in self.FIELDS:
+                            found.append((owner, sub.attr))
+                visit(child, inner)
+        visit(_tree(name), None)
+        return found
+
+    def test_only_the_setter_assigns_identity(self):
+        for name in ("matches.py", "listing.py"):
+            stray = [hit for hit in self.assignments(name)
+                     if hit != (self.SETTER, "identity")]
+            self.assertEqual(stray, [], name)
+        self.assertIn((self.SETTER, "identity"),
+                      self.assignments("listing.py"))
+
+    def test_creation_and_moves_go_through_the_setter(self):
+        listing_defs = _defs(_tree("listing.py"))
+        self.assertIn("self._set_identity(value)",
+                      _code(listing_defs["Holder.move_identity"]))
+        matches_defs = _defs(_tree("matches.py"))
+        self.assertIn("self._set_identity(", _code(matches_defs["List._blank"]))
+        self.assertIn("cls._blank(self, window, data)",
+                      _code(matches_defs["List.carried"]))
+        viewer_defs = _defs(_tree("viewer.py"))
+        self.assertIn("sink._set_identity(",
+                      _code(viewer_defs["Viewer.list_open"]))
+
+    def test_open_reuses_by_same_alone(self):
+        """matches.open's reuse test is held.same(...): no own path, query
+        or flags pre-check in front of it (review 5)."""
+        node = _defs(_tree("matches.py"))["open"]
+        chains = []
+
+        def visit(node, ifs):
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.If):
+                    if "held.same(" in ast.unparse(child.test):
+                        chains.append(ifs + [child])
+                    visit(child, ifs + [child])
+                else:
+                    visit(child, ifs)
+        visit(node, [])
+        self.assertEqual(len(chains), 1, "one reuse test")
+        chain = chains[0]
+        self.assertEqual(ast.unparse(chain[-1].test),
+                         "held.same(viewer, session.query, session.flags)")
+        for outer in chain[:-1]:
+            refs = {sub.attr for sub in ast.walk(outer.test)
+                    if isinstance(sub, ast.Attribute)}
+            self.assertFalse(refs & {"path", "query", "flags", "claim",
+                                     "buffer"}, ast.unparse(outer.test))

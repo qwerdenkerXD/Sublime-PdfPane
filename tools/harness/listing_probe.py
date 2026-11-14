@@ -17,6 +17,9 @@ says, what it reads -- never what a panel draws.
     L12b a search that changed; L18 the same list again; L19 no search;
     L20 a failed index; L21 a page whose XML failed; L22 a hand-over; L23
     two lists, one token; L24 F3 while listing.
+  * I5 a hand-over moves the identity (and I2's hand-over arm); I16 the
+    heir keeps the build's time; I17 a restart reads it back; I18 no
+    claim, no build; R1 a late failure of a failed page says nothing.
 
 The rows marked "real" run the shipped Viewer on the real MuPDF backend
 (Poppler for L6) and real files in folders whose names have spaces; the
@@ -102,8 +105,9 @@ def pump(v, seconds):
     settle(v, lambda: False, timeout=seconds)
 
 
-class Sink:
-    """What matches.List will be to the driver: it records."""
+class Sink(listing.Holder):
+    """What matches.List is to the driver: it holds its identity in the
+    one slot (listing.Holder, as matches.List does) and records."""
 
     def __init__(self):
         self.rows = []
@@ -1337,6 +1341,71 @@ def _():
         finally:
             if heir_viewer is not None:
                 done_closing(heir_viewer)
+
+
+def subs_of(sink):
+    """I2's invariant (ID-9): every subscription feeding `sink` across every
+    Viewer and the parked heirs: (at most one and reading the slot, n)."""
+    subs = [sub for v in list(V.VIEWERS.values())
+            for sub in v._lists.values() if sub.sink is sink]
+    subs += [sub for _path, parked in V._LIST_HEIRS.values()
+             for sub in parked if sub.sink is sink]
+    return (len(subs) <= 1 and all(sub.identity is sink.identity
+                                   for sub in subs)), len(subs)
+
+
+@row("I5")
+def _():
+    """A hand-over to a clone with the claim unchanged (0.1's hand-over
+    mover): the identity moves viewer -> the heir, doc_gen -> its own,
+    search_gen -> None; buffer, path, claim, built, query and flags kept;
+    one subscription (I2's hand-over arm); it previews and follows on the
+    heir; Find All makes it live. Revert: the heir given a fresh value
+    built from its own state -> the query and the build lost."""
+    path = copy_of("handed over.pdf")
+    view, v, _backend = open_tab(path)
+    heir_viewer = None
+    try:
+        sink, _sub = listed(v, "w1", "the")
+        settle(v, sink.finished, 30)
+        before = sink.identity
+        heir = view.clone()
+        heir.extent = (900.0, 60000.0)
+        sublime.made(heir)
+        P.PdfPaneListener().on_pre_close(view)
+        view.close()
+        heir_viewer = V.for_view(heir)
+        settle(v, lambda: heir_viewer is not None
+               and heir_viewer.layout is not None, 30)
+        pump(v, 0.2)
+        ident = sink.identity
+        kept = ("buffer", "path", "claim", "built", "query", "flags")
+        check("I5 the identity moved to the heir: viewer, doc_gen, no "
+              "search_gen", ident.viewer is heir_viewer
+              and ident.doc_gen == heir_viewer.doc_gen
+              and ident.search_gen is None, repr(ident[4:7]))
+        check("I5 buffer, path, claim, built, query and flags kept",
+              all(getattr(ident, f) == getattr(before, f) for f in kept),
+              repr([f for f in kept
+                    if getattr(ident, f) != getattr(before, f)]))
+        ok, n = subs_of(sink)
+        check("I2 hand-over: one subscription, reading the slot",
+              ok and n == 1 and "w1" in heir_viewer._lists, "n=%d" % n)
+        row = sink.rows[0]
+        shown = heir_viewer.preview_hit(heir_viewer.tab_place, "w1", row)
+        followed = heir_viewer.follow_hit(heir_viewer.tab_place, "w1", row,
+                                          ident.query)
+        check("I5 it previews and follows on the heir",
+              shown is not None and heir_viewer._previewed[1] == row.page
+              and bool(followed),
+              "%s %s" % (shown, followed))
+        heir_viewer.start_search("the")
+        again, _sub = heir_viewer.list_open("w1", sink)
+        check("I5 Find All makes it live", heir_viewer.list_live("w1"), "")
+    finally:
+        if heir_viewer is not None:
+            done_closing(heir_viewer)
+        done_closing(v)
 
 
 @row("L23")

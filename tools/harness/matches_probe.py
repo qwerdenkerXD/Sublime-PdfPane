@@ -1,6 +1,8 @@
-"""Find All's list in the bottom panel (find-all design v3.5, build step 3;
+"""Find All's list in the bottom panel (find-all design v3.7, build step 3;
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
-T18 and T19, the panel's halves). `matches_probe.py L3 S2` runs those rows.
+T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
+I6, I7, I11-I15, I18, S11; review 5's N-a and N-b). `matches_probe.py L3 S2`
+runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver; the Sublime around them is a fake built from what
@@ -1683,7 +1685,7 @@ def _():
         s.v._lists_reclaimed()
         settle(s.v, s.finished, 20)
         check("T8b shown: re-listed, the caret on the same page and match",
-              s.lst() is lst and lst.claim == s.v.claim
+              s.lst() is lst and lst.identity.claim == s.v.claim
               and lst.rows[s.panel().caret_line() - 2][:2] == keep,
               "line %d" % s.panel().caret_line())
         # Hidden at the change.
@@ -1711,7 +1713,7 @@ def _():
         M.tick()                        # the poll sees it shown (switcher)
         settle(s.v, s.finished, 20)
         check("T8b shown from the switcher: re-listed at the poll",
-              not lst.stale and lst.claim == s.v.claim
+              not lst.stale and lst.identity.claim == s.v.claim
               and len(s.backend.xml_pages()) > reads, "")
     finally:
         V.synctex_tool = REAL_TOOL
@@ -2143,7 +2145,7 @@ def _():
         settle(s.v, s.finished, 10)
         check("r30 Find All on the inert list: re-listed on the new version",
               inert and s.lst() is lst and not lst.inert
-              and lst.claim == s.v.claim and len(lst.rows) == 10,
+              and lst.identity.claim == s.v.claim and len(lst.rows) == 10,
               "same=%s rows=%d" % (s.lst() is lst, len(lst.rows)))
     finally:
         s.close()
@@ -2291,6 +2293,239 @@ def _():
                   done, new.status and new.status.state, len(new.rows)))
     finally:
         field(s.window, "needle")
+        s.close()
+
+
+# ----------------------------------------------------------------------
+# One source for identity (design v3.6, v3.7: 0.1, rows I1-I18)
+# ----------------------------------------------------------------------
+
+def subs_of(lst):
+    """I2's invariant (ID-9): every subscription of `lst` across every
+    Viewer and the parked heirs; there is at most one, and it reads the
+    List's own slot. (ok, count)."""
+    subs = [sub for v in list(V.VIEWERS.values())
+            for sub in v._lists.values() if sub.sink is lst]
+    subs += [sub for _path, parked in V._LIST_HEIRS.values()
+             for sub in parked if sub.sink is lst]
+    return (len(subs) <= 1 and all(sub.identity is lst.identity
+                                   for sub in subs)), len(subs)
+
+
+def our_save(v, minutes=60):
+    """Our own text-free save of his marks, `minutes` after the build: the
+    file's mtime moves on, and the save claims it (review 5's r5b)."""
+    st = os.stat(v.path)
+    later = st.st_mtime_ns + minutes * 60 * 10 ** 9
+    os.utime(v.path, ns=(later, later))
+    v._claim(os.stat(v.path), by_save=True, text_kept=True)
+
+
+def plugin_reload(s):
+    """L16's simulation: the panel lists carried as JSON, the generation's
+    Viewer lets go, the next generation draws them; the List adopted at
+    the poll. The new List."""
+    data = V._require_plain(M.carry_out(), "matches")
+    M.shutdown()
+    for lst in [s.lst()] if s.lst() is not None else []:
+        s.v.list_close(lst.token)
+    s.v.list_close("panel:%d" % s.window.id())
+    M.carry_in(json.loads(json.dumps(data)))
+    M.tick()
+    return M._LISTS.get(s.window.id()), data
+
+
+@row("I1")
+def _():
+    """Review 5's r5b: a done list; our own text-free save; Find All for
+    the same word: the same List, not retired, nothing read, the caret on
+    its row, the rows untouched, the subscription's claim the Viewer's.
+    Revert: the save mover not moving the slot -> a new List, pages read
+    again from page 1, the caret lost."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        s.focus(s.panel())
+        at_row(s, 3)
+        line = s.panel().caret_line()
+        rows = list(lst.rows)
+        reads = len(s.backend.xml_pages())
+        our_save(s.v)
+        sub = s.v.list_subscription(lst.token)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        pump(s.v, 0.3)
+        check("I1 after our save, Find All: the same List, nothing read, "
+              "the caret and rows kept", s.lst() is lst and not lst.retired
+              and len(s.backend.xml_pages()) == reads
+              and s.panel().caret_line() == line and lst.rows == rows,
+              "same=%s read=%d line %d -> %d" % (
+                  s.lst() is lst, len(s.backend.xml_pages()) - reads, line,
+                  s.panel().caret_line()))
+        check("I1 the subscription's claim is the Viewer's",
+              sub is not None and sub.sink.identity.claim == s.v.claim,
+              repr(sub and sub.identity.claim))
+    finally:
+        s.close()
+
+
+@row("I2")
+def _():
+    """The subscription has no identity of its own: after creation and
+    after each mover, sub.identity is the List's slot, and at most one
+    subscription of the List exists across every Viewer and the parked
+    heirs (ID-9). Movers here: our save, a reload of the unchanged file, a
+    rebind, a plugin reload, resume, a path change; the hand-over is
+    listing_probe's L22 (a real heir). Revert: a copy given to the
+    Subscription -> `is` fails after the first mover."""
+    check("I2 a Subscription has no identity slot",
+          "identity" not in listing.Subscription.__slots__,
+          repr(listing.Subscription.__slots__))
+    s = Scene(press=False, needles={p: 1 for p in range(40)}, n_pages=40)
+    seen = []
+
+    def after(what, lst):
+        ok, n = subs_of(lst)
+        sub = s.v.list_subscription(lst.token)
+        seen.append((what, ok and n == 1 and sub is not None
+                     and sub.identity is lst.identity, n))
+    try:
+        s.find_all()
+        lst = s.lst()
+        after("creation", lst)
+        our_save(s.v)
+        after("our save", lst)
+        s.v.doc_gen += 1
+        s.v._claim(os.stat(s.v.path))
+        s.v._lists_reclaimed()
+        after("unchanged reload", lst)
+        s.v.clear_search()
+        s.v.start_search("needle")
+        settle(s.v, lambda: s.v.search is not None, 5)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        pump(s.v, 0.2)
+        after("rebind", lst)
+        new, _data = plugin_reload(s)
+        after("plugin reload", new)
+        # Resume: a reading list stopped by a search change, then Find All.
+        s.backend.delay = 0.02
+        new.retire(destroy=True)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None
+               and 3 < len(s.lst().rows) < 30, 20)
+        lst = s.lst()
+        s.v.start_search("hay")
+        pump(s.v, 0.1)
+        s.v.start_search("needle")
+        settle(s.v, lambda: s.v.search is not None, 5)
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 30)
+        after("resume", lst)
+        if hasattr(s.v, "set_path"):
+            s.v.set_path(s.v.path)
+            after("path", lst)
+        bad = [(what, n) for what, ok, n in seen if not ok]
+        check("I2 one subscription, reading the List's slot, after every "
+              "mover", not bad and len(seen) >= 6, repr(bad or seen))
+    finally:
+        s.close()
+
+
+@row("I3")
+def _():
+    """A rebind (Find All on a finished list under a new session of the
+    same query and flags): live and the same list from one value; a
+    preview sets the cursor; nothing read. Revert: list_rebind not moving
+    the slot -> not live."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        s.v.clear_search()
+        s.v.start_search("needle")
+        settle(s.v, lambda: s.v._pending_step is None, 5)
+        pump(s.v, 0.2)                  # the new session's own walk
+        reads = len(s.backend.xml_pages())
+        s.focus(s.view)
+        F.act(s.window, "all")
+        pump(s.v, 0.3)
+        sub = s.v.list_subscription(lst.token)
+        session = s.v.search
+        check("I3 rebind: live and the same list, from one value",
+              s.lst() is lst and s.v.list_live(lst.token)
+              and lst.same(s.v, session.query, session.flags)
+              and sub.identity is lst.identity
+              and len(s.backend.xml_pages()) == reads,
+              "live=%s same=%s read=%d" % (
+                  s.v.list_live(lst.token),
+                  lst.same(s.v, session.query, session.flags),
+                  len(s.backend.xml_pages()) - reads))
+        s.focus(s.panel())
+        at_row(s, 1)
+        at_row(s, 2)
+        target = lst.rows[2]
+        check("I3 a preview sets the new session's cursor",
+              session.cursor == (target.page, target.ordinal),
+              repr(session.cursor))
+    finally:
+        s.close()
+
+
+@row("I4")
+def _():
+    """A plugin reload after our own save: the carry writes the moved claim
+    and the unmoved build from the slot; adopted rows-valid (not CHANGED);
+    Find All again reads nothing. Revert: the carry's identity not from the
+    slot's built -> the build says the save's time; the save mover not
+    moving the slot -> CHANGED, re-listed."""
+    s = Scene()
+    try:
+        built = s.lst().identity.built
+        our_save(s.v)
+        new, data = plugin_reload(s)
+        carried = data[str(s.window.id())]["identity"]
+        check("I4 the carry: the moved claim, the build unmoved",
+              carried["claim"] == list(s.v.claim) and carried["built"] ==
+              built and built != s.v.claim[0], repr(carried))
+        reads = len(s.backend.xml_pages())
+        check("I4 adopted rows-valid, not CHANGED",
+              new is not None and new.sub is not None
+              and s.v.list_subscription(new.token) is new.sub
+              and new.status.state == listing.DONE and not new.stale
+              and not new.inert, repr(new and new.status))
+        s.focus(s.view)
+        F.act(s.window, "all")
+        pump(s.v, 0.3)
+        check("I4 Find All again: the same list, nothing read",
+              s.lst() is new and len(s.backend.xml_pages()) == reads,
+              "read %d" % (len(s.backend.xml_pages()) - reads))
+    finally:
+        s.close()
+
+
+@row("I6")
+def _():
+    """A reload of the unchanged file: only doc_gen moves; the list is live
+    again after Find All. Revert: _lists_reclaimed not moving doc_gen ->
+    live false for good."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        before = lst.identity
+        s.v.doc_gen += 1                    # the reload's new document
+        s.v._claim(os.stat(s.v.path))
+        s.v._lists_reclaimed()
+        check("I6 an unchanged reload moves doc_gen only",
+              lst.identity == before._replace(doc_gen=s.v.doc_gen),
+              "%r -> %r" % (before[4:6], lst.identity[4:6]))
+        s.focus(s.view)
+        F.act(s.window, "all")
+        pump(s.v, 0.3)
+        check("I6 live again after Find All", s.lst() is lst
+              and s.v.list_live(lst.token), "")
+    finally:
         s.close()
 
 

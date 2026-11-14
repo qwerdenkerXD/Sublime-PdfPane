@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 
 import listing
 import pdftext
-from listing import Identity, Subscription
+from listing import Holder, Identity, Subscription
 
 
 def hit(page, ordinal):
@@ -52,9 +52,10 @@ class Doc:
 
 
 def sub_for(query="anchor", frontier=0, count=0, pages=0):
-    identity = Identity("/tmp/a doc.pdf", (1, 2), None, 0, 1, query,
-                        pdftext.PLAIN)
-    return Subscription("panel 1", None, identity, frontier, count, pages)
+    sink = Holder()
+    sink._set_identity(Identity(7, "/tmp/a doc.pdf", (1, 2), 1, None, 0, 1,
+                                query, pdftext.PLAIN))
+    return Subscription("panel 1", sink, frontier, count, pages)
 
 
 def facts(n, reads=None, index="complete", error=None, has_text=True,
@@ -187,8 +188,8 @@ class TestIdentity(unittest.TestCase):
             self.search, self.doc_gen, self.search_gen = object(), 4, 7
 
     def identity(self, viewer, **kw):
-        fields = dict(path="/p/a.pdf", claim=(10, 20), viewer=viewer,
-                      doc_gen=4, search_gen=7, query="anchor",
+        fields = dict(buffer=7, path="/p/a.pdf", claim=(10, 20), built=10,
+                      viewer=viewer, doc_gen=4, search_gen=7, query="anchor",
                       flags=pdftext.PLAIN)
         fields.update(kw)
         return Identity(**fields)
@@ -221,6 +222,60 @@ class TestIdentity(unittest.TestCase):
                      ("/p/a.pdf", (10, 20), "anchors", pdftext.PLAIN),
                      ("/p/a.pdf", (10, 20), "anchor", regex)):
             self.assertFalse(listing.same_list(ident, *args), args)
+
+
+class TestOneSlot(unittest.TestCase):
+    """0.1 (v3.6, v3.7): a list's identity in one slot, which its
+    subscription reads, moved only by move_identity: the new value built,
+    the mirror written first, then the slot (I2, I10)."""
+
+    def holder(self, mirror=None):
+        holder = Holder()
+        holder._set_identity(Identity(7, "/p/a.pdf", (10, 20), 10, None, 4,
+                                      7, "anchor", pdftext.PLAIN))
+        if mirror is not None:
+            holder._mirror = mirror
+        return holder
+
+    def test_the_subscription_reads_its_sink(self):
+        holder = self.holder()
+        sub = Subscription("panel 1", holder)
+        holder.move_identity(claim=(11, 20))
+        self.assertIs(sub.identity, holder.identity)
+        self.assertNotIn("identity", Subscription.__slots__)
+
+    def test_a_move_writes_the_mirror_first_then_the_slot(self):
+        seen = []
+        holder = self.holder()
+        holder._mirror = lambda value: seen.append(
+            (value.claim, holder.identity.claim))
+        holder.move_identity(claim=(11, 20))
+        self.assertEqual(seen, [((11, 20), (10, 20))],
+                         "the mirror is written while the slot still holds "
+                         "the old value")
+        self.assertEqual(holder.identity.claim, (11, 20))
+
+    def test_a_move_that_raises_leaves_the_old_value(self):
+        def broken(value):
+            raise OSError("the mirror could not be written")
+        holder = self.holder(broken)
+        before = holder.identity
+        with self.assertRaises(OSError):
+            holder.move_identity(claim=(11, 20))
+        self.assertIs(holder.identity, before)
+        holder = self.holder()
+        before = holder.identity
+        with self.assertRaises((TypeError, ValueError)):
+            holder.move_identity(no_such_field=1)
+        self.assertIs(holder.identity, before)
+
+    def test_a_move_keeps_every_field_it_does_not_name(self):
+        holder = self.holder()
+        before = holder.identity
+        holder.move_identity(viewer=object(), doc_gen=9, search_gen=None)
+        for field in ("buffer", "path", "claim", "built", "query", "flags"):
+            self.assertEqual(getattr(holder.identity, field),
+                             getattr(before, field), field)
 
 
 class TestTheStatus(unittest.TestCase):
