@@ -507,7 +507,10 @@ job in flight — that is how the links race above was reproduced.
   failed, each said; a hand-over carrying the list to the heir; two lists
   under one token; F3 while listing. B4 records master's lines first, on a
   locked tab and on a PDF written here whose page 2 maps a glyph to
-  U+FFFF, so its XML fails where its JSON reads.
+  U+FFFF, so its XML fails where its JSON reads. Design v3.7's identity
+  rows here: I5 (a hand-over moves the list's identity to the heir), I16
+  (the heir keeps the build's time) and I17 (a restart reads it back); and
+  R1, master's race: a late second failure of a page sets no find line.
 
 - `matches_probe.py` — **Find All's list in the bottom panel** (find-all
   design v3.5, build step 3; rows L1-L3f, L6, L7, L11, L13-L16, L19,
@@ -529,6 +532,13 @@ job in flight — that is how the links race above was reproduced.
   links (on screen, one at a time; hostile paths escaped and opened with
   their drive colon; declined, stale and frozen labels), a re-list after
   the PDF changed with the caret kept, and a plugin reload's carry.
+  Design v3.6/v3.7's one source for a list's identity: I1-I4, I6, I7,
+  I11-I15, I18 (one slot, moved by our save, an unchanged reload, a
+  rebind, a plugin reload, resume and a path change; the build's time
+  after our save; the same PDF by buffer through a rename, a case adopt,
+  a drive letter's case and Save As), S11 (SyncTeX staleness against the
+  build, on the list and in inverse search), and review 5's N-a and N-b
+  (the not-in-front note's poll and stale-branch arms).
 
 ## Why this is not in `tests/`
 
