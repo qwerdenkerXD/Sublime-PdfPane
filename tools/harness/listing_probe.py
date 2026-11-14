@@ -1717,6 +1717,40 @@ def _():
         done_closing(v)
 
 
+@row("R1")
+def _():
+    """Master's race R1 (xml-fix review), its fix: a failure delivered for
+    a page already in session.failed -- queued again while its one-page
+    retry was out, and failing again after the answer -- sets no line on
+    the walk's `pdfpane_find` key, which Find All's follow and not-in-front
+    lines share. Revert: the guard removed -> "the text of page 6 could not
+    be read -- searching the rest" over the answer."""
+    backend = FakeBackend(needles={1: 1, 5: 2, 8: 1}, xml_fails={5})
+    v = fake_tab(12, backend)
+    try:
+        sink, _sub = listed(v, "w1", "needle")
+        settle(v, sink.finished, 20)
+        pump(v, 0.2)
+        answer = v.view._st.get("pdfpane_find")
+        v.set_find_status('PdfPane: "needle" (the list) -- page 2; the '
+                          "search was cleared")
+        line = v.view._st.get("pdfpane_find")
+        v._deliver_hits([5], None, "a late failure")
+        pump(v, 0.2)
+        check("R1 a late failure of a failed page leaves the line alone",
+              5 in v.search.failed and answer
+              and v.view._st.get("pdfpane_find") == line,
+              repr(v.view._st.get("pdfpane_find")))
+        v._deliver_hits([7], None, "a first failure")
+        pump(v, 0.2)
+        check("R1 a page's first failure still says so",
+              "the text of page 8 could not be read"
+              in (v.view._st.get("pdfpane_find") or ""),
+              repr(v.view._st.get("pdfpane_find")))
+    finally:
+        done_closing(v)
+
+
 try:
     for name, function in ROWS:
         if not ONLY or name in ONLY:

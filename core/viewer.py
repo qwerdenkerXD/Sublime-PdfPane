@@ -5135,11 +5135,17 @@ class Viewer:
             # Requested-but-absent is the same as failed: a page that cannot
             # be read once reads the same way every time, and without this
             # the search waits on it forever.
+            fresh = [page for page in pages if page not in session.failed]
             for page in pages:
                 session.mark_failed(page)
-            self._set_search_status(
-                "PdfPane: the text of page %d could not be read -- searching "
-                "the rest" % (pages[0] + 1))
+            if fresh:
+                # Only a page not known failed yet: a late second failure of
+                # one (queued again while its retry was out) would overwrite
+                # a finished answer, or Find All's line on the same key, with
+                # "searching the rest" (master's race R1).
+                self._set_search_status(
+                    "PdfPane: the text of page %d could not be read -- "
+                    "searching the rest" % (fresh[0] + 1))
             self._resume_step()
             return
         touched = []
