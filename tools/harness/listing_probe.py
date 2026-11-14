@@ -583,32 +583,54 @@ def _():
 
 @row("L5c")
 def _():
-    """Listing an unindexed 1,321-page document: the screen's chunk is
-    indexed within one chunk of the frontier's, and F3 from the screen
-    lands on the screen's match (F1). Revert: the list on _xml_urgent."""
+    """Listing an unindexed 1,321-page document while he jumps to p. 900:
+    the screen's chunk is indexed within one chunk of the jump, no page of
+    the list is read before it, and F3 from the screen lands on the
+    screen's match (F1). Revert: the list on _xml_urgent -> the list's
+    frontier drags the index along page by page, the screen's chunk late."""
     n = 1321
     screen = 900
-    needles = {p: 1 for p in range(1, n, 7)}
+    needles = {p: 1 for p in range(1, n, 3)}
     backend = FakeBackend(needles=needles, delay=0.001)
-    v = fake_tab(n, backend, page=screen + 1)
+    hold = threading.Event()
+    backend.hold[CHUNK * 2] = hold          # the third chunk, in flight
+    v = fake_tab(n, backend, page=1)
     landed = []
     v.reveal_hit = lambda page, hit: landed.append(page)
     try:
         v.start_search("needle")
         sink = Sink()
         v.list_open("w1", sink)
+        settle(v, lambda: CHUNK * 2 in backend.json_reads(), 30)
+        v.tab_place.goto(screen + 1, remember=False)    # he jumps
+        v.sync_wanted()
+        mark = len(backend.reads)
+        hold.set()
         screen_chunk = (screen // CHUNK) * CHUNK
-        settle(v, lambda: screen_chunk in backend.json_reads(), 30)
-        reads = backend.json_reads()
-        position = reads.index(screen_chunk)
-        check("L5c the screen's chunk is read within one chunk of the "
-              "frontier's", position <= 1, "read %d-th: %s"
-              % (position + 1, reads[:5]))
+        settle(v, lambda: screen_chunk in backend.json_reads(), 60)
+        after = [first for form, first, _last in backend.reads[mark:]
+                 if form == "json"]
+        position = after.index(screen_chunk) if screen_chunk in after else -1
+        check("L5c the screen's chunk is read within one chunk of the jump",
+              0 <= position <= 1, "reads after the jump: %s" % after[:6])
+        listed_before = sorted(set(
+            p for form, first, last in backend.reads[mark:]
+            [:[i for i, r in enumerate(backend.reads[mark:])
+               if r[0] == "json" and r[1] == screen_chunk][0]]
+            if form == "xml" for p in range(first, last + 1)
+            if not screen_chunk <= p < screen_chunk + CHUNK))
+        check("L5c no page of the list is read before the screen's chunk",
+              listed_before == [], "read first: %s" % listed_before[:8])
+        # F3 from the screen: the walk starts where he is, as findui's
+        # start_search does from the place's remembered page.
+        landed[:] = []
+        v.search.cursor = None
+        v.search.start_page = screen
         v.step_search(1, v.tab_place)
         settle(v, lambda: landed, 30)
         check("L5c F3 from the screen lands on the screen's match",
               landed[:1] and landed[0] >= screen, str(landed[:3]))
-        settle(v, sink.finished, 60)
+        settle(v, sink.finished, 90)
         check("L5c the list still ends complete",
               len(sink.rows) == len(needles), "%d of %d"
               % (len(sink.rows), len(needles)))

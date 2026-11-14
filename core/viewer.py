@@ -4552,9 +4552,12 @@ class Viewer:
             self._xml_inflight.update(pages)
             return ("xml", pages, "want")
         # Find All's pages, below the index: not while a chunk is wanted,
-        # even one held back by a delivery owed, so a walk's pages, the
-        # screen's chunk and then the list is the order (find-all 6.2, F1).
-        if self._xml_list and self._index_want is None:
+        # even one held back by a delivery owed, nor while any delivery is
+        # owed -- an index chunk's queues the next chunk -- so a walk's
+        # pages, the screen's chunk and then the list is the order
+        # (find-all 6.2, F1).
+        if self._xml_list and self._index_want is None \
+                and not self._deliveries_owed:
             pages = self._xml_list[:XML_BATCH]
             del self._xml_list[:len(pages)]
             self._xml_inflight.update(pages)
