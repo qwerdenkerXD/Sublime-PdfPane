@@ -2654,6 +2654,11 @@ def _():
         labels["another word"] = label_of(listed_now(s, "hay"), s.v)
         labels["a toggled flag"] = label_of(
             listed_now(s, "needle", pdftext.Flags(case=True)), s.v)
+        s.v.doc_gen += 1                    # a Reload of the unchanged file
+        s.v._claim(os.stat(s.v.path))
+        s.v._lists_reclaimed()
+        labels["after a Reload of the unchanged file"] = label_of(
+            listed_now(s, "hay"), s.v)
         st = os.stat(s.v.path)
         later = st.st_mtime_ns + 60 * 10 ** 9
         os.utime(s.v.path, ns=(later, later))
@@ -2881,28 +2886,39 @@ def _():
 @row("I14")
 def _():
     """A rename, then a plugin reload: list_adopt keys on the buffer and
-    adopts (not CHANGED); the panel is not re-listed. Revert: the adoption
-    refused by `carried path != self.path` -> told CHANGED, re-listed."""
-    s = Scene()
-    try:
-        followed, new = renamed(s, "renamed doc.pdf")
-        reads = len(s.backend.xml_pages())
-        s.window.panel = M.PANEL            # shown: a CHANGED re-lists now
-        lst, _data = plugin_reload(s)
-        pump(s.v, 0.3)
-        check("I14 rename + plugin reload: adopted, not CHANGED, nothing "
-              "read", followed and lst is not None and lst.sub is not None
-              and s.v.list_subscription(lst.token) is lst.sub
-              and lst.status.state == listing.DONE and not lst.stale
-              and not lst.inert and len(s.backend.xml_pages()) == reads
-              and lst.identity.path == new,
-              "%s read=%d" % (lst and lst.status and lst.status.state,
-                              len(s.backend.xml_pages()) - reads))
-    finally:
-        s.close()
-        if os.path.exists(os.path.join(TMP, "renamed doc.pdf")):
-            os.rename(os.path.join(TMP, "renamed doc.pdf"),
-                      os.path.join(TMP, "fake doc.pdf"))
+    adopts (not CHANGED); the panel is not re-listed. Two arms: the rename
+    before the reload (the path mover moved the list's path first), and a
+    rename between the carry and the adoption (the carried list is not
+    subscribed, so its path is the old one). Revert: the adoption refused
+    by its path against the Viewer's -> told CHANGED, re-listed."""
+    for arm in ("before the reload", "between carry and adoption"):
+        s = Scene()
+        try:
+            if arm == "before the reload":
+                followed, new = renamed(s, "renamed doc.pdf")
+            reads = len(s.backend.xml_pages())
+            s.window.panel = M.PANEL        # shown: a CHANGED re-lists now
+            data = V._require_plain(M.carry_out(), "matches")
+            M.shutdown()
+            s.v.list_close("panel:%d" % s.window.id())
+            M.carry_in(json.loads(json.dumps(data)))
+            if arm != "before the reload":
+                followed, new = renamed(s, "renamed doc.pdf")
+            M.tick()
+            lst = M._LISTS.get(s.window.id())
+            pump(s.v, 0.3)
+            check("I14 rename %s: adopted, not CHANGED, nothing read" % arm,
+                  followed and lst is not None and lst.sub is not None
+                  and s.v.list_subscription(lst.token) is lst.sub
+                  and lst.status.state == listing.DONE and not lst.stale
+                  and not lst.inert and len(s.backend.xml_pages()) == reads,
+                  "%s read=%d" % (lst and lst.status and lst.status.state,
+                                  len(s.backend.xml_pages()) - reads))
+        finally:
+            s.close()
+            if os.path.exists(os.path.join(TMP, "renamed doc.pdf")):
+                os.rename(os.path.join(TMP, "renamed doc.pdf"),
+                          os.path.join(TMP, "fake doc.pdf"))
 
 
 @row("I15")

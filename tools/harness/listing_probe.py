@@ -1506,10 +1506,33 @@ def _():
         done_closing(v2)
         rebuilt = os.stat(path).st_mtime_ns + 7200 * 10 ** 9
         os.utime(path, ns=(rebuilt, rebuilt))
-        _third, v3 = restarted(again, path)
+        third, v3 = restarted(again, path)
         viewers.append(v3)
         check("I17 the file rebuilt while closed: the claim's mtime",
               v3.built_ns == rebuilt, "%s vs %s" % (v3.built_ns, rebuilt))
+        # A plugin reload carries the Viewer's build time (_CARRY "built"),
+        # with the view's own record taken away so only the carry can say.
+        our_save(v3)
+        v3.geometry_stamp = v3.claim        # as flush_pending's save does
+        carry = V.carry_out()[third.id()]
+        done_closing(v3)
+        third.settings().erase("pdf_pane_built")
+        fourth = Tab(path)
+        fourth.extent = (900.0, 60000.0)
+        for key in ("pdf_pane", "pdf_pane_path", "pdf_pane_view",
+                    "pdf_pane_identity"):
+            fourth.settings().set(key, third.settings().get(key))
+        sublime.made(fourth)
+        v4 = V.Viewer(fourth, path, Counting())
+        V.VIEWERS[fourth.id()] = v4
+        viewers.append(v4)
+        v4.start(carried=carry)
+        settle(v4, lambda: v4.layout is not None, 30)
+        check("I17 a plugin reload carries the build's time",
+              v4.layout is not None and v4.built_ns == rebuilt
+              and v4.claim[0] != rebuilt and carry.get("built") == rebuilt,
+              "%s vs %s (carried %s)" % (v4.built_ns, rebuilt,
+                                         carry.get("built")))
     finally:
         for each in viewers:
             done_closing(each)
