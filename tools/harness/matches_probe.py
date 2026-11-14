@@ -511,6 +511,16 @@ class FakeBackend:
 
 class PdfTab(BufferView):
     def file_name(self): return None
+
+    def set_viewport_position(self, p, animate=True):
+        """A view covered by another tab of its group does not move: what a
+        preview may never do to it (C28), and what Enter must not rely on
+        (review 3's r07: it brings the view forward first)."""
+        window = self._window
+        if isinstance(window, FakeWindow) and \
+                window.get_view_index(self)[0] >= 0 and not M._in_sight(self):
+            return
+        BufferView.set_viewport_position(self, p, animate)
     def erase_phantoms(self, key): pass
     def assign_syntax(self, syntax): pass
 
@@ -2011,6 +2021,211 @@ def _():
               "in fake doc.pdf  [regex]" and lst.rows[0].text in lines[2]
               and s.v._previewed is not None
               and s.v._previewed[1] == lst.rows[0].page, repr(lines[:3]))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+@row("r05")
+def _():
+    """Review 3's gap r05: Escape puts back only into the version the
+    anchor was taken in -- after a reload of the same file (doc_gen moved)
+    it only closes. Revert: the doc_gen gate removed."""
+    s = Scene()
+    try:
+        s.view.set_viewport_position((0.0, 1234.0))
+        s.focus(s.panel())
+        at_row(s, 1)
+        at_row(s, 3)
+        moved = s.view.viewport_position()
+        s.v.doc_gen += 1                    # a Reload of the same file
+        P.PdfPaneMatchesEscapeCommand(s.panel()).run(None)
+        check("r05 Escape after a reload: closes, puts nothing back",
+              s.view.viewport_position() == moved and s.window.panel is None,
+              "%s -> %s" % (moved, s.view.viewport_position()))
+    finally:
+        s.close()
+
+
+@row("r07")
+def _():
+    """Review 3's gap r07: Enter on a covered PDF brings it forward before
+    it scrolls (a covered view does not move). Revert: brought forward
+    after the follow."""
+    s = Scene()
+    try:
+        other = PdfTab()
+        s.window.add(other)
+        s.focus(s.panel())
+        at_row(s, 3)
+        y = s.view.viewport_position()
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        check("r07 Enter: the PDF forward, then scrolled to the match",
+              s.view.id() in s.window.selected[0]
+              and s.view.viewport_position() != y,
+              "%s -> %s" % (y, s.view.viewport_position()))
+    finally:
+        s.close()
+
+
+@row("r20")
+def _():
+    """Review 3's gap r20: the PDF changed while shown, with the search on
+    another word: the list goes inert -- its header says the PDF changed
+    and a row previews nothing. Revert: not marked inert."""
+    s = Scene(needles={p: 1 for p in range(10)}, n_pages=10)
+    try:
+        lst = s.lst()
+        s.v.start_search("hay")
+        settle(s.v, lambda: s.v.search is not None, 5)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        pump(s.v, 0.2)
+        s.focus(s.panel())
+        y = s.view.viewport_position()
+        at_row(s, 4)
+        check("r20 inert: the header says the PDF changed, no preview",
+              lst.inert and "the PDF changed" in lst._head_text()
+              and s.view.viewport_position() == y, lst._head_text())
+    finally:
+        s.close()
+
+
+@row("r25")
+def _():
+    """Review 3's gap r25: the double-click hook takes drag_select by
+    words only; a single click's drag_select is Sublime's. Revert: the
+    `by` test removed."""
+    s = Scene()
+    try:
+        panel = sublime.fresh(s.panel())
+        single = listener.on_text_command(panel, "drag_select",
+                                          {"event": {"x": 1, "y": 1}})
+        double = listener.on_text_command(panel, "drag_select",
+                                          {"by": "words",
+                                           "event": {"x": 1, "y": 1}})
+        check("r25 a single click is Sublime's, a double-click follows",
+              single is None and double == ("pdf_pane_matches_follow", {}),
+              "%r / %r" % (single, double))
+    finally:
+        s.close()
+
+
+@row("r27")
+def _():
+    """Review 3's gap r27: the panel wears the PdfPane Matches syntax,
+    found by find_resources. Revert: no syntax assigned."""
+    s = Scene()
+    try:
+        check("r27 the syntax assigned", (s.panel().syntax or "").endswith(
+            "/PdfPane Matches.sublime-syntax"), repr(s.panel().syntax))
+    finally:
+        s.close()
+
+
+@row("r30")
+def _():
+    """Review 3's gap r30: an inert list (the PDF changed under another
+    search), then the list's word searched and Find All: the same list is
+    re-listed on the new version. Revert: an inert list not re-listed (a
+    new one replaces it)."""
+    s = Scene(needles={p: 1 for p in range(10)}, n_pages=10)
+    try:
+        lst = s.lst()
+        s.v.start_search("hay")
+        settle(s.v, lambda: s.v.search is not None, 5)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        pump(s.v, 0.2)
+        inert = lst.inert
+        s.v.start_search("needle")
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 10)
+        check("r30 Find All on the inert list: re-listed on the new version",
+              inert and s.lst() is lst and not lst.inert
+              and lst.claim == s.v.claim and len(lst.rows) == 10,
+              "same=%s rows=%d" % (s.lst() is lst, len(lst.rows)))
+    finally:
+        s.close()
+
+
+@row("r31")
+def _():
+    """Review 3's gap r31: no link lookups while the panel is hidden; they
+    start when it is shown. Revert: lookups at every poll."""
+    s = Scene()
+    try:
+        look = Lookups(s.v).install()
+        s.focus(s.view)
+        s.window.run_command("hide_panel", {"panel": M.PANEL})
+        M.tick()
+        hidden = list(look.asked)
+        s.window.run_command("show_panel", {"panel": M.PANEL})
+        M.tick()
+        check("r31 hidden: nothing looked up; shown: looked up",
+              hidden == [] and look.asked, "%s / %s" % (hidden, look.asked))
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("r35")
+def _():
+    """Review 3's gap r35: Escape puts the cursor back only into the
+    session the anchor was taken under; after a new search the new
+    session's cursor stays. Revert: the cursor put into whatever session
+    is live."""
+    s = Scene()
+    try:
+        s.v.search.cursor = None
+        s.focus(s.panel())
+        at_row(s, 1)
+        at_row(s, 3)
+        s.v.start_search("needle")
+        settle(s.v, lambda: s.v._pending_step is None, 5)
+        cursor = s.v.search.cursor
+        P.PdfPaneMatchesEscapeCommand(s.panel()).run(None)
+        check("r35 Escape after a new search: its cursor untouched",
+              cursor is not None and s.v.search.cursor == cursor,
+              "%s -> %s" % (cursor, s.v.search.cursor))
+    finally:
+        s.close()
+
+
+@row("r39")
+def _():
+    """Review 3's gap r39: Find All lists with the find panel's flags:
+    whole word "needl" finds nothing where a plain search finds 7. Revert:
+    the flags not passed to the search."""
+    s = Scene(flags=pdftext.Flags(whole_word=True), press=False)
+    try:
+        field(s.window, "needl")
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 10)
+        lst = s.lst()
+        check("r39 whole word: no row, the header says so",
+              lst is not None and lst.rows == []
+              and lst.header.endswith("[whole word]")
+              and lst.status.state == listing.DONE,
+              repr(lst and lst.header))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+@row("r48")
+def _():
+    """Review 3's gap r48: the status phantoms escape the query: a '<' in
+    it is &lt; in the foot's markup. Revert: the foot not escaped."""
+    s = Scene(press=False)
+    try:
+        field(s.window, "a<b")
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 10)
+        foot = s.panel().phantom_info[s.lst().foot_id][1]
+        check("r48 the foot escapes a query with '<'",
+              'no match for &quot;a&lt;b&quot;' in foot and "a<b" not in foot, foot)
     finally:
         field(s.window, "needle")
         s.close()
