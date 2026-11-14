@@ -213,14 +213,19 @@ class TestIdentity(unittest.TestCase):
         self.assertFalse(listing.live(ident, viewer, (10, 20)))
 
     def test_the_same_list(self):
+        """Rows valid, the same buffer, query and flags; the path is a
+        label (v3.7, ID-3): another spelling of it is the same list."""
         ident = self.identity(None)
-        self.assertTrue(listing.same_list(ident, "/p/a.pdf", (10, 20),
+        self.assertTrue(listing.same_list(ident, 7, (10, 20),
                                           "anchor", pdftext.PLAIN))
+        self.assertTrue(listing.same_list(
+            ident._replace(path="/P/A.pdf"), 7, (10, 20), "anchor",
+            pdftext.PLAIN))
         regex = pdftext.Flags(regex=True)
-        for args in (("/p/b.pdf", (10, 20), "anchor", pdftext.PLAIN),
-                     ("/p/a.pdf", (1, 2), "anchor", pdftext.PLAIN),
-                     ("/p/a.pdf", (10, 20), "anchors", pdftext.PLAIN),
-                     ("/p/a.pdf", (10, 20), "anchor", regex)):
+        for args in ((8, (10, 20), "anchor", pdftext.PLAIN),
+                     (7, (1, 2), "anchor", pdftext.PLAIN),
+                     (7, (10, 20), "anchors", pdftext.PLAIN),
+                     (7, (10, 20), "anchor", regex)):
             self.assertFalse(listing.same_list(ident, *args), args)
 
 

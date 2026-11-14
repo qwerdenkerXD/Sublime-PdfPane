@@ -6122,7 +6122,7 @@ class Viewer:
             # the sweep that finds our tabs after a restart. The view's
             # TARGET is put back by _undivert, which was handed this path --
             # its caption is not, which is the set_name below.
-            self.path = into
+            self.set_path(into)
             if self.view.is_valid():
                 self.view.settings().set("pdf_pane_path", into)
                 # The TAB'S NAME as well, which is set explicitly when a
@@ -7605,6 +7605,23 @@ class Viewer:
     # list draws is core/matches.py's; what it reads and says is here and
     # in core/listing.py. UI thread only.
 
+    def buffer_id(self):
+        """The buffer this document is in: "the same PDF" to a Find All
+        list (0.1, ID-3), which a rename, a Save As, a case adopt, a
+        hand-over (a clone shares it) and a plugin reload keep."""
+        return self.view.buffer_id()
+
+    def set_path(self, new):
+        """The one place the document's path changes: follow_rename, Save
+        As (flush_pending's `into`) and own_name's case adopt. Every list
+        of this Viewer moves its path (find-all 0.1's path mover, ID-3):
+        a label only -- the same PDF is the buffer, and its text is the
+        same."""
+        self.path = new
+        for sub in list(self._lists.values()):
+            if sub.identity.path != new:
+                sub.sink.move_identity(path=new)
+
     def _list_identity(self):
         """What a list opened now reads (0.1): a new value, made here and
         given to a list only at its creation (list_open). Every later
@@ -7612,7 +7629,7 @@ class Viewer:
         session = self.search
         claim = self.claim
         return listing.Identity(
-            self.view.buffer_id(), self.path, claim,
+            self.buffer_id(), self.path, claim,
             self.built_ns if claim is not None else None,
             self, self.doc_gen, self.search_gen,
             session.query if session is not None else None,
@@ -7720,7 +7737,7 @@ class Viewer:
                                    carried["count"], carried["pages"])
         sub.final = carried.get("final")
         sub.stopped = carried.get("stopped")
-        if sink.identity.path != self.path \
+        if sink.identity.buffer != self.buffer_id() \
                 or not listing.rows_valid(sink.identity, self.claim):
             self._list_gone(sub, listing.CHANGED)
             return None
@@ -7963,9 +7980,9 @@ class Viewer:
         parked = _LIST_HEIRS.pop(self._shared_key, None)
         if parked is None:
             return
-        path, subs = parked
-        for sub in subs:
-            if path == self.path and sub.token not in self._lists \
+        for sub in parked[1]:
+            # Parked by buffer: the same PDF (0.1, ID-3), whatever its path.
+            if sub.token not in self._lists \
                     and listing.rows_valid(sub.identity, self.claim):
                 sub.sink.move_identity(viewer=self, doc_gen=self.doc_gen,
                                        search_gen=None)
@@ -11450,7 +11467,7 @@ def own_name(view, name, path):
     if answer == "same file" and not saving(view):
         viewer = for_view(view)
         if viewer is not None:
-            viewer.path = name
+            viewer.set_path(name)
         view.settings().set("pdf_pane_path", name)
         return name
     return path
@@ -11512,7 +11529,7 @@ def follow_rename(view, new):
         # The path moves and nothing is claimed (the declined-reload rule,
         # v4 0.4): the file is the one recorded, and a declined tab's line
         # names it as it is called now.
-        viewer.path = new
+        viewer.set_path(new)
         viewer._say_disk()
     else:
         view.settings().set("pdf_pane_identity",

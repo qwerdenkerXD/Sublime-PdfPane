@@ -189,7 +189,7 @@ def open(window, view, viewer):
     session = viewer.search
     if held is not None and session is not None:
         ident = held.identity
-        if (held.stale or held.inert) and ident.path == viewer.path \
+        if (held.stale or held.inert) and ident.buffer == viewer.buffer_id() \
                 and ident.query == session.query \
                 and ident.flags == session.flags:
             # A panel of an older version: re-listed, its caret kept (T8b).
@@ -270,11 +270,38 @@ class List(listing.Holder):
         """The PDF's buffer, from the slot."""
         return self.identity.buffer
 
+    def move_identity(self, **changes):
+        """listing.Holder's one mover; a drawn header then names the PDF
+        as it is called now (the path mover: a rename, Save As, a case
+        adopt)."""
+        listing.Holder.move_identity(self, **changes)
+        if "path" in changes and self.drawn and not self.retired:
+            self._retitle()
+
+    def _title(self):
+        ident = self.identity
+        return 'Find All  "%s"  in %s%s' % (
+            _one_line(ident.query), os.path.basename(ident.path),
+            _flag_words(ident.flags))
+
+    def _retitle(self):
+        """The header line rewritten in place: every point after it moves by
+        the difference, which Sublime does for the outlines, the phantoms
+        and the caret, and this does for the rows' starts."""
+        header = self._title()
+        if header == self.header or self.panel is None:
+            return
+        delta = len(header) - len(self.header)
+        self._write(header, span=(0, len(self.header)))
+        self.header = header
+        self.starts = [start + delta for start in self.starts]
+        self._say()
+
     def same(self, viewer, query, flags):
-        """0.1's "the same list": rows valid, the same path, query and
-        flags."""
-        return listing.same_list(self.identity, viewer.path, viewer.claim,
-                                 query, flags)
+        """0.1's "the same list": rows valid, the same buffer (the same
+        PDF), query and flags."""
+        return listing.same_list(self.identity, viewer.buffer_id(),
+                                 viewer.claim, query, flags)
 
     def again(self, view, viewer):
         """Find All for the same list (L18, 0.1): shown and focused; one
@@ -352,10 +379,7 @@ class List(listing.Holder):
             except Exception:
                 traceback.print_exc()
         _clear(panel)
-        ident = self.identity
-        self.header = 'Find All  "%s"  in %s%s' % (
-            _one_line(ident.query), os.path.basename(ident.path),
-            _flag_words(ident.flags))
+        self.header = self._title()
         self._write(self.header + "\n\n", clear=True)
         self._caret(len(self.header) + 1)
         self.drawn = True
@@ -377,7 +401,7 @@ class List(listing.Holder):
         if self.stale:
             self.relist()
 
-    def _write(self, text, clear=False):
+    def _write(self, text, clear=False, span=None):
         """One write (0.5): read-only around it, the undo stack cleared,
         and inside the busy flag, which the write's own selection event
         meets (RT3)."""
@@ -385,8 +409,10 @@ class List(listing.Holder):
         self.busy = True
         try:
             panel.set_read_only(False)
-            panel.run_command("pdf_pane_matches_write",
-                              {"text": text, "clear": clear})
+            args = {"text": text, "clear": clear}
+            if span is not None:
+                args["span"] = list(span)
+            panel.run_command("pdf_pane_matches_write", args)
         finally:
             panel.set_read_only(True)
             try:

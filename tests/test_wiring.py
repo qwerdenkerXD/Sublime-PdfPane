@@ -5853,3 +5853,38 @@ class TestOneSourceForIdentity(unittest.TestCase):
                     if isinstance(sub, ast.Attribute)}
             self.assertFalse(refs & {"path", "query", "flags", "claim",
                                      "buffer"}, ast.unparse(outer.test))
+
+    def test_the_path_moves_in_one_place(self):
+        """I15 (v3.7, ID-3): a Viewer's path is assigned in its __init__
+        and in Viewer.set_path, nowhere else in viewer.py; follow_rename,
+        Save As (flush_pending's `into`) and own_name's case adopt call
+        set_path, which moves every list's path."""
+        tree = _tree("viewer.py")
+        owners = []
+
+        def visit(node, owner):
+            for child in ast.iter_child_nodes(node):
+                inner = owner
+                if isinstance(child, ast.ClassDef):
+                    inner = child.name
+                elif isinstance(child, ast.FunctionDef):
+                    inner = "%s.%s" % (owner, child.name) if owner \
+                        else child.name
+                if isinstance(child, (ast.Assign, ast.AugAssign)):
+                    targets = child.targets if isinstance(
+                        child, ast.Assign) else [child.target]
+                    for target in targets:
+                        if isinstance(target, ast.Attribute) \
+                                and target.attr == "path":
+                            owners.append(owner)
+                visit(child, inner)
+        visit(tree, None)
+        self.assertEqual(sorted(owners), ["Viewer.__init__",
+                                          "Viewer.set_path"])
+        defs = _defs(tree)
+        self.assertIn("viewer.set_path(new)", _code(defs["follow_rename"]))
+        self.assertIn("viewer.set_path(name)", _code(defs["own_name"]))
+        self.assertIn("self.set_path(into)",
+                      _code(defs["Viewer.flush_pending"]))
+        self.assertIn("sub.sink.move_identity(path=new)",
+                      _code(defs["Viewer.set_path"]))

@@ -1027,12 +1027,16 @@ class PdfPaneSpliceCommand(sublime_plugin.TextCommand):
 class PdfPaneMatchesWriteCommand(sublime_plugin.TextCommand):
     """Internal: one write of Find All's list (core/matches.py, design 0.5):
     `text` appended at the panel's end, or with `clear` in place of all of
-    it. The caller lifts read-only around it and clears the undo stack."""
+    it, or with `span`, [begin, end], in place of that (the header, after
+    a rename: 0.1's path mover). The caller lifts read-only around it and
+    clears the undo stack."""
 
-    def run(self, edit, text, clear=False):
+    def run(self, edit, text, clear=False, span=None):
         view = self.view
         if clear:
             view.replace(edit, sublime.Region(0, view.size()), text)
+        elif span is not None:
+            view.replace(edit, sublime.Region(span[0], span[1]), text)
         else:
             view.insert(edit, view.size(), text)
 

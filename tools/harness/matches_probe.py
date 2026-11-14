@@ -513,6 +513,7 @@ class FakeBackend:
 
 class PdfTab(BufferView):
     def file_name(self): return None
+    def set_scratch(self, flag): pass
 
     def set_viewport_position(self, p, animate=True):
         """A view covered by another tab of its group does not move: what a
@@ -2619,6 +2620,183 @@ def _():
               and "trees.tex:12" in html_, repr(lst and lst.identity.built))
     finally:
         s.close()
+
+
+def same_again(s, lst, reads, line, label):
+    """Find All for the same word from the PDF: the same List, nothing
+    read, the caret on its line (I12-I14)."""
+    s.focus(s.view)
+    F.act(s.window, "all")
+    pump(s.v, 0.3)
+    check(label, s.lst() is lst and not lst.retired
+          and len(s.backend.xml_pages()) == reads
+          and s.panel().caret_line() == line,
+          "same=%s read=%d line %d -> %d" % (
+              s.lst() is lst, len(s.backend.xml_pages()) - reads, line,
+              s.panel().caret_line()))
+
+
+def at_row_kept(s, index=3):
+    """The caret on row `index`; (pages read so far, its line)."""
+    s.focus(s.panel())
+    at_row(s, index)
+    return len(s.backend.xml_pages()), s.panel().caret_line()
+
+
+def renamed(s, name):
+    """The PDF renamed under its tab, and the tab following it."""
+    new = os.path.join(os.path.dirname(s.v.path), name)
+    os.rename(s.v.path, new)
+    return V.follow_rename(s.view, new), new
+
+
+@row("I12")
+def _():
+    """A rename (follow_rename): Find All for the same word gives the same
+    List (the buffer is the same PDF), reads nothing, keeps the caret; the
+    header's file name follows (the path mover), the rows, outlines and
+    links staying on their lines. [the attack's id_path.py] Revert: the
+    path compared in same_list -> a new List, pages read again."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        reads, line = at_row_kept(s)
+        lst.sources[2] = ("source", "/a/b.tex", 7, 1, False)
+        lst._draw_link(2)
+        row_text = s.panel().text.split("\n")[2 + 2]
+        followed, new = renamed(s, "renamed doc.pdf")
+        lines = s.panel().text.split("\n")
+        outline = s.panel().regions[M.REGION_PREFIX + "1"][2]
+        link_at = s.panel().phantom_at[lst.links[2]]
+        check("I12 the header follows the rename; rows, outlines and links "
+              "stay on their lines", followed and lst.identity.path == new
+              and lines[0].endswith("in renamed doc.pdf")
+              and lines[2 + 2] == row_text
+              and s.panel().text[outline[0]:outline[1]] == "needle"
+              and s.panel().rowcol(link_at)[0] == 2 + 2
+              and s.panel().caret_line() == line, repr(lines[0]))
+        same_again(s, lst, reads, line,
+                   "I12 rename: Find All gives the same List, reads nothing")
+    finally:
+        s.close()
+        if os.path.exists(os.path.join(TMP, "renamed doc.pdf")):
+            os.rename(os.path.join(TMP, "renamed doc.pdf"),
+                      os.path.join(TMP, "fake doc.pdf"))
+
+
+@row("I13")
+def _():
+    """A case adopt (own_name, the filesystem's "same file" answer as
+    Windows and macOS give it) and a drive letter's case (`c:\` against
+    `C:\`, savenet.names_the_pdf through ntpath): Find All gives the same
+    List. [the attack's id_path.py, id_drive.py] Revert: as I12."""
+    from PdfPane.core import savenet
+    real = savenet.names_the_pdf
+    for arm in ("case adopt", "drive letter"):
+        s = Scene()
+        try:
+            lst = s.lst()
+            reads, line = at_row_kept(s)
+            if arm == "case adopt":
+                savenet.names_the_pdf = lambda name, pdf, *a, **k: \
+                    "same file"
+                spelled = s.v.path.replace("fake doc", "Fake Doc")
+                adopted = V.own_name(s.view, spelled, s.v.path)
+            else:
+                class Entries(list):
+                    def __enter__(self): return self
+                    def __exit__(self, *a): return False
+
+                class Entry:
+                    def __init__(self, name): self.name = name
+
+                def scandir(parent):
+                    return Entries([Entry("Users"), Entry("paper.pdf"),
+                                    Entry("Franz"), Entry("thesis")])
+                upper = r"C:\Users\Franz\thesis\paper.pdf"
+                spelled = r"c:\Users\Franz\thesis\paper.pdf"
+                answer = real(spelled, upper, path=ntpath, scandir=scandir,
+                              lexists=lambda p: True)
+                savenet.names_the_pdf = lambda name, pdf, *a, **k: real(
+                    name, pdf, path=ntpath, scandir=scandir,
+                    lexists=lambda p: True)
+                s.v.path = upper            # the tab as Windows named it
+                lst.move_identity(path=upper)
+                adopted = V.own_name(s.view, spelled, upper)
+                check("I13 ntpath: a drive letter's case is the same file",
+                      answer == "same file", repr(answer))
+            check("I13 %s: adopted, the list's path follows" % arm,
+                  adopted == spelled and s.v.path == spelled
+                  and lst.identity.path == spelled, repr(adopted))
+            same_again(s, lst, reads, line,
+                       "I13 %s: Find All gives the same List" % arm)
+        finally:
+            savenet.names_the_pdf = real
+            s.v.path = os.path.join(TMP, "fake doc.pdf")
+            s.close()
+
+
+@row("I14")
+def _():
+    """A rename, then a plugin reload: list_adopt keys on the buffer and
+    adopts (not CHANGED); the panel is not re-listed. Revert: the adoption
+    refused by `carried path != self.path` -> told CHANGED, re-listed."""
+    s = Scene()
+    try:
+        followed, new = renamed(s, "renamed doc.pdf")
+        reads = len(s.backend.xml_pages())
+        s.window.panel = M.PANEL            # shown: a CHANGED re-lists now
+        lst, _data = plugin_reload(s)
+        pump(s.v, 0.3)
+        check("I14 rename + plugin reload: adopted, not CHANGED, nothing "
+              "read", followed and lst is not None and lst.sub is not None
+              and s.v.list_subscription(lst.token) is lst.sub
+              and lst.status.state == listing.DONE and not lst.stale
+              and not lst.inert and len(s.backend.xml_pages()) == reads
+              and lst.identity.path == new,
+              "%s read=%d" % (lst and lst.status and lst.status.state,
+                              len(s.backend.xml_pages()) - reads))
+    finally:
+        s.close()
+        if os.path.exists(os.path.join(TMP, "renamed doc.pdf")):
+            os.rename(os.path.join(TMP, "renamed doc.pdf"),
+                      os.path.join(TMP, "fake doc.pdf"))
+
+
+@row("I15")
+def _():
+    """Save As (flush_pending's `into`, then the save's claim): the list's
+    path moves through Viewer.set_path, `built` stays, the claim moves,
+    and Find All gives the same list. Revert: `self.path = into` again ->
+    the list keeps the old path in its header."""
+    import types
+    s = Scene()
+    try:
+        lst = s.lst()
+        before = lst.identity
+        reads, line = at_row_kept(s)
+        into = os.path.join(TMP, "a copy.pdf")
+        shutil.copy(s.v.path, into)
+        later = os.stat(into).st_mtime_ns + 3600 * 10 ** 9
+        os.utime(into, ns=(later, later))
+        done = types.SimpleNamespace(records=[], changed=set(), added={},
+                                     orphans=[],
+                                     removed=set(), sent={"remove": [],
+                                                          "edit": [],
+                                                          "add": []})
+        s.v.flush_pending(into=into, made=(None, (0, [], [], done, [])))
+        ident = lst.identity
+        check("I15 Save As: the path moved, built kept, claim moved",
+              s.v.path == into and ident.path == into
+              and ident.built == before.built
+              and ident.claim == s.v.claim and ident.claim != before.claim
+              and s.panel().text.split("\n")[0].endswith("in a copy.pdf"),
+              repr((ident.path, ident.built == before.built)))
+        same_again(s, lst, reads, line,
+                   "I15 Save As: Find All gives the same List")
+    finally:
+        s.close()
+        s.v.path = os.path.join(TMP, "fake doc.pdf")
 
 
 try:

@@ -12,7 +12,8 @@ file or a view, so tests/test_listing.py runs every rule headless.
     its snippet (pdftext.snippet) with the match's span in it. The list
     keeps its own copy, so a row previews and follows whatever the search
     is now (0.2).
-  * **Identity** -- what a list read: the PDF's buffer, path and claim,
+  * **Identity** -- what a list read: the PDF's buffer (the same PDF),
+    its path (a label only) and claim,
     the build's time, the Viewer and its doc_gen, the session's search_gen,
     the query and its flags. One immutable value in one slot on the list
     (`Holder`), which every reader reads and only `Holder.move_identity`
@@ -117,9 +118,11 @@ def live(identity, viewer, claim):
             and rows_valid(identity, claim))
 
 
-def same_list(identity, path, claim, query, flags):
-    """Find All's reuse: rows valid, the same path, query and flags."""
-    return (rows_valid(identity, claim) and identity.path == path
+def same_list(identity, buffer, claim, query, flags):
+    """Find All's reuse: rows valid, the same buffer -- the same PDF, which
+    a rename, a Save As, a case adopt, a hand-over and a plugin reload all
+    keep, and a path does not (v3.7, ID-3) -- query and flags."""
+    return (rows_valid(identity, claim) and identity.buffer == buffer
             and identity.query == query and identity.flags == flags)
 
 
