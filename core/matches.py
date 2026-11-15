@@ -1865,10 +1865,11 @@ class TabList(List):
         return tab.line(tab.text_point(self.FIRST_ROW_LINE + index, 0)).end()
 
     def _links_tick(self):
-        """4.5.6: every row looked up in the background, one at a time,
-        rows on screen first, then the rest in row order; the dim "…" only
-        on rows on screen. None outside `claimed`, nor while the text
-        worker has anything to do."""
+        """4.5.6: every row looked up, one at a time, rows on screen first
+        -- while the list reads too, as in the panel -- then the rest in row
+        order, in the background: those only while the text worker has
+        nothing to do. The dim "…" only on rows on screen. None outside
+        `claimed`."""
         if self.frozen is not None or not self.rows:
             return
         viewer = self.viewer()
@@ -1904,13 +1905,16 @@ class TabList(List):
             self.asked = None
         if self.asked is not None or why == "waiting":
             return
-        if not viewer.text_idle():
-            return                  # below everything else (4.5.6)
         if any(other is not self and other.asked is not None
                for other in list(_TABS.values())):
             return                  # one synctex at a time
+        # Rows on screen as the panel looks them up, while reading too (the
+        # coordinator's call, review 8: else "…" stands for the whole read);
+        # only the rows off screen wait for an idle text worker (4.5.6).
         index = next((i for i in visible if i not in self.sources), None)
         if index is None:
+            if not viewer.text_idle():
+                return              # below everything else (4.5.6)
             while self.scan < len(self.rows) and self.scan in self.sources:
                 self.scan += 1
             if self.scan >= len(self.rows):

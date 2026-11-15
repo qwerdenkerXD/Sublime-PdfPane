@@ -1667,22 +1667,29 @@ def _():
         tab.top, tab.height = 20, 5             # rows 18-23 on screen
         s.v._xml_urgent.append(3)               # a walk's page queued
         M.tick()
-        check("T22 none while the text worker has a job", look.asked == [],
+        visible = lst.visible_rows()
+        check("T22 one at a time, a row on screen first, the text worker "
+              "busy or not (review 8)", len(look.asked) == 1
+              and look.asked[0][0] == lst.rows[visible[0]].page,
               repr(look.asked))
+        one_each = True
+        for _ in visible:
+            one_each = one_each and len(look.pending) == 1
+            look.pending.pop(0)(("source", HOSTILE[0], 1, 1, False))
+        check("T22 the rows off screen wait while the text worker has a job",
+              one_each and look.pending == []
+              and [page for page, _o in look.asked] ==
+              [lst.rows[i].page for i in visible], repr(look.asked))
         del s.v._xml_urgent[:]
         M.tick()
-        visible = lst.visible_rows()
-        check("T22 one at a time, a row on screen first",
-              len(look.asked) == 1 and look.asked[0][0] ==
-              lst.rows[visible[0]].page, repr(look.asked))
-        for _ in range(len(visible) + 4):
+        for _ in range(4):
             check_one = len(look.pending) == 1
             look.pending.pop(0)(("source", HOSTILE[0], 1, 1, False))
             if not check_one:
                 break
         asked_pages = [page for page, _o in look.asked]
-        check("T22 then the rows below the screen, in row order, one at a "
-              "time", check_one and asked_pages == [
+        check("T22 then, idle, the rows below the screen, in row order, one "
+              "at a time", check_one and asked_pages == [
                   lst.rows[i].page for i in visible + list(range(5))],
               repr(asked_pages))
         asked = len(look.asked)
@@ -2078,6 +2085,33 @@ def _():
               "B's %s" % (s.v._previewed and s.v._previewed[1],
                           lst.rows[2].page, lst.rows[5].page))
     finally:
+        s.close()
+
+
+@row("R8-onscreen-reading")
+def _():
+    """The coordinator's call (review 8): while a tab still reads, the rows
+    on its screen are looked up as the panel's are -- not "…" for the
+    whole read; the rows off screen wait. Revert: on-screen rows waiting
+    for an idle text worker too."""
+    s = TabScene(press=False, needles={p: 1 for p in range(80)}, n_pages=80)
+    try:
+        look = Lookups(s.v).install()
+        s.backend.delay = 0.03
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 6 < len(s.lst().rows)
+               < 40, 20)
+        lst = s.lst()
+        reading = lst.sub is not None and lst.sub.reading
+        M.tick()
+        visible = lst.visible_rows()
+        check("R8-onscreen-reading while it reads, a row on screen is "
+              "looked up", reading and len(look.asked) == 1
+              and look.asked[0][0] == lst.rows[visible[0]].page,
+              "reading=%s asked=%s" % (reading, look.asked))
+    finally:
+        V.synctex_tool = REAL_TOOL
         s.close()
 
 
