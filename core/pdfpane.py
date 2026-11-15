@@ -5510,7 +5510,8 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                     opened = viewer
                 else:
                     shown = V.find_view(view.window(), pdf)
-                    opened = V.for_view(shown) if shown is not None else None
+                    opened = V.viewer_of(shown) if shown is not None \
+                        else None
                 stale, behind = V.synctex.staleness(
                     pdf, None,
                     opened.built_ns if opened is not None else None)
