@@ -911,8 +911,9 @@ class List(listing.Holder):
         """How far the sidecar is behind the build the rows come from (the
         Viewer's built_ns: our own marks save is no build, S11)."""
         try:
-            behind = V.synctex.staleness(viewer.path, viewer.sync_sidecar,
-                                         viewer.built_ns)[1]
+            behind = V.synctex.staleness(
+                viewer.path, viewer.sync_sidecar,
+                V.build_time(viewer.path, viewer))[1]
         except (OSError, TypeError):
             behind = 0.0
         return ("  (SyncTeX data is %s older than the PDF -- links may be "

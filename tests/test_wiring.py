@@ -2786,9 +2786,10 @@ class TestTheSaveNet(unittest.TestCase):
         """C-8: with the belt gone, nothing in core/ opens a file for
         writing but these, none of them the PDF: the export's PNG, print's
         and the renderer's own temp files and scripts, the self-check's
-        probe, the colour scheme and the places, and savenet's two opens
-        for update (why_unwritable's probe, W1's hold_for_append). A new
-        one fails here."""
+        probe, the colour scheme, the cache store places.json and
+        own-saves.json are written through (_cache_write, find-all 0.7),
+        and savenet's two opens for update (why_unwritable's probe, W1's
+        hold_for_append). A new one fails here."""
         found = set()
         for name in _core_files():
             def walk(node, stack, name=name):
@@ -2813,7 +2814,7 @@ class TestTheSaveNet(unittest.TestCase):
             ("savenet.py", "why_unwritable"), ("savenet.py", "hold_for_append"),
             ("savenet.py", "hold_for_append.wrap"),
             ("selfcheck.py", "_write_probe"), ("viewer.py", "_scheme_file"),
-            ("viewer.py", "save_places")})
+            ("viewer.py", "_cache_write")})
 
     def test_the_extra_reads_happen_only_on_failure(self):
         """His condition (F-D/F-E, 2026-10-31): reading what the target and
@@ -5890,16 +5891,52 @@ class TestOneSourceForIdentity(unittest.TestCase):
                       _code(defs["Viewer.set_path"]))
 
     def test_staleness_is_against_the_build_everywhere(self):
-        """S11 (v3.7, ID-6): every caller of synctex.staleness -- forward
-        search, inverse search and Find All's lookups, the SyncTeX check,
-        Find All's stale note -- passes the build's time: our own marks
-        save is no build, at any of them."""
+        """S11 (v3.7, ID-6) and B13 (v3.9, 0.7): every caller of
+        synctex.staleness -- forward search, inverse search and Find All's
+        lookups, the SyncTeX check, Find All's stale note -- passes
+        build_time(...)'s answer as the build's time: our own marks save is
+        no build, at any of them, with the PDF open or closed."""
         calls = []
         for name in ("viewer.py", "pdfpane.py", "matches.py"):
             for node in ast.walk(_tree(name)):
                 if isinstance(node, ast.Call) and ast.unparse(
                         node.func).endswith("synctex.staleness"):
-                    calls.append((name, ast.unparse(node)))
-        self.assertEqual(len(calls), 4, calls)
+                    calls.append((name, node))
+        self.assertEqual(len(calls), 4, [ast.unparse(c) for _n, c in calls])
         for name, call in calls:
-            self.assertIn("built_ns", call, name)
+            self.assertEqual(len(call.args), 3, ast.unparse(call))
+            built = call.args[2]
+            self.assertTrue(isinstance(built, ast.Call) and ast.unparse(
+                built.func).endswith("build_time"), (name, ast.unparse(call)))
+
+    def test_own_saves_are_written_by_our_save_alone(self):
+        """B6, B12 (v3.9, 0.7): the own-saves record is written at one
+        place, Viewer._claim, under its by_save test, and at once (no
+        timer); build_time finds the open Viewer by find_view (the
+        one-document rule), never normcase (B7); its reserved PDF-carried
+        source is asked before the record (C64)."""
+        calls = []
+        for name in _core_files():
+            def walk(node, stack, name=name):
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                        walk(child, stack + [child.name])
+                        continue
+                    if isinstance(child, ast.Call) and ast.unparse(
+                            child.func).endswith("record_own_save"):
+                        calls.append((name, ".".join(stack)))
+                    walk(child, stack)
+            walk(_tree(name), [])
+        self.assertEqual(calls, [("viewer.py", "Viewer._claim")])
+        defs = _defs(_tree("viewer.py"))
+        claim = _code(defs["Viewer._claim"])
+        self.assertIn("if by_save and st is not None and (self.built_ns is "
+                      "not None):\n    record_own_save(self.path, st, "
+                      "self.built_ns)", claim)
+        self.assertNotIn("set_timeout", _code(defs["record_own_save"]))
+        self.assertIn("unique=True", _code(defs["record_own_save"]))
+        resolver = _code(defs["build_time"])
+        self.assertIn("find_view(None, path)", resolver)
+        self.assertNotIn("normcase", resolver)
+        self.assertLess(resolver.index("_carried_build(path)"),
+                        resolver.index("own_save_build("))

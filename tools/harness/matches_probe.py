@@ -1,7 +1,7 @@
 """Find All's list in the bottom panel (find-all design v3.7, build step 3;
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
 T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
-I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5). `matches_probe.py L3 S2`
+I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5; rule 0.7's B1-B4, B6-B12). `matches_probe.py L3 S2`
 runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
@@ -640,6 +640,9 @@ class Scene:
         if lst is not None:
             lst.retire(destroy=True)
         done_closing(self.v)
+        # A closed tab leaves its window's views (a later lookup by path,
+        # find_view, must not meet it).
+        self.window.remove(self.view)
 
 
 _FIELD = {}
@@ -2515,6 +2518,7 @@ def _():
             f.write("x\n")
         os.utime(sidecar, ns=(s.v.built_ns, s.v.built_ns))
         our_save(s.v, minutes=33)
+        forget_own_saves()                  # only the open Viewer can say
         spelled = os.path.join(TMP, "Fake Doc.pdf")
         s.v.path = spelled                  # the tab's spelling of it
         s.view.settings().set("pdf_pane_path", spelled)
@@ -2851,7 +2855,7 @@ def _():
     again -> the new list says the save's time."""
     s = Scene()
     try:
-        build = s.v.claim[0]
+        build = s.v.built_ns            # the scene's file may be a save
         want = "(build of %s)" % M._when(build)
         before = s.lst()
         our_save(s.v)
@@ -3249,6 +3253,500 @@ def _():
             if os.path.exists(path):
                 os.remove(path)
         s.close()
+
+
+# ----------------------------------------------------------------------
+# The build's time across a close (design v3.8/v3.9, rule 0.7, rows B1-B13)
+# ----------------------------------------------------------------------
+
+class Sync:
+    """A SyncTeX setup for a Scene's PDF: a sidecar at `sidecar_ns`, a
+    .tex, the tool stubbed (an edit answers the .tex's line 12). The three
+    checks that say a sidecar is stale: the list's header, inverse search,
+    forward search."""
+
+    def __init__(self, s, sidecar_ns):
+        import types
+        self.s = s
+        self.sidecar = os.path.join(TMP, "fake doc.synctex.gz")
+        self.tex = os.path.join(TMP, "fake doc.tex")
+        with open(self.sidecar, "wb") as f:
+            f.write(b"x")
+        with open(self.tex, "w") as f:
+            f.write("x\n")
+        os.utime(self.sidecar, ns=(sidecar_ns, sidecar_ns))
+        self.real = (V.synctex_tool, V.run_synctex)
+        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+                                                       argv=["synctex"])
+        out = ("SyncTeX result begin\nOutput:x\nInput:%s\nLine:12\n"
+               "Column:-1\nSyncTeX result end\n" % self.tex)
+        V.run_synctex = lambda spec, args, timeout=20: (out, "")
+        self.attach(s.v)
+
+    def attach(self, v):
+        v.sync_usable = lambda: True
+        v.sync_sidecar = self.sidecar
+
+    def header(self):
+        lst = self.s.lst()
+        for _ in range(200):
+            M.tick()
+            pump(self.s.v, 0.02)
+            if lst.sources:
+                break
+        return "older than the PDF" in lst._head_text()
+
+    def inverse(self):
+        v = self.s.v
+        found = v._lookup_source(0, 10.0, 10.0)
+        v._inverse_done(*found[1:])
+        return found[4], v.view._st.get("pdfpane_sync") or ""
+
+    def forward(self):
+        v, seen = self.s.v, []
+        v._forward_done = lambda *a: seen.append(a)
+        v._post = lambda gen, cb, on_stale=None, late_line=True: cb()
+        try:
+            v._run_forward(v.doc_gen, self.tex, 1, 1, False)
+        finally:
+            del v._forward_done
+            del v._post
+        return seen[0][5] if seen else None
+
+    def three(self):
+        """(header, inverse, forward): which say the sidecar is stale."""
+        return (self.header(), self.inverse()[0], self.forward())
+
+    def close(self):
+        V.synctex_tool, V.run_synctex = self.real
+        for path in (self.sidecar, self.tex):
+            if os.path.exists(path):
+                os.remove(path)
+
+
+def own_records():
+    return V.own_saves()
+
+
+def forget_own_saves():
+    path = V._cache_file(V.OWN_SAVES_FILE)
+    if os.path.exists(path):
+        os.remove(path)
+
+
+def reopened(s):
+    """The tab closed and the PDF opened again (File > Open: a new tab and
+    Viewer, no pdf_pane_built): the new Scene, on the same file."""
+    s.close()
+    s.window.remove(s.view)
+    return Scene(window=s.window)
+
+
+def restored_doc():
+    """The shared fake PDF put back as built: fresh bytes at the fixture's
+    build time, and no record (each B row starts from a build)."""
+    path = os.path.join(TMP, "fake doc.pdf")
+    if os.path.exists(path):
+        os.remove(path)
+    forget_own_saves()
+
+
+@row("B1")
+def _():
+    """Review 6's reopen-after-save: a build at T1, our save at T2, the tab
+    closed, the PDF opened again: built_ns = T1 from own-saves.json; no
+    stale note, links not dim, inverse and forward search say no "older",
+    the label reads (build of T1). Revert: the record not asked at the
+    claim -> stale=(True, True, True), (build of T2)."""
+    restored_doc()
+    s = Scene()
+    sync = None
+    try:
+        build = s.v.built_ns
+        our_save(s.v, 33)
+        s = reopened(s)
+        sync = Sync(s, build)
+        got = sync.three()
+        link = label_of(s.lst(), s.v)
+        check("B1 reopened after our save: the build's time, nothing stale",
+              s.v.built_ns == build and got == (False, False, False)
+              and "(build of %s)" % M._when(build) in link,
+              "built %s vs %s stale=%s %r" % (
+                  s.v.built_ns, build, got,
+                  link[link.find("(build"):][:30]))
+    finally:
+        if sync is not None:
+            sync.close()
+        s.close()
+
+
+@row("B2")
+def _():
+    """A foreign save after ours: the PDF rewritten by another program (new
+    bytes, a new mtime, replaced: a new inode); opened again: no record
+    matches, built_ns is the claim's mtime, the stale warning stands; our
+    save's record is untouched. Revert: records matched by the path -> the
+    foreign save taken as ours."""
+    restored_doc()
+    s = Scene()
+    sync = None
+    try:
+        build = s.v.built_ns
+        our_save(s.v, 33)
+        ours = own_records()
+        path = s.v.path
+        s.close()
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(path + ".new", "wb") as f:
+            f.write(data + b"% another program's save\n")
+        later = os.stat(path).st_mtime_ns + 600 * 10 ** 9
+        os.utime(path + ".new", ns=(later, later))
+        os.replace(path + ".new", path)
+        s.window.remove(s.view)
+        s = Scene(window=s.window)
+        sync = Sync(s, build)
+        got = sync.three()
+        check("B2 a foreign save: no record matches, the mtime, stale warned",
+              s.v.built_ns == later and got == (True, True, True)
+              and own_records() == ours,
+              "built %s want %s stale=%s" % (s.v.built_ns, later, got))
+    finally:
+        if sync is not None:
+            sync.close()
+        s.close()
+        restored_doc()
+
+
+@row("B3")
+def _():
+    """The bound, per document, end to end (OS-1): document a saved once,
+    document b saved 1000 times: 2 records, and a opened again gives a's
+    build; a corrupt own-saves.json loads as empty and the next save writes
+    a whole one. (The 251-document bound and a second spelling are
+    test_savenet's.) Revert: a record replacing only an equal `after` ->
+    a's record evicted by b's saves."""
+    restored_doc()
+    s = Scene()
+    other = None
+    try:
+        build_a = s.v.built_ns
+        our_save(s.v, 33)
+        b_view, b = fake_tab(s.window, 4, FakeBackend(), name="b doc.pdf")
+        other = b
+        for _ in range(1000):
+            our_save(b, 1)
+        records = own_records()
+        s = reopened(s)
+        check("B3 a once, b 1000 times: 2 records, a's reopen its build",
+              len(records) == 2 and s.v.built_ns == build_a,
+              "%d records, built %s vs %s" % (len(records), s.v.built_ns,
+                                              build_a))
+        with open(V._cache_file(V.OWN_SAVES_FILE), "w") as f:
+            f.write("{not json")
+        empty = own_records()
+        our_save(s.v, 1)
+        with open(V._cache_file(V.OWN_SAVES_FILE)) as f:
+            whole = json.load(f)
+        check("B3 a corrupt file loads empty; the next save writes a whole "
+              "one", empty == [] and isinstance(whole, list)
+              and len(whole) == 1, repr(whole)[:80])
+    finally:
+        if other is not None:
+            done_closing(other)
+            os.remove(other.path)
+        s.close()
+        restored_doc()
+
+
+def restore_case(s, keep_open):
+    """Review 6's F4: build T1, our save T2, a backup by cp -p, a rebuild
+    T3 claimed, then the backup restored by cp -p (in place, the same
+    inode). (built_ns after the rebuild, after the restore, T1, T3)."""
+    path = s.v.path
+    build = s.v.built_ns
+    our_save(s.v)
+    backup = os.path.join(TMP, "backup.pdf")
+    shutil.copy2(path, backup)
+    saved = os.stat(path)
+    with open(path, "ab") as f:
+        f.write(b"% rebuilt\n")
+    t3 = saved.st_mtime_ns + 3600 * 10 ** 9
+    os.utime(path, ns=(t3, t3))
+    s.v._claim(os.stat(path))               # the rebuild, reloaded
+    after_rebuild = s.v.built_ns
+    if not keep_open:
+        s = reopened(s)
+    shutil.copy2(backup, path)              # the restore, cp -p
+    os.remove(backup)
+    if keep_open:
+        s.v._claim(os.stat(path))           # the open tab's reload
+    else:
+        s.close()
+        s.window.remove(s.view)
+        s = Scene(window=s.window)
+    return s, after_rebuild, s.v.built_ns, build, t3
+
+
+@row("B4")
+def _():
+    """Review 6's F4, reopened: the restored file matches our save's record
+    again (kept, not dropped at the rebuild): built_ns = T1, the label
+    (build of T1). Revert: records dropped when they stop matching -> T2,
+    the save's time."""
+    restored_doc()
+    s = Scene()
+    try:
+        s, rebuilt, restored, build, t3 = restore_case(s, keep_open=False)
+        link = label_of(s.lst(), s.v)
+        check("B4 restored in place, reopened: the build's time",
+              rebuilt == t3 and restored == build
+              and "(build of %s)" % M._when(build) in link,
+              "%s / %s vs T1 %s" % (rebuilt, restored, build))
+    finally:
+        s.close()
+        restored_doc()
+
+
+@row("B10")
+def _():
+    """B4 with the tab open (OS-3): the open tab's reload of the restored
+    file asks the record: built_ns = T1, as a reopen gives. Revert: the
+    record asked at a first claim only -> T2."""
+    restored_doc()
+    s = Scene()
+    try:
+        s, rebuilt, restored, build, t3 = restore_case(s, keep_open=True)
+        check("B10 restored in place, the open tab reloaded: the build's time",
+              rebuilt == t3 and restored == build,
+              "%s / %s vs T1 %s" % (rebuilt, restored, build))
+    finally:
+        s.close()
+        restored_doc()
+
+
+@row("B6")
+def _():
+    """The record is written only by our own save's claim, with the stat
+    after the save: a load, a reload of the unchanged file, a rename and a
+    reload of another version write none. (The wiring half is
+    test_wiring's.) Revert: a record at every claim -> a foreign rewrite
+    recorded on its next reload."""
+    restored_doc()
+    s = Scene()
+    home = os.path.join(TMP, "fake doc.pdf")
+    try:
+        empty = own_records()
+        s.v._claim(os.stat(s.v.path))
+        followed, _new = renamed(s, "renamed doc.pdf")
+        new_version(s.v)
+        none = own_records()
+        our_save(s.v, 5)
+        after = own_records()
+        st = os.stat(s.v.path)
+        check("B6 no record from a load, a reload, a rename, a new version; "
+              "our save writes one, its stat after the save",
+              empty == [] and none == [] and followed and len(after) == 1
+              and V.savenet.identity_of_text(after[0]["after"])
+              == V.savenet.identity(st),
+              "%r %r %r" % (empty, none, after))
+    finally:
+        s.close()
+        if not os.path.exists(home):
+            os.rename(s.v.path, home)
+        s.v.path = home
+        restored_doc()
+
+
+@row("B7")
+def _():
+    """The resolver finds the open tab's Viewer through find_view's
+    one-document rule when the path asked differs from the tab's in a
+    folder's case (names_the_pdf answering "same file", as Windows and
+    macOS do); no record exists, so only the Viewer can say. Revert: an
+    exact-string lookup -> no Viewer, None (the mtime)."""
+    from PdfPane.core import savenet
+    restored_doc()
+    s = Scene()
+    real = savenet.names_the_pdf
+    home = os.path.join(TMP, "fake doc.pdf")
+    try:
+        build = s.v.built_ns
+        our_save(s.v, 33)
+        forget_own_saves()
+        spelled = os.path.join(TMP, "Fake Doc.pdf")
+        s.v.path = spelled
+        s.view.settings().set("pdf_pane_path", spelled)
+        savenet.names_the_pdf = lambda name, pdf, *a, **k: (
+            "exact" if name == pdf else "same file"
+            if name.lower() == pdf.lower() else "not")
+        answer = V.build_time(home)
+        check("B7 another spelling: the open Viewer's build time",
+              answer == build and answer != os.stat(home).st_mtime_ns,
+              "%s vs %s" % (answer, build))
+    finally:
+        savenet.names_the_pdf = real
+        s.v.path = home
+        s.view.settings().set("pdf_pane_path", home)
+        s.close()
+        restored_doc()
+
+
+@row("B8")
+def _():
+    """The precedence at every claim that is not our save (OS-3): a claim
+    equal to _built_claim (a matching pdf_pane_built at a restore) keeps
+    its value even where a record says another; otherwise a matching record
+    gives its; otherwise the claim's mtime; our save never moves it.
+    Revert: the record asked before _built_claim's test -> the restored
+    tab's own value overridden."""
+    restored_doc()
+    s = Scene()
+    try:
+        st = os.stat(s.v.path)
+        claim = V._state_of(st)
+        mine, theirs = claim[0] - 7 * 60 * 10 ** 9, claim[0] - 9 * 60 * 10 ** 9
+        V.record_own_save(s.v.path, st, theirs)
+        s.v.built_ns, s.v._built_claim = mine, claim   # its pdf_pane_built
+        s.v._claim(os.stat(s.v.path))
+        kept = s.v.built_ns
+        s.v._built_claim = None
+        s.v._claim(os.stat(s.v.path))
+        recorded = s.v.built_ns
+        forget_own_saves()
+        s.v._built_claim = None
+        s.v._claim(os.stat(s.v.path))
+        bare = s.v.built_ns
+        before = s.v.built_ns
+        our_save(s.v, 3)
+        check("B8 _built_claim first, then the record, then the mtime; a "
+              "save moves nothing", kept == mine and recorded == theirs
+              and bare == claim[0] and s.v.built_ns == before,
+              "%s %s %s %s" % (kept == mine, recorded == theirs,
+                               bare == claim[0], s.v.built_ns == before))
+    finally:
+        s.close()
+        restored_doc()
+
+
+@row("B9")
+def _():
+    """The SyncTeX status command from the .tex after our save and the
+    tab's close (no Viewer of the PDF): it reads the build's time through
+    build_time -- the record -- and says the sidecar is fresh (OS-2).
+    Revert: the resolver skipped -> "STALE: the PDF is 33 minutes newer"."""
+    import contextlib
+    import io
+
+    class TexTab(BufferView):
+        def __init__(self, path):
+            BufferView.__init__(self)
+            self.path = path
+
+        def file_name(self):
+            return self.path
+
+        def rowcol(self, point):
+            return (self.text.count("\n", 0, point),
+                    point - (self.text.rfind("\n", 0, point) + 1))
+
+    restored_doc()
+    s = Scene()
+    sync = None
+    try:
+        build = s.v.built_ns
+        sync = Sync(s, build)
+        our_save(s.v, 33)
+        s.close()
+        s.window.remove(s.view)
+        source = TexTab(sync.tex)
+        source.settings().set("pdf_pane_pdf", s.v.path)
+        s.window.add(source, select=False)
+        texts = []
+        command = P.PdfPaneSynctexStatusCommand(s.window)
+        command._show = texts.append
+        with contextlib.redirect_stdout(io.StringIO()):
+            command._collect(source)
+        sublime.drain()
+        lines = [line.strip() for text in texts for line in text.splitlines()
+                 if "STALE" in line or line.strip().startswith("fresh")]
+        check("B9 the check from the .tex, the PDF closed: fresh",
+              not V.VIEWERS.get(s.view.id())
+              and lines == ["fresh: not older than the PDF"], repr(lines))
+    finally:
+        if sync is not None:
+            sync.close()
+        restored_doc()
+
+
+@row("B11")
+def _():
+    """Two writers on one own-saves.json (OS-7): another process's record
+    written between two of ours is kept, since each write re-reads the file
+    and upserts into it; every write goes through its own mkstemp name in
+    the folder, and none is left. Revert: an in-memory copy written whole
+    -> the other process's record lost."""
+    import tempfile as _tempfile
+    restored_doc()
+    s = Scene()
+    other = None
+    made = []
+    real = _tempfile.mkstemp
+    V.tempfile.mkstemp = lambda *a, **k: made.append(k.get("dir")) or \
+        real(*a, **k)
+    try:
+        our_save(s.v, 3)
+        # The other process: its own record of another document, on disk.
+        other = os.path.join(TMP, "theirs.pdf")
+        with open(other, "wb") as f:
+            f.write(b"%PDF-1.4 theirs\n")
+        theirs = V.savenet.own_save_record(other, os.stat(other), 12345)
+        on_disk = V.savenet.own_save_upsert(
+            V.savenet.own_save_records(V._cache_load(V.OWN_SAVES_FILE)),
+            theirs, V.OWN_SAVES_MAX)
+        with open(V._cache_file(V.OWN_SAVES_FILE), "w") as f:
+            json.dump(on_disk, f)
+        our_save(s.v, 3)
+        paths = sorted(r["path"] for r in own_records())
+        folder = os.path.dirname(V._cache_file(V.OWN_SAVES_FILE))
+        left = [n for n in os.listdir(folder) if n.endswith(".tmp")]
+        check("B11 the other writer's record kept; a mkstemp name per write",
+              paths == sorted([other, os.path.abspath(s.v.path)])
+              and made == [folder, folder] and left == [],
+              "%s %s %s" % (paths, made, left))
+    finally:
+        V.tempfile.mkstemp = real
+        if other and os.path.exists(other):
+            os.remove(other)
+        s.close()
+        restored_doc()
+
+
+@row("B12")
+def _():
+    """The record is on disk when _claim(by_save=True) returns (nothing
+    drained, no timer); a read neither writes nor reorders. Revert: a
+    deferred flush -> nothing on disk at the return."""
+    restored_doc()
+    s = Scene()
+    try:
+        st = os.stat(s.v.path)
+        later = st.st_mtime_ns + 60 * 10 ** 9
+        os.utime(s.v.path, ns=(later, later))
+        s.v._claim(os.stat(s.v.path), by_save=True, text_kept=True)
+        with open(V._cache_file(V.OWN_SAVES_FILE)) as f:
+            at_return = json.load(f)
+        stamp = os.stat(V._cache_file(V.OWN_SAVES_FILE)).st_mtime_ns
+        for _ in range(3):
+            V.build_time(s.v.path)
+            V.own_saves()
+        check("B12 on disk at the return; reads write nothing",
+              len(at_return) == 1 and os.stat(V._cache_file(
+                  V.OWN_SAVES_FILE)).st_mtime_ns == stamp,
+              repr(at_return)[:80])
+    finally:
+        s.close()
+        restored_doc()
 
 
 try:

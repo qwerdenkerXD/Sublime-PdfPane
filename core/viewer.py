@@ -44,6 +44,7 @@ import re
 import shutil
 import stat
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -2698,7 +2699,10 @@ class Viewer:
         claim = _state_of(st)
         before = self.version[1]
         self.version = (self.version[0] + 1, claim)
-        self._keep_built(claim, by_save)
+        self._keep_built(claim, by_save, st)
+        if by_save and st is not None and self.built_ns is not None:
+            # Our own save: the file is the build plus our marks (0.7).
+            record_own_save(self.path, st, self.built_ns)
         if by_save and text_kept:
             # Our own save of his marks: the text is the one every list
             # read, so their rows stay valid on the new claim.
@@ -2734,19 +2738,25 @@ class Viewer:
         self._enter(declined.CLAIMED if claim is not None
                     else declined.GONE, claim)
 
-    def _keep_built(self, claim, by_save):
-        """The build's time across the claim `claim` (find-all 0.1, ID-1):
-        our own save (`by_save`, text kept or not -- a FreeText save is no
-        build either) never moves it; another claim of the file it is
-        known to hold for keeps it (a Reload of the unchanged file, and a
-        restart's or an heir's first claim of the file the stored record
-        names); any other claim is a build of its own, at its mtime. No
-        claim (the file gone) leaves it, and a list made then has none."""
+    def _keep_built(self, claim, by_save, st=None):
+        """The build's time across the claim `claim` (find-all 0.1, ID-1;
+        0.7): our own save (`by_save`, text kept or not -- a FreeText save
+        is no build either) never moves it. Any other claim (B8): of the
+        file it is known to hold for, it keeps it (a Reload of the
+        unchanged file, a restart's or an heir's claim of the file its
+        pdf_pane_built names); else the own-saves record the file `st`
+        describes matches gives it (a PDF we saved, closed and opened again,
+        or restored in place); else the claim's mtime. No claim (the file
+        gone) leaves it, and a list made then has none."""
         if claim is None:
             return
-        if self.built_ns is None or (not by_save
-                                     and claim != self._built_claim):
-            self.built_ns = claim[0]
+        if by_save:
+            if self.built_ns is None:
+                self.built_ns = claim[0]
+        elif self.built_ns is None or claim != self._built_claim:
+            found = own_save_build(st) if st is not None \
+                and _state_of(st) == claim else None
+            self.built_ns = found if found is not None else claim[0]
         self._built_claim = claim
 
     def _claim_carried(self, claim_gen, claim, state, built=None):
@@ -2758,7 +2768,7 @@ class Viewer:
         if built is not None and claim is not None:
             self.built_ns, self._built_claim = built, claim
         else:
-            self._keep_built(claim, False)
+            self._keep_built(claim, False, _stat(self.path))
         if self.identity is None and self._stored_identity is not None:
             self.identity = self._stored_identity
         if state == declined.CHANGED and claim is not None:
@@ -7044,8 +7054,8 @@ class Viewer:
             sidecar = synctex.newest_sidecar(self.path)
             if sidecar is None:
                 return self._post(gen, lambda: self._sync_no_data(loud))
-            stale, behind = synctex.staleness(self.path, sidecar,
-                                              self.built_ns)
+            stale, behind = synctex.staleness(
+                self.path, sidecar, build_time(self.path, self))
             out, error = run_synctex(
                 spec, ["view",
                        "-i", synctex.view_argument(line, column,
@@ -7408,7 +7418,8 @@ class Viewer:
             return ("tool",)
         if synctex.newest_sidecar(self.path) is None:
             return ("data",)
-        stale, behind = synctex.staleness(self.path, None, self.built_ns)
+        stale, behind = synctex.staleness(self.path, None,
+                                          build_time(self.path, self))
         out, error = run_synctex(
             spec, ["edit", "-o",
                    synctex.edit_argument(page + 1, x_pt, y_pt,
@@ -10210,8 +10221,51 @@ _places = None                          # path -> page, in touch order
 _places_dirty = False
 
 
-def _places_path():
-    return os.path.join(sublime.cache_path(), "PdfPane", PLACES_FILE)
+# The store both of PdfPane's cache files use: sublime.cache_path()/PdfPane/
+# <name>, a tolerant load, a write through a temporary file in the same
+# folder and os.replace.
+
+def _cache_file(name):
+    return os.path.join(sublime.cache_path(), "PdfPane", name)
+
+
+def _cache_load(name):
+    """The JSON value in the cache file `name`, or None: no file yet, or one
+    we did not write."""
+    try:
+        with open(_cache_file(name), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _cache_write(name, value, unique=False):
+    """`value` into the cache file `name`, whole or not at all: a
+    half-written file is one json.load rejects, which would lose every
+    entry rather than the one being written. `unique`: the temporary file
+    is a fresh mkstemp name, so two processes writing at once never share
+    one (find-all OS-7); else `<name>.tmp`. Raises OSError."""
+    target = _cache_file(name)
+    folder = os.path.dirname(target)
+    os.makedirs(folder, exist_ok=True)
+    if unique:
+        fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".tmp",
+                                   dir=folder)
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+    else:
+        tmp = target + ".tmp"
+        handle = open(tmp, "w", encoding="utf-8")
+    try:
+        with handle:
+            json.dump(value, handle)
+        os.replace(tmp, target)
+    except BaseException:
+        if unique:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        raise
 
 
 def places():
@@ -10219,15 +10273,11 @@ def places():
     global _places
     if _places is None:
         _places = {}
-        try:
-            with open(_places_path(), encoding="utf-8") as f:
-                loaded = json.load(f)
-            if isinstance(loaded, dict):
-                for key, page in loaded.items():
-                    if isinstance(key, str) and isinstance(page, int):
-                        _places[key] = page
-        except (OSError, ValueError):
-            pass                        # no file yet, or one we did not write
+        loaded = _cache_load(PLACES_FILE)
+        if isinstance(loaded, dict):
+            for key, page in loaded.items():
+                if isinstance(key, str) and isinstance(page, int):
+                    _places[key] = page
     return _places
 
 
@@ -10265,18 +10315,77 @@ def save_places():
     if not _places_dirty or _places is None:
         return
     _places_dirty = False
-    target = _places_path()
     try:
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        # Through a temporary file in the same directory: a half-written
-        # places.json is one that json.load rejects, and the reader would
-        # lose every position rather than the one being written.
-        tmp = target + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(_places, f)
-        os.replace(tmp, target)
+        _cache_write(PLACES_FILE, _places)
     except OSError as e:
         print("PdfPane: could not save reading positions (%s)" % e)
+
+
+# ------------------------------------------------- own saves (find-all 0.7)
+#
+# Which file states are PdfPane's own saves, and the build's time each was
+# a save of: `built_ns` lives in a Viewer and in its tab's pdf_pane_built,
+# and a tab that is closed takes both with it. Opened again, the PDF's date
+# is our save's, not a build's -- this record says so. One record per
+# document (the same path, or the same file by its non-zero dev and ino),
+# in the order of saves, 250 documents; written only by our own save's
+# claim, synchronously, re-read before each write; read without writing.
+OWN_SAVES_FILE = "own-saves.json"
+OWN_SAVES_MAX = PLACES_MAX
+
+
+def own_saves():
+    """The records as they are on disk now (never a copy kept here)."""
+    return savenet.own_save_records(_cache_load(OWN_SAVES_FILE))
+
+
+def record_own_save(path, st, built_ns):
+    """Our own save of `path` left the file `st` describes; its build is
+    `built_ns`. Upserted into the file as it is on disk now, and on disk
+    before this returns. A failure says one console line."""
+    try:
+        record = savenet.own_save_record(os.path.abspath(path), st, built_ns)
+        records = savenet.own_save_upsert(own_saves(), record,
+                                          OWN_SAVES_MAX)
+        _cache_write(OWN_SAVES_FILE, records, unique=True)
+    except (OSError, ValueError, TypeError) as e:
+        print("PdfPane: could not record the save of %s (%s)"
+              % (os.path.basename(path), e))
+
+
+def own_save_build(st):
+    """The build's time our own save of the file `st` describes recorded,
+    or None."""
+    if st is None:
+        return None
+    return savenet.own_save_build(own_saves(), st)
+
+
+def _carried_build(path):
+    """The resolver's reserved second source: a build's time carried in the
+    PDF itself (find-all 0.7, Q7). Nothing writes one; None."""
+    return None
+
+
+def build_time(path, viewer=None):
+    """When the PDF at `path` was built, mtime_ns, or None for "its mtime"
+    (find-all 0.7): the one answer every staleness check takes. The first
+    of: the open Viewer's built_ns (`viewer`, else the one find_view finds
+    by the one-document rule); a build's time carried in the PDF (reserved,
+    Q7); the own-saves record the file now matches."""
+    if viewer is None and path:
+        try:
+            view = find_view(None, path)
+            viewer = viewer_of(view) if view is not None else None
+        except Exception:
+            traceback.print_exc()
+            viewer = None
+    if viewer is not None and viewer.built_ns is not None:
+        return viewer.built_ns
+    carried = _carried_build(path)
+    if carried is not None:
+        return carried
+    return own_save_build(_stat(path)) if path else None
 
 
 def open_pdf(window, path, transient=False, on_ready=None, password=None):
