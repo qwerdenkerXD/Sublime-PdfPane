@@ -19,7 +19,8 @@ says, what it reads -- never what a panel draws.
     two lists, one token; L24 F3 while listing.
   * I5 a hand-over moves the identity (and I2's hand-over arm); I16 the
     heir keeps the build's time; I17 a restart reads it back; I18 no
-    claim, no build; R1 a late failure of a failed page says nothing.
+    claim, no build; R1 a late failure of a failed page says nothing;
+    R6-F3 a list's reads never overwrite the walk's answer.
 
 The rows marked "real" run the shipped Viewer on the real MuPDF backend
 (Poppler for L6) and real files in folders whose names have spaces; the
@@ -1764,12 +1765,85 @@ def _():
               5 in v.search.failed and answer
               and v.view._st.get("pdfpane_find") == line,
               repr(v.view._st.get("pdfpane_find")))
-        v._deliver_hits([7], None, "a first failure")
-        pump(v, 0.2)
-        check("R1 a page's first failure still says so",
-              "the text of page 8 could not be read"
-              in (v.view._st.get("pdfpane_find") or ""),
-              repr(v.view._st.get("pdfpane_find")))
+    finally:
+        done_closing(v)
+    # A walk that crosses a page whose XML fails still says so on its way
+    # (the lines R1 and F3 keep off a finished answer are a walk's).
+    backend = FakeBackend(needles={5: 1, 8: 1}, xml_fails={5})
+    v = fake_tab(12, backend)
+    said = []
+    real = v._set_search_status
+    v._set_search_status = lambda text: said.append(text) or real(text)
+    try:
+        v.start_search("needle")
+        settle(v, lambda: v._pending_step is None, 20)
+        check("R1 a walk crossing a failed page says so on its way",
+              any("the text of page 6 could not be read -- searching the "
+                  "rest" in (text or "") for text in said), repr(said))
+    finally:
+        done_closing(v)
+
+
+def mixed_pdf():
+    """Five pages, two of them (2 and 4) set in a font whose name breaks
+    mutool's XML (xml-fix's crafted name): readable as JSON, unreadable as
+    the structured text the walk and a list read."""
+    sys.path.insert(0, FIX)
+    import mkpdf
+    bad = "/A#22#20size#3D#2212#22#3E#0A#3Cchar#26"
+    cmap = ("/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+            "/CMapName /X def 1 begincodespacerange <00> <FF> "
+            "endcodespacerange 1 beginbfchar <41> <0041> endbfchar "
+            "endcmap CMapName currentdict /CMap defineresource pop end end")
+    fonts, pages = {}, []
+    for i, (name, text) in enumerate((
+            ("/Helvetica", "hay one"), (bad, "needle two"),
+            ("/Helvetica", "needle three"), (bad, "needle four"),
+            ("/Helvetica", "hay five"))):
+        fonts[1000 + 2 * i] = "<< /Length %d >>\nstream\n%s\nendstream" % (
+            len(cmap), cmap)
+        fonts[1001 + 2 * i] = ("<< /Type /Font /Subtype /Type1 /BaseFont %s "
+                               "/ToUnicode %d 0 R >>" % (name, 1000 + 2 * i))
+        pages.append({"media": "0 0 612 792",
+                      "res": "/Font << /F1 %d 0 R >>" % (1001 + 2 * i),
+                      "content": "BT /F1 24 Tf 72 700 Td (%s) Tj ET" % text})
+    folder = tempfile.mkdtemp(prefix="a case ", dir=TMP)
+    path = os.path.join(folder, "mixed.pdf")
+    mkpdf.build(path, pages, fonts)
+    return path
+
+
+@row("R6-F3")
+def _():
+    """Review 6, F3 (class 1, since ff04547): the walk answers; then Find
+    All reads a page whose XML fails, the list's first read of it. That
+    failure must not overwrite the walk's answer on `pdfpane_find` with
+    "the text of page N could not be read -- searching the rest" -- no
+    walk is searching -- and the line stays the answer after the list is
+    done; the list says the page in its own status. Real MuPDF, mixed.pdf,
+    three rounds of three queries [review 6's rv_note_r6.py, 6 of 6].
+    Revert: the walk's lines said whatever read failed."""
+    view, v, _backend = open_tab(mixed_pdf())
+    try:
+        bad = []
+        for round_ in range(3):
+            for query in ("needle four", "hay", "needle"):
+                v.start_search(query, page=0)
+                settle(v, lambda: v._pending_step is None, 20)
+                walk = v.view._st.get("pdfpane_find")
+                sink = Sink()
+                sub, _line = v.list_open("w1", sink)
+                settle(v, lambda: sub is None or sub.final is not None, 20)
+                pump(v, 0.6)
+                after = v.view._st.get("pdfpane_find")
+                if after != walk or "searching the rest" in (after or ""):
+                    bad.append((round_, query, walk, after))
+                v.list_close("w1")
+        last = sink.last.line if sink.last is not None else ""
+        check("R6-F3 the list's reads leave the walk's answer as it was",
+              not bad, repr(bad[:2]))
+        check("R6-F3 the list says the unreadable page in its own status",
+              "could not be read" in last, repr(last))
     finally:
         done_closing(v)
 

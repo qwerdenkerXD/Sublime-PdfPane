@@ -5103,6 +5103,11 @@ class Viewer:
         session = self.search
         if session is None:
             return
+        # The walk's progress lines below are said only while a walk waits:
+        # once it has answered, a list's or the screen's read failing must
+        # not overwrite that answer on the shared `pdfpane_find` key (review
+        # 6, F3); a list says its unreadable pages in its own status.
+        walking = self._pending_step is not None
         if error or payload is None:
             if len(pages) > 1:
                 # A batch is up to XML_BATCH=8 pages in one mutool call, and
@@ -5127,10 +5132,11 @@ class Viewer:
                     self.text_cond.notify()
                 # No _resume_step: the walk stays parked on the retries,
                 # which are now the next jobs the worker will take.
-                self._set_search_status(
-                    "PdfPane: pages %d-%d could not be read together -- "
-                    "trying them one at a time" % (pages[0] + 1,
-                                                   pages[-1] + 1))
+                if walking:
+                    self._set_search_status(
+                        "PdfPane: pages %d-%d could not be read together -- "
+                        "trying them one at a time" % (pages[0] + 1,
+                                                       pages[-1] + 1))
                 return
             # Requested-but-absent is the same as failed: a page that cannot
             # be read once reads the same way every time, and without this
@@ -5138,7 +5144,7 @@ class Viewer:
             fresh = [page for page in pages if page not in session.failed]
             for page in pages:
                 session.mark_failed(page)
-            if fresh:
+            if fresh and walking:
                 # Only a page not known failed yet: a late second failure of
                 # one (queued again while its retry was out) would overwrite
                 # a finished answer, or Find All's line on the same key, with
